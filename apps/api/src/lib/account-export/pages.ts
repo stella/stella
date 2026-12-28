@@ -9,6 +9,9 @@ import { member } from "@/api/db/auth-schema";
 import type { rlsDb, rootDb } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
+  agentSkillDraftFiles,
+  agentSkillDrafts,
+  agentSkillLawMemberSettings,
   agentSkillResources,
   agentSkillRevisions,
   agentSkills,
@@ -18,7 +21,9 @@ import {
   chatMessageRevisions,
   chatMessages,
   chatQueuedMessages,
+  chatRunOnUserChoices,
   chatThreads,
+  citationStyleUserChoices,
   dictationLearnedFixes,
   legalReaderAnnotations,
   legalReaderAnswerMessages,
@@ -38,6 +43,7 @@ import type { AccountExportReadTransaction } from "@/api/lib/account-export/owne
 import { readAccountExportAnnotationPage } from "@/api/lib/account-export/owner-read";
 import type { AccountExportProjections } from "@/api/lib/account-export/projections";
 import type { ExportedAccountTableName } from "@/api/lib/account-export/registry";
+import { draftChangesText } from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   type ReadWithdrawnCopies,
@@ -352,11 +358,54 @@ const readAgentSkillsPage = async ({
     if (resources.length > maximumResources) {
       panic("Skill resources exceed their owning limit");
     }
+    const drafts = await tx
+      .select()
+      .from(agentSkillDrafts)
+      .where(
+        and(
+          eq(agentSkillDrafts.organizationId, organizationId),
+          inArray(
+            agentSkillDrafts.skillId,
+            rows.map(({ id }) => id),
+          ),
+        ),
+      )
+      .limit(rows.length);
+    // A changed file and a deleted one each take a row, on top of the added.
+    const maximumDraftFiles = 2 * maximumResources;
+    const draftFiles =
+      drafts.length === 0
+        ? []
+        : await tx
+            .select()
+            .from(agentSkillDraftFiles)
+            .where(
+              and(
+                eq(agentSkillDraftFiles.organizationId, organizationId),
+                inArray(
+                  agentSkillDraftFiles.skillId,
+                  drafts.map(({ skillId }) => skillId),
+                ),
+              ),
+            )
+            .orderBy(asc(agentSkillDraftFiles.id))
+            .limit(maximumDraftFiles + 1);
+    if (draftFiles.length > maximumDraftFiles) {
+      panic("Skill draft files exceed their owning limit");
+    }
+    const draftOf = (skillId: SafeId<"agentSkill">) => {
+      const row = drafts.find((draft) => draft.skillId === skillId);
+      const files = draftFiles.filter((file) => file.skillId === skillId);
+      return row === undefined || (files.length === 0 && !draftChangesText(row))
+        ? null
+        : { files, row };
+    };
     return rows.map((row) => ({
       id: row.id,
       value: projections.agent_skills(
         row,
         resources.filter(({ skillId }) => skillId === row.id),
+        draftOf(row.id),
       ),
     }));
   });
@@ -636,6 +685,84 @@ const readBillingDraftSettingsPage = async ({
     }));
   });
 
+const readLawSuggestionAnswerPage = async ({
+  projections,
+  narrowScopedDb,
+  organizationId,
+  userId,
+  cursor,
+}: OrganizationPageQueryOptions) =>
+  await narrowScopedDb(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(agentSkillLawMemberSettings)
+      .where(
+        and(
+          eq(agentSkillLawMemberSettings.organizationId, organizationId),
+          eq(agentSkillLawMemberSettings.userId, userId),
+          stillMember(organizationId, userId),
+          after(agentSkillLawMemberSettings.userId, cursor),
+        ),
+      )
+      .limit(1);
+    return rows.map((row) => ({
+      id: row.userId,
+      value: projections.agent_skill_law_member_settings(row),
+    }));
+  });
+
+const readChatRunOnChoicePage = async ({
+  projections,
+  narrowScopedDb,
+  organizationId,
+  userId,
+  cursor,
+}: OrganizationPageQueryOptions) =>
+  await narrowScopedDb(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(chatRunOnUserChoices)
+      .where(
+        and(
+          eq(chatRunOnUserChoices.organizationId, organizationId),
+          eq(chatRunOnUserChoices.userId, userId),
+          stillMember(organizationId, userId),
+          after(chatRunOnUserChoices.userId, cursor),
+        ),
+      )
+      .limit(1);
+    return rows.map((row) => ({
+      id: row.userId,
+      value: projections.chat_run_on_user_choices(row),
+    }));
+  });
+
+const readCitationStyleChoicePage = async ({
+  projections,
+  narrowScopedDb,
+  organizationId,
+  userId,
+  cursor,
+}: OrganizationPageQueryOptions) =>
+  await narrowScopedDb(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(citationStyleUserChoices)
+      .where(
+        and(
+          eq(citationStyleUserChoices.organizationId, organizationId),
+          eq(citationStyleUserChoices.userId, userId),
+          stillMember(organizationId, userId),
+          after(citationStyleUserChoices.userId, cursor),
+        ),
+      )
+      .limit(1);
+    return rows.map((row) => ({
+      id: row.userId,
+      value: projections.citation_style_user_choices(row),
+    }));
+  });
+
 const readDictationLearnedFixesPage = async ({
   projections,
   narrowScopedDb,
@@ -752,6 +879,12 @@ const readOrganizationPage = async ({
       return await readSavedTimeNarrativesPage(options);
     case "billing_draft_user_settings":
       return await readBillingDraftSettingsPage(options);
+    case "agent_skill_law_member_settings":
+      return await readLawSuggestionAnswerPage(options);
+    case "chat_run_on_user_choices":
+      return await readChatRunOnChoicePage(options);
+    case "citation_style_user_choices":
+      return await readCitationStyleChoicePage(options);
     case "dictation_learned_fixes":
       return await readDictationLearnedFixesPage(options);
     case "template_lookup_format_user_defaults":

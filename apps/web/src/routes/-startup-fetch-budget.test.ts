@@ -2,9 +2,10 @@ import { InfiniteQueryObserver, QueryObserver } from "@tanstack/react-query";
 import { expect, test } from "bun:test";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
-import { groupedChatThreadsOptions } from "@/features/chat/queries";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import type { WebApiRoutes } from "@/lib/api-contract";
-import { rootKeys } from "@/lib/auth-queries";
+import { roleOptions } from "@/lib/auth-queries";
+import { rootKeys } from "@/lib/auth-query-options";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { createAppQueryClient } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
@@ -70,6 +71,9 @@ for (const rowCount of [10, 100]) {
         if (url.pathname.endsWith("/chat/threads")) {
           return Response.json(threads);
         }
+        if (url.pathname.endsWith("/organization/get-active-member-role")) {
+          return Response.json({ role: "owner" });
+        }
         return Response.json(null, { status: 404 });
       },
       { preconnect: () => undefined },
@@ -80,7 +84,7 @@ for (const rowCount of [10, 100]) {
       reloadDocumentAt: () => undefined,
     });
     client.setQueryData(rootKeys.session, session);
-    const ai = aiAvailabilityOptions({ organizationId: caller.organizationId });
+    const ai = aiAvailabilityOptions(caller);
     const navigationOptions = workspacesNavigationOptions(caller);
     const history = groupedChatThreadsOptions({
       activeOrganizationId: caller.organizationId,
@@ -102,6 +106,7 @@ for (const rowCount of [10, 100]) {
       startSignedInShellRequests({ queryClient: client, ...caller });
       mountConsumers();
       await Promise.all([
+        client.query(roleOptions),
         client.query(ai),
         client.query(navigationOptions),
         client.infiniteQuery(history),
@@ -114,6 +119,7 @@ for (const rowCount of [10, 100]) {
       );
       mountConsumers();
       await Promise.all([
+        client.query(roleOptions),
         client.query(ai),
         client.query(navigationOptions),
         client.infiniteQuery(history),

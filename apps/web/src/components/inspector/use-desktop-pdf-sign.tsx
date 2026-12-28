@@ -483,14 +483,14 @@ export const useDesktopPdfSign = ({
       notifyAlreadySigning();
       return;
     }
-    busy.current = true;
-    setIsSigning(true);
     // Shown before the handoff is minted: its preflight can take seconds.
     const toastId = stellaToast.add({
       description: t("workspaces.files.pdfSigning.preparingDescription"),
       title: t("workspaces.files.pdfSigning.waitingTitle"),
       type: "loading",
     });
+    busy.current = true;
+    setIsSigning(true);
     const signed = await Result.tryPromise(
       async () => await signWithToast(request, toastId),
     );

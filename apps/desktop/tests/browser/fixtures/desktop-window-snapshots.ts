@@ -1,7 +1,9 @@
 import type { ActivitySettingsSnapshot } from "../../../src/activity/activity-types";
 import type { ClipboardSettingsSnapshot } from "../../../src/clipboard/clipboard-types";
 import type { DictationSnapshot as DictationSettingSnapshot } from "../../../src/mainview/DictationSetting";
+import type { ConnectedAccount } from "../../../src/onboarding/onboarding-types";
 import type { DictationSnapshot } from "../../../src/onboarding/use-dictation";
+import type { SigningCertificates } from "../../../src/mainview/signing-certificates";
 import type { SigningDriverStatus } from "../../../src/mainview/signing-driver-status";
 import type { PermissionsSnapshot } from "../../../src/shared/permissions";
 import type {
@@ -25,9 +27,9 @@ export const SHORTCUT = {
 
 export const PERMISSIONS = {
   rows: [
-    { permission: "notifications", status: "notDetermined" },
-    { permission: "openAtLogin", status: "granted" },
-    { permission: "accessibility", status: "notDetermined" },
+    { icon: null, permission: "notifications", status: "notDetermined" },
+    { icon: null, permission: "openAtLogin", status: "granted" },
+    { icon: null, permission: "accessibility", status: "notDetermined" },
   ],
 } as const satisfies PermissionsSnapshot;
 
@@ -36,7 +38,7 @@ export const PERMISSIONS = {
 export const SETUP_PERMISSIONS = {
   rows: [
     ...PERMISSIONS.rows,
-    { permission: "microphone", status: "notDetermined" },
+    { icon: null, permission: "microphone", status: "notDetermined" },
   ],
 } as const satisfies PermissionsSnapshot;
 
@@ -52,6 +54,7 @@ export const DICTATION_READY = {
   cloudModel: null,
   customWords: [],
   destination: "local",
+  destinationChosen: false,
   enabled: true,
   failure: null,
   holdKey: "combination",
@@ -154,6 +157,15 @@ export const SETTINGS_DICTATION = {
   whileDictatingOffered: ["nothing", "lower", "pause"],
 } as const satisfies DictationSettingSnapshot;
 
+/** The same on Windows, which offers other keys and acts on none of them. */
+export const SETTINGS_DICTATION_WINDOWS = {
+  ...SETTINGS_DICTATION,
+  holdKey: "combination",
+  holdKeys: ["combination", "controlWindows", "rightControl"],
+  lockGestures: "doubleTap",
+  systemRespondsToHoldKey: false,
+} as const satisfies DictationSettingSnapshot;
+
 /** The models the organization offers for cleanup besides automatic. */
 export const CLEANUP_MODELS = {
   models: [
@@ -220,8 +232,28 @@ export const CLIPBOARD_SETTINGS: Omit<ClipboardSettingsSnapshot, "groups"> & {
 };
 
 /** A chosen smart card driver, as the macOS signing setting reports it. */
+export const SIGNING_CERTIFICATES = {
+  identities: [
+    {
+      expiresOn: "2028-05-03",
+      id: "a1",
+      issuer: "PostSignum Qualified CA 4",
+      label: "Zkušební Účet",
+      token: { label: "TokenME" },
+    },
+    {
+      expiresOn: "2024-02-11",
+      id: "b2",
+      issuer: "I.CA Qualified 2 CA/RSA",
+      label: "Zkušební Účet",
+      token: null,
+    },
+  ],
+  state: "ready",
+} satisfies SigningCertificates;
+
 export const SIGNING_DRIVER = {
-  path: "/Library/Frameworks/eToken.framework/Versions/A/libeToken.dylib",
+  path: null,
   problem: null,
 } as const satisfies SigningDriverStatus;
 
@@ -237,6 +269,11 @@ export const ACCOUNT = {
   status: "connected",
   avatar: null,
 } as const satisfies DesktopAccountSnapshot;
+
+export const CONNECTED_ACCOUNT = {
+  name: "Tereza Horáková",
+  organization: "Horáková & Vrba, advokátní kancelář",
+} as const satisfies ConnectedAccount;
 
 export const APP_STATE = {
   documentRecovery: {

@@ -9,7 +9,6 @@ import type {
 } from "jose";
 import * as v from "valibot";
 
-import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 import { Temporal } from "@stll/time";
 
@@ -29,6 +28,8 @@ import {
 } from "@/api/db/agent-auth-schema";
 import { rootDb } from "@/api/db/root";
 import { getAuthIssuerUrl } from "@/api/lib/auth/auth-paths";
+import { safeOutboundFetchStreamWithHeadersTimeout } from "@/api/lib/auth/authorized-outbound-fetch";
+import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { emailAddressSchema } from "@/api/lib/email/normalized-email";
 
 /**
@@ -186,10 +187,10 @@ const keysUnavailable = () =>
 
 /**
  * One bounded read of a trusted issuer's document, its key set or its
- * discovery document: no redirects, a deadline for the headers, an idle
- * deadline for the body and a size cap. Refused as unavailable when it cannot
- * be fetched, is not a 200, stalls or exceeds the cap. Callers pass only
- * HTTPS URLs of an issuer an organization trusts.
+ * discovery document: a public address, no redirects, a deadline for the
+ * headers, an idle deadline for the body and a size cap. Refused as
+ * unavailable when it cannot be fetched, is not a 200, stalls or exceeds the
+ * cap. Callers pass only HTTPS URLs of a trusted issuer.
  */
 const fetchIssuerDocument = async (
   url: string | URL,
@@ -198,17 +199,16 @@ const fetchIssuerDocument = async (
     readonly signal?: AbortSignal | undefined;
   },
 ): Promise<Result<Uint8Array, IdJagValidationError>> => {
-  const response = await Result.tryPromise(
-    async () =>
-      // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- key set or discovery document of an issuer an organization trusts (exact-match trust decision above), required to be HTTPS
-      await fetchWithTimeout(url, {
-        method: "GET",
-        headers: init.headers,
-        signal: init.signal,
-        redirect: "error",
-        timeout: { type: "headers", ms: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS },
-      }),
-  );
+  const response = await safeOutboundFetchStreamWithHeadersTimeout({
+    url,
+    method: "GET",
+    headers: new Headers(init.headers),
+    signal: init.signal,
+    redirect: "error",
+    maxBytes: ISSUER_DOCUMENT_MAX_BYTES,
+    permit: grantThirdPartyOutboundPermit(),
+    timeout: { type: "headers", ms: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS },
+  });
   if (Result.isError(response)) {
     return keysUnavailable();
   }
@@ -216,13 +216,13 @@ const fetchIssuerDocument = async (
     // Release the connection now rather than when the body is collected; a
     // cancel that fails changes nothing about the refusal.
     (
-      await Result.tryPromise(async () => await response.value.body?.cancel())
+      await Result.tryPromise(async () => await response.value.body.cancel())
     ).unwrapOr(undefined);
     return keysUnavailable();
   }
   const bytes = await Result.tryPromise(
     async () =>
-      await readBodyWithIdleDeadline(response.value, {
+      await readBodyWithIdleDeadline(new Response(response.value.body), {
         idleMs: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS,
         maxBytes: ISSUER_DOCUMENT_MAX_BYTES,
         signal: init.signal,

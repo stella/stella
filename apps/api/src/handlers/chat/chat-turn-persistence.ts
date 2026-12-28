@@ -4,7 +4,6 @@ import {
   desc,
   eq,
   gt,
-  inArray,
   isNotNull,
   isNull,
   lte,
@@ -19,7 +18,10 @@ import {
   CHAT_QUEUE_HOLD_REASON,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner-stored";
 
+import { lifecycleIn, lifecycleIs } from "@/api/db/literal-comparison";
 import { CHAT_TURNS_ORG_RUN_ID_UIDX } from "@/api/db/online-unique-indexes";
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -68,7 +70,14 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import type { ReleasedChatTurn } from "@/api/lib/chat/chat-turn-handover-doorbell";
+import { readLocalRunApprovalCeilingOnTx } from "@/api/lib/chat/local-run-approval-ceiling";
 import { closeChatRunLogOnTx } from "@/api/lib/chat/run-log";
+import {
+  chatRunTargetOf,
+  type ContinuedTurn,
+  type TurnPlacement,
+  turnRunLevel,
+} from "@/api/lib/chat/run-target";
 import {
   ACTIVE_CHAT_TURN_STATUSES,
   CHAT_TURN_TIMING_ACTIVE_STATUSES,
@@ -79,6 +88,7 @@ import { holdChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { isRecord } from "@/api/lib/type-guards";
 
 /** Maximum time a metered provider call may run before the server aborts it. */
@@ -120,6 +130,11 @@ export const AI_ERROR_RETRYABLE = {
   local_runner_not_reached: true,
   // The relinked computer takes the turn when it is sent again.
   local_runner_relinked: true,
+  // The turn runs when sent again once the member's agents are back.
+  local_runner_turned_off: true,
+  local_runner_unlinked: true,
+  // Sent again, the turn runs on the matters the member still reaches.
+  local_runner_access_ended: true,
   // The undo finishes in a moment; the turn runs when sent again.
   local_runner_restoring: true,
   // The turn runs when sent again once the linked folder is back.
@@ -164,6 +179,9 @@ export const AI_ERROR_FAILURE_CODE = {
   turn_too_large: "persistence",
   local_runner_not_reached: "provider-error",
   local_runner_relinked: "provider-error",
+  local_runner_turned_off: "provider-error",
+  local_runner_unlinked: "provider-error",
+  local_runner_access_ended: "provider-error",
   local_runner_restoring: "provider-error",
   local_runner_folder_unavailable: "provider-error",
   local_runner_no_computer: "provider-error",
@@ -208,6 +226,9 @@ export type ChatTurnAcceptance = {
   userId: SafeId<"user">;
   userMessageId: SafeId<"chatMessage">;
   workspaceId: SafeId<"workspace"> | null;
+  /** Where the turn runs, at the level stored with it; left out, no page takes
+   *  the level as known. */
+  placement?: TurnPlacement | undefined;
 };
 
 export type ChatTurnExecution = {
@@ -283,7 +304,7 @@ const recordChatRunOwners = (
 const closeActiveTiming = () => ({
   activeDurationMs: sql<number | null>`CASE
     WHEN ${chatTurns.activeDurationMs} IS NULL THEN NULL
-    WHEN ${chatTurns.activeStartedAt} IS NULL AND ${inArray(chatTurns.status, CHAT_TURN_TIMING_ACTIVE_STATUSES)} THEN NULL
+    WHEN ${chatTurns.activeStartedAt} IS NULL AND ${lifecycleIn(chatTurns.status, CHAT_TURN_TIMING_ACTIVE_STATUSES)} THEN NULL
     WHEN ${chatTurns.activeStartedAt} IS NULL THEN ${chatTurns.activeDurationMs}
     WHEN now() < ${chatTurns.activeStartedAt} THEN NULL
     ELSE ${chatTurns.activeDurationMs} + floor(extract(epoch FROM (now() - ${chatTurns.activeStartedAt})) * 1000)::bigint
@@ -299,6 +320,7 @@ const nextChatTurnRunLeaseExpiry = () =>
 
 export const createChatTurnAcceptance = ({
   organizationId,
+  placement,
   source,
   threadId,
   userId,
@@ -306,6 +328,7 @@ export const createChatTurnAcceptance = ({
   workspaceId,
 }: Omit<ChatTurnAcceptance, "id">): ChatTurnAcceptance => ({
   id: createSafeId<"chatTurn">(),
+  placement,
   source,
   organizationId,
   threadId,
@@ -402,6 +425,7 @@ const storeServerEndedMessageOnTx = async ({
     .where(
       and(eq(chatMessages.id, message.id), eq(chatMessages.threadId, threadId)),
     );
+  await enqueueChatThreadSearchRepairs(tx, [threadId]);
 };
 
 /**
@@ -478,7 +502,7 @@ const interruptExpiredRunningChatTurnOnTx = async ({
   const now = databaseNow();
   const expired = and(
     eq(chatTurns.threadId, threadId),
-    inArray(chatTurns.status, ["running", "handed-over"]),
+    lifecycleIn(chatTurns.status, ["running", "handed-over"]),
     // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
     lte(chatTurns.leaseExpiresAt, now),
   );
@@ -607,6 +631,13 @@ export const reapOwnerlessChatTurnOnTx = async ({
   await interruptExpiredRunningChatTurnOnTx({ pings, threadId, tx });
 };
 
+/** Why a thread cannot take a new turn. */
+export type ChatTurnRefusal = "history-changed" | "turn-running";
+
+/** Whether the thread takes a new turn, by its running turn alone. */
+type ChatTurnReservation =
+  Exclude<ChatTurnRefusal, "history-changed"> | "reserved" | "thread-gone";
+
 /**
  * Lock the thread before a caller writes its new user message. A running turn
  * cannot be superseded while its lease is live, nor a handed-over one before
@@ -614,7 +645,7 @@ export const reapOwnerlessChatTurnOnTx = async ({
  * lapses, end the turn atomically under the same lock so it cannot block
  * every future message.
  */
-export const canAcceptChatTurnOnTx = async ({
+export const reserveChatTurnOnTx = async ({
   pings,
   threadId,
   tx,
@@ -622,23 +653,20 @@ export const canAcceptChatTurnOnTx = async ({
   pings: ChatRunPings;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<boolean> => {
+}): Promise<ChatTurnReservation> => {
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
-    return false;
+    return "thread-gone";
   }
   await interruptExpiredRunningChatTurnOnTx({ pings, threadId, tx });
   const live = await tx.query.chatTurns.findFirst({
     where: {
-      status: { in: ["running", "handed-over"] },
+      RAW: (turn) => lifecycleIn(turn.status, ["running", "handed-over"]),
       threadId: { eq: threadId },
     },
     columns: { id: true },
   });
-  return live === undefined;
+  return live === undefined ? "reserved" : "turn-running";
 };
-
-/** Why a thread cannot take a new turn. */
-export type ChatTurnRefusal = "history-changed" | "turn-running";
 
 /**
  * Lock the thread before a caller writes a new user message, and hold the
@@ -658,11 +686,11 @@ export const reservePlannedChatTurnOnTx = async ({
   pings: ChatRunPings;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<ChatTurnRefusal | "reserved"> => {
+}): Promise<ChatTurnRefusal | ChatTurnReservation> => {
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
-    return "turn-running";
+    return "thread-gone";
   }
-  // Compared before `canAcceptChatTurnOnTx` ends an expired turn: that writes
+  // Compared before `reserveChatTurnOnTx` ends an expired turn: that writes
   // the message the expired turn resumed, a change this transaction makes.
   if (
     !(await isChatHistorySnapshotCurrentOnTx({
@@ -673,9 +701,7 @@ export const reservePlannedChatTurnOnTx = async ({
   ) {
     return "history-changed";
   }
-  return (await canAcceptChatTurnOnTx({ pings, threadId, tx }))
-    ? "reserved"
-    : "turn-running";
+  return await reserveChatTurnOnTx({ pings, threadId, tx });
 };
 
 /**
@@ -780,7 +806,7 @@ const cutShortHeldMessageOnTx = async ({
         and(
           eq(chatTurns.id, turnId),
           eq(chatTurns.threadId, threadId),
-          eq(chatTurns.status, status),
+          lifecycleIs(chatTurns.status, status),
         ),
       )
       .limit(1)
@@ -811,6 +837,7 @@ const cutShortHeldMessageOnTx = async ({
  */
 export type ChatTurnAcceptanceResult =
   | { type: "refused" }
+  | { type: "thread-gone" }
   | {
       superseded: PersistableTerminalAssistantMessage | undefined;
       type: "accepted";
@@ -834,18 +861,25 @@ export const insertChatTurnAcceptanceOnTx = async ({
   const now = databaseNow();
   // The caller normally reserved this lock before persisting the user
   // message. Keep the check here too so direct callers retain the invariant.
-  if (
-    !(await canAcceptChatTurnOnTx({
-      pings,
-      threadId: acceptance.threadId,
-      tx,
-    }))
-  ) {
-    return { type: "refused" };
+  const reservation = await reserveChatTurnOnTx({
+    pings,
+    threadId: acceptance.threadId,
+    tx,
+  });
+  switch (reservation) {
+    case "reserved":
+      break;
+    case "thread-gone":
+      return { type: "thread-gone" };
+    case "turn-running":
+      return { type: "refused" };
+    default:
+      reservation satisfies never;
+      return panic("Unhandled chat turn reservation");
   }
   const awaiting = await tx.query.chatTurns.findFirst({
     where: {
-      status: { eq: "awaiting-user" },
+      RAW: (turn) => lifecycleIs(turn.status, "awaiting-user"),
       threadId: { eq: acceptance.threadId },
     },
     columns: { id: true },
@@ -880,7 +914,7 @@ export const insertChatTurnAcceptanceOnTx = async ({
     .where(
       and(
         eq(chatTurns.threadId, acceptance.threadId),
-        inArray(chatTurns.status, ["accepted", "awaiting-user"]),
+        lifecycleIn(chatTurns.status, ["accepted", "awaiting-user"]),
       ),
     )
     .returning(CHAT_RUN_OWNER_COLUMNS);
@@ -895,6 +929,7 @@ export const insertChatTurnAcceptanceOnTx = async ({
       id: acceptance.id,
       leaseExpiresAt: nextChatTurnLeaseExpiry(),
       organizationId: acceptance.organizationId,
+      placedApprovals: acceptance.placement?.runTarget.approvals,
       status: "accepted",
       threadId: acceptance.threadId,
       userId: acceptance.userId,
@@ -1131,7 +1166,12 @@ const stopUnownedChatTurnOnTx = async ({
       settledAt: now,
       status: planned.state.status,
     })
-    .where(and(eq(chatTurns.id, state.id), eq(chatTurns.status, state.status)))
+    .where(
+      and(
+        eq(chatTurns.id, state.id),
+        lifecycleIs(chatTurns.status, state.status),
+      ),
+    )
     .returning({
       ...CHAT_RUN_OWNER_COLUMNS,
       id: chatTurns.id,
@@ -1191,7 +1231,7 @@ const requestRunningChatTurnStopOnTx = async ({
     .where(
       and(
         eq(chatTurns.id, state.id),
-        eq(chatTurns.status, "running"),
+        lifecycleIs(chatTurns.status, "running"),
         isNull(chatTurns.cancelRequestedAt),
       ),
     )
@@ -1305,8 +1345,7 @@ export const readChatTurnView = async ({
     return row === undefined ? null : chatTurnViewOf(chatTurnStateFromRow(row));
   });
 
-export type ChatTurnExecutionClaim = {
-  acceptedTurnId: SafeId<"chatTurn"> | null;
+type ChatTurnClaimOptions = {
   continuationInteraction?:
     { toolCallId: string; type: ChatTurnInteractionType } | undefined;
   incomingMessageId: SafeId<"chatMessage">;
@@ -1316,6 +1355,23 @@ export type ChatTurnExecutionClaim = {
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
 };
+
+export type ChatTurnExecutionClaim = ChatTurnClaimOptions &
+  (
+    | {
+        /** The turn this transaction accepted, at the level it stored. */
+        acceptedTurnId: SafeId<"chatTurn">;
+        runTarget?: undefined;
+      }
+    | {
+        acceptedTurnId: null;
+        /** Where the claiming send prepared the turn to run. */
+        runTarget: ChatRunTarget;
+      }
+  );
+
+/** Why a claim took no turn. Null: no turn of the message waits for one. */
+type UnclaimedChatTurn = "thread-gone" | "level-changed" | null;
 
 type ClaimChatTurnForExecutionProps = ChatTurnExecutionClaim & {
   safeDb: SafeDb;
@@ -1363,6 +1419,117 @@ const claimActiveTiming = (
   }
 };
 
+type IsTurnLevelCurrentOnTxOptions = {
+  /** The stored turn that goes on; null for a new one. */
+  continued: ContinuedTurn | null;
+  organizationId: SafeId<"organization">;
+  runTarget: ChatRunTarget;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+};
+
+/**
+ * Whether a turn prepared for `runTarget` may still run at its level
+ * (`turnRunLevel`). Under the thread lock: its chat or the organization's limit
+ * may have been lowered since the send was prepared.
+ */
+const isTurnLevelCurrentOnTx = async ({
+  continued,
+  organizationId,
+  runTarget,
+  threadId,
+  tx,
+}: IsTurnLevelCurrentOnTxOptions): Promise<boolean> => {
+  const isWithin = async (
+    turn: Parameters<typeof turnRunLevel>[0]["turn"],
+  ): Promise<boolean> => {
+    const level = await turnRunLevel<never>({
+      readApprovalCeiling: async () =>
+        Result.ok(await readLocalRunApprovalCeilingOnTx(tx, organizationId)),
+      target: runTarget,
+      turn,
+    });
+    return level.isOk() && level.value === runTarget.approvals;
+  };
+  if (continued === null) {
+    return await isWithin({ type: "new" });
+  }
+  const thread = await tx.query.chatThreads.findFirst({
+    where: { id: { eq: threadId } },
+    columns: { chatLocalRunTarget: true, chatCloudApprovals: true },
+  });
+  return (
+    thread !== undefined &&
+    (await isWithin({
+      type: "continued",
+      turn: continued,
+      chat: chatRunTargetOf(thread),
+    }))
+  );
+};
+
+type AwaitingTurnOnTxOptions = {
+  answered: { toolCallId: string; type: ChatTurnInteractionType };
+  messageId: SafeId<"chatMessage">;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+  userId: SafeId<"user">;
+};
+
+/** The turn that waits on `userId` for the answered interaction, if one does. */
+const awaitingTurnOnTx = async ({
+  answered,
+  messageId,
+  threadId,
+  tx,
+  userId,
+}: AwaitingTurnOnTxOptions) => {
+  const awaiting = await tx
+    .select({
+      content: chatMessages.content,
+      id: chatTurns.id,
+      placed: chatTurns.placedApprovals,
+      senderUserId: chatTurns.userId,
+    })
+    .from(chatTurns)
+    .innerJoin(
+      chatMessages,
+      and(
+        eq(chatMessages.id, chatTurns.assistantMessageId),
+        eq(chatMessages.threadId, chatTurns.threadId),
+      ),
+    )
+    .where(
+      and(
+        eq(chatTurns.assistantMessageId, messageId),
+        lifecycleIs(chatTurns.status, "awaiting-user"),
+        eq(chatTurns.threadId, threadId),
+      ),
+    )
+    .limit(1);
+  const awaitingTurn = awaiting.at(0);
+  // A turn's questions and approvals are its sender's to answer.
+  const ownsContinuation =
+    awaitingTurn !== undefined &&
+    mayActOnChatThread("answerTurn", {
+      authorId: awaitingTurn.senderUserId,
+      callerId: userId,
+      ownerUserId: null,
+    }) &&
+    memberWaitsOf(
+      chatMessageFromPersisted({
+        content: awaitingTurn.content,
+        id: messageId,
+        role: "assistant",
+      }),
+    ).some(
+      (interaction) =>
+        interaction.toolCallId === answered.toolCallId &&
+        interaction.type === answered.type,
+    );
+  return ownsContinuation ? awaitingTurn : undefined;
+};
+
 /** Claim on the caller's transaction before any owned history mutation. */
 export const claimChatTurnForExecutionOnTx = async ({
   acceptedTurnId,
@@ -1371,26 +1538,30 @@ export const claimChatTurnForExecutionOnTx = async ({
   incomingMessageRole,
   organizationId,
   pings,
+  runTarget,
   threadId,
   tx,
   userId,
   workspaceId,
-}: ClaimChatTurnForExecutionOnTxProps): Promise<ChatTurnExecution | null> => {
+}: ClaimChatTurnForExecutionOnTxProps): Promise<
+  ChatTurnExecution | UnclaimedChatTurn
+> => {
   // Acceptance and replay claims serialize on the exact same thread row.
   // This prevents a new user turn from cancelling an awaiting interaction
   // between its validation and ownership claim.
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
-    return null;
+    return "thread-gone";
   }
   const executionId = Bun.randomUUIDv7();
   const leaseExpiresAt = nextChatTurnLeaseExpiry();
 
   let source: ClaimSource | null = null;
+  let continued: ContinuedTurn | null = null;
   if (acceptedTurnId !== null) {
     const accepted = await tx.query.chatTurns.findFirst({
       where: {
         id: { eq: acceptedTurnId },
-        status: { eq: "accepted" },
+        RAW: (turn) => lifecycleIs(turn.status, "accepted"),
         threadId: { eq: threadId },
       },
       columns: { id: true },
@@ -1402,74 +1573,46 @@ export const claimChatTurnForExecutionOnTx = async ({
     if (continuationInteraction === undefined) {
       return null;
     }
-    const awaiting = await tx
-      .select({
-        content: chatMessages.content,
-        id: chatTurns.id,
-        senderUserId: chatTurns.userId,
-      })
-      .from(chatTurns)
-      .innerJoin(
-        chatMessages,
-        and(
-          eq(chatMessages.id, chatTurns.assistantMessageId),
-          eq(chatMessages.threadId, chatTurns.threadId),
-        ),
-      )
-      .where(
-        and(
-          eq(chatTurns.assistantMessageId, incomingMessageId),
-          eq(chatTurns.status, "awaiting-user"),
-          eq(chatTurns.threadId, threadId),
-        ),
-      )
-      .limit(1);
-    const awaitingTurn = awaiting.at(0);
-    // A turn's questions and approvals are its sender's to answer.
-    const ownsContinuation =
-      awaitingTurn !== undefined &&
-      mayActOnChatThread("answerTurn", {
-        authorId: awaitingTurn.senderUserId,
-        callerId: userId,
-        ownerUserId: null,
-      }) &&
-      memberWaitsOf(
-        chatMessageFromPersisted({
-          content: awaitingTurn.content,
-          id: incomingMessageId,
-          role: "assistant",
-        }),
-      ).some(
-        (interaction) =>
-          interaction.toolCallId === continuationInteraction.toolCallId &&
-          interaction.type === continuationInteraction.type,
-      );
-    source = ownsContinuation
-      ? { executionId: null, id: awaitingTurn.id, status: "awaiting-user" }
-      : null;
+    const awaiting = await awaitingTurnOnTx({
+      answered: continuationInteraction,
+      messageId: incomingMessageId,
+      threadId,
+      tx,
+      userId,
+    });
+    if (awaiting !== undefined) {
+      source = {
+        executionId: null,
+        id: awaiting.id,
+        status: "awaiting-user",
+      };
+      continued = { placed: awaiting.placed };
+    }
   } else {
     const accepted = await tx.query.chatTurns.findFirst({
       where: {
-        status: { eq: "accepted" },
+        RAW: (turn) => lifecycleIs(turn.status, "accepted"),
         threadId: { eq: threadId },
         userMessageId: { eq: incomingMessageId },
       },
-      columns: { id: true },
+      columns: { id: true, placedApprovals: true },
     });
     if (accepted) {
       source = { executionId: null, id: accepted.id, status: "accepted" };
+      continued = { placed: accepted.placedApprovals };
     } else {
       const expired = await tx
         .select({
           executionId: chatTurns.executionId,
           id: chatTurns.id,
+          placed: chatTurns.placedApprovals,
         })
         .from(chatTurns)
         .where(
           and(
             eq(chatTurns.threadId, threadId),
             eq(chatTurns.userMessageId, incomingMessageId),
-            eq(chatTurns.status, "running"),
+            lifecycleIs(chatTurns.status, "running"),
             lte(chatTurns.leaseExpiresAt, databaseNow()),
           ),
         )
@@ -1484,14 +1627,25 @@ export const claimChatTurnForExecutionOnTx = async ({
           id: expiredTurn.id,
           status: "running",
         };
+        continued = { placed: expiredTurn.placed };
       }
     }
   }
 
+  const isLevelCurrent = async () =>
+    runTarget === undefined ||
+    (await isTurnLevelCurrentOnTx({
+      continued,
+      organizationId,
+      runTarget,
+      threadId,
+      tx,
+    }));
+
   if (!source) {
     const active = await tx.query.chatTurns.findFirst({
       where: {
-        status: { in: [...ACTIVE_CHAT_TURN_STATUSES] },
+        RAW: (turn) => lifecycleIn(turn.status, ACTIVE_CHAT_TURN_STATUSES),
         threadId: { eq: threadId },
       },
       columns: { id: true },
@@ -1534,6 +1688,9 @@ export const claimChatTurnForExecutionOnTx = async ({
       return null;
     }
 
+    if (!(await isLevelCurrent())) {
+      return "level-changed";
+    }
     const legacyTurnId = createSafeId<"chatTurn">();
     // audit: skip — deploy compatibility for a persisted pre-chat_turns message; later message settlement is audited
     await tx.insert(chatTurns).values({
@@ -1543,6 +1700,7 @@ export const claimChatTurnForExecutionOnTx = async ({
       id: legacyTurnId,
       leaseExpiresAt,
       organizationId,
+      placedApprovals: runTarget?.approvals,
       status: "running",
       threadId,
       userId,
@@ -1553,11 +1711,15 @@ export const claimChatTurnForExecutionOnTx = async ({
     return { executionId, id: legacyTurnId };
   }
 
+  if (!(await isLevelCurrent())) {
+    return "level-changed";
+  }
   return await takeChatTurnOnTx({
     executionId,
     incomingMessageId,
     leaseExpiresAt,
     pings,
+    placedApprovals: runTarget?.approvals,
     source,
     tx,
   });
@@ -1573,6 +1735,7 @@ const takeChatTurnOnTx = async ({
   incomingMessageId,
   leaseExpiresAt,
   pings,
+  placedApprovals,
   source,
   tx,
 }: {
@@ -1580,6 +1743,8 @@ const takeChatTurnOnTx = async ({
   incomingMessageId: SafeId<"chatMessage">;
   leaseExpiresAt: SQL<Date>;
   pings: ChatRunPings;
+  /** The level the turn goes on at; undefined keeps the one it stores. */
+  placedApprovals: DesktopRunnerApprovalMode | undefined;
   source: ClaimSource;
   tx: Transaction;
 }): Promise<ChatTurnExecution | null> => {
@@ -1597,12 +1762,13 @@ const takeChatTurnOnTx = async ({
       interactionToolCallId: null,
       interactionType: null,
       leaseExpiresAt,
+      placedApprovals: placedApprovals ?? chatTurns.placedApprovals,
       status: "running",
     })
     .where(
       and(
         eq(chatTurns.id, source.id),
-        eq(chatTurns.status, source.status),
+        lifecycleIs(chatTurns.status, source.status),
         executionOwnershipPredicate,
       ),
     )
@@ -1657,7 +1823,7 @@ const adoptHandedOverChatTurnOnTx = async ({
         and(
           eq(chatTurns.id, turnId),
           eq(chatTurns.threadId, threadId),
-          eq(chatTurns.status, "handed-over"),
+          lifecycleIs(chatTurns.status, "handed-over"),
           isNull(chatTurns.executionId),
           gt(chatTurns.leaseExpiresAt, databaseNow()),
         ),
@@ -1679,6 +1845,8 @@ const adoptHandedOverChatTurnOnTx = async ({
     // The adopter's heartbeat renews it, as for any run.
     leaseExpiresAt: nextChatTurnRunLeaseExpiry(),
     pings,
+    // It goes on as it ran: no send raised or lowered it.
+    placedApprovals: undefined,
     source: { executionId: null, id: turnId, status: "handed-over" },
     tx,
   });
@@ -1717,13 +1885,19 @@ export const claimChatTurnForExecution = async ({
 > =>
   await withChatRunPings(
     async (pings) =>
-      await safeDb(
-        async (tx) =>
-          await claimChatTurnForExecutionOnTx({ ...claim, pings, tx }),
-      ),
+      await safeDb(async (tx) => {
+        const claimed = await claimChatTurnForExecutionOnTx({
+          ...claim,
+          pings,
+          tx,
+        });
+        return typeof claimed === "string" ? null : claimed;
+      }),
   );
 
 type WithClaimedChatTurnExecutionProps<T, E> = {
+  /** Locks that come before the chat's row, which the claim takes. */
+  beforeClaim?: (tx: Transaction) => Promise<void>;
   claim: ChatTurnExecutionClaim;
   mutate: (args: {
     execution: ChatTurnExecution;
@@ -1735,11 +1909,12 @@ type WithClaimedChatTurnExecutionProps<T, E> = {
 
 /**
  * Run a turn-owned mutation only after winning its claim, on the exact same
- * transaction. A rejected/duplicate claim never invokes `mutate`; a mutation
- * err rolls the claim back with the rest of the transaction and comes back
- * as the failure.
+ * transaction. A rejected/duplicate claim (null), one on a deleted thread and
+ * one whose level changed never invoke `mutate`; a mutation err rolls the claim back with the rest of
+ * the transaction and comes back as the failure.
  */
 export const withClaimedChatTurnExecution = async <T, E>({
+  beforeClaim,
   claim,
   mutate,
   safeDb,
@@ -1747,13 +1922,14 @@ export const withClaimedChatTurnExecution = async <T, E>({
   await withChatRunPings(
     async (pings) =>
       await resultTx(safeDb, async (tx) => {
+        await beforeClaim?.(tx);
         const execution = await claimChatTurnForExecutionOnTx({
           ...claim,
           pings,
           tx,
         });
-        if (execution === null) {
-          return Result.ok(null);
+        if (execution === null || typeof execution === "string") {
+          return Result.ok(execution);
         }
         const mutated = await mutate({ execution, pings, tx });
         if (mutated.isErr()) {
@@ -1902,7 +2078,7 @@ const ownedByExecution = (execution: ChatTurnExecution) =>
   and(
     eq(chatTurns.id, execution.id),
     eq(chatTurns.executionId, execution.executionId),
-    eq(chatTurns.status, "running"),
+    lifecycleIs(chatTurns.status, "running"),
   );
 
 const standingOf = (

@@ -19,24 +19,25 @@ import type {
   KanbanGroup,
 } from "@stll/ui/kanban";
 import type { OptionColor } from "@stll/ui/option-color";
+import { colorDotStyle } from "@stll/ui/option-color";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { UserIdentity } from "@/components/user-avatar";
-import { KanbanCard } from "@/components/workspaces/kanban/kanban-card";
-import type { KanbanSelection } from "@/components/workspaces/kanban/kanban-selection";
-import type { KanbanDraggedCard } from "@/components/workspaces/kanban/kanban-selection.logic";
-import {
-  useKanbanColumnDrag,
-  useKanbanEntityDropTarget,
-} from "@/components/workspaces/kanban/use-kanban-drop-targets";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { WorkspaceEntity, WorkspaceProperty } from "@/lib/types";
+import { KanbanCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card";
 import {
   KanbanColumnActions,
   KanbanColumnSwatch,
   KanbanColumnTitle,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
+import type { KanbanSelection } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection";
+import type { KanbanDraggedCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
+import {
+  useKanbanColumnDrag,
+  useKanbanEntityDropTarget,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/use-kanban-drop-targets";
 
 type KanbanSubgroupBoardProps = {
   cardFields: string[];
@@ -318,7 +319,6 @@ const WorkspaceKanbanColumnHeading = ({
   const headingRef = useRef<HTMLDivElement>(null);
   const dragHandleRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
-  const [editValue, setEditValue] = useState(column.label);
   const columnValue = column.value;
   const canEdit = columnValue !== null;
   const { closestEdge, isDragging } = useKanbanColumnDrag({
@@ -329,14 +329,6 @@ const WorkspaceKanbanColumnHeading = ({
     onDrop: onReorder,
     reorderEnabled: canEdit,
   });
-
-  const commitRename = () => {
-    setEditing(false);
-    const value = editValue.trim();
-    if (columnValue !== null && value && value !== column.label) {
-      onRename?.(columnValue, value);
-    }
-  };
 
   return (
     <div
@@ -395,20 +387,11 @@ const WorkspaceKanbanColumnHeading = ({
         }
         title={
           <KanbanColumnTitle
-            editValue={editValue}
             editing={editing}
-            onCancel={() => {
-              setEditing(false);
-              setEditValue(column.label);
-            }}
-            onChange={setEditValue}
-            onCommit={commitRename}
-            onStartEditing={
-              canEdit && onRename
-                ? () => {
-                    setEditValue(column.label);
-                    setEditing(true);
-                  }
+            onEditingChange={setEditing}
+            onRename={
+              columnValue !== null && onRename
+                ? (name) => onRename(columnValue, name)
                 : undefined
             }
             title={column.label}
@@ -437,7 +420,7 @@ const SubgroupIdentity = ({ group }: { group: KanbanGroup }) => {
       <span className="flex max-w-80 items-center gap-2">
         <span
           className="size-2.5 shrink-0 rounded-full"
-          style={{ backgroundColor: group.color }}
+          style={colorDotStyle(group.color)}
         />
         <TruncatedText className="text-sm font-medium">
           {group.label}

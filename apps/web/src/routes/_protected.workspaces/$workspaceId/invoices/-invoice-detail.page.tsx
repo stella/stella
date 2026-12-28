@@ -1,30 +1,25 @@
-import { Suspense, useState } from "react";
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
-import {
-  useMutation,
-  useQueryClient,
-  useSuspenseQuery,
-} from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { DefinedUseQueryResult } from "@tanstack/react-query";
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { CURRENCY_CODE_LENGTH } from "@stll/api-contract";
 import { applyMarkupCents, timeEntryAmount } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { FaceLabelPending } from "@stll/ui/control-face";
+import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
-import {
-  CheckIcon,
-  EditIcon,
-  SendIcon,
-  UndoIcon,
-  XCircleIcon,
-} from "@stll/ui/icons";
+import { UndoIcon, XCircleIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { MatterIcon } from "@stll/ui/matter-icon";
@@ -38,80 +33,96 @@ import {
   TableRow,
 } from "@stll/ui/table";
 import { Textarea } from "@stll/ui/textarea";
+import { cn } from "@stll/ui/utils";
 
+import { BillingCard } from "@/components/billing/billing-card.pending";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
   MEDIUM_DATE,
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
-import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
+import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
 import { DatePickerPopover } from "@/components/date-picker-popover";
-import { ConfirmAction } from "@/features/billing/confirm-action";
+import { PageBackBar } from "@/components/page-back";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { CorrectedInvoiceLink } from "@/features/billing/invoice-removal-action";
 import {
-  CorrectedInvoiceLink,
-  InvoiceRemovalAction,
-} from "@/features/billing/invoice-removal-action";
+  InvoiceActionButton,
+  InvoiceActionGate,
+  InvoiceBlockNotice,
+  InvoiceConfirm,
+  InvoiceTransitionButton,
+  InvoiceTransitionNotice,
+  useInvoiceBlock,
+} from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
-import {
-  CallerFeatureGate,
-  useCallerFeatureAdmission,
-} from "@/lib/organization/feature-access/access";
-import type { FeatureAdmission } from "@/lib/organization/feature-access/access";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
+import { useDayReading } from "@/lib/organization/day-reading";
+import { useCallerFeatureAdmission } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
+import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import {
   schemaFormOptions,
   toFormErrors,
   trimmedStringSchema,
 } from "@/lib/schema";
-import { resourceMutation } from "@/lib/workspace-realtime";
+import { useQueryViewError } from "@/lib/use-query-view";
+import { formatHours } from "@/lib/workspaces/format-duration";
+import {
+  type InvoiceTransition,
+  useInvoiceTransition,
+} from "@/lib/workspaces/mutations/invoices";
 import {
   invoiceByIdOptions,
   invoicesKeys,
 } from "@/lib/workspaces/queries/invoices";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
-import { CreditNoteDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog";
-import { isCreditableLine } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog.logic";
+import { BillingLead } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/billing-page.pending";
+import { InvoiceActions } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-actions";
 import {
   AdvanceDeductedBySection,
-  DeductAdvanceAction,
   InvoiceAdvanceDeductionsSection,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-advance-deductions";
-import { InvoiceExportMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu";
 import { InvoiceLineEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-line-editor";
 import {
   InvoicePaymentsSection,
   RecordPaymentDialog,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments";
-import {
-  invoiceTakesPayments,
-  isPartiallyPaid,
-} from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.logic";
+import { isPartiallyPaid } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.logic";
 import {
   InvoiceSendsSection,
   SendInvoiceForm,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-sends";
 import {
+  canTakeInvoiceBack,
+  leadingAmount,
+  nextInvoiceStep,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-standing.logic";
+import {
   InvoiceDocumentTypeBadge,
-  InvoiceStatusBadge,
+  InvoiceStatusText,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import { isOverdue } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/matter-outstanding.logic";
+import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import {
   InfoCell,
-  InvoiceDetailBackIcon,
   InvoiceDetailBody,
   InvoiceDetailInfo,
   InvoiceDetailShell,
   InvoiceDetailSkeleton,
   InvoiceEntrySection,
   InvoiceEntryTable,
+  InvoiceLineHead,
 } from "./-invoice-detail.pending";
 
 const routeApi = getRouteApi(
@@ -119,38 +130,136 @@ const routeApi = getRouteApi(
 );
 
 export function InvoiceDetailPage() {
-  const t = useTranslations();
   const { workspaceId, invoiceId } = routeApi.useParams({
-    select: (p) => ({
-      workspaceId: p.workspaceId,
-      invoiceId: p.invoiceId,
-    }),
+    select: (p) => ({ workspaceId: p.workspaceId, invoiceId: p.invoiceId }),
   });
-
   return (
-    <InvoiceDetailShell
-      back={
-        <Button
-          aria-label={t("common.back")}
-          render={
-            <Link
-              params={{ workspaceId }}
-              to="/workspaces/$workspaceId/invoices"
+    <PermissionGate
+      denied={
+        <Navigate
+          params={{ workspaceId }}
+          replace
+          to="/workspaces/$workspaceId"
+        />
+      }
+      pending={
+        <InvoiceDetailShell
+          bar={
+            <InvoiceBar
+              title={<FaceLabelPending className="w-24" />}
+              workspaceId={workspaceId}
             />
           }
-          size="icon"
-          variant="ghost"
         >
-          <InvoiceDetailBackIcon />
-        </Button>
+          <InvoiceDetailSkeleton />
+        </InvoiceDetailShell>
       }
+      permissions={BILLING_MATTER_READ_PERMISSION}
     >
-      <Suspense fallback={<InvoiceDetailSkeleton />}>
-        <InvoiceDetail invoiceId={invoiceId} workspaceId={workspaceId} />
-      </Suspense>
-    </InvoiceDetailShell>
+      {(grant) => (
+        <InvoiceDetailRead
+          grant={grant}
+          invoiceId={invoiceId}
+          workspaceId={workspaceId}
+        />
+      )}
+    </PermissionGate>
   );
 }
+
+type InvoiceBarProps = {
+  badge?: ReactNode;
+  /** The invoice's number, or what kind of document has none yet. */
+  title: ReactNode;
+  workspaceId: string;
+};
+
+const InvoiceBar = ({ badge, title, workspaceId }: InvoiceBarProps) => {
+  const t = useTranslations();
+  return (
+    <PageBackBar
+      back={{
+        label: t("common.back"),
+        link: (
+          <Link
+            params={{ workspaceId }}
+            to="/workspaces/$workspaceId/invoices"
+          />
+        ),
+      }}
+      title={title}
+    >
+      {badge}
+    </PageBackBar>
+  );
+};
+
+type InvoiceDetailProps = {
+  grant: BillingReadGrant;
+  workspaceId: string;
+  invoiceId: string;
+};
+
+const InvoiceDetailRead = ({
+  grant,
+  workspaceId,
+  invoiceId,
+}: InvoiceDetailProps) => {
+  const t = useTranslations();
+  const detail = useQuery(
+    invoiceByIdOptions(grant, { workspaceId, invoiceId }),
+  );
+  const view = queryView(detail);
+  useQueryViewError(view, "InvoiceDetailRead:query");
+  if (detail.data === undefined) {
+    return view.type === "pending" ? (
+      <InvoiceDetailShell
+        bar={
+          <InvoiceBar
+            title={<FaceLabelPending className="w-24" />}
+            workspaceId={workspaceId}
+          />
+        }
+      >
+        <InvoiceDetailSkeleton />
+      </InvoiceDetailShell>
+    ) : (
+      <InvoiceDetailShell
+        bar={
+          <InvoiceBar
+            title={t(INVOICE_DOCUMENT_TYPE_LABELS.invoice)}
+            workspaceId={workspaceId}
+          />
+        }
+      >
+        <InvoiceDetailBody>
+          <QueryViewFeedback view={view} />
+        </InvoiceDetailBody>
+      </InvoiceDetailShell>
+    );
+  }
+  const { data: invoice } = detail;
+  return (
+    <InvoiceDetailShell
+      bar={
+        <InvoiceBar
+          badge={
+            invoice.invoiceNumber !== null && (
+              <InvoiceDocumentTypeBadge documentType={invoice.documentType} />
+            )
+          }
+          title={
+            invoice.invoiceNumber ??
+            t(INVOICE_DOCUMENT_TYPE_LABELS[invoice.documentType])
+          }
+          workspaceId={workspaceId}
+        />
+      }
+    >
+      <InvoiceDetail detail={detail} grant={grant} workspaceId={workspaceId} />
+    </InvoiceDetailShell>
+  );
+};
 
 const useDirtyLineTracker = () => {
   const [dirtyLineIds, setDirtyLineIds] = useState<ReadonlySet<string>>(
@@ -180,25 +289,49 @@ const showErrorToast = (error: unknown, title: string) => {
   notifyUserError(error, title);
 };
 
-const InvoiceDetail = ({
-  workspaceId,
-  invoiceId,
+/** The page's sections, whose actions all wait while the status is unknown. */
+const GatedDetailBody = ({
+  transition,
+  children,
 }: {
-  workspaceId: string;
-  invoiceId: string;
+  transition: InvoiceTransition;
+  children: ReactNode;
+}) => (
+  <InvoiceActionGate transition={transition}>
+    <InvoiceDetailBody>{children}</InvoiceDetailBody>
+  </InvoiceActionGate>
+);
+
+const InvoiceDetail = ({
+  detail,
+  grant,
+  workspaceId,
+}: Omit<InvoiceDetailProps, "invoiceId"> & {
+  detail: Pick<
+    DefinedUseQueryResult<InvoiceData>,
+    | "data"
+    | "dataUpdatedAt"
+    | "error"
+    | "fetchStatus"
+    | "isFetching"
+    | "isRefetchError"
+    | "refetch"
+  >;
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
   const [sendDialog, setSendDialog] = useState<SendDialogState>({
     type: "closed",
   });
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false);
+  // Finalized on this visit: the page says so, with the way back beside it.
+  const [finalizedHere, setFinalizedHere] = useState(false);
   const canUpdateInvoice = usePermissions({ invoice: ["update"] });
-
-  const detail = useSuspenseQuery(invoiceByIdOptions(workspaceId, invoiceId));
+  const canSend =
+    useCallerFeatureAdmission(CALLER_FEATURE.invoiceLinks) !== undefined;
   const { data: invoice } = detail;
+  const invoiceId = invoice.id;
 
   const invalidateAll = () => {
     detached(
@@ -217,37 +350,11 @@ const InvoiceDetail = ({
 
   const { handleLineDirtyChange, hasUnsavedLineEdits } = useDirtyLineTracker();
 
-  type TransitionAction = "finalize" | "send" | "void" | "revert_to_draft";
-
-  const transitionMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "transitionInvoice",
-      queryClient,
-      mutationFn: async ({
-        action,
-        workspaceId: mutationWorkspaceId,
-      }: {
-        action: TransitionAction;
-        workspaceId: string;
-      }) =>
-        await invokeCapability("invoices.transition", async (request) =>
-          unwrapApiResponse(
-            await api
-              .invoices({
-                workspaceId: toSafeId<"workspace">(mutationWorkspaceId),
-              })({
-                invoiceId: toSafeId<"invoice">(invoiceId),
-              })
-              .transition.post({ action }, request),
-          ),
-        ),
-    }),
-    onSuccess: () => {
-      invalidateAll();
-    },
-    onError: (error) => {
-      showErrorToast(error, t("common.somethingWentWrong"));
-    },
+  const transition = useInvoiceTransition({
+    grant,
+    workspaceId,
+    invoiceId,
+    read: detail,
   });
 
   const endpoint = api.invoices({
@@ -271,9 +378,6 @@ const InvoiceDetail = ({
     onSuccess: () => {
       invalidateAll();
     },
-    onError: (error) => {
-      showErrorToast(error, t("common.somethingWentWrong"));
-    },
   });
 
   const removeExpenseMutation = useMutation({
@@ -291,108 +395,88 @@ const InvoiceDetail = ({
     onSuccess: () => {
       invalidateAll();
     },
-    onError: (error) => {
-      showErrorToast(error, t("common.somethingWentWrong"));
-    },
   });
 
   const invoiceStatus: InvoiceStatus = invoice.status;
+  const step = nextInvoiceStep({
+    invoice,
+    canUpdate: canUpdateInvoice,
+    canSend,
+  });
+  const showsFinalized =
+    finalizedHere && canUpdateInvoice && invoiceStatus === "finalized";
 
   return (
-    <InvoiceDetailBody>
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-3">
-            <h2 className="text-lg font-semibold">
-              {invoice.invoiceNumber ?? t("billing.invoices.statuses.draft")}
-            </h2>
-            <InvoiceStatusBadge
-              partiallyPaid={isPartiallyPaid(invoice)}
-              settlement={invoice.settlement}
-              status={invoiceStatus}
-            />
-            <InvoiceDocumentTypeBadge documentType={invoice.documentType} />
-          </div>
-          <InvoiceCreditLinks invoice={invoice} workspaceId={workspaceId} />
-          <CorrectedInvoiceLink
-            corrected={invoice.correctedInvoice}
-            workspaceId={workspaceId}
-          />
-          <InvoiceBalance invoice={invoice} />
-          {invoice.reference && (
-            <p className="text-muted-foreground text-sm">{invoice.reference}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <InvoicePdfDownloadButton
-            invoiceId={invoiceId}
-            workspaceId={workspaceId}
-          />
-          {invoice.status !== "draft" && invoice.status !== "void" && (
-            <InvoiceExportMenu
-              invoiceId={invoiceId}
-              workspaceId={workspaceId}
-            />
-          )}
-          <IssueCreditNoteAction invoice={invoice} workspaceId={workspaceId} />
-          <DeductAdvanceAction detail={detail} workspaceId={workspaceId} />
-          <InvoiceActions
-            hasUnsavedLineEdits={hasUnsavedLineEdits}
-            invoiceStatus={invoiceStatus}
-            onEdit={() => setEditOpen(true)}
-            onSend={() => setSendDialog({ type: "open", recipients: null })}
-            onTransition={(action) =>
-              transitionMutation.mutate({ action, workspaceId })
-            }
-          />
-          <InvoiceRemovalAction invoice={invoice} workspaceId={workspaceId} />
-        </div>
-      </div>
-
-      {/* Info grid */}
-      <InvoiceDetailInfo>
-        <InfoCell
-          label={t("billing.invoices.invoiceDate")}
-          value={format.dateTime(
-            plainDateEpoch(invoice.invoiceDate),
-            MEDIUM_DATE,
-          )}
-        />
-        <InfoCell
-          label={t("billing.invoices.dueDate")}
-          value={
-            invoice.dueDate === null
-              ? "—"
-              : format.dateTime(plainDateEpoch(invoice.dueDate), MEDIUM_DATE)
+    <GatedDetailBody transition={transition}>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <InvoiceLead
+          invoice={invoice}
+          workspaceId={workspaceId}
+          showPreview={
+            detail.fetchStatus === "idle" &&
+            transition.state.type === "idle" &&
+            !hasUnsavedLineEdits
           }
         />
-        <InfoCell
-          label={t("billing.invoices.totalAmount")}
-          value={formatCurrencyAmount(invoice.totalAmount, invoice.currency)}
+        <InvoiceActions
+          canSend={canSend}
+          detail={detail}
+          grant={grant}
+          hasUnsavedLineEdits={hasUnsavedLineEdits}
+          onEdit={() => setEditOpen(true)}
+          onFinalized={() => setFinalizedHere(true)}
+          onRecord={() => setRecordPaymentOpen(true)}
+          onSend={() => setSendDialog({ type: "open", recipients: null })}
+          revertShown={showsFinalized}
+          step={step}
+          transition={transition}
+          workspaceId={workspaceId}
         />
-        {invoice.paidAt && (
-          <InfoCell
-            label={t("billing.invoices.paidAt")}
-            value={format.dateTime(
-              Temporal.Instant.from(invoice.paidAt).epochMilliseconds,
-            )}
-          />
-        )}
-      </InvoiceDetailInfo>
+      </div>
 
-      {(invoiceTakesPayments(invoiceStatus) ||
-        invoiceStatus === "paid" ||
-        invoice.payments.length > 0) && (
+      <InvoiceTransitionNotice transition={transition} />
+      {showsFinalized && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3"
+          role="status"
+        >
+          <span className="text-sm">
+            {t("billing.invoices.finalizedHere", {
+              number: invoice.invoiceNumber ?? "",
+            })}
+          </span>
+          {canTakeInvoiceBack(invoice) && (
+            <InvoiceTransitionButton
+              action="revert_to_draft"
+              onDone={() => setFinalizedHere(false)}
+              size="sm"
+              transition={transition}
+              variant="outline"
+            >
+              <UndoIcon className="size-3.5" />
+              {t("billing.revertToDraft")}
+            </InvoiceTransitionButton>
+          )}
+        </div>
+      )}
+
+      <InvoiceDates invoice={invoice} />
+
+      {invoice.payments.length > 0 && (
         <InvoicePaymentsSection
           canUpdate={canUpdateInvoice}
           invoice={invoice}
           invoiceId={invoiceId}
-          onRecord={() => setRecordPaymentOpen(true)}
+          onRecord={
+            step === "record_payment" || step === "record_refund"
+              ? null
+              : () => setRecordPaymentOpen(true)
+          }
           workspaceId={workspaceId}
         />
       )}
       <RecordPaymentDialog
+        invoiceDate={invoice.invoiceDate}
         kind={invoice.documentType === "credit_note" ? "refund" : "payment"}
         currency={invoice.currency}
         invoiceId={invoiceId}
@@ -427,14 +511,16 @@ const InvoiceDetail = ({
           invoice={invoice}
           invoiceId={invoiceId}
           onLineDirtyChange={handleLineDirtyChange}
+          readAt={detail.dataUpdatedAt}
         />
       )}
 
       {invoice.lines.length === 0 && (
         <InvoiceLegacyEntries
+          editable={canUpdateInvoice && invoiceStatus === "draft"}
           invoice={invoice}
-          onRemoveEntry={removeEntryMutation.mutate}
-          onRemoveExpense={removeExpenseMutation.mutate}
+          onRemoveEntry={removeEntryMutation.mutateAsync}
+          onRemoveExpense={removeExpenseMutation.mutateAsync}
         />
       )}
 
@@ -450,7 +536,10 @@ const InvoiceDetail = ({
 
       {/* Edit dialog */}
       <Dialog onOpenChange={setEditOpen} open={editOpen}>
-        <DialogPopup className="max-w-md">
+        <DialogPopup
+          aria-label={t("billing.invoices.editInvoice")}
+          className="max-w-md"
+        >
           <div className="p-4">
             <EditInvoiceForm
               currency={invoice.currency}
@@ -466,7 +555,7 @@ const InvoiceDetail = ({
           </div>
         </DialogPopup>
       </Dialog>
-    </InvoiceDetailBody>
+    </GatedDetailBody>
   );
 };
 
@@ -474,19 +563,161 @@ type InvoiceData = Awaited<
   ReturnType<NonNullable<ReturnType<typeof invoiceByIdOptions>["queryFn"]>>
 >;
 
+/** What the invoice comes to, how it stands and who it is for. */
+const InvoiceLead = ({
+  invoice,
+  workspaceId,
+  showPreview,
+}: {
+  invoice: InvoiceData;
+  showPreview: boolean;
+  workspaceId: string;
+}) => {
+  const t = useTranslations();
+  const { today } = useDayReading(Temporal.Now.timeZoneId());
+  const lead = leadingAmount(invoice);
+  const money = (amount: number) =>
+    formatCurrencyAmount(amount, invoice.currency);
+  const facts = [
+    invoice.invoiceNumber === null ? t("billing.invoices.noNumberYet") : null,
+    invoice.buyerName,
+    invoice.reference,
+  ].filter((fact) => fact !== null && fact !== "");
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <BillingLead
+        detail={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <InvoiceStatusText
+              overdue={isOverdue(invoice, today)}
+              partiallyPaid={isPartiallyPaid(invoice)}
+              // The line above already says that a refund is due.
+              {...(lead.type === "refund"
+                ? {}
+                : { settlement: invoice.settlement })}
+              status={invoice.status}
+            />
+            {facts.map((fact) => (
+              <bdi key={fact}>{fact}</bdi>
+            ))}
+          </span>
+        }
+      >
+        <LeadingAmountText lead={lead} money={money} />
+      </BillingLead>
+      <InvoiceCreditLinks invoice={invoice} workspaceId={workspaceId} />
+      {showPreview &&
+        invoice.documentType === "credit_note" &&
+        invoice.status === "draft" &&
+        invoice.originalInvoice && (
+          <CreditPreview
+            preview={invoice.originalInvoice.creditPreview}
+            money={money}
+          />
+        )}
+      <CorrectedInvoiceLink
+        corrected={invoice.correctedInvoice}
+        workspaceId={workspaceId}
+      />
+      {invoice.refundedAmount > 0 && (
+        <p className="text-muted-foreground text-sm">
+          {t("billing.refunds.summary", {
+            amount: money(invoice.refundedAmount),
+          })}
+        </p>
+      )}
+    </div>
+  );
+};
+
+const LeadingAmountText = ({
+  lead,
+  money,
+}: {
+  lead: ReturnType<typeof leadingAmount>;
+  money: (amount: number) => string;
+}) => {
+  const t = useTranslations("billing.invoices.payments");
+  switch (lead.type) {
+    case "due":
+      return lead.total === null
+        ? t("outstandingAmount", { amount: money(lead.amount) })
+        : t("outstandingOf", {
+            amount: money(lead.amount),
+            total: money(lead.total),
+          });
+    case "refund":
+      return t("refundAmount", { amount: money(lead.amount) });
+    case "total":
+      return money(lead.amount);
+    default:
+      lead satisfies never;
+      return panic("Unknown leading amount");
+  }
+};
+
+const InvoiceDates = ({ invoice }: { invoice: InvoiceData }) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const { today } = useDayReading(Temporal.Now.timeZoneId());
+  const day = (date: string) =>
+    format.dateTime(plainDateEpoch(date), MEDIUM_DATE);
+  return (
+    <InvoiceDetailInfo>
+      <InfoCell
+        label={t("billing.invoices.invoiceDate")}
+        value={day(invoice.invoiceDate)}
+      />
+      {invoice.dueDate !== null && (
+        <InfoCell
+          label={t("billing.invoices.dueDate")}
+          value={
+            <span
+              className={cn(
+                isOverdue(invoice, today) && "text-destructive-foreground",
+              )}
+            >
+              {day(invoice.dueDate)}
+            </span>
+          }
+        />
+      )}
+      {invoice.paidAt && (
+        <InfoCell
+          label={t("billing.invoices.paidAt")}
+          value={format.dateTime(
+            Temporal.Instant.from(invoice.paidAt).epochMilliseconds,
+            { dateStyle: "medium" },
+          )}
+        />
+      )}
+    </InvoiceDetailInfo>
+  );
+};
+
 const InvoiceMatterLines = ({
   canUpdateInvoice,
   invoice,
   invoiceId,
   onLineDirtyChange,
+  readAt,
 }: {
   canUpdateInvoice: boolean;
   invoice: InvoiceData;
   invoiceId: string;
   onLineDirtyChange: (lineId: string, dirty: boolean) => void;
+  readAt: number;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
+  const linesEditable =
+    invoice.status === "draft" &&
+    invoice.finalizedAt === null &&
+    canUpdateInvoice;
+  // A line shows its rate without VAT and its amount with it.
+  const hasVat = invoice.lines.some(
+    ({ grossAmount, netAmount }) => grossAmount !== netAmount,
+  );
   const matterGroups = new Map<string, typeof invoice.lines>();
   for (const line of invoice.lines) {
     const group = matterGroups.get(line.workspaceId);
@@ -510,42 +741,35 @@ const InvoiceMatterLines = ({
         const share =
           invoice.totalAmount === 0 ? 0 : amount / invoice.totalAmount;
         return (
-          <section className="rounded-lg border" key={matterId}>
-            <div className="flex items-center gap-2 border-b px-4 py-3">
-              <MatterIcon
-                className="size-5"
-                matter={{
-                  id: matterId,
-                  color: matter?.color ?? null,
-                  name: matter?.name ?? "",
-                }}
-              />
-              <h3 className="text-sm font-medium" dir="auto">
-                {matter?.name ?? t("common.matter")}
-              </h3>
-            </div>
-            <div className="text-muted-foreground hidden gap-2 px-4 pt-3 text-xs sm:grid sm:grid-cols-[1fr_7rem_9rem_9rem]">
-              <span>{t("common.description")}</span>
-              <span>{t("billing.invoices.lineOverrides.quantity")}</span>
-              <span>{t("billing.invoiceComposer.rate")}</span>
-              <span className="text-end">{t("billing.amount")}</span>
-            </div>
+          <BillingCard
+            key={matterId}
+            title={
+              <span className="flex items-center gap-2">
+                <MatterIcon
+                  className="size-5"
+                  matter={{
+                    id: matterId,
+                    color: matter?.color ?? null,
+                    name: matter?.name ?? "",
+                  }}
+                />
+                <bdi>{matter?.name ?? t("common.matter")}</bdi>
+              </span>
+            }
+          >
+            <InvoiceLineHead editable={linesEditable}>
+              {t(hasVat ? "billing.invoices.amountInclVat" : "billing.amount")}
+            </InvoiceLineHead>
             {lines.map((line) => (
-              <div
-                key={`${line.id}:${line.description}:${line.quantity}:${line.unitPrice}`}
-              >
+              <div key={line.id}>
                 <InvoiceLineEditor
                   line={line}
+                  readAt={readAt}
                   workspaceId={line.workspaceId}
                   invoiceId={invoiceId}
                   currency={invoice.currency}
                   onDirtyChange={onLineDirtyChange}
-                  editable={
-                    invoice.status === "draft" &&
-                    invoice.finalizedAt === null &&
-                    line.source !== "credited_line" &&
-                    canUpdateInvoice
-                  }
+                  editable={linesEditable && line.source !== "credited_line"}
                 />
                 {line.creditedById !== null && (
                   <p className="text-muted-foreground px-4 pb-2 text-xs">
@@ -554,107 +778,59 @@ const InvoiceMatterLines = ({
                 )}
               </div>
             ))}
-            <div className="flex flex-col gap-2 px-4 py-3">
-              <p className="text-muted-foreground text-end text-xs tabular-nums">
-                {t("billing.clientComposer.matterSubtotal", {
-                  amount: formatCurrencyAmount(amount, invoice.currency),
-                  share: format.number(share, {
-                    style: "percent",
-                    maximumFractionDigits: 1,
-                  }),
-                })}
-              </p>
-              <div className="bg-muted h-1 overflow-hidden rounded-full">
-                <div
-                  className="bg-foreground h-full"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, share * 100))}%`,
-                  }}
-                />
+            {/* One matter bills it all, and its amount is the invoice's. */}
+            {matterGroups.size > 1 && (
+              <div className="flex flex-col gap-2 px-4 py-3">
+                <p className="text-muted-foreground text-end text-xs tabular-nums">
+                  {t("billing.clientComposer.matterSubtotal", {
+                    amount: formatCurrencyAmount(amount, invoice.currency),
+                    share: format.number(share, {
+                      style: "percent",
+                      maximumFractionDigits: 1,
+                    }),
+                  })}
+                </p>
+                <div className="bg-muted h-1 overflow-hidden rounded-full">
+                  <div
+                    className="bg-muted-foreground h-full"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, share * 100))}%`,
+                    }}
+                  />
+                </div>
               </div>
-            </div>
-          </section>
+            )}
+          </BillingCard>
         );
       })}
     </div>
   );
 };
 
-/** An issued invoice or advance can be corrected by a credit note. */
-const IssueCreditNoteAction = ({
-  invoice,
-  workspaceId,
+const CreditPreview = ({
+  preview,
+  money,
 }: {
-  invoice: InvoiceData;
-  workspaceId: string;
+  preview: NonNullable<InvoiceData["originalInvoice"]>["creditPreview"];
+  money: (amount: number) => string;
 }) => {
-  const t = useTranslations();
-  const [open, setOpen] = useState(false);
-  const canCreateInvoice = usePermissions({ invoice: ["create"] });
-  const issued =
-    invoice.status === "finalized" ||
-    invoice.status === "sent" ||
-    invoice.status === "paid";
-  if (
-    !canCreateInvoice ||
-    !issued ||
-    invoice.documentType === "credit_note" ||
-    !invoice.lines.some(isCreditableLine)
-  ) {
-    return null;
-  }
+  const t = useTranslations("billing.invoices");
+  const balance = ({
+    excessAmount,
+    outstandingAmount,
+  }: NonNullable<typeof preview>["current"]) =>
+    excessAmount > 0
+      ? t("creditExcess", { amount: money(excessAmount) })
+      : t("payments.outstandingAmount", { amount: money(outstandingAmount) });
   return (
-    <>
-      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
-        <UndoIcon className="size-3.5" />
-        {t("billing.invoices.issueCreditNote")}
-      </Button>
-      <CreditNoteDialog
-        invoice={invoice}
-        onOpenChange={setOpen}
-        open={open}
-        workspaceId={workspaceId}
-      />
-    </>
-  );
-};
-
-const InvoiceBalance = ({ invoice }: { invoice: InvoiceData }) => {
-  const t = useTranslations();
-  return (
-    <>
-      {invoice.refundedAmount > 0 && (
-        <p className="text-muted-foreground text-sm tabular-nums">
-          {t("billing.refunds.summary", {
-            amount: formatCurrencyAmount(
-              invoice.refundedAmount,
-              invoice.currency,
-            ),
-          })}
-        </p>
-      )}
-      {invoice.documentType !== "credit_note" &&
-        (invoiceTakesPayments(invoice.status) || invoice.status === "paid") && (
-          <p className="text-muted-foreground text-sm tabular-nums">
-            {t("billing.invoices.payments.outstandingAmount", {
-              amount: formatCurrencyAmount(
-                invoice.outstandingAmount,
-                invoice.currency,
-              ),
-            })}
-          </p>
-        )}
-      {invoice.settlement.kind === "overpaid" && (
-        <p className="text-muted-foreground text-sm tabular-nums">
-          {t("billing.invoices.payments.refundAmount", {
-            amount: formatCurrencyAmount(
-              invoice.settlement.refundAmount,
-              invoice.currency,
-            ),
-          })}
-        </p>
-      )}
-    </>
+    <p className="text-muted-foreground text-sm">
+      {preview
+        ? t("creditPreview", {
+            current: balance(preview.current),
+            projected: balance(preview.projected),
+          })
+        : t("creditPreviewUnavailable")}
+    </p>
   );
 };
 
@@ -732,18 +908,57 @@ const InvoiceCreditLinks = ({
   );
 };
 
+type RemoveLegacyEntryActionProps = {
+  description: string;
+  entryId: string;
+  onRemove: (entryId: string) => Promise<unknown>;
+};
+
+const RemoveLegacyEntryAction = ({
+  description,
+  entryId,
+  onRemove,
+}: RemoveLegacyEntryActionProps) => {
+  const t = useTranslations();
+  return (
+    <InvoiceConfirm
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("billing.invoices.removeLine")}
+      description={t("billing.invoices.removeEntryConsequence")}
+      describeFailure={(error) =>
+        describeUserError(error, t("common.somethingWentWrong"))
+      }
+      onConfirm={async () => {
+        await onRemove(entryId);
+        return "done";
+      }}
+      title={t("billing.invoices.removeLineTitle", { description })}
+      trigger={
+        <InvoiceActionButton
+          aria-label={t("billing.invoices.removeLine")}
+          size="icon-xs"
+          variant="ghost"
+        >
+          <XCircleIcon className="text-muted-foreground size-3.5" />
+        </InvoiceActionButton>
+      }
+    />
+  );
+};
+
 const InvoiceLegacyEntries = ({
   invoice,
+  editable,
   onRemoveEntry,
   onRemoveExpense,
 }: {
   invoice: InvoiceData;
-  onRemoveEntry: (id: string) => void;
-  onRemoveExpense: (id: string) => void;
+  editable: boolean;
+  onRemoveEntry: (id: string) => Promise<unknown>;
+  onRemoveExpense: (id: string) => Promise<unknown>;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const invoiceStatus = invoice.status;
 
   return (
     <>
@@ -758,7 +973,7 @@ const InvoiceLegacyEntries = ({
             {t("billing.invoices.noEntries")}
           </div>
         ) : (
-          <InvoiceEntryTable editable={invoiceStatus === "draft"}>
+          <InvoiceEntryTable editable={editable}>
             {invoice.timeEntries.map((entry) => (
               <TableRow key={entry.id}>
                 <TableCell className="whitespace-normal">
@@ -776,27 +991,18 @@ const InvoiceLegacyEntries = ({
                   {entry.invoiceNarrative ?? entry.narrative}
                 </TableCell>
                 <TableCell align="end" numeric>
-                  {format.number(entry.billedMinutes / 60, {
-                    style: "unit",
-                    unit: "hour",
-                    unitDisplay: "short",
-                    minimumFractionDigits: 1,
-                    maximumFractionDigits: 1,
-                  })}
+                  {formatHours(entry.billedMinutes / 60)}
                 </TableCell>
                 <TableCell align="end" numeric>
                   {formatCurrencyAmount(timeEntryAmount(entry), entry.currency)}
                 </TableCell>
-                {invoiceStatus === "draft" && (
+                {editable && (
                   <TableCell>
-                    <Button
-                      aria-label={t("common.remove")}
-                      onClick={() => onRemoveEntry(entry.id)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <XCircleIcon className="text-muted-foreground size-3.5" />
-                    </Button>
+                    <RemoveLegacyEntryAction
+                      description={entry.invoiceNarrative ?? entry.narrative}
+                      entryId={entry.id}
+                      onRemove={onRemoveEntry}
+                    />
                   </TableCell>
                 )}
               </TableRow>
@@ -807,12 +1013,7 @@ const InvoiceLegacyEntries = ({
 
       {/* Expenses */}
       {invoice.expenses.length > 0 && (
-        <div className="rounded-lg border">
-          <div className="flex items-center justify-between border-b px-4 py-3">
-            <h3 className="text-sm font-medium">
-              {t("billing.invoices.linkedExpenses")}
-            </h3>
-          </div>
+        <BillingCard title={t("billing.invoices.linkedExpenses")}>
           <ScrollArea className="h-auto">
             <Table inset="card" scroll="parent">
               <TableHeader>
@@ -821,7 +1022,7 @@ const InvoiceLegacyEntries = ({
                   <TableHead>{t("common.date")}</TableHead>
                   <TableHead>{t("common.description")}</TableHead>
                   <TableHead align="end">{t("billing.amount")}</TableHead>
-                  {invoiceStatus === "draft" && <TableHead className="w-10" />}
+                  {editable && <TableHead className="w-10" />}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -850,16 +1051,15 @@ const InvoiceLegacyEntries = ({
                         expense.currency,
                       )}
                     </TableCell>
-                    {invoiceStatus === "draft" && (
+                    {editable && (
                       <TableCell>
-                        <Button
-                          aria-label={t("common.remove")}
-                          onClick={() => onRemoveExpense(expense.id)}
-                          size="icon-xs"
-                          variant="ghost"
-                        >
-                          <XCircleIcon className="text-muted-foreground size-3.5" />
-                        </Button>
+                        <RemoveLegacyEntryAction
+                          description={
+                            expense.invoiceDescription ?? expense.description
+                          }
+                          entryId={expense.id}
+                          onRemove={onRemoveExpense}
+                        />
                       </TableCell>
                     )}
                   </TableRow>
@@ -867,7 +1067,7 @@ const InvoiceLegacyEntries = ({
               </TableBody>
             </Table>
           </ScrollArea>
-        </div>
+        </BillingCard>
       )}
     </>
   );
@@ -895,6 +1095,7 @@ function InvoiceLinkControls({
   setSendDialog,
   workspaceId,
 }: InvoiceLinkControlsProps) {
+  const t = useTranslations();
   const admission = useCallerFeatureAdmission(CALLER_FEATURE.invoiceLinks);
   if (!canUpdateInvoice) {
     return null;
@@ -926,7 +1127,14 @@ function InvoiceLinkControls({
         }}
         open={admission !== undefined && sendDialog.type === "open"}
       >
-        <DialogPopup className="max-w-md">
+        <DialogPopup
+          aria-label={
+            invoiceNumber === null
+              ? undefined
+              : t("billing.invoices.sending.title", { number: invoiceNumber })
+          }
+          className="max-w-md"
+        >
           {admission !== undefined &&
           sendDialog.type === "open" &&
           invoiceNumber !== null ? (
@@ -944,130 +1152,6 @@ function InvoiceLinkControls({
     </>
   );
 }
-
-const InvoiceActions = ({
-  hasUnsavedLineEdits,
-  invoiceStatus,
-  onTransition,
-  onEdit,
-  onSend,
-}: {
-  hasUnsavedLineEdits: boolean;
-  invoiceStatus: InvoiceStatus;
-  onTransition: (
-    action: "finalize" | "send" | "void" | "revert_to_draft",
-  ) => void;
-  onEdit: () => void;
-  onSend: () => void;
-}) => {
-  const t = useTranslations("billing.invoices");
-  const rootT = useTranslations();
-  const canUpdateInvoice = usePermissions({ invoice: ["update"] });
-
-  switch (invoiceStatus) {
-    case "draft":
-      return (
-        <>
-          {canUpdateInvoice && (
-            <Button onClick={onEdit} size="sm" variant="outline">
-              <EditIcon className="size-3.5" />
-              {t("editInvoice")}
-            </Button>
-          )}
-          {canUpdateInvoice && (
-            <Button
-              disabled={hasUnsavedLineEdits}
-              disabledReason={t("unsavedLineEdits")}
-              onClick={() => onTransition("finalize")}
-              size="sm"
-              variant="outline"
-            >
-              <CheckIcon className="size-3.5" />
-              {t("finalize")}
-            </Button>
-          )}
-        </>
-      );
-    case "finalized":
-      return (
-        <>
-          {canUpdateInvoice && (
-            <CallerFeatureGate feature={CALLER_FEATURE.invoiceLinks}>
-              {(admission) => (
-                <SendInvoiceButton
-                  admission={admission}
-                  onSend={onSend}
-                  variant="outline"
-                  label={t("send")}
-                />
-              )}
-            </CallerFeatureGate>
-          )}
-          {canUpdateInvoice && (
-            <Button
-              onClick={() => onTransition("send")}
-              size="sm"
-              variant="ghost"
-            >
-              <CheckIcon className="size-3.5" />
-              {t("markSent")}
-            </Button>
-          )}
-          {canUpdateInvoice && (
-            <Button
-              onClick={() => onTransition("revert_to_draft")}
-              size="sm"
-              variant="ghost"
-            >
-              <UndoIcon className="size-3.5" />
-              {rootT("billing.revertToDraft")}
-            </Button>
-          )}
-          {canUpdateInvoice && (
-            <ConfirmAction
-              description={t("confirmVoid")}
-              onConfirm={() => onTransition("void")}
-            >
-              <Button size="sm" variant="destructive">
-                <XCircleIcon className="size-3.5" />
-                {t("void")}
-              </Button>
-            </ConfirmAction>
-          )}
-        </>
-      );
-    // Payments are recorded in the payments section; paid follows from them.
-    case "sent":
-    case "paid":
-      return canUpdateInvoice ? (
-        <>
-          <CallerFeatureGate feature={CALLER_FEATURE.invoiceLinks}>
-            {(admission) => (
-              <SendInvoiceButton
-                admission={admission}
-                onSend={onSend}
-                variant="ghost"
-                label={t("sendByEmail")}
-              />
-            )}
-          </CallerFeatureGate>
-          <ConfirmAction
-            description={t("confirmVoid")}
-            onConfirm={() => onTransition("void")}
-          >
-            <Button size="sm" variant="destructive">
-              <XCircleIcon className="size-3.5" />
-              {t("void")}
-            </Button>
-          </ConfirmAction>
-        </>
-      ) : null;
-    case "void":
-      return null;
-    default:
-      return null;
-  }
-};
 
 const INVOICE_NUMBER_MAX_LENGTH = 64;
 
@@ -1104,8 +1188,15 @@ const EditInvoiceForm = ({
   notes: string;
   onClose: () => void;
 }) => {
+  const id = useId();
   const t = useTranslations();
   const queryClient = useQueryClient();
+  const isMounted = useIsMounted();
+  const block = useInvoiceBlock();
+  const flight = useSharedFlight([
+    ...invoicesKeys.byId(workspaceId, invoiceId),
+    "editInvoice",
+  ]);
   // Held for as long as the form is open: an edit is a difference from what the
   // form opened with, not from a newer invoice that arrived meanwhile.
   const [openingValues] = useState({
@@ -1166,7 +1257,10 @@ const EditInvoiceForm = ({
             }),
             "invoices.invalidate",
           );
-          onClose();
+          // A dialog closed during the save may have been opened again.
+          if (isMounted()) {
+            onClose();
+          }
         });
       },
     }),
@@ -1184,12 +1278,16 @@ const EditInvoiceForm = ({
       errors={formErrors}
       onSubmit={(e) => {
         e.preventDefault();
-        detached(form.handleSubmit(), "invoices.submit");
+        if (block !== undefined) {
+          return;
+        }
+        detached(
+          flight.run(async () => await form.handleSubmit()),
+          "invoices.submit",
+        );
       }}
     >
-      <h2 className="text-sm font-semibold">
-        {t("billing.invoices.editInvoice")}
-      </h2>
+      <DialogTitle size="sm">{t("billing.invoices.editInvoice")}</DialogTitle>
       <form.Field name="invoiceNumber">
         {(field) => (
           <Field name={field.name}>
@@ -1203,14 +1301,20 @@ const EditInvoiceForm = ({
           </Field>
         )}
       </form.Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <form.Field name="invoiceDate">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("billing.invoices.invoiceDate")}</Label>
+              <Label id={`${id}-invoiceDate`} render={<span />}>
+                {t("billing.invoices.invoiceDate")}
+              </Label>
               <DatePickerPopover
+                day="organization"
+                labelledBy={`${id}-invoiceDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
+                yearlessDate="latest"
+                variant="field"
               />
               <FieldError />
             </Field>
@@ -1219,10 +1323,16 @@ const EditInvoiceForm = ({
         <form.Field name="dueDate">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("billing.invoices.dueDate")}</Label>
+              <Label id={`${id}-dueDate`} render={<span />}>
+                {t("billing.invoices.dueDate")}
+              </Label>
               <DatePickerPopover
+                day="organization"
+                labelledBy={`${id}-dueDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
+                yearlessDate="next"
+                variant="field"
               />
               <FieldError />
             </Field>
@@ -1271,34 +1381,15 @@ const EditInvoiceForm = ({
           </Field>
         )}
       </form.Field>
+      <InvoiceBlockNotice />
       <div className="flex justify-end gap-2">
         <Button onClick={onClose} type="button" variant="ghost">
           {t("common.cancel")}
         </Button>
-        <form.Subscribe selector={(s) => s.isSubmitting}>
-          {(isSubmitting) => (
-            <Button loading={isSubmitting} type="submit">
-              {t("common.save")}
-            </Button>
-          )}
-        </form.Subscribe>
+        <InvoiceActionButton loading={flight.pending} type="submit">
+          {t("common.save")}
+        </InvoiceActionButton>
       </div>
     </Form>
   );
 };
-
-const SendInvoiceButton = ({
-  onSend,
-  variant,
-  label,
-}: {
-  admission: FeatureAdmission<"invoice-links">;
-  onSend: () => void;
-  variant: "outline" | "ghost";
-  label: string;
-}) => (
-  <Button onClick={onSend} size="sm" variant={variant}>
-    <SendIcon className="size-3.5" />
-    {label}
-  </Button>
-);

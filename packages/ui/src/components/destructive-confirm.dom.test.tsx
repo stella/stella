@@ -1,0 +1,408 @@
+import { useState } from "react";
+
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import type { DestructiveConfirmOutcome } from "./destructive-confirm-dialog";
+
+GlobalRegistrator.register();
+const previousActEnvironment: unknown = Reflect.get(
+  globalThis,
+  "IS_REACT_ACT_ENVIRONMENT",
+);
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const { act, cleanup, fireEvent, render, waitFor, within } =
+  await import("@testing-library/react");
+const { Button } = await import("./button");
+const { DestructiveConfirm, DestructiveConfirmDialog } =
+  await import("./destructive-confirm-dialog");
+const { stellaToast } = await import("./toast");
+
+afterEach(() => {
+  mock.restore();
+  cleanup();
+});
+
+afterAll(async () => {
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
+  await unregisterDomEnvironment();
+});
+
+const page = () => within(document.body);
+const button = (name: string) => page().getByRole("button", { name });
+const isOpen = () => page().queryByRole("alertdialog") !== null;
+
+const refused = (message: string) => ({ type: "failed", message }) as const;
+
+const openDialog = async (
+  onConfirm: () => Promise<DestructiveConfirmOutcome>,
+) => {
+  render(
+    <DestructiveConfirm
+      cancelLabel="Cancel"
+      confirmLabel="Delete rate table"
+      description="Its 3 rates go with it."
+      describeFailure={() => "Not deleted. Try again."}
+      onConfirm={onConfirm}
+      title="Delete Standard 2026?"
+      trigger={<Button>Open</Button>}
+    />,
+  );
+  fireEvent.click(button("Open"));
+  await page().findByRole("alertdialog", { name: "Delete Standard 2026?" });
+};
+
+describe("DestructiveConfirm", () => {
+  test("runs nothing when cancelled", async () => {
+    const onConfirm = mock(async () => "done" as const);
+    await openDialog(onConfirm);
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  test("runs once for two presses, and closes only when it settles", async () => {
+    const write = Promise.withResolvers<DestructiveConfirmOutcome>();
+    const onConfirm = mock(async () => await write.promise);
+    await openDialog(onConfirm);
+    const confirm = button("Delete rate table");
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(isOpen()).toBe(true);
+    await act(async () => {
+      write.resolve("done");
+      await write.promise;
+    });
+    await waitFor(() => expect(isOpen()).toBe(false));
+  });
+
+  test("keeps a failure on screen and can run again", async () => {
+    const onConfirm = mock(async () => "done" as const);
+    onConfirm.mockImplementationOnce(async () => {
+      throw new TypeError("refused");
+    });
+    await openDialog(onConfirm);
+    fireEvent.click(button("Delete rate table"));
+    const alert = await page().findByRole("alert");
+    expect(alert.textContent).toBe("Not deleted. Try again.");
+    expect(isOpen()).toBe(true);
+    fireEvent.click(button("Delete rate table"));
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  test("shows a failure the action reports without throwing", async () => {
+    await openDialog(async () => refused("It is in use."));
+    fireEvent.click(button("Delete rate table"));
+    const alert = await page().findByRole("alert");
+    expect(alert.textContent).toBe("It is in use.");
+    expect(isOpen()).toBe(true);
+  });
+
+  test("stays open without its own message when the caller shows why", async () => {
+    await openDialog(async () => "keep-open");
+    await act(async () => {
+      button("Delete rate table").click();
+    });
+    expect(isOpen()).toBe(true);
+    expect(page().queryByRole("alert")).toBeNull();
+  });
+
+  test("one item's late failure is said in a toast, never to the next item", async () => {
+    const toast = spyOn(stellaToast, "add").mockReturnValue("toast");
+    const first = Promise.withResolvers<DestructiveConfirmOutcome>();
+    const second = mock(async () => refused("Second."));
+    const dialog = (item: "first" | "second" | null) => (
+      <DestructiveConfirm
+        cancelLabel="Cancel"
+        confirmLabel="Delete rate"
+        description="This cannot be undone."
+        describeFailure={() => "Not deleted. Try again."}
+        onConfirm={item === "second" ? second : async () => await first.promise}
+        onOpenChange={() => undefined}
+        open={item !== null}
+        title={`Delete ${item ?? "nothing"}?`}
+      />
+    );
+    const { rerender } = render(dialog("first"));
+    fireEvent.click(button("Delete rate"));
+    rerender(dialog(null));
+    rerender(dialog("second"));
+    await act(async () => {
+      first.resolve(refused("First."));
+      await first.promise;
+    });
+    expect(page().queryByRole("alert") === null).toBe(true);
+    expect(toast.mock.calls).toEqual([[{ title: "First.", type: "error" }]]);
+
+    fireEvent.click(button("Delete rate"));
+    await page().findByRole("alert");
+    expect(second).toHaveBeenCalledTimes(1);
+
+    rerender(dialog(null));
+    rerender(dialog("first"));
+    expect(page().queryByRole("alert") === null).toBe(true);
+  });
+});
+
+type ControlledProps = {
+  onConfirm: () => Promise<DestructiveConfirmOutcome>;
+};
+const Controlled = ({ onConfirm }: ControlledProps) => {
+  const [open, setOpen] = useState(true);
+  return (
+    <DestructiveConfirm
+      alternative={{ label: "Keep history", onConfirm }}
+      cancelLabel="Cancel"
+      confirmLabel="Delete matter"
+      describeFailure={() => "Not deleted."}
+      description="Its documents go with it."
+      onConfirm={onConfirm}
+      onOpenChange={setOpen}
+      open={open}
+      title="Delete matter?"
+    />
+  );
+};
+const Typed = ({ onConfirm }: ControlledProps) => {
+  const [open, setOpen] = useState(true);
+  return (
+    <DestructiveConfirmDialog
+      cancelLabel="Cancel"
+      confirmation="Example matter"
+      confirmLabel="Delete matter"
+      describeFailure={() => "Not deleted."}
+      description="Its documents go with it."
+      inputLabel="Type the name"
+      onConfirm={onConfirm}
+      onOpenChange={setOpen}
+      open={open}
+      title="Delete matter?"
+    />
+  );
+};
+
+/** Every way out of a dialog that a person has. */
+const tryToLeave = () => {
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  fireEvent.keyDown(page().getByRole("alertdialog"), { key: "Escape" });
+  fireEvent.click(button("Cancel"));
+  const outside = document.querySelector('[data-slot="alert-dialog-backdrop"]');
+  for (const target of [outside ?? document.body, document.body]) {
+    fireEvent.pointerDown(target);
+    fireEvent.mouseDown(target);
+    fireEvent.pointerUp(target);
+    fireEvent.click(target);
+  }
+};
+
+describe.each([
+  { name: "DestructiveConfirm", Dialog: Controlled },
+  { name: "DestructiveConfirmDialog", Dialog: Typed },
+])("$name while its action runs", ({ Dialog }) => {
+  test("cannot be left or started again, and can be left afterwards", async () => {
+    const write = Promise.withResolvers<DestructiveConfirmOutcome>();
+    const onConfirm = mock(async () => await write.promise);
+    render(<Dialog onConfirm={onConfirm} />);
+    const typed = page().queryByRole("textbox");
+    if (typed !== null) {
+      fireEvent.change(typed, { target: { value: "Example matter" } });
+    }
+    fireEvent.click(button("Delete matter"));
+    await waitFor(() =>
+      expect(button("Cancel")).toHaveProperty("disabled", true),
+    );
+
+    tryToLeave();
+    expect(isOpen()).toBe(true);
+    fireEvent.click(page().getByRole("button", { name: /Delete matter/u }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      write.resolve(refused("It is in use."));
+      await write.promise;
+    });
+    expect(page().getByRole("alert").textContent).toBe("It is in use.");
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the other way on", () => {
+  test("runs under the same rule and says its own failure", async () => {
+    const write = Promise.withResolvers<DestructiveConfirmOutcome>();
+    const onConfirm = mock(async () => await write.promise);
+    render(<Controlled onConfirm={onConfirm} />);
+    fireEvent.click(button("Keep history"));
+    tryToLeave();
+    fireEvent.click(button("Delete matter"));
+    expect(isOpen()).toBe(true);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      write.resolve(refused("It is in use."));
+      await write.promise;
+    });
+    expect(page().getByRole("alert").textContent).toBe("It is in use.");
+  });
+});
+
+describe("DestructiveConfirmDialog", () => {
+  test("runs once, stays open on a failure and forgets the typed name", async () => {
+    const write = Promise.withResolvers<DestructiveConfirmOutcome>();
+    const onConfirm = mock(async () => await write.promise);
+    const dialog = (open: boolean) => (
+      <DestructiveConfirmDialog
+        cancelLabel="Cancel"
+        confirmation="Example matter"
+        confirmLabel="Delete matter"
+        description="Its documents go with it."
+        describeFailure={() => "It was not deleted."}
+        inputLabel="Type the name"
+        onConfirm={onConfirm}
+        onOpenChange={() => undefined}
+        open={open}
+        title="Delete matter"
+      />
+    );
+    const { rerender } = render(dialog(true));
+    fireEvent.change(page().getByRole("textbox"), {
+      target: { value: "Example matter" },
+    });
+    const confirm = button("Delete matter");
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      write.resolve(refused("It is in use."));
+      await write.promise;
+    });
+    expect(isOpen()).toBe(true);
+    expect(page().getByRole("alert").textContent).toBe("It is in use.");
+    rerender(dialog(false));
+    rerender(dialog(true));
+    expect(page().queryByRole("alert") === null).toBe(true);
+    expect(page().getByRole("textbox")).toHaveProperty("value", "");
+  });
+});
+
+describe("a dialog whose part of the page goes away", () => {
+  const Page = ({
+    onConfirm,
+    shown,
+  }: {
+    onConfirm: () => Promise<DestructiveConfirmOutcome>;
+    shown: boolean;
+  }) => {
+    const [open, setOpen] = useState(false);
+    return shown ? (
+      <>
+        <Button onClick={() => setOpen(true)}>Open</Button>
+        <DestructiveConfirm
+          cancelLabel="Cancel"
+          confirmLabel="Delete all"
+          description="This cannot be undone."
+          describeFailure={() => "Not deleted. Try again."}
+          onConfirm={onConfirm}
+          onOpenChange={setOpen}
+          open={open}
+          title="Delete everything?"
+        />
+      </>
+    ) : null;
+  };
+
+  test("does not ask again by itself when that part comes back", async () => {
+    const write = Promise.withResolvers<DestructiveConfirmOutcome>();
+    const onConfirm = async () => await write.promise;
+    const { rerender } = render(<Page onConfirm={onConfirm} shown />);
+    fireEvent.click(button("Open"));
+    fireEvent.click(button("Delete all"));
+    rerender(<Page onConfirm={onConfirm} shown={false} />);
+    await act(async () => {
+      write.resolve("done");
+      await write.promise;
+    });
+    rerender(<Page onConfirm={onConfirm} shown />);
+    expect(isOpen()).toBe(false);
+    fireEvent.click(button("Open"));
+    expect(isOpen()).toBe(true);
+  });
+
+  test("reports closing once when the answer takes that part away", async () => {
+    const onOpenChange = mock(() => undefined);
+    const Item = () => {
+      const [state, setState] = useState<"idle" | "asking" | "gone">("idle");
+      return state === "gone" ? null : (
+        <>
+          <Button onClick={() => setState("asking")}>Open</Button>
+          <DestructiveConfirm
+            cancelLabel="Cancel"
+            confirmLabel="Delete all"
+            description="This cannot be undone."
+            describeFailure={() => "Not deleted. Try again."}
+            onConfirm={async () => "done"}
+            onOpenChange={() => {
+              onOpenChange();
+              setState("gone");
+            }}
+            open={state === "asking"}
+            title="Delete everything?"
+          />
+        </>
+      );
+    };
+    render(<Item />);
+    fireEvent.click(button("Open"));
+    await act(async () => {
+      fireEvent.click(button("Delete all"));
+    });
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+  });
+
+  test("leaves the caller's state alone when that state took it away", () => {
+    const Steps = () => {
+      const [step, setStep] = useState<"ask" | "next" | null>("ask");
+      return (
+        <>
+          <Button onClick={() => setStep("next")}>Next</Button>
+          {step === "ask" && (
+            <DestructiveConfirm
+              cancelLabel="Cancel"
+              confirmLabel="Delete all"
+              description="This cannot be undone."
+              describeFailure={() => "Not deleted. Try again."}
+              onConfirm={async () => "done"}
+              onOpenChange={() => setStep(null)}
+              open
+              title="Delete everything?"
+            />
+          )}
+          <output>{step}</output>
+        </>
+      );
+    };
+    render(<Steps />);
+    fireEvent.click(page().getByText("Next"));
+    expect(page().getByRole("status", { hidden: true }).textContent).toBe(
+      "next",
+    );
+  });
+});

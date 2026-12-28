@@ -97,6 +97,12 @@ If the database transaction fails after an S3 object has been
 written, the orphaned S3 object is immediately deleted in the
 error handler.
 
+A document uploaded to read contacts from is kept only for that reading. An
+hourly job (`contacts.sweepExtractionUploads`) deletes the object, then its
+row, from 15 minutes after the upload expires, whether it was used or not.
+A legal hold covers a matter or a document; such an upload belongs to neither,
+so a hold does not extend its retention.
+
 ### Template deletion
 
 Handler: `apps/api/src/handlers/templates/delete.ts`
@@ -124,6 +130,7 @@ Handler: `apps/api/src/handlers/templates/delete.ts`
 | ----------------------------------- | ------------------------------------------------------------ |
 | Workspace content (entities, files) | Until explicitly deleted by the user or workspace owner      |
 | Unpublished desktop edits           | 30 days after the session expires or is refused              |
+| Uploads to read contacts from       | Deleted within about an hour and a half of the upload        |
 | User sessions                       | Managed by `better-auth`; sessions expire per configured TTL |
 | Application logs                    | Per hosting provider retention policy                        |
 

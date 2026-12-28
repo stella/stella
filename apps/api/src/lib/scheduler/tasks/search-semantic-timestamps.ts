@@ -7,8 +7,18 @@ import type { SchedulerPayload } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
-import { upsertSearchDocument } from "@/api/lib/search/index-entity";
+import { brandPersistedEntityId } from "@/api/lib/safe-id-boundaries";
+import {
+  readStoredCursor,
+  rowIdCursor,
+} from "@/api/lib/scheduler/due-row-walk";
+import type {
+  SchedulerDb,
+  SchedulerTask,
+  SchedulerTaskContext,
+} from "@/api/lib/scheduler/types";
+import { getSearchMaintenance } from "@/api/lib/search/provider";
+import type { SearchMaintenance } from "@/api/lib/search/types";
 
 export const REPAIR_SEARCH_SEMANTIC_TIMESTAMPS_TASK =
   "search.repairSemanticTimestamps" as const;
@@ -32,9 +42,10 @@ type RepairPageRow = {
 
 type RepairSearchSemanticTimestampsOptions = {
   db: Pick<SchedulerDb, "execute">;
-  indexEntity?: typeof upsertSearchDocument;
+  indexEntity?: SearchMaintenance["indexEntity"];
   jobId: string;
   leaseToken: string;
+  logger: Pick<SchedulerTaskContext["logger"], "warn">;
   now?: Date;
   payload: SchedulerPayload | null;
   signal: AbortSignal;
@@ -53,7 +64,6 @@ type RepairSearchSemanticTimestampsOutcome =
 
 type RepairState = {
   cleanPasses: number;
-  cursor: string | null;
   dirty: boolean;
   pass: RepairPass;
   passStartedAt: string | null;
@@ -65,7 +75,6 @@ const validTimestampString = (value: unknown): value is string =>
   Result.try(() => Temporal.Instant.from(value)).isOk();
 
 const repairState = (payload: SchedulerPayload | null): RepairState => {
-  const cursor = payload?.["cursor"];
   const pass =
     payload?.["pass"] === REPAIR_PASS.verify
       ? REPAIR_PASS.verify
@@ -81,7 +90,6 @@ const repairState = (payload: SchedulerPayload | null): RepairState => {
       cleanPasses >= 0
         ? Math.min(cleanPasses, REQUIRED_CLEAN_VERIFICATION_PASSES)
         : 0,
-    cursor: typeof cursor === "string" ? cursor : null,
     dirty: pass === REPAIR_PASS.verify && payload?.["dirty"] === true,
     pass,
     passStartedAt:
@@ -98,11 +106,13 @@ const repairState = (payload: SchedulerPayload | null): RepairState => {
 export const repairSearchSemanticTimestamps = async ({
   jobId,
   leaseToken,
+  logger,
   now = new Date(),
   payload,
   signal,
   db,
-  indexEntity = upsertSearchDocument,
+  indexEntity = async (entityId) =>
+    await getSearchMaintenance().indexEntity(entityId),
 }: RepairSearchSemanticTimestampsOptions): Promise<RepairSearchSemanticTimestampsOutcome> => {
   const isAborted = () => signal.aborted;
   if (isAborted()) {
@@ -110,6 +120,13 @@ export const repairSearchSemanticTimestamps = async ({
   }
 
   const state = repairState(payload);
+  const cursor = readStoredCursor(
+    { job: { id: jobId }, logger },
+    {
+      stored: payload?.["cursor"],
+      decode: rowIdCursor(brandPersistedEntityId),
+    },
+  );
   // audit: skip — this changes only a derived search projection; the
   // scheduler run and versioned job cursor are the durable operator trail.
   const pageRows = await db.execute<RepairPageRow>(sql`
@@ -127,7 +144,7 @@ export const repairSearchSemanticTimestamps = async ({
         ) AS has_preview_passage
       FROM entities e
       LEFT JOIN search_documents sd ON sd.entity_id = e.id
-      WHERE ${state.cursor === null ? sql`TRUE` : sql`e.id > ${state.cursor}::uuid`}
+      WHERE ${cursor === null ? sql`TRUE` : sql`e.id > ${cursor}::uuid`}
         AND e.current_version_id IS NOT NULL
         -- A parked repair (next_attempt_at = infinity) is a permanently
         -- failing projection; retrying it inline every pass would loop
@@ -244,7 +261,7 @@ export const repairSearchSemanticTimestamps = async ({
     await db.execute(sql`
       UPDATE scheduler_jobs
       SET payload = jsonb_build_object(
-        'cursor', ${state.cursor}::text,
+        'cursor', ${cursor}::text,
         'pass', ${REPAIR_PASS.verify}::text,
         'dirty', true,
         'cleanPasses', 0,
@@ -350,6 +367,7 @@ export const repairSearchSemanticTimestampsTask: SchedulerTask = async ({
     leaseToken:
       job.lockedBy ??
       panic("Search timestamp repair task requires an active scheduler lease"),
+    logger,
     payload: job.payload,
     signal,
   });

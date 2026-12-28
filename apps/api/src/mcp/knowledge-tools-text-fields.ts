@@ -1,5 +1,11 @@
+import { panic } from "better-result";
+
+import type { ConditionNode, Operand } from "@stll/conditions";
+
+import type { ScalarPropertyContent } from "@/api/db/schema-validators";
 import type { ClauseBody, ClauseRun } from "@/api/lib/clauses/types";
 import type {
+  AskManual,
   Position,
   PositionStandard,
   Tiers,
@@ -7,7 +13,11 @@ import type {
 import {
   defineTextFieldSpec,
   deriveTextFieldPaths,
+  listTextUnits,
   nestTextFieldSpecs,
+  type TextUnit,
+  textUnit,
+  textUnitTextFieldSpec,
 } from "@/api/mcp/text-field-spec";
 import type { McpTextFieldSpec } from "@/api/mcp/tool-types";
 
@@ -22,19 +32,6 @@ import type { McpTextFieldSpec } from "@/api/mcp/tool-types";
 // reads each spec's static `path`, never `scope`, so the placeholder never
 // affects the declaration.
 
-/**
- * Normalized read/write pair over one tenant-authored text unit. A clause
- * body paragraph's text and its optional inline runs' text both become one
- * unit apiece, so `clauseBodyTextFieldSpec` below can redact a whole body
- * (paragraphs + runs) as a single spec instead of re-deriving that shape at
- * every call site (clause body, clause variant bodies, standalone version
- * body).
- */
-type TextUnit = {
-  read: () => string | null | undefined;
-  write: (value: string) => void;
-};
-
 /** A paragraph's inline runs, or an empty list when it has none. */
 const clauseParagraphRuns = (
   paragraph: ClauseBody[number],
@@ -45,20 +42,35 @@ const clauseParagraphRuns = (
   return paragraph.runs;
 };
 
+/** Style names and directive expressions are the author's words as well. */
 const clauseBodyTextUnits = (body: ClauseBody): readonly TextUnit[] =>
   body.flatMap((paragraph): TextUnit[] => [
-    {
-      read: () => paragraph.text,
-      write: (value) => {
+    textUnit(
+      () => paragraph.text,
+      (value) => {
         paragraph.text = value;
       },
-    },
-    ...clauseParagraphRuns(paragraph).map((run) => ({
-      read: () => run.text,
-      write: (value: string) => {
-        run.text = value;
+    ),
+    ...clauseParagraphRuns(paragraph).map((run) =>
+      textUnit(
+        () => run.text,
+        (value) => {
+          run.text = value;
+        },
+      ),
+    ),
+    textUnit(
+      () => paragraph.style,
+      (value) => {
+        paragraph.style = value;
       },
-    })),
+    ),
+    textUnit(
+      () => paragraph.directiveExpression,
+      (value) => {
+        paragraph.directiveExpression = value;
+      },
+    ),
   ]);
 
 /**
@@ -77,14 +89,10 @@ export const clauseBodyTextFieldSpec = <TPayload>({
   organizationId: string;
   path: string;
 }): McpTextFieldSpec<TPayload> =>
-  defineTextFieldSpec({
+  textUnitTextFieldSpec({
     path,
-    items: (payload: TPayload) => clauseBodyTextUnits(body(payload)),
-    scope: () => organizationId,
-    read: (unit: TextUnit) => unit.read(),
-    apply: (unit: TextUnit, value) => {
-      unit.write(value);
-    },
+    scopeId: organizationId,
+    units: (payload: TPayload) => clauseBodyTextUnits(body(payload)),
   });
 
 export const CLAUSE_BODY_TEXT_FIELD_PATH = "clauses[].detail.body[].text";
@@ -204,14 +212,22 @@ export const variantLabelTextFieldSpecs = (
   }),
 ];
 
+/** Every place `clauseBodyTextUnits` reads in the paragraphs at `path`. */
+const clauseParagraphTextPaths = (path: string): string[] => {
+  const paragraph = path.slice(0, path.lastIndexOf(".") + 1);
+  return ["text", "runs[].text", "style", "directiveExpression"].map(
+    (key) => `${paragraph}${key}`,
+  );
+};
+
 export const LIST_CLAUSES_TEXT_FIELD_PATHS = [
   ...deriveTextFieldPaths(clauseListTextFieldSpecs("")),
   ...deriveTextFieldPaths(categoryListTextFieldSpecs("")),
   ...deriveTextFieldPaths(clauseCoreTextFieldSpecs("")),
-  CLAUSE_BODY_TEXT_FIELD_PATH,
+  ...clauseParagraphTextPaths(CLAUSE_BODY_TEXT_FIELD_PATH),
   ...deriveTextFieldPaths(variantLabelTextFieldSpecs("")),
-  CLAUSE_VARIANT_BODY_TEXT_FIELD_PATH,
-  CLAUSE_VERSION_BODY_TEXT_FIELD_PATH,
+  ...clauseParagraphTextPaths(CLAUSE_VARIANT_BODY_TEXT_FIELD_PATH),
+  ...clauseParagraphTextPaths(CLAUSE_VERSION_BODY_TEXT_FIELD_PATH),
 ];
 
 // --- list_playbooks ---------------------------------------------------------
@@ -266,9 +282,7 @@ const tierLadders = (positions: readonly Position[]): readonly Tiers[] =>
 // Ask objects that carry a directly-authored question: every extract position
 // and every graded position on the manual ask variant. The auto variant's
 // derived question is redacted separately (`ask.derived.question`).
-const manualAskItems = (
-  positions: readonly Position[],
-): readonly { question: string }[] =>
+const manualAskItems = (positions: readonly Position[]): readonly AskManual[] =>
   positions.flatMap((position) => {
     if (position.mode === "extract") {
       return [position.ask];
@@ -278,7 +292,7 @@ const manualAskItems = (
 
 const derivedAskItems = (
   positions: readonly Position[],
-): readonly { question: string }[] =>
+): readonly AskManual[] =>
   gradedPositions(positions).flatMap((position) =>
     position.ask.mode === "auto" && position.ask.derived !== undefined
       ? [position.ask.derived]
@@ -338,10 +352,150 @@ const negotiationTalkingPointItems = (
     }));
   });
 
+/** The authored answers a question offers. */
+const answerTextUnits = (content: ScalarPropertyContent): TextUnit[] => {
+  switch (content.type) {
+    case "single-select":
+    case "multi-select":
+      return [
+        ...content.options.map((option) =>
+          textUnit(
+            () => option.value,
+            (value) => {
+              option.value = value;
+            },
+          ),
+        ),
+        textUnit(
+          () => content.fallback,
+          (value) => {
+            content.fallback = value;
+          },
+        ),
+      ];
+    case "file":
+    case "text":
+    case "date":
+    case "int":
+    case "money":
+    case "person":
+      return [];
+    default:
+      content satisfies never;
+      return panic("Unhandled question content type");
+  }
+};
+
+const operandTextUnits = (operand: Operand): TextUnit[] => {
+  switch (operand.type) {
+    case "path":
+      return [
+        textUnit(
+          () => operand.path,
+          (value) => {
+            operand.path = value;
+          },
+        ),
+      ];
+    case "formula":
+      return [
+        textUnit(
+          () => operand.expr,
+          (value) => {
+            operand.expr = value;
+          },
+        ),
+      ];
+    case "literal": {
+      const { value: literal } = operand;
+      if (Array.isArray(literal)) {
+        return listTextUnits(literal);
+      }
+      return typeof literal === "string"
+        ? [
+            textUnit(
+              () => literal,
+              (value) => {
+                operand.value = value;
+              },
+            ),
+          ]
+        : [];
+    }
+    case "property":
+    case "builtin":
+    case "kind":
+      return [];
+    default:
+      operand satisfies never;
+      return panic("Unhandled condition operand");
+  }
+};
+
+/** Every text a condition compares with, however deep it is nested. */
+const conditionTextUnits = (node: ConditionNode): TextUnit[] => {
+  switch (node.type) {
+    case "group":
+      return node.children.flatMap(conditionTextUnits);
+    case "compare":
+      return [...operandTextUnits(node.left), ...operandTextUnits(node.right)];
+    case "predicate": {
+      const { value: payload } = node;
+      return [
+        ...operandTextUnits(node.operand),
+        ...(Array.isArray(payload)
+          ? listTextUnits(payload)
+          : [
+              textUnit(
+                () => payload,
+                (value) => {
+                  node.value = value;
+                },
+              ),
+            ]),
+      ];
+    }
+    default:
+      node satisfies never;
+      return panic("Unhandled condition node");
+  }
+};
+
+type PlaybookScopeText = {
+  documentTypeKey?: string | undefined;
+  perspective?: string | undefined;
+  trigger?: string | undefined;
+};
+
+const PLAYBOOK_SCOPE_TEXTS = [
+  {
+    key: "documentTypeKey",
+    write: (scope: PlaybookScopeText, value: string) => {
+      scope.documentTypeKey = value;
+    },
+  },
+  {
+    key: "perspective",
+    write: (scope: PlaybookScopeText, value: string) => {
+      scope.perspective = value;
+    },
+  },
+  {
+    key: "trigger",
+    write: (scope: PlaybookScopeText, value: string) => {
+      scope.trigger = value;
+    },
+  },
+] as const satisfies readonly {
+  key: keyof PlaybookScopeText;
+  write: (scope: PlaybookScopeText, value: string) => void;
+}[];
+
 type PlaybookDetailPayload = {
   playbook: {
     name: string;
     description: string | null;
+    scope: PlaybookScopeText | null;
     positions: { items: readonly Position[] };
   };
 };
@@ -403,6 +557,40 @@ const playbookDetailTextFieldSpecs = (
       item.question = value;
     },
   }),
+  textUnitTextFieldSpec({
+    path: "playbook.positions.items[].ask.content",
+    scopeId: organizationId,
+    units: (payload) =>
+      manualAskItems(payload.playbook.positions.items).flatMap(({ content }) =>
+        answerTextUnits(content),
+      ),
+  }),
+  textUnitTextFieldSpec({
+    path: "playbook.positions.items[].ask.derived.content",
+    scopeId: organizationId,
+    units: (payload) =>
+      derivedAskItems(payload.playbook.positions.items).flatMap(({ content }) =>
+        answerTextUnits(content),
+      ),
+  }),
+  textUnitTextFieldSpec({
+    path: "playbook.positions.items[].check",
+    scopeId: organizationId,
+    units: (payload) =>
+      gradedPositions(payload.playbook.positions.items).flatMap(({ check }) =>
+        check?.kind === "constraint" ? conditionTextUnits(check.condition) : [],
+      ),
+  }),
+  ...PLAYBOOK_SCOPE_TEXTS.map(({ key, write }) =>
+    defineTextFieldSpec({
+      path: `playbook.scope.${key}`,
+      items: ({ playbook }: PlaybookDetailPayload) =>
+        playbook.scope === null ? [] : [playbook.scope],
+      scope: () => organizationId,
+      read: (scope: PlaybookScopeText) => scope[key],
+      apply: write,
+    }),
+  ),
   defineTextFieldSpec({
     path: "playbook.positions.items[].purpose",
     items: (payload) => gradedPositions(payload.playbook.positions.items),

@@ -1,5 +1,12 @@
 import { useRef, useState } from "react";
 
+import {
+  type MutationKey,
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
+
 import type { useAsyncOwner } from "./use-async-owner";
 
 const FORM_LIFETIME = Symbol("form");
@@ -62,4 +69,38 @@ export const useSingleFlight = (
     pending: active === token,
     isPending: () => inFlight.current === token,
   };
+};
+
+/** A flight every view of one target shares; see `useSharedFlight`. */
+export type SharedFlight = Pick<SingleFlight, "run" | "pending">;
+
+/**
+ * One write at a time to what `key` names, whichever view started it. The
+ * query client holds the flight, so a dialog closed during the request and
+ * opened again, or the page left and visited again, still waits for it. Use it
+ * where the same write sent twice would count twice. There is no `runSettled`:
+ * a `mutate` callback never runs once its view is gone.
+ */
+export const useSharedFlight = (key: MutationKey): SharedFlight => {
+  const queryClient = useQueryClient();
+  const filters = { mutationKey: ["single-flight", ...key], exact: true };
+  const pending = useIsMutating(filters) > 0;
+  const isPending = () => queryClient.isMutating(filters) > 0;
+  const { mutateAsync: hold } = useMutation({
+    mutationKey: filters.mutationKey,
+    // Offline, the write itself fails; the flight must not outlast it.
+    networkMode: "always",
+    mutationFn: async (write: Promise<unknown>) => {
+      await Promise.allSettled([write]);
+    },
+  });
+  const run = async <T>(submit: () => Promise<T>) => {
+    if (isPending()) {
+      return undefined;
+    }
+    const write = submit();
+    await hold(write);
+    return await write;
+  };
+  return { run, pending };
 };

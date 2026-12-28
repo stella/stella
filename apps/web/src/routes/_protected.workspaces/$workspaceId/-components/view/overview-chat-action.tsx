@@ -19,7 +19,7 @@ export const OverviewChatAction = ({
   const requestChatAbout = useRequestChatAbout(workspaceId);
 
   return (
-    <CapabilityAction action={{ capability: "ai" }} surface="control">
+    <CapabilityAction action={{ capability: "chat" }} surface="control">
       {(capabilityProps) => (
         <Button
           {...OVERVIEW_CHAT_BUTTON}

@@ -38,6 +38,10 @@ import { plTkRetention } from "@/api/handlers/case-law/ingestion/retention/sourc
 import { plUodoRetention } from "@/api/handlers/case-law/ingestion/retention/sources/pl-uodo";
 import { plUokikRetention } from "@/api/handlers/case-law/ingestion/retention/sources/pl-uokik";
 import { skCourtsRetention } from "@/api/handlers/case-law/ingestion/retention/sources/sk-courts";
+import {
+  skNssIndexRetention,
+  skNssSentencesRetention,
+} from "@/api/handlers/case-law/ingestion/retention/sources/sk-nss-index";
 import { skUsRetention } from "@/api/handlers/case-law/ingestion/retention/sources/sk-us";
 import { ukFclRetention } from "@/api/handlers/case-law/ingestion/retention/sources/uk-fcl";
 import { usCourtlistenerRetention } from "@/api/handlers/case-law/ingestion/retention/sources/us-courtlistener";
@@ -87,6 +91,8 @@ const RETENTION_POLICIES = {
   [ADAPTER_KEYS.CZ_ISIR]: czIsirRetention,
   [ADAPTER_KEYS.BR_TST]: brTstRetention,
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: usCourtlistenerRetention,
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: skNssIndexRetention,
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: skNssSentencesRetention,
 } as const satisfies Record<AdapterKey | ImportSourceKey, RetentionPolicy>;
 
 /** The map as a stored `adapter_key` addresses it: an arbitrary string. */

@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { WORKFLOW_REASON_MAX_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   HistoryIcon,
   InboxIcon,
@@ -32,6 +32,7 @@ import {
 } from "@/components/inspector/inspector-tabs-store";
 import { taskTabDetailOptions } from "@/components/inspector/task-tab-query";
 import { ItemTypeSelect } from "@/components/workspaces/tasks/item-type-select";
+import { TaskComments } from "@/components/workspaces/tasks/task-comments";
 import { notifyTaskCompletion } from "@/components/workspaces/tasks/task-completion-toast";
 import {
   isListItemType,
@@ -85,9 +86,9 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
-import { localISODate } from "@/lib/local-iso-date";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
+import { useIsPastOrganizationDay } from "@/lib/organization/organization-today";
 import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -140,6 +141,7 @@ const TaskDetailPanelContent = ({
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
   const { id: userId, activeOrganizationId } = useAuthenticatedUser();
+  const isPast = useIsPastOrganizationDay();
 
   const {
     data: task,
@@ -177,6 +179,11 @@ const TaskDetailPanelContent = ({
         .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .patch({
           ...taskUpdateBody(update),
+          expectedUpdatedAt:
+            update.expectedUpdatedAt ??
+            task?.updatedAt ??
+            task?.createdAt ??
+            panic("Task must be open before editing"),
           taskId: toSafeId<"entity">(update.taskId),
         });
       return unwrapApiResponse(response);
@@ -185,6 +192,7 @@ const TaskDetailPanelContent = ({
   const updateMutation = useMutation({
     mutationFn: async (update: TaskUpdate) =>
       await saveTask({ update, workspaceId, entityId: update.taskId }),
+    meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: async (_data, _variables, submitted) => {
       setReasonDraft(acknowledgeReasonDraft(submitted));
@@ -257,6 +265,7 @@ const TaskDetailPanelContent = ({
     scope: workflowScope,
     mutationFn: async (update: WorkflowUpdate) =>
       await saveWorkflow({ update, workspaceId, entityId: taskId }),
+    meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: (_data, _variables, submitted) => {
       setReasonDraft(acknowledgeReasonDraft(submitted));
@@ -413,14 +422,20 @@ const TaskDetailPanelContent = ({
 
   const handleRename = (
     value: string,
-    showError: (message: string) => void,
+    showError: (message: string) => boolean,
+    expectedUpdatedAt: string,
   ) => {
     // `mutateAsync`, not a per-call `onError`: that one is dropped when another
     // edit starts first, and the refused name would lose its reason.
     const saveName = async () => {
       const saved = await Result.tryPromise(
         async () =>
-          await updateMutation.mutateAsync({ taskId, type: "name", value }),
+          await updateMutation.mutateAsync({
+            taskId,
+            type: "name",
+            value,
+            expectedUpdatedAt,
+          }),
       );
       if (Result.isError(saved)) {
         showError(
@@ -587,7 +602,7 @@ const TaskDetailPanelContent = ({
     dueDateISO &&
     currentStatus !== "done" &&
     currentStatus !== "cancelled" &&
-    dueDateISO < localISODate();
+    isPast(dueDateISO);
 
   // Drop assignees/links whose related record is null (e.g. a deleted user or
   // entity) so downstream components can rely on a non-null relation.
@@ -617,7 +632,7 @@ const TaskDetailPanelContent = ({
     hardDeadlineDate.length > 0 &&
     workflow?.status !== "completed" &&
     workflow?.status !== "cancelled" &&
-    hardDeadlineDate < localISODate();
+    isPast(hardDeadlineDate);
   const sourceLabel = (() => {
     if (!workflow) {
       return "";
@@ -682,6 +697,7 @@ const TaskDetailPanelContent = ({
           <TaskNameField
             autoEdit={isNewTask}
             name={task.name}
+            updatedAt={task.updatedAt ?? task.createdAt}
             onRename={handleRename}
           />
         </div>
@@ -712,6 +728,8 @@ const TaskDetailPanelContent = ({
 
           <MetadataRow label={t("dueDate")}>
             <DatePickerPopover
+              day="organization"
+              dateInputLabel={t("dueDate")}
               isOverdue={isOverdue === true}
               onChange={handleDueDateChange}
               value={
@@ -719,6 +737,8 @@ const TaskDetailPanelContent = ({
                   ? task.dueDate
                   : chosen.workingTargetDate
               }
+              yearlessDate="next"
+              variant="field"
             />
           </MetadataRow>
 
@@ -756,6 +776,8 @@ const TaskDetailPanelContent = ({
 
               <MetadataRow label={t("hardDeadline")}>
                 <DatePickerPopover
+                  day="organization"
+                  dateInputLabel={t("hardDeadline")}
                   isOverdue={hardDeadlineOverdue}
                   onChange={(next) =>
                     workflowMutation.mutate(
@@ -772,6 +794,8 @@ const TaskDetailPanelContent = ({
                       ? workflow.hardDeadlineDate
                       : chosen.hardDeadline.hardDeadlineDate
                   }
+                  yearlessDate="next"
+                  variant="field"
                 />
               </MetadataRow>
 
@@ -780,24 +804,6 @@ const TaskDetailPanelContent = ({
                   <span dir="auto">{sourceLabel}</span>
                 </span>
               </MetadataRow>
-
-              {task.flowReview !== null && (
-                <MetadataRow label={tCommon("workflow")}>
-                  <Button
-                    render={
-                      <Link
-                        params={{ workspaceId }}
-                        search={{ run: task.flowReview.runId }}
-                        to="/workspaces/$workspaceId/workflows"
-                      />
-                    }
-                    size="sm"
-                    variant="outline"
-                  >
-                    {t("openWorkflowRun")}
-                  </Button>
-                </MetadataRow>
-              )}
 
               <MetadataRow label={t("delegationReason")}>
                 <Input
@@ -886,10 +892,12 @@ const TaskDetailPanelContent = ({
 
         {workflow && (
           <div className="border-t px-4 py-3">
-            <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium">
+            <div className="mb-2 flex items-center gap-1.5">
               <HistoryIcon className="size-3.5" />
-              {t("activity")}
-            </h3>
+              <Heading level={3} variant="note">
+                {t("activity")}
+              </Heading>
+            </div>
             <div className="flex flex-col gap-2">
               {workflow.events.length === 0 && (
                 <p className="text-muted-foreground text-xs">
@@ -970,6 +978,8 @@ const TaskDetailPanelContent = ({
 
         {/* Links */}
         <LinksSection linkedFrom={linkedFrom} linkedTo={linkedTo} />
+
+        <TaskComments taskId={taskId} workspaceId={workspaceId} />
       </ScrollArea>
     </div>
   );

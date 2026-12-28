@@ -11,7 +11,7 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
+import { listLibrarySectionAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -19,7 +19,7 @@ import type {
 
 type LibrarySectionScopeRow = typeof librarySections.$inferSelect;
 const UNPROJECTED_SECTION_SCOPE_COLUMNS = [
-  // Lookup verifies section ownership only; annotation projection is delegated to listReaderAnnotationsHandler.
+  // Lookup verifies section ownership only; annotation projection is delegated to listLibrarySectionAnnotationsHandler.
   "organizationId",
   "sectionIndex",
   "slug",
@@ -108,7 +108,7 @@ const listLibrarySectionAnnotations = createSafeRootHandler(
       );
     }
 
-    return yield* listReaderAnnotationsHandler({
+    return yield* listLibrarySectionAnnotationsHandler({
       librarySection: {
         editionId: section.editionId,
         revisionId: section.revisionId,

@@ -11,6 +11,7 @@ import {
   multiSearchAggregations,
   multiSearchBatches,
 } from "@/api/lib/legal-search/corpus-index-client";
+import { isRecord } from "@/api/lib/type-guards";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const testFetchState = createTestFetch();
@@ -251,6 +252,42 @@ describe("an aggregation batch", () => {
       0, 1, 2,
     ]);
     expect(answered.every(({ answer }) => Result.isError(answer))).toBe(true);
+  });
+
+  test("a filter narrows every search of the batch in a clause of its own", async () => {
+    answerFor = () => Response.json({ responses: [WHOLE, WHOLE] });
+    await getCorpusIndexClient("q09").aggregateBatch({
+      observer: "unobserved",
+      indexId: "case_law_v11_cze",
+      filter: "jurisdiction:CZE",
+      aggregations: ["alpha OR beta", "gamma"].map((query) => ({
+        query,
+        aggs: ASKED,
+      })),
+    });
+    const lines = (sent.at(0)?.body ?? "").trimEnd().split("\n");
+    const queryOf = (line: string | undefined): unknown => {
+      const search: unknown = JSON.parse(line ?? "null");
+      return isRecord(search) ? search["query"] : undefined;
+    };
+    const filtered = (query: string) => ({
+      bool: {
+        must: [{ query_string: { query, default_operator: "AND" } }],
+        filter: [
+          {
+            query_string: {
+              query: "jurisdiction:CZE",
+              default_operator: "AND",
+              lenient: true,
+            },
+          },
+        ],
+      },
+    });
+    expect([queryOf(lines[1]), queryOf(lines[3])]).toEqual([
+      filtered("alpha OR beta"),
+      filtered("gamma"),
+    ]);
   });
 
   test("a request that failed as a whole fails every search it carried", async () => {

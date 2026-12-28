@@ -671,10 +671,15 @@ const suite = (
         // never goes ahead of a queue nothing holds; admitted, it releases
         // a held queue, as acceptance does.
         const admission = await withLock(threadId, owner, async (tx) => {
-          const admitted = await admitMemberMessageOnTx({ threadId, tx });
+          const messageId = createSafeId<"chatMessage">();
+          const admitted = await admitMemberMessageOnTx({
+            messageId,
+            threadId,
+            tx,
+          });
           if (admitted === "admitted") {
             await acceptTurnOnTx({
-              messageId: createSafeId<"chatMessage">(),
+              messageId,
               owner,
               threadId,
               tx,

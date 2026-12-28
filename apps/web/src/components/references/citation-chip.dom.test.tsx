@@ -156,6 +156,7 @@ test("headnote citations are paragraph chips drawn by the owner", () => {
   } satisfies DecisionAnalysis;
   const { container } = mount(
     <AiHeadnotes
+      placement="lead"
       analysis={analysis}
       blocks={blocks}
       language="en"
@@ -238,7 +239,7 @@ test("reader answer citations pick the paragraph chip for the open decision and 
       onOpen={() => undefined}
       onFollowUp={() => undefined}
       onRegenerate={() => undefined}
-      onDelete={() => undefined}
+      onDelete={async () => "done"}
       onVisibility={() => undefined}
     />,
   );

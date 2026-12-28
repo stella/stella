@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, inArray, or, sql } from "drizzle-orm";
 
+import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { wordingDayOf } from "@stll/api-contract/statute-version";
@@ -13,7 +14,10 @@ import {
   everyPrintedReading,
   readProvision,
 } from "@/api/handlers/legislation/provision-text";
-import { normalizeProvisionWording } from "@/api/handlers/legislation/provision-wording-change";
+import {
+  compareMarkedWordings,
+  normalizeProvisionWording,
+} from "@/api/handlers/legislation/provision-wording-change";
 import {
   selectWorkKey,
   workKeyConditions,
@@ -22,7 +26,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { isCurrentVersionOfWork } from "@/api/lib/legal-search/legislation-current-version";
 import { redistributableLegislationVersionFor } from "@/api/lib/legal-search/legislation-redistribution";
 import {
-  eligibleExpression,
+  eligibleAtOpening,
   inForceToday,
   legalDayAt,
   legislationVersionRef,
@@ -36,6 +40,10 @@ import {
   versionAstColumns,
   type VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import {
+  gapMarkerCount,
+  servedText,
+} from "@/api/lib/legal-search/statute-text-gaps";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 
 const version = legislationVersionRef(legislationDocuments);
@@ -77,14 +85,16 @@ const provisionWording = (
   if (reading.governingTruncated) {
     return { type: "unreadable" } as const;
   }
+  // A wording is stored, compared and shown to a model, so it states the
+  // places where words are missing itself.
   const text = [
     ...reading.governing
       .filter((part) => part.position === "lead-in")
-      .map((part) => part.text),
-    reading.text,
+      .map((part) => servedText(part.body)),
+    servedText(reading.body),
     ...reading.governing
       .filter((part) => part.position === "closing")
-      .map((part) => part.text),
+      .map((part) => servedText(part.body)),
   ].join("\n");
   return { type: "found", text } as const;
 };
@@ -100,6 +110,7 @@ export const readSkillProvisionBatch = async (
       country: string;
       versionValidFrom: string | null;
       versionValidTo: string | null;
+      windowDispositionBasis: LegislationWindowDispositionBasis | null;
       anchors: Set<string>;
     }
   >,
@@ -129,16 +140,11 @@ export const readSkillProvisionBatch = async (
   return new Map(versions.map(({ id, value }) => [id, value]));
 };
 
-const readWordings = async (
+const readableVersions = async (
   ids: SafeId<"legislationDocument">[],
-  anchor: string,
   legislationDb: LegislationReadDb,
-): Promise<Result<Wordings, SkillProvisionUnavailableError>> => {
-  const wordings: Wordings = new Map();
-  if (ids.length === 0) {
-    return Result.ok(wordings);
-  }
-  const rows = await legislationDb(
+) =>
+  await legislationDb(
     async (tx) =>
       await tx
         .select({
@@ -147,6 +153,7 @@ const readWordings = async (
           eli: legislationDocuments.eli,
           versionValidFrom: legislationDocuments.versionValidFrom,
           versionValidTo: legislationDocuments.versionValidTo,
+          windowDispositionBasis: legislationDocuments.windowDispositionBasis,
         })
         .from(legislationDocuments)
         .where(
@@ -157,6 +164,43 @@ const readWordings = async (
         )
         .limit(ids.length),
   );
+
+/** Review only the cited expression, under the same distribution rules as search. */
+export const readReviewWordings = async (
+  pins: readonly {
+    documentId: SafeId<"legislationDocument">;
+    anchor: string;
+  }[],
+  legislationDb: LegislationReadDb,
+) => {
+  const anchors = new Map<SafeId<"legislationDocument">, Set<string>>();
+  for (const { documentId, anchor } of pins) {
+    const requested = anchors.get(documentId) ?? new Set<string>();
+    requested.add(anchor);
+    anchors.set(documentId, requested);
+  }
+  const versions = await readableVersions([...anchors.keys()], legislationDb);
+  return await readSkillProvisionBatch(
+    new Map(
+      versions.map((row) => [
+        row.id,
+        { ...row, anchors: anchors.get(row.id) ?? new Set<string>() },
+      ]),
+    ),
+    legislationDb,
+  );
+};
+
+const readWordings = async (
+  ids: SafeId<"legislationDocument">[],
+  anchor: string,
+  legislationDb: LegislationReadDb,
+): Promise<Result<Wordings, SkillProvisionUnavailableError>> => {
+  const wordings: Wordings = new Map();
+  if (ids.length === 0) {
+    return Result.ok(wordings);
+  }
+  const rows = await readableVersions(ids, legislationDb);
   const first = rows.at(0);
   if (first === undefined) {
     return Result.ok(wordings);
@@ -224,12 +268,21 @@ type Citation = Pick<
 export const sameProvisionWording = (left: string, right: string): boolean =>
   normalizeProvisionWording(left) === normalizeProvisionWording(right);
 
+/** Whether the law says something else; missing words are no change. */
+const wordingChanged = (older: string, newer: string): boolean =>
+  compareMarkedWordings({
+    same: sameProvisionWording(older, newer),
+    gaps: { older: gapMarkerCount(older), newer: gapMarkerCount(newer) },
+  }) === "changed";
+
 type SkillLawChange = {
   previously: string;
   now: string;
   inForce: string | null;
   transitional: string | null;
   versionKey: string;
+  /** When the changed version was stored; null for a text updated in place. */
+  recordedAt: Date | null;
 };
 
 type VersionCursor = {
@@ -293,10 +346,7 @@ export const readSkillLawChanges = async (
       const previously =
         citation.snapshotText ?? panic("Missing undated citation snapshot");
       const hash = sha256Hex(text);
-      if (
-        hash === citation.snapshotHash ||
-        sameProvisionWording(previously, text)
-      ) {
+      if (hash === citation.snapshotHash || !wordingChanged(previously, text)) {
         return Result.ok({ items: [], next: null });
       }
       return Result.ok({
@@ -307,6 +357,7 @@ export const readSkillLawChanges = async (
             inForce: null,
             transitional: null,
             versionKey: hash,
+            recordedAt: null,
           },
         ],
         next: null,
@@ -330,12 +381,13 @@ export const readSkillLawChanges = async (
         .select({
           id: legislationDocuments.id,
           opening: legislationDocuments.versionValidFrom,
+          recordedAt: legislationDocuments.createdAt,
         })
         .from(legislationDocuments)
         .where(
           allOf([
             ...workKeyConditions(work, "search"),
-            eligibleExpression(version),
+            eligibleAtOpening(version),
             opensAfter(version, sql`${appliedVersion}::date`),
             or(
               and(inForceToday(version), isCurrentVersionOfWork),
@@ -360,7 +412,6 @@ export const readSkillLawChanges = async (
   }
   const wordings = await readWordings(ids, anchor, legislationDb);
   const changes: SkillLawChange[] = [];
-  const original = normalizeProvisionWording(text);
   let last: VersionCursor | null = null;
   if (wordings.isErr()) {
     return Result.err(wordings.error);
@@ -368,10 +419,8 @@ export const readSkillLawChanges = async (
   // Historical amendments may have closed before this observation. Start
   // with the applied wording, then suppress reprints across page boundaries.
   let previous =
-    cursor === null
-      ? original
-      : normalizeProvisionWording(wordings.value.get(cursor.id)?.text ?? text);
-  for (const { id, opening } of page) {
+    cursor === null ? text : (wordings.value.get(cursor.id)?.text ?? text);
+  for (const { id, opening, recordedAt } of page) {
     last = {
       id,
       opening: opening ?? panic("A later version must have a date"),
@@ -380,8 +429,11 @@ export const readSkillLawChanges = async (
     if (next === undefined) {
       continue;
     }
-    const wording = normalizeProvisionWording(next.text);
-    if (wording !== original && previous !== wording) {
+    if (
+      wordingChanged(text, next.text) &&
+      wordingChanged(previous, next.text)
+    ) {
+      const wording = normalizeProvisionWording(next.text);
       changes.push({
         previously: text,
         now: next.text,
@@ -390,9 +442,10 @@ export const readSkillLawChanges = async (
         // A publisher may correct a consolidation in place. Changes to
         // unrelated paragraphs must not produce another notification.
         versionKey: sha256Hex(JSON.stringify([id, last.opening, wording])),
+        recordedAt,
       });
     }
-    previous = wording;
+    previous = next.text;
   }
   return Result.ok({
     items: changes,

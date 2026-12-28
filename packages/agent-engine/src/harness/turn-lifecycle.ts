@@ -8,6 +8,7 @@ import {
   type HarnessSteerInput,
   type HarnessTurn,
 } from "./adapter";
+import { type Clock, startAwakeTimer, wallClock } from "./awake-timer";
 import { createEventQueue } from "./event-queue";
 import type { HarnessEvent } from "./events";
 
@@ -76,6 +77,12 @@ const RETRY_STALL_MS = 10 * 60_000;
  */
 const SILENCE_MS = 10 * 60_000;
 
+/**
+ * How long the same wait lasts before the turn says that the harness is
+ * silent. Only said: the turn goes on, and `SILENCE_MS` counts on through it.
+ */
+const SILENT_NOTICE_MS = 2 * 60_000;
+
 const isTerminal = (event: HarnessEvent) =>
   event.type === "turn.completed" ||
   event.type === "turn.interrupted" ||
@@ -101,13 +108,22 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
   /** Inputs whose `input.settled` is not out yet. */
   private readonly unsettled = new Set<string>();
   /** Armed by a retry; any other event before it fires is progress. */
-  private retryStall: ReturnType<typeof setTimeout> | null = null;
-  /** Armed while the turn waits on the model; anything heard rearms it. */
-  private silence: ReturnType<typeof setTimeout> | null = null;
+  private cancelRetryStall: (() => void) | null = null;
+  /**
+   * Armed while the turn waits on the model; anything heard rearms it. One
+   * wait with two ends: the notice, then the turn's failure.
+   */
+  private cancelSilence: (() => void) | null = null;
+  /** The silence was said (`silent`) and its end was not yet. */
+  private saidSilent = false;
   /** Tool calls started and not completed: the turn waits on them. */
   private readonly runningTools = new Set<string>();
   /** Approvals and questions waiting on the member. */
   private readonly waitingOnMember = new Set<string>();
+  /** The message whose text streams now, and what was written of it so far. */
+  private message: { id: string; text: string } | null = null;
+  /** The messages that ended: a message ends once, with the words it showed. */
+  private readonly endedMessages = new Set<string>();
   /** How the terminal event left the process: kept, or ended (`null`). */
   private settled: Promise<HarnessLiveSession | null> | null = null;
   /** A kept process was handed to `release`'s caller. */
@@ -116,6 +132,8 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
   readonly gracePeriodMs: number;
   private readonly retryStallMs: number;
   private readonly silenceMs: number;
+  private readonly silentNoticeMs: number;
+  private readonly clock: Clock;
   private readonly detached: Detached;
   private readonly shutdownContext: `${string}.shutdown`;
   private readonly background: HarnessTurnBackground<TClient> | null;
@@ -129,12 +147,18 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     retryStallMs?: number;
     /** See `SILENCE_MS`. */
     silenceMs?: number;
+    /** See `SILENT_NOTICE_MS`. */
+    silentNoticeMs?: number;
+    /** The wall clock when unset. */
+    clock?: Clock;
     /** What the harness runs in the background; nothing when unset. */
     background?: HarnessTurnBackground<TClient>;
   }) {
     this.gracePeriodMs = options.gracePeriodMs;
     this.retryStallMs = options.retryStallMs ?? RETRY_STALL_MS;
     this.silenceMs = options.silenceMs ?? SILENCE_MS;
+    this.silentNoticeMs = options.silentNoticeMs ?? SILENT_NOTICE_MS;
+    this.clock = options.clock ?? wallClock;
     this.detached = options.detached;
     this.shutdownContext = `${options.name}.shutdown`;
     this.background = options.background ?? null;
@@ -153,6 +177,16 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
   /** The user stopped the turn; whatever the harness reports next ends it. */
   get interrupting(): boolean {
     return this.isInterrupting;
+  }
+
+  /** The message whose text streamed in part and has not ended, by id. */
+  get openMessage(): string | null {
+    return this.message?.id ?? null;
+  }
+
+  /** Whether the message ended; nothing more is written of it. */
+  hasEndedMessage(messageId: string): boolean {
+    return this.endedMessages.has(messageId);
   }
 
   attach(client: TClient) {
@@ -232,16 +266,39 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     this.queue.push({ type: "input.settled", inputId, status });
   }
 
+  /**
+   * Hand back every input the harness has not read: the turn of its own that
+   * would have read them is over.
+   */
+  rejectInputs() {
+    for (const inputId of [...this.unsettled]) {
+      this.settleInput(inputId, "rejected");
+    }
+  }
+
   emit(event: HarnessEvent) {
     if (this.hasEnded) {
       return;
     }
-    if (isTerminal(event)) {
-      // Every input the turn was handed is settled before the turn ends.
-      for (const inputId of [...this.unsettled]) {
-        this.settleInput(inputId, "rejected");
+    if (event.type === "text.delta" || event.type === "text.completed") {
+      if (this.endedMessages.has(event.messageId)) {
+        return;
+      }
+      // A message without a word is none: it neither opens nor ends another.
+      if ((event.type === "text.delta" ? event.delta : event.text) === "") {
+        if (
+          event.type === "text.completed" &&
+          this.message?.id === event.messageId
+        ) {
+          this.endMessage();
+        }
+        return;
       }
     }
+    if (isTerminal(event)) {
+      this.rejectInputs();
+    }
+    this.watchMessage(event);
     this.watchRetries(event);
     this.watchSilence(event);
     this.queue.push(event);
@@ -254,6 +311,39 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
       this.settled = settled;
       this.detached(settled, this.shutdownContext);
     }
+  }
+
+  /**
+   * End the message being written with the words written so far: the harness
+   * writes no more of it, and may never say so itself.
+   */
+  endMessage() {
+    if (this.message === null) {
+      return;
+    }
+    const { id, text } = this.message;
+    this.message = null;
+    this.emit({ type: "text.completed", messageId: id, text });
+  }
+
+  /**
+   * A harness writes one message at a time: the next one, in part or whole,
+   * ends the last.
+   */
+  private watchMessage(event: HarnessEvent) {
+    if (event.type !== "text.delta" && event.type !== "text.completed") {
+      return;
+    }
+    const { messageId: id } = event;
+    if (this.message?.id !== id) {
+      this.endMessage();
+    }
+    if (event.type === "text.delta") {
+      this.message = { id, text: (this.message?.text ?? "") + event.delta };
+      return;
+    }
+    this.message = null;
+    this.endedMessages.add(id);
   }
 
   /**
@@ -294,22 +384,29 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
       return;
     }
     if (event.type === "notice") {
-      this.retryStall ??= setTimeout(() => {
-        this.retryStall = null;
-        this.emit({
-          type: "turn.failed",
-          failure: {
-            type: "retry_stalled",
-            message: "The harness kept retrying the provider without progress.",
-          },
-        });
-      }, this.retryStallMs);
+      this.cancelRetryStall ??= startAwakeTimer({
+        clock: this.clock,
+        durationMs: this.retryStallMs,
+        onElapsed: () => {
+          this.cancelRetryStall = null;
+          this.emit({
+            type: "turn.failed",
+            failure: {
+              type: "retry_stalled",
+              message:
+                "The harness kept retrying the provider without progress.",
+            },
+          });
+        },
+      });
       return;
     }
-    if (this.retryStall !== null) {
-      clearTimeout(this.retryStall);
-      this.retryStall = null;
-    }
+    this.clearRetryStall();
+  }
+
+  private clearRetryStall() {
+    this.cancelRetryStall?.();
+    this.cancelRetryStall = null;
   }
 
   /**
@@ -317,6 +414,7 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
    * bookkeeping of the request. Transport keepalives are not.
    */
   heard() {
+    this.sayHeardAgain();
     this.rearmSilence();
   }
 
@@ -325,6 +423,7 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
    * the turn waits on the model. A retry hands the wait to `watchRetries`.
    */
   private watchSilence(event: HarnessEvent) {
+    this.sayHeardAgain();
     switch (event.type) {
       case "tool.started":
         this.runningTools.add(event.toolCall.id);
@@ -373,36 +472,66 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     ) {
       return;
     }
-    this.silence = setTimeout(() => {
-      this.silence = null;
-      if (this.isInterrupting) {
-        return;
-      }
-      this.emit({
-        type: "turn.failed",
-        failure: {
-          type: "request_unanswered",
-          message:
-            "The model provider did not answer for too long. The connection or a proxy in front of it may be down.",
-        },
-      });
-    }, this.silenceMs);
+    // The chat already says that a retry is on, also while the harness writes
+    // something else meanwhile. Progress ended the retry before this runs.
+    const cancelNotice =
+      this.cancelRetryStall === null
+        ? startAwakeTimer({
+            clock: this.clock,
+            durationMs: this.silentNoticeMs,
+            onElapsed: () => {
+              this.saidSilent = true;
+              this.saySilence("silent");
+            },
+          })
+        : null;
+    const cancelFailure = startAwakeTimer({
+      clock: this.clock,
+      durationMs: this.silenceMs,
+      onElapsed: () => {
+        this.emit({
+          type: "turn.failed",
+          failure: {
+            type: "request_unanswered",
+            message:
+              "The model provider did not answer for too long. The connection or a proxy in front of it may be down.",
+          },
+        });
+      },
+    });
+    this.cancelSilence = () => {
+      cancelNotice?.();
+      cancelFailure();
+    };
   }
 
   private clearSilence() {
-    if (this.silence !== null) {
-      clearTimeout(this.silence);
-      this.silence = null;
+    this.cancelSilence?.();
+    this.cancelSilence = null;
+  }
+
+  private sayHeardAgain() {
+    if (!this.saidSilent) {
+      return;
+    }
+    this.saidSilent = false;
+    this.saySilence("over");
+  }
+
+  /**
+   * Straight to the queue, past `emit`: the turn says this itself, so it is
+   * no sign of life and starts no wait over.
+   */
+  private saySilence(status: "silent" | "over") {
+    if (!this.hasEnded) {
+      this.queue.push({ type: "notice", notice: { kind: "silent", status } });
     }
   }
 
   /** No timer of the turn's outlives it. */
   private quiet() {
     this.clearSilence();
-    if (this.retryStall !== null) {
-      clearTimeout(this.retryStall);
-      this.retryStall = null;
-    }
+    this.clearRetryStall();
   }
 
   violation(message: string) {
@@ -441,6 +570,7 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     }
     this.isInterrupting = true;
     this.clearSilence();
+    this.sayHeardAgain();
     if (
       !(await request(client)) ||
       !(await settlesWithin(this.terminal.promise, this.gracePeriodMs))

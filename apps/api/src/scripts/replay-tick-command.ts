@@ -40,6 +40,7 @@ import {
 import {
   classifyReplayFailure,
   replayFailure,
+  replayFailurePgLogFields,
 } from "@/api/handlers/case-law/ingestion/replay-failure";
 import {
   acquireMaintenanceBatchLane,
@@ -119,15 +120,29 @@ export const replayTickMetricRecord = ({
   };
 };
 
+const KIB_PER_MIB = 1024;
+
+/** Bun reports its own process's peak resident memory in KiB. */
+const processPeakMemoryMiB = () =>
+  Math.round(process.resourceUsage().maxRSS / KIB_PER_MIB);
+
+type ReplayTickReportRecordOptions = {
+  report: BackgroundReplayTickReport;
+  timestamp: number;
+  peakMemoryMiB: number;
+};
+
 /**
  * The tick's account-wide record. Its failure count is declared on every
  * reported tick, zero included: the one always-emitted replay metric, whose
  * sample count shows the schedule still runs now that idle sources emit none.
+ * Peak memory stays in the log line, undeclared as a metric.
  */
-export const replayTickReportRecord = (
-  report: BackgroundReplayTickReport,
-  timestamp: number,
-) => {
+export const replayTickReportRecord = ({
+  report,
+  timestamp,
+  peakMemoryMiB,
+}: ReplayTickReportRecordOptions) => {
   const failed = { [TICK_FAILED_METRIC]: Number(report.status === "failed") };
   const unscoped =
     report.source === null
@@ -153,6 +168,7 @@ export const replayTickReportRecord = (
     ...unscoped,
     ...failed,
     event: "case_law.replay.tick",
+    peakMemoryMiB,
     ...report,
   };
 };
@@ -271,7 +287,13 @@ const reportReplayTick = (report: BackgroundReplayTickReport) => {
       ),
     });
   }
-  log(replayTickReportRecord(report, now()));
+  log(
+    replayTickReportRecord({
+      report,
+      timestamp: now(),
+      peakMemoryMiB: processPeakMemoryMiB(),
+    }),
+  );
 };
 
 type ReplayPreflightGateOptions = {
@@ -629,6 +651,7 @@ const runReplayOnSlotSession = async ({
         event: "case_law.replay.tick_failure",
         sourceId: observation.source?.id ?? null,
         ...classifyReplayFailure(attempted.error),
+        ...replayFailurePgLogFields(attempted.error),
       });
     }
     return await persistReplayTickReport(tickReport, cleanupStore);
@@ -869,7 +892,10 @@ export const runReplayTickScript = async ({
     status: "failed",
     ...(signal.aborted
       ? replayFailure("tick-deadline")
-      : classifyReplayFailure(outcome.error)),
+      : {
+          ...classifyReplayFailure(outcome.error),
+          ...replayFailurePgLogFields(outcome.error),
+        }),
   });
   return 1;
 };

@@ -1,5 +1,15 @@
 import { Result, TaggedError } from "better-result";
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -32,6 +42,7 @@ const ENVIRONMENT_WORKER = path.resolve(FIXTURES_DIR, "env.ts");
 const FAIL_WORKER = path.resolve(FIXTURES_DIR, "fail-worker.ts");
 const SIGTERM_WORKER = path.resolve(FIXTURES_DIR, "sigterm-worker.ts");
 const SLEEP_WORKER = path.resolve(FIXTURES_DIR, "sleep-worker.ts");
+const STUBBORN_WORKER = path.resolve(FIXTURES_DIR, "stubborn-worker.ts");
 
 describe("spawnWorker", () => {
   test("runs bundled document workers through the image launcher", () => {
@@ -319,12 +330,128 @@ describe("spawnBinaryWorker", () => {
   });
 });
 
+const errorOf = (result: Result<unknown, SubprocessError>) =>
+  Result.isError(result) ? result.error : null;
+
+describe("a worker that goes on when asked to stop", () => {
+  let directory = "";
+  let pidFile = "";
+
+  beforeEach(async () => {
+    directory = await mkdtemp(path.join(tmpdir(), "stubborn-worker-"));
+    pidFile = path.join(directory, "pid");
+  });
+
+  afterEach(async () => {
+    mock.restore();
+    await rm(directory, { recursive: true });
+  });
+
+  const writtenPid = async () => {
+    const file = Bun.file(pidFile);
+    return (await file.exists()) ? Number(await file.text()) : 0;
+  };
+
+  test("is gone when its output passes the allowed size", async () => {
+    const result = await spawnBinaryWorker({
+      workerPath: STUBBORN_WORKER,
+      args: [pidFile],
+      stdin: new Blob([""]),
+      timeoutMs: 60_000,
+      maxOutputBytes: 1024,
+    });
+
+    expect(Result.isError(result)).toBe(true);
+    expect(await readProcessRss(await writtenPid())).toEqual({
+      type: "exited",
+    });
+  });
+
+  test("answers with the first error when the request to stop fails", async () => {
+    const child = Bun.spawn(["bun", "run", "--no-env-file", ECHO_WORKER], {
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    await child.exited;
+    const kill = spyOn(Object.getPrototypeOf(child), "kill");
+    kill.mockImplementationOnce(() => {
+      throw new TypeError("the request to stop failed");
+    });
+
+    const error = errorOf(
+      await spawnBinaryWorker({
+        workerPath: STUBBORN_WORKER,
+        args: [pidFile],
+        stdin: new Blob([""]),
+        timeoutMs: 60_000,
+        maxOutputBytes: 1024,
+      }),
+    );
+
+    expect(kill).toHaveBeenCalledTimes(2);
+    expect(error?.message).toBe("Worker output exceeded the allowed size");
+    // Both failures reach the log.
+    expect(error?.cause).toMatchObject({
+      errors: [
+        { message: "Worker output exceeded the allowed size" },
+        { cause: { message: "the request to stop failed" } },
+      ],
+    });
+    expect(await readProcessRss(await writtenPid())).toEqual({
+      type: "exited",
+    });
+  });
+
+  test.each([
+    [
+      "spawnWorker",
+      async (signal: AbortSignal) =>
+        errorOf(
+          await spawnWorker({
+            workerPath: STUBBORN_WORKER,
+            args: [pidFile],
+            stdin: new Blob([""]),
+            timeoutMs: 60_000,
+            signal,
+          }),
+        ),
+    ],
+    [
+      "spawnBinaryWorker",
+      async (signal: AbortSignal) =>
+        errorOf(
+          await spawnBinaryWorker({
+            workerPath: STUBBORN_WORKER,
+            args: [pidFile],
+            stdin: new Blob([""]),
+            timeoutMs: 60_000,
+            maxOutputBytes: 4096,
+            signal,
+          }),
+        ),
+    ],
+  ])("is gone when the caller cancels %s", async (_name, run) => {
+    const abort = new AbortController();
+    const pending = run(abort.signal);
+    const pid = await waitFor(async () => (await writtenPid()) || undefined, {
+      description: "the worker to run",
+    });
+    abort.abort();
+    const error = await pending;
+
+    expect(error?.termination).toEqual({
+      reason: SUBPROCESS_TERMINATION_REASON.cancelled,
+      signalCode: "SIGKILL",
+    });
+    expect(await readProcessRss(pid)).toEqual({ type: "exited" });
+  });
+});
+
 describe("a worker that cannot start", () => {
   // Bun.spawn throws for an argument with a NUL byte, as it does when the
   // OS refuses the launch (EMFILE, EAGAIN): the same path, reachable here.
   const UNSTARTABLE_WORKER = `${ECHO_WORKER}\0`;
-  const errorOf = (result: Result<unknown, SubprocessError>) =>
-    Result.isError(result) ? result.error : null;
 
   test.each([
     [

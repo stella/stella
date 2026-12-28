@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Result } from "better-result";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -7,15 +8,40 @@ import { stellaToast } from "@stll/ui/toast";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { cleanup, renderHook, act } = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { cleanup, renderHook, act, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { useSkillHistoryActions } = await import("./use-skill-history-actions");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { toAPIError } = await import("@/lib/errors/api");
-const { knowledgeKeys } = await import("@/lib/knowledge/queries");
+const {
+  knowledgeKeys,
+  skillCommentsOptions,
+  skillDetailOptions,
+  skillProposalOptions,
+  skillProposalsOptions,
+  skillRevisionsOptions,
+} = await import("@/lib/knowledge/queries");
 const { API_VERSION_CONFLICT_ERROR_CODE, SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } =
   await import("@stll/api-contract");
+
+type Actions = ReturnType<typeof useSkillHistoryActions>;
+
+/** The skill read as `copyVersion`, with nothing else on its way. */
+const draftReadAs = (copyVersion: string) => ({
+  copyVersion,
+  owner: {
+    beginWrite: async ({ base }: { base: string }) => ({
+      end: () => undefined,
+      expectedCopyVersion: base,
+      written: () => undefined,
+    }),
+  },
+});
 
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
@@ -72,7 +98,6 @@ test.each([403, 404, 409, 500])(
           body: "Comment",
         });
         expect(comment.isErr()).toBe(true);
-        await result.current.deleteComment("comment");
         await result.current.createProposal();
         await result.current.reviewProposal({
           proposalId: "proposal",
@@ -80,8 +105,8 @@ test.each([403, 404, 409, 500])(
           decision: "accepted",
         });
       });
-      expect(fetch).toHaveBeenCalledTimes(4);
-      expect(toast).toHaveBeenCalledTimes(4);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(toast).toHaveBeenCalledTimes(3);
       const error = toAPIError({ status, value: { message: privateMessage } });
       expect(error.message).not.toBe(privateMessage);
       for (const [options] of toast.mock.calls) {
@@ -91,6 +116,16 @@ test.each([403, 404, 409, 500])(
         });
       }
       expect(JSON.stringify(toast.mock.calls)).not.toContain(privateMessage);
+
+      // The dialog that asked says why, so the delete rejects without a toast.
+      const refusal = await Result.tryPromise({
+        try: async () => await result.current.deleteComment("comment"),
+        catch: (cause) => cause,
+      });
+      expect(refusal.isErr() && refusal.error).toMatchObject({
+        message: error.message,
+      });
+      expect(toast).toHaveBeenCalledTimes(3);
     } finally {
       toast.mockRestore();
       fetch.mockRestore();
@@ -329,6 +364,164 @@ test("a base update recovers after a version conflict using the refreshed timest
   } finally {
     invalidate.mockRestore();
     toast.mockRestore();
+    fetch.mockRestore();
+  }
+});
+
+test.each([
+  {
+    code: null,
+    taken: true,
+    notices: [],
+  },
+  {
+    code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.draftChanged,
+    taken: false,
+    notices: [
+      {
+        title: messages.skillHistory.takeOverDraftChanged,
+        description: messages.skillHistory.takeOverDraftChangedDescription,
+        type: "info",
+      },
+    ],
+  },
+])(
+  "taking a proposal over names the proposal, not its text (refusal: $code)",
+  async ({ code, taken, notices }) => {
+    const updatedAt = "2026-01-01T00:00:00.000Z";
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    const { result } = renderHook(
+      () =>
+        useSkillHistoryActions({
+          organizationId: "organization",
+          skillId: "skill",
+          userId: "user",
+          proposal: { id: "proposal", updatedAt },
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>
+            <IntlProvider locale="en" messages={messages}>
+              {children}
+            </IntlProvider>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () =>
+          code === null
+            ? Response.json({ id: "skill", copyVersion: "next", updatedAt })
+            : Response.json({ code, message: "Refused" }, { status: 409 }),
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+    const toast = spyOn(stellaToast, "add").mockReturnValue("notice");
+    try {
+      let answer: boolean | undefined;
+      await act(async () => {
+        answer = await result.current.takeOverProposal(
+          "proposal",
+          draftReadAs("read"),
+        );
+      });
+      expect(answer).toBe(taken);
+      expect(toast.mock.calls.map(([options]) => options)).toEqual([
+        ...notices,
+      ]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(await new Response(fetch.mock.calls[0]?.[1]?.body).json()).toEqual(
+        {
+          expectedCopyVersion: "read",
+          proposal: { expectedUpdatedAt: updatedAt, id: "proposal" },
+        },
+      );
+    } finally {
+      toast.mockRestore();
+      fetch.mockRestore();
+    }
+  },
+);
+
+test.each([
+  {
+    name: "taking a proposal over",
+    write: async (actions: Actions) =>
+      await actions.takeOverProposal("proposal", draftReadAs("read")),
+  },
+  {
+    name: "a proposal from notes",
+    write: async (actions: Actions) => await actions.proposeFromNotes(["note"]),
+  },
+  {
+    name: "a suggested improvement",
+    write: async (actions: Actions) => await actions.suggestImprovements(),
+  },
+])("$name reads again what the skill's screen shows", async ({ write }) => {
+  const updatedAt = "2026-01-01T00:00:00.000Z";
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  const organizationId = MEMBER_SESSION.session.activeOrganizationId;
+  const { userId } = MEMBER_SESSION.session;
+  // How often each address was read.
+  const reads = new Map<string, number>();
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (request.method === "GET") {
+          const { pathname } = new URL(request.url);
+          reads.set(pathname, (reads.get(pathname) ?? 0) + 1);
+          return Response.json({ items: [], nextCursor: null });
+        }
+        return Response.json({ id: "new", copyVersion: "next", updatedAt });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  const { result } = renderHook(
+    () => {
+      const skill = [organizationId, userId, "skill"] as const;
+      useQuery(skillDetailOptions(...skill));
+      useQuery(skillRevisionsOptions(...skill));
+      useQuery(skillProposalsOptions(...skill));
+      useQuery(skillProposalOptions(...skill, "proposal"));
+      useQuery(skillCommentsOptions(...skill));
+      return useSkillHistoryActions({
+        organizationId,
+        skillId: "skill",
+        userId,
+        proposal: { id: "proposal", updatedAt },
+      });
+    },
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <IntlProvider locale="en" messages={messages}>
+            {children}
+          </IntlProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+  try {
+    await waitFor(() => {
+      expect([...reads.values()]).toEqual([1, 1, 1, 1, 1]);
+    });
+    await act(async () => {
+      await write(result.current);
+    });
+    await waitFor(() => {
+      expect([...reads.values()]).toEqual([2, 2, 2, 2, 2]);
+    });
+  } finally {
     fetch.mockRestore();
   }
 });

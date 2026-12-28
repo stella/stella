@@ -1,15 +1,16 @@
 import { panic } from "better-result";
 
 import { ApiProtocolFailure, createApiClient } from "@stll/api-client";
-import type { ApiClientOptions } from "@stll/api-client";
+import type { ApiClientOptions, RequestTimeout } from "@stll/api-client";
 import type { ConnectConnectorDecision } from "@stll/api-contract/chat-connector";
 import { INTERNAL_UI_TRANSPORT_ROUTES } from "@stll/api-contract/internal-ui-transport";
 import { liveBrowserResponseContract } from "@stll/api-contract/live-browser-operations";
-import { fetchWithTimeout } from "@stll/fetch";
+import type { fetchWithTimeout } from "@stll/fetch";
 
 import type { WebRoutes } from "@/generated/api-routes.gen";
 import { getCoreTranslator } from "@/i18n/translator";
 import { reportUnhandledMeResponse } from "@/lib/account/auth-code-report";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { externalApiOrigin } from "@/lib/api-origins";
 import {
@@ -25,12 +26,15 @@ import {
   reportUserVisibleError,
 } from "@/lib/errors/user-toast";
 import { REPLAY_CAPABLE_ROUTES } from "@/lib/idempotency/replay-routes.gen";
+import type { GrantedReadRoutes } from "@/lib/organization/permissions/granted-read-routes.gen";
+import { REQUEST_TIMEOUTS_MS } from "@/lib/request-timeouts.gen";
 import type { SafeId } from "@/lib/safe-id";
 import { readSignalFor } from "@/ssr-read-lifetime";
 
 export type { WebApiRoutes } from "@/lib/api-contract";
 
-const WEB_API_REQUEST_TIMEOUT_MS = 30_000;
+/** How long a request without a limit of its own may take. */
+export const WEB_API_REQUEST_TIMEOUT_MS = 30_000;
 
 type WebApiFetcherOwner = typeof fetchWithTimeout;
 type ApiClientFetcher = NonNullable<ApiClientOptions["fetcher"]>;
@@ -88,6 +92,19 @@ export const browserSchemaReporting = {
   },
 } satisfies NonNullable<ApiClientOptions["schemaValidation"]>;
 
+const DECLARED_TIMEOUTS_MS: ReadonlyMap<string, number> = new Map(
+  Object.entries(REQUEST_TIMEOUTS_MS),
+);
+
+/**
+ * The table lists every route whose handler declares a time limit, so a route
+ * it does not list has declared none.
+ */
+const requestTimeoutOf = (route: string): RequestTimeout => {
+  const ms = DECLARED_TIMEOUTS_MS.get(route);
+  return ms === undefined ? { type: "default" } : { type: "declared", ms };
+};
+
 export const webApiClientOptions = {
   responseContract: liveBrowserResponseContract,
   schemaValidation:
@@ -97,7 +114,8 @@ export const webApiClientOptions = {
       ? { mode: "strict" }
       : browserSchemaReporting,
   requestReplayRoutes: REPLAY_CAPABLE_ROUTES,
-  fetcher: createWebApiFetcher(fetchWithTimeout),
+  requestTimeout: requestTimeoutOf,
+  fetcher: createWebApiFetcher(sessionFetch),
   async onRequest() {
     await waitForSimulatedApiDelay();
   },
@@ -121,7 +139,7 @@ export const webApiClientOptions = {
 } satisfies ApiClientOptions;
 
 /** The whole API, from its origin: `apiClient.public.feedback`, `apiClient.v1`. */
-export const apiClient = createApiClient<WebRoutes>(
+export const apiClient = createApiClient<WebRoutes & GrantedReadRoutes>(
   import.meta.env.SSR ? externalApiOrigin() : browserApiBaseUrl(),
   webApiClientOptions,
 );
@@ -151,7 +169,7 @@ export const invoiceLinkDownload = {
   open: async ({ token, file }: InvoiceLinkDownloadOptions) => {
     const response = await apiClient.public["invoice-links"].download.post(
       { token, file },
-      { fetch: { credentials: "omit", signal: AbortSignal.timeout(60_000) } },
+      { fetch: { credentials: "omit" } },
     );
     const content = unwrapApiResponse(response);
     if (content instanceof Blob) {

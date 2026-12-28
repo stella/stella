@@ -56,3 +56,34 @@ describe("isClauseExportPayload — variants", () => {
     );
   });
 });
+
+describe("category paths", () => {
+  test("accepts name-only and path-only exports", () => {
+    expect(
+      isClauseExportPayload(payloadWith({ categoryName: "Notices" })),
+    ).toBe(true);
+    expect(
+      isClauseExportPayload(
+        payloadWith({ categoryPath: ["Legal", "Notices"] }),
+      ),
+    ).toBe(true);
+  });
+
+  test("rejects malformed paths and inconsistent leaves before any writes", () => {
+    for (const categoryPath of [
+      [],
+      [null],
+      [""],
+      ["a".repeat(257)],
+      "Notices",
+      ["Other"],
+      ["\u202eNotices"],
+    ]) {
+      expect(
+        isClauseExportPayload(
+          payloadWith({ categoryName: "Notices", categoryPath }),
+        ),
+      ).toBe(false);
+    }
+  });
+});

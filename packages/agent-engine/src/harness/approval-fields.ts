@@ -1,4 +1,8 @@
 import {
+  spelledOutText,
+  spelledOutValue,
+} from "@stll/api-contract/chat-local-run-shown-text";
+import {
   localRunProposedPlan,
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
@@ -19,7 +23,6 @@ import {
   withInputPaths,
 } from "./approval-paths";
 import type { HarnessToolCall } from "./events";
-import { spelledOutText, spelledOutValue } from "./shown-text";
 import { runRelativePath } from "./step-output";
 
 /**

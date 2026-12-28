@@ -19,7 +19,8 @@ describe(RULE, () => {
         import.meta.url,
       ),
     ).text();
-    expect(source).toContain(`export const ${RESOURCE_OPTIONS_HELPER.name} =`);
+    const { exports } = new Bun.Transpiler({ loader: "ts" }).scan(source);
+    expect(exports).toContain(RESOURCE_OPTIONS_HELPER.name);
   });
 
   test.concurrent(

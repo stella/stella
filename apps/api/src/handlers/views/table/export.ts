@@ -23,7 +23,7 @@ import { queryEntities } from "@/api/lib/entities/query-entities";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { extractFormattingLocale } from "@/api/lib/locale";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import { fileNameWithExtension } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { excludedEntityKindsForView } from "@/api/lib/views";
 import { parseStoredViewLayout } from "@/api/lib/views-schema";
@@ -66,6 +66,33 @@ const formatExportBody = async (
       return panic("Unhandled table export format");
     }
   }
+};
+
+const incompleteExportError = ({
+  windowRows,
+  entities,
+}: {
+  windowRows: readonly unknown[];
+  entities: readonly unknown[];
+}): HandlerError | null => {
+  // Check the selected window first. A document can disappear between
+  // selecting matching IDs and loading their fields.
+  if (windowRows.length > LIMITS.exportRowLimit) {
+    return new HandlerError({
+      status: 413,
+      code: "too_many_entries",
+      message: `The export exceeds ${LIMITS.exportRowLimit} rows. Narrow the filters and try again.`,
+    });
+  }
+  if (entities.length !== windowRows.length) {
+    return new HandlerError({
+      status: 409,
+      code: "source_changed",
+      message:
+        "The rows changed during export. Refresh the view and try again.",
+    });
+  }
+  return null;
 };
 
 const config = {
@@ -116,7 +143,7 @@ const exportTableView = createSafeHandler(
     recordAuditEvent,
     featureAccessSnapshot,
     params: { viewId },
-    query,
+    query: { format },
   }) {
     const avtAccessStatus = avtViewAccessStatus({
       snapshot: featureAccessSnapshot,
@@ -225,12 +252,18 @@ const exportTableView = createSafeHandler(
         currentOrganizationId: session.activeOrganizationId,
         filters: layout.filters,
         sorts: layout.sorts,
-        limit: LIMITS.exportRowLimit,
+        // One extra match distinguishes an exact fit from an incomplete file.
+        limit: LIMITS.exportRowLimit + 1,
         fieldMode: "visible",
         fieldIds,
         excludedKinds: excludedEntityKindsForView(layout.filters),
       }),
     );
+
+    const refusal = incompleteExportError(queryResult);
+    if (refusal) {
+      return Result.err(refusal);
+    }
 
     // Each annotated cell takes its note from one property's field
     // justification: the verdict's rationale for a merged position, otherwise
@@ -289,13 +322,8 @@ const exportTableView = createSafeHandler(
       link,
       justificationByFieldId,
     });
-    const exportName = workspace?.name ?? view.name;
-    const { body, contentType } = await formatExportBody(
-      query.format,
-      table,
-      exportName,
-    );
-    const filename = sanitizeFilename(`${exportName}.${query.format}`);
+    const name = workspace?.name ?? view.name;
+    const { body, contentType } = await formatExportBody(format, table, name);
 
     yield* Result.await(
       safeDb(async (tx) => {
@@ -304,7 +332,7 @@ const exportTableView = createSafeHandler(
           resourceType: AUDIT_RESOURCE_TYPE.VIEW,
           resourceId: view.id,
           metadata: {
-            format: query.format,
+            format,
             rowCount: table.rows.length,
           },
         });
@@ -316,7 +344,7 @@ const exportTableView = createSafeHandler(
         body,
         contentType,
         disposition: "attachment",
-        fileName: filename,
+        fileName: fileNameWithExtension({ name, extension: `.${format}` }),
       }),
     );
   },

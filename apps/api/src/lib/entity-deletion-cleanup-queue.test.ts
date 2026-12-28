@@ -1,125 +1,26 @@
-import { type Result as BetterResult, Result } from "better-result";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { processEntityDeletionCleanupRequest } from "@/api/lib/entities/deletion-cleanup-request";
-import { ENTITY_DELETION_EFFECT_KIND } from "@/api/lib/entity-deletion-effect-store";
-import type { EntityDeletionEffectClaim } from "@/api/lib/entity-deletion-effect-store";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+import {
+  createEntityDeletionCleanupReconciler,
+  deliverEntityDeletionCleanupCandidates,
+  enqueueEntityDeletionCleanupJob,
+  getEntityDeletionCleanupRetryAt,
+} from "./entity-deletion-cleanup-queue";
+
+// What a job erases is proven in entities/deletion-cleanup-request.db.test.ts.
 
 type RequestStatus = "pending" | "processing" | "completed" | "failed";
 
 const requestId = toSafeId<"entityDeletionCleanupRequest">(
   "00000000-0000-0000-0000-000000000001",
 );
-const claim: EntityDeletionEffectClaim = asTestRaw({
-  attemptCount: 1,
-  chunkId: toSafeId<"entityDeletionEffectChunk">(
-    "00000000-0000-0000-0000-000000000002",
-  ),
-  lease: {
-    kind: ENTITY_DELETION_EFFECT_KIND,
-    token: toSafeId<"effectLease">("00000000-0000-0000-0000-000000000003"),
-  },
-  requestId,
-  s3Keys: ["org/workspace/file.pdf"],
-});
-
-const deleteS3KeysMock = mock(
-  async (_keys: string[]): Promise<BetterResult<void, Error>> => Result.ok(),
-);
-
-const claimChunk = mock(async () => claim as EntityDeletionEffectClaim | null);
-const completeChunk = mock(async () => true);
-const ensureChunks = mock(async () => 0);
-const failChunk = mock(async () => true);
-
-const {
-  createEntityDeletionCleanupReconciler,
-  deliverEntityDeletionCleanupCandidates,
-  enqueueEntityDeletionCleanupJob,
-  getEntityDeletionCleanupRetryAt,
-} = await import("./entity-deletion-cleanup-queue");
-const queueSource = await Bun.file(
-  new URL("entity-deletion-cleanup-queue.ts", import.meta.url),
-).text();
-
-const cleanupDeps = asTestRaw<
-  NonNullable<Parameters<typeof processEntityDeletionCleanupRequest>[1]>
->({
-  claimChunk,
-  completeChunk,
-  deleteS3Keys: deleteS3KeysMock,
-  ensureChunks,
-  failChunk,
-  storageDeleteTimeoutMs: 1000,
-});
 
 describe("entity deletion cleanup queue", () => {
-  beforeEach(() => {
-    claimChunk.mockReset();
-    claimChunk.mockImplementationOnce(async () => claim);
-    claimChunk.mockImplementation(async () => null);
-    completeChunk.mockReset();
-    completeChunk.mockImplementation(async () => true);
-    deleteS3KeysMock.mockReset();
-    deleteS3KeysMock.mockImplementation(async () => Result.ok());
-    ensureChunks.mockReset();
-    ensureChunks.mockImplementation(async () => 0);
-    failChunk.mockReset();
-    failChunk.mockImplementation(async () => true);
-  });
-
-  test("records a failed cleanup attempt for durable recovery", async () => {
-    deleteS3KeysMock.mockImplementationOnce(async () =>
-      Result.err(new Error("storage unavailable")),
-    );
-
-    const rejection: unknown = await rejectionOf(
-      processEntityDeletionCleanupRequest(requestId, cleanupDeps),
-    );
-    expect(rejection).toMatchObject({ message: "storage unavailable" });
-    expect(deleteS3KeysMock).toHaveBeenCalledTimes(1);
-    expect(failChunk).toHaveBeenCalledWith(
-      claim,
-      expect.objectContaining({ message: "storage unavailable" }),
-    );
-    expect(completeChunk).not.toHaveBeenCalled();
-  });
-
-  test("retires storage keys only after cleanup completes", async () => {
-    await processEntityDeletionCleanupRequest(requestId, cleanupDeps);
-
-    expect(deleteS3KeysMock).toHaveBeenCalledWith(["org/workspace/file.pdf"]);
-    expect(completeChunk).toHaveBeenCalledWith(claim);
-    expect(failChunk).not.toHaveBeenCalled();
-  });
-
-  test("times out a stalled storage deletion and schedules durable recovery", async () => {
-    deleteS3KeysMock.mockImplementationOnce(async () => {
-      const neverSettles = new Promise<void>(() => {});
-      await neverSettles;
-      return Result.ok();
-    });
-
-    const rejection: unknown = await rejectionOf(
-      processEntityDeletionCleanupRequest(requestId, {
-        ...cleanupDeps,
-        storageDeleteTimeoutMs: 5,
-      }),
-    );
-
-    expect(rejection).toBeInstanceOf(TimeoutError);
-    expect(rejection).toMatchObject({
-      label: "entity-deletion-cleanup.storage-delete",
-      timeoutMs: 5, // timeout under test
-    });
-    expect(failChunk).toHaveBeenCalledWith(claim, rejection);
-  });
-
   test("replaces a completed queue job for nonterminal durable cleanup", async () => {
     const add = mock(async () => undefined);
     const remove = mock(async () => undefined);
@@ -213,12 +114,5 @@ describe("entity deletion cleanup queue", () => {
 
     expect(firstRetry).toEqual(new Date("2026-07-30T12:01:00.000Z"));
     expect(eventualRetry).toEqual(new Date("2026-07-31T12:00:00.000Z"));
-  });
-
-  test("scans each recovery state through its matching bounded schedule", () => {
-    expect(queueSource).toContain(
-      "listRecoverableEntityDeletionEffectRequestIds",
-    );
-    expect(queueSource).toContain("enableOfflineQueue: false");
   });
 });

@@ -22,7 +22,6 @@ import { repoRelativePath } from "@stll/portable-path";
 import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
 import eventPolicies from "../.github/ci-event-policy.json" with { type: "json" };
-import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
 import {
   POSTGRES_MAX_SHARDS,
   POSTGRES_MIN_SHARDS,
@@ -39,10 +38,7 @@ import {
   workflowSchema as ciWorkflowSchema,
 } from "./check-ci-event-policy";
 import { readSelectionGraph } from "./ci-affected-selection";
-import {
-  planCiApiTests,
-  serializeApiTestFilesOutput,
-} from "./ci-api-test-plan";
+import { planCiApiTests } from "./ci-api-test-plan";
 import {
   CANCEL_JOBS,
   CANONICAL_CANCEL_STEP,
@@ -66,6 +62,8 @@ import { REQUIRED_RECORD_KEYS } from "./ci-required-record";
 import {
   embedsExpression,
   GITHUB_EXPRESSION_LIMIT,
+  OUTCOME_SCRIPT,
+  readOutcomeScript,
   renderResultInputs,
   RESULT_INPUTS_RUN,
   RESULT_INPUTS_STEP,
@@ -95,6 +93,7 @@ import {
 import {
   encodePlanFileList,
   encodePostgresTestSelection,
+  PLAN_SELECTION_LIMITS,
 } from "./plan-output-codec";
 import { unlistedTests } from "./run-unlisted-script-tests";
 import { TEST_JOB_SHARDS, type TestShardId } from "./test-shards";
@@ -211,27 +210,18 @@ const publishReleaseSummaryNeeds = () => {
 };
 
 test("whole workflow contexts stay below the per-variable environment budget", () => {
-  const root = realpathSync(new URL("..", import.meta.url));
-  const apiRoot = nodePath.join(root, "apps/api");
-  const apiFiles = listApiTestPaths(apiRoot);
-  const postgresFiles = apiFiles.filter((file) =>
-    readFileSync(nodePath.join(apiRoot, file), "utf-8").includes(
-      "STELLA_RUN_POSTGRES_TESTS",
-    ),
-  );
-  expect(apiFiles.length).toBeGreaterThan(0);
-  expect(postgresFiles.length).toBeGreaterThan(0);
-
   const parsed = v.parse(ciWorkflowSchema, Bun.YAML.parse(workflow));
   const declaredOutputs = parsed.jobs["ci-plan"]?.outputs ?? {};
   const plan = Object.fromEntries(
     Object.keys(declaredOutputs).map((name) => [name, "true"]),
   );
-  plan["api_test_files_encoded"] = serializeApiTestFilesOutput(apiFiles);
-  plan["postgres_test_selection_encoded"] = encodePostgresTestSelection({
-    mode: "selected",
-    files: postgresFiles,
-  });
+  expect(plan).toHaveProperty("api_test_files_encoded");
+  expect(plan).toHaveProperty("postgres_test_selection_encoded");
+  // The longest selections the planners name, whatever the repository holds.
+  plan["api_test_files_encoded"] = "x".repeat(PLAN_SELECTION_LIMITS.api);
+  plan["postgres_test_selection_encoded"] = "x".repeat(
+    PLAN_SELECTION_LIMITS.postgres,
+  );
 
   const contexts: Record<string, unknown> = {
     "ci-checks-policy needs": {
@@ -849,13 +839,17 @@ const evaluationSteps = resultJob.steps.filter((step) =>
 if (evaluationSteps.length !== 1) {
   throw new TypeError("CI result must have exactly one evaluation step");
 }
-const resultStep = v.parse(
+const declaredResultStep = v.parse(
   v.object({
     run: v.string(),
     env: v.record(v.string(), v.string()),
   }),
   evaluationSteps.at(0),
 );
+const resultStep = {
+  ...declaredResultStep,
+  run: readOutcomeScript(declaredResultStep.run),
+};
 const resultInputsSteps = resultJob.steps.filter((step) =>
   v.is(v.object({ name: v.literal(RESULT_INPUTS_STEP) }), step),
 );
@@ -928,6 +922,10 @@ type EvaluateResultOptions = {
   cancellationEvidence?:
     "superseded" | "timeout" | "step-timeout" | "missing" | "wrong-group";
   apiFailure?: "current-run" | "runs" | "jobs" | "annotations";
+  /** Calls the fake gh without the retry wrapper, which starts several
+   *  processes per lookup. For loops over every job; the wrapper stays in the
+   *  tests of each kind of lookup and of failed lookups. */
+  directLookups?: boolean;
   newerRun?:
     | "same-group"
     | "none"
@@ -1137,6 +1135,13 @@ esac
 `,
   { mode: 0o755 },
 );
+// The evaluator runs its wrapper as `bash <script> <gh arguments>`.
+const directGhScript = nodePath.join(fakeGhDirectory, "direct-gh.sh");
+writeFileSync(directGhScript, 'exec gh "$@"\n');
+const lookupScript = (direct: boolean | undefined) =>
+  direct === true
+    ? directGhScript
+    : nodePath.resolve(import.meta.dir, "gh-retry.sh");
 afterAll(() => {
   rmSync(fakeGhDirectory, { force: true, recursive: true });
 });
@@ -1210,6 +1215,7 @@ const resultGateCase = ({
   suiteResults = {},
   cancellationEvidence = "timeout",
   apiFailure,
+  directLookups,
   missingJob = false,
   matrixTimeoutSibling = false,
   embeddedStepFailure = false,
@@ -1356,7 +1362,7 @@ const resultGateCase = ({
     }),
     args: [],
     env: {
-      GH_RETRY_SCRIPT: nodePath.resolve(import.meta.dir, "gh-retry.sh"),
+      GH_RETRY_SCRIPT: lookupScript(directLookups),
       EVENT: event,
       COVERAGE_PROFILE: "normal-v1",
       PILOT_FAST_JOBS: "[]",
@@ -1691,7 +1697,12 @@ test.each(resultJob.needs)(
         results[failedJob] = "failure";
         gates.push({
           label: `${event} ${failedJob} ${cancellationEvidence}`,
-          options: { event, results, cancellationEvidence },
+          options: {
+            event,
+            results,
+            cancellationEvidence,
+            directLookups: true,
+          },
           exitCode: 1,
         });
       }
@@ -1721,26 +1732,46 @@ test("a self-cancelled merge group fails even when GitHub marks the failing job 
 test.each(resultJob.needs)(
   "cancelled %s passes only with a newer run in the same group and no timeout",
   (job) => {
-    for (const event of FAST_DEPTH_EVENTS) {
-      for (const cancellationEvidence of [
-        "superseded",
-        "timeout",
-        "missing",
-        "wrong-group",
-      ] as const) {
-        expect(
-          evaluateResult({
-            event,
-            results: { [activeJobForEvent(job, event)]: "cancelled" },
-            suiteDepth: SUITE_DEPTH.fast,
-            cancellationEvidence,
+    expectResultGates(
+      FAST_DEPTH_EVENTS.flatMap((event) =>
+        (["superseded", "timeout", "missing", "wrong-group"] as const).map(
+          (cancellationEvidence) => ({
+            label: `${job} ${event} ${cancellationEvidence}`,
+            options: {
+              event,
+              results: { [activeJobForEvent(job, event)]: "cancelled" },
+              suiteDepth: SUITE_DEPTH.fast,
+              cancellationEvidence,
+              directLookups: true,
+            },
+            exitCode: cancellationEvidence === "timeout" ? 1 : 0,
           }),
-          `${job} ${event} ${cancellationEvidence}`,
-        ).toBe(cancellationEvidence === "timeout" ? 1 : 0);
-      }
-    }
+        ),
+      ),
+    );
   },
 );
+
+test("lookups without the retry wrapper give the same verdict and output", () => {
+  for (const { lookup, exitCode } of [
+    { lookup: {}, exitCode: 0 },
+    { lookup: { apiFailure: "annotations" }, exitCode: 1 },
+  ] as const) {
+    const [wrapped, direct] = evaluateResults(
+      [false, true],
+      (directLookups) => ({
+        event: EVENT.pullRequest,
+        results: { "ci-tests": "cancelled" },
+        cancellationEvidence: "superseded",
+        ...lookup,
+        directLookups,
+      }),
+    );
+    expect(wrapped?.exitCode).toBe(exitCode);
+    expect(direct?.exitCode).toBe(wrapped?.exitCode);
+    expect(direct?.stdout).toBe(wrapped?.stdout ?? "missing");
+  }
+});
 
 test("ci-result diagnoses timeouts before main-heavy cancellation or supersession", () => {
   const cases = [false, true].flatMap((heavyOnly) => [
@@ -1871,6 +1902,7 @@ test("a run that passes as superseded records no completion evidence", () => {
               },
         suiteDepth: SUITE_DEPTH.fast,
         cancellationEvidence: "superseded",
+        directLookups: true,
       });
       return {
         ...base,
@@ -2939,6 +2971,22 @@ test("every bounded-install implementation and fixture selects Windows", () => {
   }
 });
 
+test("every file the Windows script job runs selects it", () => {
+  const command = readFileSync("scripts/ci/test-windows-scripts.ps1", "utf-8");
+  const files = command
+    .split(/\s+/u)
+    .filter((argument) => argument.endsWith(".ts"));
+  expect(files.length).toBeGreaterThan(0);
+  for (const file of [
+    ...files,
+    ...files.map((name) => name.replace(".test.ts", ".ts")),
+  ]) {
+    expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
+      "true",
+    ]);
+  }
+});
+
 test("a fast-depth run requires every selected fast-required job to run", () => {
   expect(fastRequired.length).toBeGreaterThan(0);
   const gates: ExpectedResultGate[] = [];
@@ -3051,6 +3099,7 @@ const missingFullTestShards = (source: string) => {
   );
 };
 test("UI playground scope covers the component directories rendered by its table bench", () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the component folders the bench renders
   const bench = readFileSync(
     new URL(
       "../apps/web/src/routes/dev/-components/workspace-table-playground.tsx",
@@ -3064,6 +3113,7 @@ test("UI playground scope covers the component directories rendered by its table
     'from "@/features/case-law/components/decision-table"',
   );
 
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the component folders the bench renders
   const tableModule = readFileSync(
     new URL(tableModulePath, import.meta.url),
     "utf-8",
@@ -3441,6 +3491,27 @@ test("ci-result's outcome step reads its inputs from the step written right befo
     resultInputsStepIndex + 1,
   );
   expect(embedsExpression(resultStep.run)).toBe(false);
+});
+
+test("ci-result runs its verdict script from the workflow revision", () => {
+  const actions = resultJob.steps
+    .slice(0, resultJob.steps.indexOf(evaluationSteps.at(0)))
+    .filter((step) => v.is(v.object({ uses: v.string() }), step));
+  // One unconditional checkout, and no other action that could bring a tree in.
+  expect(actions).toHaveLength(1);
+  const tooling = v.parse(
+    v.object({
+      uses: v.pipe(v.string(), v.startsWith("actions/checkout@")),
+      if: v.optional(v.undefined()),
+      with: v.object({
+        path: v.literal(".workflow-tooling"),
+        ref: v.literal(`\${{ github.workflow_sha }}`),
+        "sparse-checkout": v.string(),
+      }),
+    }),
+    actions.at(0),
+  );
+  expect(tooling.with["sparse-checkout"].split("\n")).toContain(OUTCOME_SCRIPT);
 });
 
 test("no workflow string that embeds an expression exceeds GitHub's expression limit", async () => {
@@ -5825,6 +5896,7 @@ test("every browser suite runs on its required matrix legs, the playground on ev
     [
       "Test desktop browser interactions",
       "Test extension browser boundary",
+      "Test Outlook task pane",
       "Test UI browser interactions",
       "Test UI playground visuals",
     ].toSorted(compareCodeUnit),
@@ -7283,7 +7355,11 @@ test("the exact docs-only README change plans only Markdown checks in PRs and me
         .steps.filter(({ name }) => name.startsWith(prefix))
         .map((step) =>
           evaluate(step.if ?? "true", {
-            values: { ...values, "steps.install.outcome": "success" },
+            values: {
+              ...values,
+              "steps.checkout.outcome": "success",
+              "steps.install.outcome": "success",
+            },
             status: {
               failure: false,
               cancelled: false,
@@ -7293,6 +7369,11 @@ test("the exact docs-only README change plans only Markdown checks in PRs and me
           }),
         );
     expect(partSelected("ci-checks-docs: ")).toEqual([true]);
+    expect(
+      partSelected(
+        "Check changed shell, Swift, SQL, Docker and Kotlin sources",
+      ),
+    ).toEqual([true]);
     expect(partSelected("parser-version-guard: ")).toEqual([false]);
     expect(partSelected("dated-waiver-expiry: ")).toEqual([true, true, true]);
     expect(
@@ -7458,6 +7539,10 @@ test("API test matrix omits unaffected API shards and keeps whole affected merge
     "api-6",
     "api-7",
     "api-8",
+    "api-9",
+    "api-10",
+    "api-11",
+    "api-12",
     "rest",
     "web",
   ]);
@@ -7470,7 +7555,7 @@ test("API test matrix omits unaffected API shards and keeps whole affected merge
   expect(planner?.run).toContain(
     "! timeout --kill-after=10s 120s bun scripts/ci-api-test-plan.ts; then",
   );
-  expect(planner?.run).toContain("api_test_shards=8");
+  expect(planner?.run).toContain("api_test_shards=12");
   expect(planner?.env?.["COMPARISON_BASE"]).toBe(
     `\${{ steps.changed-files.outputs.comparison_base }}`,
   );
@@ -7539,9 +7624,9 @@ test("a crashed API planner widens the real workflow outputs", () => {
     );
     const values = readFileSync(output, "utf-8");
     expect(values).toContain(
-      'ci_tests_matrix={"shard":["api-1","api-2","api-3","api-4","api-5","api-6","api-7","api-8","rest","web"]}',
+      'ci_tests_matrix={"shard":["api-1","api-2","api-3","api-4","api-5","api-6","api-7","api-8","api-9","api-10","api-11","api-12","rest","web"]}',
     );
-    expect(values).toContain("api_test_shards=8");
+    expect(values).toContain("api_test_shards=12");
     expect(values).toContain("api_test_files_encoded=\n");
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -7873,12 +7958,12 @@ test("API planning only loads dependencies after installation and emits install-
       expected,
     ] of [
       ["pull_request", "false", "false", "", "", "", "0"],
-      ["pull_request", "true", "false", "", "", "", "8"],
+      ["pull_request", "true", "false", "", "", "", "12"],
       // Without package checks no API test runs, even when the API scope is
       // unknown: ci_tests_required is the one gate of ci-tests.
       ["pull_request", "false", "true", "", "", "", "0"],
-      ["merge_group", "true", "false", "", "", "", "8"],
-      ["workflow_dispatch", "true", "false", "", "", "", "8"],
+      ["merge_group", "true", "false", "", "", "", "12"],
+      ["workflow_dispatch", "true", "false", "", "", "", "12"],
       [
         "pull_request",
         "true",
@@ -7895,7 +7980,7 @@ test("API planning only loads dependencies after installation and emits install-
         "",
         '{"shard":["api-1","rest","web"]}',
         "1",
-        "8",
+        "12",
       ],
     ]) {
       writeFileSync(output, "");
@@ -7937,7 +8022,7 @@ test("API planning only loads dependencies after installation and emits install-
       } else if (selected) {
         expect(values).toContain("ci_tests_required=true\n");
         expect(values).toContain(
-          'ci_tests_matrix={"shard":["api-1","api-2","api-3","api-4","api-5","api-6","api-7","api-8","rest","web"]}\n',
+          'ci_tests_matrix={"shard":["api-1","api-2","api-3","api-4","api-5","api-6","api-7","api-8","api-9","api-10","api-11","api-12","rest","web"]}\n',
         );
       }
     }
@@ -8086,9 +8171,21 @@ test("Postgres plans are visible on PRs while execution requires explicit opt-in
 });
 
 test("Postgres planning generates ignored runtime inputs and widens when any stage fails", () => {
-  const planner = jobSteps(ciJobs["ci-plan"]).find(
+  const steps = jobSteps(ciJobs["ci-plan"]);
+  const generator = steps.find(
+    (step) => step.name === "Generate API runtime sources for the planners",
+  );
+  const planner = steps.find(
     (step) => step.name === "Select affected Postgres test files",
   );
+  const apiPlanner = steps.find(
+    (step) => step.name === "Select affected API test files",
+  );
+  for (const step of [planner, apiPlanner]) {
+    expect(step?.env?.["RUNTIME_SOURCES_READY"], step?.name).toBe(
+      `\${{ steps.api-runtime-sources.outputs.ready }}`,
+    );
+  }
   const commands = [
     "--cwd=packages/cli run codegen:runtime",
     "--cwd=apps/api run generate:capability-runtime",
@@ -8116,6 +8213,8 @@ bun() {
     printf '%s\\n' 'postgres_test_selection_encoded=selected-fixture' >> "$GITHUB_OUTPUT"
   fi
 }
+${generator?.run ?? panic("Missing runtime source generation")}
+RUNTIME_SOURCES_READY=$(sed -n 's/^ready=//p' "$GITHUB_OUTPUT")
 ${planner?.run ?? panic("Missing Postgres planner")}`,
         ],
         env: {

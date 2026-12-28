@@ -21,10 +21,13 @@ use std::{
 
 use uuid::Uuid;
 
-use crate::harness_sidecar::CHECKPOINT_STORE_SUFFIX;
+use crate::harness_sidecar::{CHECKPOINT_STORE_SUFFIX, STAGED_FILE_PREFIX};
 
 const LOG_TARGET: &str = "desktop_runner::host";
 const KEPT_FOR_SECONDS: u64 = 30 * 24 * 60 * 60;
+/// A file still arriving is written to all the time (a silent sender is cut
+/// after seconds), so one untouched for a day was left by a sidecar that ended.
+const STAGED_FILE_KEPT_FOR_SECONDS: u64 = 24 * 60 * 60;
 /// Beside a folder, the time of its last use in seconds.
 const USED_EXTENSION: &str = "used";
 /// A folder being removed, out of reach of a run that starts meanwhile.
@@ -145,6 +148,21 @@ fn remove_folder(dir: &Path) {
   }
 }
 
+/// Whether `path` is a file the sidecar was still receiving when it ended.
+fn is_left_staged(path: &Path, now: SystemTime) -> bool {
+  path
+    .file_name()
+    .and_then(|name| name.to_str())
+    .and_then(|name| name.strip_prefix(STAGED_FILE_PREFIX))
+    .is_some_and(|id| Uuid::parse_str(id).is_ok())
+    && std::fs::symlink_metadata(path)
+      .ok()
+      .filter(std::fs::Metadata::is_file)
+      .and_then(|metadata| metadata.modified().ok())
+      .and_then(|modified| now.duration_since(modified).ok())
+      .is_some_and(|since| since.as_secs() >= STAGED_FILE_KEPT_FOR_SECONDS)
+}
+
 /// Move a checkpoint store or chat cache out of reach and return where it
 /// went; `None` when there is none. Called under the folders lock.
 fn take_store(store: &Path) -> Option<PathBuf> {
@@ -166,8 +184,8 @@ fn take_store(store: &Path) -> Option<PathBuf> {
 pub(super) type FolderLock = Mutex<HashSet<Uuid>>;
 
 /// Remove the folders no run has used for too long, with their checkpoints,
-/// checkpoints whose folder is gone, and anything an earlier pass left half
-/// removed. Only a folder named by a UUID, and its store, are ours; one being
+/// checkpoints whose folder is gone, files the sidecar left arriving, and
+/// anything an earlier pass left half removed. Only a folder named by a UUID, and its store, are ours; one being
 /// restored is left for a later pass.
 pub(super) fn remove_idle(folders: &Path, now: SystemTime, lock: &FolderLock) {
   let Ok(entries) = std::fs::read_dir(folders) else {
@@ -178,6 +196,12 @@ pub(super) fn remove_idle(folders: &Path, now: SystemTime, lock: &FolderLock) {
     let extension = path.extension().and_then(|extension| extension.to_str());
     if extension == Some(LEAVING_EXTENSION) {
       remove_folder(&path);
+      continue;
+    }
+    if is_left_staged(&path, now) {
+      if let Err(error) = std::fs::remove_file(&path) {
+        tracing::warn!(target: LOG_TARGET, kind = ?error.kind(), "a file left arriving was not removed");
+      }
       continue;
     }
     let owner = path
@@ -356,6 +380,25 @@ mod tests {
     std::fs::create_dir_all(&not_ours).unwrap();
     remove_idle(&place.0, at(0), &lock);
     assert!(!orphan.exists());
+    assert!(not_ours.exists());
+  }
+
+  #[test]
+  fn a_file_left_arriving_is_removed_and_one_still_arriving_stays() {
+    let place = Place::new();
+    let lock = Mutex::new(HashSet::new());
+    let staged = |name: String, touched: SystemTime| {
+      let path = place.0.join(name);
+      let file = std::fs::File::create(&path).unwrap();
+      file.set_modified(touched).unwrap();
+      path
+    };
+    let left = staged(format!("{STAGED_FILE_PREFIX}{}", Uuid::new_v4()), at(0));
+    let arriving = staged(format!("{STAGED_FILE_PREFIX}{}", Uuid::new_v4()), at(9));
+    let not_ours = staged(format!("{STAGED_FILE_PREFIX}notes"), at(0));
+    remove_idle(&place.0, at(9) + Duration::from_secs(60), &lock);
+    assert!(!left.exists());
+    assert!(arriving.exists());
     assert!(not_ours.exists());
   }
 

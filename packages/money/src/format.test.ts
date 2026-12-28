@@ -313,6 +313,63 @@ describe("parseLocaleMinorUnits", () => {
     expect(ambiguous.isErr() && ambiguous.error.reason).toBe("ambiguous");
   });
 
+  test("refuses digits grouped in a way the locale does not write", () => {
+    const reasonFor = (amount: string, locale: string) => {
+      const parsed = parseLocaleMinorUnits({ amount, currency: "EUR", locale });
+      return parsed.isErr() ? parsed.error.reason : parsed.value;
+    };
+    for (const amount of [
+      "12,34.56", // the last group is short
+      "1,2345.00", // the last group is long
+      "1234,567.00", // the first group is long
+      ",234.00", // the first group is empty
+      "1,23,456.00", // a middle group is short
+    ]) {
+      expect([amount, reasonFor(amount, "en-US")]).toEqual([amount, "syntax"]);
+    }
+    // The same digits are how India groups them.
+    expect(reasonFor("1,23,456.00", "en-IN")).toBe(cents(12_345_600));
+    expect(reasonFor("1 23 456,00", "cs-CZ")).toBe("syntax");
+  });
+
+  test("refuses an amount past the largest one that can be stored", () => {
+    const parse = (amount: string) =>
+      parseLocaleMinorUnits({ amount, currency: "EUR", locale: "en-US" });
+
+    expect(parse("90071992547409.91").unwrap()).toBe(
+      cents(Number.MAX_SAFE_INTEGER),
+    );
+    const tooLarge = parse("90071992547409.92");
+    expect(tooLarge.isErr() && tooLarge.error.reason).toBe("unsafe-integer");
+  });
+
+  test("ignores zeros past the currency's own digits, and no other digit", () => {
+    const parse = (amount: string, currency: string) =>
+      parseLocaleMinorUnits({ amount, currency, locale: "en-US" });
+
+    expect(parse("100.00", "JPY").unwrap()).toBe(cents(100));
+    expect(parse("1.5000", "EUR").unwrap()).toBe(cents(150));
+    const yen = parse("100.50", "JPY");
+    expect(yen.isErr() && yen.error.reason).toBe("precision");
+    const euro = parse("1.5001", "EUR");
+    expect(euro.isErr() && euro.error.reason).toBe("precision");
+  });
+
+  test("calls an empty field empty, not malformed", () => {
+    for (const amount of ["", "   "]) {
+      const parsed = parseLocaleDecimal({ amount, locale: "en-US" });
+      expect(parsed.isErr() && parsed.error.reason).toBe("empty");
+    }
+  });
+
+  test("redisplays only canonical decimals", () => {
+    for (const amount of ["", ".", "-", "1,5", "abc"]) {
+      expect(() =>
+        formatLocaleDecimalInput({ amount, locale: "en-US" }),
+      ).toThrow("not a canonical decimal");
+    }
+  });
+
   test("normalizes non-money decimals with the same separator rules", () => {
     expect(
       parseLocaleDecimal({ amount: "1 234,56", locale: "sk-SK" }).unwrap(),
@@ -391,6 +448,13 @@ describe("toMinorUnits", () => {
     // Scientific notation is what `String` gives a very small or large number.
     expect(toMinorUnits({ amount: 1e-7, currency: "USD" })).toBe(cents(0));
     expect(toMinorUnits({ amount: 1.5e3, currency: "JPY" })).toBe(cents(1500));
+    expect(toMinorUnits({ amount: "-1.2345e2", currency: "USD" })).toBe(
+      cents(-12_345),
+    );
+    expect(toMinorUnits({ amount: "12.5e-1", currency: "USD" })).toBe(
+      cents(125),
+    );
+    expect(tryToMinorUnits({ amount: "1e", currency: "USD" })).toBeNull();
   });
 
   test("refuses text it cannot scale", () => {
@@ -640,6 +704,21 @@ describe("formatMoneyCents", () => {
         locale: "en-US",
       }),
     ).toBe("KWD\u00A015.000");
+  });
+
+  test("refuses a number of digits no formatter can show", () => {
+    const show = (fractionDigits: number) =>
+      formatMoneyCents({
+        amountCents: 100,
+        currency: "USD",
+        locale: "en-US",
+        fractionDigits,
+      });
+
+    expect(show(100)).toBe(`$1.${"0".repeat(100)}`);
+    for (const fractionDigits of [-1, 1.5, 101, Number.NaN]) {
+      expect(() => show(fractionDigits)).toThrow("integer from 0 to 100");
+    }
   });
 
   test("pins the shown digits when the caller asks for a rounded summary", () => {

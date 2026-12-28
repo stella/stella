@@ -10,23 +10,13 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import {
-  Command,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@stll/ui/command";
+import { CommandItem } from "@stll/ui/command";
 import { useDebouncedValue } from "@stll/ui/effects";
-import { CheckIcon, ChevronDownIcon, DownloadIcon } from "@stll/ui/icons";
+import { CheckIcon, DownloadIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
-import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
-import {
-  Tooltip as TooltipRoot,
-  TooltipPopup,
-  TooltipTrigger,
-} from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { BreadcrumbSwitcher } from "@/components/breadcrumbs/breadcrumb-switcher";
 import {
   isCurrentDocument,
   RENDITION_LIST_VIEW,
@@ -143,109 +133,82 @@ export const DocumentSwitcher = ({
   };
 
   return (
-    <Popover onOpenChange={changeOpen} open={open}>
-      <TooltipRoot>
-        <PopoverTrigger
-          render={
-            <TooltipTrigger
-              render={
-                <Button aria-label={label} size="icon-xs" variant="ghost" />
-              }
-            />
+    <BreadcrumbSwitcher
+      footer={
+        <Button
+          disabled={renditionsView.type !== "items"}
+          disabledReason={
+            renditionsView.type === "error"
+              ? t("workspaces.documentSwitcher.renditionsFailed")
+              : t("common.loading")
           }
+          onClick={downloadCurrent}
+          size="row"
+          variant="ghost"
         >
-          <ChevronDownIcon />
-        </PopoverTrigger>
-        <TooltipPopup>{label}</TooltipPopup>
-      </TooltipRoot>
-      <PopoverPopup align="start" className="w-80" padding="none">
-        <Command mode="none" onValueChange={setQuery} value={query}>
-          <div className="border-b px-3 py-2">
-            <CommandInput
-              aria-label={label}
-              autoFocus
-              placeholder={t("workspaces.documentSwitcher.searchPlaceholder")}
-              size="sm"
-            />
-          </div>
-          <CommandList>
-            <div className="p-1">
-              {filesView.type !== "items" ||
-              filesView.refetchError !== undefined ? (
-                <div className="px-2 py-1.5">
-                  <QueryViewFeedback view={filesView} />
-                </div>
-              ) : null}
-              {filesView.type === "empty" ? (
-                <p className="text-muted-foreground px-2 py-1.5 text-sm">
-                  {t("common.noResults")}
-                </p>
-              ) : null}
-              {visible.map((file) => {
-                const isCurrent = isCurrentDocument(file, {
-                  entityId,
-                  fieldId,
-                });
-                return (
-                  <CommandItem
-                    aria-current={isCurrent ? "page" : undefined}
-                    key={file.fieldId}
-                    onClick={() => openDocument(file)}
-                    value={file.fieldId}
-                  >
-                    <DocumentIcon
-                      fileName={file.fileName}
-                      mimeType={file.mimeType}
-                    />
-                    <TruncatedText render={<BidiText as="span" />}>
-                      {file.fileName}
-                    </TruncatedText>
-                    {isCurrent ? <CheckIcon className="ms-auto" /> : null}
-                  </CommandItem>
-                );
-              })}
-              {filesView.type === "items" && filesQuery.hasNextPage ? (
-                <Button
-                  className="w-full"
-                  disabled={filesQuery.isFetchingNextPage}
-                  disabledReason={t("caseLaw.loadingMore")}
-                  onClick={() =>
-                    detached(
-                      filesQuery.fetchNextPage(),
-                      "document-switcher.fetch-next-page",
-                    )
-                  }
-                  size="sm"
-                  variant="ghost"
-                >
-                  {filesQuery.isFetchingNextPage ? (
-                    <Loader size="sm" variant="decorative" />
-                  ) : null}
-                  {filesQuery.isFetchingNextPage
-                    ? t("common.loading")
-                    : t("common.loadMore")}
-                </Button>
-              ) : null}
-            </div>
-          </CommandList>
-          <div className="border-t p-1">
-            <Button
-              disabled={renditionsView.type !== "items"}
-              disabledReason={
-                renditionsView.type === "error"
-                  ? t("workspaces.documentSwitcher.renditionsFailed")
-                  : t("common.loading")
-              }
-              onClick={downloadCurrent}
-              size="row"
-              variant="ghost"
-            >
-              <DownloadIcon />
-              {t("workspaces.documentSwitcher.download")}
-            </Button>
-          </div>
-        </Command>
-      </PopoverPopup>
-    </Popover>
+          <DownloadIcon />
+          {t("workspaces.documentSwitcher.download")}
+        </Button>
+      }
+      label={label}
+      onOpenChange={changeOpen}
+      onQueryChange={setQuery}
+      open={open}
+      query={query}
+      searchPlaceholder={t("workspaces.documentSwitcher.searchPlaceholder")}
+    >
+      {filesView.type !== "items" || filesView.refetchError !== undefined ? (
+        <div className="px-2 py-1.5">
+          <QueryViewFeedback view={filesView} />
+        </div>
+      ) : null}
+      {filesView.type === "empty" ? (
+        <p className="text-muted-foreground px-2 py-1.5 text-sm">
+          {t("common.noResults")}
+        </p>
+      ) : null}
+      {visible.map((file) => {
+        const isCurrent = isCurrentDocument(file, {
+          entityId,
+          fieldId,
+        });
+        return (
+          <CommandItem
+            aria-current={isCurrent ? "page" : undefined}
+            key={file.fieldId}
+            onClick={() => openDocument(file)}
+            value={file.fieldId}
+          >
+            <DocumentIcon fileName={file.fileName} mimeType={file.mimeType} />
+            <TruncatedText render={<BidiText as="span" />}>
+              {file.fileName}
+            </TruncatedText>
+            {isCurrent ? <CheckIcon className="ms-auto" /> : null}
+          </CommandItem>
+        );
+      })}
+      {filesView.type === "items" && filesQuery.hasNextPage ? (
+        <Button
+          className="w-full"
+          disabled={filesQuery.isFetchingNextPage}
+          disabledReason={t("caseLaw.loadingMore")}
+          onClick={() =>
+            detached(
+              filesQuery.fetchNextPage(),
+              "document-switcher.fetch-next-page",
+            )
+          }
+          size="sm"
+          variant="ghost"
+        >
+          {filesQuery.isFetchingNextPage ? (
+            <Loader size="sm" variant="decorative" />
+          ) : null}
+          {filesQuery.isFetchingNextPage
+            ? t("common.loading")
+            : t("common.loadMore")}
+        </Button>
+      ) : null}
+    </BreadcrumbSwitcher>
   );
 };

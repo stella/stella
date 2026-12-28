@@ -14,7 +14,7 @@ export const BROWSE_WEB_TOOL_NAME = "browse_web" as const;
 
 /**
  * The hosted stella origins the store build bridges: every extension build
- * but `staging` trusts exactly these unless `WXT_STELLA_ORIGINS` names
+ * but `staging` trusts exactly these unless `STELLA_EXTENSION_ORIGINS` names
  * others, so the store listing only helps users on one of them.
  */
 export const PRODUCTION_STELLA_ORIGINS = [

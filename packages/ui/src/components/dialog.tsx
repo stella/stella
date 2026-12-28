@@ -7,6 +7,13 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 
 import { XIcon } from "../icons";
 import {
+  dialogViewportRef,
+  NOTICE_ROOM_BOTTOM_SHEET_CLASS_NAME,
+  NOTICE_ROOM_CENTERED_CLASS_NAME,
+  NOTICE_ROOM_FULLSCREEN_CLASS_NAME,
+  NOTICE_ROOM_FULLSCREEN_POPUP_CLASS_NAME,
+} from "../lib/notice-room";
+import {
   OVERLAY_LAYER_CLASS_NAMES,
   type OverlayLayer,
 } from "../lib/overlay-layer";
@@ -177,7 +184,8 @@ const DialogViewport = ({
 }: DialogPrimitive.Viewport.Props & { layer?: OverlayLayer }) => (
   <DialogPrimitive.Viewport
     className={cn(
-      "fixed inset-0 grid grid-rows-[1fr_auto_3fr] justify-items-center",
+      "fixed inset-0 grid justify-items-center",
+      NOTICE_ROOM_CENTERED_CLASS_NAME,
       SAFE_AREA_OVERLAY_GUTTER_CLASS_NAME,
       OVERLAY_LAYER_CLASS_NAMES[layer],
       className,
@@ -201,15 +209,15 @@ type DialogMobileLayout =
   (typeof DIALOG_MOBILE_LAYOUT)[keyof typeof DIALOG_MOBILE_LAYOUT];
 
 const DIALOG_MOBILE_VIEWPORT_CLASS_NAMES = {
-  "bottom-sheet": "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
+  "bottom-sheet": NOTICE_ROOM_BOTTOM_SHEET_CLASS_NAME,
   centered: undefined,
-  fullscreen: "max-sm:grid-rows-[0_1fr_0] max-sm:p-0",
+  fullscreen: NOTICE_ROOM_FULLSCREEN_CLASS_NAME,
 } as const satisfies Record<DialogMobileLayout, string | undefined>;
 
 const DIALOG_MOBILE_POPUP_CLASS_NAMES = {
   "bottom-sheet": `max-sm:max-w-none max-sm:rounded-none max-sm:border-x-0 max-sm:border-t max-sm:border-b-0 max-sm:pb-(--safe-area-bottom) max-sm:opacity-[calc(1-min(var(--nested-dialogs),1))] max-sm:before:hidden max-sm:before:rounded-none ${DIALOG_MOTION.bottomSheet}`,
   centered: undefined,
-  fullscreen: `max-sm:h-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:ps-(--safe-area-inline-start) max-sm:pe-(--safe-area-inline-end) max-sm:pt-(--safe-area-top) max-sm:pb-(--safe-area-bottom) max-sm:opacity-[calc(1-min(var(--nested-dialogs),1))] max-sm:before:hidden ${DIALOG_MOTION.fullscreen}`,
+  fullscreen: `max-sm:h-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:ps-(--safe-area-inline-start) max-sm:pe-(--safe-area-inline-end) ${NOTICE_ROOM_FULLSCREEN_POPUP_CLASS_NAME} max-sm:pb-(--safe-area-bottom) max-sm:opacity-[calc(1-min(var(--nested-dialogs),1))] max-sm:before:hidden ${DIALOG_MOTION.fullscreen}`,
 } as const satisfies Record<DialogMobileLayout, string | undefined>;
 
 /**
@@ -257,6 +265,7 @@ const DialogPopup = ({
           viewportClassName,
         )}
         layer={layer}
+        ref={dialogViewportRef}
       >
         <DialogPrimitive.Popup
           className={cn(
@@ -287,6 +296,7 @@ const DialogPopup = ({
             <DialogPrimitive.Close
               aria-label={labels.close}
               className="absolute end-2 top-2"
+              data-slot="dialog-corner-close"
               render={<Button size="icon" variant="ghost" />}
             >
               <XIcon />
@@ -329,9 +339,27 @@ const DialogFooter = ({
   />
 );
 
-const DialogTitle = ({ className, ...props }: DialogPrimitive.Title.Props) => (
+/** `sm` heads a dialog whose form starts right under its title. */
+type DialogTitleSize = "default" | "sm";
+
+const DIALOG_TITLE_SIZE_CLASS_NAMES = {
+  default: "text-xl leading-none",
+  sm: "text-sm",
+} as const satisfies Record<DialogTitleSize, string>;
+
+const DialogTitle = ({
+  className,
+  size = "default",
+  ...props
+}: DialogPrimitive.Title.Props & { size?: DialogTitleSize }) => (
   <DialogPrimitive.Title
-    className={cn("text-xl leading-none font-semibold", className)}
+    className={cn(
+      "font-semibold",
+      DIALOG_TITLE_SIZE_CLASS_NAMES[size],
+      // Keeps every line of the title clear of the close button in the corner.
+      "in-[[data-slot=dialog-popup]:has(>[data-slot=dialog-corner-close])]:me-6",
+      className,
+    )}
     data-slot="dialog-title"
     {...props}
   />

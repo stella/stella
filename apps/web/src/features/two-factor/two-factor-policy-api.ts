@@ -1,19 +1,31 @@
+import { queryOptions } from "@tanstack/react-query";
+
 import type { OrganizationTwoFactorRequirement } from "@stll/api-contract/two-factor-policy";
 
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-/** The organization's two-factor settings page reads and writes this key. */
+/** Every read and write of the organization's two-factor settings. */
 export const TWO_FACTOR_SETTINGS_QUERY_KEY = [
   "org-two-factor-settings",
 ] as const;
 
-export const fetchOrgTwoFactorSettings = async (signal?: AbortSignal) =>
+const fetchOrgTwoFactorSettings = async (signal?: AbortSignal) =>
   unwrapApiResponse(
     await api["organization-settings"]["two-factor"].get(
       signal ? { fetch: { signal } } : undefined,
     ),
+  );
+
+export const orgTwoFactorSettingsOptions = () =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: TWO_FACTOR_SETTINGS_QUERY_KEY,
+      queryFn: async ({ signal }) => await fetchOrgTwoFactorSettings(signal),
+    }),
+    { type: "independent" },
   );
 
 // Neither write is an agent capability: an agent must not loosen how its own

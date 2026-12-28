@@ -1,4 +1,7 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -11,11 +14,15 @@ import {
 } from "bun:test";
 import * as v from "valibot";
 
+import { REALTIME_EVENT_TYPE, RESOURCE_TYPE } from "@stll/api-contract";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { stellaToast } from "@stll/ui/toast";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
+import { detached } from "@/lib/detached";
+import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceFile } from "@/lib/workspaces/queries/entities";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
@@ -33,7 +40,20 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { workspaceFilesOptions } =
   await import("@/lib/workspaces/queries/entities");
 const { DocumentVerifications } = await import("./document-verifications");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
+const { getWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-realtime");
 const { sourceKindsOptions } = await import("./use-source-kinds");
+const { useClaimReviewActions } = await import("./use-claim-review-actions");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} = await import("@tanstack/react-router");
 const kindWrites: unknown[] = [];
 /** Kind reads fail while this is above zero, one failure per read. */
 let failingKindReads = 0;
@@ -55,6 +75,7 @@ const mountDocuments = (
   files: WorkspaceFile[],
   role: "admin" | "external" | "intern" | "member" | "owner" = "admin",
   kinds: "seeded" | "read" = "seeded",
+  Beside: () => ReactNode = () => null,
 ) => {
   const client = new QueryClient({
     defaultOptions: {
@@ -82,6 +103,7 @@ const mountDocuments = (
             listId={listId}
             onOpenRun={() => undefined}
           />
+          <Beside />
         </QueryClientProvider>
       </FormattingProvider>
     </IntlProvider>,
@@ -198,9 +220,9 @@ test("pending statuses disable verification and show no unverified verdict", asy
     expect(view.getByText(messages.avt.documents.notVerified)).toBeTruthy(),
   );
   expect(
-    view
-      .getByRole("button", { name: messages.common.verify })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      view.getByRole("button", { name: messages.common.verify }),
+    ),
   ).toBe(false);
 });
 test("a status error offers retry, keeps verification disabled, and recovers", async () => {
@@ -229,9 +251,9 @@ test("a status error offers retry, keeps verification disabled, and recovers", a
   );
   expect(view.queryByText(messages.avt.documents.statusLoadFailed)).toBeNull();
   expect(
-    view
-      .getByRole("button", { name: messages.common.verify })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      view.getByRole("button", { name: messages.common.verify }),
+    ),
   ).toBe(false);
   expect(boundary).toHaveBeenCalledTimes(2);
 });
@@ -277,9 +299,9 @@ for (const code of Object.values(MODEL_RUN_CAP_CODES)) {
         ),
       );
       expect(
-        view
-          .getByRole("button", { name: messages.common.verify })
-          .hasAttribute("disabled"),
+        isDisabledControl(
+          view.getByRole("button", { name: messages.common.verify }),
+        ),
       ).toBe(false);
       expect(view.getByText(messages.avt.documents.notVerified)).toBeTruthy();
       expect(
@@ -338,4 +360,139 @@ test("a failed kind read says so where the switches are and recovers on retry", 
     expect(Object.hasOwn(toggle().dataset, "disabled")).toBe(false),
   );
   expect(toggle().getAttribute("aria-checked")).toBe("false");
+});
+
+const runId = "019a0000-0000-7000-8000-000000000005";
+const checkedRun = (contradicted: number) => ({
+  id: runId,
+  entityId: document.entityId,
+  fileFieldId: document.fieldId,
+  status: "completed",
+  errorCode: null,
+  entityVersionId: "019a0000-0000-7000-8000-000000000006",
+  scope: { type: "document" },
+  listId,
+  createdAt: "2026-03-02T09:00:00.000Z",
+  finishedAt: "2026-03-02T09:05:00.000Z",
+  claimCounts: {
+    supported: 9,
+    tension: 0,
+    contradicted,
+    nocover: 0,
+    notverifiable: 0,
+    recordconflict: 0,
+  },
+});
+
+test("a document's claim counts follow a claim checked again", async () => {
+  let contradicted = 4;
+  const boundary = answerLatest(() =>
+    Response.json({
+      runs: [checkedRun(contradicted)],
+    }),
+  );
+  const view = mountDocuments([document]);
+  await waitFor(() => expect(view.queryByText(/\b4\b/u) !== null).toBe(true));
+  contradicted = 3;
+  const client = clients.at(0) ?? panic("The documents mount a client");
+  applyWorkspaceRealtimeQueryActions(
+    client,
+    getWorkspaceRealtimeQueryActions(
+      {
+        type: REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED,
+        resourceType: RESOURCE_TYPE.LEGAL_LIST_VERIFICATION,
+      },
+      { workspaceId, queryClient: client },
+    ),
+  );
+  await waitFor(() => expect(view.queryByText(/\b3\b/u) !== null).toBe(true));
+  expect(boundary).toHaveBeenCalledTimes(2);
+});
+
+test("a document's claim counts follow a claim the reviewer reopens, not one they accept", async () => {
+  let contradicted = 4;
+  let latestReads = 0;
+  const claimId = "019a0000-0000-7000-8000-000000000007";
+  answerLatest(() => {
+    latestReads += 1;
+    return Response.json({ runs: [checkedRun(contradicted)] });
+  });
+  const readLatest = fetchBoundary.getMockImplementation();
+  fetchBoundary.mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (new URL(request.url).pathname.endsWith("/claim-reviews")) {
+          return Response.json({ claimId, review: null });
+        }
+        return await (readLatest?.(request) ??
+          panic("The document reads need an answer"));
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  const Review = () => {
+    const { recordEvent } = useClaimReviewActions({ workspaceId, runId });
+    const record = recordEvent(toSafeId<"legalListClaim">(claimId));
+    return (
+      <>
+        <button
+          onClick={() =>
+            detached(
+              record({ kind: "status", status: "reviewed" }),
+              "test.accept",
+            )
+          }
+          type="button"
+          data-testid="accept-claim"
+        />
+        <button
+          onClick={() =>
+            detached(
+              record({ kind: "reopen", reason: "Checkable after all" }),
+              "test.reopen",
+            )
+          }
+          type="button"
+          data-testid="reopen-claim"
+        />
+      </>
+    );
+  };
+  const root = createRootRoute({ component: Outlet });
+  const protectedRoute = createRoute({
+    getParentRoute: () => root,
+    id: "_protected",
+    beforeLoad: () => ({ user: { id: "user-reviewer" } }),
+    component: Review,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      protectedRoute.addChildren([
+        createRoute({ getParentRoute: () => protectedRoute, path: "/" }),
+      ]),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: false,
+  });
+  await router.load();
+  const view = mountDocuments([document], "admin", "seeded", () => (
+    <RouterProvider router={router} />
+  ));
+  await waitFor(() => expect(view.queryByText(/\b4\b/u) !== null).toBe(true));
+  const client = clients.at(0) ?? panic("The documents mount a client");
+  const isSettled = () => {
+    expect(client.isMutating()).toBe(0);
+    expect(client.isFetching()).toBe(0);
+  };
+  fireEvent.click(view.getByTestId("accept-claim"));
+  await waitFor(() => expect(client.isMutating()).toBe(1));
+  await waitFor(isSettled);
+  expect(latestReads).toBe(1);
+
+  contradicted = 3;
+  fireEvent.click(view.getByTestId("reopen-claim"));
+  await waitFor(() => expect(view.queryByText(/\b3\b/u) !== null).toBe(true));
+  await waitFor(isSettled);
+  expect(latestReads).toBe(2);
 });

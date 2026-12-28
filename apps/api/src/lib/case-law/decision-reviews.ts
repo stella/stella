@@ -189,7 +189,13 @@ export const readDecisionReviewsWithin = async ({
       reviews: [],
     });
   }
-  for (const { subjectId, link, reviewer, visible, country } of incoming.rows) {
+  for (const {
+    subjectId,
+    link,
+    reviewer,
+    visible,
+    country,
+  } of incoming.type === "complete" ? incoming.rows : incoming.shown) {
     const evidence =
       bySubject.get(subjectId) ?? panic("Unrequested review subject");
     if (readsDecisionReviews(country)) {
@@ -199,7 +205,10 @@ export const readDecisionReviewsWithin = async ({
       evidence.reviewedBy.push({ ...link, ...reviewer });
     }
   }
-  for (const { subjectId, link, reviewer, visible } of outgoing.rows) {
+  for (const { subjectId, link, reviewer, visible } of outgoing.type ===
+  "complete"
+    ? outgoing.rows
+    : outgoing.shown) {
     const evidence =
       bySubject.get(subjectId) ?? panic("Unrequested review subject");
     if (visible && reviewer !== null && link !== null) {
@@ -207,7 +216,8 @@ export const readDecisionReviewsWithin = async ({
     }
   }
   for (const [id, evidence] of bySubject) {
-    const reviewedByTruncated = incoming.overflowed.has(id);
+    const reviewedByTruncated =
+      incoming.type === "partial" && incoming.overflowed.has(id);
     const status = reviewedByTruncated
       ? "unknown"
       : decisionReviewStatus(evidence.reviewedBy);
@@ -216,7 +226,8 @@ export const readDecisionReviewsWithin = async ({
       reviewedBy: evidence.reviewedBy,
       reviews: evidence.reviews,
       reviewedByTruncated,
-      reviewsTruncated: outgoing.overflowed.has(id),
+      reviewsTruncated:
+        outgoing.type === "partial" && outgoing.overflowed.has(id),
     } as const;
     if (status === "none_found" && evidence.coverage === "not_extracted") {
       result.set(id, {

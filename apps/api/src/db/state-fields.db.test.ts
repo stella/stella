@@ -8,10 +8,18 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
 import { organization } from "@/api/db/auth-schema";
-import { flowRuns, flowRunSteps, workspaces } from "@/api/db/schema";
+import {
+  DOCX_SUGGESTION_STATUSES,
+  docxSuggestions,
+  entities,
+  flowRuns,
+  flowRunSteps,
+  workspaces,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { isPgConstraintError } from "@/api/lib/pg-error";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { docxSuggestionStateFields } from "@/api/tests/helpers/docx-suggestion-state-fields";
 import { flowRunStateFields } from "@/api/tests/helpers/flow-state-fields";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -20,6 +28,7 @@ const stateClock = createTestClock();
 const CHECK_VIOLATION = "23514";
 const RUN_CHECK = "flow_runs_state_fields_check";
 const STEP_CHECK = "flow_run_steps_state_fields_check";
+const SUGGESTION_CHECK = "docx_suggestions_state_fields_check";
 
 const organizationId = mintAuthProviderId<"organization">();
 const workspaceId = createSafeId<"workspace">();
@@ -146,5 +155,39 @@ test("a pending flow run step has no progress and a failed one has its error", a
   ] as const) {
     const error = await rejectionOf(insertStep(fields));
     expect(isPgConstraintError(error, CHECK_VIOLATION, STEP_CHECK)).toBe(true);
+  }
+});
+
+test("a suggestion records its decision exactly when it is decided", async () => {
+  const entityId = createSafeId<"entity">();
+  await db.insert(entities).values({
+    id: entityId,
+    workspaceId,
+    kind: "document",
+    name: "State fields document",
+  });
+  const insertSuggestion = async (
+    fields: ReturnType<typeof docxSuggestionStateFields>,
+  ) =>
+    await db.insert(docxSuggestions).values({
+      id: createSafeId<"docxSuggestion">(),
+      workspaceId,
+      entityId,
+      opPayload: {},
+      severity: "medium",
+      area: "body",
+      ...fields,
+    });
+  for (const status of DOCX_SUGGESTION_STATUSES) {
+    const fields = docxSuggestionStateFields(status);
+    await insertSuggestion(fields);
+    const other =
+      fields.resolvedAt === null ? new Date(stateClock.now()) : null;
+    const error = await rejectionOf(
+      insertSuggestion({ ...fields, resolvedAt: other }),
+    );
+    expect(isPgConstraintError(error, CHECK_VIOLATION, SUGGESTION_CHECK)).toBe(
+      true,
+    );
   }
 });

@@ -503,7 +503,7 @@ describe("chat run log database contract", () => {
           workspaceId: ids.wsA1,
           owningAssistantMessage: undefined,
           safeDb,
-          indexThread: async () => {},
+          flushSearchRepairs: async () => {},
           recordAuditEvent: async () => {},
         },
       });
@@ -1148,7 +1148,7 @@ describe("chat run log database contract", () => {
         workspaceId: ids.wsA1,
         owningAssistantMessage: undefined,
         safeDb: toSafeDbMock(scopedDbA),
-        indexThread: async () => {},
+        flushSearchRepairs: async () => {},
         recordAuditEvent: async () => {},
       },
     });

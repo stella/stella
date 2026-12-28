@@ -423,6 +423,47 @@ describe("a send carrying context its thread does not run with", () => {
 });
 
 describe("a chat thread before its first message", () => {
+  test("stores all its first message carries, the matter it mentions beside the draft's", async () => {
+    try {
+      const threadId = harness.newDraftThreadId();
+      expect(
+        await harness.setModel({ model: null, scope: "global", threadId }),
+      ).toMatchObject({ ok: true });
+      const opened = await harness.storedThread(threadId);
+      expect(opened).toMatchObject({
+        activeSkill: null,
+        contextMatterIds: [],
+        dataWorkspaceIds: [],
+        subjectDecisionId: null,
+      });
+      const { activeDecision, activeDraft, activeSkill } = harness.activeValues;
+      expect(harness.draftOriginDataWorkspaceIds).not.toContain(ids.wsA1);
+
+      const { outcome } = await harness.send({
+        carried: {
+          activeDecision,
+          activeDraft,
+          activeSkill,
+          contextMatterIds: [ids.wsA2],
+        },
+        scope: "global",
+        text: `<p>Compare <entity-mention data-id="${ids.wsA1}" data-label="Lease" data-category="workspace"></entity-mention></p>`,
+        threadId,
+      });
+
+      expect(outcome).toMatchObject({ ok: true });
+      expect(await harness.storedThread(threadId)).toEqual({
+        ...(opened ?? panic("The setting stored no chat")),
+        activeSkill,
+        contextMatterIds: [ids.wsA2],
+        dataWorkspaceIds: [...harness.draftOriginDataWorkspaceIds, ids.wsA1],
+        subjectDecisionId: activeDecision.decisionId,
+      });
+    } finally {
+      await harness.resetThreads();
+    }
+  });
+
   // PR CI runs the seeded budget; the nightly sweep
   // (`PROPERTY_TEST_NUM_RUNS_FACTOR`) runs it ten times over with fresh seeds.
   test(

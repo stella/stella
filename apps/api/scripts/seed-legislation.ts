@@ -13,21 +13,26 @@ import { indexLegislationDocument } from "@/api/handlers/legislation/search-inde
 import { openMaintenanceDb } from "@/api/lib/db/maintenance-db";
 import { refreshLegislationFacetCounts } from "@/api/lib/legal-search/legislation-facet-refresh";
 import { syncLegislationWorkNamesTx } from "@/api/lib/legal-search/legislation-work-names";
+import { nationalActOf } from "@/api/lib/library/act-address";
 import { requireLocalDevOpen } from "@/api/runtime-mode";
 
 import { seedId } from "./seed-utils";
 
 const SOURCE_ID = seedId("legislation-source-agent-fixtures");
+/** What the Czech publisher calls every act seeded here. */
+const SEEDED_DOCUMENT_TYPE = "zákon";
 export const SECTION_51_VERSION_DATE = "2025-06-01";
 
-/** The ELI of a seeded act of the Czech collection. */
+/** The publisher's address of a seeded act, as the corpus stores every act. */
 export const seededStatuteEli = ({
   year,
   number,
 }: {
   year: number;
   number: number;
-}) => `/eli/cz/sb/${String(year)}/${String(number)}`;
+}) =>
+  nationalActOf({ year, number, collection: "Sb." }, "CZE")?.corpusEli ??
+  panic("A seeded act has no address");
 
 /** The id of one seeded consolidation, named by the day it took effect. */
 export const seededStatuteVersionId = ({
@@ -166,7 +171,7 @@ const syntheticProcedureRows = () =>
       slug,
       country: "CZE",
       language: "cs",
-      documentType: "act",
+      documentType: SEEDED_DOCUMENT_TYPE,
       status: inForce || future ? "current" : "historical",
       effectiveDate: SYNTHETIC_PROCEDURE_ACT_VERSIONS[0],
       versionValidFrom,
@@ -211,7 +216,7 @@ export const seedLegislation = async (scopedDb: ScopedDb) => {
           slug: `${number}-${year}-sb-${slug}`,
           country: fixture.country,
           language: fixture.language,
-          documentType: fixture.documentType,
+          documentType: SEEDED_DOCUMENT_TYPE,
           status: fixture.status,
           effectiveDate: isCurrentSection51Version
             ? SECTION_51_VERSION_DATE

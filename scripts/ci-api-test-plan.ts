@@ -1,8 +1,12 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import {
+  API_TEST_DURATIONS_FILE_ENV,
+  readDurationWeights,
+} from "../apps/api/scripts/test-timings";
 import {
   allApiTests,
   type ApiTestImpact,
@@ -15,7 +19,7 @@ import {
   isApiTestShardId,
 } from "./api-test-shard-plan";
 import { selectedTestJobs } from "./ci-affected-selection";
-import { encodePlanFileList } from "./plan-output-codec";
+import { encodePlanFileList, PLAN_SELECTION_LIMITS } from "./plan-output-codec";
 
 /**
  * An empty selection stays an empty output: readers treat "" as "no explicit
@@ -66,6 +70,50 @@ export const parseApiTestImpact = (output: string): ApiTestImpact => {
   }
 };
 
+type SelectCiApiTestsOptions = {
+  changed: readonly string[];
+  durationPath: string | undefined;
+  root: string;
+  runtimeSourcesReady: boolean;
+};
+
+const hasTestDurations = (file: string) =>
+  Result.try(
+    () =>
+      Object.keys(readDurationWeights(JSON.parse(readFileSync(file, "utf-8"))))
+        .length > 0,
+  ).unwrapOr(false);
+
+/**
+ * A selection needs the generated sources to follow imports: without them
+ * every test runs. The recorded durations only size its shards, so without
+ * them the same files run on shards sized by their number.
+ */
+export const selectCiApiTests = ({
+  changed,
+  durationPath = "",
+  root,
+  runtimeSourcesReady,
+}: SelectCiApiTestsOptions): ApiTestImpact => {
+  if (!runtimeSourcesReady) {
+    console.log(
+      "::warning::Generated API sources are missing; running every API test.",
+    );
+    return allApiTests();
+  }
+  if (!hasTestDurations(durationPath)) {
+    console.log(
+      "::warning::API test durations are missing; sizing shards by the number of files.",
+    );
+  }
+  return selectApiTestImpact({
+    changed,
+    durationPath,
+    graphFailurePolicy: "all",
+    root,
+  });
+};
+
 type TestJobShard = (typeof FULL_TEST_JOB_SHARDS)[number];
 type NonEmptyTestJobShards = readonly [TestJobShard, ...TestJobShard[]];
 type CiApiTestPlan =
@@ -93,7 +141,12 @@ export const planCiApiTests = ({
       if (!testJobs.some(isApiTestShardId)) {
         impact = { mode: "none", files: [], shards: 0 };
       } else if (event === "pull_request") {
-        impact = parseApiTestImpact(JSON.stringify(select()));
+        const selected = parseApiTestImpact(JSON.stringify(select()));
+        impact =
+          serializeApiTestFilesOutput(selected.files).length <=
+          PLAN_SELECTION_LIMITS.api
+            ? selected
+            : allApiTests();
       }
     } catch {
       impact = allApiTests();
@@ -158,7 +211,13 @@ if (import.meta.main) {
           ...scopeArgs,
           "--dry=json",
         ],
-        { cwd: root, stderr: "pipe", stdout: "pipe" },
+        {
+          cwd: root,
+          // Matrix selection needs task IDs only. Avoid remote lookups for the plan.
+          env: { ...process.env, TURBO_CACHE: "local:rw" },
+          stderr: "pipe",
+          stdout: "pipe",
+        },
       );
       if (dryRun.exitCode !== 0) {
         panic(`Test plan failed: ${dryRun.stderr.toString()}`);
@@ -174,7 +233,13 @@ if (import.meta.main) {
       event,
       scopeUnknown,
       testJobs,
-      select: () => selectApiTestImpact({ changed, root }),
+      select: () =>
+        selectCiApiTests({
+          changed,
+          durationPath: process.env[API_TEST_DURATIONS_FILE_ENV],
+          root,
+          runtimeSourcesReady: process.env["RUNTIME_SOURCES_READY"] === "true",
+        }),
     });
   } catch (error) {
     console.error("API test planning failed; using the full suite", error);

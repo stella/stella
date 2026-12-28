@@ -1,13 +1,14 @@
 import { panic, Result } from "better-result";
 import * as slimdom from "slimdom";
 
+import { readImageTag } from "@stll/pdf-engine/image-header";
+
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import {
   CompoundFile,
   hasCompoundFileSignature,
 } from "@/api/lib/files/compound-file";
 import { DOCUMENT_METADATA_ENTRY_MAX_BYTES } from "@/api/lib/files/document-properties";
-import { readImageTag } from "@/api/lib/files/image-header";
 import type { ConvertibleMime } from "@/api/lib/files/pdf-derivative-policy";
 
 /**

@@ -46,7 +46,7 @@ export type DecisionSource = Omit<
   shortName: string | null;
 };
 
-/** What a Czech act is, which its citation declines. */
+/** What a Czech or Slovak act is, which its citation declines. */
 export type StatuteKind =
   "act" | "constitutional-act" | "decree" | "government-regulation";
 

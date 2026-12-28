@@ -436,6 +436,7 @@ const MatterPickerSection = ({
         <p className="text-xs">{t("chat.createDocument.pickMatterPrompt")}</p>
 
         <SearchField
+          aria-label={t("inspector.matterPicker.searchPlaceholder")}
           ref={searchFieldRef}
           clearLabel={t("common.clearSearch")}
           dir={contentDir(search)}

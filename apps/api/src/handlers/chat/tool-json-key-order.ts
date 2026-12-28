@@ -28,30 +28,49 @@ const withSortedKeys = (value: unknown): unknown => {
 
 /**
  * `text` as JSON with every object's keys sorted, or undefined when it is not
- * JSON.
+ * JSON, or nests deeper than its keys can be sorted.
  */
 const sortedJsonOf = (
   text: string,
 ): { json: string; value: unknown } | undefined => {
-  const parsed = Result.try((): unknown => JSON.parse(text));
-  if (Result.isError(parsed)) {
-    return undefined;
-  }
-  const value = parsed.value;
-  return { json: JSON.stringify(withSortedKeys(value)), value };
+  const sorted = Result.try(() => {
+    const value: unknown = JSON.parse(text);
+    return { json: JSON.stringify(withSortedKeys(value)), value };
+  });
+  return Result.isError(sorted) ? undefined : sorted.value;
+};
+
+/** `sortedJsonOf` of a text `JSON.stringify` writes; undefined for any other. */
+const sortedWrittenJsonOf = (text: string): string | undefined => {
+  const sorted = sortedJsonOf(text);
+  return sorted === undefined || JSON.stringify(sorted.value) !== text
+    ? undefined
+    : sorted.json;
 };
 
 /**
  * `text` with every object's keys sorted, when it is JSON as `JSON.stringify`
  * writes it. Any other text (prose, JSON spelled another way) is returned as
- * it is: a tool result is stored as the text it was, and rewriting that could
- * change more than key order.
+ * it is: rewriting it could change more than key order.
  */
-export const withSortedJsonKeys = (text: string): string => {
-  const sorted = sortedJsonOf(text);
-  return sorted === undefined || JSON.stringify(sorted.value) !== text
-    ? text
-    : sorted.json;
+export const withSortedJsonKeys = (text: string): string =>
+  sortedWrittenJsonOf(text) ?? text;
+
+/**
+ * Whether two texts are the same but for the order of their JSON's keys. A
+ * text `JSON.stringify` would write another way is the same only letter for
+ * letter.
+ */
+export const isSameButForKeyOrder = (left: string, right: string): boolean => {
+  if (left === right) {
+    return true;
+  }
+  // Another key order keeps every character, so it keeps the length.
+  if (left.length !== right.length) {
+    return false;
+  }
+  const sorted = sortedWrittenJsonOf(left);
+  return sorted !== undefined && sorted === sortedWrittenJsonOf(right);
 };
 
 /**

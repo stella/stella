@@ -9,6 +9,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { parseTimeZoneId } from "@stll/time";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { SampleCaseLoad } from "@/features/avt/types";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
@@ -39,6 +40,7 @@ const { viewsOptions } = await import("@/lib/workspaces/queries/views");
 const { api } = await import("@/lib/api");
 const { invoiceSendsOptions } =
   await import("@/lib/workspaces/queries/invoices");
+const { Dialog, DialogPopup } = await import("@stll/ui/dialog");
 const { SendInvoiceForm } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-sends");
 const { useCallerFeatureAdmission } =
@@ -289,7 +291,7 @@ test("the real sample-case callback creates its sample and opens the list withou
   });
   fireEvent.click(loadButton);
   await waitFor(() => expect(requests).toHaveLength(2));
-  await waitFor(() => expect(loadButton.hasAttribute("disabled")).toBe(false));
+  await waitFor(() => expect(isDisabledControl(loadButton)).toBe(false));
   expect(requests).toHaveLength(2);
   expect(new URL(requests.at(0)?.url ?? "").pathname).toBe(
     `/v1/lists/${workspaceId}/sample-case`,
@@ -359,6 +361,8 @@ test("the real invoice send form sends its capability request without an idempot
       matterNumberPadding: 3,
       matterNumberingEnabled: false,
       notificationDetailsHidden: false,
+      citationStyle: null,
+      myCitationStyle: null,
       practiceJurisdictions: [],
       promptCachingEnabled: true,
       aiInstructions: "",
@@ -383,7 +387,11 @@ test("the real invoice send form sends its capability request without an idempot
   ) => {
     const admission = useCallerFeatureAdmission(CALLER_FEATURE.invoiceLinks);
     return admission === undefined ? null : (
-      <SendInvoiceForm {...props} admission={admission} />
+      <Dialog open>
+        <DialogPopup>
+          <SendInvoiceForm {...props} admission={admission} />
+        </DialogPopup>
+      </Dialog>
     );
   };
   let closed = false;

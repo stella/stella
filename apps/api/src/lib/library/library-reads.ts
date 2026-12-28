@@ -5,13 +5,15 @@ import {
   count,
   desc,
   eq,
+  exists,
   gt,
-  ilike,
   inArray,
   isNull,
   lt,
   sql,
 } from "drizzle-orm";
+
+import type { LibraryEditionReading } from "@stll/api-contract/library";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
@@ -24,54 +26,29 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  createTimestampIdCursorCodec,
-  type TimestampIdCursor,
-} from "@/api/lib/db-pagination";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { readCapped } from "@/api/lib/db/read-bounded";
-import { escapeLike } from "@/api/lib/escape-like";
+import { withContributors } from "@/api/lib/library/contributors";
+import {
+  LIBRARY_EDITION_COLUMNS,
+  LIBRARY_WORK_COLUMNS,
+} from "@/api/lib/library/library-columns";
+import {
+  listLibraryWorkIds,
+  type ListLibraryWorkIdsOptions,
+} from "@/api/lib/library/library-work-page";
+import {
+  editionReadingUnderWay,
+  libraryEditionReading,
+  libraryRevisionBeingRead,
+} from "@/api/lib/library/revision-reading";
+import { LIMITS } from "@/api/lib/limits";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
 
-type LibraryRevisionSummaryRow = typeof libraryRevisions.$inferSelect;
-const UNPROJECTED_REVISION_SUMMARY_COLUMNS = [
-  // Catalog listing exposes only status/number; heavy TOC/manifest/error fields load in edition detail.
-  "organizationId",
-  "processorVersion",
-  "extractorVersion",
-  "toc",
-  "completenessManifest",
-  "errorCode",
-  "errorMessage",
-  "createdAt",
-] as const satisfies readonly (keyof LibraryRevisionSummaryRow)[];
-
-const REVISION_SUMMARY_COLUMNS = {
-  id: libraryRevisions.id,
-  editionId: libraryRevisions.editionId,
-  revisionNumber: libraryRevisions.revisionNumber,
-  parseStatus: libraryRevisions.parseStatus,
-  citationStatus: libraryRevisions.citationStatus,
-  updatedAt: libraryRevisions.updatedAt,
-};
-
-type MissingRevisionSummaryColumn = UnprojectedColumns<
-  LibraryRevisionSummaryRow,
-  typeof REVISION_SUMMARY_COLUMNS,
-  (typeof UNPROJECTED_REVISION_SUMMARY_COLUMNS)[number]
->;
-type UnexpectedRevisionSummaryColumn = UnbackedProjectionKeys<
-  LibraryRevisionSummaryRow,
-  typeof REVISION_SUMMARY_COLUMNS,
-  (typeof UNPROJECTED_REVISION_SUMMARY_COLUMNS)[number]
->;
-true satisfies MissingRevisionSummaryColumn extends never ? true : never;
-true satisfies UnexpectedRevisionSummaryColumn extends never ? true : never;
-
 const MAX_EDITIONS_PER_PAGE = 1000;
-const MAX_REVISIONS_PER_PAGE = 2000;
 const MAX_SEARCH_HITS = 40;
 
 type LibrarySectionRow = typeof librarySections.$inferSelect;
@@ -114,98 +91,81 @@ type UnexpectedSectionColumn = UnbackedProjectionKeys<
 true satisfies MissingSectionColumn extends never ? true : never;
 true satisfies UnexpectedSectionColumn extends never ? true : never;
 
-/** A work's place in the list, most recently updated first. */
-export const libraryWorkCursor = createTimestampIdCursorCodec({
-  column: libraryWorks.updatedAt,
-  brandId: (id) => id,
-});
-
-type ListLibraryWorksOptions = {
-  /** The last work of the previous page. */
-  after?: TimestampIdCursor<string> | undefined;
-  limit: number;
-  organizationId: SafeId<"organization">;
+type ListLibraryWorksOptions = ListLibraryWorkIdsOptions & {
   safeDb: SafeDb;
-  /** Matches part of the work's title. */
-  search: string | undefined;
 };
 
-/** The organization's works with their editions, most recently updated first. */
+/** One page of the organization's works with their editions. */
 export const listLibraryWorks = async ({
-  after,
-  limit,
-  organizationId,
   safeDb,
-  search,
+  ...page
 }: ListLibraryWorksOptions) =>
   await Result.gen(async function* () {
-    const worksPage = yield* Result.await(
+    const { organizationId } = page;
+    const { works, nextCursor } = yield* Result.await(
       safeDb(async (tx) => {
-        const whereClause = and(
-          eq(libraryWorks.organizationId, organizationId),
-          search
-            ? // sql-perf-allow: bounded by organization_id index and the page limit
-              ilike(libraryWorks.title, `%${escapeLike(search)}%`)
-            : undefined,
-          after
-            ? libraryWorkCursor.keysetAfter({
-                cursor: after,
-                idColumn: libraryWorks.id,
-                direction: "descending",
-              })
-            : undefined,
-        );
-
-        return readCapped(
-          tx
-            .select({
-              work: libraryWorks,
-              updatedAtCursor:
-                libraryWorkCursor.cursorValue.as("updated_at_cursor"),
-            })
-            .from(libraryWorks)
-            .where(whereClause)
-            .orderBy(desc(libraryWorks.updatedAt), desc(libraryWorks.id)),
-          limit,
-        );
+        const { ids, nextCursor: next } = await listLibraryWorkIds(tx, page);
+        const rows =
+          ids.length === 0
+            ? []
+            : await boundedAll({
+                invariant: "library_works primary key, one row per asked id",
+                max: ids.length,
+                table: "library_works",
+                query: (limit) =>
+                  tx
+                    .select(LIBRARY_WORK_COLUMNS)
+                    .from(libraryWorks)
+                    .where(
+                      and(
+                        eq(libraryWorks.organizationId, organizationId),
+                        inArray(libraryWorks.id, ids),
+                      ),
+                    )
+                    .limit(limit),
+              });
+        const workById = new Map(rows.map((work) => [work.id, work]));
+        return {
+          works: ids.flatMap((id) => {
+            const work = workById.get(id);
+            // Deleted between the two reads.
+            return work === undefined ? [] : [work];
+          }),
+          nextCursor: next,
+        };
       }),
     );
-
-    const { rows, truncated } = worksPage;
-    const works = rows.map(({ work }) => work);
-    const last = rows.at(-1);
-    if (last === undefined) {
-      return Result.ok({
-        editionsTruncated: false,
-        items: [],
-        nextCursor: null,
-        truncated: false,
-      });
+    if (works.length === 0) {
+      return Result.ok({ editionsTruncated: false, items: [], nextCursor });
     }
 
     const workIds = works.map((work) => work.id);
-    const { editions, editionsTruncated, revisions, memberships } =
+    const { editions, editionsTruncated, newestRevisions, memberships } =
       yield* Result.await(
         safeDb(async (tx) => {
-          const { rows: membershipRows } = await readCapped(
-            tx
-              .select({
-                workId: libraryCollectionWorks.workId,
-                collectionId: libraryCollectionWorks.collectionId,
-              })
-              .from(libraryCollectionWorks)
-              .where(
-                and(
-                  eq(libraryCollectionWorks.organizationId, organizationId),
-                  inArray(libraryCollectionWorks.workId, workIds),
-                ),
-              ),
-            MAX_REVISIONS_PER_PAGE,
-          );
+          const membershipRows = await boundedAll({
+            invariant: "LIMITS.libraryCollectionsPerWork",
+            max: workIds.length * LIMITS.libraryCollectionsPerWork,
+            table: "library_collection_works",
+            query: (limit) =>
+              tx
+                .select({
+                  workId: libraryCollectionWorks.workId,
+                  collectionId: libraryCollectionWorks.collectionId,
+                })
+                .from(libraryCollectionWorks)
+                .where(
+                  and(
+                    eq(libraryCollectionWorks.organizationId, organizationId),
+                    inArray(libraryCollectionWorks.workId, workIds),
+                  ),
+                )
+                .limit(limit),
+          });
 
           const editionPage = await readCapped(
             tx
-              .select()
+              .select(LIBRARY_EDITION_COLUMNS)
               .from(libraryEditions)
               .where(
                 and(
@@ -217,35 +177,50 @@ export const listLibraryWorks = async ({
             MAX_EDITIONS_PER_PAGE,
           );
 
-          const { rows: editionRows } = editionPage;
+          const editionRows =
+            editionPage.type === "complete"
+              ? editionPage.rows
+              : editionPage.shown;
           if (editionRows.length === 0) {
             return {
               editions: editionRows,
               editionsTruncated: false,
-              revisions: [],
+              newestRevisions: [],
               memberships: membershipRows,
             };
           }
 
           const editionIds = editionRows.map((edition) => edition.id);
-          const revisionPage = await readCapped(
-            tx
-              .select(REVISION_SUMMARY_COLUMNS)
-              .from(libraryRevisions)
-              .where(
-                and(
-                  eq(libraryRevisions.organizationId, organizationId),
-                  inArray(libraryRevisions.editionId, editionIds),
-                ),
-              )
-              .orderBy(desc(libraryRevisions.revisionNumber)),
-            MAX_REVISIONS_PER_PAGE,
-          );
+          const revisionRows = await boundedAll({
+            invariant: "the newest revision only, one row per asked edition",
+            max: editionIds.length,
+            table: "library_revisions",
+            query: (limit) =>
+              tx
+                .selectDistinctOn([libraryRevisions.editionId], {
+                  editionId: libraryRevisions.editionId,
+                  parseStatus: libraryRevisions.parseStatus,
+                  citationStatus: libraryRevisions.citationStatus,
+                  underWay: editionReadingUnderWay(),
+                })
+                .from(libraryRevisions)
+                .where(
+                  and(
+                    eq(libraryRevisions.organizationId, organizationId),
+                    inArray(libraryRevisions.editionId, editionIds),
+                  ),
+                )
+                .orderBy(
+                  libraryRevisions.editionId,
+                  desc(libraryRevisions.revisionNumber),
+                )
+                .limit(limit),
+          });
 
           return {
             editions: editionRows,
-            editionsTruncated: editionPage.truncated || revisionPage.truncated,
-            revisions: revisionPage.rows,
+            editionsTruncated: editionPage.type === "partial",
+            newestRevisions: revisionRows,
             memberships: membershipRows,
           };
         }),
@@ -261,43 +236,34 @@ export const listLibraryWorks = async ({
       collectionIdsByWork.set(membership.workId, bucket);
     }
 
-    const latestRevisionByEdition = new Map<
-      string,
-      (typeof revisions)[number]
-    >();
-    for (const revision of revisions) {
-      if (!latestRevisionByEdition.has(revision.editionId)) {
-        latestRevisionByEdition.set(revision.editionId, revision);
-      }
-    }
+    const newestByEdition = new Map(
+      newestRevisions.map((revision) => [revision.editionId, revision]),
+    );
 
     const editionsByWork = new Map<
       string,
       ((typeof editions)[number] & {
-        latestRevision: (typeof revisions)[number] | null;
+        reading: LibraryEditionReading;
       })[]
     >();
     for (const edition of editions) {
       const bucket = arrayOrEmpty(editionsByWork.get(edition.workId));
       bucket.push({
         ...edition,
-        latestRevision: latestRevisionByEdition.get(edition.id) ?? null,
+        reading: libraryEditionReading(newestByEdition.get(edition.id)),
       });
       editionsByWork.set(edition.workId, bucket);
     }
 
     return Result.ok({
-      /** Whether a listed work has editions or revisions beyond the read. */
+      /** Whether a listed work has editions beyond the read. */
       editionsTruncated,
       items: works.map((work) => ({
-        ...work,
+        ...withContributors(work),
         editions: arrayOrEmpty(editionsByWork.get(work.id)),
         collectionIds: arrayOrEmpty(collectionIdsByWork.get(work.id)),
       })),
-      nextCursor: truncated
-        ? libraryWorkCursor.encode(last.updatedAtCursor, last.work.id)
-        : null,
-      truncated,
+      nextCursor,
     });
   });
 
@@ -317,7 +283,7 @@ const librarySectionHits = async (
   const rankExpr = sql<number>`ts_rank(${librarySections.searchVector}, ${tsQuery})`;
   const snippetExpr = sql<string>`ts_headline('simple', ${librarySections.plainText}, ${tsQuery}, 'StartSel="", StopSel="", MaxFragments=2, MaxWords=24, MinWords=8')`;
 
-  return await readCapped(
+  const read = await readCapped(
     tx
       .select({
         sectionId: librarySections.id,
@@ -360,6 +326,9 @@ const librarySectionHits = async (
       ),
     MAX_SEARCH_HITS,
   );
+  return read.type === "complete"
+    ? { items: read.rows, truncated: false }
+    : { items: read.shown, truncated: true };
 };
 
 /** Headings nest six levels deep, so a section has at most five above it. */
@@ -473,13 +442,41 @@ type SearchLibraryEditionOptions = LibrarySectionHitsOptions & {
   editionId: SafeId<"libraryEdition">;
 };
 
-/** Searches one edition, saying when it is unknown or not yet readable. */
+/**
+ * Whether the edition of the query this is part of is being read now. Asked in
+ * that same statement: between two, a reading may end, and its book would look
+ * like one without text.
+ */
+const editionBeingRead = (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+) =>
+  exists(
+    tx
+      .select({ id: libraryRevisions.id })
+      .from(libraryRevisions)
+      .where(
+        libraryRevisionBeingRead({
+          editionId: libraryEditions.id,
+          organizationId,
+        }),
+      ),
+  );
+
+/**
+ * Searches one edition, saying when it is unknown and when it has no text:
+ * `being_read` ends by itself, `without_text` only when somebody has the book
+ * read again or imports it anew.
+ */
 export const searchLibraryEditionSections = async (
   tx: Transaction,
   options: SearchLibraryEditionOptions,
 ) => {
   const [edition] = await tx
-    .select({ activeRevisionId: libraryEditions.activeRevisionId })
+    .select({
+      activeRevisionId: libraryEditions.activeRevisionId,
+      isBeingRead: sql<boolean>`${editionBeingRead(tx, options.organizationId)}`,
+    })
     .from(libraryEditions)
     .where(
       and(
@@ -492,21 +489,31 @@ export const searchLibraryEditionSections = async (
   if (!edition) {
     return { type: "not_found" } as const;
   }
-  if (!edition.activeRevisionId) {
-    return { type: "not_ready" } as const;
+  if (edition.activeRevisionId === null) {
+    return {
+      type: edition.isBeingRead ? "being_read" : "without_text",
+    } as const;
   }
-  const { rows, truncated } = await librarySectionHits(tx, options);
-  return { type: "searched", items: rows, truncated } as const;
+  return {
+    type: "searched",
+    ...(await librarySectionHits(tx, options)),
+  } as const;
 };
 
-/** Searches every readable edition and counts those that are not yet. */
+/** Searches every readable edition and counts the others by why they are not. */
 export const searchLibrary = async (
   tx: Transaction,
   options: Omit<LibrarySectionHitsOptions, "editionId">,
 ) => {
-  const { rows, truncated } = await librarySectionHits(tx, options);
+  const hits = await librarySectionHits(tx, options);
   const [unread] = await tx
-    .select({ total: count() })
+    .select({
+      total: count(),
+      beingRead:
+        sql`count(*) filter (where ${editionBeingRead(tx, options.organizationId)})`.mapWith(
+          Number,
+        ),
+    })
     .from(libraryEditions)
     .where(
       and(
@@ -514,10 +521,10 @@ export const searchLibrary = async (
         isNull(libraryEditions.activeRevisionId),
       ),
     );
+  const { beingRead, total } = unread ?? panic("A count returns one row");
   return {
-    items: rows,
-    truncated,
-    unreadEditionCount: unread?.total ?? panic("A count returns one row"),
+    ...hits,
+    unreadEditions: { beingRead, withoutText: total - beingRead },
   };
 };
 

@@ -1,5 +1,5 @@
 /** Better Auth version whose logical schema this contract describes. */
-export const BETTER_AUTH_CONTRACT_VERSION = "1.7.30";
+export const BETTER_AUTH_CONTRACT_VERSION = "1.7.31";
 
 export const AUTH_SESSION_STARTUP_HEADER = "x-stella-session-startup";
 
@@ -635,7 +635,7 @@ const canonicalize = (value: unknown): unknown => {
   }
   return Object.fromEntries(
     Object.entries(value)
-      .toSorted(([left], [right]) => compareCodeUnits(left, right))
+      .sort(([left], [right]) => compareCodeUnits(left, right))
       .map(([key, child]) => [key, canonicalize(child)]),
   );
 };
@@ -646,7 +646,7 @@ const canonical = (value: unknown): string =>
 const sortIndexes = (
   indexes: readonly BetterAuthIndexContract[],
 ): readonly BetterAuthIndexContract[] =>
-  indexes.toSorted((left, right) =>
+  [...indexes].sort((left, right) =>
     compareCodeUnits(canonical(left), canonical(right)),
   );
 
@@ -686,11 +686,11 @@ export const compareBetterAuthSchema = (
   const expectedModelNames = [
     ...BETTER_AUTH_CORE_MODEL_NAMES,
     ...(extensions.models ?? []),
-  ].toSorted();
+  ].sort();
   compare(
     issues,
     "models",
-    Object.keys(candidate.models).toSorted(),
+    Object.keys(candidate.models).sort(),
     expectedModelNames,
   );
 

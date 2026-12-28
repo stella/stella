@@ -22,6 +22,7 @@ const deleteExpiredChatCommandReceipts = async (
   db: SchedulerDb,
   cutoff: string,
 ) =>
+  // due-rows: the same transaction deletes every row it reads
   await withSkipLockedBatch({
     database: db,
     limit: CHAT_COMMAND_RECEIPT_SWEEP_BATCH_SIZE,

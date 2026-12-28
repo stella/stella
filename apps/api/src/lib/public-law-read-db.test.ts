@@ -8,6 +8,7 @@ import {
   publicLawReadDb,
 } from "@/api/lib/public-law-read-db";
 import {
+  CASE_LAW_COURT_SENTENCES_COLUMN_GRANTS_BY_RELATION,
   CASE_LAW_DECISION_VIEWS,
   COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION,
   COLLECTION_OBSERVATION_COLUMN_GRANTS_BY_RELATION,
@@ -48,6 +49,18 @@ describe("external public-law database boundary", () => {
     expect(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION).not.toHaveProperty(
       "case_law_held_decision_attachments",
     );
+  });
+
+  test("requires every column of the court sentences view", () => {
+    const future = publicLawColumnPairs(
+      CASE_LAW_COURT_SENTENCES_COLUMN_GRANTS_BY_RELATION,
+    );
+    const allowed = publicLawColumnPairs(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION);
+    expect(future.length).toBeGreaterThan(0);
+    for (const pair of future) {
+      expect(pair.grant).toBe("permitted");
+      expect(allowed).toContainEqual({ ...pair, grant: "required" });
+    }
   });
 
   test("permits observed source time only on the published decision projection", () => {

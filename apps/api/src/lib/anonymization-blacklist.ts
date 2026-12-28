@@ -1,8 +1,13 @@
 import { panic, Result } from "better-result";
 import type { SQL } from "drizzle-orm";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import type { GazetteerEntry } from "@stll/anonymize";
+import {
+  type ChatAnonEntityLabel,
+  DEFAULT_CHAT_ANON_ENTITY_LABELS,
+} from "@stll/anonymize-chat";
 import {
   anonymizationTermKey,
   normalizeAnonymizationTerm,
@@ -23,10 +28,16 @@ import { LIMITS } from "@/api/lib/limits";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
+/** The labels a term can be stored under: the kinds the pipeline detects. */
+export const anonymizationTermLabelSchema = v.pipe(
+  v.picklist(DEFAULT_CHAT_ANON_ENTITY_LABELS),
+  v.description("What kind of value the term is; misc when none fits"),
+);
+
 export type AnonymizationBlacklistEntryInput = {
   canonical: string;
   enabled?: boolean | undefined;
-  label: string;
+  label: ChatAnonEntityLabel;
   variants?: string[] | undefined;
 };
 
@@ -53,7 +64,7 @@ export const normalizeAnonymizationBlacklistEntry = ({
 }: AnonymizationBlacklistEntryInput) => ({
   canonical: normalizeAnonymizationTerm(canonical),
   enabled: enabled ?? true,
-  label: normalizeTerm(label),
+  label,
   variants: normalizeVariants(arrayOrEmpty(variants)),
 });
 
@@ -69,7 +80,7 @@ export const normalizeAnonymizationBlacklistEntries = (
 
   for (const entry of entries) {
     const next = normalizeAnonymizationBlacklistEntry(entry);
-    if (next.canonical.length === 0 || next.label.length === 0) {
+    if (next.canonical.length === 0) {
       return Result.err(
         new HandlerError({
           status: 400,

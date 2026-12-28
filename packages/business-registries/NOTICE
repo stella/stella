@@ -1,0 +1,7 @@
+@stll/business-registries
+
+The Finnish Trade Register notice test fixture is adapted from PRH
+(Finnish Patent and Registration Office) open data
+(https://avoindata.prh.fi/opendata-registerednotices-api/v3/), licensed
+under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+The extract uses synthetic identifiers and omits unrelated fields.

@@ -1,8 +1,9 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { styleSets } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -16,6 +17,8 @@ import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
+import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
+import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -40,6 +43,7 @@ type CreateStoredStyleSetOptions = {
   /** The package, scanned (see `scanStyleSetPackage`). */
   file: ScannedFile;
   recordAuditEvent: AuditRecorder;
+  requestReceipt: HandlerRequestReceipt | undefined;
   enqueueCleanup?: typeof enqueueStyleSetPackageCleanup | undefined;
 };
 
@@ -107,6 +111,7 @@ export const createStoredStyleSet = async ({
   name,
   file,
   recordAuditEvent,
+  requestReceipt,
   enqueueCleanup,
 }: CreateStoredStyleSetOptions) =>
   await Result.gen(async function* () {
@@ -133,7 +138,7 @@ export const createStoredStyleSet = async ({
     );
 
     const inserted = yield* Result.await(
-      safeDb(async (tx) => {
+      resultTx(safeDb, async (tx) => {
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`,
         );
@@ -145,7 +150,7 @@ export const createStoredStyleSet = async ({
           ),
         );
         if (count >= LIMITS.styleSetsCount) {
-          return null;
+          return Result.ok(null);
         }
 
         const [row] = await tx
@@ -163,22 +168,33 @@ export const createStoredStyleSet = async ({
           })
           .returning(styleSetColumns);
 
-        if (row) {
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.CREATE,
-            resourceType: AUDIT_RESOURCE_TYPE.STYLE_SET,
-            resourceId: row.id,
-            workspaceId: null,
-            changes: {
-              created: {
-                old: null,
-                new: { name: row.name, sizeBytes: row.sizeBytes },
-              },
-            },
-          });
+        if (!row) {
+          return panic("Style set insert returned no row");
         }
 
-        return row ?? null;
+        await recordAuditEvent(tx, {
+          action: AUDIT_ACTION.CREATE,
+          resourceType: AUDIT_RESOURCE_TYPE.STYLE_SET,
+          resourceId: row.id,
+          workspaceId: null,
+          changes: {
+            created: {
+              old: null,
+              new: { name: row.name, sizeBytes: row.sizeBytes },
+            },
+          },
+        });
+
+        const created = {
+          id: row.id,
+          name: row.name,
+          updatedAt: row.updatedAt,
+        };
+        const completed = await completeHandlerReceipt(tx, {
+          requestReceipt,
+          body: created,
+        });
+        return completed.map(() => created);
       }),
     );
 
@@ -202,24 +218,30 @@ type ReplaceStoredStyleSetOptions = {
   replacementName: ReplacementName;
   /** The replacement package, scanned (see `scanStyleSetPackage`). */
   file: ScannedFile;
-  expectedUpdatedAt?: string | undefined;
+  /** `updatedAt` of the style set the replacement was made from. */
+  expectedUpdatedAt: string;
   /** The person replacing it, recorded as its last editor. */
   editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
   enqueueCleanup?: typeof enqueueStyleSetPackageCleanup | undefined;
 };
 
-export const replaceStoredStyleSet = async ({
+type CheckReplaceableOptions = Pick<
+  ReplaceStoredStyleSetOptions,
+  "safeDb" | "organizationId" | "styleSetId" | "expectedUpdatedAt"
+> & { enqueueCleanup: typeof enqueueStyleSetPackageCleanup };
+
+/**
+ * Refuses a replacement before its package is stored; the locked read of the
+ * write decides.
+ */
+const checkReplaceable = async ({
   safeDb,
   organizationId,
   styleSetId,
-  replacementName,
-  file,
   expectedUpdatedAt,
-  editorId,
-  recordAuditEvent,
-  enqueueCleanup = enqueueStyleSetPackageCleanup,
-}: ReplaceStoredStyleSetOptions) =>
+  enqueueCleanup,
+}: CheckReplaceableOptions) =>
   await Result.gen(async function* () {
     const existing = yield* Result.await(
       safeDb(async (tx) => {
@@ -242,8 +264,21 @@ export const replaceStoredStyleSet = async ({
     );
     if (!existing) {
       return Result.err(
-        new HandlerError({ status: 404, message: "Style set not found" }),
+        new HandlerError({
+          status: 404,
+          code: "style_set_not_found",
+          message: "Style set not found",
+        }),
       );
+    }
+
+    const outdated = assertUnchangedSince({
+      storedUpdatedAt: existing.updatedAt,
+      expectedUpdatedAt,
+      resource: "Style set",
+    });
+    if (outdated) {
+      return Result.err(outdated);
     }
 
     if (existing.cleanupS3Key) {
@@ -272,10 +307,35 @@ export const replaceStoredStyleSet = async ({
       return Result.err(
         new HandlerError({
           status: 409,
+          code: "style_set_cleanup_pending",
           message: "Previous style set cleanup is still pending",
         }),
       );
     }
+    return Result.ok();
+  });
+
+export const replaceStoredStyleSet = async ({
+  safeDb,
+  organizationId,
+  styleSetId,
+  replacementName,
+  file,
+  expectedUpdatedAt,
+  editorId,
+  recordAuditEvent,
+  enqueueCleanup = enqueueStyleSetPackageCleanup,
+}: ReplaceStoredStyleSetOptions) =>
+  await Result.gen(async function* () {
+    yield* Result.await(
+      checkReplaceable({
+        safeDb,
+        organizationId,
+        styleSetId,
+        expectedUpdatedAt,
+        enqueueCleanup,
+      }),
+    );
 
     const s3Key = buildStyleSetKey({ organizationId, styleSetId });
     yield* Result.await(claimPackageCleanup(s3Key, styleSetId, enqueueCleanup));
@@ -320,9 +380,6 @@ export const replaceStoredStyleSet = async ({
         if (!locked) {
           return null;
         }
-        if (locked.cleanupS3Key) {
-          return { type: "cleanup-pending" as const };
-        }
         const conflict = assertUnchangedSince({
           storedUpdatedAt: locked.updatedAt,
           expectedUpdatedAt,
@@ -330,6 +387,9 @@ export const replaceStoredStyleSet = async ({
         });
         if (conflict) {
           return { type: "version-conflict" as const, error: conflict };
+        }
+        if (locked.cleanupS3Key) {
+          return { type: "cleanup-pending" as const };
         }
 
         const replacementValues =
@@ -385,7 +445,11 @@ export const replaceStoredStyleSet = async ({
     }
     if (!replaced) {
       return Result.err(
-        new HandlerError({ status: 404, message: "Style set not found" }),
+        new HandlerError({
+          status: 404,
+          code: "style_set_not_found",
+          message: "Style set not found",
+        }),
       );
     }
     if (replaced.type === "cleanup-pending") {

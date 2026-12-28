@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { expect } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
@@ -6,6 +7,7 @@ import { agentSkills, type AgentSkillScope, auditLogs } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import createSkill from "@/api/handlers/skills/create";
 import { unwrapStatus } from "@/api/http/status";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -16,16 +18,13 @@ import { LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { installSkill } from "@/api/lib/skills/install";
 import { withContendingWriters } from "@/api/tests/helpers/contending-writers";
-import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
 
 testPostgresWriteWorkflow(
   createSkill,
-  "correcting a reserved command saves one skill and authoring shares the final team and personal slots with installs",
+  "correcting a reserved command saves one skill, also when it is sent twice, and authoring shares the final team and personal slots with installs",
   async (verify, databaseUrl) => {
     await withContendingWriters(
       databaseUrl,
@@ -104,7 +103,10 @@ testPostgresWriteWorkflow(
               {
                 audit: audit(owner),
                 safeDb: createSafeDb(database, [], organizationId, owner),
-                scopedDb: NO_DB,
+                scopedDb: scoped,
+                request: new Request("https://example.test/v1/skills", {
+                  method: "POST",
+                }),
                 session,
                 user: { id: owner },
                 memberRole: sessionMemberRole("owner"),
@@ -153,7 +155,9 @@ testPostgresWriteWorkflow(
               code: 400,
               response: { message: '"/new" is a reserved command' },
             },
-            retry: submit("private", "parties"),
+            retry: () => submit("private", "parties"),
+            replay: "stored-response",
+
             seededIds: existing.map((skill) => skill.id),
             created: (id) => ({
               skills: new Set([
@@ -181,6 +185,7 @@ testPostgresWriteWorkflow(
             const name = `installed-${scope}`;
             const response = await race(async ({ block }) => {
               const result = await installSkill({
+                use: INSTALLED_SKILL_USE,
                 safeDb: createSafeDb(
                   markRlsDatabase(holder.db),
                   [],
@@ -215,6 +220,7 @@ testPostgresWriteWorkflow(
                         submit(scope, `authored-${scope}`),
                       ),
                   );
+                  return Result.ok(undefined);
                 },
               });
               if (result.isErr()) {

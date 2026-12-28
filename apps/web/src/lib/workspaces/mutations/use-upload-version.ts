@@ -1,24 +1,18 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { stellaToast } from "@stll/ui/toast";
 
 import { useAnalytics } from "@/lib/analytics/provider";
-import { api } from "@/lib/api";
-import { unwrapApiResponse } from "@/lib/errors/api";
 import {
   ClientOperationError,
   USER_SAFE_CLIENT_OPERATIONS,
 } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import {
-  ATTACHED_TEMPLATE_UPLOAD_PREFLIGHT,
-  preflightAttachedTemplateUpload,
-} from "@/lib/files/attached-template-upload-preflight";
 import { extensionMatches } from "@/lib/files/file-extension";
-import { filesKeys } from "@/lib/files/queries";
-import { toSafeId } from "@/lib/safe-id";
+import { ENTITY_VERSION_UPLOAD_RESULT } from "@/lib/files/upload-entity-version";
+import { useSendEntityVersion } from "@/lib/files/use-entity-version-upload";
 
 type UploadVersionVars = {
   workspaceId: string;
@@ -33,7 +27,7 @@ const UPLOAD_VERSION_CANCELLED_ACTION = "upload-version-cancelled";
 export const useUploadVersion = () => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const queryClient = useQueryClient();
+  const sendEntityVersion = useSendEntityVersion();
 
   return useMutation({
     mutationFn: async ({
@@ -59,42 +53,29 @@ export const useUploadVersion = () => {
         );
       }
 
-      const preflight = await preflightAttachedTemplateUpload([file]);
-      let fileToUpload: File;
-      switch (preflight.type) {
-        case ATTACHED_TEMPLATE_UPLOAD_PREFLIGHT.cancelled:
+      const uploaded = await sendEntityVersion({
+        workspaceId,
+        entityId,
+        file,
+      });
+      switch (uploaded.type) {
+        case ENTITY_VERSION_UPLOAD_RESULT.cancelled:
           return Result.err(
             new ClientOperationError({
               action: UPLOAD_VERSION_CANCELLED_ACTION,
-              message: "Upload cancelled before attached-template removal",
+              message: "Version upload cancelled",
             }),
           );
-        case ATTACHED_TEMPLATE_UPLOAD_PREFLIGHT.ready:
-          fileToUpload = preflight.replacements.get(file) ?? file;
-          break;
+        case ENTITY_VERSION_UPLOAD_RESULT.failed:
+          return Result.err(uploaded.error);
+        case ENTITY_VERSION_UPLOAD_RESULT.uploaded:
+          return Result.ok(uploaded);
         default:
-          preflight satisfies never;
-          return panic(
-            `Unhandled attached-template preflight: ${String(preflight)}`,
-          );
+          uploaded satisfies never;
+          return panic(`Unhandled version upload: ${String(uploaded)}`);
       }
-
-      return await Result.tryPromise({
-        try: async () => {
-          const entitiesApi = api.entities({
-            workspaceId: toSafeId<"workspace">(workspaceId),
-          });
-          return unwrapApiResponse(
-            await entitiesApi["upload-version"].post({
-              entityId: toSafeId<"entity">(entityId),
-              file: fileToUpload,
-            }),
-          );
-        },
-        catch: (cause) => cause,
-      });
     },
-    onSuccess: async (result, { workspaceId }) => {
+    onSuccess: (result) => {
       if (Result.isError(result)) {
         if (
           ClientOperationError.is(result.error) &&
@@ -116,15 +97,6 @@ export const useUploadVersion = () => {
       stellaToast.add({
         title: t("workspaces.files.versionUploaded"),
         type: "success",
-      });
-      // The new version replaces the field's bytes; open viewers must not
-      // keep serving the previous version's cached buffer for the rest of
-      // the client-wide staleTime window.
-      await queryClient.invalidateQueries({
-        queryKey: filesKeys.contentByFieldId({
-          workspaceId,
-          fieldId: result.value.fieldId,
-        }),
       });
     },
   });

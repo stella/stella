@@ -45,7 +45,7 @@ import { parseGlossary } from "./glossary-gen";
 import type { Glossary, Term } from "./glossary-gen";
 import {
   isStellaPrepositionLocale,
-  stellaPrepositionCatalogLocale,
+  sourceCatalogLocale,
 } from "./i18n-catalog-paths";
 import type { StellaPrepositionLocale } from "./i18n-catalog-paths";
 import { isPlainRecord, parseNestedMessages } from "./i18n-check";
@@ -525,59 +525,16 @@ const containsWord = (
   return regex.test(haystack);
 };
 
-const CAPITALIZED_STELLA_PATTERN = /Stella/gu;
-const SENTENCE_OPENERS = new Set([
-  '"',
-  "'",
-  "(",
-  "[",
-  "{",
-  "“",
-  "”",
-  "‘",
-  "’",
-  "„",
-  "«",
-  "»",
-  "‹",
-  "›",
-  "¿",
-  "¡",
-]);
-const SENTENCE_ENDINGS = new Set([".", "!", "?", "…", "\n", "\r"]);
+// The product name is lowercase in every locale and position, sentence starts
+// included. Matching the start of a word also catches a declined form such as
+// `Stellai`.
+const CAPITALIZED_STELLA_PATTERN = /(?<![\p{L}\p{N}_])Stella/gu;
 
-const isSentenceStart = (value: string, index: number): boolean => {
-  let cursor = index - 1;
-  while (cursor >= 0) {
-    const character = value[cursor];
-    if (
-      character === " " ||
-      character === "\t" ||
-      character === "\u00a0" ||
-      (character !== undefined && SENTENCE_OPENERS.has(character))
-    ) {
-      cursor -= 1;
-      continue;
-    }
-    break;
-  }
-  if (cursor < 0) {
-    return true;
-  }
-  const previous = value[cursor];
-  return previous !== undefined && SENTENCE_ENDINGS.has(previous);
-};
+export const lowercaseStella = (value: string): string =>
+  value.replace(CAPITALIZED_STELLA_PATTERN, "stella");
 
-// Match the oxlint wordmark rule for locale JSON, which oxlint does not parse.
-// Prefix matching also catches declined mid-sentence forms such as `Stellai`.
-export const hasInvalidCapitalizedStella = (value: string): boolean => {
-  for (const match of value.matchAll(CAPITALIZED_STELLA_PATTERN)) {
-    if (!isSentenceStart(value, match.index)) {
-      return true;
-    }
-  }
-  return false;
-};
+export const hasCapitalizedStella = (value: string): boolean =>
+  lowercaseStella(value) !== value;
 
 // Match the `no-em-dash-copy` oxlint rule for locale JSON: copy breaks a
 // sentence with a period, comma, colon or parentheses, in every locale. A
@@ -926,6 +883,9 @@ export const fixStellaPrepositions = (value: string, locale: string) => {
   }
   return { value: fixed, needsReview };
 };
+
+export const CAPITALIZED_STELLA_GUIDANCE =
+  "capitalized product name: write stella in lowercase, also where a sentence starts";
 
 export const INFLECTED_STELLA_GUIDANCE =
   "keep stella uninflected; decline a noun in front of it (e.g. cs 'do aplikace stella', pl 'w aplikacji stella', hu 'a stella alkalmazásba', et 'rakenduses stella')";
@@ -1312,7 +1272,7 @@ const findViolations = ({
           rules,
           key,
         }).length > 0 ||
-          hasInvalidCapitalizedStella(targetValue) ||
+          hasCapitalizedStella(targetValue) ||
           hasEmDash(targetValue) ||
           hasAsciiEllipsis(targetValue))
       ) {
@@ -1342,7 +1302,7 @@ const findViolations = ({
         rules,
         key,
       }).length > 0 ||
-      hasInvalidCapitalizedStella(targetValue) ||
+      hasCapitalizedStella(targetValue) ||
       hasEmDash(targetValue) ||
       hasAsciiEllipsis(targetValue) ||
       hasInflectedStella(targetValue, locale) ||
@@ -1388,7 +1348,7 @@ const fixStellaCatalogs = async (files: readonly string[]) => {
   for (const file of new Set(
     files.map((candidate) => repoRelativePath(root, path.resolve(candidate))),
   )) {
-    const locale = stellaPrepositionCatalogLocale(file);
+    const locale = sourceCatalogLocale(file);
     if (locale === undefined) {
       continue;
     }
@@ -1403,7 +1363,7 @@ const fixStellaCatalogs = async (files: readonly string[]) => {
           continue;
         }
 
-        const result = fixStellaPrepositions(value, locale);
+        const result = fixStellaPrepositions(lowercaseStella(value), locale);
         for (const match of result.needsReview) {
           console.log(
             `${file}: ${messageKey} needs review: ${JSON.stringify(match)}`,
@@ -1549,6 +1509,9 @@ if (import.meta.main) {
                       rules,
                       key,
                     }),
+                    ...(hasCapitalizedStella(entry.target)
+                      ? [CAPITALIZED_STELLA_GUIDANCE]
+                      : []),
                     ...(hasEmDash(entry.target) ? [EM_DASH_GUIDANCE] : []),
                     ...(hasAsciiEllipsis(entry.target)
                       ? [ASCII_ELLIPSIS_GUIDANCE]

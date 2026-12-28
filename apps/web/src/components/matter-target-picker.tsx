@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
@@ -59,7 +59,6 @@ import {
   draggable,
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import {
@@ -392,7 +391,9 @@ const FolderSelectionButton = ({
  * failure since an empty folder beats a duplicate.
  */
 export const useResolveMatterTarget = () => {
-  const createEntities = useCreateEntities();
+  // Its dialog stays open until this settles, so it must not wait for a
+  // connection to come back.
+  const createEntities = useCreateEntities({ networkMode: "always" });
   const queryClient = useQueryClient();
 
   return async (target: MatterTarget) => {
@@ -445,6 +446,7 @@ export const MatterTargetPicker = ({
   showFolderPicker = true,
 }: MatterTargetPickerProps) => {
   const t = useTranslations();
+  const id = useId();
   const [search, setSearch] = useState("");
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
@@ -474,8 +476,11 @@ export const MatterTargetPicker = ({
     <div className="space-y-4">
       <QueryViewFeedback view={dataView} />
       <div className="space-y-2">
-        <Label>{t("workspaces.copyToMatter.targetMatter")}</Label>
+        <Label htmlFor={`${id}-search`}>
+          {t("workspaces.copyToMatter.targetMatter")}
+        </Label>
         <Input
+          id={`${id}-search`}
           ref={searchFieldRef}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t("inspector.matterPicker.searchPlaceholder")}
@@ -564,8 +569,14 @@ export const MatterTargetPicker = ({
       </div>
 
       {showFolderPicker && value !== null && (
-        <div className="space-y-2">
-          <Label>{t("workspaces.copyToMatter.targetFolder")}</Label>
+        <div
+          aria-labelledby={`${id}-folder`}
+          className="space-y-2"
+          role="group"
+        >
+          <Label id={`${id}-folder`} render={<span />}>
+            {t("workspaces.copyToMatter.targetFolder")}
+          </Label>
           {/* Keyed by matter so expansion and the new-folder draft cannot
               carry over to a different matter's tree. */}
           <FolderPicker
@@ -638,18 +649,11 @@ const FolderPicker = ({ value, onChange }: FolderPickerProps) => {
             return;
           }
           expandFolderPath(targetParentId);
-          moveEntity.mutate(
-            {
-              workspaceId,
-              entityId: source.folderId,
-              parentId: targetParentId,
-            },
-            {
-              onError: (error) => {
-                notifyUserError(error, t("errors.actionFailed"));
-              },
-            },
-          );
+          moveEntity.mutate({
+            workspaceId,
+            entityId: source.folderId,
+            parentId: targetParentId,
+          });
           return;
         }
       }

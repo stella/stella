@@ -71,6 +71,8 @@ export type ConditionBuilderLabels = {
   clearDate: string;
   selectDate: string;
   today: string;
+  /** Accessible name of the operator select. */
+  operatorName: string;
   /** How an operator reads for a given value type. */
   operator: (valueType: FieldValueType, op: ConditionOperator) => string;
 };
@@ -491,7 +493,11 @@ const LeafRow = ({
           }}
           value={String(fieldIndex)}
         >
-          <SelectTrigger className="h-7 min-h-0 w-auto max-w-56" size="sm">
+          <SelectTrigger
+            aria-label={labels.fieldPlaceholder}
+            className="h-7 min-h-0 w-auto max-w-56"
+            size="sm"
+          >
             <SelectValue placeholder={labels.fieldPlaceholder}>
               {field.label}
             </SelectValue>
@@ -689,7 +695,11 @@ const OperatorSelect = ({
       }}
       value={operator}
     >
-      <SelectTrigger className="h-7 min-h-0 w-auto min-w-24" size="sm">
+      <SelectTrigger
+        aria-label={labels.operatorName}
+        className="h-7 min-h-0 w-auto min-w-24"
+        size="sm"
+      >
         <SelectValue>
           {() => labels.operator(field.valueType, operator)}
         </SelectValue>
@@ -737,7 +747,11 @@ const OperatorSelectFormula = ({
       }}
       value={operator}
     >
-      <SelectTrigger className="h-7 min-h-0 w-auto min-w-24" size="sm">
+      <SelectTrigger
+        aria-label={labels.operatorName}
+        className="h-7 min-h-0 w-auto min-w-24"
+        size="sm"
+      >
         <SelectValue>
           {() => labels.operator(FORMULA_VALUE_TYPE, operator)}
         </SelectValue>
@@ -819,7 +833,11 @@ const LeafValueEditor = ({
           isMultiValue(operator) ? leafValueList(node) : leafValueString(node)
         }
       >
-        <SelectTrigger className="h-7 min-h-0 w-auto min-w-28" size="sm">
+        <SelectTrigger
+          aria-label={labels.valuePlaceholder}
+          className="h-7 min-h-0 w-auto min-w-28"
+          size="sm"
+        >
           <SelectValue placeholder={labels.valuePlaceholder} />
         </SelectTrigger>
         <SelectPopup alignItemWithTrigger={false}>

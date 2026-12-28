@@ -20,9 +20,7 @@ import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
-import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { checkSettingsOrganization } from "@/lib/organization/settings-write";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -179,7 +177,6 @@ export const useDocumentDesignWrites = () => {
     scope: { id: JSON.stringify(queryKey) },
     retry: false,
     mutationFn: async (change: Change) => {
-      readQueryResult(await checkSettingsOrganization(organizationId));
       switch (change.type) {
         case "upload":
           return await invokeAppOnlyWrite(
@@ -222,7 +219,7 @@ export const useDocumentDesignWrites = () => {
       await queryClient.invalidateQueries({ queryKey });
     },
   });
-  const save = async (change: Change) => {
+  const save = async (change: Exclude<Change, { type: "remove" }>) => {
     const result = await Result.tryPromise(
       async () => await mutation.mutateAsync(change),
     );
@@ -231,12 +228,7 @@ export const useDocumentDesignWrites = () => {
     }
     const error = result.error.cause;
     if (APIError.is(error) && error.status === 409) {
-      notifyUserProblem(
-        "expected",
-        change.type === "remove"
-          ? t("styleSets.compose.inUse")
-          : t("styleSets.compose.duplicate"),
-      );
+      notifyUserProblem("expected", t("styleSets.compose.duplicate"));
     } else {
       notifyUserError(error, t("errors.actionFailed"));
     }
@@ -251,6 +243,8 @@ export const useDocumentDesignWrites = () => {
     ) => await save({ type: "save", name, options, isDefault }),
     uploadLetterhead: async (name: string, file: File) =>
       await save({ type: "upload", name, file }),
-    remove: async (item: Removal) => await save({ type: "remove", item }),
+    /** Rejects on a failure, which the confirmation shows. */
+    remove: async (item: Removal) =>
+      await mutation.mutateAsync({ type: "remove", item }),
   };
 };

@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import { CZ_PROFILE } from "./cz-provision-citation-profile";
+import { PL_PROFILE } from "./pl-provision-citation-profile";
 import {
   ADMITTED_PROVISION_JURISDICTIONS,
   type AdmittedProvisionJurisdiction,
@@ -20,6 +21,7 @@ import { SK_PROFILE } from "./sk-provision-citation-profile";
  */
 export const PROFILED_PROVISION_PROFILES = {
   CZE: readableProfile(CZ_PROFILE),
+  POL: readableProfile(PL_PROFILE),
   SVK: readableProfile(SK_PROFILE),
 } as const satisfies Record<ProfiledProvisionJurisdiction, ReadableProfile>;
 
@@ -35,12 +37,16 @@ for (const [key, profile] of Object.entries(PROFILED_PROVISION_PROFILES)) {
 declare const ADMITTED: unique symbol;
 
 /**
- * A profile the admission map admits. The type only says so; the runtime
- * fact is the module-private set below, which holds exactly the objects of
- * `ADMITTED_PROVISION_PROFILES`. A spread or a copy is a new object outside
- * it, so `resolveProvisionCitation` refuses it whatever its type says.
+ * A profile the admission map admits, of an admitted jurisdiction. The type
+ * only says so; the runtime fact is the module-private set below, which holds
+ * exactly the objects of `ADMITTED_PROVISION_PROFILES`. A spread or a copy is
+ * a new object outside it, so `resolveProvisionCitation` refuses it whatever
+ * its type says.
  */
-export type AdmittedProfile = ReadableProfile & { readonly [ADMITTED]: true };
+export type AdmittedProfile = ReadableProfile & {
+  readonly [ADMITTED]: true;
+  readonly jurisdiction: AdmittedProvisionJurisdiction;
+};
 
 const ADMITTED_OBJECTS = new WeakSet<object>();
 

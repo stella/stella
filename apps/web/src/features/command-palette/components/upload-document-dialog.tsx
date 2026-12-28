@@ -40,7 +40,6 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import {
@@ -76,7 +75,7 @@ export const UploadDocumentDialog = ({
   const [optionDraft, setOptionDraft] = useState("");
   const createWorkspace = useCreateWorkspace();
   const draftOnce = useSingleFlight();
-  const deleteWorkspace = useDeleteWorkspace();
+  const deleteWorkspace = useDeleteWorkspace({ errorOwner: "toast" });
   // Bumped when the dialog moves on, so a draft still being created is
   // deleted on arrival instead of selected.
   const draftRequest = useRef(0);
@@ -110,7 +109,6 @@ export const UploadDocumentDialog = ({
       async () => await createWorkspace.mutateAsync({ name }),
     );
     if (Result.isError(result)) {
-      notifyUserError(result.error, t("errors.actionFailed"));
       return;
     }
     if (request !== draftRequest.current) {

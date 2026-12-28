@@ -120,9 +120,15 @@ const ClauseFormDialogBody = ({
         unwrapApiResponse(
           await idempotentSubmit.run({
             operation: "clauses.create",
-            send: async (creationPayload) =>
+            send: async (creationPayload, replay) =>
               await invokeCapability("clauses.create", async (request) =>
-                api.clauses.put(creationPayload, request),
+                api.clauses.put(creationPayload, {
+                  ...request,
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    ...request.headers,
+                  },
+                }),
               ),
             body,
           }),
@@ -256,7 +262,7 @@ const ClauseFormDialogBody = ({
               }
               value={form.categoryId || undefined}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("common.category")}>
                 <SelectValue placeholder={t("common.uncategorized")} />
               </SelectTrigger>
               <SelectPopup>

@@ -35,7 +35,7 @@
     "dialog.cancel",
     "dialog.close",
     "dialog.handoffWindowTitle",
-    "dialog.pdfSignMatter",
+    "dialog.pdfSignDetails",
     "dialog.pdfSignRetry",
     "dictation.destination.cloud",
     "dictation.destination.local",
@@ -57,9 +57,11 @@
     "localSkills.notice.unreadable",
     "localSkills.remove",
     "notification.revisionCreatedTitle",
+    "onboarding.activitySetup.screens.details",
     "onboarding.connectConnected",
     "onboarding.connectNotConnected",
     "onboarding.connectSignIn",
+    "onboarding.dictationSetup.screens.cleanup",
     "onboarding.dictationSetup.screens.microphone",
     "onboarding.dictationSetup.screens.transcription",
     "onboarding.dictationSetup.transcription.cloudTitle",
@@ -271,8 +273,8 @@
     "dialog.pdfSignAppearance": [
       "fr"
     ],
-    "dialog.pdfSignDocument": [
-      "fr"
+    "dialog.pdfSignDetails": [
+      "de"
     ],
     "dialog.pdfSignInvisible": [
       "es",
@@ -308,18 +310,13 @@
       "fr"
     ],
     "dictation.destination.cloud": [
-      "ar",
       "cs",
-      "de",
-      "es",
       "et",
       "fr",
       "hu",
       "it",
-      "lt",
       "lv",
       "pl",
-      "pt-BR",
       "sk"
     ],
     "dictation.groups.transcription": [
@@ -364,22 +361,22 @@
       "fr"
     ],
     "onboarding.dictationSetup.transcription.cloudTitle": [
-      "ar",
       "cs",
-      "de",
-      "es",
       "et",
       "fr",
       "hu",
       "it",
-      "lt",
       "lv",
       "pl",
-      "pt-BR",
       "sk"
     ],
-    "onboarding.dictationSetup.words.examplesLabel": [
-      "es"
+    "onboarding.scenes.sidebar.chat": [
+      "cs",
+      "de",
+      "es",
+      "it",
+      "pt-BR",
+      "sk"
     ],
     "settings.account": [
       "it"
@@ -449,32 +446,23 @@
       "pl"
     ],
     "transcribe.destination.cloud": [
-      "ar",
       "cs",
-      "de",
-      "es",
       "et",
       "fr",
       "hu",
       "it",
-      "lt",
       "lv",
       "pl",
-      "pt-BR",
       "sk"
     ],
     "transcribe.result.cloud": [
       "cs",
-      "de",
-      "es",
       "et",
       "fr",
       "hu",
       "it",
-      "lt",
       "lv",
       "pl",
-      "pt-BR",
       "sk"
     ],
     "transcribe.result.minutes": [

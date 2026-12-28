@@ -26,6 +26,7 @@ import type { Transaction } from "@/api/db/types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { CorpusIndexProjectionSubject } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { readStoredCursor } from "@/api/lib/scheduler/due-row-walk";
 import type {
   SchedulerTask,
   SchedulerTaskContext,
@@ -318,19 +319,21 @@ type BackfillPosition = {
 const isDetailFamily = (value: unknown): value is CorpusIndexJobDetailFamily =>
   typeof value === "string" && value in CORPUS_INDEX_JOB_DETAIL_BATCHES;
 
-/** Where the last run stopped; an absent payload starts the first family. */
-const parsePosition = (
-  payload: Record<string, unknown> | null,
-): BackfillPosition => {
-  const family = payload?.["family"] ?? FAMILY_ORDER[0];
-  const cursor = payload?.["cursor"] ?? null;
-  if (!isDetailFamily(family)) {
-    return panic(
-      "Corpus index-job detail backfill family is not a corpus family",
-    );
+const FIRST_POSITION: BackfillPosition = {
+  cursor: null,
+  family: FAMILY_ORDER[0],
+};
+
+const decodePosition = (stored: unknown): BackfillPosition | null => {
+  if (!isRecord(stored)) {
+    return null;
   }
-  if (cursor !== null && (typeof cursor !== "string" || !isUuid(cursor))) {
-    return panic("Corpus index-job detail backfill cursor must be a UUID");
+  const { cursor = null, family = FIRST_POSITION.family } = stored;
+  if (
+    !isDetailFamily(family) ||
+    (cursor !== null && (typeof cursor !== "string" || !isUuid(cursor)))
+  ) {
+    return null;
   }
   return { cursor, family };
 };
@@ -350,7 +353,11 @@ export const backfillCorpusIndexJobDetail: SchedulerTask = async ({
   signal,
 }) => {
   signal.throwIfAborted();
-  const { cursor, family } = parsePosition(job.payload);
+  const { cursor, family } =
+    readStoredCursor(
+      { job, logger },
+      { stored: job.payload, decode: decodePosition },
+    ) ?? FIRST_POSITION;
   const leaseToken =
     job.lockedBy ??
     panic("Corpus index-job detail backfill requires a scheduler lease");

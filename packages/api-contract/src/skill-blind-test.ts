@@ -118,10 +118,15 @@ export const SKILL_BLIND_TEST_CAUSES = [
 ] as const;
 export type SkillBlindTestCause = (typeof SKILL_BLIND_TEST_CAUSES)[number];
 
-/** What the author says about a verdict; the original stays beside it. */
+/** What the author says one answer holds, whatever stella read in it. */
+export const SKILL_BLIND_TEST_ANSWER_DECISIONS = ["found", "missed"] as const;
+export type SkillBlindTestAnswerDecision =
+  (typeof SKILL_BLIND_TEST_ANSWER_DECISIONS)[number];
+
+/** What the author says about a verdict; the original stays beside it. The
+ *  views that are not about an answer hold for the point, so for both. */
 export const SKILL_BLIND_TEST_DECISIONS = [
-  "found",
-  "missed",
+  ...SKILL_BLIND_TEST_ANSWER_DECISIONS,
   "outcome_wrong",
   "only_this_case",
 ] as const;
@@ -135,6 +140,27 @@ export const skillBlindTestPointIdSchema = v.pipe(
   v.string(),
   v.regex(/^p[1-9]\d{0,2}$/u),
 );
+
+/**
+ * The author's word on one verdict, null to take it back. The answer without
+ * the skill takes only a view of that answer: what is said about the point is
+ * said once, on the answer with the skill.
+ */
+export const skillBlindTestDecisionChangeSchema = v.variant("answer", [
+  v.strictObject({
+    answer: v.literal("withSkill"),
+    pointId: skillBlindTestPointIdSchema,
+    decision: v.nullable(v.picklist(SKILL_BLIND_TEST_DECISIONS)),
+  }),
+  v.strictObject({
+    answer: v.literal("withoutSkill"),
+    pointId: skillBlindTestPointIdSchema,
+    decision: v.nullable(v.picklist(SKILL_BLIND_TEST_ANSWER_DECISIONS)),
+  }),
+]);
+export type SkillBlindTestDecisionChange = v.InferOutput<
+  typeof skillBlindTestDecisionChangeSchema
+>;
 
 /** One point of the outcome. An author's own point has no quote. */
 export const skillBlindTestPointSchema = v.strictObject({

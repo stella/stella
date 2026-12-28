@@ -1,25 +1,31 @@
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { parseTimeZoneId, Temporal } from "@stll/time";
 import type { TimeZoneId } from "@stll/time";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { BILLING_STATUS } from "@/api/db/schema";
+import { BILLING_STATUS, organizationSettings } from "@/api/db/schema";
 import type { PracticeJurisdiction } from "@/api/db/schema";
-import { settingsSelectFixture } from "@/api/handlers/organization-settings/settings-select.fixture";
+import { createSafeDb } from "@/api/db/scoped";
 import { updateOrganizationSettingsHandler } from "@/api/handlers/organization-settings/update";
-import { exportLedesHandler } from "@/api/handlers/time-entries/ledes/export";
-import { exportPdfHandler } from "@/api/handlers/time-entries/pdf/export";
+import type { TimeEntryExportData } from "@/api/handlers/time-entries/export-query";
+import { renderLedes } from "@/api/handlers/time-entries/ledes/export";
+import { renderTimesheetPdf } from "@/api/handlers/time-entries/pdf/export";
 import { toSafeId } from "@/api/lib/branded-types";
+import { cents } from "@/api/lib/money";
 import { daysUntilDate } from "@/api/lib/scouts/work-attention.logic";
 import { resolveWorkAsOf } from "@/api/lib/work-obligations/at-risk";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
-  scopedDbDouble,
-  transactionDouble,
-} from "@/api/tests/helpers/test-transaction";
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // Every path that decides "which day is it" for an organization must answer
 // with the calendar day in the organization's zone, including the hours after
@@ -43,7 +49,6 @@ const ZONES = [
 const zoneId = (zone: string): TimeZoneId =>
   parseTimeZoneId(zone) ?? panic(`Runtime does not know ${zone}`);
 
-const organizationId = toSafeId<"organization">("org_property");
 const workspaceId = toSafeId<"workspace">("ws_property");
 
 // Independent oracle: ICU's calendar fields for the zone, not Temporal.
@@ -103,14 +108,15 @@ const moment: fc.Arbitrary<Moment> = fc
     };
   });
 
-const timeEntryRow = {
+const timeEntryRow: TimeEntryExportData["rows"][number] = {
   id: toSafeId<"timeEntry">("te_1"),
   activityGroup: "client",
   userId: "user_1",
+  workItemId: null,
   dateWorked: "2026-06-14",
   durationMinutes: 60,
   billedMinutes: 60,
-  rateAtEntry: 10_000,
+  rateAtEntry: cents(10_000),
   currency: "USD",
   narrative: "Work",
   invoiceNarrative: null,
@@ -121,38 +127,46 @@ const timeEntryRow = {
   activityCode: null,
 };
 
-/** The export's first read answers with the rows and the organization's zone. */
-const exportScopedDb = (zone: TimeZoneId): ScopedDb => {
-  let call = 0;
-  return scopedDbDouble(async () => {
-    call += 1;
-    return call === 1
-      ? { rows: [timeEntryRow], timeZone: zone }
-      : [{ id: "user_1", name: "Alice" }];
-  });
-};
+const exportData = (zone: TimeZoneId): TimeEntryExportData => ({
+  rows: [timeEntryRow],
+  userMap: new Map([["user_1", "Alice"]]),
+  timeZone: zone,
+});
 
 type SettingsRow = {
   timeZone: TimeZoneId | null;
   practiceJurisdictions: PracticeJurisdiction[];
 };
 
-/** A transaction whose settings reads return `row`; writes are accepted. */
-const settingsTx = (row: SettingsRow) =>
-  transactionDouble({
-    select: settingsSelectFixture(() => [{ organizationId, ...row }]),
-    insert: () => ({
-      values: () => ({
-        onConflictDoNothing: async () => {},
-        onConflictDoUpdate: async () => {},
-      }),
-    }),
-  });
+let database: TestDatabase;
+let ids: TestIds;
 
-const settingsDb =
-  (row: SettingsRow): SafeDb =>
-  async (operation) =>
-    Result.ok(await operation(settingsTx(row)));
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+}, 120_000);
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+const ownSettings = () => eq(organizationSettings.organizationId, ids.orgA);
+
+/** Stores the organization's settings; answers a member's connection to them. */
+const settingsDb = async (row: SettingsRow) => {
+  await database
+    .update(organizationSettings)
+    .set({ ...row, timeLockedThroughMonth: null })
+    .where(ownSettings());
+  return createSafeDb(
+    applicationRoleDatabase(database),
+    [ids.wsA1],
+    ids.orgA,
+    ids.userA1,
+  );
+};
 
 const lastDayOfMonth = (date: Temporal.PlainDate) =>
   date.with({ day: date.daysInMonth });
@@ -171,22 +185,30 @@ describe("organization day (properties)", () => {
             const lockedThrough = lastDayOfMonth(
               previous ? today.subtract({ days: 1 }) : today,
             );
+            const safeDb = await settingsDb({
+              timeZone: zone,
+              practiceJurisdictions: [],
+            });
             const result = await Result.gen(() =>
               updateOrganizationSettingsHandler({
                 body: { timeLockedThroughMonth: lockedThrough.toString() },
-                organizationId,
+                organizationId: ids.orgA,
                 recordAuditEvent: async () => {},
-                safeDb: settingsDb({
-                  timeZone: zone,
-                  practiceJurisdictions: [],
-                }),
+                safeDb,
                 now: at,
               }),
             );
             const closed = Temporal.PlainDate.compare(lockedThrough, today) < 0;
             expect(Result.isOk(result)).toBe(closed);
+            expect(
+              await database
+                .select({ locked: organizationSettings.timeLockedThroughMonth })
+                .from(organizationSettings)
+                .where(ownSettings()),
+            ).toEqual([{ locked: closed ? lockedThrough.toString() : null }]);
           },
         ),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -194,21 +216,19 @@ describe("organization day (properties)", () => {
 
   test(
     "the LEDES invoice is dated on the organization's day",
-    async () => {
-      await assertProperty(
+    () => {
+      assertProperty(
         "the LEDES invoice is dated on the organization's day",
-        fc.asyncProperty(moment, async ({ zone, at, oracle }) => {
-          const result = await exportLedesHandler({
-            scopedDb: exportScopedDb(zone),
+        fc.property(moment, ({ zone, at, oracle }) => {
+          const ledes = renderLedes({
+            ...exportData(zone),
             workspaceId,
-            organizationId,
-            query: {},
             at,
-          });
-          const ledes = result.unwrap();
+          }).unwrap().body;
           const invoiceDate = ledes.split("\n").at(2)?.split("|").at(0);
           expect(invoiceDate).toBe(oracle.replaceAll("-", ""));
         }),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -216,14 +236,12 @@ describe("organization day (properties)", () => {
 
   test(
     "the PDF timesheet is generated on the organization's day",
-    async () => {
-      await assertProperty(
+    () => {
+      assertProperty(
         "the PDF timesheet is generated on the organization's day",
-        fc.asyncProperty(moment, async ({ zone, at, oracle }) => {
-          const pdf = await exportPdfHandler({
-            scopedDb: exportScopedDb(zone),
-            workspaceId,
-            organizationId,
+        fc.property(moment, ({ zone, at, oracle }) => {
+          const pdf = renderTimesheetPdf({
+            ...exportData(zone),
             query: {},
             at,
           });
@@ -231,6 +249,7 @@ describe("organization day (properties)", () => {
             `Generated: ${oracle}`,
           );
         }),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -244,12 +263,16 @@ describe("organization day (properties)", () => {
         fc.asyncProperty(moment, async ({ zone, at, oracle }) => {
           const asOf = await resolveWorkAsOf({
             asOf: undefined,
-            safeDb: settingsDb({ timeZone: zone, practiceJurisdictions: [] }),
-            organizationId,
+            safeDb: await settingsDb({
+              timeZone: zone,
+              practiceJurisdictions: [],
+            }),
+            organizationId: ids.orgA,
             at,
           });
           expect(asOf.unwrap()).toBe(oracle);
         }),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -271,6 +294,7 @@ describe("organization day (properties)", () => {
             expect(daysUntilDate({ date, now, zone })).toBe(shift);
           },
         ),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -287,14 +311,14 @@ describe("organization day (properties)", () => {
           async ({ at }, countryCode) => {
             const asOf = await resolveWorkAsOf({
               asOf: undefined,
-              safeDb: settingsDb({
+              safeDb: await settingsDb({
                 timeZone: null,
                 practiceJurisdictions: [
                   { countryCode: "AT", isPrimary: false },
                   { countryCode, isPrimary: true },
                 ],
               }),
-              organizationId,
+              organizationId: ids.orgA,
               at,
             });
             const expectedZone =
@@ -306,6 +330,7 @@ describe("organization day (properties)", () => {
             );
           },
         ),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),

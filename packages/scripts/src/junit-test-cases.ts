@@ -19,7 +19,17 @@ export type JunitTestCase = {
   /** The describe names outermost first, then the test name, joined by a
    *  space: the name a `-t` pattern is matched against. */
   readonly fullName: string;
+  /** The test's own name, without its describe path. */
+  readonly name: string;
+  /** The describe names around the test, outermost first. */
+  readonly scopes: readonly string[];
+  /** The line that registered the test. */
+  readonly line: number | undefined;
+  /** How long it ran, in milliseconds. */
+  readonly ms: number | undefined;
   readonly skipped: boolean;
+  /** Why it failed: it ran out of time, or anything else. */
+  readonly failure: "timeout" | "error" | undefined;
 };
 
 // XML names are case-sensitive: `&AMP;` is no entity, and stays as written.
@@ -72,15 +82,31 @@ const attribute = (attributes: string, name: string): string | undefined => {
   return value === undefined ? undefined : decodeXml(value);
 };
 
+const numberAttribute = (
+  attributes: string,
+  name: string,
+): number | undefined => {
+  const value = Number(attribute(attributes, name) ?? Number.NaN);
+  return Number.isFinite(value) ? value : undefined;
+};
+
+/**
+ * Whether a failure is the test's own time limit. The message counts too: code
+ * under test may throw an error named `TimeoutError`, which is a real answer.
+ */
+const ranOutOfTime = (attributes: string): boolean =>
+  attribute(attributes, "type") === "TimeoutError" &&
+  attribute(attributes, "message") === "test timed out";
+
 // Bun escapes `<` and `>` inside attribute values and text, so every literal
 // `<` starts a tag and every literal `>` ends one.
-const TAG = /<(\/?)(testsuite|testcase|skipped)\b([^>]*)>/gu;
+const TAG = /<(\/?)(testsuite|testcase|skipped|failure|error)\b([^>]*)>/gu;
 
 export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
   const cases: JunitTestCase[] = [];
   // The open <testsuite> names: the file first, then each describe block.
   const suites: string[] = [];
-  let open: { file: string; fullName: string; skipped: boolean } | undefined;
+  let open: JunitTestCase | undefined;
   for (const [, closing = "", tag = "", rest = ""] of xml.matchAll(TAG)) {
     const selfClosing = rest.endsWith("/");
     if (tag === "testsuite") {
@@ -97,10 +123,18 @@ export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
         open = undefined;
         continue;
       }
+      const name = attribute(rest, "name") ?? "";
+      const seconds = numberAttribute(rest, "time");
+      const scopes = suites.slice(1);
       const testCase = {
         file: toPosixPath(attribute(rest, "file") ?? suites.at(0) ?? ""),
-        fullName: [...suites.slice(1), attribute(rest, "name") ?? ""].join(" "),
+        fullName: [...scopes, name].join(" "),
+        name,
+        scopes,
+        line: numberAttribute(rest, "line"),
+        ms: seconds === undefined ? undefined : seconds * 1000,
         skipped: false,
+        failure: undefined,
       };
       if (selfClosing) {
         cases.push(testCase);
@@ -108,7 +142,14 @@ export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
         open = testCase;
       }
     } else if (open !== undefined && closing === "") {
-      open.skipped = true;
+      if (tag === "skipped") {
+        open = { ...open, skipped: true };
+      } else if (!ranOutOfTime(rest)) {
+        open = { ...open, failure: "error" };
+      } else {
+        // An error the test also reported says more than its time limit.
+        open = { ...open, failure: open.failure ?? "timeout" };
+      }
     }
   }
   return cases;

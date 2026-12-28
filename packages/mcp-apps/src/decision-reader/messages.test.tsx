@@ -16,14 +16,20 @@ const PROVISION_LABEL = "§ 5 odst. 2";
 const DATE = "2026-10-09";
 const ANSWER_LABEL = "Open answer";
 const QUOTE = "the appeal is admissible";
+const PAGE = 1390;
+const COURT = "Nejvyšší soud";
 
 const MessageSample = () => {
   const messages = useReaderMessages();
   return (
     <>
       <p>{messages.provisionEffectiveFrom(DATE)}</p>
+      <p>{messages.wordingStatedUntil({ from: DATE, date: "2027-01-01" })}</p>
+      <p>{messages.statedUntil("2027-01-01")}</p>
       <p>{messages.provisionPartTextUnavailable(PROVISION_LABEL)}</p>
       <p>{messages.openWithQuote(ANSWER_LABEL, QUOTE)}</p>
+      <p>{messages.textGapPage(PAGE)}</p>
+      <p>{messages.courtWordsPublished(COURT)}</p>
       {Object.values(READER_MESSAGE_KEYS).map((key) => (
         <p key={key}>{messages[key]}</p>
       ))}
@@ -52,12 +58,19 @@ for (const locale of UI_LOCALES) {
     );
     expect(html).toContain(PROVISION_LABEL);
     expect(html).toContain(DATE);
+    expect(html).toContain("2027-01-01");
+    expect(html).not.toContain("{from}");
     expect(html).not.toContain("{provisionLabel}");
     expect(html).not.toContain("{date}");
     expect(html).toContain(ANSWER_LABEL);
     expect(html).toContain(QUOTE);
     expect(html).not.toContain("{label}");
     expect(html).not.toContain("{quote}");
+    // A page number stands as the PDF counts it, without a separator.
+    expect(html).toContain(String(PAGE));
+    expect(html).not.toContain("{page}");
+    // The court's name keeps its own direction inside a sentence of another.
+    expect(html).toContain(`<bdi>${COURT}</bdi>`);
     for (const key of Object.values(READER_MESSAGE_KEYS)) {
       expect(html).not.toContain(key);
     }

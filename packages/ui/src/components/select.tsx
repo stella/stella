@@ -14,6 +14,8 @@ import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
 import { cn } from "../lib/utils";
 import {
+  SELECT_TEXT_TRIGGER_CLASS_NAME,
+  SELECT_TEXT_TRIGGER_ICON_CLASS_NAME,
   SELECT_TRIGGER_ICON_CLASS_NAME,
   SELECT_TRIGGER_SIZE_CLASS_NAMES,
   SELECT_VALUE_CLASS_NAME,
@@ -88,25 +90,37 @@ const SelectTrigger = ({
   className,
   align = "center",
   size = CONTROL_SIZE.default,
+  variant = "field",
   children,
   ...props
 }: SelectPrimitive.Trigger.Props & {
   size?: ControlSize;
   align?: "start" | "center";
+  /** `field` is a form field. `text` is a row's second line: the current
+   *  value as quiet text that opens the list; it takes no `size`. */
+  variant?: "field" | "text";
 }) => (
   <SelectPrimitive.Trigger
     className={cn(
-      FIELD_TRIGGER_CLASS_NAME,
-      SELECT_TRIGGER_SIZE_CLASS_NAMES[size],
+      variant === "text"
+        ? SELECT_TEXT_TRIGGER_CLASS_NAME
+        : [FIELD_TRIGGER_CLASS_NAME, SELECT_TRIGGER_SIZE_CLASS_NAMES[size]],
       align === "start" && "justify-start",
       className,
     )}
     data-slot="select-trigger"
+    data-variant={variant}
     {...props}
   >
     {children}
     <SelectPrimitive.Icon data-slot="select-icon">
-      <ChevronsUpDownIcon className={SELECT_TRIGGER_ICON_CLASS_NAME} />
+      <ChevronsUpDownIcon
+        className={
+          variant === "text"
+            ? SELECT_TEXT_TRIGGER_ICON_CLASS_NAME
+            : SELECT_TRIGGER_ICON_CLASS_NAME
+        }
+      />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 );

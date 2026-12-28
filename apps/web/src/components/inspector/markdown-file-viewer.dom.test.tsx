@@ -1,15 +1,22 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, jest, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import {
+  MARKDOWN_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
+import type { LeaveAnswer, LeaveQuestion } from "@/hooks/open-work";
 import englishMessages from "@/i18n/langs/en.json";
 import { browserStorage } from "@/lib/account/browser-storage";
 import type { api } from "@/lib/api";
@@ -45,16 +52,48 @@ Object.assign(document, {
 const React = await import("react");
 const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider, useTranslations } = await import("use-intl");
 const { useInspectorTabsStore } = await import("./inspector-tabs-store");
 const originalFetch = globalThis.fetch;
 const requests: {
+  expectedFieldId: FormDataEntryValue | null;
   file: File;
   answer: ReturnType<typeof Promise.withResolvers<Response>>;
 }[] = [];
 let publishedText = "Server text";
+let theirMimeType: string = MARKDOWN_MIME_TYPE;
+/** The document after someone else saved it, as a refused save reads it. */
+const entityAnswer = () =>
+  ({
+    hasUnsavedCopies: false,
+    entityId: toSafeId<"entity">("entity"),
+    kind: "document",
+    name: "original.md",
+    currentVersionId: toSafeId<"entityVersion">("their-version"),
+    currentVersionCreatedAt: "2026-01-01T00:00:00.000Z",
+    currentVersionReference: null,
+    extractionFileFieldId: null,
+    emailFilingRefusal: null,
+    fields: [
+      {
+        id: toSafeId<"field">("their-field"),
+        propertyId: toSafeId<"property">("property"),
+        content: {
+          type: "file",
+          version: 1,
+          id: "their-file",
+          fileName: "original.md",
+          mimeType: theirMimeType,
+          sizeBytes: 10,
+          sha256Hex: "",
+          encrypted: false,
+          pdfFileId: null,
+        },
+      },
+    ],
+  }) satisfies ApiAnswer<ReturnType<EntityRoutes["entity"]>["get"]>;
 let storageFails = false;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -68,7 +107,11 @@ globalThis.fetch = Object.assign(
         throw new TypeError("Expected a Markdown file");
       }
       const answer = Promise.withResolvers<Response>();
-      requests.push({ file, answer });
+      requests.push({
+        expectedFieldId: init.body.get("expectedFieldId"),
+        file,
+        answer,
+      });
       return await answer.promise;
     }
     if (url.includes("/rename")) {
@@ -81,6 +124,9 @@ globalThis.fetch = Object.assign(
         name,
         file: { fieldId: toSafeId<"field">("field"), fileName: name },
       } satisfies ApiAnswer<EntityRoutes["rename"]["patch"]>);
+    }
+    if (url.endsWith("/entity/entity")) {
+      return Response.json(entityAnswer());
     }
     if (url.includes("/url/")) {
       return Response.json(
@@ -102,6 +148,15 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
+const {
+  dropMarkdownDraft,
+  hasMarkdownDraft,
+  keepMarkdownDraft,
+  markdownDraft,
+} = await import("./markdown-drafts");
+const { registerOpenWorkQuestion } = await import("@/hooks/open-work");
+const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
+const { pageWorkUnderWay } = await import("@/lib/account/page-work");
 const { useMarkdownFileDraft } = await import("./use-markdown-file-draft");
 const { MarkdownFileViewer, MarkdownDraftActions } =
   await import("./markdown-file-viewer");
@@ -152,11 +207,20 @@ const Panel = ({ tab }: { tab: FileTab }) => {
   );
 };
 const Inspector = () => {
+  const t = useTranslations();
+  const [hidden, setHidden] = React.useState(false);
   const tab = useInspectorTabsStore((state) => state.tabs.at(0));
   if (tab?.type !== "pdf") {
     throw new TypeError("Expected a file tab");
   }
-  return <Panel key={tab.renderId ?? tab.id} tab={tab} />;
+  return (
+    <>
+      <button type="button" onClick={() => setHidden(!hidden)}>
+        {t("common.close")}
+      </button>
+      {!hidden && <Panel key={tab.renderId ?? tab.id} tab={tab} />}
+    </>
+  );
 };
 
 const mount = async () => {
@@ -297,9 +361,18 @@ const publish = async (client: InstanceType<typeof QueryClient>) => {
 
 afterEach(async () => {
   restoreRealTimers();
+  // A save nobody answered would be under way in the next test too.
+  for (const { answer } of requests) {
+    answer.resolve(
+      Response.json({ message: "Publication refused" }, { status: 409 }),
+    );
+  }
+  await waitFor(() => expect(pageWorkUnderWay().size).toBe(0));
   await act(async () => cleanup());
   requests.length = 0;
   publishedText = "Server text";
+  theirMimeType = MARKDOWN_MIME_TYPE;
+  dropMarkdownDraft("their-field");
   storageFails = false;
   useInspectorTabsStore.setState({ tabs: [], activeId: null });
   localArea().clear();
@@ -431,15 +504,15 @@ test.each([true, false])(
       );
       await advance(0);
       expect(
-        view.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+        isDisabledControl(view.getByRole("button", { name: "Save" })),
       ).toBe(false);
     }
     edit(view.container, "Draft C");
     await advance(400);
     expect(view.container.textContent).toContain("Draft C");
-    expect(
-      view.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
-    ).toBe(false);
+    expect(isDisabledControl(view.getByRole("button", { name: "Save" }))).toBe(
+      false,
+    );
   },
 );
 
@@ -577,4 +650,246 @@ test("editor resets are fixed points for source and pending notifications", asyn
     }),
     { numRuns: 25 },
   );
+});
+
+test("a closed and reopened panel shows and saves the unsaved draft", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  fireEvent.click(view.getByRole("button", { name: "Close" }));
+  await advance(1);
+  expect(view.container.querySelector(".md-editor") === null).toBe(true);
+  fireEvent.click(view.getByRole("button", { name: "Close" }));
+  await advance(1);
+  expect(view.container.textContent).toContain("Draft B");
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await startTransport();
+  restoreRealTimersWithPendingRequest();
+  expect(await requests.at(0)?.file.text()).toBe("Draft B");
+});
+
+test("a panel mounted again during the upload cannot save a second time", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await startTransport();
+  fireEvent.click(view.getByRole("button", { name: "Close" }));
+  await advance(1);
+  fireEvent.click(view.getByRole("button", { name: "Close" }));
+  await advance(1);
+  expect(
+    view.getByRole("button", { name: "Save" }).getAttribute("aria-disabled"),
+  ).toBe("true");
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await advance(1);
+  await advance(1);
+  await advance(1);
+  expect(requests).toHaveLength(1);
+  restoreRealTimersWithPendingRequest();
+  await publish(view.client);
+  expect(hasMarkdownDraft("field")).toBe(false);
+});
+
+test("text typed during the upload stays unsaved over the new version", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await startTransport();
+  act(() => keepMarkdownDraft("field", "Draft C"));
+  restoreRealTimersWithPendingRequest();
+  await publish(view.client);
+  expect(hasMarkdownDraft("field")).toBe(false);
+  expect(markdownDraft("next-field")).toBe("Draft C");
+});
+
+test("a refused save keeps the text, compared with the file someone else saved", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await startTransport();
+  expect(requests.at(0)?.expectedFieldId).toBe("field");
+  restoreRealTimersWithPendingRequest();
+
+  publishedText = "Their text";
+  await act(async () => {
+    requests.at(0)?.answer.resolve(
+      Response.json(
+        {
+          code: API_VERSION_CONFLICT_ERROR_CODE,
+          message: "Document changed while you were editing.",
+        },
+        { status: 409 },
+      ),
+    );
+  });
+  await waitFor(() =>
+    expect(useInspectorTabsStore.getState().tabs.at(0)?.id).toBe("their-field"),
+  );
+  expect(hasMarkdownDraft("field")).toBe(false);
+  expect(markdownDraft("their-field")).toBe("Draft B");
+  await waitFor(() => {
+    expect(view.container.textContent).toContain("Draft B");
+    expect(view.container.textContent).toContain("Their text");
+  });
+
+  await waitFor(() =>
+    expect(isDisabledControl(view.getByRole("button", { name: "Save" }))).toBe(
+      false,
+    ),
+  );
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(requests.at(1)?.expectedFieldId).toBe("their-field");
+  expect(await requests.at(1)?.file.text()).toBe("Draft B");
+});
+
+test.each(["a draft of its own", "another format"])(
+  "a refused save leaves the text where it is when the newer file has %s",
+  async (obstacle) => {
+    const view = await mount();
+    if (obstacle === "another format") {
+      theirMimeType = PDF_MIME_TYPE;
+    } else {
+      keepMarkdownDraft("their-field", "Draft over theirs");
+    }
+    edit(view.container, "Draft B");
+    await advance(400);
+    fireEvent.click(view.getByRole("button", { name: "Save" }));
+    await startTransport();
+    restoreRealTimersWithPendingRequest();
+    await act(async () => {
+      requests.at(0)?.answer.resolve(
+        Response.json(
+          {
+            code: API_VERSION_CONFLICT_ERROR_CODE,
+            message: "Document changed while you were editing.",
+          },
+          { status: 409 },
+        ),
+      );
+    });
+    await waitFor(() =>
+      expect(
+        isDisabledControl(view.getByRole("button", { name: "Save" })),
+      ).toBe(false),
+    );
+
+    expect(useInspectorTabsStore.getState().tabs.at(0)?.id).toBe("field");
+    expect(markdownDraft("field")).toBe("Draft B");
+    expect(markdownDraft("their-field")).toBe(
+      obstacle === "another format" ? undefined : "Draft over theirs",
+    );
+  },
+);
+
+test("a save without a connection is sent at once instead of waiting", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  onlineManager.setOnline(false);
+  try {
+    fireEvent.click(view.getByRole("button", { name: "Save" }));
+    await startTransport();
+  } finally {
+    onlineManager.setOnline(true);
+  }
+  restoreRealTimersWithPendingRequest();
+});
+
+const askToLeave = (answer: LeaveAnswer) => {
+  const ask = mock(async (question: LeaveQuestion) => {
+    expect(question.isAtRisk()).toBe(true);
+    return await Promise.resolve(answer);
+  });
+  const unregister = registerOpenWorkQuestion({
+    ask,
+    showWait: () => () => undefined,
+  });
+  return { ask, unregister };
+};
+
+/** Has the text of the open file on its way to the server. */
+const startSave = async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  restoreRealTimers();
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(requests).toHaveLength(1));
+  return view;
+};
+
+test("a session change waits until a saved text is settled, and asks nothing", async () => {
+  await startSave();
+  const { ask, unregister } = askToLeave("stay");
+  try {
+    const change = mock(async () => await Promise.resolve("changed"));
+    const outcome = settleBeforeSessionChange(change);
+    const reading = Promise.withResolvers<undefined>();
+    const rest = Promise.withResolvers<undefined>();
+    // The answer has begun, which says that the text is stored; the rest of
+    // it is still to come.
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull: async (controller) => {
+          reading.resolve(undefined);
+          await rest.promise;
+          controller.enqueue(
+            new TextEncoder().encode(
+              JSON.stringify({
+                fieldId: toSafeId<"field">("next-field"),
+                versionId: toSafeId<"entityVersion">("version"),
+                versionNumber: 2,
+              } satisfies ApiAnswer<EntityRoutes["upload-version"]["post"]>),
+            ),
+          );
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    requests
+      .at(0)
+      ?.answer.resolve(
+        new Response(body, { headers: { "content-type": "application/json" } }),
+      );
+    await act(async () => await reading.promise);
+    expect([...pageWorkUnderWay()]).toEqual(["write"]);
+    expect(change).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+    expect(markdownDraft("field")).toBe("Draft B");
+
+    await act(async () => {
+      rest.resolve(undefined);
+      expect(await outcome).toEqual({ type: "ran", result: "changed" });
+    });
+    expect(ask).not.toHaveBeenCalled();
+    expect(hasMarkdownDraft("field")).toBe(false);
+  } finally {
+    unregister();
+  }
+});
+
+test("a session change asks about a text whose save never answers", async () => {
+  await startSave();
+  const { ask, unregister } = askToLeave("stay");
+  const limit = spyOn(AbortSignal, "timeout").mockImplementation(() =>
+    AbortSignal.abort(),
+  );
+  try {
+    const change = mock(async () => await Promise.resolve("changed"));
+    expect(await settleBeforeSessionChange(change)).toEqual({ type: "stayed" });
+    expect(ask.mock.calls.map(([{ risk }]) => risk)).toEqual([
+      "unfinished-work",
+    ]);
+    expect(change).not.toHaveBeenCalled();
+    expect(markdownDraft("field")).toBe("Draft B");
+    expect([...pageWorkUnderWay()]).toEqual(["write"]);
+  } finally {
+    limit.mockRestore();
+    unregister();
+  }
 });

@@ -6,15 +6,35 @@ import { panic, Result } from "better-result";
 
 import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
+import { isOwnKey } from "@stll/api-contract/own-key";
 import { maxOf } from "@stll/collections";
 
+import {
+  chatDraftDocPlainText,
+  chatDraftTextContent,
+} from "@/components/chat/chat-draft-text";
 import {
   isChatTurnInFlight,
   openMemberWaitKeys,
 } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
-import { getChatRuntimeContextKind } from "@/features/chat/chat-query-contract";
+import { clearChatConsultForThreadId } from "@/features/chat/chat-consult-store";
+import { keepChatMessageRows } from "@/features/chat/chat-message-row-keys";
+import {
+  getChatRuntimeContextKind,
+  matchesAnyChatThreadQueryKey,
+  parseChatThreadQueryKey,
+} from "@/features/chat/chat-query-contract";
+import { CHAT_SURFACE_PRESENCE } from "@/features/chat/chat-surface-presence";
+import type { ChatSurfacePresence } from "@/features/chat/chat-surface-presence";
+import {
+  chatThreadSharesOptions,
+  isCoworkedChat,
+} from "@/features/chat/thread-shares/thread-shares-options";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
+import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
+import { getChatThreadKey, matchesChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { emitDevCanaryError } from "@/lib/dev-canary";
 import { toSafeId } from "@/lib/safe-id";
@@ -22,25 +42,29 @@ import type { SafeId } from "@/lib/safe-id";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 
 import { isClassifiedRunError } from "./chat-provider-diagnostic";
-import type {
-  ChatThreadKey,
-  ChatThreadOptionsContext,
-} from "./chat-query-contract";
+import type { ChatSurfaceContext, ChatThreadKey } from "./chat-query-contract";
 import {
+  ACTIVE_DOCUMENT_SEND_FIELD,
   chatRuntimeMessageWriter,
   createChatRuntime,
   hasChatErrorCode,
   resetChatRequestStateForTests,
 } from "./chat-runtime";
-import type { ChatRouteHandoff, ChatRuntime } from "./chat-runtime";
+import type {
+  ApprovalCeilingSource,
+  ChatContextUse,
+  ChatRouteHandoff,
+  ChatRuntime,
+  ChatSendFailure,
+} from "./chat-runtime";
 import {
   chatContextCapabilityFingerprint,
-  chatThreadCacheKey,
   chatThreadOptions,
   invalidateChatThread,
   invalidateChatThreadLists,
   localRunnersOptions,
   nextChatThreadTick,
+  readCachedChatThread,
 } from "./queries";
 import type { ChatThreadFetched, ChatThreadTick } from "./queries";
 
@@ -105,9 +129,18 @@ type ChatRuntimeSeedSignal = {
   threadRevision: string | null;
 };
 
+type ChatRuntimeSurface = {
+  /** The surface on the page: what a new or queued message describes. */
+  shown: ChatSurfaceContext;
+  /** What the turn in flight or waiting goes on with (`showSurface`). */
+  turn: ChatSurfaceContext;
+};
+
 type ChatRuntimeRegistryEntry = {
+  activeOrganizationId: string;
+  threadId: ChatThreadId;
   runtime: ChatRuntime;
-  surface: { current: ChatThreadOptionsContext | undefined };
+  surface: ChatRuntimeSurface;
   seed: { current: ChatThreadFetched; queryClient: QueryClient };
   /**
    * Stringified query key of the pure-data query this entry belongs to.
@@ -571,14 +604,16 @@ export const showLocalChatMessages = (
 /**
  * What became of a new chat's first message, which the page sent before it
  * moved to the chat (`startRouteHandoffMessage`): `sent` once the server took
- * its turn, or stored the message before the request failed; `refused` when
+ * its turn or queued the message, or stored it before the request failed;
+ * `refused` when
  * the server refused it before storing anything. The chat then shows as the
  * server stores it, without the message, which goes back to the composer.
  */
 export const settleRouteHandoff = async (
   held: HeldChatRuntime,
   { accepted, message }: ChatRouteHandoff,
-): Promise<{ type: "sent" } | { type: "refused"; error: Error }> => {
+  { readQueue }: { readQueue: () => Promise<void> },
+): Promise<{ type: "sent" } | ({ type: "refused" } & ChatSendFailure)> => {
   // The runtime the send was handed to, never a later one (see
   // `HeldChatRuntime`).
   const { runtime } = builtRuntimeOf(held);
@@ -586,10 +621,21 @@ export const settleRouteHandoff = async (
   if (acceptance.status === "accepted") {
     return { type: "sent" };
   }
+  if (acceptance.status === "queued") {
+    // The queue first: the message is on screen throughout.
+    await readQueue();
+    await showStoredChatThread(runtime, []);
+    return { type: "sent" };
+  }
   await showStoredChatThread(runtime, []);
   return runtime.getSnapshot().messages.some((shown) => shown.id === message.id)
     ? { type: "sent" }
-    : { type: "refused", error: acceptance.error };
+    : {
+        type: "refused",
+        error: acceptance.error,
+        undelivered:
+          acceptance.status === "failed" ? acceptance.undelivered : "not_sent",
+      };
 };
 
 // Aliases share the seed holder. Only a read accepted by the registry
@@ -634,7 +680,7 @@ const latestThreadRead = (
  */
 const toChatRuntimeRegistryKey = (
   queryKeyString: string,
-  context: ChatThreadOptionsContext | undefined,
+  context: ChatSurfaceContext,
 ): string => `${queryKeyString}#${chatContextCapabilityFingerprint(context)}`;
 
 /**
@@ -642,8 +688,8 @@ const toChatRuntimeRegistryKey = (
  * runtimes from crossing capability sets because what matters there is
  * the NEXT send: it must be configured by the acquiring surface's own
  * getters. A busy runtime is different — its in-flight turn was already
- * configured by the surface that started it, so reattaching another
- * surface to it for display cannot mis-scope anything, while NOT
+ * configured by the surface that started it and goes on from there, while
+ * later messages describe the reattached one (`showSurface`), and NOT
  * reattaching would hide a live stream: moving a chat between surfaces
  * mid-stream (inspector "move to main"/"move to side") lands on a
  * surface whose fingerprint differs (the inspector always passes
@@ -776,9 +822,85 @@ const trackChatRuntimeRebuildChurn = (threadIdentity: string): void => {
   }
 };
 
+type DropSupersededEntriesArgs = {
+  data: ChatThreadFetched;
+  registryKey: string;
+  seed: ChatRuntimeSeedSignal;
+  threadIdentity: string;
+};
+
+/** Drop the thread's other entries, all idle, that `data` is newer than. */
+const dropSupersededEntries = ({
+  data,
+  registryKey,
+  seed,
+  threadIdentity,
+}: DropSupersededEntriesArgs): void => {
+  for (const [staleKey, entry] of chatRuntimeRegistry) {
+    if (
+      staleKey !== registryKey &&
+      entry.threadIdentity === threadIdentity &&
+      isNewerThreadRead({ data, entry, seed })
+    ) {
+      chatRuntimeRegistry.delete(staleKey);
+    }
+  }
+};
+
+/** Which active documents a surface describes, whatever else it can do. */
+const activeDocumentGetters = (context: ChatSurfaceContext): string =>
+  chatContextCapabilityFingerprint(context)
+    .split(",")
+    .filter((name) => isOwnKey(ACTIVE_DOCUMENT_SEND_FIELD, name))
+    .join(",");
+
+/**
+ * Put `context` on the page for the runtime's later requests, also while a
+ * turn is in flight or waits: what was sent is built already. A released
+ * surface leaves them to the one that took its place.
+ *
+ * The turn itself goes on from the new surface only when that describes the
+ * same kind of document. A file's chat follows it to its next version, so
+ * another file surface on the thread shows the version that replaced the
+ * turn's; an edit still waiting names the version it was made for, and the
+ * server refuses it on another. A surface without the turn's document (the
+ * chat moved to its own page) could not describe it at all.
+ */
+const showSurface = (
+  surface: ChatRuntimeSurface | undefined,
+  context: ChatSurfaceContext,
+  presence: ChatSurfacePresence,
+): void => {
+  if (surface === undefined || presence === CHAT_SURFACE_PRESENCE.released) {
+    return;
+  }
+  surface.shown = context;
+  if (activeDocumentGetters(surface.turn) === activeDocumentGetters(context)) {
+    surface.turn = context;
+  }
+};
+
+const readSurface = (
+  surface: ChatRuntimeSurface,
+  use: ChatContextUse,
+): ChatSurfaceContext => {
+  switch (use) {
+    case "continuation":
+      return surface.turn;
+    case "new-turn":
+      surface.turn = surface.shown;
+      return surface.shown;
+    case "queued":
+      return surface.shown;
+    default:
+      use satisfies never;
+      return panic("Unhandled chat context use");
+  }
+};
+
 export type AcquireChatRuntimeArgs = {
   activeOrganizationId: string;
-  context: ChatThreadOptionsContext | undefined;
+  context: ChatSurfaceContext;
   /**
    * The pure-data result of the matching `chatThreadOptions` query.
    * Seeds a freshly built runtime (`messages` are already sanitized by
@@ -787,7 +909,26 @@ export type AcquireChatRuntimeArgs = {
    */
   data: ChatThreadFetched;
   key: ChatThreadKey;
+  /** A released surface shows the thread but never configures its next send. */
+  presence?: ChatSurfacePresence;
   queryClient: QueryClient;
+};
+
+/** The organization's ceiling, as the page last read it. */
+const approvalCeilingOf = (
+  queryClient: QueryClient,
+  activeOrganizationId: string,
+): ApprovalCeilingSource => {
+  const localRunners = localRunnersOptions(activeOrganizationId);
+  const { queryKey: localRunnersKey } = localRunners;
+  return {
+    read: () => {
+      const state = queryClient.getQueryState(localRunnersKey);
+      return state?.status === "success" ? state.data?.maxApprovals : undefined;
+    },
+    subscribe: (onChange) =>
+      new QueryObserver(queryClient, localRunners).subscribe(onChange),
+  };
 };
 
 /**
@@ -858,17 +999,22 @@ export const acquireChatRuntime = ({
   context,
   data: incoming,
   key,
+  presence = CHAT_SURFACE_PRESENCE.shown,
   queryClient,
 }: AcquireChatRuntimeArgs): ChatRuntime => {
   installChatRuntimeCleanup(queryClient);
-  const queryKeyString = JSON.stringify(
-    chatThreadCacheKey({ activeOrganizationId, context, key }),
-  );
+  const { queryKey: threadQueryKey } = chatThreadOptions({
+    activeOrganizationId,
+    context,
+    key,
+  });
+  const queryKeyString = JSON.stringify(threadQueryKey);
   const registryKey = toChatRuntimeRegistryKey(queryKeyString, context);
   const threadIdentity = chatThreadIdentity({ activeOrganizationId, key });
   const data = latestThreadRead(threadIdentity, queryClient, incoming);
   const seed = toChatRuntimeSeedSignal(data);
   const existing = chatRuntimeRegistry.get(registryKey);
+  showSurface(existing?.surface, context, presence);
   const existingRefreshed =
     existing !== undefined &&
     isNewerThreadRead({ data, entry: existing, seed });
@@ -908,7 +1054,10 @@ export const acquireChatRuntime = ({
     threadIdentity,
   });
   if (busyEntry !== undefined) {
+    showSurface(busyEntry.surface, context, presence);
     chatRuntimeRegistry.set(registryKey, {
+      activeOrganizationId,
+      threadId: key.threadId,
       runtime: busyEntry.runtime,
       surface: busyEntry.surface,
       seed: busyEntry.seed,
@@ -928,7 +1077,7 @@ export const acquireChatRuntime = ({
     // A handoff can keep the same runtime and transcript while the mounted
     // editor, file field and preferences change together for the next turn.
     advanceAcknowledgedSeed(existing, data);
-    existing.surface.current = context;
+    existing.surface.turn = existing.surface.shown;
     return existing.runtime;
   }
   // Priority 4: rebuild. Every entry for this thread is idle here (the
@@ -937,24 +1086,16 @@ export const acquireChatRuntime = ({
   // at the end replaces the exact-key entry atomically.
   trackChatRuntimeRebuildChurn(threadIdentity);
   // Read before the superseded entries go: the replacement counts on from
-  // the turns the page already started on the thread, on any surface.
+  // the turns the page already started on the thread, and keeps the rows its
+  // messages took, on any surface.
+  const threadRuntimes = Array.from(chatRuntimeRegistry.values()).flatMap(
+    (entry) => (entry.threadIdentity === threadIdentity ? [entry.runtime] : []),
+  );
   const turnsStarted = maxOf([
     0,
-    ...Array.from(chatRuntimeRegistry.values(), (entry) =>
-      entry.threadIdentity === threadIdentity
-        ? entry.runtime.getSnapshot().turnsStarted
-        : 0,
-    ),
+    ...threadRuntimes.map((replaced) => replaced.getSnapshot().turnsStarted),
   ]);
-  for (const [staleKey, entry] of chatRuntimeRegistry) {
-    if (
-      staleKey !== registryKey &&
-      entry.threadIdentity === threadIdentity &&
-      isNewerThreadRead({ data, entry, seed })
-    ) {
-      chatRuntimeRegistry.delete(staleKey);
-    }
-  }
+  dropSupersededEntries({ data, registryKey, seed, threadIdentity });
 
   const refreshPersistedThread = () => {
     detached(
@@ -968,13 +1109,23 @@ export const acquireChatRuntime = ({
       "chat-queries.invalidate-chat-thread",
     );
   };
-  const localRunners = localRunnersOptions(activeOrganizationId);
-  const { queryKey: localRunnersKey } = localRunners;
-  const surface = { current: context };
+  const { queryKey: localRunnersKey } =
+    localRunnersOptions(activeOrganizationId);
+  const latestRead = () => {
+    const cached = queryClient.getQueryData(threadQueryKey);
+    return cached !== undefined && cached.readAt >= data.readAt ? cached : data;
+  };
+  const { queryKey: sharesKey } = chatThreadSharesOptions({
+    activeOrganizationId,
+    threadRef: key,
+  });
+  const shown = existing?.surface.shown ?? context;
+  const surface = { shown, turn: shown };
   const runtime = createChatRuntime({
     activeTurnId: data.activeTurnId,
     activeTurnSteering: data.activeTurnSteering,
-    context: () => surface.current,
+    activeTurnApprovals: data.activeTurnApprovals,
+    context: (use) => readSurface(surface, use),
     initialMessages: data.messages,
     key,
     onError: (error) => {
@@ -1017,29 +1168,34 @@ export const acquireChatRuntime = ({
       showedAt(runtime, nextChatThreadTick());
     },
     reloadThread: refreshPersistedThread,
-    approvalCeiling: {
-      read: () => {
-        const state = queryClient.getQueryState(localRunnersKey);
-        return state?.status === "success"
-          ? state.data?.maxApprovals
-          : undefined;
+    approvalCeiling: approvalCeilingOf(queryClient, activeOrganizationId),
+    isCoworked: () =>
+      isCoworkedChat({
+        access: latestRead().access,
+        shares: queryClient.getQueryData(sharesKey),
+      }),
+    // The cached read holds it: a pick writes it there once it is stored
+    // (`applyChatModelChange`), without a read that would rebuild the runtime.
+    threadRunTarget: {
+      read: () => latestRead().runTarget,
+      keep: (runTarget) => {
+        queryClient.setQueryData(
+          threadQueryKey,
+          (cached) => cached && { ...cached, runTarget },
+        );
       },
-      subscribe: (onChange) =>
-        new QueryObserver(queryClient, localRunners).subscribe(onChange),
     },
-    storedRunTarget: data.runTarget,
     turnsStarted,
   });
-  if (context !== undefined) {
-    storedThreadReaders.set(
-      runtime,
-      async () =>
-        await queryClient.query({
-          ...chatThreadOptions({ activeOrganizationId, context, key }),
-          staleTime: 0,
-        }),
-    );
-  }
+  keepChatMessageRows({ replaced: threadRuntimes, session: runtime });
+  storedThreadReaders.set(
+    runtime,
+    async () =>
+      await queryClient.query({
+        ...chatThreadOptions({ activeOrganizationId, context, key }),
+        staleTime: 0,
+      }),
+  );
   builtRuntimes.set(runtime, {
     key: registryKey,
     plain: {
@@ -1051,6 +1207,8 @@ export const acquireChatRuntime = ({
   learnedAt(runtime, data.readAt);
   showedAt(runtime, data.readAt);
   chatRuntimeRegistry.set(registryKey, {
+    activeOrganizationId,
+    threadId: key.threadId,
     runtime,
     surface,
     seed: { current: data, queryClient },
@@ -1058,6 +1216,121 @@ export const acquireChatRuntime = ({
     threadIdentity,
   });
   return runtime;
+};
+
+/**
+ * Evict every server-fetched query cache entry for `threadId` in
+ * `activeOrganizationId` (main thread reads and all sibling thread reads in
+ * `CHAT_KEY_SCOPE`), optionally keeping an observed main-thread query whose
+ * data already represents an ended share with no messages. Leaves local
+ * drafts, attachments, and consult state untouched.
+ */
+export const evictChatThreadServerQueries = ({
+  activeOrganizationId,
+  keepObservedEndedMainQuery,
+  queryClient,
+  threadId,
+}: {
+  activeOrganizationId: string;
+  keepObservedEndedMainQuery: boolean;
+  queryClient: QueryClient;
+  threadId: ChatThreadId;
+}): void => {
+  const cache = queryClient.getQueryCache();
+  for (const query of cache.getAll()) {
+    const key = query.queryKey;
+    if (!matchesAnyChatThreadQueryKey(key, activeOrganizationId, threadId)) {
+      continue;
+    }
+    if (
+      keepObservedEndedMainQuery &&
+      parseChatThreadQueryKey(key, activeOrganizationId) !== null &&
+      query.getObserversCount() > 0
+    ) {
+      const entry = readCachedChatThread(query, activeOrganizationId);
+      if (
+        entry !== null &&
+        !entry.data.threadExists &&
+        entry.data.messages.length === 0
+      ) {
+        continue;
+      }
+    }
+    cache.remove(query);
+  }
+};
+
+/**
+ * End a shared chat thread on this device across all scopes: abort and remove
+ * any active or idle runtime (including an in-flight stream), clear pending
+ * consult state, strip attachments and mention chips from any unsent drafts
+ * while preserving the person's own plain text, and evict every cached server
+ * read for that thread.
+ */
+export const endSharedChatThreadOnDevice = ({
+  activeOrganizationId,
+  keepMainQuery,
+  queryClient,
+  threadRef,
+}: {
+  activeOrganizationId: string;
+  keepMainQuery: boolean;
+  queryClient: QueryClient;
+  threadRef: ChatThreadRef;
+}): void => {
+  const threadId = threadRef.threadId;
+  chatRuntimeRebuildTimes.delete(
+    chatThreadIdentity({ activeOrganizationId, key: threadRef }),
+  );
+  for (const [registryKey, entry] of chatRuntimeRegistry) {
+    if (
+      entry.activeOrganizationId === activeOrganizationId &&
+      entry.threadId === threadId
+    ) {
+      entry.runtime.leave();
+      chatRuntimeRegistry.delete(registryKey);
+      chatRuntimeRebuildTimes.delete(entry.threadIdentity);
+    }
+  }
+
+  clearChatConsultForThreadId(threadId);
+  const draftStore = useChatDraftStore.getState();
+  const draftKeys = new Set([
+    getChatThreadKey(threadRef),
+    ...Object.keys(draftStore.draftsByThreadKey).filter((key) =>
+      matchesChatThreadKey(key, threadId),
+    ),
+  ]);
+  for (const draftKey of draftKeys) {
+    draftStore.dropDraftMatters(draftKey);
+    draftStore.dropDraftPlace(draftKey);
+    const draft = draftStore.getDraft(draftKey);
+    if (draft === null) {
+      continue;
+    }
+    const plainText = chatDraftDocPlainText(draft.doc);
+    if (plainText.length > 0) {
+      draftStore.setDraft(draftKey, {
+        attachments: [],
+        doc: {
+          type: "doc",
+          content: [
+            { type: "paragraph", content: chatDraftTextContent(plainText) },
+          ],
+        },
+        updatedAt: draft.updatedAt,
+      });
+    } else {
+      draftStore.clearDraft(draftKey);
+    }
+  }
+
+  evictChatThreadServerQueries({
+    activeOrganizationId,
+    keepObservedEndedMainQuery: keepMainQuery,
+    queryClient,
+    threadId,
+  });
 };
 
 /**

@@ -280,7 +280,12 @@ describe("codes", () => {
 const POLISH_LETTERS = "aąbcćdeęfghijklłmnńoóprsśtuwyzźż".split("");
 
 describe("an act is selected only when all of the text is accounted for", () => {
-  type Reference = { eli: string; texts: readonly string[] };
+  type Reference = {
+    eli: string;
+    /** The act's number in the gazette; null when a code names the act. */
+    position: number | null;
+    texts: readonly string[];
+  };
 
   const gazetteReference = fc
     .tuple(
@@ -292,6 +297,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
       const n = String(position);
       return {
         eli: `https://eli.gov.pl/eli/DU/${at}/${n}`,
+        position,
         texts: [
           `Dz. U. z ${at} r. poz. ${n}`,
           `Dz.U. ${at} poz. ${n}`,
@@ -318,6 +324,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
       const n = String(article);
       return {
         eli: `https://eli.gov.pl/eli/${path}`,
+        position: null,
         texts: [
           `art. ${n} ${initials}`,
           `${initials} art. ${n}`,
@@ -338,11 +345,15 @@ describe("an act is selected only when all of the text is accounted for", () => 
     text.replace(/^Dz\. ?U\..*poz\. /u, "poz. "),
     text.replace(/^Dz\. ?U\..*poz\. /u, ""),
   ];
+  /** The last two forms: "poz. 6" and "6". */
+  const POSITION_FORM = 5;
+  const BARE_NUMBER_FORM = 6;
   const referenceArb = fc
     .oneof(gazetteReference, codeReference)
-    .chain(({ eli, texts }) =>
+    .chain(({ eli, position, texts }) =>
       fc.record({
         eli: fc.constant(eli),
+        position: fc.constant(position),
         text: fc.constantFrom(...texts),
         form: fc.nat({ max: 6 }),
       }),
@@ -560,11 +571,22 @@ describe("an act is selected only when all of the text is accounted for", () => 
         }),
         (references, separators) => {
           const text = references
-            .map((reference, index) =>
-              index === 0
-                ? reference.text
-                : `${separators[index - 1] ?? ""}${shortened(reference.text)[reference.form] ?? ""}`,
-            )
+            .map(({ form, position, text: full }, index) => {
+              const before = references[index - 1];
+              if (before === undefined) {
+                return full;
+              }
+              // Without its year a position names the same act again after a
+              // reference that has it, and a number alone after a code is
+              // another article ("KSH art. 5 i 6").
+              const isSameAct =
+                form >= POSITION_FORM && before.position === position;
+              const isArticle =
+                form === BARE_NUMBER_FORM && before.position === null;
+              const listed =
+                isSameAct || isArticle ? full : shortened(full)[form];
+              return `${separators[index - 1] ?? ""}${listed ?? ""}`;
+            })
             .join("");
           expect({ text, type: readPolishActs(text).type }).not.toEqual({
             text,
@@ -635,6 +657,15 @@ describe("the article an entry names", () => {
           ).toBe(`Art. ${String(number)}${index}${suffix}`);
         },
       ),
+    );
+  });
+
+  test("a footnote call beside the number is not its raised index", () => {
+    expect(readPolishArticle("art. 54²⁾ k.c.")).toBe("Art. 54");
+    expect(readPolishArticle("art. 54² k.c.")).toBe("Art. 54²");
+    expect(readPolishArticle("art. 22¹ ²⁾ k.c.")).toBe("Art. 22¹");
+    expect(readPolishActs("art. 54²⁾ § 1³⁾ k.c.")).toEqual(
+      readPolishActs("art. 54 § 1 k.c."),
     );
   });
 

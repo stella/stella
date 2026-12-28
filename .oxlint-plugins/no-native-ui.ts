@@ -30,6 +30,7 @@
 
 import type { CreateOnceRule, ESTree, Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   INPUT_TYPES_OUTSIDE_INPUT_RULE,
   type NativeAttribute,
@@ -39,6 +40,7 @@ import {
 } from "./no-native-ui-registry.ts";
 import {
   type AstNode,
+  filenameForContext,
   isAstNode,
   jsxName,
   resolveVariable,
@@ -272,9 +274,16 @@ const MESSAGE =
 const ENTRIES = new Map(nativeEntries().map((entry) => [entry.module, entry]));
 
 const nativeRule = (module: string): CreateOnceRule => {
-  const { use, patterns, reactNative }: NativeRuleEntry = ENTRIES.get(
+  const { use, patterns, reactNative, rollout }: NativeRuleEntry = ENTRIES.get(
     module,
-  ) ?? { module, use: "", patterns: {}, reactNative: [] };
+  ) ?? {
+    module,
+    use: "",
+    patterns: {},
+    reactNative: [],
+    ownerFiles: [],
+    rollout: undefined,
+  };
   return {
     meta: {
       type: "problem",
@@ -284,7 +293,15 @@ const nativeRule = (module: string): CreateOnceRule => {
     },
     createOnce(context) {
       const report = (node: unknown, found: string) => {
-        if (isAstNode(node)) {
+        if (
+          isAstNode(node) &&
+          (rollout === undefined ||
+            guardEnforcesLine({
+              guard: rollout,
+              file: filenameForContext(context),
+              line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+            }))
+        ) {
           context.report({ node, messageId: "native", data: { found, use } });
         }
       };
@@ -386,5 +403,6 @@ export default {
     "no-native-text": nativeRule("text"),
     "no-native-textarea": nativeRule("textarea"),
     "no-native-tooltip": nativeRule("tooltip"),
+    "no-native-workspace-shell": nativeRule("workspace-shell"),
   },
 } satisfies Plugin;

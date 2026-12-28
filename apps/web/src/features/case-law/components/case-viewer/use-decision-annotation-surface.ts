@@ -103,11 +103,14 @@ export const useDecisionAnnotationSurface = ({
       id: item.id,
       kind: "comment",
       mine: item.mine,
-      onDelete: () => {
-        detached(
-          annotations.controller.remove(item.id),
-          "legal-reader.annotation-remove",
-        );
+      deletion: {
+        type: "undoable",
+        run: () => {
+          detached(
+            annotations.controller.remove(item.id),
+            "legal-reader.annotation-remove",
+          );
+        },
       },
       onEdit: async (edit) =>
         saveCommentEdit({

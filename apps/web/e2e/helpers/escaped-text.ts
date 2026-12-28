@@ -76,6 +76,11 @@ const collectEscapedText = (root: Element): string[] => {
       element = element.parentElement
     ) {
       const style = getComputedStyle(element);
+      if (style.display === "contents") {
+        // It generates no box: it neither paints the border its style still
+        // computes nor cuts what overflows.
+        continue;
+      }
       const box = element.getBoundingClientRect();
       const clipX = clipsAll(style) || style.overflowX !== "visible";
       const clipY = clipsAll(style) || style.overflowY !== "visible";

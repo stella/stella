@@ -17,11 +17,17 @@ import { stellaToast } from "@stll/ui/toast";
 
 import {
   holdInspectorRestoreSettle,
+  inspectorScopeKey,
   isFileFacet,
   readPersistedInspectorPaneOpen,
   startNewPageLoadForTest,
 } from "@/components/inspector/inspector-broadcast";
+import { inspectorStateEntry } from "@/components/inspector/inspector-storage-keys";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
+import {
+  isWindowLocalTab,
+  reconcileSharedInspectorTabs,
+} from "@/components/inspector/inspector-tabs-slice";
 import {
   buildSkillResourceTabId,
   closeInspectorTabsForEntities,
@@ -29,6 +35,11 @@ import {
   initializeInspectorTabBroadcast,
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
+import {
+  dropMarkdownDraftsOfMissingTabs,
+  hasMarkdownDraft,
+  keepMarkdownDraft,
+} from "@/components/inspector/markdown-drafts";
 import { resolvedRouteIdsStore } from "@/components/inspector/resolved-route-ids";
 import { registerInspectorView } from "@/components/inspector/view-registry";
 import {
@@ -48,6 +59,7 @@ import {
 } from "@/lib/account/user-scoped-storage";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
+import { writePersistedState } from "@/lib/persisted-state/registry";
 
 const localArea = () =>
   browserStorage("local") ?? panic("Test requires local browser storage");
@@ -131,6 +143,8 @@ class FakeBroadcastChannel {
 afterEach(() => {
   // Spies created in a test stay attached if it fails before restoring them.
   mock.restore();
+  // Drafts outlive their tabs, and hold the page as unsaved work until dropped.
+  dropMarkdownDraftsOfMissingTabs(new Set());
   cleanupInspectorBroadcast?.();
   cleanupInspectorBroadcast = null;
   // The next test is a fresh page: this one's pending restore settle ends.
@@ -185,10 +199,12 @@ const installFakeBroadcastChannel = () => {
     globalThis,
     "window",
   );
+  const events = new EventTarget();
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: {
       BroadcastChannel: FakeBroadcastChannel,
+      addEventListener: events.addEventListener.bind(events),
       setTimeout: globalThis.setTimeout,
       clearTimeout: globalThis.clearTimeout,
       localStorage: new MemoryStorage(),
@@ -1048,6 +1064,7 @@ describe("revive suggestion", () => {
   test("route-owned view tab: user close suggests, owner unmount close clears", () => {
     registerInspectorView<{ templateId: string }>({
       type: "test-bound-view",
+      audience: "member",
       railIcon: () => null,
       render: () => null,
       validate: (value): value is { templateId: string } =>
@@ -1084,6 +1101,7 @@ describe("revive suggestion", () => {
   test("route leave removes group assignments for closed tabs", () => {
     registerInspectorView<{ templateId: string }>({
       type: "test-grouped-bound-view",
+      audience: "member",
       railIcon: () => null,
       render: () => null,
       validate: (value): value is { templateId: string } =>
@@ -1132,6 +1150,58 @@ describe("revive suggestion", () => {
     store.closeTabsOutsideRoutes(new Set(["__root__", "/_protected"]));
     expect(tabIds()).toEqual(["thread-1"]);
     expect(useInspectorTabsStore.getState().activeId).toBe("thread-1");
+  });
+
+  test("a page chat stays local during sync and leaves ordinary chats open on departure", () => {
+    const store = useInspectorTabsStore.getState();
+    const id = toChatThreadId("builder");
+    const focus = INSPECTOR_FOCUS_INTENT.claim;
+    const ownerRouteId = "/knowledge/tools_/skills/new";
+    store.openChat({ id: toChatThreadId("ordinary"), focus });
+    const shared = useInspectorTabsStore.getState().tabs;
+    store.openChat({ id, focus, ownerRouteId });
+    store.markChatStarted(id);
+    const current = useInspectorTabsStore.getState();
+    expect(current.tabs.filter(isWindowLocalTab).map((tab) => tab.id)).toEqual([
+      id,
+    ]);
+    const merged = reconcileSharedInspectorTabs(current, shared);
+    expect(merged.tabs).toEqual(current.tabs);
+    expect(merged.activeId).toBe(id);
+    store.closeTabsOutsideRoutes(new Set([ownerRouteId]));
+    expect(useInspectorTabsStore.getState().tabs).toEqual(current.tabs);
+    store.closeTabsOutsideRoutes(new Set(["__root__"]));
+    expect(useInspectorTabsStore.getState().tabs).toEqual(shared);
+    expect(useInspectorTabsStore.getState().activeId).toBe("ordinary");
+  });
+
+  test("a second window can open the same saved chat after the page opens it", () => {
+    const store = useInspectorTabsStore.getState();
+    const id = toChatThreadId("same-chat");
+    const activeSkill = { skillName: "skill-builder" };
+    const focus = INSPECTOR_FOCUS_INTENT.claim;
+    store.openChat({
+      id,
+      focus,
+      started: true,
+      activeSkill,
+      ownerRouteId: "/knowledge/tools_/skills/new",
+    });
+    const page = useInspectorTabsStore.getState();
+    store.closeAll();
+    store.openChat({ id, focus, started: true });
+    const shared = useInspectorTabsStore.getState().tabs;
+    useInspectorTabsStore.setState(reconcileSharedInspectorTabs(page, shared));
+    const synced = useInspectorTabsStore.getState();
+    const expected = shared.map((tab) => ({ ...tab, activeSkill }));
+    expect(synced.tabs).toEqual(expected);
+    expect(reconcileSharedInspectorTabs(synced, shared).tabs).toEqual(expected);
+    expect(synced.activeId).toBe(id);
+    store.closeTabsOutsideRoutes(new Set(["__root__"]));
+    expect(useInspectorTabsStore.getState().tabs).toEqual(expected);
+    expect(
+      useInspectorTabsStore.getState().tabs.filter(isWindowLocalTab),
+    ).toEqual([]);
   });
 
   test("a router resolution that leaves the owner route closes its tab", () => {
@@ -1303,6 +1373,39 @@ describe("Inspector tab broadcast", () => {
   test("preserves the email attachments facet in the broadcast domain", () => {
     expect(isFileFacet("attachments")).toBe(true);
     expect(isFileFacet("unknown")).toBe(false);
+  });
+
+  test("opening a shared chat from a page leaves it available in both windows", () => {
+    installFakeBroadcastChannel();
+    const scope = { organizationId: "org-1", userId: "user-1" };
+    const peer = new FakeBroadcastChannel(
+      getInspectorTabsBroadcastChannelName(scope),
+    );
+    const snapshots: unknown[] = [];
+    peer.addEventListener("message", ({ data }) => {
+      if (
+        typeof data === "object" &&
+        data !== null &&
+        Reflect.get(data, "type") === "inspector-tabs:sync"
+      ) {
+        snapshots.push(Reflect.get(data, "tabs"));
+      }
+    });
+    cleanupInspectorBroadcast = initializeInspectorTabBroadcast(scope);
+    const store = useInspectorTabsStore.getState();
+    const id = toChatThreadId("shared");
+    const focus = INSPECTOR_FOCUS_INTENT.claim;
+    const ownerRouteId = "/knowledge/tools_/skills/new";
+    store.openChat({ id, focus });
+    const shared = useInspectorTabsStore.getState().tabs;
+    store.openChat({ id, focus, ownerRouteId });
+    store.openChat({ id: toChatThreadId("local"), focus, ownerRouteId });
+    store.closeTabsOutsideRoutes(new Set(["__root__"]));
+    expect(useInspectorTabsStore.getState().tabs).toEqual(shared);
+    expect(snapshots.length).toBeGreaterThan(0);
+    for (const snapshot of snapshots) {
+      expect(snapshot).toEqual(shared);
+    }
   });
 
   test("publishes tab set metadata without sharing local active state", () => {
@@ -1528,6 +1631,36 @@ describe("Inspector tab broadcast", () => {
     expect(useInspectorTabsStore.getState().tabs.at(0)).toMatchObject({
       id: "field-1",
     });
+  });
+
+  test("a shell handoff keeps a tab with unsaved text that another window dropped", () => {
+    installFakeBroadcastChannel();
+    const scope = { organizationId: "org-1", userId: "user-1" };
+    cleanupInspectorBroadcast = initializeInspectorTabBroadcast(scope);
+    openFullscreenFileTab();
+    keepMarkdownDraft("field-1", "Typed");
+    cleanupInspectorBroadcast();
+    writePersistedState(inspectorStateEntry, scope, {
+      activeId: null,
+      collapsedGroupIds: [],
+      groupAssignments: {},
+      groups: [],
+      tabs: [],
+    }).unwrap();
+
+    cleanupInspectorBroadcast = initializeInspectorTabBroadcast(scope);
+    expect(useInspectorTabsStore.getState().tabs.map((tab) => tab.id)).toEqual([
+      "field-1",
+    ]);
+    expect(hasMarkdownDraft("field-1")).toBe(true);
+
+    // Another organization has its own tabs.
+    cleanupInspectorBroadcast();
+    cleanupInspectorBroadcast = initializeInspectorTabBroadcast({
+      ...scope,
+      organizationId: "org-2",
+    });
+    expect(useInspectorTabsStore.getState().tabs).toEqual([]);
   });
 
   test("a restore that never settled reopens minimized on the next start", () => {
@@ -2376,6 +2509,50 @@ describe("Inspector tab broadcast", () => {
       ),
     ).toBeNull();
   });
+
+  test("names the member it is attached to only while their saved state is", () => {
+    installFakeBroadcastChannel();
+    const attached = () => useInspectorTabsStore.getState().attachedScopeKey;
+    const first = { organizationId: "org-1", userId: "user-1" };
+    const second = { organizationId: "org-2", userId: "user-1" };
+    expect(attached()).toBeNull();
+
+    const releaseFirst = initializeInspectorTabBroadcast(first);
+    const releaseFirstAgain = initializeInspectorTabBroadcast(first);
+    expect(attached()).toBe(inspectorScopeKey(first));
+    releaseFirst();
+    expect(attached()).toBe(inspectorScopeKey(first));
+    releaseFirstAgain();
+    expect(attached()).toBeNull();
+
+    cleanupInspectorBroadcast = initializeInspectorTabBroadcast(second);
+    expect(attached()).toBe(inspectorScopeKey(second));
+    cleanupInspectorBroadcast();
+    cleanupInspectorBroadcast = null;
+    expect(attached()).toBeNull();
+  });
+
+  test.each([true, false])(
+    "a member with no saved tab keeps the tabs on screen and their pane, minimized %p",
+    (minimized) => {
+      installFakeBroadcastChannel();
+      const scope = { organizationId: "org-first", userId: "user-first" };
+      const threadId = toChatThreadId("on-screen");
+      useInspectorTabsStore.getState().openChat({
+        id: threadId,
+        focus: INSPECTOR_FOCUS_INTENT.claim,
+      });
+      useInspectorTabsStore.getState().setMinimized(minimized);
+
+      cleanupInspectorBroadcast = initializeInspectorTabBroadcast(scope);
+
+      expect(useInspectorTabsStore.getState()).toMatchObject({
+        activeId: threadId,
+        minimized,
+        tabs: [{ id: threadId }],
+      });
+    },
+  );
 
   test("storage-only scope switching clears old tabs and persists minimized state", () => {
     installFakeBroadcastChannel();

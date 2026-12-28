@@ -3,6 +3,6 @@ import { Input as ÉInput } from "@stll/ui/input";
 
 export const UnicodeAliases = () => (
   <ÉDialog>
-    <ÉInput />
+    <ÉInput aria-label="Name" />
   </ÉDialog>
 );

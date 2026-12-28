@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import * as v from "valibot";
 
 import {
@@ -9,7 +9,8 @@ import {
 } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
-  authorizeSkillBinding,
+  authorizeRequestedSkill,
+  requestedSkillBinding,
   skillBindingBodyFields,
 } from "@/api/handlers/skills/skill-binding";
 import { tSkillInvocation } from "@/api/handlers/skills/skill-invocation-schema";
@@ -18,11 +19,15 @@ import {
   rewriteSkillCitations,
 } from "@/api/lib/agent-skills/citations";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
+import { authorizeCreatedSkillReplay } from "@/api/lib/agent-skills/replay-authorization";
+import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
 import { displayNameSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { checkSkillCapacityForInsert } from "@/api/lib/skills/install";
@@ -51,6 +56,7 @@ const createSkillBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay" },
   description:
     "Author an agent skill from text: name, description, instruction body, " +
     "an optional slash command, and an optional invocation (`auto`, the " +
@@ -63,7 +69,8 @@ const config = {
     "cannot change later. A command must be lowercase letters, digits, " +
     "hyphens, or underscores, must not be one of the reserved commands, and " +
     "must be free in the organization, as must the skill name. Refused once " +
-    "the per-user or per-organization skill limit is reached. Use " +
+    "the per-user or per-organization skill limit is reached. The skill " +
+    "starts unpublished and off; skills.publish puts it into use. Use " +
     "skills.upload or skills.from-url.import for a packaged skill instead.",
   permissions: { agentSkill: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -86,18 +93,8 @@ const createSkill = createSafeRootHandler(
     session,
     user,
   }) {
-    const binding = {
-      boundClientId: body.boundClientId ?? null,
-      boundWorkspaceId: body.boundWorkspaceId ?? null,
-    };
-    yield* Result.await(
-      authorizeSkillBinding({
-        binding,
-        memberRole,
-        safeDb,
-        scope: body.scope,
-      }),
-    );
+    yield* Result.await(authorizeRequestedSkill({ body, memberRole, safeDb }));
+    const binding = requestedSkillBinding(body);
 
     if (body.command !== undefined) {
       if (!AGENT_SKILL_COMMAND_PATTERN.test(body.command)) {
@@ -142,63 +139,61 @@ const createSkill = createSafeRootHandler(
       if (refusal) {
         return refusal;
       }
-      const rows = await tx
-        .insert(agentSkills)
-        .values({
-          organizationId: session.activeOrganizationId,
-          userId: user.id,
-          scope: body.scope,
-          origin: "authored",
-          slug,
-          name: body.name,
-          description: body.description,
-          metadata: {},
-          contentHash,
-          body: body.body,
-          enabled: true,
-          invocation: body.invocation ?? "auto",
-          ...binding,
-          command: body.command ?? null,
-          updatedBy: user.id,
-        })
-        .returning({ id: agentSkills.id });
+      // Read nothing back from the insert: the default grants that let the
+      // author see the skill are written after its row.
+      const id = createSafeId<"agentSkill">();
+      await tx.insert(agentSkills).values({
+        id,
+        organizationId: session.activeOrganizationId,
+        userId: user.id,
+        scope: body.scope,
+        origin: "authored",
+        slug,
+        name: body.name,
+        description: body.description,
+        metadata: {},
+        contentHash,
+        body: body.body,
+        ...NEW_SKILL_USE,
+        invocation: body.invocation ?? "auto",
+        ...binding,
+        command: body.command ?? null,
+        updatedBy: user.id,
+      });
 
-      const row = rows.at(0);
-      if (row) {
-        await rewriteSkillCitations(tx, {
-          organizationId: session.activeOrganizationId,
-          skillId: row.id,
-          prepared,
-          operation: "create",
-        });
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.CREATE,
-          resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-          resourceId: row.id,
-          changes: {
-            created: {
-              old: null,
-              new: {
-                scope: body.scope,
-                slug,
-                origin: "authored",
-                ...(body.command !== undefined && { command: body.command }),
-                ...(body.invocation !== undefined && {
-                  invocation: body.invocation,
-                }),
-                ...(binding.boundWorkspaceId !== null && {
-                  boundWorkspaceId: binding.boundWorkspaceId,
-                }),
-                ...(binding.boundClientId !== null && {
-                  boundClientId: binding.boundClientId,
-                }),
-              },
+      await rewriteSkillCitations(tx, {
+        organizationId: session.activeOrganizationId,
+        skillId: id,
+        prepared,
+        operation: "create",
+      });
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.CREATE,
+        resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+        resourceId: id,
+        changes: {
+          created: {
+            old: null,
+            new: {
+              scope: body.scope,
+              slug,
+              origin: "authored",
+              ...(body.command !== undefined && { command: body.command }),
+              ...(body.invocation !== undefined && {
+                invocation: body.invocation,
+              }),
+              ...(binding.boundWorkspaceId !== null && {
+                boundWorkspaceId: binding.boundWorkspaceId,
+              }),
+              ...(binding.boundClientId !== null && {
+                boundClientId: binding.boundClientId,
+              }),
             },
           },
-        });
-      }
+        },
+      });
 
-      return { type: "created" as const, row };
+      return { type: "created" as const, id };
     });
 
     if (Result.isError(insertResult)) {
@@ -240,12 +235,13 @@ const createSkill = createSafeRootHandler(
         }),
       );
     }
-    const { row } = insertResult.value;
-    if (!row) {
-      panic("Failed to create authored skill");
-    }
-
-    return Result.ok({ id: row.id });
+    return Result.ok({ id: insertResult.value.id });
+  },
+  {
+    authorize: authorizeOrganizationReplayWith(
+      async (context) => await authorizeRequestedSkill(context),
+    ),
+    authorizeReplay: authorizeCreatedSkillReplay,
   },
 );
 

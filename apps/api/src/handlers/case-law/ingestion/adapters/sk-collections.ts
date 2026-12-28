@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-courts] The decision-index document reader is a separate disabled read, and the issue PDF limit keeps its value; decision parsing uses neither.
 // parser-output-unchanged: [sk-courts] The decision index is a separate disabled read; issue parsing and decision parsing do not use it.
 // parser-output-unchanged: [sk-courts] The registered sk-courts adapter disables collection enrichment. The separate collection cache moves to version 6.
 // parser-output-unchanged: Checked collection responses retain the same robots rules and valid document bytes.
@@ -18,13 +19,17 @@ import type { PublisherGateId } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisher,
   releaseRejectedPublisherBody,
+  unreadPublisherError,
   type UnreadPublisherOutcome,
 } from "@stll/case-law-adapters/publisher-read";
 import { parkPublisherReadRefusal } from "@stll/case-law-adapters/retry";
+import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { readCappedBytes } from "@stll/skills/streaming";
+import { Temporal } from "@stll/time";
 
 import {
   joinSkCollectionRecords,
@@ -35,21 +40,28 @@ import {
   advanceSkCourtIndexRun,
   nextSkCourtIndexPage,
   readSkCourtIndexPage,
+  readSkCourtIndexPdfLinks,
   SK_COURT_INDEX_PAGE_SIZE,
+  type SK_COURT_INDEX_PDF_PREFIX,
   type SkCourtIndexPage,
+  skCourtIndexPageOf,
+  type SkCourtIndexPdfLinks,
 } from "@/api/handlers/case-law/ingestion/adapters/sk-court-index";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
-import type { ReadOutcome } from "@/api/lib/errors/read-outcome";
+import { isReadRefusal, type ReadOutcome } from "@/api/lib/errors/read-outcome";
 import {
   SK_COLLECTION_PARSER_VERSION,
+  SK_COLLECTION_PDF_MAX_BYTES,
   SK_COLLECTION_SERIES,
   SK_COURT_INDEX_VERSION,
+  type SkCollectionConnector,
   type SkCollectionIssue,
   type SkCollectionIssueCache,
   SkCollectionIssueError,
   type SkCollectionReadOptions,
   type SkCollectionReadOutcome,
   type SkCollectionSeries,
+  type SkCourtIndexPdfOutcome,
   type SkCourtIndexReadOutcome,
   type SkCourtIndexRun,
 } from "@/api/lib/legal-search/sk-collection-enrichment";
@@ -76,10 +88,14 @@ const INDEX_RESOURCE = {
   series: SK_COLLECTION_SERIES.NSS_ZNSS,
   url: `${PUBLISHERS[SK_COLLECTION_SERIES.NSS_ZNSS].origin}${INDEX_PATH}`,
 } as const;
+/** Restated so the request target is a literal of this module. */
+const INDEX_PDF_PREFIX =
+  "/wp-json/nssud/v1/rozhodnutia/pdf/" satisfies typeof SK_COURT_INDEX_PDF_PREFIX;
+/** A link this close to its expiry is asked for again. */
+const INDEX_PDF_LINK_MARGIN_MS = 5 * 60 * 1000;
 const INDEX_MAX_BYTES = 8 * 1024 * 1024;
 
 const REQUEST_TIMEOUT_MS = 30_000;
-const PDF_MAX_BYTES = 8 * 1024 * 1024;
 const ROBOTS_MAX_BYTES = 512 * 1024;
 const PDF_MAX_PAGES = 256;
 const PRODUCT_TOKEN = "stella-collections";
@@ -152,6 +168,7 @@ const requestIssue = async ({
       "/wp-content/uploads/",
       "/robots.txt",
       INDEX_PATH,
+      INDEX_PDF_PREFIX,
     ],
     rawUrl: url,
   });
@@ -162,6 +179,10 @@ const requestIssue = async ({
     target.origin !== publisher.origin ||
     (target.pathname !== "/robots.txt" &&
       target.href !== INDEX_RESOURCE.url &&
+      !(
+        series === INDEX_RESOURCE.series &&
+        target.pathname.startsWith(INDEX_PDF_PREFIX)
+      ) &&
       !target.pathname.startsWith(publisher.prefix))
   ) {
     return panic("Collection URL is outside the selected publisher");
@@ -318,6 +339,15 @@ const collectionPageError = async (
     cause,
   });
 };
+
+/** An answer without a body to read, keeping what the publisher stated. */
+const collectionReadError = (outcome: UnreadPublisherOutcome) =>
+  unreadPublisherError({
+    outcome,
+    message: "Collection request failed",
+    adapterKey: COLLECTION_PAGE_CONTEXT.adapterKey,
+    cursor: COLLECTION_PAGE_CONTEXT.cursor,
+  });
 
 type CollectionBodyKind = "robots" | "pdf" | "index";
 
@@ -536,13 +566,16 @@ type RobotsPermissionOptions = {
   signal: AbortSignal | undefined;
 };
 
-const readRobotsPermission = async ({
+/** Whether the site's rules let this reader request a path. */
+type RobotsRules = (path: string) => boolean;
+
+const readRobotsRules = async ({
   resource,
   request,
   headers,
   signal,
 }: RobotsPermissionOptions): Promise<
-  Result<"allowed" | "denied", SkCollectionIssueError>
+  Result<RobotsRules, SkCollectionIssueError>
 > => {
   const robots = await request({
     series: resource.series,
@@ -559,24 +592,28 @@ const readRobotsPermission = async ({
       kind: "robots",
       signal,
     });
-    return body.map((bytes) =>
-      robotsAllows(
-        new TextDecoder().decode(bytes),
-        new URL(resource.url).pathname,
-      )
-        ? "allowed"
-        : "denied",
-    );
+    return body.map((bytes) => {
+      const rules = new TextDecoder().decode(bytes);
+      return (path) => robotsAllows(rules, path);
+    });
   }
   return robots.type === "absent" && robots.evidence === "http-404"
-    ? Result.ok("allowed")
+    ? Result.ok(() => true)
     : Result.err(
         new SkCollectionIssueError({
           message: `Robots request failed (${outcomeStatusLabel(robots)})`,
           issueUrl: resource.url,
+          cause: collectionReadError(robots),
         }),
       );
 };
+
+const readRobotsPermission = async (
+  options: RobotsPermissionOptions,
+): Promise<Result<"allowed" | "denied", SkCollectionIssueError>> =>
+  (await readRobotsRules(options)).map((allows) =>
+    allows(new URL(options.resource.url).pathname) ? "allowed" : "denied",
+  );
 
 type IndexPageOptions = {
   number: number;
@@ -593,9 +630,13 @@ const requestIndexPage = async ({
 }: IndexPageOptions): Promise<
   Result<SkCourtIndexPage, SkCollectionIssueError>
 > => {
-  const refused = (message: string) =>
+  const failed = (message: string, cause?: AdapterFetchError) =>
     Result.err(
-      new SkCollectionIssueError({ message, issueUrl: INDEX_RESOURCE.url }),
+      new SkCollectionIssueError({
+        message,
+        issueUrl: INDEX_RESOURCE.url,
+        cause,
+      }),
     );
   const jsonHeaders = new Headers(headers);
   jsonHeaders.set("Content-Type", "application/json");
@@ -617,7 +658,10 @@ const requestIndexPage = async ({
     }),
   });
   if (response.type !== "present") {
-    return refused(`Index request failed (${outcomeStatusLabel(response)})`);
+    return failed(
+      `Index request failed (${outcomeStatusLabel(response)})`,
+      collectionReadError(response),
+    );
   }
   const bytes = await responseBytes({
     response: response.value,
@@ -632,7 +676,7 @@ const requestIndexPage = async ({
   const value = Result.try((): unknown => JSON.parse(decodeUtf8(bytes.value)));
   const page = value.isOk() ? readSkCourtIndexPage(value.value) : undefined;
   return page === undefined
-    ? refused("Index response is not a search page")
+    ? failed("Index response is not a search page")
     : Result.ok(page);
 };
 
@@ -645,6 +689,7 @@ type IndexRequests = {
   request: typeof requestIssue;
   /** Whether this reader has read a page before. */
   position: "first" | "later";
+  now: () => number;
 };
 
 const readIndexPage = async ({
@@ -652,6 +697,7 @@ const readIndexPage = async ({
   signal,
   request,
   position,
+  now,
 }: ReadIndexPageOptions & IndexRequests): Promise<
   Result<SkCourtIndexReadOutcome, SkCollectionIssueError>
 > => {
@@ -691,7 +737,11 @@ const readIndexPage = async ({
       });
       return page.map((answer) => ({
         status: "advanced",
-        run: advanceSkCourtIndexRun(run, answer),
+        run: advanceSkCourtIndexRun(run, answer, {
+          readOn: Temporal.Instant.fromEpochMilliseconds(now())
+            .toString()
+            .slice(0, 10),
+        }),
       }));
     },
     catch: (cause) =>
@@ -709,15 +759,21 @@ const readIndexPage = async ({
 type IndexReaderOptions = {
   status: "disabled" | "enabled";
   request: typeof requestIssue;
+  now: () => number;
 };
 
-const createIndexReader = ({ status, request }: IndexReaderOptions) => {
+const createIndexReader = ({ status, request, now }: IndexReaderOptions) => {
   let position: IndexRequests["position"] = "first";
   return async (options: ReadIndexPageOptions) => {
     if (status === "disabled") {
       return Result.ok({ status } as const);
     }
-    const read = await readIndexPage({ ...options, request, position });
+    const read = await readIndexPage({
+      ...options,
+      request,
+      position,
+      now,
+    });
     // A settled run answers without a request, so it asked nothing.
     if (
       read.isOk() &&
@@ -730,8 +786,183 @@ const createIndexReader = ({ status, request }: IndexReaderOptions) => {
   };
 };
 
+type PublisherRefusal = Extract<
+  SkCourtIndexPdfOutcome,
+  { status: "publisher-refused" }
+>;
+
+/**
+ * The refusal a failed read carries: a 401, 403, 429 or 451 answer, a page
+ * that states one, or a request the publisher's hold kept back. Only the
+ * status is taken from it; a cause can name the signed link.
+ */
+const publisherRefusalOf = (failure: unknown): PublisherRefusal | null => {
+  if (failure instanceof SkCollectionIssueError) {
+    return publisherRefusalOf(failure.cause);
+  }
+  if (!(failure instanceof AdapterFetchError)) {
+    return null;
+  }
+  const { cause, httpStatus, stopKind } = failure;
+  return stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL ||
+    httpStatus === 429 ||
+    isReadRefusal(cause)
+    ? { status: "publisher-refused", httpStatus: httpStatus ?? null }
+    : null;
+};
+
+/**
+ * Reads the PDF of one listed record. The index signs its document links for
+ * a few hours, so a link is taken from the record's own index page when the
+ * document is read, kept in memory for the page's other records, and never
+ * stored, logged or put in an error.
+ */
+const createPdfReader = ({ status, request, now }: IndexReaderOptions) => {
+  let held: {
+    number: number;
+    links: SkCourtIndexPdfLinks["links"];
+    allows: RobotsRules;
+  } | null = null;
+  const headers = new Headers({ "User-Agent": USER_AGENT });
+
+  const linkOf = async (
+    number: number,
+    ecli: string,
+    signal: AbortSignal | undefined,
+  ) => {
+    const known = held?.number === number ? held.links.get(ecli) : undefined;
+    if (
+      held !== null &&
+      (known === null ||
+        (known !== undefined &&
+          known.expiresAt - now() > INDEX_PDF_LINK_MARGIN_MS))
+    ) {
+      return Result.ok({
+        status: "listed",
+        link: known,
+        allows: held.allows,
+      } as const);
+    }
+    const robots = await readRobotsRules({
+      resource: INDEX_RESOURCE,
+      request,
+      headers,
+      signal,
+    });
+    if (robots.isErr()) {
+      return robots;
+    }
+    const allows = robots.value;
+    if (!allows(INDEX_PATH) || !allows(INDEX_PDF_PREFIX)) {
+      return Result.ok({ status: "robots-denied" } as const);
+    }
+    const page = await requestIndexPage({ number, request, headers, signal });
+    if (page.isErr()) {
+      return page;
+    }
+    const { links, rejected } = readSkCourtIndexPdfLinks(page.value);
+    held = { number, links, allows };
+    const link = links.get(ecli);
+    if (link === undefined && rejected > 0) {
+      return Result.err(
+        new SkCollectionIssueError({
+          message: "Decision index page holds a record that cannot be read",
+          issueUrl: INDEX_RESOURCE.url,
+        }),
+      );
+    }
+    return Result.ok(
+      link === undefined
+        ? ({ status: "not-listed" } as const)
+        : ({ status: "listed", link, allows } as const),
+    );
+  };
+
+  const readPdf: SkCollectionConnector["readDecisionPdf"] = async ({
+    run,
+    ecli,
+    signal,
+  }) => {
+    if (status === "disabled") {
+      return Result.ok({ status });
+    }
+    const number = skCourtIndexPageOf(run, ecli);
+    if (number === null) {
+      return Result.ok({ status: "not-listed" });
+    }
+    const listed = await linkOf(number, ecli, signal);
+    if (listed.isErr()) {
+      return listed;
+    }
+    if (listed.value.status !== "listed") {
+      return Result.ok({ status: listed.value.status });
+    }
+    const { allows, link } = listed.value;
+    if (link === null) {
+      return Result.ok({ status: "no-document" });
+    }
+    if (!allows(new URL(link.url).pathname)) {
+      return Result.ok({ status: "robots-denied" });
+    }
+    const response = await request({
+      series: INDEX_RESOURCE.series,
+      url: link.url,
+      method: "GET",
+      headers,
+      signal,
+    });
+    if (response.type !== "present") {
+      return Result.err(
+        new SkCollectionIssueError({
+          message: `Decision document request failed (${outcomeStatusLabel(response)})`,
+          issueUrl: INDEX_RESOURCE.url,
+          cause: collectionReadError(response),
+        }),
+      );
+    }
+    const bytes = await responseBytes({
+      response: response.value,
+      maxBytes: SK_COLLECTION_PDF_MAX_BYTES,
+      issue: INDEX_RESOURCE,
+      kind: "pdf",
+      signal,
+    });
+    return bytes.map((value) => ({ status: "read", bytes: value }));
+  };
+
+  return async (
+    options: Parameters<typeof readPdf>[0],
+  ): ReturnType<typeof readPdf> => {
+    const attempted = await Result.tryPromise({
+      try: async () => await readPdf(options),
+      catch: (cause) => cause,
+    });
+    options.signal?.throwIfAborted();
+    const read = attempted.isErr()
+      ? Result.err(attempted.error)
+      : attempted.value;
+    if (read.isOk()) {
+      return Result.ok(read.value);
+    }
+    const refusal = publisherRefusalOf(read.error);
+    // The cause can name the signed link; it stays behind.
+    return refusal === null
+      ? Result.err(
+          new SkCollectionIssueError({
+            message:
+              read.error instanceof SkCollectionIssueError
+                ? read.error.message
+                : "Decision document read failed",
+            issueUrl: INDEX_RESOURCE.url,
+          }),
+        )
+      : Result.ok(refusal);
+  };
+};
+
 type CollectionConnectorOptions = {
   status: "disabled" | "enabled";
+  now?: (() => number) | undefined;
   request?: typeof requestIssue | undefined;
   extract?: typeof extractPages | undefined;
 };
@@ -743,12 +974,14 @@ type CollectionConnectorOptions = {
  */
 export const createSkCollectionConnector = ({
   status,
+  now = () => Temporal.Now.instant().epochMilliseconds,
   request = requestIssue,
   extract = extractPages,
 }: CollectionConnectorOptions) => ({
   status,
   join: joinSkCollectionRecords,
-  readIndexPage: createIndexReader({ status, request }),
+  readIndexPage: createIndexReader({ status, request, now }),
+  readDecisionPdf: createPdfReader({ status, request, now }),
   readIssue: async ({
     issue,
     cache,
@@ -866,7 +1099,7 @@ export const createSkCollectionConnector = ({
         }
         const bytes = await responseBytes({
           response,
-          maxBytes: PDF_MAX_BYTES,
+          maxBytes: SK_COLLECTION_PDF_MAX_BYTES,
           issue,
           kind: "pdf",
           signal,

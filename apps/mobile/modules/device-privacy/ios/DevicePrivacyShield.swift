@@ -36,6 +36,9 @@ final class DevicePrivacyShield {
       container.frame = window.bounds
       container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       container.tag = Self.overlayTag
+      // The glass is see-through and a blur alone still shows the page's
+      // shapes, so the shield brings its own cover.
+      container.contentView.backgroundColor = .systemBackground.withAlphaComponent(0.85)
 
       let backdrop = HeroGradientImageView(frame: container.contentView.bounds)
       backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -69,9 +72,8 @@ final class DevicePrivacyShield {
   }
 }
 
-/// Displays the bundled homepage hero gradient (`hero-gradient-{light,dark}.png`
-/// rendered from `apps/landing/public/images/gradients/hero-*.svg`), adapting
-/// automatically to light and dark mode.
+/// Displays the brand's glass (`fluted-glass.png`, rendered from
+/// `@stll/ui/fluted-glass-artwork`), quieter in dark mode.
 private final class HeroGradientImageView: UIImageView {
   private static let resourceBundle: Bundle = {
     let podBundle = Bundle(for: DevicePrivacyShield.self)
@@ -87,6 +89,7 @@ private final class HeroGradientImageView: UIImageView {
     contentMode = .scaleAspectFill
     clipsToBounds = true
     isUserInteractionEnabled = false
+    image = UIImage(named: "fluted-glass", in: Self.resourceBundle, compatibleWith: nil)
     applyAppearance()
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
       self.applyAppearance()
@@ -98,10 +101,7 @@ private final class HeroGradientImageView: UIImageView {
   }
 
   private func applyAppearance() {
-    let isDark = traitCollection.userInterfaceStyle == .dark
-    let name = isDark ? "hero-gradient-dark" : "hero-gradient-light"
-    image = UIImage(named: name, in: Self.resourceBundle, compatibleWith: traitCollection)
-    alpha = isDark ? 0.85 : 0.72
+    alpha = traitCollection.userInterfaceStyle == .dark ? 0.5 : 0.72
   }
 }
 

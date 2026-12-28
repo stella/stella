@@ -8,6 +8,7 @@ import { BUSINESS_REGISTRY_CONFIGURATION } from "@stll/api-contract";
 import type { BusinessRegistryCredentialSlug } from "@stll/api-contract";
 import { BUSINESS_REGISTRY_CREDENTIAL_MAX_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { stellaToast } from "@stll/ui/toast";
@@ -20,7 +21,7 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 type RegistryCredentialSetupProps = {
@@ -80,10 +81,13 @@ export const RegistryCredentialSetup = ({
       ]),
       "registry-credential.refresh-lookups",
     );
-  const reportFailure = (error: Error) => {
+  const refreshWhenUnconfirmed = (error: Error) => {
     if (isUnconfirmedWriteError(error)) {
       refreshLookups();
     }
+  };
+  const reportFailure = (error: Error) => {
+    refreshWhenUnconfirmed(error);
     notifyUserError(error, t("common.somethingWentWrong"));
   };
   const saveCredential = resourceMutation({
@@ -141,7 +145,7 @@ export const RegistryCredentialSetup = ({
       setCredential("");
       refreshLookups();
     },
-    onError: reportFailure,
+    onError: refreshWhenUnconfirmed,
   });
 
   if (!canConfigure) {
@@ -217,18 +221,32 @@ export const RegistryCredentialSetup = ({
           {t("common.save")}
         </Button>
         {source === "organization" ? (
-          <Button
-            className="min-h-11"
-            variant="ghost"
-            disabled={pending}
-            disabledReason={
-              remove.isPending ? t("common.removing") : t("common.saving")
+          <DestructiveConfirm
+            cancelLabel={t("common.cancel")}
+            confirmLabel={t("search.registryCredentialRemove")}
+            description={t("search.registryCredentialRemoveConsequence")}
+            describeFailure={(error) =>
+              describeUserError(error, t("common.somethingWentWrong"))
             }
-            loading={remove.isPending}
-            onClick={() => remove.mutate()}
-          >
-            {t("common.remove")}
-          </Button>
+            onConfirm={async () => {
+              await remove.mutateAsync();
+              return "done";
+            }}
+            title={t("search.registryCredentialRemoveTitle")}
+            trigger={
+              <Button
+                className="min-h-11"
+                variant="ghost"
+                disabled={pending}
+                disabledReason={
+                  remove.isPending ? t("common.removing") : t("common.saving")
+                }
+                loading={remove.isPending}
+              >
+                {t("common.remove")}
+              </Button>
+            }
+          />
         ) : null}
       </div>
     </div>

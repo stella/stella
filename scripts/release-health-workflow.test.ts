@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -9,8 +10,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
 
-import { RELEASE_HEALTH_ASSET } from "./release-health";
+import { previousRelease, RELEASE_HEALTH_ASSET } from "./release-health";
 import { sourceLineNumber } from "./source-line-number.ts";
 
 const WORKFLOWS = path.join(import.meta.dir, "../.github/workflows");
@@ -239,7 +241,7 @@ describe("release lookup right after publication", () => {
       "Resolve the release and its predecessor",
     );
     const end = run.indexOf(
-      `bash "$GH_RETRY_SCRIPT" api "repos/\${GITHUB_REPOSITORY}/releases?per_page=100"`,
+      `bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/\${GITHUB_REPOSITORY}/releases?per_page=100"`,
     );
     if (end === -1) {
       throw new TypeError("release list lookup required");
@@ -311,10 +313,185 @@ printf '%s\\n' "\${published#-}"
   });
 });
 
+test.each([
+  [
+    "release.yml",
+    "release-health-gate",
+    "Refuse while the previous release is not healthy",
+  ],
+  ["release-health.yml", "window", "Resolve the release and its predecessor"],
+] as const)(
+  "%s finds a predecessor behind the first page of releases",
+  (file, jobName, stepName) => {
+    const reads = stepRun(job(workflow(file).jobs, jobName), stepName)
+      .split("\n")
+      .filter((line) => line.includes("/releases?per_page=100"));
+    expect(reads).toHaveLength(1);
+    const release = (tag: string, prerelease: boolean) => ({
+      tag_name: tag,
+      draft: false,
+      prerelease,
+      published_at: "2026-12-01T00:00:00Z",
+      assets: [],
+    });
+    const root = mkdtempSync(path.join(tmpdir(), "release-pages-"));
+    try {
+      mkdirSync(path.join(root, "scripts"));
+      writeFileSync(
+        path.join(root, "pages.json"),
+        JSON.stringify([
+          Array.from({ length: 100 }, (_, index) =>
+            release(`v1.2.0-rc.${String(index)}`, true),
+          ),
+          [release("v1.1.0", false)],
+        ]),
+      );
+      writeFileSync(
+        path.join(root, "scripts/gh-retry.sh"),
+        `if [[ "$*" == *"--paginate --slurp"* ]]; then cat pages.json; else jq '.[0]' pages.json; fi\n`,
+      );
+      const probe = Bun.spawnSync({
+        cmd: ["bash", "-c", `set -euo pipefail\n${reads.join("\n")}`],
+        cwd: root,
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          GH_RETRY_SCRIPT: "scripts/gh-retry.sh",
+          GITHUB_REPOSITORY: "example/repo",
+          RUNNER_TEMP: root,
+        },
+      });
+      expect(probe.exitCode).toBe(0);
+      const releases: unknown = JSON.parse(
+        readFileSync(path.join(root, "releases.json"), "utf-8"),
+      );
+      expect(previousRelease("v1.2.0", releases)?.tag).toBe("v1.1.0");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+type RuntimeAnswer = {
+  result: "success" | "failure" | "cancelled";
+  step: "success" | "skipped";
+  count: number;
+  /**
+   * When the step asks, in seconds. A sleep moves the clock to the next entry,
+   * so a test names the moments that decide instead of playing every poll.
+   */
+  polls?: readonly number[];
+  /** Seconds until the dispatch itself returns. */
+  dispatchSeconds?: number;
+  /** Seconds the job waits for its runner. */
+  queuedSeconds?: number;
+  /** Seconds the check itself then runs. */
+  runningSeconds?: number;
+  /** The job ends while it still waits: every step of its own is skipped. */
+  neverStarted?: boolean;
+};
+
+/** Runs the workflow's own polling step against a scripted answer. */
+const verifyRuntime = ({
+  result,
+  step,
+  count,
+  polls = [0],
+  dispatchSeconds = 0,
+  queuedSeconds = 0,
+  runningSeconds = 0,
+  neverStarted = false,
+}: RuntimeAnswer) => {
+  const window = job(workflow("release-health.yml").jobs, "window");
+  const root = mkdtempSync(path.join(tmpdir(), "release-runtime-"));
+  try {
+    mkdirSync(path.join(root, "scripts"));
+    writeFileSync(
+      path.join(root, "scripts/gh-dispatch-workflow.sh"),
+      `printf "%s" "$4" > title
+echo $(( $(cat clock) + ${String(dispatchSeconds)} )) > clock.next && mv clock.next clock
+`,
+    );
+    const [firstPoll = 0, ...laterPolls] = polls;
+    writeFileSync(path.join(root, "clock"), `${firstPoll}\n`);
+    writeFileSync(path.join(root, "later-polls"), `${laterPolls.join(" ")}\n`);
+    writeFileSync(path.join(root, "output"), "");
+    writeFileSync(
+      path.join(root, "retry.sh"),
+      `set -eu
+now=$(cat clock)
+if (( now < QUEUED_SECONDS )); then phase=queued
+elif (( now < QUEUED_SECONDS + RUNNING_SECONDS )); then phase=running
+else phase=completed; fi
+if [[ "$2" == */jobs ]]; then
+  jq -n --arg phase "$phase" --arg step "$STEP" --arg result "$RESULT" --arg never "$NEVER_STARTED" '
+    def own($status; $conclusion): [{name:"Checkout",status:$status,conclusion:$conclusion}];
+    {jobs:[{conclusion:(if $phase == "completed" then $result else null end),
+      steps:([{name:"Set up job",status:"completed",conclusion:"success"}] +
+        if $phase == "queued" then [{name:"Set up runner",status:"in_progress",conclusion:null}] + own("pending"; null)
+        elif $phase == "running" then [{name:"Set up runner",status:"completed",conclusion:"success"}] + own("in_progress"; null)
+        elif $never == "true" then own("completed"; "skipped") + [{name:"Verify release runtime",status:"completed",conclusion:"skipped"},{name:"Complete job",status:"completed",conclusion:"success"}]
+        else own("completed"; "success") + [{name:"Verify release runtime",status:"completed",conclusion:$step}] end)}]}'
+else
+  jq -n --arg title "$(cat title)" --arg phase "$phase" --arg result "$RESULT" --argjson count "$COUNT" '
+    {workflow_runs:[range($count) | {id:123,display_title:$title,head_branch:"main",event:"workflow_dispatch",
+      status:(if $phase == "completed" then "completed" else "in_progress" end),
+      conclusion:(if $phase == "completed" then $result else null end)}]}'
+fi
+`,
+    );
+    // One clock for the step and its answers: only a sleep moves it.
+    writeFileSync(path.join(root, "date"), "#!/bin/sh\ncat clock\n", {
+      mode: 0o755,
+    });
+    writeFileSync(
+      path.join(root, "sleep"),
+      `#!/usr/bin/env bash
+read -r next later < later-polls
+if [[ -z "$next" ]]; then
+  touch asked-again
+  exit 1
+fi
+echo "$next" > clock
+echo "$later" > later-polls
+`,
+      { mode: 0o755 },
+    );
+    const probe = Bun.spawnSync({
+      cmd: ["bash", "-c", stepRun(window, "Verify the deployed runtime")],
+      cwd: root,
+      env: {
+        PATH: `${root}:${process.env["PATH"] ?? ""}`,
+        GH_RETRY_SCRIPT: path.join(root, "retry.sh"),
+        GITHUB_OUTPUT: path.join(root, "output"),
+        GITHUB_RUN_ID: "1",
+        GITHUB_RUN_ATTEMPT: "2",
+        STORE: "example/store",
+        RESULT: result,
+        STEP: step,
+        COUNT: String(count),
+        QUEUED_SECONDS: String(queuedSeconds),
+        RUNNING_SECONDS: String(runningSeconds),
+        NEVER_STARTED: String(neverStarted),
+      },
+    });
+    return {
+      verified: probe.exitCode === 0,
+      output: readFileSync(path.join(root, "output"), "utf-8"),
+      /** The step wanted to go on after its last scripted poll. */
+      unfinished: existsSync(path.join(root, "asked-again")),
+    };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+
+const NOT_STARTED = "reason=not_started\n";
+const FOREVER_SECONDS = 24 * 60 * 60;
+const QUEUE_LIMIT_SECONDS = 45 * 60;
+const RUNNING_LIMIT_SECONDS = 3 * 60;
+
 test("only the requested successful runtime step can clear the release check", () => {
-  const { jobs } = workflow("release-health.yml");
-  const window = job(jobs, "window");
-  const run = stepRun(window, "Verify the deployed runtime");
+  const window = job(workflow("release-health.yml").jobs, "window");
   expect(stepRun(window, "Evaluate the release")).toContain(
     '--runtime "$RUNTIME_OUTCOME"',
   );
@@ -322,56 +499,134 @@ test("only the requested successful runtime step can clear the release check", (
     expect.objectContaining({
       id: "evaluate",
       env: expect.objectContaining({
-        RUNTIME_OUTCOME: `\${{ steps.runtime.outcome }}`,
+        RUNTIME_OUTCOME: `\${{ steps.runtime.outputs.reason || steps.runtime.outcome }}`,
       }),
     }),
   );
-  const root = mkdtempSync(path.join(tmpdir(), "release-runtime-"));
-  try {
-    mkdirSync(path.join(root, "scripts"));
-    writeFileSync(
-      path.join(root, "scripts/gh-dispatch-workflow.sh"),
-      'printf "%s" "$4" > title\n',
+  for (const [result, step, count] of [
+    ["success", "success", 1],
+    ["failure", "success", 1],
+    ["success", "skipped", 1],
+    ["success", "success", 2],
+  ] as const) {
+    const answer = verifyRuntime({ result, step, count });
+    expect(answer.verified).toBe(
+      result === "success" && step === "success" && count === 1,
     );
-    writeFileSync(
-      path.join(root, "retry.sh"),
-      `set -eu
-if [[ "$2" == */jobs ]]; then
-  jq -n --arg step "$STEP" '{jobs:[{conclusion:"success",steps:[{name:"Verify release runtime",conclusion:$step}]}]}'
-else
-  jq -n --arg title "$(cat title)" --arg result "$RESULT" --argjson count "$COUNT" '{workflow_runs:[range($count) | {id:123,display_title:$title,head_branch:"main",event:"workflow_dispatch",status:"completed",conclusion:$result}]}'
-fi
-`,
-    );
-    writeFileSync(path.join(root, "sleep"), "#!/bin/sh\nexit 1\n", {
-      mode: 0o755,
-    });
-    for (const [result, step, count] of [
-      ["success", "success", "1"],
-      ["failure", "success", "1"],
-      ["success", "skipped", "1"],
-      ["success", "success", "0"],
-      ["success", "success", "2"],
-    ] as const) {
-      const probe = Bun.spawnSync({
-        cmd: ["bash", "-c", run],
-        cwd: root,
-        env: {
-          PATH: `${root}:${process.env["PATH"] ?? ""}`,
-          GH_RETRY_SCRIPT: path.join(root, "retry.sh"),
-          GITHUB_RUN_ID: "1",
-          GITHUB_RUN_ATTEMPT: "2",
-          STORE: "example/store",
-          RESULT: result,
-          STEP: step,
-          COUNT: count,
-        },
-      });
-      expect(probe.exitCode === 0).toBe(
-        result === "success" && step === "success" && count === "1",
-      );
-    }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+    expect(answer).toMatchObject({ output: "", unfinished: false });
   }
+});
+
+test.each([
+  ["success", true],
+  ["failure", false],
+] as const)(
+  "waiting for a runner does not use up the time of the check (%s)",
+  (result, verified) => {
+    const queuedSeconds = QUEUE_LIMIT_SECONDS - 10;
+    const started = queuedSeconds + 5;
+    expect(
+      verifyRuntime({
+        result,
+        step: "success",
+        count: 1,
+        polls: [0, queuedSeconds - 5, started, started + 60],
+        queuedSeconds,
+        runningSeconds: 60,
+      }),
+    ).toEqual({ verified, output: "", unfinished: false });
+  },
+);
+
+test.each([
+  [
+    "it waits until the limit",
+    {
+      result: "success",
+      polls: [0, QUEUE_LIMIT_SECONDS],
+      queuedSeconds: FOREVER_SECONDS,
+      count: 1,
+    },
+  ],
+  [
+    "the dispatch took part of the limit",
+    {
+      result: "success",
+      dispatchSeconds: 5 * 60,
+      polls: [0, QUEUE_LIMIT_SECONDS],
+      queuedSeconds: FOREVER_SECONDS,
+      count: 1,
+    },
+  ],
+  [
+    "it never shows up",
+    { result: "success", polls: [0, QUEUE_LIMIT_SECONDS], count: 0 },
+  ],
+  [
+    "it is cancelled while it waits",
+    { result: "cancelled", neverStarted: true, count: 1 },
+  ],
+] as const)("a check that never got a runner says so: %s", (_, answer) => {
+  expect(verifyRuntime({ step: "success", ...answer })).toEqual({
+    verified: false,
+    output: NOT_STARTED,
+    unfinished: false,
+  });
+});
+
+test("a waiting check is given its whole limit", () => {
+  expect(
+    verifyRuntime({
+      result: "success",
+      step: "success",
+      count: 1,
+      polls: [0, QUEUE_LIMIT_SECONDS - 1],
+      queuedSeconds: FOREVER_SECONDS,
+    }),
+  ).toEqual({ verified: false, output: "", unfinished: true });
+});
+
+test("a check that hangs is unverified once its own limit is over", () => {
+  const started = 10 * 60;
+  const hanging = {
+    result: "success",
+    step: "success",
+    count: 1,
+    queuedSeconds: started,
+    runningSeconds: FOREVER_SECONDS,
+  } as const;
+  const lastPoll = started + RUNNING_LIMIT_SECONDS;
+  expect(
+    verifyRuntime({ ...hanging, polls: [started, lastPoll - 1] }).unfinished,
+  ).toBe(true);
+  expect(
+    verifyRuntime({ ...hanging, polls: [started, lastPoll - 1, lastPoll] }),
+  ).toEqual({ verified: false, output: "", unfinished: false });
+});
+
+test("the longest wait and check fit the limits of the step and the job", () => {
+  const limits = v.parse(
+    v.looseObject({
+      "timeout-minutes": v.number(),
+      steps: v.array(
+        v.looseObject({
+          name: v.optional(v.string()),
+          "timeout-minutes": v.optional(v.number(), 0),
+        }),
+      ),
+    }),
+    job(workflow("release-health.yml").jobs, "window"),
+  );
+  const step = limits.steps.find(
+    ({ name }) => name === "Verify the deployed runtime",
+  );
+  const stepMinutes = step?.["timeout-minutes"] ?? 0;
+  expect(stepMinutes * 60).toBeGreaterThan(
+    QUEUE_LIMIT_SECONDS + RUNNING_LIMIT_SECONDS,
+  );
+  // The token the step polls with lives for an hour.
+  expect(stepMinutes).toBeLessThan(60);
+  expect(limits["timeout-minutes"]).toBeGreaterThanOrEqual(
+    limits.steps.reduce((sum, entry) => sum + entry["timeout-minutes"], 0),
+  );
 });

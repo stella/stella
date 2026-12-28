@@ -120,6 +120,8 @@ const Reader = ({ writes }: { writes: ReaderAnnotationWrites }) => {
           country: "CZ",
           eli: "https://example.test/statute",
           provisionByAnchorId: new Map(),
+          documentType: null,
+          officialTitle: "Statute",
           title: "Statute",
           versionValidFrom: null,
         }}
@@ -228,7 +230,7 @@ test("Mod+Z inside a text field leaves the marks alone", async () => {
   await selectPassage(view);
   fireEvent.click(
     view.getByRole("button", {
-      name: messages.common.colorPicker.colors.green,
+      name: messages.common.colorPicker.colors.teal,
     }),
   );
   await waitFor(() => {
@@ -273,7 +275,7 @@ test("Mod+Z after pressing outside the reader does not reach its marks", async (
   await selectPassage(view);
   fireEvent.click(
     view.getByRole("button", {
-      name: messages.common.colorPicker.colors.red,
+      name: messages.common.colorPicker.colors.fuchsia,
     }),
   );
   await waitFor(() => {

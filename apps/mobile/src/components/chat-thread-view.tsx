@@ -6,7 +6,7 @@ import { GlassView } from "expo-glass-effect";
 import { Platform, RefreshControl, StyleSheet, View } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import {
   CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
@@ -22,11 +22,13 @@ import type {
 } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
+import { useMountEffect } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 import { StellaMark } from "@stll/ui/stella-mark";
 import { Text } from "@stll/ui/text";
 
 import { useChangeListener } from "@/components/changes";
+import { ChatBackgroundTasks } from "@/components/chat-background-tasks";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatDraftDocuments } from "@/components/chat-draft-document";
 import { ChatInputCard, compiledDocuments } from "@/components/chat-input-card";
@@ -38,6 +40,7 @@ import { ChatMessage } from "@/components/chat-message";
 import { useMessageEdit } from "@/components/chat-message-edit";
 import { ChatQueueList } from "@/components/chat-queue-list";
 import type { QueueThreadState } from "@/components/chat-queue-list";
+import { ChatRunsOn } from "@/components/chat-runs-on";
 import {
   ChatThreadViewOnlyFooter,
   ContinueInOwnChatButton,
@@ -55,9 +58,16 @@ import { ReadingAnchoredList } from "@/components/reading-anchor";
 import type { ReadingAnchoredListHandle } from "@/components/reading-anchor";
 import { PagingFooter, RetryButton } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
+import {
+  EarlierVersionComments,
+  SoughtComment,
+  ThreadCommentsProvider,
+  ThreadCommentsStatus,
+} from "@/components/thread-comments";
 import { ThreadDrafts, useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
+import { useAppReturn, useChatPlace } from "@/components/use-chat-place";
 import { useChatTurn } from "@/components/use-chat-turn";
 import type { LiveTurn } from "@/components/use-chat-turn";
 import { useMarkChatReadWhileOpen } from "@/components/use-mark-chat-read";
@@ -66,11 +76,13 @@ import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { ArrowDownIcon } from "@/icons.gen";
+import { getChatCommands } from "@/native/chat-commands";
 import type { Load } from "@/state/api-request";
 import { steersDraft } from "@/state/chat-attachments";
 import type { ChatDraft, DraftSendMode } from "@/state/chat-attachments";
 import { shownBeforeEdit } from "@/state/chat-edit";
 import { CHAT_FAILURE_KEYS, chatFailureStepsKey } from "@/state/chat-failure";
+import { createChatFileDocuments } from "@/state/chat-file-save";
 import {
   prependOlderPage,
   readChatThread,
@@ -89,6 +101,7 @@ import {
   showsPendingInput,
 } from "@/state/chat-pending-input";
 import type { PendingInput } from "@/state/chat-pending-input";
+import type { ChatPlace } from "@/state/chat-place";
 import { answerEntry } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
 import {
@@ -99,15 +112,16 @@ import {
 import { createUserFileLinks } from "@/state/user-file-image";
 import { useAppColors } from "@/theme";
 
-const EMPTY_PAGE: ChatMessagesPage = {
+const EMPTY_PAGE: Omit<ChatMessagesPage, "place"> = {
+  stored: false,
   entries: [],
+  shown: new Set(),
   olderCursor: null,
   activeTurnId: null,
   activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
   usedAnonymization: false,
   pendingInput: null,
   retry: null,
-  runTargetKind: CHAT_RUN_TARGET_KIND.cloud,
   // A chat this phone just started is the person's own, shared with no one.
   access: OWN_PRIVATE_ACCESS,
   authorship: { type: "owner" },
@@ -116,7 +130,7 @@ const EMPTY_PAGE: ChatMessagesPage = {
 /**
  * Loads one thread's latest messages, and again on every pull to refresh. A
  * `fresh` thread is one this phone just named; the server creates it with
- * its first message, so there is nothing to load yet.
+ * its first message, so there is nothing to load yet but where it starts.
  */
 type ThreadProps = {
   /** Dictated text a new conversation's message starts with (`src/app/dictation.tsx`). */
@@ -128,6 +142,8 @@ type ThreadProps = {
   shareId: string | undefined;
   /** Place the owner's Share button in the navigation bar instead of above the messages. */
   shareInHeader?: boolean | undefined;
+  /** The comment a notification opened the chat at. */
+  soughtCommentId?: string | undefined;
   source: AccessTokenSource;
   threadId: string;
 };
@@ -138,10 +154,38 @@ export const ChatThreadView = (props: ThreadProps) => (
       props.matterId,
       props.threadId,
       props.fresh,
+      props.soughtCommentId,
     ])}
     {...props}
   />
 );
+
+type ReadThreadOptions = {
+  end: ReturnType<typeof useSession>["end"];
+  matterId: string | undefined;
+  source: AccessTokenSource;
+  threadId: string;
+};
+
+/** Reads the thread; a lost sign-in ends the session. */
+const readThread = async (
+  { end, ...thread }: ReadThreadOptions,
+  allowMissingThread = false,
+) => {
+  const result = await readChatThread({ ...thread, allowMissingThread, fetch });
+  if (Result.isError(result) && result.error._tag === "SignedOutError") {
+    end(thread.source);
+  }
+  return result;
+};
+
+/** Where a chat the server does not hold yet starts; null: not read. */
+const readStart = async (thread: ReadThreadOptions) => {
+  const result = await readThread(thread, true);
+  return Result.isOk(result) && result.value.place.type === "read"
+    ? result.value.place
+    : null;
+};
 
 const ThreadVisit = ({
   dictated,
@@ -149,6 +193,7 @@ const ThreadVisit = ({
   matterId,
   shareId,
   shareInHeader = false,
+  soughtCommentId,
   source,
   threadId,
 }: ThreadProps) => {
@@ -156,21 +201,34 @@ const ThreadVisit = ({
   const [links] = useState(() =>
     createUserFileLinks({ fetch, now: epochMilliseconds, source }),
   );
+  const startFileDocuments = () =>
+    createChatFileDocuments({ fetch, source, threadId });
+  const [fileDocuments, setFileDocuments] = useState(startFileDocuments);
+  // In the change's transition, so the files keep what they show until the
+  // new read settles. A matter that closed or was renamed changes it as well.
+  useChangeListener(["documents", "matters"], () => {
+    setFileDocuments(startFileDocuments());
+  });
+  const thread = { end, matterId, source, threadId };
   const loadThread = async (): Promise<Load<ChatMessagesPage>> => {
-    const result = await readChatThread({ fetch, matterId, source, threadId });
-    if (Result.isError(result) && result.error._tag === "SignedOutError") {
-      end(source);
-    }
+    const result = await readThread(thread);
     return { loadedAt: epochMilliseconds(), result };
   };
   const [load, setLoad] = useState(async (): Promise<Load<ChatMessagesPage>> =>
     fresh
-      ? { loadedAt: epochMilliseconds(), result: Result.ok(EMPTY_PAGE) }
+      ? {
+          loadedAt: epochMilliseconds(),
+          result: Result.ok({
+            ...EMPTY_PAGE,
+            place: { type: "reading", start: readStart(thread) },
+          }),
+        }
       : await loadThread(),
   );
   const [refreshing, startRefresh] = useTransition();
   const reload = () => {
     startRefresh(() => {
+      setFileDocuments(startFileDocuments());
       setLoad(loadThread());
     });
   };
@@ -181,6 +239,7 @@ const ThreadVisit = ({
   }
   return (
     <ThreadDrafts
+      commands={getChatCommands().of(session)}
       destination={{
         session: {
           signInId: session.signInId,
@@ -196,7 +255,7 @@ const ThreadVisit = ({
       shareId={fresh ? shareId : undefined}
     >
       <ThreadMatter value={matterId}>
-        <ThreadSteps value={{ source, threadId, links, fresh }}>
+        <ThreadSteps value={{ source, threadId, links, fileDocuments, fresh }}>
           <Suspense fallback={<Loader style={styles.fill} />}>
             <LoadedThread
               load={load}
@@ -204,6 +263,7 @@ const ThreadVisit = ({
               onReload={reload}
               refreshing={refreshing}
               shareInHeader={shareInHeader}
+              soughtCommentId={soughtCommentId}
               source={source}
               threadId={threadId}
             />
@@ -220,6 +280,7 @@ const LoadedThread = ({
   onReload,
   refreshing,
   shareInHeader,
+  soughtCommentId,
   source,
   threadId,
 }: {
@@ -228,6 +289,7 @@ const LoadedThread = ({
   onReload: () => void;
   refreshing: boolean;
   shareInHeader: boolean;
+  soughtCommentId: string | undefined;
   source: AccessTokenSource;
   threadId: string;
 }) => {
@@ -254,6 +316,7 @@ const LoadedThread = ({
       onReload={onReload}
       refreshing={refreshing}
       shareInHeader={shareInHeader}
+      soughtCommentId={soughtCommentId}
       source={source}
       threadId={threadId}
     />
@@ -324,6 +387,7 @@ const ThreadEnd = ({
   const { live } = turn;
   return (
     <View style={styles.live}>
+      <ThreadCommentsStatus />
       {live === null ? null : (
         <LiveTurnView accepted={turn.accepted} self={self} turn={live} />
       )}
@@ -359,23 +423,122 @@ const ThreadEnd = ({
   );
 };
 
+/**
+ * A conversation with nothing in it yet is the web's new chat: the mark, the
+ * greeting and the message box together, centred, not a card over a box at
+ * the bottom. A chat shared with the reader always holds what was shared, so
+ * it never opens as one; nor does one the server stores, whose first message
+ * may still wait in its queue.
+ */
+const opensAsNewChat = ({
+  cursor,
+  live,
+  seat,
+  shown,
+  stored,
+}: {
+  cursor: string | null;
+  live: LiveTurn | null;
+  seat: ChatThreadSeat;
+  shown: readonly ChatEntry[];
+  stored: boolean;
+}): boolean =>
+  !stored &&
+  shown.length === 0 &&
+  live === null &&
+  cursor === null &&
+  seat.type === "owner";
+
+/**
+ * The stored messages shown beside the live turn. A turn that resumes a paused
+ * message adds to it, so the stored message stays; any other live turn stands
+ * in for its stored copy, and for the failed answer it replaces, an edit for
+ * every message from the edited one.
+ */
+const shownBeside = (
+  entries: readonly ChatEntry[],
+  live: LiveTurn | null,
+): readonly ChatEntry[] =>
+  shownBeforeEdit(entries, live?.truncates).filter(
+    (entry) =>
+      entry.id === live?.continues ||
+      (entry.id !== live?.answer.messageId &&
+        entry.id !== live?.question?.id &&
+        entry.id !== live?.replaces),
+  );
+
+/** Every message on screen: the live turn shows its own question. */
+const messageIdsOf = (
+  shown: readonly ChatEntry[],
+  live: LiveTurn | null,
+): string[] => {
+  const question = live?.question;
+  const ids = shown.map(({ id }) => id);
+  return question === undefined ? ids : [...ids, question.id];
+};
+
+/** Brings a message into view, or with none the end of the chat. */
+const revealMessage = (
+  list: ReadingAnchoredListHandle | null,
+  live: LiveTurn | null,
+  messageId: string | null,
+): void => {
+  // The live turn, with its question, is below every row.
+  if (messageId === null || messageId === live?.question?.id) {
+    list?.scrollToStart();
+  } else {
+    list?.scrollToRow(messageId);
+  }
+};
+
+type ThreadEntryProps = {
+  entry: ChatEntry;
+  onLongPress: (() => void) | undefined;
+  onRetry: (() => void) | undefined;
+};
+
+/** A message, then the drafts it wrote, each opening its pages, and what was
+ *  said about an answer replaced after it. */
+const ThreadEntry = ({ entry, onLongPress, onRetry }: ThreadEntryProps) => {
+  const message = (
+    <ChatMessage entry={entry} onLongPress={onLongPress} onRetry={onRetry} />
+  );
+  return (
+    <>
+      {entry.drafts.length === 0 ? (
+        message
+      ) : (
+        <View style={styles.live}>
+          {message}
+          <ChatDraftDocuments drafts={entry.drafts} />
+        </View>
+      )}
+      <EarlierVersionComments afterMessageId={entry.id} />
+    </>
+  );
+};
+
+type ThreadMessagesProps = {
+  firstPage: ChatMessagesPage;
+  matterId: string | undefined;
+  onReload: () => void;
+  refreshing: boolean;
+  shareInHeader: boolean;
+  soughtCommentId: string | undefined;
+  source: AccessTokenSource;
+  threadId: string;
+};
+
 const ThreadMessages = ({
   firstPage,
   matterId,
   onReload,
   refreshing,
   shareInHeader,
+  soughtCommentId,
   source,
   threadId,
-}: {
-  firstPage: ChatMessagesPage;
-  matterId: string | undefined;
-  onReload: () => void;
-  refreshing: boolean;
-  shareInHeader: boolean;
-  source: AccessTokenSource;
-  threadId: string;
-}) => {
+}: ThreadMessagesProps) => {
   const t = useTranslations("chat");
   const colors = useAppColors();
   const { end } = useSession();
@@ -390,15 +553,19 @@ const ThreadMessages = ({
     self,
     shared,
   } = useThreadSeat({ firstPage, source });
-  const { cursor, entries, loadOlder, older, setEntries, showLatest } =
-    useLoadedMessages({
-      firstPage,
-      matterId,
-      onOlder: readOlder,
-      source,
-      threadId,
-    });
+  const { accepted, commands } = useThreadDrafts();
+  const messages = useLoadedMessages({
+    commands,
+    firstPage,
+    matterId,
+    onOlder: readOlder,
+    source,
+    threadId,
+  });
+  const { cursor, entries, loadOlder, older, place, setEntries, showLatest } =
+    messages;
   const [anonymized, setAnonymized] = useState(firstPage.usedAnonymization);
+  const [stored, setStored] = useState(firstPage.stored);
   const [pending, setPending] = useState(firstPage.pendingInput);
   const [storedTurnId, setStoredTurnId] = useState(firstPage.activeTurnId);
   const [retry, setRetry] = useState(firstPage.retry);
@@ -406,8 +573,8 @@ const ThreadMessages = ({
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const listHandle = useRef<ReadingAnchoredListHandle>(null);
   const startRead = useNewestRead();
-  const { accepted } = useThreadDrafts();
   const turn = useChatTurn({
+    commands,
     onDraftAccepted: accepted,
     activeTurnId: firstPage.activeTurnId,
     activeTurnSteering: firstPage.activeTurnSteering,
@@ -421,6 +588,9 @@ const ThreadMessages = ({
       setInputNotice(undefined);
       return true;
     },
+    onStartUnread: messages.readStartAgain,
+    place,
+    seat: seat.type,
     source,
     threadId,
   });
@@ -432,16 +602,9 @@ const ThreadMessages = ({
     source,
     threadId,
   });
-  // A turn that resumes a paused message adds to it, so the stored message
-  // stays; any other live turn stands in for its stored copy, and for the
-  // failed answer it replaces, an edit for every message from the edited one.
-  const shown = shownBeforeEdit(entries, live?.truncates).filter(
-    (entry) =>
-      entry.id === live?.continues ||
-      (entry.id !== live?.answer.messageId &&
-        entry.id !== live?.question?.id &&
-        entry.id !== live?.replaces),
-  );
+  const shown = shownBeside(entries, live);
+  const isNew = opensAsNewChat({ cursor, live, seat, shown, stored });
+  useAppReturn(isNew ? messages.readStartAnew : null);
   // Only the thread's latest answer is answered again, and only while no
   // turn runs.
   const retryFor = (entry: ChatEntry) =>
@@ -454,20 +617,10 @@ const ThreadMessages = ({
           turn.regenerate(retry);
         };
 
-  const messageOf = (entry: ChatEntry) => (
-    <ChatMessage
-      entry={entry}
-      onLongPress={actsOn(entry) ? edits.longPressOf(entry) : undefined}
-      onRetry={retryFor(entry)}
-    />
-  );
+  const readOlderPage = () => {
+    void loadOlder();
+  };
 
-  /**
-   * Answers what the paused turn waits for. When the server does not take
-   * the answer, the thread is read again: a turn answered elsewhere no
-   * longer waits for this one, and the run that answer started is followed;
-   * a turn still waiting keeps its card, which says the answer failed.
-   */
   /**
    * Reads the thread again and shows it as stored; `null` when it could not
    * be read (a lost sign-in ends the session).
@@ -489,6 +642,7 @@ const ThreadMessages = ({
       return latest.value;
     }
     showLatest(latest.value);
+    setStored(latest.value.stored);
     setAnonymized(latest.value.usedAnonymization);
     setPending(latest.value.pendingInput);
     setStoredTurnId(latest.value.activeTurnId);
@@ -500,7 +654,10 @@ const ThreadMessages = ({
     void showStoredThread();
   });
 
-  /** The server did not take an answer to `asked`: the thread says why. */
+  /**
+   * The server did not take an answer to `asked`: a turn answered elsewhere is
+   * followed, and one still waiting keeps its card, which says it failed.
+   */
   const answerRefused = (
     asked: Exclude<PendingInput, { type: "elsewhere" }>,
   ) => {
@@ -584,119 +741,121 @@ const ThreadMessages = ({
     turn,
   });
 
-  // A conversation with nothing in it yet is the web's new chat: the mark,
-  // the greeting and the message box together, centred, not a card over a
-  // box at the bottom. A chat shared with the reader always holds what was
-  // shared, so it never opens as one.
-  if (
-    shown.length === 0 &&
-    live === null &&
-    cursor === null &&
-    seat.type === "owner"
-  ) {
-    return <EmptyThreadLanding turn={turn} />;
+  if (isNew) {
+    return <EmptyThreadLanding place={place} turn={turn} />;
   }
 
   return (
-    <View style={styles.fill}>
-      <ChatThreadShareBar
-        access={access}
-        inHeader={shareInHeader}
-        matterId={matterId}
-        seat={seat}
-        source={source}
-        stored={entries.length > 0}
-        threadId={threadId}
-      />
-      <View style={styles.listFrame}>
-        <ReadingAnchoredList
-          contentContainerStyle={styles.content}
-          data={[...shown].reverse()}
-          handle={listHandle}
-          inverted
-          keyExtractor={(entry) => entry.id}
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-          // Inverted, the footer sits above the oldest message.
-          ListFooterComponent={
-            <PagingFooter
-              label={t("loadOlderFailed")}
-              onRetry={() => {
-                void loadOlder();
-              }}
-              state={older}
-            />
-          }
-          // And the header below the newest.
-          ListHeaderComponent={
-            <ThreadEnd
-              answerable={actsOn(pausedEntryOf(entries, pending))}
-              inputNotice={inputNotice}
-              onAnswer={answer}
-              onRefresh={refreshPending}
-              pending={pending}
-              self={self}
-              source={source}
-              storedTurnId={storedTurnId}
-              threadId={threadId}
-              turn={turn}
-            />
-          }
-          onAwayFromStartChange={setAwayFromLatest}
-          onEndReached={() => {
-            void loadOlder();
-          }}
-          onEndReachedThreshold={0.5}
-          refreshControl={
-            <RefreshControl
-              // Remounting the transcript aborts the request. Wait until the
-              // server has named a turn that the new view can rejoin.
-              onRefresh={turn.busy && !turn.accepted ? undefined : onReload}
-              refreshing={refreshing}
-              tintColor={colors.muted}
-            />
-          }
-          renderItem={({ item }) =>
-            item.drafts.length === 0 ? (
-              messageOf(item)
-            ) : (
-              // The drafts the answer wrote follow it, each opening its pages.
-              <View style={styles.live}>
-                {messageOf(item)}
-                <ChatDraftDocuments drafts={item.drafts} />
-              </View>
-            )
-          }
+    <ThreadCommentsProvider
+      loaded={{
+        hasOlder: cursor !== null,
+        messageIds: messageIdsOf(shown, live),
+      }}
+      sought={soughtCommentId}
+      source={source}
+      stored={stored}
+      threadId={threadId}
+    >
+      <View style={styles.fill}>
+        <ChatThreadShareBar
+          access={access}
+          inHeader={shareInHeader}
+          matterId={matterId}
+          seat={seat}
+          source={source}
+          stored={entries.length > 0}
+          threadId={threadId}
         />
-        {awayFromLatest ? (
-          <ScrollToLatestButton
-            onPress={() => {
-              listHandle.current?.scrollToStart();
+        <View style={styles.listFrame}>
+          <SoughtComment
+            loadOlder={readOlderPage}
+            older={older}
+            reveal={(messageId) => {
+              revealMessage(listHandle.current, live, messageId);
             }}
           />
-        ) : null}
+          <ReadingAnchoredList
+            contentContainerStyle={styles.content}
+            data={shown.toReversed()}
+            handle={listHandle}
+            inverted
+            keyExtractor={(entry) => entry.id}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            // Inverted, the footer sits above the oldest message.
+            ListFooterComponent={
+              <PagingFooter
+                label={t("loadOlderFailed")}
+                onRetry={readOlderPage}
+                state={older}
+              />
+            }
+            // And the header below the newest.
+            ListHeaderComponent={
+              <ThreadEnd
+                answerable={actsOn(pausedEntryOf(entries, pending))}
+                inputNotice={inputNotice}
+                onAnswer={answer}
+                onRefresh={refreshPending}
+                pending={pending}
+                self={self}
+                source={source}
+                storedTurnId={storedTurnId}
+                threadId={threadId}
+                turn={turn}
+              />
+            }
+            onAwayFromStartChange={setAwayFromLatest}
+            onEndReached={readOlderPage}
+            onEndReachedThreshold={0.5}
+            refreshControl={
+              <RefreshControl
+                // Remounting the transcript aborts the request. Wait until the
+                // server has named a turn that the new view can rejoin.
+                onRefresh={turn.busy && !turn.accepted ? undefined : onReload}
+                refreshing={refreshing}
+                tintColor={colors.muted}
+              />
+            }
+            renderItem={({ item }) => (
+              <ThreadEntry
+                entry={item}
+                onLongPress={actsOn(item) ? edits.longPressOf(item) : undefined}
+                onRetry={retryFor(item)}
+              />
+            )}
+          />
+          {awayFromLatest ? (
+            <ScrollToLatestButton
+              onPress={() => {
+                listHandle.current?.scrollToStart();
+              }}
+            />
+          ) : null}
+        </View>
+        <ThreadBottom
+          editForm={edits.form}
+          markFailure={markFailure}
+          matterId={matterId}
+          onQueue={queue}
+          onSend={send}
+          onSteer={steer}
+          onSentByServer={followServerTurn}
+          place={place}
+          queuedRightsOf={queuedRightsOf}
+          seat={seat}
+          personOf={personOf}
+          questionPlaceholder={placeholderKey && t(placeholderKey)}
+          self={self}
+          shared={shared}
+          source={source}
+          steerOffered={steerOffered}
+          threadId={threadId}
+          turn={turn}
+          waiting={pending !== null}
+        />
       </View>
-      <ThreadBottom
-        editForm={edits.form}
-        markFailure={markFailure}
-        matterId={matterId}
-        onQueue={queue}
-        onSend={send}
-        onSteer={steer}
-        onSentByServer={followServerTurn}
-        queuedRightsOf={queuedRightsOf}
-        seat={seat}
-        personOf={personOf}
-        questionPlaceholder={placeholderKey && t(placeholderKey)}
-        self={self}
-        shared={shared}
-        source={source}
-        steerOffered={steerOffered}
-        threadId={threadId}
-        turn={turn}
-        waiting={pending !== null}
-      />
-    </View>
+    </ThreadCommentsProvider>
   );
 };
 
@@ -714,6 +873,7 @@ const ThreadBottom = ({
   onSend,
   onSteer,
   onSentByServer,
+  place,
   queuedRightsOf,
   questionPlaceholder,
   seat,
@@ -733,6 +893,7 @@ const ThreadBottom = ({
   onSend: ReturnType<typeof sendRoutingOf>["send"];
   onSteer: ReturnType<typeof sendRoutingOf>["steer"];
   onSentByServer: () => void;
+  place: ChatPlace;
   queuedRightsOf: (senderUserId: string) => QueuedMessageRights;
   /** What the box asks for while a message answers a question. */
   questionPlaceholder: string | undefined;
@@ -748,7 +909,7 @@ const ThreadBottom = ({
 }) => {
   const t = useTranslations("chat");
   const tShare = useTranslations("chat.share");
-  const { drafts } = useThreadDrafts();
+  const { commands, drafts } = useThreadDrafts();
   const markFailureNotice =
     markFailure === null ? null : (
       <View style={styles.markFailure}>
@@ -784,7 +945,11 @@ const ThreadBottom = ({
             threadId={threadId}
           />
         ) : null}
+        {seat.type === "owner" && !turn.busy && !waiting ? (
+          <ChatBackgroundTasks source={source} threadId={threadId} />
+        ) : null}
         <ChatQueueList
+          commands={commands}
           onEdit={drafts.handBack}
           onSentByServer={onSentByServer}
           rightsOf={queuedRightsOf}
@@ -794,6 +959,7 @@ const ThreadBottom = ({
           thread={queueThreadOf({ busy: turn.busy, steerOffered, waiting })}
           threadId={threadId}
         />
+        <ChatRunsOn place={place} seat={seat.type} />
         <ChatComposer
           busy={turn.busy}
           canStop={turn.canStop}
@@ -814,19 +980,22 @@ const ThreadBottom = ({
 };
 
 /**
- * The thread's loaded messages, oldest first, and the cursor of the page
- * before them. `loadOlder` puts that page in front; `showLatest` shows the
+ * The thread's loaded messages, oldest first, the cursor of the page before
+ * them, and where its next message runs. `loadOlder` puts that page in front; `showLatest` shows the
  * latest page read again as the server holds it now: a message it no
  * longer holds leaves, and paging starts again from the page's cursor when
  * nothing loaded is known to come before it.
  */
 const useLoadedMessages = ({
+  commands,
   firstPage,
   matterId,
   onOlder,
   source,
   threadId,
 }: {
+  /** Hears which messages the server stores. */
+  commands: ChatCommandLedger;
   firstPage: ChatMessagesPage;
   matterId: string | undefined;
   /** Hears who each older page names. */
@@ -838,8 +1007,20 @@ const useLoadedMessages = ({
   const [entries, setEntries] = useState(firstPage.entries);
   const [cursor, setCursor] = useState(firstPage.olderCursor);
   const [older, setOlder] = useState<PagingState>("idle");
+  const { place, readAgain, readAnew, setPlace } = useChatPlace({
+    first: firstPage.place,
+    readStart: async () => await readStart({ end, matterId, source, threadId }),
+  });
+
+  const hearStored = (page: Pick<ChatMessagesPage, "shown">) => {
+    commands.stored(page.shown);
+  };
+  useMountEffect(() => {
+    hearStored(firstPage);
+  });
 
   const showLatest = (page: ChatMessagesPage) => {
+    hearStored(page);
     // The entries' update runs before the cursor's, as its hook comes
     // first, so the cursor's reads whether the page stands alone.
     let standalone = false;
@@ -849,6 +1030,7 @@ const useLoadedMessages = ({
       return next.entries;
     });
     setCursor((current) => (standalone ? page.olderCursor : current));
+    setPlace(page.place);
   };
 
   const loadOlder = async () => {
@@ -864,6 +1046,7 @@ const useLoadedMessages = ({
       threadId,
     });
     if (Result.isOk(page)) {
+      hearStored(page.value);
       setEntries((loaded) => prependOlderPage(loaded, page.value.entries));
       onOlder(page.value.authorship);
       setCursor(page.value.olderCursor);
@@ -877,7 +1060,17 @@ const useLoadedMessages = ({
     setOlder("failed");
   };
 
-  return { cursor, entries, loadOlder, older, setEntries, showLatest };
+  return {
+    cursor,
+    entries,
+    loadOlder,
+    older,
+    place,
+    readStartAgain: readAgain,
+    readStartAnew: readAnew,
+    setEntries,
+    showLatest,
+  };
 };
 
 /** What the thread is doing, as Send now on a queued message reads it. */
@@ -1096,14 +1289,19 @@ const LiveTurnView = ({
   return (
     <View style={styles.live}>
       {turn.question === undefined ? null : (
-        <ChatMessage
-          entry={namedOwn(turn.question, self)}
-          uploading={uploading}
-        />
+        <>
+          <ChatMessage
+            entry={namedOwn(turn.question, self)}
+            uploading={uploading}
+          />
+          <EarlierVersionComments afterMessageId={turn.question.id} />
+        </>
       )}
-      {/* A run that retries before it writes anything still says so. */}
+      {/* A run that retries or goes silent before it writes anything still
+          says so. */}
       {answer.blocks.length === 0 &&
-      answer.localRunNotices === undefined ? null : (
+      answer.localRunNotices === undefined &&
+      answer.localRunSilent === undefined ? null : (
         <ChatMessage entry={answer} live={status === "streaming"} />
       )}
       {status === "streaming" ? (
@@ -1128,8 +1326,10 @@ const LiveTurnView = ({
 
 /** Centered greeting and composer for a brand-new conversation. */
 const EmptyThreadLanding = ({
+  place,
   turn,
 }: {
+  place: ChatPlace;
   turn: ReturnType<typeof useChatTurn>;
 }) => {
   const t = useTranslations("chat");
@@ -1145,14 +1345,17 @@ const EmptyThreadLanding = ({
             {t("greetingSubtitle")}
           </Text>
         </View>
-        <ChatComposer
-          busy={turn.busy}
-          canStop={turn.canStop}
-          onSend={turn.send}
-          onSteer={undefined}
-          onStop={turn.stop}
-          sendError={turn.sendError}
-        />
+        <View>
+          <ChatRunsOn place={place} seat="owner" />
+          <ChatComposer
+            busy={turn.busy}
+            canStop={turn.canStop}
+            onSend={turn.send}
+            onSteer={undefined}
+            onStop={turn.stop}
+            sendError={turn.sendError}
+          />
+        </View>
       </View>
     </View>
   );

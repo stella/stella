@@ -8,6 +8,7 @@ import { encodePaginationCursor } from "@/api/lib/pagination";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { withAllowedSenderWorkflow } from "@/api/tests/helpers/allowed-sender-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
@@ -21,16 +22,19 @@ testPostgresWriteWorkflow(
         // Listing has no durable mutation. Observe the page loaded from storage
         // before projection, and independently recheck permissions and grants.
         const pages: unknown[] = [];
-        const safeDb: typeof actor.safeDb = async (run, retry) => {
-          const result = await actor.safeDb(run, retry);
-          if (result.isOk()) {
-            const page = structuredClone(result.value);
-            ok(isRecord(page) && isUnknownArray(page["matterRows"]));
-            // Senders sharing a matter tie on the only sort key.
-            pages.push({ ...page, matterRows: new Set(page["matterRows"]) });
-          }
-          return result;
-        };
+        const safeDb = interceptSafeDb(
+          actor.safeDb,
+          (run) => async (fn, retry) => {
+            const result = await run(fn, retry);
+            if (result.isOk()) {
+              const page = structuredClone(result.value);
+              ok(isRecord(page) && isUnknownArray(page["matterRows"]));
+              // Senders sharing a matter tie on the only sort key.
+              pages.push({ ...page, matterRows: new Set(page["matterRows"]) });
+            }
+            return result;
+          },
+        );
         const input = (cursor?: string) =>
           createTestHandlerContext<Parameters<typeof list.handler>[0]>({
             ...actor,

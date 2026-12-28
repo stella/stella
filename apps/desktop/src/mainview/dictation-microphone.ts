@@ -35,7 +35,7 @@ export const MICROPHONE_LEVEL_EVENT = "dictation-microphone-level";
 export const MICROPHONE_TEST_ENDED_EVENT = "dictation-microphone-test-ended";
 
 /** The quietest level the meter shows; `FLOOR_DB` sits below it. */
-const METER_FLOOR_DB = -60;
+export const METER_FLOOR_DB = -60;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -81,10 +81,6 @@ export const selectedMicrophone = (snapshot: MicrophonesSnapshot) =>
 /** The device id a change to `value` stores; null for the system default. */
 export const microphoneChoice = (value: string) =>
   value === SYSTEM_DEFAULT ? null : value;
-
-/** How full the meter is for `db`, from 0 to 1. */
-export const meterFraction = (db: number) =>
-  Math.min(1, Math.max(0, (db - METER_FLOOR_DB) / -METER_FLOOR_DB));
 
 /** The status line's message key under `dictation.microphone`, if any. */
 export const testMessage = (level: MicrophoneLevel | null) => {

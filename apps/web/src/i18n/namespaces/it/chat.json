@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Accessi che otterrà",
-    "accessReadSearch": "Accesso in lettura e ricerca",
     "approve": "Approva",
     "codeLabel": "Inserisci il codice mostrato dal tuo agente",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lettura e ricerca",
     "connectedDescription": "Torna al tuo agente per continuare.",
     "connectedTitle": "Il tuo agente è connesso",
-    "description": "Un agente AI sta richiedendo l’accesso al tuo spazio di lavoro stella per tuo conto. Approva solo se sei stato tu ad avviare la richiesta.",
+    "description": "stella non conosce il nome di questa app. Approva solo un codice che hai richiesto tu.",
     "error": "Si è verificato un problema. Riprova.",
     "errorExpired": "Questa richiesta è scaduta. Avvia di nuovo la connessione dal tuo agente.",
     "errorInvalid": "Il codice non sembra corretto. Controllalo e riprova.",
@@ -53,7 +51,8 @@
     "rewriting": "Riscrittura del testo in corso…"
   },
   "aiDisclosure": {
-    "caseLaw": "Le sintesi, le note e le analisi AI delle decisioni giudiziarie sono generate da stella, non sono avallate dalle autorità giudiziarie e non rappresentano il ragionamento delle autorità stesse; sono strumenti di supporto per i professionisti legali, e il testo della decisione resta la fonte di riferimento."
+    "caseLaw": "Le sintesi, le note e le analisi AI delle decisioni giudiziarie sono generate da stella, non sono avallate dalle autorità giudiziarie e non rappresentano il ragionamento delle autorità stesse; sono strumenti di supporto per i professionisti legali, e il testo della decisione resta la fonte di riferimento.",
+    "title": "Scritto dall’AI"
   },
   "capabilityActions": {
     "aiMissing": "L’AI non è configurata.",
@@ -197,6 +196,12 @@
       "externalMcpDescription": "Verranno inviate solo le informazioni necessarie per questa chiamata allo strumento.",
       "externalMcpQuestion": "stella può inviare questa richiesta a {provider}?",
       "externalMcpToolQuestion": "stella può eseguire «{tool}» in {provider}?",
+      "memory": {
+        "noMatter": "Non verrà salvato: questa chat non ha una pratica",
+        "onlyYou": "Le mie note, visibili solo a te",
+        "replaces": "Sostituisce",
+        "savedIn": "Salvato in"
+      },
       "searchAllPastChatsDescription": "Questa ricerca include anche le tue chat su altre pratiche.",
       "searchAllPastChatsQuestion": "Cercare in tutte le tue chat?",
       "uploadedDocumentPlaceholder": "(documento caricato)"
@@ -212,6 +217,10 @@
       "placeholder": "La tua risposta",
       "replyPlaceholder": "Rispondi o scegli un'opzione qui sopra",
       "rerun": "Riesegui da qui",
+      "rerunRefused": "La nuova risposta non è stata accettata. La chat ora mostra ciò che è salvato; riprova.",
+      "rerunRefusedHistoryChanged": "La chat è cambiata mentre la nuova risposta veniva inviata. Ora mostra ciò che è salvato; invia di nuovo la risposta.",
+      "rerunRefusedTargetMissing": "Questa domanda non è più nella chat, quindi non è possibile rispondere di nuovo.",
+      "rerunRefusedTurnRunning": "Non è possibile inviare la nuova risposta mentre un’altra è in corso. Riprova quando sarà terminata.",
       "submit": "Invia risposte",
       "waitsForOthers": "In attesa delle altre risposte"
     },
@@ -267,6 +276,14 @@
     "chatAbout": "Parlane in chat",
     "choosePromptImprovementStrategy": "Opzioni di miglioramento del prompt",
     "commandsSection": "Comandi",
+    "comments": {
+      "cannotOpenYet": "{names}: ancora nessun accesso a questa chat.",
+      "earlierVersion": "Commenti su una versione precedente della risposta",
+      "notSharedYet": "Non ancora condivisa",
+      "onlyPeople": "Chiunque abbia accesso a questa chat può leggere il tuo commento. Il commento non viene inviato all’AI.",
+      "shareAndComment": "Condividi in lettura e commenta",
+      "shareExplained": "La condivisione mostra tutta la chat, anche i messaggi successivi. L’AI smette quindi di usare qui la tua memoria personale e i tuoi connettori."
+    },
     "composer": {
       "waitForChat": "Attendi che la chat sia pronta per l’invio."
     },
@@ -388,6 +405,8 @@
     "dictationDenied": "La dettatura richiede il microfono. Consentilo per questo sito nel browser.",
     "dictationFailed": "Non è stato possibile trascrivere la registrazione. Riprova.",
     "dictationFinish": "Dettatura terminata",
+    "dictationMicrophoneEnded": "Il microfono ha smesso di funzionare. La registrazione fatta finora è in fase di trascrizione.",
+    "dictationMicrophoneMuted": "Il microfono è disattivato. Riattivalo per continuare a dettare.",
     "dictationNoMicrophone": "Nessun microfono trovato. Collega un microfono e riprova.",
     "dictationSilent": "Non è stato rilevato alcun parlato.",
     "dictationTranscribing": "Trascrizione in corso…",
@@ -418,6 +437,12 @@
     "extractingContent": "Estrazione del contenuto…",
     "fileThreadRebound": "La chat di questo file è stata avviata in un’altra sessione. Il tuo messaggio è stato conservato; invialo di nuovo per continuare lì.",
     "fileTooLarge": "Il file supera il limite di {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {# file non è stato aggiunto} many {# file non sono stati aggiunti} other {# file non sono stati aggiunti}}",
+      "tooLarge": "Un file può pesare al massimo {maxSize}.",
+      "tooMany": "Un messaggio può contenere al massimo {count} file.",
+      "unreadable": "stella non può leggere questo tipo di file."
+    },
     "focusSuggestion": "Suggerimento di focus: {topic}",
     "folioCitationFallback": "p. {n}",
     "forkFromHere": "Inizia una nuova chat da qui",
@@ -440,8 +465,7 @@
         "powerpoint": "Presentazione",
         "text": "File di testo",
         "word": "Documento Word"
-      },
-      "showLess": "Mostra meno"
+      }
     },
     "generatedView": "Vista generata",
     "generatedViewDrill": "Cerca decisioni con il filtro autorità giudiziaria {court} e anno {year}.",
@@ -451,7 +475,8 @@
     "history": {
       "matterUnavailable": "Questa pratica non è disponibile",
       "older": "Meno recenti",
-      "previous7Days": "Ultimi 7 giorni"
+      "previous7Days": "Ultimi 7 giorni",
+      "search": "Cerca nelle chat"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -527,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {e # altro file} many {e altri # file} other {e altri # file}}",
       "approvalPaths": "File e cartelle",
       "approvalScopeUnknown": "Non si sa quali file siano interessati né cos’altro venga consentito.",
+      "backgroundStopFailed": "{count, plural, one {Non è stato possibile interrompere # attività in background} many {Non è stato possibile interrompere # attività in background} other {Non è stato possibile interrompere # attività in background}}",
+      "backgroundStopUndelivered": "Il tuo computer si è disconnesso prima di confermare l'interruzione. {count, plural, one {# attività in background potrebbe essere ancora in esecuzione lì.} many {# attività in background potrebbero essere ancora in esecuzione lì.} other {# attività in background potrebbero essere ancora in esecuzione lì.}}",
+      "backgroundStopping": "{count, plural, one {Interruzione di # attività in background…} many {Interruzione di # attività in background…} other {Interruzione di # attività in background…}}",
       "backgroundTasks": "{count, plural, one {# attività in background in esecuzione} many {# attività in background in esecuzione} other {# attività in background in esecuzione}}",
       "desktopSettingsSteps": "In stella desktop sul tuo computer, apri Impostazioni › Generale › Abbonamenti AI.",
+      "errorAccessEnded": "Il tuo accesso a una pratica di questa chat o agli agenti sul tuo computer è terminato, quindi l’agente si è fermato. Rivolgiti a un amministratore se ti serve ancora.",
       "errorActionsUnchecked": "L’agente di programmazione sul tuo computer non è riuscito a verificare alcune delle sue azioni, che quindi non sono state eseguite. Scegli un’altra opzione in Permessi in modo che ti chieda conferma, poi invia di nuovo.",
       "errorFailed": "L’agente sul tuo computer ha terminato questo turno senza indicarne il motivo. Riprova.",
       "errorFolderUnavailable": "La cartella collegata a questa chat non è disponibile sul tuo computer. Controllala in stella desktop, poi invia di nuovo.",
@@ -541,7 +570,9 @@
       "errorRelinked": "stella desktop è stata collegata di nuovo sul tuo computer, quindi questa richiesta si è interrotta. Inviala di nuovo.",
       "errorRestoring": "Il tuo computer sta ancora annullando le modifiche ai file. Invia di nuovo tra un momento.",
       "errorToolsUnavailable": "L’agente di programmazione sul tuo computer non è riuscito a collegarsi agli strumenti di stella, quindi questa richiesta non è stata eseguita. Verifica che il tuo computer possa raggiungere stella, poi riprova.",
+      "errorTurnedOff": "«Agenti sul tuo computer» è stato disattivato, quindi l’agente si è fermato. Attiva l’opzione nelle impostazioni, poi riprova.",
       "errorUnavailable": "Il tuo computer ha interrotto l’esecuzione di questa richiesta. Verifica che stella desktop sia aperta e connessa, poi riprova.",
+      "errorUnlinked": "Il tuo computer è stato scollegato da stella, quindi l’agente su di esso si è fermato. Ricollegalo in stella desktop, poi riprova.",
       "filesNotShared": "I file che non è stato possibile condividere restano sul tuo computer: {fileNames}",
       "folderApprovalDescription": "Consenti a {harness} di lavorare in «{folder}» sul tuo computer. Può leggere, modificare ed eliminare i file al suo interno, e i file che alleghi vi vengono copiati.",
       "folderApprove": "Consenti in {folder}",
@@ -567,6 +598,7 @@
         "retrying": "Il modello non risponde. L’agente di programmazione sul tuo computer sta riprovando.",
         "retryingAttempt": "Il modello non risponde. L’agente di programmazione sul tuo computer sta riprovando (tentativo {attempt, number} di {maxAttempts, number}).",
         "signInEnding": "L’agente di programmazione sul tuo computer ti chiederà di accedere di nuovo tra il {from} e il {until}. Prima di allora, accedi tramite stella desktop.",
+        "silent": "L’agente di programmazione sul tuo computer non invia nulla da un po’. Potrebbe essere ancora al lavoro.",
         "skillsUnavailable": "Non è stato possibile caricare le tue skill per questo messaggio, quindi l’agente ha lavorato senza."
       },
       "permissionAboveLimit": "Non consentito dalla tua organizzazione",
@@ -622,7 +654,7 @@
     },
     "makeSkill": {
       "command": "Crea una skill da questa conversazione",
-      "drafted": "Bozza della skill pronta. Controllala, poi attivala.",
+      "drafted": "Bozza della skill pronta. Controllala, poi pubblicala.",
       "drafting": "Creazione della bozza di una skill da questa conversazione…",
       "emptyThread": "Invia prima un messaggio: solo dopo si potrà creare una skill dalla conversazione.",
       "failed": "Non è stato possibile creare una skill da questa conversazione",
@@ -698,7 +730,7 @@
         "providerDefault": "Predefinito",
         "xhigh": "Molto alto"
       },
-      "newModel": "Nuovi",
+      "newModel": "Nuovo",
       "premiumCost": "Costo insolitamente alto",
       "recommendedHelpDescription": "Nessun altro modello utilizzabile è allo stesso tempo più economico e meglio valutato. I modelli troppo recenti per essere valutati sono contrassegnati come Nuovo. Qualità: <link>{benchmark} di LMArena</link> ({licence}); costo: prezzi di listino.",
       "recommendedHelpLabel": "Informazioni sui modelli consigliati",
@@ -768,12 +800,14 @@
       "editNeedsComposer": "Apri questa chat per modificare un messaggio in coda.",
       "heldByMember": "Coda in pausa.",
       "heldComputerAway": "In attesa del tuo computer: i messaggi in coda vengono inviati appena si connette.",
+      "heldComputerAwayExpired": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Riprendi la coda per riprovare.",
       "heldSendRefused": "Coda in pausa: non è stato possibile inviare il primo messaggio. Modificalo o rimuovilo, poi riprendi.",
       "heldTurnFailed": "Coda in pausa: l’ultima risposta non è riuscita. Riprendi per inviare il messaggio successivo.",
       "heldTurnInterrupted": "Coda in pausa: l’ultima risposta è stata interrotta. Riprendi per inviare il messaggio successivo.",
       "heldUsageLimit": "Coda in pausa: hai raggiunto il limite di utilizzo. Riprendi dopo il ripristino.",
       "noLongerQueued": "Quel messaggio non è più in coda.",
       "notSent": "Non è stato possibile inviarlo",
+      "notSentComputerAway": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Scegli «Invia ora» per riprovare.",
       "pause": "Metti in pausa la coda",
       "replaceDescription": "Questa chat è in attesa di una tua risposta. Inviare ora questo messaggio annulla la domanda o l’approvazione in attesa.",
       "replaceTitle": "Inviare ora questo messaggio?",
@@ -875,6 +909,7 @@
     "sendError": "Si è verificato un problema durante l’invio del messaggio. Contatta l’assistenza se l’errore persiste.",
     "sendErrorActiveFileNoText": "Il file aperto non contiene testo leggibile da stella. Chiudilo o apri un altro file.",
     "sendErrorActiveFileTooLarge": "Il file aperto è troppo grande per la chat. Chiudilo o apri un file più piccolo.",
+    "sendErrorAgentRunAtPlan": "Un’esecuzione dell’agente modifica i dati e questa chat è in modalità «{planLevel}». Scegli «{askLevel}» e invia di nuovo il messaggio.",
     "sendErrorAgentRunsDisabled": "Le esecuzioni dell’agente non sono disponibili qui. Contatta l’amministratore dello spazio di lavoro.",
     "sendErrorAnonymizationBlocked": "stella non è riuscita ad anonimizzare un allegato, quindi non è stato inviato nulla. Rimuovi il file o invia il messaggio senza anonimizzazione.",
     "sendErrorAnonymizationFailed": "stella non è riuscita ad anonimizzare questo messaggio, quindi non è stato inviato nulla. Riprova tra poco.",
@@ -894,6 +929,7 @@
     "sendErrorMessageEmpty": "Questo messaggio non contiene testo da inviare. Scrivi la tua domanda o allega un file, poi invia.",
     "sendErrorModelUnavailable": "Il modello AI configurato non è più disponibile. Chiedi all’amministratore di aggiornare il modello nelle impostazioni dell’organizzazione.",
     "sendErrorNotStarted": "La conversazione è ancora occupata. Attendi un momento e riprova.",
+    "sendErrorPdfHiddenText": "Un PDF contiene testo che non si vede e stella non è riuscita a escluderlo. Chiedi una copia pulita o invia il messaggio senza il file.",
     "sendErrorPreparationFailed": "Non è stato possibile preparare il tuo messaggio. Riapri la chat e riprova.",
     "sendErrorProviderBilling": "Il provider AI ha segnalato un problema di fatturazione. Contatta il tuo amministratore.",
     "sendErrorProviderCredentialsRejected": "Il provider AI ha rifiutato le credenziali configurate. Chiedi al tuo amministratore di verificare la chiave API nelle impostazioni dell’organizzazione.",
@@ -1059,6 +1095,8 @@
     "threadFiles": {
       "title": "File in questa chat"
     },
+    "threadGreeting": "Che cosa vuoi chiedere?",
+    "threadPlaceholder": "Scrivi la tua domanda",
     "tool": {
       "add_comment": "Aggiunta del commento",
       "add_matter_member": "Aggiungi membro alla pratica",
@@ -1079,6 +1117,7 @@
       "compare_versions": "Confronto delle versioni",
       "configure_template_fields": "Configura i campi del modello",
       "connect_connector": "Richiesta di connessione di un connettore",
+      "copy_documents_to_folder": "Copia dei file originali",
       "counterparty_check": "Verifica della controparte",
       "create-document": "Preparazione del documento",
       "create_matter_document": "Creazione del documento",
@@ -1254,7 +1293,6 @@
       "fetchedFrom": "da {source}",
       "sources": "Fonti",
       "toggleDescription": "Consenti al modello di cercare sul web pubblico e leggere pagine per questa conversazione.",
-      "toggleLabel": "Ricerca web",
       "toggleOff": "Disattiva la ricerca web",
       "toggleOn": "Attiva la ricerca web"
     },
@@ -1320,22 +1358,32 @@
     "backToCurrent": "Torna alla versione corrente",
     "basedOnCurrent": "Basata sulla revisione corrente",
     "clearComparison": "Annulla il confronto",
-    "commentFromEarlierRevision": "Scritto su una revisione precedente",
-    "comments": "Commenti",
-    "commentsEmpty": "Seleziona il testo nel corpo per commentarlo.",
+    "deleteProposal": "Elimina proposta",
+    "deleteProposalConsequence": "Le relative note vengono eliminate insieme. Questa azione non può essere annullata.",
+    "deleteProposalTitle": "Eliminare questa proposta?",
+    "exitFullScreen": "Esci da schermo intero",
     "namesFound": "Nomi trovati: {names}",
     "noNames": "Verifica completata, nessun nome trovato",
+    "noNoteChosen": "Scegli almeno una nota.",
     "noRevisions": "Nessuna revisione",
+    "noteDeleteFailed": "La nota non è stata eliminata. Riprova.",
+    "noteLimit": "Una proposta comprende al massimo {limit} note. Selezionate: {selected} di {open}.",
+    "noteNotPublished": "Questo testo non è ancora pubblicato. Potrai aggiungere una nota dopo la pubblicazione.",
+    "notePlaceholder": "Che cosa non va qui?",
+    "noteTextChanged": "Il testo è cambiato da quando è stata scritta questa nota.",
+    "noteTextRepeats": "Questo testo compare più volte nella versione pubblicata. Seleziona un passaggio più lungo.",
+    "notesEmpty": "Seleziona il testo nelle istruzioni, scegli Nota e scrivi che cosa non va.",
+    "proposalBeingPrepared": "È in preparazione una proposta.",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Nessuna sintesi",
     "proposals": "Proposte",
-    "proposalsEmpty": "Nessuna proposta",
     "proposeChange": "Proponi una modifica",
     "proposeFor": "Proponi una modifica a «{name}»",
+    "proposeFromNotes": "Prepara una proposta dalle note",
     "publishNow": "Pubblica ora",
     "publishOn": "Pubblica il {date}",
     "reject": "Rifiuta",
-    "resolveComment": "Risolvi",
+    "resolveNote": "Risolvi",
     "restoreRevision": "Ripristina questa revisione",
     "reviewAlreadyDecided": "Qualcun altro ha già deciso su questa proposta",
     "reviewAlreadyDecidedDescription": "Ora viene mostrato il suo stato attuale.",
@@ -1354,18 +1402,21 @@
     "statusScheduled": "Programmata",
     "submitForReview": "Invia in revisione",
     "suggestImprovements": "Suggerisci miglioramenti",
-    "suggestingImprovements": "Elaborazione dei suggerimenti…",
     "summaryLabel": "Sintesi",
     "summaryPlaceholder": "Che cosa cambia?",
-    "updateToCurrent": "Aggiorna alla versione corrente"
+    "takeOver": "Riporta nella bozza",
+    "takeOverDraftChanged": "La bozza contiene altre modifiche",
+    "takeOverDraftChangedDescription": "Le pubblichi o le scarti prima. La proposta le sovrascriverebbe.",
+    "takenOver": "Riportata nella bozza",
+    "updateToCurrent": "Aggiorna alla versione corrente",
+    "writtenInCloudInstead": "Scritto nel cloud, perché nessun computer di un membro se ne è occupato",
+    "writtenOnMemberComputer": "Scritto sul computer di un membro · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Usa le tue chiavi API di ricerca web perché la chat possa cercare sul web e leggere le pagine con il tuo account provider. Senza di esse, la chat usa le chiavi condivise della piattaforma, se disponibili. La lettura delle pagine funziona anche senza chiave; aggiungerne una alza i limiti di richieste.",
-      "fetchTitle": "Chiave per la lettura delle pagine (Jina)",
-      "platformFallback": "È in uso la chiave condivisa della piattaforma. Aggiungi la tua per usare il tuo account provider e la tua quota.",
-      "searchTitle": "Chiave del provider di ricerca (Tavily)",
-      "title": "Chiavi per la ricerca web"
+      "fetchDescription": "Legge pagine web per la chat. Funziona senza chiave; la tua aumenta i limiti.",
+      "searchDescription": "Cerca sul web per la chat."
     }
   }
 }

@@ -69,10 +69,12 @@ export const storeIngestedProjection = async ({
       .from(caseLawDecisions)
       .where(eq(caseLawDecisions.id, id))
       .limit(1);
+    const stored = await findIdentityRowTx(tx, { matchedBy: "id", id });
     return {
       existing:
-        (await findIdentityRowTx(tx, id)) ??
-        panic("Insert the fixture's row first"),
+        stored.type === "found"
+          ? stored.row
+          : panic("Insert the fixture's row first"),
       holdsDocument: held?.holdsDocument === true,
     };
   });

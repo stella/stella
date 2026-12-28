@@ -15,7 +15,7 @@ testPostgresWriteWorkflow(
       async ({
         context,
         skillId,
-        start,
+        copy,
         next,
         conflict,
         read,
@@ -23,13 +23,17 @@ testPostgresWriteWorkflow(
         saved,
       }) => {
         const edited = "Summarize the references.";
-        const edit = (base: Date) =>
+        const edit = (base: string) =>
           createTestHandlerContext<Parameters<typeof updateSkill.handler>[0]>({
             ...context,
-            body: { body: edited, expectedUpdatedAt: base.toISOString() },
+            body: { body: edited, expectedCopyVersion: base },
           });
 
-        const success = { id: skillId, updatedAt: next };
+        const success = {
+          copyVersion: copy.edited,
+          id: skillId,
+          updatedAt: next,
+        };
         const after = saved({
           body: edited,
           changes: {
@@ -42,14 +46,14 @@ testPostgresWriteWorkflow(
         await verify({
           read,
           before,
-          refused: edit(new Date(start.getTime() - 1)),
+          refused: edit(copy.unread),
           refusal: conflict,
-          retry: () => edit(start),
+          retry: () => edit(copy.first),
           replay: conflict,
           success,
           after,
         });
-        expect(await updateSkill.handler(edit(next))).toEqual(success);
+        expect(await updateSkill.handler(edit(copy.edited))).toEqual(success);
         expect(await read()).toEqual(after);
       },
     );

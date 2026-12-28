@@ -29,6 +29,7 @@ import type {
   PdfSigningStamp,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { env } from "@/api/env";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -60,7 +61,9 @@ import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspac
 
 /** The browser hands the deep link straight to the OS; two minutes is the
  *  whole window in which the desktop app has to come up and redeem it. */
-const PDF_SIGNING_HANDOFF_TTL_MS = DESKTOP_HANDOFF_LIFETIME_SECONDS * 1000;
+const pdfSigningHandoffTtlMs = () =>
+  (env.E2E_PDF_SIGNING_HANDOFF_SECONDS ?? DESKTOP_HANDOFF_LIFETIME_SECONDS) *
+  1000;
 
 /** The desktop dialog is modal: pick an identity, sign, done. */
 const PDF_SIGNING_SESSION_TTL_MS = 10 * 60 * 1000;
@@ -69,7 +72,7 @@ const expiryFromNow = (ttlMs: number) =>
   new Date(Temporal.Now.instant().epochMilliseconds + ttlMs);
 
 export const computePdfSigningHandoffExpiresAt = () =>
-  expiryFromNow(PDF_SIGNING_HANDOFF_TTL_MS);
+  expiryFromNow(pdfSigningHandoffTtlMs());
 
 const computePdfSigningSessionExpiresAt = () =>
   expiryFromNow(PDF_SIGNING_SESSION_TTL_MS);

@@ -2,7 +2,7 @@ import { describe, expect, jest, test } from "bun:test";
 
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
-import { APIError } from "@/lib/errors/api";
+import { APIError, toAPIError } from "@/lib/errors/api";
 import { UploadFileSizeError } from "@/lib/files/upload-file-validation";
 import { uploadFailureDisposition, UploadQueue } from "@/lib/upload-queue";
 
@@ -566,10 +566,38 @@ describe("retryFailed", () => {
     expect(doneEvents[1]!.failed).toHaveLength(0);
   });
 
+  // A conflict, and another organization open in the browser.
+  test.each([409, 412])(
+    "a file refused with %d is sent again by the person, not by the queue",
+    async (status) => {
+      const uploader = new ScriptedUploader();
+      const { queue, doneEvents } = harness(uploader, 5);
+
+      queue.enqueue(makeFiles("a"));
+      await flush();
+      uploader.rejectFile("a", httpError(status));
+      await flush();
+      expect(queue.getState()).toBe("done");
+      expect(uploader.callCount("a")).toBe(1);
+      expect(doneEvents[0]!.failed).toHaveLength(1);
+
+      queue.retryFailed();
+      await flush();
+      uploader.resolveFile("a");
+      await flush();
+      expect(doneEvents[1]!.completed).toHaveLength(1);
+    },
+  );
+
   test("classifies structured HTTP, network, and timeout failures", () => {
     expect(uploadFailureDisposition(httpError(400))).toBe("permanent");
     expect(uploadFailureDisposition(httpError(429))).toBe("retryable");
     expect(uploadFailureDisposition(httpError(503))).toBe("retryable");
+    const noAnswer = (kind: "network" | "timeout" | "aborted") =>
+      toAPIError({ kind, status: 0, value: null });
+    expect(uploadFailureDisposition(noAnswer("network"))).toBe("retryable");
+    expect(uploadFailureDisposition(noAnswer("timeout"))).toBe("retryable");
+    expect(uploadFailureDisposition(noAnswer("aborted"))).toBe("permanent");
     expect(uploadFailureDisposition(new TypeError("network unavailable"))).toBe(
       "retryable",
     );
@@ -577,6 +605,20 @@ describe("retryFailed", () => {
       uploadFailureDisposition(new DOMException("timed out", "TimeoutError")),
     ).toBe("retryable");
   });
+
+  test.each([
+    ["action_feature_disabled", "permanent"],
+    ["action_admission_lease_lost", "retryable"],
+  ] as const)(
+    "%s, answered as 503, is %s, as the refusal says",
+    (code, disposition) => {
+      expect(
+        uploadFailureDisposition(
+          toAPIError({ status: 503, value: { code, message: "Refused" } }),
+        ),
+      ).toBe(disposition);
+    },
+  );
 
   test("is ignored while a batch is still running", async () => {
     const uploader = new ScriptedUploader();

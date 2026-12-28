@@ -1,0 +1,19 @@
+{
+  "id": "heading-owner",
+  "rules": ["heading-owner/heading-owner"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "heading-owner/heading-owner",
+    "apps",
+    "packages"
+  ]
+}

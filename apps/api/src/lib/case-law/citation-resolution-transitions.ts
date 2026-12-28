@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] citation pages are read through the shared index-order read; extracted citations are unchanged.
 // parser-output-unchanged: [case-law-citations] the host drain pages linked citations through their index; extracted citations are unchanged.
 // parser-output-unchanged: [case-law-citations] hosts are queued through a lateral page per host; extracted citations are unchanged.
 /**
@@ -20,11 +21,11 @@ import type { CitationHostReopenReason } from "@/api/lib/case-law/citation-host-
 import {
   BEFORE_FIRST_CITATION,
   citationPageSql,
-  inCitationPageOrder,
 } from "@/api/lib/case-law/citation-page-read";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { readInIndexOrder } from "@/api/lib/db/index-order-read";
 import {
   defineScopedTransitions,
   transitionScopedSample,
@@ -405,7 +406,7 @@ export const reopenHostPage = async <
   }
   // One row past the page says whether another page follows.
   const linked = executedRows(
-    await inCitationPageOrder(
+    await readInIndexOrder(
       tx,
       async () =>
         await tx.execute(hostReopenPageSql({ host, cursor, size: limit + 1 })),

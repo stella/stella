@@ -34,6 +34,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 
 import type { EntityKind } from "@stll/api-contract";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -106,7 +107,10 @@ import {
 } from "@/api/lib/feature-access/registry";
 import type { FileKey } from "@/api/lib/file-key";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import {
+  refreshRun,
+  upsertChatThreadSearchDocument,
+} from "@/api/lib/search/index-chat";
 import type { GlobalSearchResultType } from "@/api/lib/search/types";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { createMcpOperationDatabases } from "@/api/mcp/context";
@@ -121,6 +125,7 @@ import {
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import { wholeChatPrompt } from "@/api/tests/helpers/whole-prompt";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -607,7 +612,7 @@ const seedChatThreadWithMessage = async (params: {
   }
 
   await executeRowsDatabase(testDb).transaction(async (tx) => {
-    await upsertChatThreadSearchDocument(threadId, tx);
+    await upsertChatThreadSearchDocument(threadId, refreshRun(tx));
   });
 
   return { threadId, userMessageId, assistantMessageId };
@@ -1792,14 +1797,17 @@ describe("2. Intra-org ethical wall & user privacy (memberA)", () => {
         safeDb: memberSafe,
         skillBindingScope: NO_SKILL_BINDING_SCOPE,
         threadId: fx.threadA_member_accessible,
-        toolAvailability: {
-          docxEditMode: null,
-          folioAgentDocTools: false,
-          library: false,
-          subagents: false,
-          templateAuthoring: false,
-          documentReview: false,
-          webResearch: false,
+        promptTarget: {
+          type: "cloud",
+          tools: {
+            docxEditMode: null,
+            folioAgentDocTools: false,
+            library: false,
+            subagents: false,
+            templateAuthoring: false,
+            documentReview: false,
+            webResearch: "none",
+          },
         },
         userContext: undefined,
         userId: fx.memberA.userId,
@@ -1807,7 +1815,7 @@ describe("2. Intra-org ethical wall & user privacy (memberA)", () => {
       });
       expect({ label, isOk: promptRes.isOk() }).toEqual({ label, isOk: true });
       if (promptRes.isOk()) {
-        const combined = String(promptRes.value.fullPrompt);
+        const combined = wholeChatPrompt(promptRes.value);
         expect(combined).not.toContain(forbiddenName);
         expect(combined).not.toContain("spoofed-client-name.pdf");
         expect(combined).not.toContain("ALPHA_MATTER_RESTRICTED_MEMORY");
@@ -2057,6 +2065,7 @@ describe("4. Existence & type oracle uniformity", () => {
       [fx.matterA_restricted, fx.matterB, missingWorkspaceId].map(
         async (workspaceId) =>
           await createSearchSummaryChatThread({
+            runTarget: CHAT_CLOUD_RUN_TARGET,
             accessibleWorkspaceIds: memberWorkspaces,
             grantedScopes: undefined,
             organizationId: fx.memberA.organizationId,
@@ -2064,9 +2073,10 @@ describe("4. Existence & type oracle uniformity", () => {
             scopedDb: memberScoped,
             userId: fx.memberA.userId,
             recordAuditEvent: async () => undefined,
-            upsertSearchDocument: async () => undefined,
+            flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
             body: {
               query: SHARED_NEEDLE,
+              sendMode: "rawOverride",
               title: "Oracle Probe",
               summary: "Summary",
               citations: [{ number: 1 }],
@@ -2114,6 +2124,7 @@ describe("5. Live membership revocation", () => {
     const beforeWorkspaces = await accessibleWorkspaceIdsFor(fx.memberA);
 
     const summaryRes = await createSearchSummaryChatThread({
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       accessibleWorkspaceIds: beforeWorkspaces,
       grantedScopes: undefined,
       organizationId: fx.memberA.organizationId,
@@ -2122,9 +2133,10 @@ describe("5. Live membership revocation", () => {
       userId: fx.memberA.userId,
       featureAccessSnapshot: aiMemorySnapshotFor(fx.memberA),
       recordAuditEvent: async () => undefined,
-      upsertSearchDocument: async () => undefined,
+      flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       body: {
         query: SHARED_NEEDLE,
+        sendMode: "rawOverride",
         title: "Accessible Summary Thread",
         summary: "Summary of accessible brief [1].",
         citations: [{ number: 1 }],

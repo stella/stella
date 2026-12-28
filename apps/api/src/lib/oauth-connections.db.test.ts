@@ -379,6 +379,7 @@ describe("disconnecting a connected app", () => {
       organization.id,
     );
     const agentRunToken = await mintAgentRunToken({
+      kind: "standalone",
       userId: toSafeId<"user">(owner.userId),
       organizationId: toSafeId<"organization">(organization.id),
       runId: Bun.randomUUIDv7(),

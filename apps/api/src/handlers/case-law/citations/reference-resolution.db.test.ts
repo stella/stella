@@ -145,6 +145,11 @@ type Expected =
     }
   | { status: typeof CITATION_RESOLUTION_STATUS.PENDING };
 
+const EU_HOLDER = {
+  country: "EU",
+  court: "Court of Justice",
+} as const satisfies HolderSpec;
+
 type Case = {
   name: string;
   /**
@@ -346,6 +351,47 @@ const cases: Case[] = [
     name: "a supranational holder the member state reaches",
     holders: [{ name: "eu", country: "EU", court: "Soudní dvůr" }],
     expect: { status: "resolved", rule: "unique-key", target: "eu" },
+  },
+  {
+    name: "the judgment of a Court of Justice case, beside its opinion and order",
+    reference: {
+      hints: { decisionType: CITATION_DECISION_TYPE_HINT.JUDGMENT },
+    },
+    holders: [
+      { name: "judgment", ...EU_HOLDER, decisionType: "judgment" },
+      { name: "opinion", ...EU_HOLDER, decisionType: "opinion" },
+      { name: "order", ...EU_HOLDER, decisionType: "order" },
+    ],
+    expect: { status: "resolved", rule: "type-hint", target: "judgment" },
+  },
+  {
+    name: "the opinion of a Court of Justice case, beside its judgment and order",
+    reference: { hints: { decisionType: CITATION_DECISION_TYPE_HINT.OPINION } },
+    holders: [
+      { name: "judgment", ...EU_HOLDER, decisionType: "judgment" },
+      { name: "opinion", ...EU_HOLDER, decisionType: "opinion" },
+      { name: "order", ...EU_HOLDER, decisionType: "order" },
+    ],
+    expect: { status: "resolved", rule: "type-hint", target: "opinion" },
+  },
+  {
+    name: "the order of a Court of Justice case, beside its judgment and opinion",
+    reference: { hints: { decisionType: CITATION_DECISION_TYPE_HINT.ORDER } },
+    holders: [
+      { name: "judgment", ...EU_HOLDER, decisionType: "judgment" },
+      { name: "opinion", ...EU_HOLDER, decisionType: "opinion" },
+      { name: "order", ...EU_HOLDER, decisionType: "order" },
+    ],
+    expect: { status: "resolved", rule: "type-hint", target: "order" },
+  },
+  {
+    name: "a Court of Justice case number alone names none of its documents",
+    holders: [
+      { name: "judgment", ...EU_HOLDER, decisionType: "judgment" },
+      { name: "opinion", ...EU_HOLDER, decisionType: "opinion" },
+      { name: "order", ...EU_HOLDER, decisionType: "order" },
+    ],
+    expect: { status: "ambiguous" },
   },
   {
     name: "an ECLI reaches the Court of Human Rights, in the citing language",

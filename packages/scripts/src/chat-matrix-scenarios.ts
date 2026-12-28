@@ -193,7 +193,10 @@ export const missingMatrixScenarios = ({
 }: {
   readonly ranFiles: ReadonlySet<string>;
   readonly scenarios: readonly MutationScenario[];
-  readonly testCases: readonly JunitTestCase[];
+  readonly testCases: readonly Pick<
+    JunitTestCase,
+    "file" | "fullName" | "skipped"
+  >[];
 }): MissingScenario[] => {
   const ran = new Set([...ranFiles].map(toPosixPath));
   return scenarios.flatMap((scenario) => {

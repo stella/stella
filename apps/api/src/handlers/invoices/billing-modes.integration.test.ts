@@ -14,6 +14,8 @@ import {
   auditLogs,
   BILLING_STATUS,
   billingArrangements,
+  entities,
+  expenses,
   featureEnrolments,
   INVOICE_ATTACHMENT,
   invoiceLines,
@@ -55,6 +57,7 @@ import createLine from "./lines/create";
 import deleteLine from "./lines/delete";
 import updateLine from "./lines/update";
 import transitionInvoice from "./transition";
+import updateInvoice from "./update";
 
 setDefaultTimeout(120_000);
 let db: TestDatabase;
@@ -141,6 +144,9 @@ const invoiceRouteForHandler = (handler: unknown): ApiRoutePath => {
   }
   if (handler === transitionInvoice.handler) {
     return "/v1/invoices/:workspaceId/:invoiceId/transition";
+  }
+  if (handler === updateInvoice.handler) {
+    return "/v1/invoices/:workspaceId/:invoiceId";
   }
   return panic("Invoice test context received an unregistered handler");
 };
@@ -591,6 +597,120 @@ test("finalize rechecks a lowered cap atomically and void releases covered marke
   });
 });
 
+test.each([
+  { creditedBy: "an amount of the fee line", refusal: 409 },
+  { creditedBy: "a line of its own", refusal: 422 },
+] as const)(
+  "a flat fee of 1 000.00 credited 400.00 by $creditedBy keeps the work it covers; only a full credit frees it",
+  async ({ creditedBy, refusal }) => {
+    await setArrangement("flat_fee", 100_000);
+    const covered = await seedEntry();
+    const feeId = invoiceIdFrom(await draft([covered]));
+    const act = async (
+      invoiceId: SafeId<"invoice">,
+      action: "finalize" | "void",
+    ) =>
+      expect(
+        await transitionInvoice.handler(
+          context(transitionInvoice.handler, { action }, { invoiceId }),
+        ),
+      ).toEqual({ id: invoiceId });
+    await act(feeId, "finalize");
+    const feeLine =
+      (await db.query.invoiceLines.findFirst({
+        where: { invoiceId: { eq: feeId } },
+      })) ?? panic("Flat fee line missing");
+    const credit = async (creditLines: Record<string, unknown>[]) => {
+      const result = await createInvoice.handler(
+        context(createInvoice.handler, {
+          documentType: "credit_note",
+          originalInvoiceId: feeId,
+          invoiceNumber: `A10-${createSafeId<"invoice">()}`,
+          invoiceDate: "2026-09-30",
+          currency: "USD",
+          timeEntryIds: [],
+          creditLines,
+        }),
+      );
+      if ("id" in result) {
+        invoiceIds.push(result.id);
+      }
+      return result;
+    };
+    // The fee less every credit note that is not void.
+    const billed = async () =>
+      (await db.select().from(invoices).where(inArray(invoices.id, invoiceIds)))
+        .filter((row) => row.status !== "void")
+        .reduce((sum, row) => sum + Number(row.totalAmount), 0);
+    const stillCovered = async () => {
+      expect(await entryRow(covered)).toMatchObject({
+        status: "billed",
+        invoiceId: feeId,
+        invoiceAttachment: INVOICE_ATTACHMENT.COVERED,
+      });
+      expect(await draft([covered])).toMatchObject({ code: 400 });
+    };
+
+    // Part of the fee.
+    const partId = invoiceIdFrom(
+      await credit(
+        creditedBy === "an amount of the fee line"
+          ? [{ type: "amount", lineId: feeLine.id, netAmountMinor: 40_000 }]
+          : [],
+      ),
+    );
+    if (creditedBy === "a line of its own") {
+      expect(
+        await createLine.handler(
+          context(
+            createLine.handler,
+            {
+              source: {
+                type: "manual",
+                description: "Agreed reduction",
+                quantity: "1",
+                unitPriceMinor: 40_000,
+              },
+              vatRateBps: feeLine.vatRateBps,
+              vatTreatment: feeLine.vatTreatment,
+            },
+            { invoiceId: partId },
+          ),
+        ),
+      ).toHaveProperty("id");
+    }
+    await stillCovered();
+    await act(partId, "finalize");
+    expect(await billed()).toBe(60_000);
+    await stillCovered();
+
+    // All of it on top of that part is refused and frees nothing.
+    expect(await credit([{ type: "full", lineId: feeLine.id }])).toMatchObject({
+      code: refusal,
+    });
+    expect(await billed()).toBe(60_000);
+    await stillCovered();
+
+    // With the part taken back, the whole fee can be credited, which frees the
+    // work once.
+    await act(partId, "void");
+    const fullId = invoiceIdFrom(
+      await credit([{ type: "full", lineId: feeLine.id }]),
+    );
+    await stillCovered();
+    await act(fullId, "finalize");
+    expect(await billed()).toBe(0);
+    expect(await entryRow(covered)).toMatchObject({
+      status: "approved",
+      invoiceId: null,
+      invoiceAttachment: INVOICE_ATTACHMENT.CHARGED,
+    });
+    invoiceIdFrom(await draft([covered]));
+    expect(await billed()).toBe(100_000);
+    expect(await draft([covered])).toMatchObject({ code: 400 });
+  },
+);
+
 test("capped invoices refuse foreign-currency time even when its charge is zero", async () => {
   await setArrangement("hourly", 1000);
   const entryId = await seedEntry();
@@ -671,6 +791,97 @@ const expectForeignWorkUntouched = async (foreign: SafeId<"timeEntry">) => {
     currency: "EUR",
   });
 };
+
+test("an invoice takes hours and expenses of its own currency only, and keeps that currency while it bills any", async () => {
+  const matterId = createSafeId<"entity">();
+  const expenseId = createSafeId<"expense">();
+  try {
+    await db.insert(entities).values({
+      id: matterId,
+      workspaceId: ids.wsA2,
+      kind: "document",
+      name: "Lease",
+    });
+    await db.insert(expenses).values({
+      id: expenseId,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA2,
+      userId: ids.userA1,
+      matterId,
+      dateIncurred: "2026-09-30",
+      amount: cents(1500),
+      currency: "EUR",
+      category: "filing_fee",
+      description: "Filing",
+      status: BILLING_STATUS.APPROVED,
+    });
+    const own = await seedEntry();
+    const foreign = await seedForeignApproved();
+    const invoiceId = invoiceIdFrom(await draft([own]));
+    const refusals = [
+      {
+        work: { timeEntryIds: [foreign] },
+        message: "All time entries must match the invoice currency",
+      },
+      {
+        work: { expenseIds: [expenseId] },
+        message: "All expenses must match the invoice currency",
+      },
+    ];
+    for (const { work, message } of refusals) {
+      const refusal = { code: 400, response: { message } };
+      expect(
+        await createInvoice.handler(
+          context(createInvoice.handler, {
+            invoiceNumber: `A10-${createSafeId<"invoice">()}`,
+            invoiceDate: "2026-09-30",
+            currency: "USD",
+            timeEntryIds: [],
+            ...work,
+          }),
+        ),
+      ).toMatchObject(refusal);
+      expect(
+        await addEntries.handler(
+          context(addEntries.handler, work, { invoiceId }),
+        ),
+      ).toMatchObject(refusal);
+    }
+    const changeCurrency = async (id: SafeId<"invoice">) =>
+      await updateInvoice.handler(
+        context(updateInvoice.handler, { currency: "EUR" }, { invoiceId: id }),
+      );
+    const attached = {
+      code: 400,
+      response: {
+        message: "Invoice currency cannot change while entries are attached",
+      },
+    };
+    expect(await changeCurrency(invoiceId)).toMatchObject(attached);
+    // The same holds for an older draft, whose hours have no line yet.
+    await db.delete(invoiceLines).where(eq(invoiceLines.invoiceId, invoiceId));
+    expect(await changeCurrency(invoiceId)).toMatchObject(attached);
+
+    expect(
+      await db.query.invoices.findMany({
+        where: { workspaceId: { eq: ids.wsA2 } },
+        columns: { id: true, currency: true, totalAmount: true },
+      }),
+    ).toEqual([{ id: invoiceId, currency: "USD", totalAmount: cents(600) }]);
+    await expectForeignWorkUntouched(foreign);
+    expect(
+      await db.query.expenses.findFirst({ where: { id: { eq: expenseId } } }),
+    ).toMatchObject({ status: "approved", invoiceId: null });
+
+    // Without anything billed on it, the draft may still change.
+    const empty = invoiceIdFrom(await draft([]));
+    expect(await changeCurrency(empty)).toEqual({ id: empty });
+    expect(await invoiceRow(empty)).toMatchObject({ currency: "EUR" });
+  } finally {
+    await db.delete(expenses).where(eq(expenses.id, expenseId));
+    await db.delete(entities).where(eq(entities.id, matterId));
+  }
+});
 
 test("approved work in another currency does not block editing a capped draft's line", async () => {
   const { invoiceId, first, foreign } =

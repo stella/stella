@@ -8,6 +8,7 @@ import {
   WINDOW_EDGE_INSET,
   WINDOW_VARIANTS,
   windowGeometryViolations,
+  wordingForAnotherSystem,
 } from "./desktop-window-harness";
 
 // Drawn at twice its size, as on a Retina display, so a failure screenshot
@@ -28,6 +29,7 @@ for (const screen of ONBOARDING_SCREENS) {
       expect(await windowGeometryViolations(page, WINDOW_EDGE_INSET)).toEqual(
         [],
       );
+      expect(await wordingForAnotherSystem(page, variant.platform)).toEqual([]);
       // A step's actions and the controls in its cards share one height
       // and one type size.
       const controls = await controlMetrics(page, "main");

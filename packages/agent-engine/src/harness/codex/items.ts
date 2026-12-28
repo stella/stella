@@ -30,7 +30,8 @@ import {
  * here; the native item itself is never forwarded.
  */
 
-type CodexItemHandling = "text" | "reasoning" | "tool" | "subagent" | "ignore";
+type CodexItemHandling =
+  "member" | "text" | "reasoning" | "tool" | "subagent" | "ignore";
 
 /** What stella shows for each pinned item kind. */
 export const codexItemHandling = (kind: CodexItemType): CodexItemHandling => {
@@ -49,10 +50,11 @@ export const codexItemHandling = (kind: CodexItemType): CodexItemHandling => {
     case "subAgentActivity":
       // A subagent the agent started, and how it ended (`subagentCall`).
       return "subagent";
-    // Each kind below is dropped on purpose.
     case "userMessage":
-      // The user's own message is already the last transcript entry.
-      return "ignore";
+      // Where the turn read a member's message; its words are already in the
+      // chat.
+      return "member";
+    // Each kind below is dropped on purpose.
     case "hookPrompt":
       // Text a harness hook injected into the model's context, not output.
       return "ignore";

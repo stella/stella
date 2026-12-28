@@ -8,12 +8,19 @@ import { agentSkillComments } from "@/api/db/schema";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { resourceIdSchema } from "@/api/lib/custom-schema";
+import {
+  paginationCursorSchema,
+  resourceIdSchema,
+} from "@/api/lib/custom-schema";
+import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import { readCursorPage } from "@/api/lib/db/read-bounded";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
+import { brandPersistedAgentSkillCommentId } from "@/api/lib/safe-id-boundaries";
 
 type AgentSkillCommentRow = typeof agentSkillComments.$inferSelect;
 
@@ -43,15 +50,25 @@ const SKILL_COMMENT_LIST_SELECTION = {
   createdAt: agentSkillComments.createdAt,
 } as const;
 
+const skillCommentCursor = createTimestampIdCursorCodec({
+  column: agentSkillComments.createdAt,
+  brandId: brandPersistedAgentSkillCommentId,
+});
+
 // Select + from only: the row shape this produces is unaffected by the
-// `.where()`/`.orderBy()`/`.limit()` the real query below chains onto it,
-// so this alone is enough to derive `SkillCommentListItem` from.
+// `.where()`/`.orderBy()` the real query below chains onto it, so this alone
+// is enough to derive `SkillCommentListItem` from.
 const selectSkillCommentListRows = (tx: Transaction) =>
-  tx.select(SKILL_COMMENT_LIST_SELECTION).from(agentSkillComments);
+  tx
+    .select({
+      comment: SKILL_COMMENT_LIST_SELECTION,
+      createdAtCursor: skillCommentCursor.cursorValue.as("created_at_cursor"),
+    })
+    .from(agentSkillComments);
 
 type SkillCommentListItem = Awaited<
   ReturnType<typeof selectSkillCommentListRows>
->[number];
+>[number]["comment"];
 
 // Totality guard, bidirectional: every schema column must be projected onto
 // the response or explicitly excused above, and the projection cannot carry
@@ -72,6 +89,10 @@ true satisfies UnexpectedProjectedSkillCommentColumn extends never
   ? true
   : never;
 
+const listSkillCommentsQuerySchema = v.strictObject({
+  cursor: v.optional(paginationCursorSchema()),
+});
+
 const listSkillCommentsParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
 });
@@ -82,7 +103,8 @@ const config = {
   description:
     "List the comments anchored to an agent skill, oldest first, across its " +
     "revisions and proposals. Each carries the character range and the quoted " +
-    "text it was written against, and whether it has been resolved.",
+    "text it was written against, and whether it has been resolved. Pass " +
+    "nextCursor back as cursor for the next page.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -93,12 +115,27 @@ const config = {
     consumesServices: false,
   },
   params: listSkillCommentsParamsSchema,
+  query: listSkillCommentsQuerySchema,
 } satisfies HandlerConfig;
 
 const listSkillComments = createSafeRootHandler(
   config,
-  async function* ({ params, safeDb, session }) {
-    const items = yield* Result.await(
+  async function* ({ params, query, safeDb, session }) {
+    const cursor =
+      query.cursor === undefined
+        ? undefined
+        : skillCommentCursor.decode(query.cursor);
+    if (cursor === null) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "invalid_cursor",
+          message: "Invalid comments cursor",
+        }),
+      );
+    }
+
+    const page = yield* Result.await(
       resultTx(safeDb, async (tx) => {
         const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
@@ -108,27 +145,43 @@ const listSkillComments = createSafeRootHandler(
           return Result.err(skill.error);
         }
 
-        const rows = await selectSkillCommentListRows(tx)
-          .where(
-            and(
-              eq(agentSkillComments.skillId, params.skillId),
-              eq(
-                agentSkillComments.organizationId,
-                session.activeOrganizationId,
+        const read = await readCursorPage(
+          selectSkillCommentListRows(tx)
+            .where(
+              and(
+                eq(agentSkillComments.skillId, params.skillId),
+                eq(
+                  agentSkillComments.organizationId,
+                  session.activeOrganizationId,
+                ),
+                cursor === undefined
+                  ? undefined
+                  : skillCommentCursor.keysetAfter({
+                      cursor,
+                      idColumn: agentSkillComments.id,
+                      direction: "ascending",
+                    }),
               ),
+            )
+            .orderBy(
+              asc(agentSkillComments.createdAt),
+              asc(agentSkillComments.id),
             ),
-          )
-          .orderBy(
-            asc(agentSkillComments.createdAt),
-            asc(agentSkillComments.id),
-          )
-          .limit(LIMITS.agentSkillCommentsPageSizeMax);
+          {
+            limit: LIMITS.agentSkillCommentsPageSizeMax,
+            cursorForItem: ({ comment, createdAtCursor }) =>
+              skillCommentCursor.encode(createdAtCursor, comment.id),
+          },
+        );
 
-        return Result.ok(rows);
+        return Result.ok({
+          ...read,
+          items: read.items.map(({ comment }) => comment),
+        });
       }),
     );
 
-    return Result.ok({ items });
+    return Result.ok(page);
   },
 );
 

@@ -1,7 +1,12 @@
 import { describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type ConfigEnv, createLogger, type UserConfig } from "vite";
+import {
+  type ConfigEnv,
+  createLogger,
+  loadConfigFromFile,
+  type UserConfig,
+} from "vite";
 
 import { createTestState } from "@stll/test-state";
 
@@ -55,6 +60,7 @@ const state = createTestState({ file: import.meta.path, config: {} });
 
 describe("vite config", () => {
   test("keeps route recovery components in the entry graph", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the plugin keeps its options to itself, and only a full build shows the split
     const source = readFileSync(
       path.resolve(import.meta.dirname, "vite.config.ts"),
       "utf-8",
@@ -67,6 +73,25 @@ describe("vite config", () => {
     expect(defaultBehavior).toContain('[["loader"], ["component"]]');
     expect(defaultBehavior).not.toContain("errorComponent");
     expect(defaultBehavior).not.toContain("notFoundComponent");
+  });
+
+  test("depends on no message catalog, so a text edit never restarts dev", async () => {
+    const loaded = await loadConfigFromFile(
+      { command: "serve", mode: "development" },
+      path.resolve(import.meta.dirname, "vite.config.ts"),
+    );
+    const dependencies = (loaded?.dependencies ?? []).map((dependency) =>
+      dependency.replaceAll("\\", "/"),
+    );
+
+    expect(
+      dependencies.some((dependency) =>
+        dependency.endsWith("scripts/boot-chain-preloads-plugin.ts"),
+      ),
+    ).toBe(true);
+    expect(
+      dependencies.filter((dependency) => dependency.includes("src/i18n/")),
+    ).toEqual([]);
   });
 
   test("keeps opaque effect wrappers out of React compilation", () => {
@@ -216,6 +241,7 @@ describe("vite config", () => {
   });
 
   test("prebundles every folio locale catalog the i18n store loads", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the catalogues the store imports on demand
     const storeSource = readFileSync(I18N_STORE_PATH, "utf-8");
     const catalogImports = Array.from(
       storeSource.matchAll(FOLIO_CATALOG_IMPORT),

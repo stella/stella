@@ -29,6 +29,9 @@ const {
   recoverFromStaleDeploymentLoad,
 } = await import("./preload-error-recovery");
 
+const { registerTypedText } = await import("@/hooks/typed-text");
+const { registerUnsavedWork } = await import("@/hooks/unsaved-work-registry");
+
 const CHUNK_ERROR = new TypeError(
   "Failed to fetch dynamically imported module: https://example.test/chunk.js",
 );
@@ -95,6 +98,33 @@ describe("failed chunk recovery", () => {
       () => undefined,
     );
 
+    expect(await recoverFromStaleDeploymentLoad(CHUNK_ERROR)).toEqual({
+      type: "build-skew",
+    });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ["unsaved work", () => registerUnsavedWork()],
+    ["typed text", () => registerTypedText(() => true)],
+  ])("confirmed build skew leaves a page with %s alone", async (_, hold) => {
+    spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => await Promise.resolve(Response.json({ commit: "new" })),
+        { preconnect: () => undefined },
+      ),
+    );
+    const reload = spyOn(window.location, "reload").mockImplementation(
+      () => undefined,
+    );
+    const release = hold();
+
+    expect(await recoverFromStaleDeploymentLoad(CHUNK_ERROR)).toEqual({
+      type: "not-skew",
+    });
+    expect(reload).not.toHaveBeenCalled();
+
+    release();
     expect(await recoverFromStaleDeploymentLoad(CHUNK_ERROR)).toEqual({
       type: "build-skew",
     });

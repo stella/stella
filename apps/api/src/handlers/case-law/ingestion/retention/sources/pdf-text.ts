@@ -40,8 +40,9 @@ const PDF_PROJECTION_TIMEOUT_MS = 30_000;
  */
 export const projectPdfText = async (
   bytes: Uint8Array,
+  maxBytes = PDF_PROJECTION_MAX_BYTES,
 ): Promise<RetentionProjection> => {
-  if (bytes.byteLength > PDF_PROJECTION_MAX_BYTES) {
+  if (bytes.byteLength > maxBytes) {
     return {
       type: "no-text",
       reason: RETENTION_TEXT_ABSENCE.OVER_CHECK_BUDGET,

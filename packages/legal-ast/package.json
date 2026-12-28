@@ -55,6 +55,10 @@
       "types": "./src/case-law-reader.ts",
       "import": "./src/case-law-reader.ts"
     },
+    "./case-number-line": {
+      "types": "./src/case-number-line.ts",
+      "import": "./src/case-number-line.ts"
+    },
     "./citation-passage": {
       "types": "./src/citation-passage.ts",
       "import": "./src/citation-passage.ts"
@@ -86,6 +90,10 @@
     "./document-ast": {
       "types": "./src/document-ast.ts",
       "import": "./src/document-ast.ts"
+    },
+    "./document-window-budget": {
+      "types": "./src/document-window-budget.ts",
+      "import": "./src/document-window-budget.ts"
     },
     "./document-window": {
       "types": "./src/document-window.ts",
@@ -242,6 +250,10 @@
     "./statute-list": {
       "types": "./src/statute-list.ts",
       "import": "./src/statute-list.ts"
+    },
+    "./text-gap": {
+      "types": "./src/text-gap.ts",
+      "import": "./src/text-gap.ts"
     },
     "./text-sanitize": {
       "types": "./src/text-sanitize.ts",

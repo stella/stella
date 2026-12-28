@@ -13,6 +13,7 @@ import type {
   ReviewAsk,
 } from "@/api/lib/document-review/review-extract";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import { brandDerivedPropertyId } from "@/api/lib/safe-id-boundaries";
 import type { WorkflowDataOutput } from "@/api/lib/workflow/ai-generate-batch";
 import type { PreparedInputFile } from "@/api/lib/workflow/generate-batch";
@@ -22,9 +23,24 @@ import type {
   JustificationFilenames,
 } from "@/api/lib/workflow/parse-justifications";
 import { normalizeJustification } from "@/api/lib/workflow/parse-justifications";
+import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 
+const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
+
 const field = (id: string): SafeId<"field"> => toSafeId<"field">(id);
+
+const PARAGRAPH_HASH = "a".repeat(32);
+const preparedFiles: PreparedInputFile[] = [
+  {
+    kind: "docx",
+    fileFieldId: field("f-docx"),
+    fileId: "docx-file",
+    blocks: [],
+    paragraphHashes: new Map([["AAAA0001", PARAGRAPH_HASH]]),
+    simplifiedName: "brief",
+  },
+];
 
 describe("review extraction citations", () => {
   test("keeps trusted PDF locators and verified DOCX anchors with ownership", () => {
@@ -66,7 +82,7 @@ describe("review extraction citations", () => {
       throw new Error("expected a normalized justification");
     }
 
-    expect(collectReviewCitations(parsed.content)).toEqual([
+    expect(collectReviewCitations(parsed.content, preparedFiles)).toEqual([
       {
         kind: "pdf-bates",
         fileFieldId: field("f-pdf"),
@@ -79,6 +95,7 @@ describe("review extraction citations", () => {
         fileFieldId: field("f-docx"),
         blockId: "AAAA0001",
         text: "The verified paragraph.",
+        blockContentHash: PARAGRAPH_HASH,
         statement: "breach",
       },
     ]);
@@ -86,52 +103,56 @@ describe("review extraction citations", () => {
 
   test("keeps statement associations while omitting unverified hints", () => {
     expect(
-      collectReviewCitations({
-        version: 1,
-        blocks: [
-          {
-            kind: "docx-folio",
-            fileFieldId: field("f-docx"),
-            statements: [
-              {
-                text: "claim one",
-                citations: [
-                  {
-                    citationStatus: "verified",
-                    blockId: "AAAA0001",
-                    text: "Paragraph",
-                  },
-                  {
-                    citationStatus: "verified",
-                    blockId: "AAAA0001",
-                    text: "Paragraph",
-                  },
-                  {
-                    citationStatus: "unverified",
-                    text: "model hint",
-                  },
-                ],
-              },
-              {
-                text: "claim two",
-                citations: [
-                  {
-                    citationStatus: "verified",
-                    blockId: "AAAA0001",
-                    text: "Paragraph",
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      }),
+      collectReviewCitations(
+        {
+          version: 1,
+          blocks: [
+            {
+              kind: "docx-folio",
+              fileFieldId: field("f-docx"),
+              statements: [
+                {
+                  text: "claim one",
+                  citations: [
+                    {
+                      citationStatus: "verified",
+                      blockId: "AAAA0001",
+                      text: "Paragraph",
+                    },
+                    {
+                      citationStatus: "verified",
+                      blockId: "AAAA0001",
+                      text: "Paragraph",
+                    },
+                    {
+                      citationStatus: "unverified",
+                      text: "model hint",
+                    },
+                  ],
+                },
+                {
+                  text: "claim two",
+                  citations: [
+                    {
+                      citationStatus: "verified",
+                      blockId: "AAAA0001",
+                      text: "Paragraph",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        preparedFiles,
+      ),
     ).toEqual([
       {
         kind: "docx-folio",
         fileFieldId: field("f-docx"),
         blockId: "AAAA0001",
         text: "Paragraph",
+        blockContentHash: PARAGRAPH_HASH,
         statement: "claim one",
       },
       {
@@ -139,6 +160,7 @@ describe("review extraction citations", () => {
         fileFieldId: field("f-docx"),
         blockId: "AAAA0001",
         text: "Paragraph",
+        blockContentHash: PARAGRAPH_HASH,
         statement: "claim two",
       },
     ]);
@@ -168,7 +190,7 @@ describe("review extraction citations", () => {
             kind: "pdf",
             fileFieldId: field("f-pdf"),
             fileId: "pdf-file",
-            content: new Uint8Array(),
+            content: modelPdf,
             mimeType: "application/pdf",
             pageCount: 2,
             simplifiedName: "F0",
@@ -212,6 +234,7 @@ describe("review extraction outcomes", () => {
     fileFieldId: docx.fileFieldId,
     fileId: docx.fileId,
     simplifiedName: "F0",
+    paragraphHashes: new Map(),
     blocks: [
       {
         kind: "paragraph",
@@ -227,6 +250,7 @@ describe("review extraction outcomes", () => {
     output: WorkflowDataOutput,
   ) =>
     await extractAskContents({
+      usageMetering: testUsageMetering(),
       asks: [ask],
       resolvedFiles,
       abortSignal: new AbortController().signal,

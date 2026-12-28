@@ -1,24 +1,38 @@
 import { EventType } from "@tanstack/ai";
 import type { StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
+import * as v from "valibot";
 
-import { type HarnessEvent, harnessEventsToChunks } from "@stll/agent-engine";
+import {
+  type HarnessEvent,
+  harnessEventsToChunks,
+  harnessSessionId,
+  type HarnessToolCall,
+} from "@stll/agent-engine";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import {
   CHAT_TURN_STEERING,
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
-import { DESKTOP_RUNNER_DESKTOP_MESSAGE } from "@stll/api-contract/desktop-runner";
+import {
+  DESKTOP_RUNNER_DESKTOP_MESSAGE,
+  desktopRunnerDesktopMessageSchema,
+} from "@stll/api-contract/desktop-runner";
 
 import { createLocalChatRun } from "@/api/handlers/chat/local-run-chunks";
 import type { LocalRunContext } from "@/api/handlers/chat/local-run-chunks";
 import { toSafeId } from "@/api/lib/branded-types";
+import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
+import { askedHashesOf } from "@/api/lib/desktop-runner/asked-calls";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
+import { maskRunMessage } from "@/api/lib/desktop-runner/run-output-mask";
 import type {
   DesktopRunnerRunView,
+  RunOwner,
   StoredRunEvent,
 } from "@/api/lib/desktop-runner/store";
 
-const RUNNER_RUN_ID = "0198c0de-0000-7000-8000-000000000001";
+export const RUNNER_RUN_ID = "0198c0de-0000-7000-8000-000000000001";
 export const REQUEST_ID = "0198c0de-0000-7000-8000-000000000002";
 export const THREAD_ID = toSafeId<"chatThread">("thread_bound");
 export const TURN_ID = toSafeId<"chatTurn">("turn_bound");
@@ -88,6 +102,11 @@ export const createComputer = () => {
     runBell.ring(RUNNER_RUN_ID);
     return event;
   };
+  let openDocument: ChatLocalRunDocument | null = null;
+  const documentCalls: string[] = [];
+  const askedCalls: Parameters<
+    LocalRunContext["control"]["recordAskedCall"]
+  >[0][] = [];
   const control: LocalRunContext["control"] = {
     pickDesktop: async () =>
       Result.ok({
@@ -107,7 +126,12 @@ export const createComputer = () => {
         approvedFolderIds: [],
       }),
     readChatRunSession: async () => Result.ok({ type: "fresh" }),
-    startRun: async () => Result.ok({ type: "assigned", runId: RUNNER_RUN_ID }),
+    startRun: async (input) => {
+      openDocument = input.openDocument ?? openDocument;
+      return Result.ok({ type: "assigned", runId: RUNNER_RUN_ID });
+    },
+    readRunDocument: async () => Result.ok(openDocument),
+    listOpenDocumentCalls: async () => Result.ok([...documentCalls]),
     readEvents: async ({ afterSeq }) =>
       Result.ok({
         items: stored.filter(({ seq }) => seq > afterSeq),
@@ -145,6 +169,10 @@ export const createComputer = () => {
         harness: DESTINATION.harness,
         chatReadSeq,
       }),
+    recordAskedCall: async (asked) => {
+      askedCalls.push(asked);
+      return Result.ok(undefined);
+    },
     pairAppCall: async () => panic("No app call is reported here"),
     readRunOutputFile: async () => panic("No output file is reported here"),
     readRunInputText: async ({ inputId }) =>
@@ -175,6 +203,8 @@ export const createComputer = () => {
   };
   return {
     context,
+    /** The stella calls recorded for the approval cards. */
+    askedCalls,
     queued,
     chatReadSeq: () => chatReadSeq,
     steerSettles,
@@ -209,6 +239,28 @@ export const createComputer = () => {
         }));
       }
     },
+    /** `events`, stored as the gateway stores them: masked, with what they ask. */
+    gatewayEvents: async (chunks: readonly StreamChunk[]) => {
+      for (const chunk of chunks) {
+        const message = v.parse(desktopRunnerDesktopMessageSchema, {
+          type: DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent,
+          runId: RUNNER_RUN_ID,
+          seq: stored.length + 1,
+          chunk,
+        });
+        if (message.type !== DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent) {
+          panic("An event reads as another message");
+        }
+        const askedHashes = await askedHashesOf(
+          context.owner.organizationId,
+          message,
+        );
+        store(() => ({
+          ...maskRunMessage(message),
+          ...(askedHashes === null ? {} : { askedHashes }),
+        }));
+      }
+    },
     approvalRequest: () => {
       store((seq) => ({
         type: DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest,
@@ -230,6 +282,15 @@ export const createComputer = () => {
         harnessSessionId: null,
       }));
     },
+    /** The run asks for a change to its open document. */
+    askForChange: (callId: string) => {
+      documentCalls.push(callId);
+      runBell.ring(RUNNER_RUN_ID);
+    },
+    /** What the run's row says its document is. */
+    bindDocument: (document: ChatLocalRunDocument) => {
+      openDocument = document;
+    },
     /** What the gateway's sweep does to the run's row. */
     moveTo: (next: DesktopRunnerRunView["state"]) => {
       state = next;
@@ -239,7 +300,10 @@ export const createComputer = () => {
 };
 
 export const localSource =
-  (computer: ReturnType<typeof createComputer>) =>
+  (
+    computer: ReturnType<typeof createComputer>,
+    onAnswer?: (runId: string) => void,
+  ) =>
   (abortSignal: AbortSignal, handOverSignal = new AbortController().signal) =>
     createLocalChatRun(computer.context, {
       type: "start",
@@ -256,6 +320,7 @@ export const localSource =
         await Promise.resolve();
       },
     }).stream({
+      ...(onAnswer ? { onAnswer } : {}),
       chatRunId: "chat-run-bound",
       chatTurnId: TURN_ID,
       messages: [],
@@ -263,16 +328,21 @@ export const localSource =
       resume: undefined,
       abortSignal,
       handOverSignal,
+      historyTrimmed: false,
     });
 
 /** The turn's run as a task that adopted the turn reads it on. */
 export const adoptedSource =
-  (computer: ReturnType<typeof createComputer>) =>
+  (
+    computer: ReturnType<typeof createComputer>,
+    onAnswer?: (runId: string) => void,
+  ) =>
   (abortSignal: AbortSignal, handOverSignal = new AbortController().signal) =>
     createLocalChatRun(computer.context, {
       type: "adopt",
       harness: DESTINATION.harness,
     }).stream({
+      ...(onAnswer ? { onAnswer } : {}),
       chatRunId: "chat-run-bound",
       chatTurnId: TURN_ID,
       messages: [],
@@ -280,4 +350,82 @@ export const adoptedSource =
       resume: undefined,
       abortSignal,
       handOverSignal,
+      historyTrimmed: false,
     });
+
+type AskOptions = {
+  kind?: "mcp_tool" | "command";
+  opened?: boolean;
+  requestId?: string;
+};
+
+/** What a computer reports whose harness asks about `toolCall`, offering every answer. */
+export const askingChunks = async (
+  toolCall: { name: string; input: unknown },
+  {
+    kind = "mcp_tool",
+    opened = true,
+    requestId = Bun.randomUUIDv7(),
+  }: AskOptions = {},
+) => {
+  const asked: HarnessToolCall = {
+    id: "call-1",
+    ...toolCall,
+    ...(toolCall.name.startsWith("mcp__other__") ? {} : { servedBy: "stella" }),
+  };
+  const events: HarnessEvent[] = [
+    {
+      type: "session.started",
+      sessionId: harnessSessionId("session-grant"),
+      continuation: { type: "fresh" },
+    },
+    { type: "tool.started", toolCall: asked },
+    {
+      type: "approval.requested",
+      request: {
+        requestId,
+        kind,
+        toolCall: asked,
+        paths: [],
+        fields: [],
+        grants: [],
+        lasting: null,
+        toolNamedBy: "harness",
+        reason: null,
+        options: [
+          { id: "accept", decision: "approve" },
+          { id: "acceptForSession", decision: "approve_for_session" },
+          { id: "decline", decision: "deny" },
+        ],
+      },
+    },
+    { type: "turn.completed", usage: null, boundary: null },
+  ];
+  return (await harnessChunks(events)).filter(
+    ({ type }) => opened || type !== EventType.TOOL_CALL_START,
+  );
+};
+
+/** A computer that asks so, and the position its question has among the events. */
+export const askingComputer = async (
+  toolCall: Parameters<typeof askingChunks>[0],
+  { owner, ...asked }: AskOptions & { owner?: RunOwner } = {},
+) => {
+  const computer = createComputer();
+  if (owner !== undefined) {
+    computer.context.owner = owner;
+  }
+  const chunks = await askingChunks(toolCall, asked);
+  await computer.gatewayEvents(chunks);
+  computer.finish();
+  return { computer, askedAt: chunks.findIndex(isAsk) + 1 };
+};
+
+/** Every chunk the turn sent the member's chat. */
+export const readTurn = async (source: AsyncIterable<PublicStreamChunk>) => {
+  const chunks: PublicStreamChunk[] = [];
+  for await (const chunk of source) {
+    chunks.push(chunk);
+  }
+  return chunks;
+};

@@ -2,6 +2,7 @@ import { contextStore } from "@/api/lib/async-context/context-stores";
 import { currentQueryCount } from "@/api/lib/db-query-counter";
 import { emitMcpRequestMetric } from "@/api/lib/observability/request-metrics";
 import type { McpMode, McpTransport } from "@/api/mcp/constants";
+import type { McpToolAudience } from "@/api/mcp/gateway/mode-policy";
 import { classifyMcpMetricToolName } from "@/api/mcp/metric-tool-name";
 import { mcpToolLatencyBudgetMs } from "@/api/mcp/tool-latency-budgets";
 
@@ -124,10 +125,13 @@ export const setMcpMetricParsedMethod = (method: string): void => {
   state.method = normalizeMcpMetricMethod(method);
 };
 
-export const setMcpMetricToolName = (toolName: string, mode: McpMode): void => {
+export const setMcpMetricToolName = (
+  toolName: string,
+  audience: McpToolAudience,
+): void => {
   const state = phaseStore.getStore();
   if (state !== undefined) {
-    state.toolName = classifyMcpMetricToolName(toolName, mode);
+    state.toolName = classifyMcpMetricToolName(toolName, audience);
   }
 };
 

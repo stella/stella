@@ -14,23 +14,16 @@ import {
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DialogFormState } from "@stll/ui/dialog";
-import { FrameDescription } from "@stll/ui/frame";
-import { InputOTP, InputOTPSlot } from "@stll/ui/input-otp";
 import { stellaToast } from "@stll/ui/toast";
-import { cn } from "@stll/ui/utils";
 
 import { InboxQuickJump } from "@/components/auth/inbox-quick-jump";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
-import { usePulse } from "@/hooks/use-pulse";
 import { updateUserResource } from "@/lib/account/update-user";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
-import {
-  authClient,
-  HTTP_TOO_MANY_REQUESTS,
-  isTwoFactorRedirect,
-} from "@/lib/auth-client";
+import { authClient, isTwoFactorRedirect } from "@/lib/auth-client";
 import { detached } from "@/lib/detached";
+import { HTTP_TOO_MANY_REQUESTS } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -44,17 +37,11 @@ import {
   socialProviderName,
 } from "./access-reset.logic";
 import type { SocialProvider } from "./access-reset.logic";
+import { CodeEntry } from "./code-entry";
 import { EMAIL_CODE_LENGTH } from "./code-length.logic";
-import {
-  AuthCodeSlots,
-  AuthCodeVerification,
-} from "./code-verification-face.pending";
+import { CodeStepLayout } from "./code-verification-face.pending";
 import { newSignInAttempt, signInAttemptHeaders } from "./email-delivery.logic";
-import {
-  OTPPanelFrame,
-  OTPPanelLayout,
-  OTPProfessionalUseStatement,
-} from "./otp-panel-face.pending";
+import { OTPProfessionalUseStatement } from "./otp-panel-face.pending";
 import {
   EmailDeliveryFailureText,
   OTPEmailText,
@@ -66,6 +53,7 @@ import {
   signInCodeDeliveryOptions,
 } from "./sign-in-code-delivery";
 import { socialProviderFlags } from "./sign-in-deployment.logic";
+import { SignInHeading, SignInStepShell } from "./sign-in-panel-face.pending";
 import { resolveSignInOptions } from "./sign-in-panel.logic";
 
 /**
@@ -81,13 +69,13 @@ type OTPPasswordOption =
 const PASSWORD_UNAVAILABLE: OTPPasswordOption = { type: "unavailable" };
 
 type OTPPanelProps = {
-  className?: string;
   email: string;
   // Dev-only: the mirrored code is prefilled so sign-in does not require
   // copying it from the email. Always undefined in production.
   initialOtp?: string | undefined;
   redirectTo: string;
-  surface?: "frame" | "bare";
+  /** On a page the step names itself; a dialog already has its title. */
+  surface?: "page" | "dialog";
   /**
    * Where the professional-use statement shows: in the panel, or in the
    * surrounding sign-in page frame (the code step of the full sign-in page).
@@ -132,18 +120,6 @@ class AlreadyToastedError extends TaggedError("AlreadyToastedError")<{
   message: string;
   cause: unknown;
 }> {}
-
-export const OTPPanel = ({
-  className,
-  surface = "frame",
-  ...props
-}: OTPPanelProps) => {
-  const body = <OTPPanelBody {...props} surface={surface} />;
-  if (surface === "bare") {
-    return <div className={cn("w-full", className)}>{body}</div>;
-  }
-  return <OTPPanelFrame className={className}>{body}</OTPPanelFrame>;
-};
 
 /**
  * The code step's password choice: offered when the deployment signs anyone
@@ -190,7 +166,7 @@ export const OTPPanelBody = ({
   email,
   initialOtp,
   redirectTo,
-  surface = "frame",
+  surface = "page",
   professionalUse = "panel",
   onUseDifferentEmail,
   onVerified,
@@ -198,7 +174,7 @@ export const OTPPanelBody = ({
   linkProvider,
   signInAttempt: initialSignInAttempt,
   onSignInAttemptChange,
-}: Omit<OTPPanelProps, "className">) => {
+}: OTPPanelProps) => {
   const t = useTranslations();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
@@ -230,8 +206,6 @@ export const OTPPanelBody = ({
     providers: string[];
   } | null>(null);
   const invalidateSession = useInvalidateSession();
-  const isOtpComplete = otp.length === EMAIL_CODE_LENGTH;
-  const { isPulsing: isOtpPulsing, pulse: pulseOtp } = usePulse(600);
 
   // A closure over `t` (not a parameter) so its type is never written out:
   // annotating a parameter as `ReturnType<typeof useTranslations>` blows up
@@ -427,12 +401,13 @@ export const OTPPanelBody = ({
         dirty={otp !== (initialOtp ?? "")}
         onDiscard={() => setOtp(initialOtp ?? "")}
       />
-      <OTPProfessionalUseStatement placement={professionalUse}>
-        {t("auth.professionalUseStatement")}
-      </OTPProfessionalUseStatement>
       {resetConfirmation ? (
-        <div className="flex flex-col gap-4 p-6">
-          <FrameDescription>
+        <SignInStepShell
+          heading={
+            surface === "page" && <SignInHeading title={t("session.signIn")} />
+          }
+        >
+          <p className="text-muted-foreground text-sm">
             {t.rich("auth.accessReset.description", {
               identity: renderEmail,
               providers: resetConfirmation.providers
@@ -447,7 +422,7 @@ export const OTPPanelBody = ({
                 })
                 .join(", "),
             })}
-          </FrameDescription>
+          </p>
           <Button
             className="w-full"
             loading={verifyOtp.isPending}
@@ -472,23 +447,15 @@ export const OTPPanelBody = ({
           >
             {t("common.cancel")}
           </Button>
-        </div>
+        </SignInStepShell>
       ) : (
         <OTPPanelContent
           deliveryFailure={deliveryFailure}
           email={email}
-          isOtpComplete={isOtpComplete}
-          isOtpPulsing={isOtpPulsing}
-          isBare={surface === "bare"}
+          hasTitle={surface === "page"}
           onOtpChange={setOtp}
           onResend={() => resendOtp.mutate()}
-          onSubmit={(code = otp) => {
-            if (code.length !== EMAIL_CODE_LENGTH) {
-              pulseOtp();
-              return;
-            }
-            verifyOtp.mutate({ email, otp: code });
-          }}
+          onSubmit={(code) => verifyOtp.mutate({ email, otp: code })}
           onUseDifferentEmail={handleUseDifferentEmail}
           otp={otp}
           password={passwordOption}
@@ -496,6 +463,9 @@ export const OTPPanelBody = ({
           verifyPending={verifyOtp.isPending}
         />
       )}
+      <OTPProfessionalUseStatement placement={professionalUse}>
+        {t("auth.professionalUseStatement")}
+      </OTPProfessionalUseStatement>
     </>
   );
 };
@@ -514,7 +484,7 @@ const OTPStepDescription = ({
     return <OTPEmailText email={email} id="auth.enterPasswordFor" />;
   }
   if (deliveryFailure === undefined) {
-    return <OTPEmailText email={email} id="auth.weSentCodeTo" />;
+    return <OTPEmailText email={email} id="auth.codeSentTo" />;
   }
   return (
     <span className="text-destructive" role="alert">
@@ -526,9 +496,7 @@ const OTPStepDescription = ({
 export const OTPPanelContent = ({
   deliveryFailure,
   email,
-  isOtpComplete,
-  isOtpPulsing,
-  isBare,
+  hasTitle,
   otp,
   password = PASSWORD_UNAVAILABLE,
   resendPending,
@@ -541,125 +509,81 @@ export const OTPPanelContent = ({
   password?: OTPPasswordOption;
   deliveryFailure?: SignInCodeFailureReason | undefined;
   email: string;
-  isOtpComplete: boolean;
-  isOtpPulsing: boolean;
-  isBare: boolean;
+  hasTitle: boolean;
   otp: string;
   resendPending: boolean;
   verifyPending: boolean;
   onOtpChange: (otp: string) => void;
   onResend: () => void;
-  onSubmit: (otp?: string) => void;
+  onSubmit: (otp: string) => void;
   onUseDifferentEmail: () => void;
 }) => {
   const t = useTranslations();
+  const withPassword = password.type === "active";
+  const busy = {
+    disabled: verifyPending || resendPending,
+    disabledReason: verifyPending
+      ? t("common.verifying")
+      : t("auth.sendingCode"),
+  };
+  const title = withPassword ? t("session.signIn") : t("auth.checkYourEmail");
 
   return (
-    <OTPPanelLayout
-      code={
-        <AuthCodeVerification
-          input={
-            <InputOTP
-              autoFocus
-              containerClassName={cn(
-                "rounded-md",
-                isOtpPulsing && "ring-primary ring-2",
-              )}
-              maxLength={EMAIL_CODE_LENGTH}
-              onChange={onOtpChange}
-              onComplete={(code: string) => {
-                onOtpChange(code);
-                onSubmit(code);
-              }}
-              value={otp}
-            >
-              <AuthCodeSlots length={EMAIL_CODE_LENGTH} Slot={InputOTPSlot} />
-            </InputOTP>
-          }
-          verify={
+    <CodeStepLayout
+      choices={
+        <>
+          <Button {...busy} onClick={onUseDifferentEmail} variant="ghost">
+            {t("auth.useDifferentEmail")}
+          </Button>
+          {withPassword ? (
             <Button
-              aria-disabled={!isOtpComplete || undefined}
-              className={cn(!isOtpComplete && "cursor-not-allowed opacity-64")}
               disabled={verifyPending}
               disabledReason={t("common.verifying")}
-              loading={verifyPending}
-              onClick={() => onSubmit()}
+              onClick={password.onUseCode}
+              variant="ghost"
             >
-              {t("common.verify")}
+              {t("auth.useEmailCode")}
             </Button>
-          }
-        />
+          ) : (
+            <Button
+              {...busy}
+              loading={resendPending}
+              onClick={onResend}
+              variant="ghost"
+            >
+              {t("common.sendAgain")}
+            </Button>
+          )}
+          {password.type === "offered" && (
+            <Button {...busy} onClick={password.onUse} variant="ghost">
+              {t("auth.usePassword")}
+            </Button>
+          )}
+        </>
       }
-      password={password.type === "active" ? password.form : undefined}
-      description={
+      entry={
+        withPassword ? (
+          password.form
+        ) : (
+          <CodeEntry
+            blocked={resendPending ? t("auth.sendingCode") : undefined}
+            length={EMAIL_CODE_LENGTH}
+            onChange={onOtpChange}
+            onSubmit={onSubmit}
+            pending={verifyPending}
+            value={otp}
+          />
+        )
+      }
+      inbox={withPassword ? undefined : <InboxQuickJump email={email} />}
+      line={
         <OTPStepDescription
           deliveryFailure={deliveryFailure}
           email={email}
-          step={password.type === "active" ? "password" : "code"}
+          step={withPassword ? "password" : "code"}
         />
       }
-      changeEmail={
-        <Button
-          disabled={verifyPending || resendPending}
-          disabledReason={
-            verifyPending ? t("common.verifying") : t("auth.sendingCode")
-          }
-          onClick={onUseDifferentEmail}
-          size="inline"
-          variant="link"
-        >
-          {t("auth.useDifferentEmail")}
-        </Button>
-      }
-      inbox={
-        password.type === "active" ? null : <InboxQuickJump email={email} />
-      }
-      isBare={isBare}
-      resend={
-        password.type === "active" ? (
-          <Button
-            disabled={verifyPending}
-            disabledReason={t("common.verifying")}
-            onClick={password.onUseCode}
-            size="sm"
-            variant="link"
-          >
-            {t("auth.useEmailCode")}
-          </Button>
-        ) : (
-          <div className="flex flex-wrap items-center justify-center gap-x-4">
-            <Button
-              className="max-w-full justify-center text-center [overflow-wrap:anywhere]"
-              layout="wrap"
-              disabled={verifyPending || resendPending}
-              disabledReason={
-                verifyPending ? t("common.verifying") : t("auth.sendingCode")
-              }
-              loading={resendPending}
-              onClick={onResend}
-              size="sm"
-              variant="link"
-            >
-              {/* Keep the label and email in one flex item so the button's gap
-              does not add space before the address. */}
-              <span>
-                <OTPEmailText email={email} id="auth.resendCode" />
-              </span>
-            </Button>
-            {password.type === "offered" && (
-              <Button
-                disabled={verifyPending}
-                disabledReason={t("common.verifying")}
-                onClick={password.onUse}
-                size="sm"
-                variant="link"
-              >
-                {t("auth.usePassword")}
-              </Button>
-            )}
-          </div>
-        )
-      }
+      title={hasTitle ? title : undefined}
     />
   );
 };

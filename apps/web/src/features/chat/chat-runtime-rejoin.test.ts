@@ -2,6 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 
 import { ChatReconnectError } from "@stll/chat/durable-transport";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
+import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools-types";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -23,31 +25,40 @@ const notifyChange = () => {
   }
 };
 
-const openLoadedTurn = () => {
+const DRAFTING = {
+  id: "partial",
+  role: "assistant",
+  parts: [{ type: "text", content: "Drafting" }],
+} satisfies PersistedChatMessage;
+
+const openLoadedTurn = (answer: PersistedChatMessage = DRAFTING) => {
   const errors: Error[] = [];
+  let memberWaits = 0;
   let reloads = 0;
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">("018f0000-0000-7000-8000-00000000000a"),
-    context: undefined,
-    initialMessages: [
-      {
-        id: "partial",
-        role: "assistant",
-        parts: [{ type: "text", content: "Drafting" }],
-      },
-    ],
+    context: CLOUD_CHAT_SURFACE,
+    initialMessages: [answer],
     key: { scope: "global", threadId: toChatThreadId("thread-rejoin") },
     onError: (error) => {
       errors.push(error);
     },
     onFinish: () => undefined,
+    onMemberWait: () => {
+      memberWaits += 1;
+    },
     reloadThread: () => {
       reloads += 1;
       notifyChange();
     },
   });
-  return { runtime, errors, reloads: () => reloads };
+  return {
+    runtime,
+    errors,
+    memberWaits: () => memberWaits,
+    reloads: () => reloads,
+  };
 };
 
 const awaitProbe = async (
@@ -170,6 +181,180 @@ test("a transient server failure retries the runtime probe before refreshing set
   expect(page.reloads()).toBe(1);
   expect(page.errors).toEqual([]);
   expect(page.runtime.getSnapshot().turnAbandoned).toBe(true);
+});
+
+test.each([
+  { ending: "RUN_FINISHED", waits: 1 },
+  { ending: "RUN_ERROR", waits: 0 },
+])(
+  "a rejoined run's question waits on the member unless the run failed: $ending",
+  async ({ ending, waits }) => {
+    const run = { runId: "run-question", threadId: "thread-rejoin" };
+    const call = { toolCallId: "ask", toolCallName: "ask-user" };
+    const events = [
+      { type: "RUN_STARTED", ...run },
+      { type: "TEXT_MESSAGE_START", messageId: "partial", role: "assistant" },
+      {
+        type: "TEXT_MESSAGE_CONTENT",
+        messageId: "partial",
+        delta: "Drafting",
+      },
+      { type: "TOOL_CALL_START", ...call, parentMessageId: "partial" },
+      { type: "TOOL_CALL_ARGS", toolCallId: "ask", delta: '{"questions":[]}' },
+      { type: "TOOL_CALL_END", ...call, input: { questions: [] } },
+      { type: ending, ...run, message: "Run failed" },
+    ];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL) => {
+        await Promise.resolve();
+        const url = input instanceof Request ? input.url : input.toString();
+        return url.includes("/join")
+          ? new Response(
+              events
+                .map(
+                  (event, id) =>
+                    `id: ${id}\ndata: ${JSON.stringify(event)}\n\n`,
+                )
+                .join(""),
+              { headers: { "Content-Type": "text/event-stream" } },
+            )
+          : Response.json({ type: "running", turnId: "turn-ask", ...run });
+      },
+      { preconnect: () => undefined },
+    );
+    const page = openLoadedTurn();
+    const joined = Promise.withResolvers<undefined>();
+    let loaded = false;
+    const unsubscribe = page.runtime.subscribe(() => {
+      const { isLoading } = page.runtime.getSnapshot();
+      loaded ||= isLoading;
+      if (loaded && !isLoading) {
+        joined.resolve(undefined);
+      }
+    });
+    await joined.promise;
+    unsubscribe();
+    expect(
+      page.runtime
+        .getSnapshot()
+        .messages.at(-1)
+        ?.parts.some((part) => part.type === "tool-call"),
+    ).toBe(true);
+    expect(page.memberWaits()).toBe(waits);
+  },
+);
+
+/** A search as its tool answered it, and as the database reads it back: the
+ *  same value, its keys in another order. */
+const SEARCH_RESULT = { title: "Nájem Karlín", until: "2027-04-30", id: 7 };
+const STORED_SEARCH_RESULT = {
+  id: 7,
+  title: "Nájem Karlín",
+  until: "2027-04-30",
+};
+
+const SEARCH_TOOL_NAME = "mcp__test__search_matters";
+
+/** A running turn whose stream replays a finished search and the text after
+ *  it, then ends. */
+const installRunningSearchServer = () => {
+  const RUN_ID = "run-search";
+  const call = { toolCallId: "search", toolCallName: SEARCH_TOOL_NAME };
+  const events = [
+    { type: "RUN_STARTED", runId: RUN_ID, threadId: "thread-rejoin" },
+    { type: "TEXT_MESSAGE_START", messageId: "partial", role: "assistant" },
+    { type: "TOOL_CALL_START", ...call, parentMessageId: "partial" },
+    {
+      type: "TOOL_CALL_ARGS",
+      toolCallId: "search",
+      delta: '{"query":"lease"}',
+    },
+    { type: "TOOL_CALL_END", toolCallId: "search" },
+    {
+      type: "TOOL_CALL_RESULT",
+      messageId: "result-search",
+      toolCallId: "search",
+      content: JSON.stringify(SEARCH_RESULT),
+    },
+    {
+      type: "TEXT_MESSAGE_CONTENT",
+      messageId: "partial",
+      delta: "It runs until April.",
+    },
+    { type: "TEXT_MESSAGE_END", messageId: "partial" },
+    { type: "RUN_FINISHED", runId: RUN_ID, threadId: "thread-rejoin" },
+  ];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      await Promise.resolve();
+      const url = input instanceof Request ? input.url : input.toString();
+      return url.includes("/join")
+        ? new Response(
+            events
+              .map(
+                (event, id) => `id: ${id}\ndata: ${JSON.stringify(event)}\n\n`,
+              )
+              .join(""),
+            { headers: { "Content-Type": "text/event-stream" } },
+          )
+        : Response.json({
+            type: "running",
+            turnId: "turn-rejoin",
+            runId: RUN_ID,
+          });
+    },
+    { preconnect: () => undefined },
+  );
+};
+
+test("a page opened in the middle of a turn shows the text that follows a result stored with its keys in another order", async () => {
+  expect(STORED_SEARCH_RESULT).toEqual(SEARCH_RESULT);
+  expect(JSON.stringify(STORED_SEARCH_RESULT)).not.toBe(
+    JSON.stringify(SEARCH_RESULT),
+  );
+  installRunningSearchServer();
+  const page = openLoadedTurn({
+    id: "partial",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-call",
+        id: "search",
+        name: SEARCH_TOOL_NAME,
+        arguments: '{"query":"lease"}',
+        input: { query: "lease" },
+        output: STORED_SEARCH_RESULT,
+        state: "complete",
+      },
+      {
+        type: "tool-result",
+        toolCallId: "search",
+        content: JSON.stringify(STORED_SEARCH_RESULT),
+        state: "complete",
+      },
+    ],
+  });
+  const shownWhileRunning: string[] = [];
+  let ran = false;
+  const unsubscribe = page.runtime.subscribe(() => {
+    const { isLoading, messages } = page.runtime.getSnapshot();
+    if (isLoading) {
+      ran = true;
+      shownWhileRunning.push(
+        ...(messages.at(-1)?.parts ?? []).flatMap((part) =>
+          part.type === "text" ? [part.content] : [],
+        ),
+      );
+    }
+    notifyChange();
+  });
+  try {
+    await awaitCondition(() => ran && !page.runtime.getSnapshot().isLoading);
+    expect(shownWhileRunning).toContain("It runs until April.");
+    expect(page.errors).toEqual([]);
+  } finally {
+    unsubscribe();
+  }
 });
 
 /** A thread whose loaded turn is still being prepared when the page mounts,

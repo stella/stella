@@ -68,7 +68,10 @@ const mount = async ({
   const queryClient = createAppQueryClient();
   queryClient.setQueryData(roleOptions.queryKey, "owner");
   queryClient.setQueryData(
-    aiAvailabilityOptions({ organizationId: activeOrganizationId }).queryKey,
+    aiAvailabilityOptions({
+      organizationId: activeOrganizationId,
+      userId: "user",
+    }).queryKey,
     availability,
   );
   const root = router.createRootRoute({
@@ -129,7 +132,7 @@ test("a just-created organization offers invites and optional AI keys", async ()
   expect(screen.getByText(copy.aiOptional)).toBeDefined();
   expect(
     screen.getByRole("link", { name: copy.aiAction }).getAttribute("href"),
-  ).toBe("/settings/organization/ai");
+  ).toBe("/settings/organization/models");
 });
 
 test("an organization that needs its own key says so", async () => {

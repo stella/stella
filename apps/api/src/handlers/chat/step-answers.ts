@@ -7,8 +7,9 @@ import {
   uiMessageToModelMessages,
 } from "@tanstack/ai";
 
+import { toolCallStepOf } from "@stll/api-contract/chat-tool-call-step";
+
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
-import { toolCallStepOf } from "@/api/lib/chat/tool-call-step";
 
 type ToolCallPart = Extract<ChatPart, { type: "tool-call" }>;
 type ToolResultPart = Extract<ChatPart, { type: "tool-result" }>;
@@ -51,10 +52,47 @@ const callOfSameStep = (
   part: ChatPart | undefined,
 ): boolean => part?.type === "tool-call" && stepOf(part) === stepOf(call);
 
+/** Whether the run goes on from the message, or the message has ended. */
+type MessageProgress = "continued" | "ended";
+
+/**
+ * Where the results of a step begin: `callsEnd`, right after its calls, or
+ * past the text the model wrote after them. The text is the step's own when a
+ * result of the step is stored behind it, or when it ends a message the run
+ * continues, whose last step still waits for its answers. Any other text may
+ * be a later step's, so the results stay ahead of it.
+ */
+const resultsStartOf = (
+  parts: readonly ChatPart[],
+  call: ToolCallPart,
+  callsEnd: number,
+  progress: MessageProgress,
+): number => {
+  let index = callsEnd;
+  while (parts[index]?.type === "text" || parts[index]?.type === "thinking") {
+    index += 1;
+  }
+  const result = parts[index];
+  if (result === undefined) {
+    return progress === "continued" ? index : callsEnd;
+  }
+  return result.type === "tool-result" &&
+    parts
+      .slice(0, callsEnd)
+      .some(
+        (part) =>
+          part.type === "tool-call" &&
+          part.id === result.toolCallId &&
+          callOfSameStep(call, part),
+      )
+    ? index
+    : callsEnd;
+};
+
 /**
  * Where the answer to `call`, at `callIndex`, belongs: among its step's
- * results, the tool results right after the step's calls (the calls in a row
- * that name its step, `callOfSameStep`). The request that
+ * results (`resultsStartOf`), which follow the step's calls (the calls in a
+ * row that name its step, `callOfSameStep`). The request that
  * answered the call sent the step's results stored by then, and after them,
  * in call order, the answers to the step's approvals; an approved call's
  * result is stored later, in place of its answer. So the answer goes before
@@ -65,12 +103,14 @@ const answerIndexInStep = (
   parts: readonly ChatPart[],
   call: ToolCallPart,
   callIndex: number,
+  progress: MessageProgress,
 ): number => {
   let end = callIndex + 1;
   while (callOfSameStep(call, parts[end])) {
     end += 1;
   }
-  const resultsStart = end;
+  const resultsStart = resultsStartOf(parts, call, end, progress);
+  end = resultsStart;
   while (parts[end]?.type === "tool-result") {
     end += 1;
   }
@@ -100,6 +140,7 @@ const answerIndexInStep = (
  */
 export const answerCallsInTheirStep = (
   inputParts: readonly ChatPart[],
+  progress: MessageProgress = "ended",
 ): readonly ChatPart[] => {
   let parts = inputParts;
   // SDK snapshots append results after later steps' calls. Provider history
@@ -125,7 +166,11 @@ export const answerCallsInTheirStep = (
     }
     const reordered = [...parts];
     reordered.splice(resultIndex, 1);
-    reordered.splice(answerIndexInStep(reordered, call, callIndex), 0, result);
+    reordered.splice(
+      answerIndexInStep(reordered, call, callIndex, progress),
+      0,
+      result,
+    );
     parts = reordered;
   }
   const answeredIds = new Set(
@@ -142,7 +187,7 @@ export const answerCallsInTheirStep = (
       continue;
     }
     const answer = trailingAnswerOf(part);
-    const at = answerIndexInStep(parts, part, index);
+    const at = answerIndexInStep(parts, part, index, progress);
     // A step that ends the message already has the SDK's answers after it.
     if (answer !== undefined && at < parts.length) {
       answers.push({ answer, at });
@@ -157,15 +202,19 @@ export const answerCallsInTheirStep = (
 };
 
 /** `messages` with every assistant message's calls answered in their own
- *  step (`answerCallsInTheirStep`), for a provider request. */
+ *  step (`answerCallsInTheirStep`), for a provider request. An assistant
+ *  message that ends the history is the one the run continues. */
 export const answerHistoryCallsInTheirStep = (
   messages: readonly ChatMessage[],
 ): ChatMessage[] =>
-  messages.map((message) => {
+  messages.map((message, index) => {
     if (message.role !== "assistant") {
       return message;
     }
-    const parts = answerCallsInTheirStep(message.parts);
+    const parts = answerCallsInTheirStep(
+      message.parts,
+      index === messages.length - 1 ? "continued" : "ended",
+    );
     return parts === message.parts
       ? message
       : { ...message, parts: [...parts] };

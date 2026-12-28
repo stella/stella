@@ -368,8 +368,15 @@ const templateText = (
   return result;
 };
 
+/** Postgres's own settings have no dot, so a name in a namespace is none of them. */
+const NAMESPACED_SETTING = /^'([a-z_]\w*\.)[\w.]*'\s*\|\|/iu;
+
 const settingName = (raw: string): string | undefined => {
   const trimmed = raw.trim();
+  const namespace = NAMESPACED_SETTING.exec(trimmed)?.[1];
+  if (namespace !== undefined) {
+    return namespace.toLowerCase();
+  }
   if (trimmed.includes(UNKNOWN)) {
     return undefined;
   }

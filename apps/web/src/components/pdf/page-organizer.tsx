@@ -6,7 +6,7 @@ import { extractClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/clo
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source";
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -29,6 +29,7 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 import { openFilePicker } from "@stll/ui/file-picker";
+import { Heading } from "@stll/ui/heading";
 import {
   CropIcon,
   DownloadIcon,
@@ -72,15 +73,13 @@ import {
   draggable,
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { isCancellation, unwrapApiResponse } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { fileOptions, filesKeys } from "@/lib/files/queries";
-import {
-  ENTITY_VERSION_UPLOAD_RESULT,
-  uploadEntityVersion,
-} from "@/lib/files/upload-entity-version";
+import { fileOptions } from "@/lib/files/queries";
+import { ENTITY_VERSION_UPLOAD_RESULT } from "@/lib/files/upload-entity-version";
+import { useSendEntityVersion } from "@/lib/files/use-entity-version-upload";
 import { usePDFDocument } from "@/lib/pdf/hooks/use-pdf-document";
 import { pdfDocumentKey } from "@/lib/pdf/manual-redaction.logic";
 import { drawCleanScanPage } from "@/lib/pdf/page-editor/clean-scan-canvas";
@@ -106,7 +105,6 @@ import { getCanvasSize, getDevicePixelRatio } from "@/lib/pdf/utils";
 import { downloadFile } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
 import { workspaceOptions } from "@/lib/workspaces/queries";
-import { entityVersionsKeys } from "@/lib/workspaces/queries/entity-versions";
 
 import {
   isKnownUnrecognizedReason,
@@ -833,7 +831,7 @@ const LoadedPDFPageOrganizer = ({
   const format = useFormatter();
   const hotkeyPlatform = useHydrationSafeHotkeyPlatform();
   const analytics = useAnalytics();
-  const queryClient = useQueryClient();
+  const sendEntityVersion = useSendEntityVersion();
   const savedRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const uploadOwnerRef = useRef(createPageOrganizerUploadOwner());
@@ -964,7 +962,7 @@ const LoadedPDFPageOrganizer = ({
   };
 
   const reportOperationError = (error: unknown) => {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (isCancellation(error)) {
       return;
     }
     analytics.captureError(error, {
@@ -1064,7 +1062,7 @@ const LoadedPDFPageOrganizer = ({
           uploadOwnerRef.current.cancel(pendingUpload);
           return { type: "cancelled" } as const;
         }
-        const uploadResult = await uploadEntityVersion({
+        const uploadResult = await sendEntityVersion({
           workspaceId,
           entityId,
           file: makeFile(bytes, `${baseName}.pdf`),
@@ -1077,8 +1075,7 @@ const LoadedPDFPageOrganizer = ({
             uploadOwnerRef.current.cancel(pendingUpload);
             return { type: "cancelled" } as const;
           case ENTITY_VERSION_UPLOAD_RESULT.failed:
-            // The operation runner owns the report; it also tells an abort
-            // from a refusal.
+            // The operation runner owns the report.
             throw uploadResult.error;
           default:
             uploadResult satisfies never;
@@ -1093,16 +1090,6 @@ const LoadedPDFPageOrganizer = ({
         if (provisional.type !== "provisional") {
           return provisional;
         }
-        if (!operationOwner.isCurrent(request)) {
-          uploadOwnerRef.current.cancelCurrent();
-          return { type: "cancelled" } as const;
-        }
-        await Promise.all([
-          queryClient.invalidateQueries({
-            queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
-          }),
-          queryClient.invalidateQueries({ queryKey: filesKeys.all() }),
-        ]);
         if (!operationOwner.isCurrent(request)) {
           uploadOwnerRef.current.cancelCurrent();
           return { type: "cancelled" } as const;
@@ -1377,9 +1364,10 @@ const LoadedPDFPageOrganizer = ({
     });
   };
 
-  const downloadLabel = tPageEditor(
-    selectedIds.size > 0 ? "downloadSelectedPages" : "downloadCopy",
-  );
+  const downloadLabel =
+    selectedIds.size > 0
+      ? tPageEditor("downloadSelectedPages")
+      : tCommon("downloadCopy");
   const allPagesSelected = selectedIds.size === plan.pages.length;
   const multiSelectModifier = hotkeyPlatform === "mac" ? "Cmd" : "Ctrl";
   const cleanScanSession = state.cleanScan;
@@ -1746,8 +1734,6 @@ const LoadedPDFPageOrganizer = ({
               {tCommon("cancel")}
             </AlertDialogClose>
             <Button
-              disabled={isBusy}
-              disabledReason={reasons.busy}
               onClick={() => {
                 if (navigationBlocker.status === "blocked") {
                   navigationBlocker.proceed();
@@ -1771,7 +1757,9 @@ const UnsupportedPDFPageOrganizer = () => {
       <div className="flex flex-1 items-center justify-center p-6 text-center">
         <div className="max-w-md space-y-2">
           <TriangleAlertIcon className="text-muted-foreground mx-auto size-8" />
-          <h3 className="font-medium">{tPageEditor("unsupportedTitle")}</h3>
+          <Heading level={3} variant="label">
+            {tPageEditor("unsupportedTitle")}
+          </Heading>
           <p className="text-muted-foreground text-sm">
             {tPageEditor("unsupportedDescription")}
           </p>

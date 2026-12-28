@@ -5,6 +5,7 @@ import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifes
 import {
   ADAPTER_KEYS,
   type AdapterKey,
+  IMPORT_SOURCE_KEYS,
   type ImportSourceKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
@@ -21,6 +22,10 @@ import {
   czNsCollectionDocumentPartSchema,
   storedCzNsCollectionEntrySchema,
 } from "@/api/lib/legal-search/cz-ns-collection-entry";
+import {
+  SK_COURT_SENTENCES_METADATA_KEY,
+  skCourtSentencesSchema,
+} from "@/api/lib/legal-search/sk-collection-enrichment";
 
 import type { CollectionDocumentPart } from "./collection-document-part";
 
@@ -33,22 +38,7 @@ type HeldDecisionOrderMark = {
   readonly filePosition: string | null;
 };
 
-/**
- * A source whose records can enrich a decision another source already holds,
- * instead of being written as a second row of the same decision.
- *
- * Identity matching checks both ECLI and court, docket and decision date across
- * every source in the country. Authoritative publisher rows precede collection
- * copies; same-source sibling posts share one canonical decision. Conflicting,
- * ambiguous or policy-disallowed matches are durably parked. Only complete
- * absence on both identity paths permits a new own row.
- *
- * An attached record keeps its typed metadata, raw payload and provenance in
- * `case_law_held_decision_attachments`, and its identifiers of the declared
- * types become declared identifier rows of the host, so a lookup by them
- * finds the host. Nothing else of the host changes.
- */
-export type HeldDecisionAttachment<THostKey extends string = AdapterKey> = {
+type HeldDecisionAttachmentBase<THostKey extends string> = {
   /**
    * The sources whose stored decisions this source's records can enrich.
    * This policy restricts attachment after the all-source safety lookup;
@@ -72,10 +62,12 @@ export type HeldDecisionAttachment<THostKey extends string = AdapterKey> = {
     CollectionDocumentPart
   >;
   /** The identifier types the record declares on its host, such as reporter citations. */
-  readonly declaredIdentifierTypes: readonly [
-    DecisionIdentifierType,
-    ...DecisionIdentifierType[],
-  ];
+  readonly declaredIdentifierTypes: readonly DecisionIdentifierType[];
+};
+
+/** The source publishes decisions: a record no host holds is one of its own. */
+type DecisionCopyPolicy = {
+  readonly recordKind?: "decision-copy" | undefined;
   /**
    * What becomes of a record whose court and docket a host holds only under
    * another decision date: parked for review, or written as a decision of its
@@ -89,11 +81,43 @@ export type HeldDecisionAttachment<THostKey extends string = AdapterKey> = {
    * same mark, since one court issues several orders under one docket on one
    * day. Absent where court, docket and date name one decision.
    */
-  readonly orderMarkOf?: (observed: {
-    readonly sheetNumber?: string | undefined;
-    readonly metadata: Readonly<Record<string, unknown>>;
-  }) => HeldDecisionOrderMark | null;
+  readonly orderMarkOf?:
+    | ((observed: {
+        readonly sheetNumber?: string | undefined;
+        readonly metadata: Readonly<Record<string, unknown>>;
+      }) => HeldDecisionOrderMark | null)
+    | undefined;
 };
+
+/**
+ * The source publishes something about a decision, never the decision. Its
+ * record belongs to the decision of the same complete ECLI and to no other;
+ * without one it is parked as unmatched, and never becomes a decision. When
+ * its host is a copy and the publisher's own row arrives, it moves there.
+ */
+type CompanionPolicy = {
+  readonly recordKind: "companion";
+  readonly docketHeldUnderOtherDate?: undefined;
+  readonly orderMarkOf?: undefined;
+};
+
+/**
+ * A source whose records can enrich a decision another source already holds,
+ * instead of being written as a second row of the same decision.
+ *
+ * Identity matching checks both ECLI and court, docket and decision date across
+ * every source in the country. Authoritative publisher rows precede collection
+ * copies; same-source sibling posts share one canonical decision. Conflicting,
+ * ambiguous or policy-disallowed matches are durably parked. Only complete
+ * absence on both identity paths permits a new own row.
+ *
+ * An attached record keeps its typed metadata, raw payload and provenance in
+ * `case_law_held_decision_attachments`, and its identifiers of the declared
+ * types become declared identifier rows of the host, so a lookup by them
+ * finds the host. Nothing else of the host changes.
+ */
+export type HeldDecisionAttachment<THostKey extends string = AdapterKey> =
+  HeldDecisionAttachmentBase<THostKey> & (DecisionCopyPolicy | CompanionPolicy);
 
 /** The register's order mark: the decision's sheet, or its file position. */
 const czIsirOrderMark = ({
@@ -140,7 +164,12 @@ const otherSourcesOf = (
  * decision of its own.
  */
 export const HELD_DECISION_ATTACHMENTS: Readonly<
-  Partial<Record<AdapterKey | ImportSourceKey, HeldDecisionAttachment>>
+  Partial<
+    Record<
+      AdapterKey | ImportSourceKey,
+      HeldDecisionAttachment<AdapterKey | ImportSourceKey>
+    >
+  >
 > = {
   // The Supreme Court's collection reprints decisions the Czech courts'
   // databases already publish; its dates and its hosts' sometimes disagree
@@ -166,7 +195,25 @@ export const HELD_DECISION_ATTACHMENTS: Readonly<
     declaredIdentifierTypes: [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION],
     docketHeldUnderOtherDate: "park-for-review",
   },
+  // The administrative court's index publishes its own legal sentences and
+  // keywords for decisions the portal, or the index itself, holds.
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: {
+    recordKind: "companion",
+    hostAdapterKeys: [ADAPTER_KEYS.SK_COURTS, IMPORT_SOURCE_KEYS.SK_NSS_INDEX],
+    metadataKey: SK_COURT_SENTENCES_METADATA_KEY,
+    metadataSchema: skCourtSentencesSchema,
+    declaredIdentifierTypes: [],
+  },
 };
+
+/**
+ * Sources whose own rows are copies of a publisher's decision: a record that
+ * matches both the publisher's row and a copy belongs to the publisher's.
+ */
+export const HELD_DECISION_COPY_ADAPTER_KEYS: readonly string[] = [
+  ...Object.keys(HELD_DECISION_ATTACHMENTS),
+  IMPORT_SOURCE_KEYS.SK_NSS_INDEX,
+];
 
 const declaresAttachment = (
   adapterKey: string,

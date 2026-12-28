@@ -556,12 +556,18 @@ describe("time billing admission census", () => {
     }
   });
 
-  test("a challenged access token hears its challenge; any other refusal sees no route", async () => {
-    for (const [statusCode, challenge, expected] of [
-      [403, 'Bearer error="insufficient_scope"', 403],
-      [401, 'Bearer error="invalid_token"', 401],
-      [403, undefined, 404],
-      [401, undefined, 404],
+  test("a challenged access token hears its challenge, an ended session that it ended; any other refusal sees no route", async () => {
+    for (const [refusal, challenge, expected] of [
+      [{ statusCode: 403 }, 'Bearer error="insufficient_scope"', 403],
+      [
+        { statusCode: 401, refused: "token" },
+        'Bearer error="invalid_token"',
+        401,
+      ],
+      [{ statusCode: 401, refused: "ended_session" }, undefined, 401],
+      [{ statusCode: 403 }, undefined, 404],
+      [{ statusCode: 401, refused: "token" }, undefined, 404],
+      [{ statusCode: 401, refused: "no_session" }, undefined, 404],
     ] as const) {
       const route = routes(
         {
@@ -576,7 +582,7 @@ describe("time billing admission census", () => {
                 if (challenge !== undefined) {
                   ctx.set.headers["www-authenticate"] = challenge;
                 }
-                return { ok: false, statusCode };
+                return { ok: false, ...refusal };
               },
             }),
           ],

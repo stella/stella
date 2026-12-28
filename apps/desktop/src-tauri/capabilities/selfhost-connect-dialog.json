@@ -1,9 +1,10 @@
 {
   "identifier": "selfhost-connect-dialog",
-  "description": "Scoped response and content-size permissions for this native prompt",
+  "description": "Scoped response, error report and content-size permissions for this native prompt",
   "windows": ["selfhost-connect-dialog"],
   "permissions": [
     "allow-self-host-connect-dialog-respond",
+    "allow-desktop-report-error",
     "allow-fit-static-dialog",
     "core:window:allow-start-dragging"
   ]

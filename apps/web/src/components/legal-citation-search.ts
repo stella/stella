@@ -11,6 +11,7 @@ import { readStatuteMatch } from "@/features/statutes/open-statute-match";
 import { readStatuteIntent } from "@/features/statutes/statute-index-search.logic";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { isPublicStatuteCountry } from "@/lib/statutes/statute-route";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type LegalCitationSearchInput = {
   country: string;
@@ -109,9 +110,12 @@ export const legalCitationSearchOptions = ({
   country,
   query,
 }: LegalCitationSearchInput) =>
-  queryOptions({
-    queryKey: ["legal-citation-search", country, query],
-    queryFn: async ({ client }) =>
-      readLegalCitationSearch({ country, query, queryClient: client }),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ["legal-citation-search", country, query],
+      queryFn: async ({ client }) =>
+        readLegalCitationSearch({ country, query, queryClient: client }),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );

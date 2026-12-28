@@ -45,7 +45,6 @@ import {
 import { Temporal } from "@stll/time";
 
 import { caseLawIngestionEvents } from "@/api/db/schema";
-import { corpusStorageMode } from "@/api/env-base";
 import {
   getAdapter,
   listDeferredDocumentDrains,
@@ -285,6 +284,8 @@ const CADENCE_ENTRY_MESSAGE = {
   [CYCLE_CADENCE.CAUGHT_UP]: "Caught up; switching to daily polling",
   [CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF]:
     "Re-fetching stored decisions without writing any; switching to hourly polling",
+  [CYCLE_CADENCE.WALK_RESTART]:
+    "Read the rolling window to its end; waiting before the next pass",
 } as const satisfies Record<CycleCadence, string>;
 
 // Liveness watchdog. A self-scheduling timer measures how late it fires
@@ -1058,15 +1059,9 @@ export const runSelectedCaseLawSources = async (
   // semaphore with bounded concurrency and a generous statement
   // timeout so long texts don't block other work.
   const searchIndexLoop = (async () => {
-    // Gated on storage, not on the legal-search provider: global search
-    // reads case_law_search_documents directly whatever LEGAL_SEARCH_PROVIDER
-    // is set to, so this projection has consumers under every provider. What
-    // ends it is canonical storage, where a new row carries no Postgres text
-    // to project. Rows created meanwhile stay pending, and the backfill
-    // catches them up if the mode is ever rolled back.
-    if (corpusStorageMode() === "canonical") {
-      return;
-    }
+    // The backfill decides whether the provider searches this projection:
+    // under one that does not it finds nothing, and the poll settles at its
+    // idle interval.
     let pollMs = SEARCH_INDEX_INTERVAL_MS;
     let reportedParkedCount = -1;
     while (true) {
@@ -1381,9 +1376,9 @@ export const runSelectedCaseLawSources = async (
   // Legislation pg-fts projection loop (mirrors searchIndexLoop). The
   // corpus daemon maintains both families' search projections.
   const legislationSearchIndexLoop = (async () => {
-    // Ungated, unlike its case-law sibling: legislation stays dual-write by
-    // scope decision, so its rows always carry the text this projection
-    // needs and it must always keep building.
+    // The backfill decides whether the provider reads this projection: under
+    // one that does not it finds nothing, and the poll settles at its idle
+    // interval.
     let pollMs = SEARCH_INDEX_INTERVAL_MS;
     while (true) {
       if (isDraining()) {

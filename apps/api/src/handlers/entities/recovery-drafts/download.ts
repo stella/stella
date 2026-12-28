@@ -24,11 +24,8 @@ import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-type
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createFileKey } from "@/api/lib/file-key";
 import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
-import {
-  S3ObjectMissingError,
-  S3ObjectRefusedError,
-} from "@/api/lib/s3-presign";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import { storageFailureReason } from "@/api/lib/s3-presign";
+import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -58,16 +55,6 @@ const config = {
     sessionId: resourceIdSchema("desktopEditSession"),
   }),
 } satisfies WorkspaceHandlerConfig;
-
-const storageFailureReason = (cause: unknown) => {
-  if (S3ObjectMissingError.is(cause)) {
-    return "storage_object_missing";
-  }
-  if (S3ObjectRefusedError.is(cause)) {
-    return "storage_access_denied";
-  }
-  return "upstream_unavailable";
-};
 
 const missingDraft = () =>
   Result.err(
@@ -188,7 +175,9 @@ export const createDraftDownload = (read = readTenantStoredFile) =>
           contentLength: bytes.byteLength,
           contentType: mimeType,
           disposition: "attachment",
-          fileName: sanitizeFilename(`draft-${draft.id}-${draft.fileName}`),
+          fileName: sanitizeFilenamePreservingExtension(
+            `draft-${draft.id}-${draft.fileName}`,
+          ),
           additionalHeaders: { [CACHE_CONTROL_HEADER]: PRIVATE_CACHE_CONTROL },
         }),
       );

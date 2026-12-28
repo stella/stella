@@ -43,6 +43,8 @@ describe("usageCount", () => {
       '<Button variant={open ? "plain" : "ghost"} />',
       '<Button variant={surface === "plain" ? "outline" : "ghost"} />',
       '<Button variant="ghost" />',
+      '<Kbd variant="plain">K</Kbd>',
+      '<Kbd\n  className="x"\n  variant="plain"\n/>',
       'const surface = "plain";',
     ].join("\n");
     expect(usageCount("plain-button", source)).toBe(3);

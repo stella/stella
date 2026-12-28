@@ -13,6 +13,7 @@
  */
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
@@ -54,6 +55,8 @@ import {
   plUokikFixture,
   plUokikRulingFixture,
   skCourtsFixture,
+  skNssIndexFixture,
+  skNssSentencesFixture,
   skUsFixture,
   ukFclFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
@@ -76,6 +79,8 @@ const atRis = (key: Parameters<typeof atRisFixture>[0]) =>
  */
 export const SOURCE_FINGERPRINT_DRIVERS = {
   [COURTLISTENER_IMPORT_KEY]: one(courtListenerConformanceFixture),
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: one(skNssIndexFixture),
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: one(skNssSentencesFixture),
   [ADAPTER_KEYS.CZ_NS]: one(czNsFixture),
   [ADAPTER_KEYS.CZ_NSS]: one(czNssFixture),
   [ADAPTER_KEYS.CZ_US]: one(czUsFixture),

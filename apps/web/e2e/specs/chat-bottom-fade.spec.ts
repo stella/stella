@@ -1,5 +1,6 @@
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -28,7 +29,20 @@ test("transcript fade appears only while content remains below the viewport", as
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   const viewport = transcript.locator('[data-slot="scroll-area-viewport"]');
+  await viewport.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await transcript
+    .getByRole("button", { name: messages.common.showMore })
+    .click();
+  await expect(
+    transcript.getByRole("button", { name: messages.common.showLess }),
+  ).toBeVisible();
   const fade = page.locator("[data-chat-bottom-fade]");
+  await expect(fade).toBeVisible();
+  await expect(
+    transcript.getByText(/^Review provision 1 of the agreement/u).first(),
+  ).toBeInViewport();
   expect(
     await viewport.evaluate(
       (element) => element.scrollHeight - element.clientHeight,

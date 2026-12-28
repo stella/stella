@@ -947,39 +947,43 @@ const endOverdueReportTx = async (tx: Transaction): Promise<boolean> => {
 export const reportCorpusAddressHoldAges = async (
   scopedDb: ScopedDb,
 ): Promise<void> => {
-  const { oldest, overdue, change } = await scopedDb(async (tx) => {
+  const { oldest, more, overdue, change } = await scopedDb(async (tx) => {
     const read = await readCapped(
-      { limit: (limit) => oldestCorpusAddressHoldsQuery(tx, limit) },
+      (limit) => oldestCorpusAddressHoldsQuery(tx, limit),
       CORPUS_ADDRESS_HOLDS_COUNTED,
     );
-    const overdueCount = read.rows.filter((hold) => hold.overdue).length;
+    const holds = {
+      oldest: read.type === "complete" ? read.rows : read.shown,
+      more: read.type === "partial",
+    };
+    const overdueCount = holds.oldest.filter((hold) => hold.overdue).length;
     if (overdueCount > 0) {
       const taken = await takeOverdueReportTx(tx);
       return {
-        oldest: read,
+        ...holds,
         overdue: overdueCount,
         change: taken ? "report-due" : "none",
       } as const;
     }
     const ended = await endOverdueReportTx(tx);
     return {
-      oldest: read,
+      ...holds,
       overdue: overdueCount,
       change: ended ? "ended" : "none",
     } as const;
   });
   // A count that reaches the cap of a cut read may go on past it.
   const counted = (count: number): string =>
-    oldest.truncated && count === CORPUS_ADDRESS_HOLDS_COUNTED
+    more && count === CORPUS_ADDRESS_HOLDS_COUNTED
       ? `${count}+`
       : String(count);
-  const held = counted(oldest.rows.length);
+  const held = counted(oldest.length);
   if (change === "ended") {
     logger.info("corpus_address_holds.overdue_ended", {
       "corpusAddressHolds.held": held,
     });
   }
-  const first = oldest.rows.at(0);
+  const first = oldest.at(0);
   if (first === undefined) {
     return;
   }

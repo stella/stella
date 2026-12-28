@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Saadav juurdepääs",
-    "accessReadSearch": "Lugemis- ja otsingujuurdepääs",
     "approve": "Kinnita",
     "codeLabel": "Sisestage oma agendi kuvatud kood",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lugemine ja otsing",
     "connectedDescription": "Jätkamiseks naaske oma agendi juurde.",
     "connectedTitle": "Teie agent on ühendatud",
-    "description": "Tehisintellekti agent taotleb teie nimel juurdepääsu teie stella tööruumile. Kinnitage ainult juhul, kui alustasite seda ise.",
+    "description": "stella ei tea selle rakenduse nime. Kinnitage ainult kood, mille küsisite ise.",
     "error": "Midagi läks valesti. Palun proovige uuesti.",
     "errorExpired": "See päring on aegunud. Alustage ühendust oma agendist uuesti.",
     "errorInvalid": "See kood ei tundu õige. Kontrollige seda ja proovige uuesti.",
@@ -53,7 +51,8 @@
     "rewriting": "Teksti sõnastatakse ümber…"
   },
   "aiDisclosure": {
-    "caseLaw": "Kohtulahendite AI-kokkuvõtted, -märkmed ja -analüüsid koostab stella; kohtud ei ole neid heaks kiitnud ja need ei kajasta kohtute endi arutluskäiku. Need on abivahendid õigusala spetsialistidele ning määravaks allikaks jääb lahendi tekst."
+    "caseLaw": "Kohtulahendite AI-kokkuvõtted, -märkmed ja -analüüsid koostab stella; kohtud ei ole neid heaks kiitnud ja need ei kajasta kohtute endi arutluskäiku. Need on abivahendid õigusala spetsialistidele ning määravaks allikaks jääb lahendi tekst.",
+    "title": "AI kirjutatud"
   },
   "capabilityActions": {
     "aiMissing": "Tehisintellekt pole seadistatud.",
@@ -197,6 +196,12 @@
       "externalMcpDescription": "Saadetakse ainult selle tööriistakutse jaoks vajalik teave.",
       "externalMcpQuestion": "Kas stella tohib selle päringu saata teenusepakkujale {provider}?",
       "externalMcpToolQuestion": "Kas stella tohib käivitada tööriista „{tool}“ teenuses {provider}?",
+      "memory": {
+        "noMatter": "Ei salvestata: sellel vestlusel pole toimikut",
+        "onlyYou": "Minu märkused, nähtavad ainult teile",
+        "replaces": "Asendab",
+        "savedIn": "Salvestuskoht"
+      },
       "searchAllPastChatsDescription": "Otsitakse ka teie vestlustest, mis puudutavad teisi toimikuid.",
       "searchAllPastChatsQuestion": "Kas otsida kõigist teie vestlustest?",
       "uploadedDocumentPlaceholder": "(üles laaditud dokument)"
@@ -212,6 +217,10 @@
       "placeholder": "Teie vastus",
       "replyPlaceholder": "Vastake või valige ülal sobiv variant",
       "rerun": "Käivita siit uuesti",
+      "rerunRefused": "Teie uut vastust ei võetud vastu. Vestlus näitab nüüd salvestatud seisu; proovige uuesti.",
+      "rerunRefusedHistoryChanged": "Vestlus muutus uue vastuse saatmise ajal. See näitab nüüd salvestatud seisu; saatke vastus uuesti.",
+      "rerunRefusedTargetMissing": "Seda küsimust pole vestluses enam, seega ei saa sellele uuesti vastata.",
+      "rerunRefusedTurnRunning": "Uut vastust ei saa saata, kuni vestluses vastust koostatakse. Proovige uuesti, kui see on valmis.",
       "submit": "Esita vastused",
       "waitsForOthers": "Ootab teie ülejäänud vastuseid"
     },
@@ -267,6 +276,14 @@
     "chatAbout": "Lisa AI vestlusesse",
     "choosePromptImprovementStrategy": "Viiba täiustamise valikud",
     "commandsSection": "Käsud",
+    "comments": {
+      "cannotOpenYet": "{names}: sellele vestlusele veel ligipääsu pole.",
+      "earlierVersion": "Kommentaarid vastuse varasema versiooni kohta",
+      "notSharedYet": "Pole veel jagatud",
+      "onlyPeople": "Teie kommentaari saavad lugeda kõik, kellel on sellele vestlusele juurdepääs. Kommentaari ei saadeta AI-le.",
+      "shareAndComment": "Jaga vaatamiseks ja kommenteeri",
+      "shareExplained": "Jagamisel on näha kogu vestlus, ka hilisemad sõnumid. Tehisaru ei kasuta siin siis enam teie isiklikku mälu ega konnektoreid."
+    },
     "composer": {
       "waitForChat": "Oodake, kuni vestluses saab sõnumi saata."
     },
@@ -388,6 +405,8 @@
     "dictationDenied": "Dikteerimiseks on vaja mikrofoni. Luba see sellele saidile oma brauseris.",
     "dictationFailed": "Salvestist ei õnnestunud transkribeerida. Proovi uuesti.",
     "dictationFinish": "Lõpeta dikteerimine",
+    "dictationMicrophoneEnded": "Mikrofon lakkas töötamast. Seni salvestatut transkribeeritakse.",
+    "dictationMicrophoneMuted": "Mikrofon on vaigistatud. Dikteerimise jätkamiseks lülita see sisse.",
     "dictationNoMicrophone": "Mikrofoni ei leitud. Ühenda mikrofon ja proovi uuesti.",
     "dictationSilent": "Kõnet ei kuuldud.",
     "dictationTranscribing": "Transkribeerin…",
@@ -418,6 +437,12 @@
     "extractingContent": "Sisu ekstraktimine…",
     "fileThreadRebound": "Selle faili vestlus alustati juba teises seansis. Teie sõnum säilitati; saatke see uuesti.",
     "fileTooLarge": "Fail ületab {maxSize} piirangu",
+    "filesRefused": {
+      "title": "{count, plural, one {# faili ei lisatud} other {# faili ei lisatud}}",
+      "tooLarge": "Fail võib olla kuni {maxSize} suur.",
+      "tooMany": "Ühele sõnumile saab lisada kuni {count} faili.",
+      "unreadable": "stella ei oska seda tüüpi faile lugeda."
+    },
     "focusSuggestion": "Fookusta soovitus: {topic}",
     "folioCitationFallback": "lk {n}",
     "forkFromHere": "Alusta siit uut vestlust",
@@ -440,8 +465,7 @@
         "powerpoint": "Esitlus",
         "text": "Tekstifail",
         "word": "Wordi dokument"
-      },
-      "showLess": "Näita vähem"
+      }
     },
     "generatedView": "Loodud vaade",
     "generatedViewDrill": "Otsi kohtulahendeid kohtufiltriga {court} ja aastaga {year}.",
@@ -451,7 +475,8 @@
     "history": {
       "matterUnavailable": "See toimik pole saadaval",
       "older": "Vanemad",
-      "previous7Days": "Eelmised 7 päeva"
+      "previous7Days": "Eelmised 7 päeva",
+      "search": "Otsi vestlusi"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -527,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {ja veel # fail} other {ja veel # faili}}",
       "approvalPaths": "Failid ja kaustad",
       "approvalScopeUnknown": "Pole teada, milliseid faile see puudutab ja mida veel lubab.",
+      "backgroundStopFailed": "{count, plural, one {# taustaülesannet ei õnnestunud peatada} other {# taustaülesannet ei õnnestunud peatada}}",
+      "backgroundStopUndelivered": "Teie arvuti ühendus katkes enne, kui see peatamise kinnitas. {count, plural, one {Seal võib taustal endiselt käia # ülesanne.} other {Seal võib taustal endiselt käia # ülesannet.}}",
+      "backgroundStopping": "{count, plural, one {# taustaülesande peatamine…} other {# taustaülesande peatamine…}}",
       "backgroundTasks": "{count, plural, one {Taustal käib # ülesanne} other {Taustal käib # ülesannet}}",
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
+      "errorAccessEnded": "Teie juurdepääs selle vestluse toimikule või teie arvutis töötavatele agentidele lõppes, seega agent peatus. Kui vajate seda endiselt, pöörduge administraatori poole.",
       "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
       "errorFailed": "Teie arvutis töötav agent lõpetas selle vastuse põhjust nimetamata. Proovige uuesti.",
       "errorFolderUnavailable": "Selle vestlusega seotud kaust pole teie arvutis saadaval. Kontrollige seda stella desktopis ja saatke see siis uuesti.",
@@ -541,7 +570,9 @@
       "errorRelinked": "stella desktop seoti teie arvutis uuesti, seega see vastus peatus. Saatke see uuesti.",
       "errorRestoring": "Teie arvuti võtab veel failimuudatusi tagasi. Saatke see hetke pärast uuesti.",
       "errorToolsUnavailable": "Teie arvutis töötav programmeerimisagent ei saanud ühendust rakenduse stella tööriistadega, seega seda vastust ei käivitatud. Veenduge, et teie arvuti saab ühenduse rakendusega stella, ning proovige uuesti.",
+      "errorTurnedOff": "Valik „Agendid teie arvutis“ lülitati välja, seega agent peatus. Lülitage see seadetes sisse ja proovige uuesti.",
       "errorUnavailable": "Teie arvuti lõpetas selle vastuse töötlemise. Veenduge, et stella desktop on avatud ja ühendatud, ning proovige uuesti.",
+      "errorUnlinked": "Teie arvuti ühendus rakendusega stella katkestati, seega sealne agent peatus. Ühendage arvuti stella desktopis uuesti ja proovige uuesti.",
       "filesNotShared": "Failid, mida ei õnnestunud jagada, jäävad teie arvutisse: {fileNames}",
       "folderApprovalDescription": "Lubage agendil {harness} töötada teie arvuti kaustas „{folder}“. See saab seal faile lugeda, muuta ja kustutada ning manustatud failid kopeeritakse sinna.",
       "folderApprove": "Luba kaustas {folder}",
@@ -567,6 +598,7 @@
         "retrying": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti.",
         "retryingAttempt": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti ({attempt, number}. katse {maxAttempts, number}-st).",
         "signInEnding": "Teie arvutis töötav programmeerimisagent vajab ajavahemikus {from} kuni {until} uuesti sisselogimist. Logige enne seda stella desktopi kaudu sisse.",
+        "silent": "Teie arvutis töötav programmeerimisagent pole mõnda aega midagi saatnud. Võimalik, et see töötab endiselt.",
         "skillsUnavailable": "Selle sõnumi jaoks ei õnnestunud teie oskusi laadida, seega töötas agent ilma nendeta."
       },
       "permissionAboveLimit": "Teie organisatsioon seda ei luba",
@@ -622,7 +654,7 @@
     },
     "makeSkill": {
       "command": "Loo sellest vestlusest oskus",
-      "drafted": "Oskuse mustand on valmis. Vaata see üle ja lülita siis sisse.",
+      "drafted": "Oskuse mustand on valmis. Vaata see üle ja avalda siis.",
       "drafting": "Koostan sellest vestlusest oskuse mustandit…",
       "emptyThread": "Saada esmalt sõnum, seejärel saab vestlusest oskuse luua.",
       "failed": "Sellest vestlusest ei õnnestunud oskust luua",
@@ -768,12 +800,14 @@
       "editNeedsComposer": "Järjekorras oleva sõnumi muutmiseks avage see vestlus.",
       "heldByMember": "Järjekord on peatatud.",
       "heldComputerAway": "Ootame teie arvutit: järjekorras olevad sõnumid saadetakse, kui see ühendub.",
+      "heldComputerAwayExpired": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks jätkake järjekorda.",
       "heldSendRefused": "Järjekord on peatatud: esimest sõnumit ei õnnestunud saata. Muutke või eemaldage see ja seejärel jätkake.",
       "heldTurnFailed": "Järjekord on peatatud: viimane vastus ebaõnnestus. Järgmise sõnumi saatmiseks jätkake.",
       "heldTurnInterrupted": "Järjekord on peatatud: viimane vastus katkes. Järgmise sõnumi saatmiseks jätkake.",
       "heldUsageLimit": "Järjekord on peatatud: kasutuslimiit on täis. Jätkake, kui see lähtestub.",
       "noLongerQueued": "Seda sõnumit pole enam järjekorras.",
       "notSent": "Saatmine ebaõnnestus",
+      "notSentComputerAway": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks valige „Saada kohe“.",
       "pause": "Peata järjekord",
       "replaceDescription": "See vestlus ootab teie vastust. Kui saadate selle sõnumi kohe, tühistatakse küsimus või kinnitus, mida see ootab.",
       "replaceTitle": "Kas saata see sõnum kohe?",
@@ -875,6 +909,7 @@
     "sendError": "Sõnumi saatmisel tekkis probleem. Kui viga püsib, võta ühendust toega.",
     "sendErrorActiveFileNoText": "Avatud failis pole teksti, mida stella lugeda saaks. Sulge see või ava mõni teine fail.",
     "sendErrorActiveFileTooLarge": "Avatud fail on vestluse jaoks liiga suur. Sulge see või ava väiksem fail.",
+    "sendErrorAgentRunAtPlan": "Agendi käivitus muudab andmeid, kuid see vestlus on režiimis „{planLevel}“. Vali „{askLevel}“ ja saada sõnum uuesti.",
     "sendErrorAgentRunsDisabled": "Agendi käivitused pole siin saadaval. Võta ühendust töökoha administraatoriga.",
     "sendErrorAnonymizationBlocked": "stella ei saanud üht manust anonüümida, seega midagi ei saadetud. Eemalda fail või saada see sõnum anonüümimiseta.",
     "sendErrorAnonymizationFailed": "stella ei saanud seda sõnumit anonüümida, seega midagi ei saadetud. Proovige hetke pärast uuesti.",
@@ -894,6 +929,7 @@
     "sendErrorMessageEmpty": "Selles sõnumis pole saatmiseks teksti. Kirjuta oma küsimus või lisa fail ja saada sõnum seejärel.",
     "sendErrorModelUnavailable": "Seadistatud AI-mudel pole enam saadaval. Palu töökoha administraatoril mudelit organisatsiooni seadetes uuendada.",
     "sendErrorNotStarted": "Vestlus on veel hõivatud. Oodake veidi ja proovige uuesti.",
+    "sendErrorPdfHiddenText": "PDF sisaldab teksti, mida pole näha, ja stella ei saanud seda välja jätta. Küsi puhast koopiat või saada sõnum ilma failita.",
     "sendErrorPreparationFailed": "Sõnumit ei õnnestunud ette valmistada. Avage vestlus uuesti ja proovige veel kord.",
     "sendErrorProviderBilling": "AI-teenusepakkuja teatas arveldusprobleemist. Võta ühendust tööruumi administraatoriga.",
     "sendErrorProviderCredentialsRejected": "AI-teenusepakkuja lükkas seadistatud mandaadi tagasi. Palu töökoha administraatoril kontrollida API-võtit organisatsiooni seadetes.",
@@ -1059,6 +1095,8 @@
     "threadFiles": {
       "title": "Selle vestluse failid"
     },
+    "threadGreeting": "Mida soovite küsida?",
+    "threadPlaceholder": "Kirjutage oma küsimus",
     "tool": {
       "add_comment": "Kommentaari lisamine",
       "add_matter_member": "Lisa toimiku liige",
@@ -1079,6 +1117,7 @@
       "compare_versions": "Versioonide võrdlemine",
       "configure_template_fields": "Seadista malli väljad",
       "connect_connector": "Konnektori ühendamise palve",
+      "copy_documents_to_folder": "Originaalfailide kopeerimine",
       "counterparty_check": "Vastaspoole kontrollimine",
       "create-document": "Dokumendi ettevalmistamine",
       "create_matter_document": "Dokumendi loomine",
@@ -1254,7 +1293,6 @@
       "fetchedFrom": "allikast {source}",
       "sources": "Allikad",
       "toggleDescription": "Luba mudelil selles vestluses avalikust veebist otsida ja lehti lugeda.",
-      "toggleLabel": "Veebiotsing",
       "toggleOff": "Lülita veebiotsing välja",
       "toggleOn": "Lülita veebiotsing sisse"
     },
@@ -1320,22 +1358,32 @@
     "backToCurrent": "Tagasi praeguse versiooni juurde",
     "basedOnCurrent": "Põhineb praegusel versioonil",
     "clearComparison": "Tühista võrdlus",
-    "commentFromEarlierRevision": "Kirjutatud varasema versiooni kohta",
-    "comments": "Kommentaarid",
-    "commentsEmpty": "Kommenteerimiseks vali tekst.",
+    "deleteProposal": "Kustuta ettepanek",
+    "deleteProposalConsequence": "Koos sellega kustutatakse ka selle märkused. Seda toimingut ei saa tagasi võtta.",
+    "deleteProposalTitle": "Kas kustutada see ettepanek?",
+    "exitFullScreen": "Välju täisekraanist",
     "namesFound": "Leitud nimed: {names}",
     "noNames": "Kontroll lõpetatud. Nimesid ei leitud.",
+    "noNoteChosen": "Vali vähemalt üks märkus.",
     "noRevisions": "Versioone veel pole",
+    "noteDeleteFailed": "Märkust ei kustutatud. Proovi uuesti.",
+    "noteLimit": "Üks ettepanek hõlmab kuni {limit} märkust. Valitud: {selected}/{open}.",
+    "noteNotPublished": "See tekst pole veel avaldatud. Märkuse saad lisada pärast avaldamist.",
+    "notePlaceholder": "Mis on siin valesti?",
+    "noteTextChanged": "Tekst on pärast selle märkuse kirjutamist muutunud.",
+    "noteTextRepeats": "See tekst esineb avaldatud versioonis mitu korda. Vali pikem lõik.",
+    "notesEmpty": "Vali juhistes tekst, seejärel Märkus ja kirjuta, mis on valesti.",
+    "proposalBeingPrepared": "Ettepanekut koostatakse.",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Kokkuvõte puudub",
     "proposals": "Muudatusettepanekud",
-    "proposalsEmpty": "Ettepanekuid veel pole",
     "proposeChange": "Tee muudatusettepanek",
     "proposeFor": "Tee oskuse „{name}“ kohta muudatusettepanek",
+    "proposeFromNotes": "Koosta märkustest ettepanek",
     "publishNow": "Avalda kohe",
     "publishOn": "Avalda {date}",
     "reject": "Lükka tagasi",
-    "resolveComment": "Lahenda",
+    "resolveNote": "Lahenda",
     "restoreRevision": "Taasta see versioon",
     "reviewAlreadyDecided": "Selle muudatusettepaneku kohta on keegi teine juba otsuse teinud",
     "reviewAlreadyDecidedDescription": "Nüüd kuvatakse selle praegune olek.",
@@ -1354,18 +1402,21 @@
     "statusScheduled": "Ajastatud",
     "submitForReview": "Esita läbivaatamiseks",
     "suggestImprovements": "Soovita parandusi",
-    "suggestingImprovements": "Soovitan…",
     "summaryLabel": "Kokkuvõte",
     "summaryPlaceholder": "Mis muutub?",
-    "updateToCurrent": "Uuenda praegusele versioonile"
+    "takeOver": "Võta mustandisse",
+    "takeOverDraftChanged": "Mustandis on muid muudatusi",
+    "takeOverDraftChangedDescription": "Avaldage need või loobuge neist enne. Ettepanek kirjutaks need üle.",
+    "takenOver": "Mustandisse võetud",
+    "updateToCurrent": "Uuenda praegusele versioonile",
+    "writtenInCloudInstead": "Kirjutatud pilves, sest ühegi liikme arvuti ei saanud sellega hakkama",
+    "writtenOnMemberComputer": "Kirjutatud liikme arvutis · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Kasutage oma veebiotsingu API-võtmeid, et vestlus saaks teie teenusepakkuja kontoga veebist otsida ja lehti lugeda. Ilma nendeta kasutab vestlus võimaluse korral platvormi jagatud võtmeid. Lehtede lugemine töötab ka ilma võtmeta; päringupiirangute tõstmiseks lisage võti.",
-      "fetchTitle": "Lehelugeja võti (Jina)",
-      "platformFallback": "Kasutusel on platvormi jagatud võti. Oma teenusepakkuja konto ja kvoodi kasutamiseks lisage isiklik võti.",
-      "searchTitle": "Otsingupakkuja võti (Tavily)",
-      "title": "Veebiotsingu võtmed"
+      "fetchDescription": "Loeb vestluse jaoks veebilehti. Töötab ka võtmeta; oma võti tõstab piirmäärasid.",
+      "searchDescription": "Otsib vestluse jaoks veebist."
     }
   }
 }

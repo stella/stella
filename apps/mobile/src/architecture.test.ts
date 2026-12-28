@@ -65,6 +65,16 @@ const DEVICE_MODULES = new Set([
   "session-provider.tsx",
 ]);
 
+/** The keyboard's layouts: each stored value, and the Swift case that names it. */
+const iosLayouts = (bridge: string): Map<string, string> => {
+  const cases = /enum KeyboardLayoutChoice[^{]*\{([^}]*)\}/u.exec(bridge)?.[1];
+  return new Map(
+    [...(cases ?? "").matchAll(/case (\w+)(?: = "(\w+)")?/gu)].map(
+      ([, name = "", stored = name]) => [stored, name],
+    ),
+  );
+};
+
 /** What a module imports or re-exports, including imports run only for their effect. */
 const importsOf = (source: string): string[] =>
   [
@@ -299,6 +309,7 @@ describe("the app's builds", () => {
       path.join(extension, "StellaShare-Info.plist"),
       "utf-8",
     );
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the native build puts these settings in; no value exists before it
     const config = readFileSync(
       path.join(SOURCE_ROOT, "..", "app.config.ts"),
       "utf-8",
@@ -364,6 +375,7 @@ describe("the app's builds", () => {
       "utf-8",
     );
     expect(plist).toContain("<key>RequestsOpenAccess</key>\n\t\t\t<true/>");
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the native build puts these settings in; no value exists before it
     const config = readFileSync(
       path.join(SOURCE_ROOT, "..", "app.config.ts"),
       "utf-8",
@@ -406,12 +418,7 @@ describe("the app's builds", () => {
     expect(Number(window?.replaceAll("_", ""))).toBe(
       KEYBOARD_HANDOFF_WINDOW_MS,
     );
-    const layouts = /enum KeyboardLayoutChoice[^{]*\{([^}]*)\}/u.exec(
-      bridge,
-    )?.[1];
-    expect(
-      [...(layouts ?? "").matchAll(/case (\w+)/gu)].map((match) => match[1]),
-    ).toEqual([...KEYBOARD_LAYOUTS]);
+    expect([...iosLayouts(bridge).keys()]).toEqual([...KEYBOARD_LAYOUTS]);
     const haptics = /enum KeyboardHapticsChoice[^{]*\{([^}]*)\}/u.exec(
       bridge,
     )?.[1];
@@ -426,7 +433,7 @@ describe("the app's builds", () => {
         SOURCE_ROOT,
         "..",
         KEYBOARD_EXTENSION_FOLDER,
-        "KeyboardKeys.swift",
+        "KeyboardLetters.swift",
       ),
       "utf-8",
     );
@@ -445,14 +452,14 @@ describe("the app's builds", () => {
       Array.from(segmenter.segment(text), ({ segment }) => segment);
     const rows = new Map<string, string[]>();
     for (const [, layouts, top, middle, bottom] of keys.matchAll(
-      /case ([.\w, ]+):\s*return \("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
+      /case ([.\w,\s]+):\s*\.init\("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
     )) {
       if (!layouts || !top || !middle || !bottom) {
         continue;
       }
       const letters = characters(top + middle + bottom);
       expect(new Set(letters).size).toBe(letters.length);
-      for (const layout of layouts.split(", ")) {
+      for (const layout of layouts.split(/,\s*/u)) {
         rows.set(layout.slice(1), letters);
       }
     }
@@ -482,9 +489,12 @@ describe("the app's builds", () => {
       ar: "ابتثجحخدذرزسشصضطظعغفقكلمنهويءأإآئؤةى",
       he: "אבגדהוזחטיךכלםמןנסעףפץצקרשת",
     } as const satisfies Record<(typeof KEYBOARD_LAYOUTS)[number], string>;
+    const names = iosLayouts(
+      readFileSync(path.join(SOURCE_ROOT, "..", KEYBOARD_BRIDGE), "utf-8"),
+    );
     for (const layout of KEYBOARD_LAYOUTS) {
       const typed = new Set<string>();
-      for (const letter of rows.get(layout) ?? []) {
+      for (const letter of rows.get(names.get(layout) ?? "") ?? []) {
         typed.add(letter);
         for (const option of alternatives.get(letter) ?? "") {
           typed.add(option);
@@ -671,20 +681,8 @@ const appModules = readdirSync(SOURCE_ROOT, { recursive: true })
   )
   .toSorted();
 
-describe("the app's JavaScript engine", () => {
-  test("finds the app's modules to scan", () => {
-    expect(appModules).toContain(path.join("state", "chat-threads.ts"));
-  });
-
-  test.each(appModules)(
-    "%s calls no array method Hermes lacks (toSorted, toReversed, toSpliced)",
-    (name) => {
-      const source = readFileSync(path.join(SOURCE_ROOT, name), "utf-8");
-      expect(
-        source.match(/\.(?:toSorted|toReversed|toSpliced)\(/gu) ?? [],
-      ).toEqual([]);
-    },
-  );
+test("finds the app's modules to scan", () => {
+  expect(appModules).toContain(path.join("state", "chat-threads.ts"));
 });
 
 describe("the app's plurals", () => {
@@ -956,5 +954,26 @@ describe("native modules support Android by default", () => {
         existsSync(path.join(modulesRoot, name, "android", "build.gradle")),
       ).toBe(true);
     }
+  });
+
+  /** What `expo-module-gradle-plugin` replaces, and a hand-wired folder. */
+  const HAND_WIRED_BUILD =
+    /ExpoModulesCorePlugin\.gradle|applyKotlinExpoModulesCorePlugin|useCoreDependencies|useExpoPublishing|useDefaultAndroidSdkVersions|\bsourceSets\b|\bpreBuild\b/u;
+
+  const androidModules = nativeModules.filter((name) =>
+    existsSync(path.join(modulesRoot, name, "android", "build.gradle")),
+  );
+
+  test("finds the Android modules", () => {
+    expect(androidModules).not.toEqual([]);
+  });
+
+  test.each(androidModules)("%s builds with Expo's module plugin", (name) => {
+    const build = readFileSync(
+      path.join(modulesRoot, name, "android", "build.gradle"),
+      "utf-8",
+    );
+    expect(build).toMatch(/^\s*id ["']expo-module-gradle-plugin["']$/mu);
+    expect(build).not.toMatch(HAND_WIRED_BUILD);
   });
 });

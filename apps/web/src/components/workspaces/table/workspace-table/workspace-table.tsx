@@ -20,6 +20,7 @@ import { useLayoutMeasurement, useObservedValue } from "@stll/ui/effects-dom";
 import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
 
+import { isPageEscape } from "@/components/page-escape";
 import {
   addColumnHeaderCellStyle,
   addColumnRailStyle,
@@ -208,7 +209,7 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
       setExpandedTableCell(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) {
+      if (!isPageEscape(event) || event.defaultPrevented) {
         return;
       }
       setExpandedTableCell(null);
@@ -517,8 +518,8 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
       // serializes the whole element into the terminal, ballooning the dev log
       // to gigabytes and OOM-killing the dev server. Owning the scroll is what
       // `outerScrollRef` answers; a table that merely draws no end filler
-      // still scrolls itself.
-      inlineFlow
+      // still scrolls itself. An empty table clips instead of scrolling.
+      inlineFlow || showsEmptyState
         ? () => undefined
         : autoScrollForElements({
             element,
@@ -566,7 +567,7 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
         },
       }),
     );
-  }, [handleColumnReorder, inlineFlow, tableWrapper]);
+  }, [handleColumnReorder, inlineFlow, showsEmptyState, tableWrapper]);
 
   useLayoutSyncEffect(() => {
     const element = tableWrapper;
@@ -747,10 +748,7 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
               />
             )}
             {fillHeight && (
-              <TableEndFiller
-                addPropertyColumn={addPropertyColumn}
-                renderColumns={renderColumns}
-              />
+              <TableEndFiller addPropertyColumn={addPropertyColumn} />
             )}
             {rowHost.bottomRow}
           </div>

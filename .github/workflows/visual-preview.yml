@@ -60,7 +60,7 @@ jobs:
         timeout-minutes: 10
         id: target-base
         uses: ./.github/actions/merge-target-base
-      - uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+      - uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           bun-version-file: package.json
           save: ${{ github.ref == 'refs/heads/main' }}
@@ -138,7 +138,7 @@ jobs:
           bun build scripts/lambda/smoke.ts --target=bun --outfile "$fixtures/smoke.mjs"
           for app in skill-runner visual-preview; do
             entrypoint=$(docker image inspect --format '{{json .Config.Entrypoint}}' "$app:test")
-            timeout 75s docker run --rm --network none --read-only --tmpfs /tmp:exec \
+            timeout 75s docker run --pull=never --rm --network none --read-only --tmpfs /tmp:exec \
               --user "$(id -u):$(id -g)" -v "$fixtures:/fixtures:ro" \
               --entrypoint /usr/local/bin/bun "$app:test" /fixtures/smoke.mjs "$app" "$entrypoint"
           done

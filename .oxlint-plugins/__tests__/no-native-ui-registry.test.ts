@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import designLintConfig from "../../lint/design/oxlint.config.ts";
+import { nestedScope } from "../../lint/scopes.ts";
 import oxlintConfig from "../../oxlint.config.ts";
+import { GUARD_ROLLOUTS } from "../../scripts/guard-rollout-policy.ts";
 import {
   isRecord,
   readScopes,
@@ -16,6 +19,7 @@ import {
 } from "../../scripts/product-frontend-files.ts";
 import {
   nativeEntries,
+  nativeOwnerScopes,
   nativeRuleId,
   nativeRuleName,
   NO_NATIVE_UI_PLUGIN,
@@ -305,6 +309,57 @@ describe("no-native-ui production scope", () => {
     expect(
       DESIGN_SYSTEM_CONSUMER_FILES.filter((glob) =>
         glob.startsWith("packages/ui/"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a rule with owners is off only for them, and each renders its markup", () => {
+    const owned = new Set(
+      nativeEntries().flatMap(({ module, ownerFiles }) =>
+        ownerFiles.length > 0 ? [nativeRuleId(module)] : [],
+      ),
+    );
+    expect([...owned]).not.toEqual([]);
+    const ownerScopes = scopes.flatMap(({ files, rules }) =>
+      Object.entries(rules).flatMap(([rule, value]) =>
+        owned.has(rule) && ruleIsOff(value)
+          ? files.map((file) => `${rule} ${file}`)
+          : [],
+      ),
+    );
+    const named = nativeEntries().flatMap(({ module, ownerFiles }) =>
+      ownerFiles.map((file) => `${nativeRuleId(module)} ${file}`),
+    );
+    expect(ownerScopes.toSorted()).toEqual(named.toSorted());
+    const stale = nativeEntries().flatMap(({ ownerFiles, patterns }) =>
+      ownerFiles.filter((file) => {
+        const source = readFileSync(path.join(ROOT, file), "utf-8");
+        return !patterns.elements?.some((element) =>
+          new RegExp(`<${element}[\\s>]`, "u").test(source),
+        );
+      }),
+    );
+    expect(stale).toEqual([]);
+  });
+
+  test("the design pass leaves owners out after it switches the rules on", () => {
+    const { overrides } = designLintConfig;
+    const ownerScopes = nativeOwnerScopes().map(nestedScope);
+    expect(ownerScopes.length).toBeGreaterThan(0);
+    expect(overrides.slice(-ownerScopes.length)).toEqual(ownerScopes);
+  });
+
+  test("a rule's rollout names the rule", () => {
+    const guarded = nativeEntries().flatMap(({ module, rollout }) =>
+      rollout === undefined ? [] : [{ rollout, rule: nativeRuleId(module) }],
+    );
+    expect(guarded).not.toEqual([]);
+    expect(
+      guarded.filter(
+        ({ rollout, rule }) =>
+          !GUARD_ROLLOUTS.some(
+            ({ id, rules }) => id === rollout && rules?.includes(rule) === true,
+          ),
       ),
     ).toEqual([]);
   });

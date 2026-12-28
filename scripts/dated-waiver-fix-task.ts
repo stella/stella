@@ -47,6 +47,7 @@ export const RESOLUTION_POLICY = {
   "guard-rollout": "repository",
   "flaky-test-quarantine": "repository",
   "pending-contract-migration": "repository",
+  "journey-exception": "repository",
 } as const satisfies Record<ProbeKind, "external" | "repository">;
 
 const failureSourceSchema = v.object({

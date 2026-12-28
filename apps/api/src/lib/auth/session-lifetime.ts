@@ -11,6 +11,10 @@ import {
 import { parseUserOutput } from "better-auth/db";
 import * as v from "valibot";
 
+import {
+  browserSession,
+  createSessionAnswerHook,
+} from "@/api/lib/auth/session-answer-cookies";
 import { hashSessionToken } from "@/api/lib/auth/session-token";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -322,6 +326,12 @@ export const createSessionLifetime = ({
               now().getTime() - SESSION_ABSOLUTE_AGE_MS)
         ) {
           await deleteSession(expired.session.token);
+        } else if (
+          !expired &&
+          tryGetCurrentAuthEndpointContext() &&
+          (await readPresentedSessionToken()) === token
+        ) {
+          await browserSession.set("unknown");
         }
         return null;
       }
@@ -401,11 +411,15 @@ export const createSessionLifetime = ({
         return refreshed;
       }
       // Native mutations may run inside an SDK transaction; resolve aliases there.
+      const ctx = tryGetCurrentAuthEndpointContext();
+      if (ctx) {
+        forgetObservations();
+        await browserSession.set("changed");
+      }
       const updated = await updateSession(token, data);
       if (updated) {
         return updated;
       }
-      const ctx = tryGetCurrentAuthEndpointContext();
       if (!ctx) {
         const current = await observe(token);
         return current ? await updateSession(current.token, data) : null;
@@ -447,6 +461,7 @@ export const createSessionLifetime = ({
           }),
         },
       ],
+      after: [createSessionAnswerHook(forgetObservations)],
     },
   } satisfies BetterAuthPlugin;
 

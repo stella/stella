@@ -8,18 +8,23 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import * as v from "valibot";
 
+import { mapWithConcurrency } from "@stll/concurrency";
 import { assertProperty } from "@stll/property-testing";
 import { createSha256 } from "@stll/sha256/node";
 
 import { PILOT_ALWAYS } from "./ci-pr-pilot-plan";
-import { renderResultInputs } from "./ci-result-inputs";
+import {
+  OUTCOME_SCRIPT,
+  readOutcomeScript,
+  renderResultInputs,
+} from "./ci-result-inputs";
 import { contextWithPlanOutputs, evaluate } from "./github-expression";
 import {
   ARMED_LABEL,
@@ -68,10 +73,10 @@ if (!planner || !result) {
 }
 const lookup = planner.steps.find((step) => step.id === "completed-depth")?.with
   ?.script;
-const aggregate = result.steps.find(
-  (step) => step.name === "Evaluate CI outcome",
-)?.run;
-if (!lookup || !aggregate) {
+const aggregate = readOutcomeScript(
+  result.steps.find((step) => step.name === "Evaluate CI outcome")?.run,
+);
+if (!lookup) {
   throw new Error("Missing completion-depth contract");
 }
 const labels: { name: string }[] = [];
@@ -1390,18 +1395,19 @@ test("thin groups require queued code checks regardless of normal PR completion"
       ]),
     );
     dependencies["ci-plan"] = { result: "success" };
-    const runAggregation = (needs: typeof dependencies, plan = allScopes) =>
-      Bun.spawnSync(
+    const script = readOutcomeScript(aggregation.run);
+    const plan = JSON.stringify(allScopes);
+    const runAggregation = async (needs: typeof dependencies) => {
+      const child = Bun.spawn(
         [
           "bash",
           "-e",
           "-c",
-          renderResultInputs(aggregation.run ?? "", {
-            needs: JSON.stringify(needs),
-            plan: JSON.stringify(plan),
-          }),
+          renderResultInputs(script, { needs: JSON.stringify(needs), plan }),
         ],
         {
+          stdout: "pipe",
+          stderr: "pipe",
           env: {
             ...process.env,
             ...env,
@@ -1414,6 +1420,7 @@ test("thin groups require queued code checks regardless of normal PR completion"
             WORKFLOW_VERSION: pr.head.sha,
             PLAN_CONFIG: planConfig,
             PR_DEPTH_JOBS: JSON.stringify(prDepth),
+            GITHUB_OUTPUT: "/dev/null",
             GITHUB_STEP_SUMMARY: "/dev/null",
             PR_DEPTH_REUSED: evidence.outputs.get("pr_depth_reused") ?? "false",
             PR_DEPTH_SOURCE_RUN_ID:
@@ -1426,35 +1433,49 @@ test("thin groups require queued code checks regardless of normal PR completion"
           },
         },
       );
-    const successfulAggregation = runAggregation(dependencies);
-    expect(
-      successfulAggregation.exitCode,
-      successfulAggregation.stdout.toString() +
-        successfulAggregation.stderr.toString(),
-    ).toBe(0);
+      const [exitCode, stdout, stderr] = await Promise.all([
+        child.exited,
+        child.stdout.text(),
+        child.stderr.text(),
+      ]);
+      return { exitCode, stdout, stderr };
+    };
+    const success = await runAggregation(dependencies);
+    expect(success.exitCode, success.stdout + success.stderr).toBe(0);
     expect(evaluate(jobs["desktop-rust-tests"]?.if ?? "false", context)).toBe(
       true,
     );
-    for (const outcome of ["skipped", "failure", "cancelled"]) {
-      expect(
-        runAggregation({
-          ...dependencies,
-          "desktop-rust-tests": { result: outcome },
-        }).exitCode,
-        `desktop-rust-tests/${completion}/${outcome}`,
-      ).toBe(1);
-    }
+    const failures = ["skipped", "failure", "cancelled"].map((outcome) => ({
+      job: "desktop-rust-tests",
+      outcome,
+    }));
     for (const job of admitted) {
       const scheduled = evaluate(jobs[job]?.if ?? "true", context);
       expect(typeof scheduled, job).toBe("boolean");
       expect(scheduled, job).toBe(true);
       for (const outcome of ["skipped", "failure"]) {
-        expect(
-          runAggregation({ ...dependencies, [job]: { result: outcome } })
-            .exitCode,
-          `${job}/${outcome}`,
-        ).toBe(1);
+        failures.push({ job, outcome });
       }
+    }
+    // Each invocation has its own RUNNER_TEMP and runs the real aggregator.
+    // Finish the whole batch before asserting so no child outlives a failure.
+    const results = await mapWithConcurrency({
+      items: failures,
+      limit: Math.min(4, availableParallelism()),
+      operation: async ({ job, outcome }) => ({
+        job,
+        outcome,
+        verdict: await runAggregation({
+          ...dependencies,
+          [job]: { result: outcome },
+        }),
+      }),
+    });
+    for (const { job, outcome, verdict } of results) {
+      expect(
+        verdict.exitCode,
+        `${job}/${completion}/${outcome}: ${verdict.stderr}`,
+      ).toBe(1);
     }
   }
 }, 70_000);
@@ -1863,10 +1884,11 @@ test("the patch-id step names the parent only of a merge of the base, with the p
   };
   try {
     git("init", "--quiet", "--initial-branch=main");
-    mkdirSync(nodePath.join(repository, ".github", "workflows"), {
-      recursive: true,
-    });
+    for (const directory of [".github/workflows", "scripts/ci"]) {
+      mkdirSync(nodePath.join(repository, directory), { recursive: true });
+    }
     write(".github/workflows/ci.yml", ["name: CI"]);
+    write(OUTCOME_SCRIPT, ["exit 0"]);
     write("feature.txt", numbered);
     write("unrelated.txt", ["one"]);
     const root = commit("base");
@@ -2065,10 +2087,12 @@ test("the patch-id step lists every queue entry's own patch down to the group ba
     git("init", "--quiet", "--template=", "--initial-branch=main");
     // The repository is its own origin, so ls-remote reads its queue refs.
     git("remote", "add", "origin", repository);
-    // The step identifies the workflow version from the head's own ci.yml.
-    mkdirSync(nodePath.join(repository, ".github", "workflows"), {
-      recursive: true,
-    });
+    // The step identifies the workflow version from the head's own ci.yml and
+    // verdict script.
+    for (const directory of [".github/workflows", "scripts/ci"]) {
+      mkdirSync(nodePath.join(repository, directory), { recursive: true });
+    }
+    writeFileSync(nodePath.join(repository, OUTCOME_SCRIPT), "exit 0\n");
     const base = commit(".github/workflows/ci.yml", "workflow");
     const first = commit("first.txt", "first entry");
     const second = commit("second.txt", "second entry");
@@ -2107,6 +2131,12 @@ test("the patch-id step lists every queue entry's own patch down to the group ba
     expect(batched["entry_base_sha"]).toBe(first);
     expect(batched["tested_tree"]).toBe(git("rev-parse", "HEAD^{tree}"));
     expect(batched["workflow_tree"]).toBe(git("rev-parse", `${second}^{tree}`));
+    const versionAt = (head: string) =>
+      runPatchIdStep({ repository, base, head })["workflow_version"];
+    const verdict = commit(OUTCOME_SCRIPT, "exit 1");
+    expect(versionAt(second)).toBe(versionAt(first));
+    expect(versionAt(verdict)).not.toBe(versionAt(second));
+    git("reset", "--quiet", "--hard", second);
     const retryFailure = nodePath.join(repository, ".git", "retry-failure.sh");
     writeFileSync(retryFailure, "exit 1\n");
     expect(

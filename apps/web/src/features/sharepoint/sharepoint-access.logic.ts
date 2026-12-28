@@ -2,10 +2,13 @@ import { panic } from "better-result";
 
 import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import {
+  SHAREPOINT_ORGANIZATION_ACCESS,
   SHAREPOINT_SYNC_AVAILABILITY,
   type SharepointSyncAvailability,
 } from "@stll/api-contract/sharepoint";
 import type { SharepointAccessPolicy } from "@stll/api-contract/sharepoint-access";
+
+import type { QueryView } from "@/lib/query-view.logic";
 
 import type { SharepointConnection } from "./sharepoint-queries";
 
@@ -13,15 +16,15 @@ import type { SharepointConnection } from "./sharepoint-queries";
  * Whether SharePoint exists for the signed-in member, read from the answer of
  * `GET /v1/sharepoint/connection`. Both gates fail closed: the deployment flag
  * answers 404 so the feature is not advertised, and an organization that has
- * not opted in answers 403.
+ * not opted in answers 403 or names that state in its answer.
  */
 export const SHAREPOINT_ACCESS = {
   /** The deployment does not offer SharePoint; nothing of it is shown. */
   unavailable: "unavailable",
   /** The organization has not turned SharePoint on. */
-  disabled: "disabled",
+  disabled: SHAREPOINT_ORGANIZATION_ACCESS.disabled,
   /** The organization allows it; the member may or may not have connected. */
-  enabled: "enabled",
+  enabled: SHAREPOINT_ORGANIZATION_ACCESS.enabled,
 } as const;
 
 export type SharepointAccess =
@@ -37,6 +40,30 @@ export type SharepointAccess =
       /** Whether bringing a file in asks who will be able to read it. */
       accessPolicy: SharepointAccessPolicy;
     };
+
+/**
+ * Whether a list shows SharePoint. Only a confirmed answer takes it away: a
+ * read that failed, also over an older "not offered", leaves the row to say so.
+ */
+export const sharepointOffer = (
+  view: QueryView<SharepointAccess, Error>,
+): "unknown" | "offered" | "notOffered" => {
+  switch (view.type) {
+    case "pending":
+    case "empty":
+      return "unknown";
+    case "error":
+      return "offered";
+    case "items":
+      return view.items.type === SHAREPOINT_ACCESS.unavailable &&
+        view.refetchError === undefined
+        ? "notOffered"
+        : "offered";
+    default:
+      view satisfies never;
+      return panic("Unknown SharePoint gate view");
+  }
+};
 
 const FEATURE_ABSENT_STATUS = 404;
 const ORGANIZATION_DISABLED_STATUS = 403;

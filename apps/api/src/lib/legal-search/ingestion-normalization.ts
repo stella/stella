@@ -1,3 +1,4 @@
+// parser-output-unchanged: a decision whose document marks missing text is refused; no parser writes the mark, so no stored row's output changes.
 // parser-output-unchanged: Storage checks and docket normalization moved unchanged to decision-storage-fields.
 // parser-output-unchanged: the identifier count bound reads the stored cap; a record naming more than 32 identifiers was refused before, so no stored row's output changes.
 import { panic, Result } from "better-result";
@@ -25,6 +26,7 @@ import {
   withProjectedPlainText,
 } from "@stll/legal-ast/document-ast";
 import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
+import { holdsTextGap } from "@stll/legal-ast/text-gap";
 import {
   normalizeWordHyphens,
   normalizeWordHyphensInDecision,
@@ -45,10 +47,11 @@ import {
 import { isDocketShapedDecisionType } from "@/api/lib/case-law/decision-type-key";
 import { canonicalDecisionDate } from "@/api/lib/dates";
 import {
+  STORED_CORPUS_VALIDATION_CODE,
+  StoredCorpusValidationError,
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
 } from "@/api/lib/errors/tagged-errors";
-import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { prepareCorpusAst } from "@/api/lib/legal-search/corpus-ast";
 import type { PreparedCorpusAst } from "@/api/lib/legal-search/corpus-ast";
 import {
@@ -266,6 +269,22 @@ export const sanitizeResult = (
   input: RawIngestionResult,
   metadataUrlSchema?: unknown,
 ): Result<IngestionResult, StoredCorpusValidationError> => {
+  // Only a statute's text marks a place where words are missing: not every
+  // view of a decision reads the mark, so a decision that carries one is
+  // refused whole rather than stored for a view that cannot show it. Asked
+  // first, as the hyphen reader below takes no mark.
+  if (
+    isPreparedDocumentAst(input.documentAst) &&
+    holdsTextGap(input.documentAst)
+  ) {
+    return Result.err(
+      new StoredCorpusValidationError({
+        message: "A decision's document marks missing text",
+        code: STORED_CORPUS_VALIDATION_CODE,
+        paths: ["$.blocks"],
+      }),
+    );
+  }
   const result = normalizeWordHyphensInDecision(input);
   const strip = (value: string | undefined): string | undefined =>
     value ? stripDangerousChars(value) : undefined;

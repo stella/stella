@@ -63,9 +63,9 @@ const listSharepointDriveItemsHandler = createSafeRootHandler(
         safeDb,
         recordAuditEvent,
         signal: request.signal,
-        call: async (accessToken) =>
+        call: async (graphAccess) =>
           await listSharepointChildren({
-            accessToken,
+            graphAccess,
             driveId: params.driveId,
             itemId: params.itemId,
             cursor: query.cursor ?? null,

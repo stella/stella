@@ -22,13 +22,9 @@ const dateFormatter = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
       <section class="relative flex min-h-[52dvh] flex-col overflow-hidden px-6">
         <div class="absolute inset-0 overflow-hidden" id="gradient-bg">
           <div
-            id="gradient-light"
-            class="absolute inset-0 transition-opacity duration-500 dark:opacity-0"
-          >
-          </div>
-          <div
-            id="gradient-dark"
-            class="absolute inset-0 opacity-0 transition-opacity duration-500 dark:opacity-100"
+            id="hero-glass"
+            class="absolute inset-0 dark:opacity-50"
+            aria-hidden="true"
           >
           </div>
         </div>
@@ -44,7 +40,7 @@ const dateFormatter = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
           <h1>
             <a
               href="/blog/"
-              class="font-display text-5xl font-medium leading-[1.05] transition-opacity hover:opacity-80 sm:text-6xl lg:text-7xl"
+              class="text-5xl font-light tracking-tight leading-[1.05] transition-opacity hover:opacity-80 sm:text-6xl lg:text-7xl"
             >
               Blog
             </a>
@@ -93,7 +89,7 @@ const dateFormatter = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
                         ) : null}
                       </div>
                       <h2
-                        class="mt-3 font-display text-3xl font-medium tracking-tight sm:text-4xl"
+                        class="mt-3 text-3xl font-light tracking-tight sm:text-4xl"
                         style="color: var(--foreground)"
                       >
                         {post.data.title}

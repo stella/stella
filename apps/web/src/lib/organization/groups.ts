@@ -97,10 +97,12 @@ export const useManageOrganizationGroups = () => {
       scope: { type: "organization" },
       mutationFn: sendGroupCommand,
     }),
-    onError: (error) => {
+    onError: (error, command: GroupCommand) => {
+      // The delete dialog and the name form show these themselves.
       if (
-        APIError.is(error) &&
-        error.code === ORGANIZATION_GROUP_ERROR.nameTaken
+        command.type === "delete" ||
+        (APIError.is(error) &&
+          error.code === ORGANIZATION_GROUP_ERROR.nameTaken)
       ) {
         return;
       }

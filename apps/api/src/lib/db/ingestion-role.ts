@@ -2,10 +2,46 @@ import { panic } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
 
 import { stellaIngestion } from "@/api/db/rls";
-import { withExecutorSavepoint } from "@/api/lib/db/aggregate-lock";
+import {
+  transactionRole,
+  withExecutorSavepoint,
+} from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { isRecord } from "@/api/lib/type-guards";
+
+const currentRole = async (tx: {
+  execute: (statement: SQL) => Promise<unknown>;
+}): Promise<string> => {
+  const row = executedRows(
+    await tx.execute(sql`SELECT current_user AS role`),
+  ).at(0);
+  return isRecord(row) && typeof row["role"] === "string"
+    ? row["role"]
+    : panic("The transaction has no current role");
+};
+
+/**
+ * Read as `stella_ingestion` and return to the role the transaction had. A
+ * transaction already on that role, as the ingestion path is, only pays the
+ * check. No savepoint: a read that fails aborts the transaction, or the
+ * savepoint around the caller, and either rollback restores the role.
+ */
+export const readAsIngestionRole = async <T>(
+  tx: { execute: (statement: SQL) => Promise<unknown> },
+  read: () => Promise<T>,
+): Promise<T> => {
+  const role = await currentRole(tx);
+  if (role === stellaIngestion.name) {
+    return await read();
+  }
+  await tx.execute(
+    sql`SELECT set_config('role', ${stellaIngestion.name}, true)`,
+  );
+  const value = await read();
+  await tx.execute(sql`SELECT ${transactionRole(tx, role)}`);
+  return value;
+};
 
 /**
  * Run one piece of a scheduler transaction as `stella_ingestion`, then return
@@ -24,18 +60,12 @@ export const asIngestionRole = async <T>(
   work: () => Promise<T>,
 ): Promise<T> => {
   const outcome = await withExecutorSavepoint(tx, async () => {
-    const row = executedRows(
-      await tx.execute(sql`SELECT current_user AS role`),
-    ).at(0);
-    const role =
-      isRecord(row) && typeof row["role"] === "string"
-        ? row["role"]
-        : panic("The transaction has no current role");
+    const role = await currentRole(tx);
     await tx.execute(
       sql`SELECT set_config('role', ${stellaIngestion.name}, true)`,
     );
     const value = await work();
-    await tx.execute(sql`SELECT set_config('role', ${role}, true)`);
+    await tx.execute(sql`SELECT ${transactionRole(tx, role)}`);
     return { type: "commit", value } as const;
   });
   if (outcome.isErr()) {

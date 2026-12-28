@@ -6,8 +6,6 @@ import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -16,6 +14,7 @@ import {
   generateCustomerText,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -26,7 +25,6 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const POLISH_TIMEOUT_MS = 20_000;
 const MAX_OUTPUT_TOKENS = 4096;
@@ -122,16 +120,7 @@ export const createPolishTimeEntryNarrative = (
         managedAIResidency,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
+      } = aiWorkSettings(await getOrgAISettings());
 
       const aiAnalytics = createTanStackAIAnalyticsCallbacks({
         dataClass: "customer",
@@ -180,6 +169,8 @@ export const createPolishTimeEntryNarrative = (
                 finishPolicy: "require-complete",
                 organizationId,
                 orgAIConfig,
+                orgAIConfigStatus,
+                storedChat: null,
                 managedAIResidency,
                 task: "short-text",
                 serviceTier: "standard",

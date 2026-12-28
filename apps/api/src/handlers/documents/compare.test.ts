@@ -17,7 +17,6 @@ import {
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
-import type { DocumentSource } from "@/api/lib/document-source";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { compareScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -119,7 +118,6 @@ type HarnessOptions = {
   documentFound?: boolean;
   documentReadOnly?: boolean;
   previous?: boolean;
-  predecessors?: { id: typeof baseVersionId; source: DocumentSource | null }[];
   readBuffers?: ReadonlyMap<string, ArrayBuffer>;
   rows?: ReturnType<typeof versionRow>[];
   timeoutLabel?: string;
@@ -134,7 +132,6 @@ const createHarness = ({
   documentFound = true,
   documentReadOnly = false,
   previous = false,
-  predecessors,
   readBuffers,
   rows = [baseRow, firstTargetRow],
   timeoutLabel,
@@ -154,14 +151,13 @@ const createHarness = ({
             : null,
       },
       entityVersions: {
-        findMany: async () => (previous && predecessors ? predecessors : rows),
+        findMany: async () => rows,
         findFirst: async ({
           where,
         }: {
           where: { id?: { eq: typeof baseVersionId } };
         }) => {
-          const selectedId =
-            where.id?.eq ?? predecessors?.at(0)?.id ?? baseVersionId;
+          const selectedId = where.id?.eq ?? baseVersionId;
           return rows.find(({ id }) => id === selectedId);
         },
       },
@@ -843,45 +839,6 @@ describe("documents.compare", () => {
         },
       ],
     });
-  });
-
-  test("previous skips a saved comparison between ordinary versions", async () => {
-    const derived = versionRow(
-      secondTargetId,
-      2,
-      new Date("2026-09-02T09:00:00Z"),
-    );
-    const target = { ...firstTargetRow, versionNumber: 3 };
-    const harness = createHarness({
-      previous: true,
-      rows: [baseRow, derived, target],
-      predecessors: [
-        {
-          id: derived.id,
-          source: {
-            kind: "comparison",
-            baseVersionId,
-            targetVersionId: firstTargetId,
-            mode: "strict",
-            granularity: "word",
-            baseTrackedChanges: "keep",
-            targetTrackedChanges: "keep",
-          },
-        },
-        { id: baseRow.id, source: null },
-      ],
-    });
-    const result = await harness.definition.handler(harness.context);
-    expect(result).toMatchObject({
-      results: [
-        { status: "created", baseVersionId, targetVersionId: firstTargetId },
-      ],
-    });
-    expect(
-      harness.readEntityVersionFileMock.mock.calls.map(
-        ([file]) => file.fileName,
-      ),
-    ).toEqual(["Agreement v1.docx", "Agreement v2.docx"]);
   });
 
   test("a persistence deadline does not start another save or request a download", async () => {

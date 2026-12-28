@@ -5,6 +5,7 @@ import type {
   LegislationWindowDisposition,
 } from "./legislation-expression";
 import {
+  pickCitedVersion,
   pickVersionAt,
   referencesOutsideVersion,
   versionCoversDate,
@@ -125,6 +126,84 @@ describe("pickVersionAt", () => {
 
   test("answers nothing when the corpus holds no versions at all", () => {
     expect(pickVersionAt([], "2015-06-01")).toBeNull();
+  });
+});
+
+describe("pickCitedVersion", () => {
+  // 513/1991 Sb., repealed on 2014-01-01, newest first.
+  const last = version("2013-07-01", "2014-01-01");
+  const earlier = version("2013-01-01", "2013-07-01");
+  const versions = [last, earlier];
+
+  test("a date a version covers takes that version", () => {
+    expect(pickCitedVersion(versions, "2013-03-01")).toBe(earlier);
+    expect(pickCitedVersion(versions, "2013-12-31")).toBe(last);
+  });
+
+  test("a work ended by the date takes its last version in any order", () => {
+    expect(pickCitedVersion(versions, "2014-01-01")).toBe(last);
+    expect(pickCitedVersion(versions, "2017-04-07")).toBe(last);
+    expect(pickCitedVersion(versions.toReversed(), "2017-04-07")).toBe(last);
+  });
+
+  test("a date before the first version or in an uncovered stretch takes none", () => {
+    expect(pickCitedVersion(versions, "2012-12-31")).toBeNull();
+    const reopened = version("2020-01-01", null);
+    expect(pickCitedVersion([reopened, ...versions], "2017-04-07")).toBeNull();
+    expect(pickCitedVersion([], "2017-04-07")).toBeNull();
+  });
+
+  test("a version that never applied is not the last one", () => {
+    for (const windowDisposition of ["never-in-force", "withdrawn"] as const) {
+      expect(
+        pickCitedVersion(
+          [version("2014-01-01", null, { windowDisposition }), ...versions],
+          "2017-04-07",
+        ),
+      ).toBe(last);
+    }
+  });
+
+  test("an inconsistent window opened since the last version takes none unless superseded", () => {
+    const inconsistent = (from: string | null) =>
+      version(from, null, { windowDisposition: "invalid-window" });
+    expect(
+      pickCitedVersion([inconsistent("2015-01-01"), ...versions], "2017-04-07"),
+    ).toBeNull();
+    // A newer non-withdrawn applicable-kind version opened by the date
+    // supersedes the inconsistent window, matching `resolveWorksAtDate`.
+    expect(
+      pickCitedVersion(
+        [
+          version("2016-01-01", null, { windowDisposition: "never-in-force" }),
+          inconsistent("2015-01-01"),
+          ...versions,
+        ],
+        "2017-04-07",
+      ),
+    ).toBe(last);
+    // A withdrawn tombstone, a promulgated text, or a version opening after
+    // the date does not supersede the inconsistent window.
+    for (const nonSuperseding of [
+      version("2016-01-01", null, { windowDisposition: "withdrawn" }),
+      version("2016-01-01", null, { expressionKind: "promulgated" }),
+      version("2018-01-01", null, { windowDisposition: "never-in-force" }),
+    ]) {
+      expect(
+        pickCitedVersion(
+          [nonSuperseding, inconsistent("2015-01-01"), ...versions],
+          "2017-04-07",
+        ),
+      ).toBeNull();
+    }
+    // Opened after the date, before the last version, or never dated beside
+    // dated versions: none of them is the latest opened by then.
+    for (const from of ["2018-01-01", "2012-01-01", null]) {
+      expect(
+        pickCitedVersion([inconsistent(from), ...versions], "2017-04-07"),
+      ).toBe(last);
+    }
+    expect(pickCitedVersion([inconsistent(null)], "2017-04-07")).toBeNull();
   });
 });
 

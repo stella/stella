@@ -40,6 +40,11 @@ export default {
           "Builds a new chat's tool set only to read its tool names for skill availability; no tool runs and the registry never leaves that build.",
       },
       {
+        path: "apps/api/src/mcp/chat-facts.ts",
+        reason:
+          "A run on the member's computer has no refs of its own: an empty registry neutralizes any ref-shaped token in a memory it saves, and never leaves that call.",
+      },
+      {
         path: "apps/api/src/lib/scheduler/tasks/memory-extractor.ts",
         reason:
           "Rebuilds persisted bindings to turn saved transcript refs into durable links before storing memories.",

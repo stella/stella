@@ -7,6 +7,7 @@ import {
   isUnsupportedChatPart,
   UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
 } from "@stll/api-contract/chat-unsupported-part";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { assertProperty } from "@stll/property-testing";
 
 import { chatMessageRevisions, chatMessages } from "@/api/db/schema";
@@ -287,7 +288,9 @@ const laterFieldName = fc
 const laterFields = fc.dictionary(
   laterFieldName,
   fc.oneof(fc.constant(SENTINEL), fc.jsonValue()),
-  { maxKeys: 2 },
+  {
+    maxKeys: 2,
+  },
 );
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -719,7 +722,10 @@ describe("stored chat content across releases", () => {
         role: "assistant",
         parts: [
           {
-            approval: { id: "approval-1", needsApproval: true },
+            approval: {
+              id: engineApprovalId("call-pending"),
+              needsApproval: true,
+            },
             arguments: "{}",
             id: "call-pending",
             input: {},
@@ -874,7 +880,10 @@ describe("stored chat content across releases", () => {
   test("saving keeps every part a newer release stored, past this release's rich-part budget", () => {
     const many = Array.from(
       { length: LIMITS.chatRichPartsPerMessageMax + 2 },
-      (_, index) => ({ index, type: "citation" }),
+      (_, index) => ({
+        index,
+        type: "citation",
+      }),
     );
     const stored = throughJson({ ...currentStored(), data: many });
     expect(encode(load(stored))).toEqual(stored);

@@ -1,5 +1,17 @@
 # @stll/ai-catalog
 
+## 0.31.0
+
+### Minor Changes
+
+- [#12262](https://github.com/stella/stella/pull/12262) [`076afb8`](https://github.com/stella/stella/commit/076afb8e3e8a1e9794cc760f7fb2f0afb4f6e5c8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Make Claude Sonnet 5.6 the default for fast tasks on Anthropic and OpenRouter.
+
+- [#12166](https://github.com/stella/stella/pull/12166) [`474b01e`](https://github.com/stella/stella/commit/474b01e8dd799867159130df20699b2590d204c3) Thanks [@stella-provenance-updater](https://github.com/apps/stella-provenance-updater)! - Offer Claude Opus 5.6 and Claude Sonnet 5.6, make Claude Opus 5.6 the Anthropic default, and use the published cache read price of Claude Sonnet 5.5.
+
+- [#12238](https://github.com/stella/stella/pull/12238) [`e43b8d5`](https://github.com/stella/stella/commit/e43b8d5f4b20419b1158a9e954d037015c9b5d5b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `getAnthropicThinkingSupport` to `@stll/ai-catalog`, which says how a Claude model takes thinking and whether it can be turned off. It replaces `anthropicThinking` on the reasoning capabilities and the removed `ANTHROPIC_ADAPTIVE_THINKING_MODELS` export. The `anthropic-thinking` mode in the model defaults no longer carries a `thinking` value.
+
+- [#12268](https://github.com/stella/stella/pull/12268) [`573b39a`](https://github.com/stella/stella/commit/573b39adc551d873c7d1f1e003736bd165d7b50a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `getModelReleaseDate` to `@stll/ai-catalog`, generated from the provider's published release day. It replaces the hand-written reasons for missing ratings: `MODEL_UNRATED_REASON`, `MODEL_UNRATED_REASONS`, `ModelUnratedReason`, `UnratedOfferedModelId` and `getModelUnratedReason` are removed from `@stll/ai-catalog/benchmarks`.
+
 ## 0.30.0
 
 ### Minor Changes

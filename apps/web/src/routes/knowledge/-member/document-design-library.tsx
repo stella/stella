@@ -1,12 +1,12 @@
 import { type ReactNode, useId, useState } from "react";
 
-import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { MAX_DESIGN_NAME_LENGTH } from "@stll/api-contract/document-design";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -19,7 +19,13 @@ import {
 } from "@stll/ui/dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { FileInput } from "@stll/ui/file-input";
-import { CogIcon, PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
+import {
+  ChevronDownIcon,
+  EllipsisIcon,
+  PlusIcon,
+  Trash2Icon,
+  UploadIcon,
+} from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -28,6 +34,12 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import { OrganizationLetterheadRow } from "@/components/letterhead/organization-letterhead-row";
+import {
+  BUILT_IN_STYLE_NAME,
+  StyleSetDefaultBadge,
+  StyleSetRow,
+} from "@/components/letterhead/style-set-list.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { DesignDescription } from "@/features/style-sets/design-description";
 import {
@@ -35,12 +47,11 @@ import {
   useDocumentDesignWrites,
 } from "@/features/style-sets/document-design-queries";
 import { isDocxFile } from "@/lib/consts";
-import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { APIError } from "@/lib/errors/api";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 import {
-  StyleSetDefaultBadge,
-  StyleSetList,
-  StyleSetRow,
+  StyleSetsBody,
   StyleSetSection,
 } from "@/routes/knowledge/-member/styles.pending";
 
@@ -162,108 +173,180 @@ export const DocumentDesignLibrary = ({
   const writes = useDocumentDesignWrites();
   const [adding, setAdding] = useState(false);
   const [target, setTarget] = useState<Removal | null>(null);
-  const remove = async () => {
+  const remove = async (): Promise<DestructiveConfirmOutcome> => {
     if (!target || !catalog.canManage) {
-      return "keep-open";
+      return "done";
     }
-    return (await writes.remove({ type: target.type, id: target.id }))
-      ? "close"
-      : "keep-open";
+    await writes.remove({ type: target.type, id: target.id });
+    return "done";
   };
   const removeButton = (item: Removal) =>
     catalog.canManage && (
-      <Button
-        aria-label={t("common.remove")}
-        disabled={writes.saving}
-        disabledReason={t("common.saving")}
-        onClick={() => setTarget(item)}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <Trash2Icon />
-      </Button>
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              aria-label={t("common.actions")}
+              size="icon-sm"
+              variant="ghost"
+              disabled={writes.saving}
+              disabledReason={t("common.saving")}
+            />
+          }
+        >
+          <EllipsisIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem onClick={() => setTarget(item)}>
+            <Trash2Icon />
+            {t("common.remove")}
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
     );
+  const addStyle = styleActions && (
+    <Menu>
+      <MenuTrigger render={<Button size="sm" />}>
+        <PlusIcon />
+        {t("styleSets.compose.addStyle")}
+        <ChevronDownIcon />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuItem onClick={styleActions.onCreate}>
+          <PlusIcon />
+          {t("styleSets.editor.createTitle")}
+        </MenuItem>
+        <MenuItem onClick={styleActions.onImport}>
+          <UploadIcon />
+          {t("styleSets.import")}
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
   const styleSets = (
     <StyleSetSection
-      title={t("styleSets.title")}
+      title={t("folio.textFormattingGroup")}
       actions={
-        styleActions && (
-          <Menu>
-            <MenuTrigger render={<Button size="xs" variant="ghost" />}>
-              <PlusIcon />
-              {t("common.add")}
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem onClick={styleActions.onCreate}>
-                <PlusIcon />
-                {t("styleSets.editor.createTitle")}
-              </MenuItem>
-              <MenuItem onClick={styleActions.onImport}>
-                <UploadIcon />
-                {t("styleSets.import")}
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
+        catalog.designs.length === 0 || catalog.failed || catalog.pending
+          ? addStyle
+          : null
+      }
+    >
+      {children}
+      <StyleSetRow
+        description={
+          <TruncatedText className="text-muted-foreground text-xs">
+            {t("styleSets.compose.standardFormatting")}
+          </TruncatedText>
+        }
+        name={
+          <TruncatedText className="text-sm font-medium">
+            {BUILT_IN_STYLE_NAME}
+          </TruncatedText>
+        }
+        trailing={
+          <StyleSetDefaultBadge>
+            {t("styleSets.defaultBadge")}
+          </StyleSetDefaultBadge>
+        }
+      />
+    </StyleSetSection>
+  );
+  // The organization's letterhead has a read of its own, so it stays in reach
+  // while the saved designs load or cannot be read.
+  const letterheads = (catalog.canManage ||
+    catalog.configured ||
+    catalog.letterheads.length > 0) && (
+    <StyleSetSection
+      title={t("styleSets.compose.letterheads")}
+      actions={
+        catalog.canManage && (
+          <Button
+            aria-label={t("styleSets.compose.addLetterhead")}
+            variant="ghost"
+            size="xs"
+            onClick={() => setAdding(true)}
+          >
+            <PlusIcon />
+            {t("styleSets.compose.addLetterhead")}
+          </Button>
         )
       }
     >
-      <StyleSetList>
+      {(catalog.canManage || catalog.configured) && (
+        <OrganizationLetterheadRow />
+      )}
+      {catalog.letterheads.map(({ id, name }) => (
         <StyleSetRow
-          description={
-            <TruncatedText className="text-muted-foreground text-xs">
-              {t("styleSets.stellaDescription")}
-            </TruncatedText>
-          }
+          key={id}
           name={
             <TruncatedText className="text-sm font-medium">
-              {t("styleSets.stellaStyle")}
+              {name}
             </TruncatedText>
           }
-          trailing={
-            <div className="flex items-center gap-2">
-              <StyleSetDefaultBadge>
-                {t("styleSets.compose.defaultStyle")}
-              </StyleSetDefaultBadge>
-              {styleActions && (
-                <Button
-                  aria-label={t("styleSets.editor.createFromStella")}
-                  onClick={styleActions.onCreate}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <CogIcon />
-                </Button>
-              )}
-            </div>
-          }
+          description={null}
+          trailing={removeButton({ type: "letterhead", id, name })}
         />
-        {children}
-      </StyleSetList>
+      ))}
     </StyleSetSection>
+  );
+  const uploadDialog = catalog.canManage && adding && (
+    <UploadLetterhead
+      upload={writes.uploadLetterhead}
+      close={() => setAdding(false)}
+    />
+  );
+  // Letterheads can be removed while the saved designs are read again, so the
+  // question stands beside both views.
+  const removeDialog = catalog.canManage && target && (
+    <DestructiveConfirmDialog
+      cancelLabel={t("common.cancel")}
+      confirmation={target.name}
+      confirmLabel={t("common.remove")}
+      description={
+        target.type === "design"
+          ? t("styleSets.compose.removeDesign")
+          : t("styleSets.compose.removeLetterhead")
+      }
+      describeFailure={(error) =>
+        APIError.is(error) && error.status === 409
+          ? t("styleSets.compose.inUse")
+          : describeUserError(error, t("errors.actionFailed"))
+      }
+      inputLabel={t("admin.deleteTypeToConfirm", { name: target.name })}
+      loading={writes.saving}
+      onConfirm={remove}
+      onOpenChange={(open) => {
+        if (!open) {
+          setTarget(null);
+        }
+      }}
+      open
+      title={t("common.confirmAction")}
+    />
   );
   if (catalog.failed || catalog.pending) {
     return (
-      <>
-        <div className="p-6">
-          {catalog.roleFailed ? (
-            <QueryViewFeedback view={catalog.roleView} />
-          ) : (
-            <QueryViewFeedback view={catalog.view} />
-          )}
-        </div>
+      <StyleSetsBody>
+        {catalog.roleFailed ? (
+          <QueryViewFeedback view={catalog.roleView} />
+        ) : (
+          <QueryViewFeedback view={catalog.view} />
+        )}
         {styleSets}
-      </>
+        {letterheads}
+        {uploadDialog}
+        {removeDialog}
+      </StyleSetsBody>
     );
   }
   return (
-    <>
-      <StyleSetSection title={t("styleSets.compose.saved")}>
-        {catalog.designs.length === 0 && (
-          <p className="text-muted-foreground px-6 pt-2 text-sm">
-            {t("styleSets.compose.empty")}
-          </p>
-        )}
-        <StyleSetList>
+    <StyleSetsBody>
+      {catalog.designs.length > 0 && (
+        <StyleSetSection
+          title={t("styleSets.compose.paired")}
+          actions={addStyle}
+        >
           {catalog.designs.map((design) => (
             <StyleSetRow
               key={design.id}
@@ -284,7 +367,7 @@ export const DocumentDesignLibrary = ({
                 <div className="flex items-center gap-2">
                   {design.isDefault && (
                     <StyleSetDefaultBadge>
-                      {t("styleSets.compose.defaultDesign")}
+                      {t("styleSets.defaultBadge")}
                     </StyleSetDefaultBadge>
                   )}
                   {removeButton({
@@ -296,100 +379,12 @@ export const DocumentDesignLibrary = ({
               }
             />
           ))}
-        </StyleSetList>
-      </StyleSetSection>
-      {styleSets}
-      {(catalog.canManage ||
-        catalog.configured ||
-        catalog.letterheads.length > 0) && (
-        <StyleSetSection
-          title={t("styleSets.compose.letterheads")}
-          actions={
-            catalog.canManage && (
-              <Button
-                aria-label={t("styleSets.compose.addLetterhead")}
-                variant="ghost"
-                size="xs"
-                onClick={() => setAdding(true)}
-              >
-                <PlusIcon />
-                {t("common.add")}
-              </Button>
-            )
-          }
-        >
-          <StyleSetList>
-            {(catalog.canManage || catalog.configured) && (
-              <StyleSetRow
-                name={
-                  <span className="text-sm font-medium">
-                    {t("common.letterhead.title")}
-                  </span>
-                }
-                description={
-                  catalog.canManage && (
-                    <Link
-                      className="text-muted-foreground text-xs underline"
-                      to="/settings/organization/general"
-                    >
-                      {t("styleSets.compose.manageDefault")}
-                    </Link>
-                  )
-                }
-                trailing={
-                  catalog.configured ? (
-                    <StyleSetDefaultBadge>
-                      {t("styleSets.defaultBadge")}
-                    </StyleSetDefaultBadge>
-                  ) : (
-                    t("common.none")
-                  )
-                }
-              />
-            )}
-            {catalog.letterheads.map(({ id, name }) => (
-              <StyleSetRow
-                key={id}
-                name={
-                  <TruncatedText className="text-sm font-medium">
-                    {name}
-                  </TruncatedText>
-                }
-                description={null}
-                trailing={removeButton({ type: "letterhead", id, name })}
-              />
-            ))}
-          </StyleSetList>
         </StyleSetSection>
       )}
-      {catalog.canManage && adding && (
-        <UploadLetterhead
-          upload={writes.uploadLetterhead}
-          close={() => setAdding(false)}
-        />
-      )}
-      {catalog.canManage && target && (
-        <DestructiveConfirmDialog
-          cancelLabel={t("common.cancel")}
-          confirmation={target.name}
-          confirmLabel={t("common.remove")}
-          description={
-            target.type === "design"
-              ? t("styleSets.compose.removeDesign")
-              : t("styleSets.compose.removeLetterhead")
-          }
-          inputLabel={t("admin.deleteTypeToConfirm", { name: target.name })}
-          loading={writes.saving}
-          onConfirm={remove}
-          onOpenChange={(open) => {
-            if (!open) {
-              setTarget(null);
-            }
-          }}
-          open
-          title={t("common.confirmAction")}
-        />
-      )}
-    </>
+      {styleSets}
+      {letterheads}
+      {uploadDialog}
+      {removeDialog}
+    </StyleSetsBody>
   );
 };

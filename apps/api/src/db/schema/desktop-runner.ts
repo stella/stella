@@ -8,6 +8,10 @@ import {
   CHAT_LOCAL_FILES_UNDO_STATES,
 } from "@stll/api-contract/chat-local-files-undo";
 import {
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_DECLINES,
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_STATES,
+} from "@stll/api-contract/chat-local-run-document-call";
+import {
   CHAT_LOCAL_RUN_STEP_CONTENT_KINDS,
   CHAT_LOCAL_RUN_STEP_CONTENT_ROW_OUTCOMES,
 } from "@stll/api-contract/chat-local-run-step-content";
@@ -20,6 +24,10 @@ import {
   chatLocalRunStepContentPolicies,
   denyStellaAccessPolicies,
 } from "@/api/db/rls";
+import type {
+  SealedStepText,
+  StoredRunMessage,
+} from "@/api/lib/desktop-runner/run-output-mask";
 import {
   DESKTOP_RUNNER_COMMAND_KINDS,
   DESKTOP_RUNNER_CONNECTIONS,
@@ -123,6 +131,17 @@ export const desktopRunners = p.pgTable.withRLS(
      * none, and the computer reports the live ones again after `welcome`.
      */
     backgroundTasks: jsonb("background_tasks").notNull().default({}),
+    /**
+     * When the member last asked to stop what a run left running in the
+     * background, by run id. Only runs `background_tasks` counts have one:
+     * the run's count of 0 takes it away.
+     */
+    backgroundStops: jsonb("background_stops").notNull().default({}),
+    /**
+     * What the desktop said in its latest `hello` that it can do beside
+     * running harnesses (`DESKTOP_RUNNER_CAPABILITIES`).
+     */
+    capabilities: p.text().array().notNull().default([]),
     connectedAt: timestamptz("connected_at").notNull(),
     /** Renewed by the socket's heartbeat; routing ignores a stale runner. */
     lastSeenAt: timestamptz("last_seen_at").notNull(),
@@ -262,6 +281,12 @@ export const desktopRunnerRuns = p.pgTable.withRLS(
       .bigint("chat_read_seq", { mode: "number" })
       .notNull()
       .default(0),
+    /**
+     * The one document the run may suggest changes to: the matter, document
+     * and file version open in stella when its turn was sent. Null for a run
+     * without one.
+     */
+    openDocument: jsonb("open_document"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
@@ -427,8 +452,11 @@ export const desktopRunnerEvents = p.pgTable.withRLS(
      * the question's interrupt).
      */
     requestId: p.uuid("request_id"),
-    /** The desktop message as validated. */
-    message: jsonb("message").notNull(),
+    /**
+     * The desktop message as validated, without the credentials in it, and
+     * the keyed hashes of what it asks to approve.
+     */
+    message: jsonb("message").$type<StoredRunMessage>().notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
@@ -510,6 +538,146 @@ export const desktopRunnerAppCalls = p.pgTable.withRLS(
 );
 
 /**
+ * The stella tool calls a run's approval cards asked about, one row per
+ * request, written before the member can see the card. The member's approval
+ * makes a row a grant for exactly that tool and those arguments, which one
+ * call of the run uses up.
+ */
+export const desktopRunnerToolGrants = p.pgTable.withRLS(
+  "desktop_runner_tool_grants",
+  {
+    runId: p
+      .uuid("run_id")
+      .notNull()
+      .references(() => desktopRunnerRuns.runId, { onDelete: "cascade" }),
+    /** The approval request the card answers. */
+    requestId: p.uuid("request_id").notNull(),
+    toolName: p.varchar("tool_name", { length: 128 }).notNull(),
+    /** Keyed hash of the arguments the request asked about. */
+    argumentsHash: p.varchar("arguments_hash", { length: 64 }).notNull(),
+    /** When the member approved the call; null while they have not. */
+    approvedAt: timestamptz("approved_at"),
+    /** When a call used the grant up, or the request asked something else. */
+    usedAt: timestamptz("used_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p.primaryKey({
+      name: "desktop_runner_tool_grants_pkey",
+      columns: [table.runId, table.requestId],
+    }),
+    p.check(
+      "desktop_runner_tool_grants_hash_check",
+      sql`${table.argumentsHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    ...ownerOnlyPolicies("desktop_runner_tool_grants"),
+  ],
+);
+
+type DocumentCallState = (typeof CHAT_LOCAL_RUN_DOCUMENT_CALL_STATES)[number];
+
+/** States in which a page may still be at work on a call, or take it. */
+const LIVE_DOCUMENT_CALL_STATES = [
+  "open",
+  "claimed",
+] as const satisfies readonly DocumentCallState[];
+/** States a page's claim led to. */
+const HELD_DOCUMENT_CALL_STATES = [
+  "claimed",
+  "answered",
+] as const satisfies readonly DocumentCallState[];
+const SETTLED_DOCUMENT_CALL_STATES = [
+  "answered",
+  "closed",
+] as const satisfies readonly DocumentCallState[];
+
+/**
+ * Changes a run asked the page showing its open document to make, one row per
+ * call. A page of the run's member claims an open call, once, and answers it
+ * with what the editor returned. What a call asks for and its answer restate
+ * the document, so both are held encrypted for the run's organization, and
+ * both go with the run.
+ */
+export const desktopRunnerDocumentCalls = p.pgTable.withRLS(
+  "desktop_runner_document_calls",
+  {
+    id: p.uuid("id").notNull(),
+    runId: p.uuid("run_id").notNull(),
+    toolName: p.varchar("tool_name", { length: 128 }).notNull(),
+    /** The organization's keyed hash of the call's exact arguments. */
+    argumentsHash: p.varchar("arguments_hash", { length: 64 }).notNull(),
+    /** The call's arguments, encrypted for the run's organization. */
+    argumentsEncrypted: bytea("arguments_encrypted").notNull(),
+    /** The IV of `arguments_encrypted`. */
+    argumentsIv: bytea("arguments_iv").notNull(),
+    state: p.text({ enum: CHAT_LOCAL_RUN_DOCUMENT_CALL_STATES }).notNull(),
+    /** Names the page that claimed the call; only it may answer. */
+    claimId: p.uuid("claim_id"),
+    /** Why the last page that could not take the call declined it. */
+    declineReason: p.text("decline_reason", {
+      enum: CHAT_LOCAL_RUN_DOCUMENT_CALL_DECLINES,
+    }),
+    /** What the editor returned, encrypted for the run's organization. */
+    resultEncrypted: bytea("result_encrypted"),
+    /** The IV of `result_encrypted`; set with it. */
+    resultIv: bytea("result_iv"),
+    /** The stored suggestions the call placed in the review list. */
+    suggestionIds: p.uuid("suggestion_ids").array().notNull().default([]),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    /** When a page claimed the call. */
+    claimedAt: timestamptz("claimed_at"),
+    /** When the call was answered, or closed without a page. */
+    settledAt: timestamptz("settled_at"),
+  },
+  (table) => [
+    p.primaryKey({
+      name: "desktop_runner_document_calls_pkey",
+      columns: [table.id],
+    }),
+    p
+      .foreignKey({
+        name: "desktop_runner_document_calls_run_fk",
+        columns: [table.runId],
+        foreignColumns: [desktopRunnerRuns.runId],
+      })
+      .onDelete("cascade"),
+    p
+      .index("desktop_runner_document_calls_run_idx")
+      .on(table.runId, table.toolName, table.argumentsHash, table.createdAt),
+    // One page at a time works on the same change of a run.
+    p
+      .uniqueIndex("desktop_runner_document_calls_live_idx")
+      .on(table.runId, table.toolName, table.argumentsHash)
+      .where(sql`${table.state} IN (${sqlValues(LIVE_DOCUMENT_CALL_STATES)})`),
+    p.check(
+      "desktop_runner_document_calls_hash_check",
+      sql`${table.argumentsHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    p.check(
+      "desktop_runner_document_calls_state_check",
+      sql`${table.state} IN (${sqlValues(CHAT_LOCAL_RUN_DOCUMENT_CALL_STATES)})`,
+    ),
+    p.check(
+      "desktop_runner_document_calls_decline_check",
+      sql`${table.declineReason} IN (${sqlValues(CHAT_LOCAL_RUN_DOCUMENT_CALL_DECLINES)})`,
+    ),
+    p.check(
+      "desktop_runner_document_calls_claim_check",
+      sql`(${table.claimId} IS NOT NULL) = (${table.state} IN (${sqlValues(HELD_DOCUMENT_CALL_STATES)})) AND (${table.claimId} IS NULL) = (${table.claimedAt} IS NULL)`,
+    ),
+    p.check(
+      "desktop_runner_document_calls_result_check",
+      sql`(${table.resultEncrypted} IS NOT NULL) = (${table.state} = 'answered') AND (${table.resultEncrypted} IS NULL) = (${table.resultIv} IS NULL)`,
+    ),
+    p.check(
+      "desktop_runner_document_calls_settled_check",
+      sql`(${table.settledAt} IS NOT NULL) = (${table.state} IN (${sqlValues(SETTLED_DOCUMENT_CALL_STATES)}))`,
+    ),
+    ...ownerOnlyPolicies("desktop_runner_document_calls"),
+  ],
+);
+
+/**
  * What the steps of a chat's local runs produced (a command's output, a
  * change's diff, a subagent's conversation, an image a step viewed), one row
  * per step of a thread, stored beside the step's call and never in it. Text
@@ -551,7 +719,7 @@ export const chatLocalRunStepContents = p.pgTable.withRLS(
     /** How many bytes are stored: a text's kept start, or the whole image. */
     storedBytes: p.integer("stored_bytes").notNull(),
     /** The stored text, encrypted for the thread's organization. */
-    textEncrypted: bytea("text_encrypted"),
+    textEncrypted: bytea("text_encrypted").$type<SealedStepText>(),
     /** The IV of `text_encrypted`; set with it. */
     textIv: bytea("text_iv"),
     /** The chat file a stored image is. */

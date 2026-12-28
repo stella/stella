@@ -23,7 +23,6 @@ import type { RlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { captureError } from "@/api/lib/analytics/capture";
-import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { resolveEffectiveChatModelId } from "@/api/lib/chat-model-selection";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
 import {
@@ -149,6 +148,7 @@ const drainCompactionQueue = async ({
   let superseded = 0;
   let noSummary = 0;
   let anonymized = 0;
+  let memberComputer = 0;
   let ownerAccessLost = 0;
   let failed = 0;
 
@@ -220,6 +220,10 @@ const drainCompactionQueue = async ({
         anonymized += 1;
         break;
       }
+      case "member-computer": {
+        memberComputer += 1;
+        break;
+      }
       case "owner-access-lost": {
         ownerAccessLost += 1;
         logger.warn("scheduler.chat_compactor_owner_access_lost", {
@@ -259,6 +263,7 @@ const drainCompactionQueue = async ({
     "thread.anonymized": anonymized,
     "thread.claimed": claim.threads.length,
     "thread.failed": failed,
+    "thread.member_computer": memberComputer,
     "thread.no_summary": noSummary,
     "thread.owner_access_lost": ownerAccessLost,
     "thread.superseded": superseded,
@@ -287,6 +292,9 @@ const drainCompactionQueue = async ({
  *    for as long as a user kept editing, to reach the same state.
  *  - `anonymized` drains: the thread's content no longer leaves for this
  *    request, and the claim never selects it again.
+ *  - `member-computer` drains: the thread was marked before its turns moved to
+ *    the member's computer, where no summary is made; a turn that moves it back
+ *    to the cloud marks it due again.
  *  - `owner-access-lost` drains: nothing changes until the owner can read the
  *    thread again, and only the owner's next send marks it due again.
  */
@@ -309,6 +317,9 @@ export const settlementForOutcome = (
       return CHAT_COMPACTION_SETTLEMENT.DRAINED;
     }
     case "anonymized": {
+      return CHAT_COMPACTION_SETTLEMENT.DRAINED;
+    }
+    case "member-computer": {
       return CHAT_COMPACTION_SETTLEMENT.DRAINED;
     }
     case "owner-access-lost": {
@@ -418,26 +429,7 @@ const compactThread = async ({
           await runChatThreadCompaction({
             abortSignal: AbortSignal.any([deadline, signal, leaseSignal]),
             admission,
-            analytics: createTanStackAIAnalyticsCallbacks({
-              dataClass: "customer",
-              feature: "chat.thread_compaction",
-              modelTask: "chat",
-              orgAIConfig,
-              modelTier: admission.modelTier,
-              properties: { organization_id: thread.organizationId },
-              sessionId: thread.threadId,
-              traceId: Bun.randomUUIDv7(),
-              usageMetering: {
-                actionType: "background",
-                organizationId: thread.organizationId,
-                // Usage already incurred is recorded even if the owner has just
-                // left; reads and the checkpoint write hold the owner's access.
-                safeDb: memberDb,
-                serviceTier: "batch",
-                userId: thread.userId,
-                workspaceId: null,
-              },
-            }),
+            usageDb: memberDb,
             beforeDispatchAuthorization,
             modelId: chatModel,
             orgAIConfig,

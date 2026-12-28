@@ -4,7 +4,6 @@ import type { DocxEditorRef } from "@stll/folio-react";
 
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { ReviewBar } from "@/components/ai-suggestions/review-bar";
-import type { DocxComments } from "@/components/docx/app-docx-editor";
 
 import {
   getDocxEditBlockReason,
@@ -21,13 +20,11 @@ type DocxEditorAiOverlayProps = {
   citationCheckCard: ReactNode;
   closing: boolean;
   onEditAttempt: () => void;
-  docxComments: DocxComments;
   editorRef: RefObject<DocxEditorRef | null>;
   entityId: string;
   fieldId: string;
   fileName: string;
   isUnlocked: boolean;
-  onDocxCommentsChange: (comments: DocxComments) => void;
   requestEditMode: () => Promise<DocxEditModeResult>;
   workspaceId: string;
 };
@@ -40,13 +37,11 @@ export const DocxEditorAiOverlay = ({
   citationCheckCard,
   closing,
   onEditAttempt,
-  docxComments,
   editorRef,
   entityId,
   fieldId,
   fileName,
   isUnlocked,
-  onDocxCommentsChange,
   requestEditMode,
   workspaceId,
 }: DocxEditorAiOverlayProps) => (
@@ -58,7 +53,6 @@ export const DocxEditorAiOverlay = ({
         fileFieldId: fieldId,
         fileName,
       }}
-      docxComments={docxComments}
       docxEditable={isUnlocked}
       docxEditSafety={getDocxEditSafety({ canSafelyEdit })}
       docxEditorRef={editorRef}
@@ -72,7 +66,6 @@ export const DocxEditorAiOverlay = ({
           requestDocxEditMode={requestEditMode}
         />
       }
-      onDocxCommentsChange={onDocxCommentsChange}
       requestDocxEditMode={requestEditMode}
       workspaceId={workspaceId}
     >

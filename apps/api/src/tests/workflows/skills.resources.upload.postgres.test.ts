@@ -1,8 +1,8 @@
-import { and, eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
+import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { agentSkillResources } from "@/api/db/schema";
 import uploadResource from "@/api/handlers/skills/resources/upload";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -11,21 +11,21 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   uploadResource,
-  "an upload to a path a package import would drop is refused, and the same text file saves once beside its neighbors",
+  "an upload never replaces the file that holds its path, and lands beside it under another name",
   async (verify, databaseUrl) => {
     await withSkillEditWorkflow(
       databaseUrl,
       async ({
         context,
         skillId,
-        resourceId,
-        start,
-        next,
-        read,
-        before,
+        target,
+        copy,
+        readWithIds,
+        beforeWithIds,
         saved,
+        seededIds,
       }) => {
-        const content = "Důkaz č. 1\n";
+        const content = "Zkontroluj doručenku.\n";
         const file = {
           path: "references/ref-0002.md",
           content,
@@ -36,55 +36,49 @@ testPostgresWriteWorkflow(
             Parameters<typeof uploadResource.handler>[0]
           >({
             ...context,
-            body: {
-              path,
-              expectedUpdatedAt: start.toISOString(),
-              file: new File([content], "ref-0002.md", {
-                type: "text/markdown",
+            body: v.parse(uploadResource.config.body, {
+              expectedCopyVersion: copy.first,
+              file: new File([content], "notes.md", {
+                type: PLAIN_TEXT_MIME_TYPE,
               }),
-            },
+              path,
+            }),
           });
-        const after = saved({
-          action: AUDIT_ACTION.CREATE,
-          added: [file],
-          changes: {
-            resource: {
-              old: null,
-              new: { path: file.path, sizeBytes: file.sizeBytes },
-            },
-          },
-        });
         await verify({
-          read: async () => ({
-            ...(await read()),
-            created: await context.scopedDb((tx) =>
-              tx
-                .select({ id: agentSkillResources.id })
-                .from(agentSkillResources)
-                .where(
-                  and(
-                    eq(agentSkillResources.skillId, skillId),
-                    eq(agentSkillResources.path, file.path),
-                  ),
-                ),
-            ),
-          }),
-          before: { ...before, created: [] },
-          refused: upload("references/._ref-0002.md"),
+          read: readWithIds,
+          before: beforeWithIds,
+          refused: upload(target.path),
           refusal: {
-            code: 400,
+            code: 409,
             response: {
-              code: SKILL_RESOURCE_REFUSAL_CODE.pathInvalid,
-              message: "Invalid resource path",
+              code: SKILL_RESOURCE_REFUSAL_CODE.pathTaken,
+              message: "File already exists",
             },
           },
           retry: upload(file.path),
-          seededIds: [resourceId],
-          created: (id) => ({ ...after, created: [{ id }] }),
+          seededIds,
           createdResponse: {
             idKey: "id",
-            expected: (id) => ({ id, skillId, ...file, updatedAt: next }),
+            expected: (id) => ({
+              id,
+              skillId,
+              ...file,
+              copyVersion: copy.edited,
+            }),
           },
+          created: (id) => ({
+            ...saved({
+              action: AUDIT_ACTION.CREATE,
+              added: [file],
+              changes: {
+                resource: {
+                  old: null,
+                  new: { path: file.path, sizeBytes: file.sizeBytes },
+                },
+              },
+            }),
+            ids: [...seededIds, id],
+          }),
         });
       },
     );

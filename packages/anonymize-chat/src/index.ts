@@ -9,7 +9,7 @@ import type {
   GazetteerEntry,
   getBinding,
   NativePipelineEntity,
-  OperatorType,
+  NativeRedactionResult,
   PipelineConfig,
   SupportedLanguage,
 } from "@stll/anonymize-wasm";
@@ -49,6 +49,7 @@ const DEFAULT_CHAT_ANON_ENTITY_LABEL_VALUES = [
   "social security number",
   "registration number",
   "case number",
+  "reference number",
   "credit card number",
   "passport number",
   "crypto",
@@ -67,6 +68,28 @@ true satisfies MissingDefaultChatAnonEntityLabel extends never ? true : never;
 export const DEFAULT_CHAT_ANON_ENTITY_LABELS =
   DEFAULT_CHAT_ANON_ENTITY_LABEL_VALUES;
 
+export type ChatAnonEntityLabel =
+  (typeof DEFAULT_CHAT_ANON_ENTITY_LABELS)[number];
+
+/** The kind of a listed term that names no more specific one. */
+export const GENERIC_CHAT_ANON_ENTITY_LABEL =
+  "misc" satisfies ChatAnonEntityLabel;
+
+/**
+ * The entity label a free-form label stands for: the same label in any case,
+ * otherwise the generic one.
+ *
+ * The engine keeps only entities whose label its configuration names, so
+ * every label a caller supplies must pass through here to be detected.
+ */
+export const toChatAnonEntityLabel = (label: string): ChatAnonEntityLabel => {
+  const key = label.trim().toLowerCase();
+  return (
+    DEFAULT_CHAT_ANON_ENTITY_LABELS.find((known) => known === key) ??
+    GENERIC_CHAT_ANON_ENTITY_LABEL
+  );
+};
+
 /** Input exceeds a bound this package enforces before running the pipeline. */
 export class ChatAnonInputLimitError extends TaggedError(
   "ChatAnonInputLimitError",
@@ -78,7 +101,7 @@ export const FORCED_SENSITIVE_VALUES_MAX = 256;
 /** Maximum UTF-16 length of one forced sensitive value. */
 export const FORCED_SENSITIVE_VALUE_MAX_LENGTH = 4096;
 
-const FORCED_SENSITIVE_DEFAULT_LABEL = "misc" satisfies DefaultEntityLabel;
+const FORCED_SENSITIVE_DEFAULT_LABEL = GENERIC_CHAT_ANON_ENTITY_LABEL;
 const FORCED_SENSITIVE_PLACEHOLDER_ESCAPE_LABEL =
   "case number" satisfies DefaultEntityLabel;
 
@@ -95,14 +118,15 @@ export type ChatAnonPair = {
   label: string;
 };
 
-export type ChatAnonResult = {
-  /** Text with placeholders substituted in (`Jan Novák` -> `[PERSON_1]`). */
-  redactedText: string;
+/** Chat exposes reversible placeholders and counts, while operators stay internal. */
+type ChatRedaction = Pick<
+  NativeRedactionResult,
+  "redactedText" | "redactionMap" | "entityCount"
+>;
+
+export type ChatAnonResult = ChatRedaction & {
   /** Per-occurrence pair for UI renderers and restoration metadata. */
   pairs: ChatAnonPair[];
-  /** Placeholder -> original map produced by the reversible replace operator. */
-  redactionMap: Map<string, string>;
-  entityCount: number;
 };
 
 export const CHAT_SEND_MODES = ["anonymized", "rawOverride"] as const;
@@ -162,7 +186,7 @@ export const parseChatTransportErrorMessage = (
   }
 };
 
-type ChatAnonPipeline = Pick<
+export type ChatAnonPipeline = Pick<
   Awaited<ReturnType<typeof createNativePipelineFromConfig>>,
   "redactText"
 >;
@@ -540,20 +564,13 @@ const gazetteerExactValues = (
   return values;
 };
 
-type NativeRedaction = {
-  redactedText: string;
-  redactionMap: Map<string, string>;
-  operatorMap: Map<string, OperatorType>;
-  entityCount: number;
-};
-
 const rekeyReservedPlaceholderCollisions = ({
   redaction,
   reservedPlaceholders,
 }: {
-  redaction: NativeRedaction;
+  redaction: NativeRedactionResult;
   reservedPlaceholders: ReadonlySet<string>;
-}): NativeRedaction => {
+}): NativeRedactionResult => {
   if (
     ![...redaction.redactionMap.keys()].some((placeholder) =>
       reservedPlaceholders.has(placeholder),
@@ -609,7 +626,7 @@ const assertForcedSensitiveValuesRedacted = ({
   sourceText,
 }: {
   forcedSensitiveValues: ReadonlySet<string>;
-  redaction: Pick<NativeRedaction, "redactionMap">;
+  redaction: Pick<NativeRedactionResult, "redactionMap">;
   resolvedEntities: readonly NativePipelineEntity[];
   sourceText: string;
 }): void => {
@@ -654,10 +671,7 @@ const assertForcedSensitiveValuesRedacted = ({
  */
 const toChatAnonResult = (
   resolvedEntities: readonly NativePipelineEntity[],
-  redaction: Pick<
-    NativeRedaction,
-    "redactedText" | "redactionMap" | "entityCount"
-  >,
+  redaction: ChatRedaction,
 ): ChatAnonResult => {
   const labelByKey = new Map<string, string>();
   for (const entity of resolvedEntities) {
@@ -716,7 +730,7 @@ const applyExcludedCanonicals = ({
   excludedCanonicals: readonly string[] | undefined;
   forcedSensitiveValues: ReadonlySet<string>;
   resolvedEntities: readonly NativePipelineEntity[];
-  redaction: NativeRedaction;
+  redaction: NativeRedactionResult;
   sourceText: string;
 }): ChatAnonResult => {
   if (excludedCanonicals === undefined || excludedCanonicals.length === 0) {
@@ -839,7 +853,14 @@ export const runChatAnonPipeline = async <
     text,
     workspaceId,
   });
-  const effectiveGazetteerEntries = [...gazetteerEntries, ...forcedEntries];
+  // A listed term is an instruction to redact it, whatever its label says.
+  const effectiveGazetteerEntries = [
+    ...gazetteerEntries.map((entry) => ({
+      ...entry,
+      label: toChatAnonEntityLabel(entry.label),
+    })),
+    ...forcedEntries,
+  ];
 
   const context = providedContext ?? runtime.createPipelineContext();
   const config: PipelineConfig = {
@@ -853,6 +874,16 @@ export const runChatAnonPipeline = async <
     }),
     dictionaries,
   };
+
+  // The engine discards entities under labels its configuration does not name.
+  const configuredLabels = new Set(config.labels);
+  if (
+    effectiveGazetteerEntries.some(({ label }) => !configuredLabels.has(label))
+  ) {
+    return panic(
+      "A listed term has a label the pipeline is not configured for",
+    );
+  }
 
   const binding = await runtime.getBinding();
   const pipeline = await runtime.createNativePipelineFromConfig({

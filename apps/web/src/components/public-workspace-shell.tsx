@@ -15,10 +15,10 @@ import { Avatar, AvatarFallback } from "@stll/ui/avatar";
 import { CircleUserRoundIcon } from "@stll/ui/icons";
 import { matterChromeStyle } from "@stll/ui/matter-colors";
 import { SidebarIdentityButton } from "@stll/ui/sidebar";
-import { cn } from "@stll/ui/utils";
 import { WorkspaceShell } from "@stll/ui/workspace-shell";
 
 import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
+import { AppSidebarHeader } from "@/components/app-sidebar-header";
 import {
   appSidebarSurfaceProps,
   UNTINTED_APP_SIDEBAR_SURFACE,
@@ -26,14 +26,17 @@ import {
 import { resolveFeedbackChannel } from "@/components/feedback-dialog.logic";
 import { FeedbackSidebarItem } from "@/components/feedback-sidebar-item";
 import { MemberSidebarLoading } from "@/components/member-sidebar-loading";
-import { PublicInspectorRail } from "@/components/public-inspector-rail";
+import {
+  PUBLIC_RAIL_STATUS,
+  PublicInspectorRail,
+} from "@/components/public-inspector-rail";
+import { PublicMemberDock } from "@/components/public-member-dock";
 import { PublicSignInRequestContext } from "@/components/public-sign-in-request";
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
   SidebarMenuButton,
@@ -42,10 +45,12 @@ import {
   SidebarToggleHotkey,
   useSidebarLayout,
 } from "@/components/sidebar";
-import { SidebarHeaderToggle } from "@/components/sidebar-header-toggle";
-import { StellaWordmark } from "@/components/stella-wordmark";
 import Tooltip from "@/components/tooltip";
-import { getWorkspacePrimaryNavItems } from "@/components/workspace-primary-nav";
+import {
+  getWorkspacePrimaryNavItems,
+  primaryNavLayout,
+  SIDEBAR_GROUPS_CLASS,
+} from "@/components/workspace-primary-nav";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { usePublicShellInboxEntryEnabled } from "@/hooks/use-inbox-preview";
@@ -58,7 +63,6 @@ import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { HOTKEYS } from "@/lib/hotkeys";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
-import { isPublicToolsRouteEnabled } from "@/lib/public-tools-launch";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 
 const SignInDialog = lazy(async () => {
@@ -98,9 +102,9 @@ type PublicWorkspaceShellProps = {
    */
   content?: ReactElement | undefined;
   /**
-   * The surface's own inspector dock. It replaces the anonymous rail, so a
-   * surface that supplies one owns the whole right column, sign-in
-   * affordances included.
+   * The surface's own inspector dock. It replaces the default (a member's
+   * inspector, the anonymous rail for anyone else), so a surface that supplies
+   * one owns the whole right column, sign-in affordances included.
    */
   inspector?: ReactElement | undefined;
   topBar: ReactElement;
@@ -108,7 +112,7 @@ type PublicWorkspaceShellProps = {
 
 /**
  * Shared chrome for the public, selectively-SSR'd surfaces (`/law`,
- * `/tools`). Owns the sidebar, the anonymous inspector rail, the
+ * `/knowledge`). Owns the sidebar, the anonymous inspector rail, the
  * sign-in round-trip, and the authenticated-user context; each surface
  * supplies its own breadcrumb `topBar`.
  */
@@ -117,6 +121,7 @@ export const PublicWorkspaceShell = ({
   inspector,
   topBar,
 }: PublicWorkspaceShellProps) => {
+  const t = useTranslations();
   const authStatus = useClientAuthStatus();
   const audience = usePublicAudience();
   const createMatterDialogMounted = useCreateMatterStore(
@@ -126,26 +131,6 @@ export const PublicWorkspaceShell = ({
   const requestAuth = (redirectTo: string) => {
     setAuthRedirectTo(redirectTo);
   };
-  const navigate = useNavigate();
-  const openChat = () => {
-    if (!authStatus.isAuthenticated) {
-      requestAuth("/chat/new");
-      return;
-    }
-
-    navigate({ to: "/chat/new" }).catch((error: unknown) => {
-      getAnalytics().captureError(error, {
-        fingerprintKey: "PublicWorkspaceShell.openChat:failure",
-        scope: {
-          type: "handler",
-          handlerId: "PublicWorkspaceShell.openChat:failure",
-        },
-      });
-    });
-  };
-
-  const defaultInspector = <PublicInspectorRail onActivate={openChat} />;
-
   // Always mounted, for every audience: the session answers while the page is
   // on screen, and a provider added then would replace all of it.
   return (
@@ -158,7 +143,15 @@ export const PublicWorkspaceShell = ({
             <SidebarProvider>
               <SidebarToggleHotkey />
               <WorkspaceShell
-                endDock={inspector ?? defaultInspector}
+                endDock={
+                  inspector ?? (
+                    <DefaultInspector
+                      audience={audience}
+                      authStatus={authStatus}
+                      requestAuth={requestAuth}
+                    />
+                  )
+                }
                 navigation={{
                   content: (
                     <PublicShellSidebar
@@ -169,6 +162,7 @@ export const PublicWorkspaceShell = ({
                   ),
                   mode: "responsive",
                 }}
+                skipToContentLabel={t("common.skipToContent")}
                 topBar={() => topBar}
               >
                 {content ?? <Outlet />}
@@ -199,17 +193,37 @@ export const PublicWorkspaceShell = ({
   );
 };
 
-type PublicShellSidebarProps = {
+type PublicShellPanelProps = {
   audience: PublicAudience;
   authStatus: ReturnType<typeof useClientAuthStatus>;
   requestAuth: (redirectTo: string) => void;
+};
+
+/** The inspector of a surface that brings none of its own. */
+const DefaultInspector = ({
+  audience,
+  authStatus,
+  requestAuth,
+}: PublicShellPanelProps) => {
+  if (audience.type === "member") {
+    return <PublicMemberDock user={audience.user} />;
+  }
+  if (authStatus.status === "checking") {
+    return <PublicInspectorRail status={PUBLIC_RAIL_STATUS.pending} />;
+  }
+  return (
+    <PublicInspectorRail
+      onActivate={() => requestAuth("/chat/new")}
+      status={PUBLIC_RAIL_STATUS.ready}
+    />
+  );
 };
 
 const PublicShellSidebar = ({
   audience,
   authStatus,
   requestAuth,
-}: PublicShellSidebarProps) => {
+}: PublicShellPanelProps) => {
   switch (audience.type) {
     case "visitor":
       return (
@@ -259,7 +273,6 @@ const PublicSidebar = ({
   const primaryNavItems = getWorkspacePrimaryNavItems({
     includeInbox: inboxEntryEnabled,
     includePublicLaw: isPublicLawEnabled(),
-    includePublicTools: isPublicToolsRouteEnabled(),
     includeTimesheets: false,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
@@ -293,92 +306,84 @@ const PublicSidebar = ({
       aria-label={t("navigation.toggleSidebar")}
       collapsible="icon"
     >
-      <SidebarHeader className="h-12 border-b p-0">
-        <div
-          className={cn(
-            isCollapsed
-              ? "flex h-full items-center justify-center"
-              : "flex h-full items-center justify-between ps-3 pe-2",
-          )}
-        >
-          {!isCollapsed && <StellaWordmark className="h-5 w-auto" />}
-          <SidebarHeaderToggle label={t("navigation.toggleSidebar")} />
-        </div>
-      </SidebarHeader>
+      <AppSidebarHeader />
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarMenu>
-            {primaryNavItems.map((item) => {
-              const Icon = item.icon;
-              const label = t(item.labelKey);
+        <SidebarGroup className={SIDEBAR_GROUPS_CLASS}>
+          {primaryNavLayout(primaryNavItems).groups.map(({ id, rows }) => (
+            <SidebarMenu key={id}>
+              {rows.map((item) => {
+                const Icon = item.icon;
+                const label = t(item.labelKey);
 
-              if (item.kind === "action") {
+                if (item.kind === "action") {
+                  return (
+                    <SidebarMenuItem key={item.id}>
+                      <SidebarMenuButton
+                        aria-label={label}
+                        disabled={authStatus.status === "checking"}
+                        onClick={openSearch}
+                        tooltip={label}
+                      >
+                        <Icon />
+                        <span>{label}</span>
+                      </SidebarMenuButton>
+                      <SidebarMenuBadge>
+                        <kbd className="text-muted-foreground text-3xs">
+                          {searchHotkeyLabel}
+                        </kbd>
+                      </SidebarMenuBadge>
+                    </SidebarMenuItem>
+                  );
+                }
+
+                if (item.audience === "public") {
+                  return (
+                    <SidebarMenuItem key={item.id}>
+                      <SidebarMenuButton asChild tooltip={label}>
+                        <Link
+                          activeProps={{ "data-active": true }}
+                          aria-label={label}
+                          to={item.to}
+                        >
+                          <Icon />
+                          <span>{label}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                }
+
                 return (
                   <SidebarMenuItem key={item.id}>
                     <SidebarMenuButton
                       aria-label={label}
                       disabled={authStatus.status === "checking"}
-                      onClick={openSearch}
+                      onClick={() => {
+                        if (authStatus.isAuthenticated) {
+                          navigate({ to: item.to }).catch((error: unknown) => {
+                            getAnalytics().captureError(error, {
+                              fingerprintKey: "PublicSidebar:failure",
+                              scope: {
+                                type: "handler",
+                                handlerId: "PublicSidebar:failure",
+                              },
+                            });
+                          });
+                          return;
+                        }
+                        requestPrivateFeature(item.to);
+                      }}
                       tooltip={label}
+                      variant={item.id === "chat" ? "outline" : "default"}
                     >
                       <Icon />
                       <span>{label}</span>
                     </SidebarMenuButton>
-                    <SidebarMenuBadge>
-                      <kbd className="text-muted-foreground text-3xs">
-                        {searchHotkeyLabel}
-                      </kbd>
-                    </SidebarMenuBadge>
                   </SidebarMenuItem>
                 );
-              }
-
-              if (item.audience === "public") {
-                return (
-                  <SidebarMenuItem key={item.id}>
-                    <SidebarMenuButton asChild tooltip={label}>
-                      <Link
-                        activeProps={{ "data-active": true }}
-                        aria-label={label}
-                        to={item.to}
-                      >
-                        <Icon />
-                        <span>{label}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              }
-
-              return (
-                <SidebarMenuItem key={item.id}>
-                  <SidebarMenuButton
-                    aria-label={label}
-                    disabled={authStatus.status === "checking"}
-                    onClick={() => {
-                      if (authStatus.isAuthenticated) {
-                        navigate({ to: item.to }).catch((error: unknown) => {
-                          getAnalytics().captureError(error, {
-                            fingerprintKey: "PublicSidebar:failure",
-                            scope: {
-                              type: "handler",
-                              handlerId: "PublicSidebar:failure",
-                            },
-                          });
-                        });
-                        return;
-                      }
-                      requestPrivateFeature(item.to);
-                    }}
-                    tooltip={label}
-                  >
-                    <Icon />
-                    <span>{label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
+              })}
+            </SidebarMenu>
+          ))}
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>

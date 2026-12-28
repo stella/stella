@@ -386,13 +386,17 @@ export const createCorpusSearchAdmission = ({
   };
 
   /**
-   * Whether `reads` more reads would each be admitted at once, queueing
-   * behind no one: that many slots are free and nothing is waiting. Read from
-   * the queue's state, never by entering it.
+   * Whether these requests, named by the searches each carries, would all be
+   * admitted at once, queueing behind no one: the slots they take are free and
+   * nothing is waiting. Read from the queue's state, never by entering it.
    */
-  const hasRoomFor = (reads: number): boolean => {
+  const hasRoomFor = (requests: readonly number[]): boolean => {
     const { inFlight, queued } = budget.stats();
-    return queued === 0 && slots - inFlight >= reads;
+    const taken = requests.reduce(
+      (sum, searches) => sum + slotsFor(searches),
+      0,
+    );
+    return queued === 0 && slots - inFlight >= taken;
   };
 
   return { acquire, estimatedWaitMs, hasRoomFor, stats: budget.stats };

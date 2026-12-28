@@ -21,11 +21,10 @@ import {
 } from "@/api/db/schema";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 
-const ONE_HOUR_AGO = new Date(Date.now() - 60 * 60 * 1000);
-const ONE_DAY_AGO = new Date(Date.now() - 24 * 60 * 60 * 1000);
-
 await runScriptWithErrorOutput(async () => {
-  const { rootDb: db } = await openCaseLawReadOnlySession();
+  const { rootDb: db } = await openCaseLawReadOnlySession({
+    reads: { listedFor: "scripts/ingestion-status.ts" },
+  });
 
   const sources = await db.transaction(
     async (tx) =>
@@ -43,6 +42,11 @@ await runScriptWithErrorOutput(async () => {
         .from(caseLawSources)
         .orderBy(caseLawSources.adapterKey),
   );
+
+  // Taken once the database admitted the first read: the wait for that can last
+  // hours, and the report is about the time it was read at.
+  const ONE_HOUR_AGO = new Date(Date.now() - 60 * 60 * 1000);
+  const ONE_DAY_AGO = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
   if (sources.length === 0) {
     console.log("No sources configured.");

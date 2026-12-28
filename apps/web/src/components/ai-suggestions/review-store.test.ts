@@ -13,10 +13,15 @@ import {
   showReviewInspector,
 } from "@/components/ai-suggestions/review-inspector";
 import {
+  acceptedInDraftOf,
   findLiveSuggestion,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import {
+  acceptedDirectly,
+  openTestDraft,
+} from "@/components/docx/docx-draft-suggestions.test-fixtures";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 
 const stub = (
@@ -210,4 +215,54 @@ describe("chat proposals in the document inspector", () => {
       }
     },
   );
+});
+
+describe("a suggestion accepted in another person's draft", () => {
+  const entityId = "entity-other-draft";
+  const hydrate = (...items: ReviewSuggestion[]) => {
+    useReviewStore.getState().hydrateSuggestions(entityId, items);
+  };
+  const statuses = () =>
+    useReviewStore
+      .getState()
+      .sessions[entityId]?.map(({ id, status }) => [id, status]);
+
+  test("follows each read and leaves local decisions alone", () => {
+    hydrate(stub("a", "pending"), stub("b", "pending"));
+    useReviewStore.getState().updateSuggestion(entityId, "b", {
+      status: "rejected",
+    });
+
+    hydrate(stub("a", "accepted-by-other"), stub("b", "accepted-by-other"));
+    expect(statuses()).toEqual([
+      ["a", "accepted-by-other"],
+      ["b", "rejected"],
+    ]);
+
+    // Their draft ended without a version.
+    hydrate(stub("a", "pending"));
+    expect(statuses()).toEqual([
+      ["a", "pending"],
+      ["b", "rejected"],
+    ]);
+
+    // Their draft was published: nothing is pending any more.
+    hydrate(stub("a", "accepted-by-other"));
+    hydrate();
+    expect(statuses()).toEqual([["b", "rejected"]]);
+    useReviewStore.getState().resetSession(entityId);
+  });
+
+  test("is told apart from an acceptance a version holds", () => {
+    const { apply } = openTestDraft({ entityId });
+    expect(
+      [
+        stub("a", "accepted-by-other"),
+        stub("a", "accepted", { draftApply: apply(acceptedDirectly("a")) }),
+        stub("a", "accepted", { resumedFromDraft: true }),
+        stub("a", "accepted"),
+        stub("a", "pending"),
+      ].map(acceptedInDraftOf),
+    ).toEqual(["other", "self", "self", null, null]);
+  });
 });

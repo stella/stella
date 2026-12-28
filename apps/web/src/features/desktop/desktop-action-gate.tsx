@@ -19,7 +19,6 @@ import type { LucideIcon } from "@stll/ui/icons";
 import { MenuItem } from "@stll/ui/menu";
 import { stellaToast } from "@stll/ui/toast";
 
-import { DesktopDownloadButtons } from "@/components/desktop-download-buttons";
 import {
   DESKTOP_ACTION_LABELS,
   DESKTOP_ACTION_REASONS,
@@ -31,6 +30,7 @@ import type {
   DesktopActionStatus,
   DesktopSetupStep,
 } from "@/features/desktop/desktop-action-gate.logic";
+import { DesktopDownloadButtons } from "@/features/desktop/desktop-download-buttons";
 import { DESKTOP_LINK_REFUSAL_MESSAGE } from "@/features/desktop/desktop-link-refusal";
 import type { DesktopPresenceType } from "@/features/desktop/desktop-presence";
 import { useDesktopPresence } from "@/features/desktop/desktop-presence";
@@ -255,7 +255,7 @@ export const DesktopRequiredDialog = ({
     >
       <DialogPopup className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="me-6">
+          <DialogTitle>
             {t(DESKTOP_ACTION_LABELS[action][required ?? "none"])}
           </DialogTitle>
           <DialogDescription>

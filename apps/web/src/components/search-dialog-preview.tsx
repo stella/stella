@@ -38,6 +38,7 @@ import {
   getEmailSearchPreviewTarget,
   getNativeSearchDocumentPreviewTarget,
   getSearchHighlightText,
+  getSearchHitExcerpt,
   getSearchPreviewDate,
   getSearchPreviewRenderContent,
   getSearchPreviewTarget,
@@ -388,6 +389,8 @@ const SearchTextPreview = ({
     searchPreviewOptions({
       organizationId,
       query,
+      excerpt:
+        hit.type === "case-law" ? getSearchHitExcerpt(hit.headline) : undefined,
       resultId: target.resultId,
       type: target.type,
       updatedAt: hit.updatedAt,
@@ -431,7 +434,13 @@ const SearchTextPreview = ({
           </Button>
         </div>
       )}
-      {renderContent?.type === "plain-text" && (
+      {renderContent?.type === "beginning-only" && (
+        <p className="text-muted-foreground mb-3 text-sm">
+          {t("search.previewBeginningOnly")}
+        </p>
+      )}
+      {(renderContent?.type === "plain-text" ||
+        renderContent?.type === "beginning-only") && (
         <div
           className={SEARCH_PREVIEW_CONTENT_CLASS_NAME}
           dir={contentDir(renderContent.directionText)}

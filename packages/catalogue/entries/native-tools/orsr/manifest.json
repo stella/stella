@@ -3,7 +3,7 @@
   "kind": "native-tool",
   "slug": "orsr",
   "displayName": "Obchodný register SR",
-  "description": "Slovak company lookup by IČO or company name from the Obchodný register Slovenskej republiky JSON API operated by the Ministry of Justice.",
+  "description": "Look up a Slovak company by its name or number (IČO) in the commercial register.",
   "author": "stella",
   "authorUrl": "https://github.com/stella",
   "license": "Apache-2.0",

@@ -3,7 +3,7 @@
   "kind": "native-tool",
   "slug": "recherche-entreprises",
   "displayName": "Recherche d'entreprises",
-  "description": "French company lookup by SIREN, SIRET, or company name from the recherche-entreprises.api.gouv.fr open API (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
+  "description": "Look up a French company by its name or number (SIREN or SIRET) in the state register.",
   "author": "stella",
   "authorUrl": "https://github.com/stella",
   "license": "Apache-2.0",

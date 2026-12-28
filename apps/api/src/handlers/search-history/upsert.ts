@@ -3,6 +3,10 @@ import { Result } from "better-result";
 import { abortableTx } from "@/api/db/safe-db";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import {
+  checkFormerHistoryScope,
+  formerHistoryScopeQuery,
+} from "@/api/lib/auth/former-page-inputs";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 import {
@@ -10,19 +14,15 @@ import {
   searchHistoryEntryInputSchema,
   upsertSearchHistoryRows,
 } from "./entries";
-import {
-  assertSearchHistoryScope,
-  searchHistoryScopeQuery,
-} from "./scope-precondition";
 
 const config = {
   effect: "write",
   contract: "patch",
-  query: searchHistoryScopeQuery,
   permissions: { searchHistory: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   // The law pages record a use as it happens; agents read and delete history.
   mcp: { type: "internal", reason: "search_ui" },
+  query: formerHistoryScopeQuery,
   body: searchHistoryEntryInputSchema,
   aggregateMutation: {
     type: "independent",
@@ -35,7 +35,7 @@ const config = {
 const upsertSearchHistory = createSafeRootHandler(
   config,
   async function* ({ body, safeDb, session, user, query, recordAuditEvent }) {
-    yield* assertSearchHistoryScope({
+    yield* checkFormerHistoryScope({
       query,
       userId: user.id,
       organizationId: session.activeOrganizationId,

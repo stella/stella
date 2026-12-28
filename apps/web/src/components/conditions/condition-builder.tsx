@@ -54,6 +54,7 @@ export const ConditionBuilder = ({
     clearDate: t("common.clearDate"),
     selectDate: t("common.selectDate"),
     today: t("common.today"),
+    operatorName: t("templates.conditionOperator"),
     operator:
       operatorLabel ??
       ((valueType, operator) => t(operatorLabelKey(valueType, operator))),

@@ -177,6 +177,8 @@ export const createDocumentDemand = (
   });
 
   return (request: DocumentFetchRequest): void => {
+    // loss-ok: the next reader who opens the decision asks for its document
+    // again
     detached(() => {
       if (
         waiting.size >= WAITING_DOCUMENT_REQUESTS_MAX &&

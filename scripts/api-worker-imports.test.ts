@@ -111,7 +111,7 @@ launch(
   "Staged copy of the migration entrypoint",
   "db/migrate.ts",
 );
-for (const line of [57, 269, 543]) {
+for (const line of [57, 270, 544]) {
   launch(
     `db/online-migration-registry.test.ts:${line}`,
     "Temporary checkout runs the registry generator and Git",
@@ -119,9 +119,15 @@ for (const line of [57, 269, 543]) {
   );
 }
 launch(
-  "db/online-migration-registry.test.ts:425",
+  "db/online-migration-registry.test.ts:426",
   "Temporary checkout runs the legacy revision gate",
   "/scripts/check-online-migration-legacy-revisions.ts",
+);
+launch(
+  "dev/register-local-microsoft.test.ts:224",
+  "Inline probes run after the local test stack's preloads",
+  "dev/register-local-microsoft.ts",
+  "tests/local-stack-fetch.ts",
 );
 for (const line of [47, 81]) {
   launch(
@@ -131,17 +137,22 @@ for (const line of [47, 81]) {
   );
 }
 launch(
+  "handlers/chat/tools/execute/sandbox/script-worker.ts:333",
+  "Bun.main restarts the script worker as its own watchdog: only the main thread starts it, once, and the watchdog thread starts nothing",
+  "handlers/chat/tools/execute/sandbox/script-worker.ts",
+);
+launch(
   "lib/auth/cimd-node-transport.test.ts:140",
   "Generated transport probe imports only external packages",
   "lib/auth/cimd-node-transport.test.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/session.ts:225",
+  "lib/billing/invoice-pdf/typst/renderer-host.ts:30",
   "Renderer resolves a source path or its image bundle",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/worker.ts:37",
+  "lib/billing/invoice-pdf/typst/worker.ts:20",
   "Bun.main restarts the renderer as its own watchdog",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
@@ -165,7 +176,7 @@ launch(
   "lib/ocr-local/ocr-local-worker.ts",
 );
 launch(
-  "scripts/image-smoke-workers.ts:71",
+  "scripts/image-smoke-workers.ts:75",
   "Image extraction probe resolves the bundled worker",
   "lib/search/extraction-worker.ts",
 );
@@ -180,19 +191,19 @@ launch(
   "lib/files/darkline.ts",
 );
 launch(
-  "scripts/image-smoke.ts:107",
+  "scripts/image-smoke.ts:95",
   "Image model ingress bundle",
   "scripts/image-smoke-model-ingress.ts",
 );
 launch(
-  "scripts/image-smoke.ts:152",
+  "scripts/image-smoke.ts:140",
   "Long-running image entrypoints",
   "server.ts",
   "scripts/document-processing-worker.ts",
   "/apps/legal-atlas-runner/src/index.ts",
 );
 launch(
-  "scripts/image-smoke.ts:219",
+  "scripts/image-smoke.ts:207",
   "Operator scripts emitted by the Docker split build",
   ...scripts.map((file) => `/${file}`),
 );
@@ -202,7 +213,7 @@ launch(
   "tests/helpers/body-resolution-oracle-worker.ts",
 );
 launch(
-  "tests/helpers/chat-thread-invariants.test.ts:161",
+  "tests/helpers/chat-thread-invariants.test.ts:163",
   "Generated mutation runner loads the assertion helper",
   "tests/helpers/chat-thread-invariants.ts",
 );
@@ -224,9 +235,12 @@ const packageLaunches = {
   "packages/agent-engine/scripts/build-sidecar.test.ts": 1,
   "packages/agent-engine/scripts/fake-browser.ts": 1,
   "packages/agent-engine/scripts/fake-codex-app-server.ts": 1,
+  "packages/agent-engine/scripts/real-claude-code.ts": 1,
+  "packages/agent-engine/scripts/real-codex.ts": 1,
   "packages/agent-engine/src/harness/acp/antigravity.ts": 1,
-  "packages/agent-engine/src/harness/codex/adapter.test.ts": 5,
+  "packages/agent-engine/src/harness/codex/adapter.test.ts": 2,
   "packages/agent-engine/src/harness/codex/git-identity.ts": 1,
+  "packages/agent-engine/src/harness/process-tree.test.ts": 1,
   "packages/agent-engine/src/harness/process-tree.ts": 1,
   "packages/agent-engine/src/sidecar/browser/stella-browser/launch.ts": 1,
   "packages/api-client/src/replay-contract.test.ts": 1,
@@ -266,6 +280,7 @@ const packageLaunches = {
   "packages/scripts/src/model-catalog-benchmarks-gen.test.ts": 1,
   "packages/scripts/src/model-catalog-capabilities-gen.test.ts": 1,
   "packages/scripts/src/model-catalog-snapshot.test.ts": 1,
+  "packages/scripts/src/mutation/run.ts": 1,
   "packages/scripts/src/prepared-generated-sources.test.ts": 3,
   "packages/scripts/src/process-spawn.ts": 2,
   "packages/scripts/src/require-billing-cap-crossings.test.ts": 1,
@@ -280,7 +295,6 @@ const packageLaunches = {
   "packages/scripts/src/workspace-hygiene.ts": 1,
   "packages/test-state/src/test-state.test.ts": 1,
   "packages/typescript-config/bun-test-each.test.ts": 1,
-  "packages/ui/src/components/hex-color-picker.tsx": 1,
 };
 // Development commands are assembled as steps before reaching the
 // generic process launcher. Read direct operands and expand API script names.
@@ -369,7 +383,7 @@ for (const [index, [file]] of launchSources.entries()) {
   }
 }
 launch(
-  "lib/subprocess.ts:439",
+  "lib/subprocess.ts:500",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );
@@ -634,6 +648,12 @@ const configuredTests = [
     configuration: "inherited",
   },
   {
+    module: "tests/fixtures/case-law-reread-interrupt.db.fixture.ts",
+    env: database,
+    site: "handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts:387",
+    configuration: "preload",
+  },
+  {
     module: "tests/case-law/update-adapter-fixtures.ts",
     env: database,
     site: "scripts/case-law-fleet-activation.test.ts:147",
@@ -700,6 +720,10 @@ review(
   "Capability generation enumerates handlers with the API test setup",
   [...processing, "env-public-corpus", "env-db-load-gate"],
   "apps/api/scripts/generate-capability-runtime.ts",
+);
+review(
+  "The tool registry export enumerates tools with the API test setup",
+  [...processing, "env-public-corpus"],
   "apps/api/scripts/export-mcp-tool-registry.ts",
 );
 review(
@@ -726,7 +750,7 @@ review(
 );
 review(
   "Development stack seeds fixture data",
-  account,
+  [...account, "env-db-load-gate"],
   "apps/api/scripts/seed-dev.ts",
 );
 review(
@@ -750,25 +774,28 @@ review(
   smoke,
   database,
   ...[
-    "backfill-case-law-slugs",
-    "replay-case-law-source",
-    "redact-case-law-decision",
-    "case-law-raw-layout",
-    "complete-sk-us-raw",
     "decision-analysis-candidates",
     "decision-analysis-input",
     "decision-analysis-save",
-    "repair-publisher-absent-text",
-    "repair-cz-ns-court",
-    "repair-court-identity",
-    "apply-reviewed-citation-labels",
-    "advance-provision-extraction-revision",
   ].map((name) => `${api}scripts/${name}.ts`),
 );
 review(
   smoke,
   gated,
+  "apps/api/scripts/backfill-document-citations.ts",
   ...[
+    "backfill-case-law-slugs",
+    "replay-case-law-source",
+    "redact-case-law-decision",
+    "case-law-raw-layout",
+    "complete-sk-us-raw",
+    "sk-court-index-load",
+    "link-superseded-index-decisions",
+    "repair-publisher-absent-text",
+    "repair-cz-ns-court",
+    "repair-court-identity",
+    "apply-reviewed-citation-labels",
+    "advance-provision-extraction-revision",
     "import-cz-us-roster",
     "eu-completion-control",
     "link-source-twins",
@@ -783,10 +810,14 @@ review(
   "apps/api/scripts/replay-provider-events.ts",
   `${api}scripts/partner-oauth-client.ts`,
 );
-review(smoke, account, "apps/api/scripts/classify-citations.ts");
 review(
   smoke,
-  [...database, "env-public-corpus"],
+  [...account, "env-db-load-gate"],
+  "apps/api/scripts/classify-citations.ts",
+);
+review(
+  smoke,
+  [...gated, "env-public-corpus"],
   `${api}scripts/corpus-snippet-compare.ts`,
 );
 review(
@@ -852,13 +883,18 @@ review(
 );
 review(
   "Index report harness supplies its settings and a preload that sends no request",
-  database,
+  gated,
   `${api}scripts/sk-court-index-report.ts`,
 );
 review(
   "Restoration harness passes a scrubbed environment and an I/O guard preload",
-  database,
+  gated,
   `${api}scripts/plan-decision-body-restoration.ts`,
+);
+review(
+  "Dictionary option harness forwards process.env and expects a refusal before any read",
+  gated,
+  `${api}scripts/build-expansion-dictionary.ts`,
 );
 
 test("reviewed processes are still launched", () => {
@@ -953,6 +989,54 @@ test("AWS request signing reaches no runtime configuration", () => {
     panic("No entrypoint reaches AWS request signing");
   }
   expect([...runtimeEnv].filter((file) => imports.has(file))).toEqual([]);
+});
+
+const LOCAL_MICROSOFT = "register-local-microsoft";
+const LOCAL_MICROSOFT_REFERENCES = new Set([
+  ".github/actions/setup-e2e-stack/action.yml",
+  ".oxlint-plugins/README.md",
+  ".oxlint-plugins/__tests__/public-read-transport-ownership.test.ts",
+  ".oxlint-plugins/public-law-read-boundary.ts",
+  // Lists every API test file by path.
+  "apps/api/scripts/test-peak-rss.json",
+  `${api}dev/${LOCAL_MICROSOFT}.test.ts`,
+  "knip.json",
+  "scripts/api-worker-imports.test.ts",
+]);
+
+const LOCAL_STACK_FETCH = "local-stack-fetch";
+const LOCAL_STACK_FETCH_REFERENCES = new Set([
+  ".github/actions/setup-e2e-stack/action.yml",
+  "apps/api/scripts/test-preloads.ts",
+  `${api}dev/local-stack-refusals.ts`,
+  `${api}dev/${LOCAL_MICROSOFT}.test.ts`,
+  `${api}dev/${LOCAL_MICROSOFT}.ts`,
+  "knip.json",
+  "scripts/api-worker-imports.test.ts",
+]);
+
+test.each([
+  `${api}dev/${LOCAL_MICROSOFT}.ts`,
+  `${api}tests/${LOCAL_STACK_FETCH}.ts`,
+])("no entrypoint reaches the test stack preload %s", (preload) => {
+  expect(existsSync(path.join(root, preload))).toBe(true);
+  expect(graph.has(`${api}server.ts`)).toBe(true);
+  expect(importers.get(preload)).toBeUndefined();
+});
+
+test.each([
+  [LOCAL_MICROSOFT, LOCAL_MICROSOFT_REFERENCES],
+  [LOCAL_STACK_FETCH, LOCAL_STACK_FETCH_REFERENCES],
+])("only the test stack names %s", (name, references) => {
+  // Every tracked text file, so image builds, workflows, package scripts and
+  // source outside the API count as well.
+  const search = Bun.spawnSync({
+    cmd: ["git", "grep", "-l", "--fixed-strings", name],
+    cwd: root,
+  });
+  expect(search.exitCode).toBe(0);
+  const named = search.stdout.toString().trim().split("\n").toSorted();
+  expect(named.filter((file) => !references.has(file))).toEqual([]);
 });
 
 test.each([

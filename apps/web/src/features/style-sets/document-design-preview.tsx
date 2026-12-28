@@ -7,6 +7,7 @@ import type {
   DesignOptions,
   DocumentStarter,
 } from "@stll/api-contract/document-design";
+import { Heading } from "@stll/ui/heading";
 
 import { useDocxPreviewZoom } from "@/components/docx-preview-zoom";
 import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
@@ -92,7 +93,9 @@ export const DocumentDesignPreview = ({
       className="bg-muted/50 flex min-h-96 min-w-0 flex-col overflow-hidden rounded-lg sm:min-h-0"
     >
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-2">
-        <h3 className="text-sm font-medium">{t("common.preview")}</h3>
+        <Heading level={3} variant="label">
+          {t("common.preview")}
+        </Heading>
         {starter === undefined && (
           <DesignCheck
             label={t("styleSets.compose.example")}

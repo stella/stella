@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { chatSendModeSchema } from "@stll/anonymize-chat";
 import {
   ENTITY_KINDS,
   RESOURCE_TYPE,
@@ -9,6 +10,7 @@ import {
   toChatResourceHref,
 } from "@stll/api-contract";
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { classifyFailure } from "@stll/errors";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
@@ -37,7 +39,6 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import {
   createTanStackAIAnalyticsCallbacks,
   type TanStackAIAnalyticsCallbacks,
@@ -49,6 +50,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { ArtefactProvenanceDecodeError } from "@/api/lib/chat/artefact-provenance";
 import { proveTextOnlyPersistedChatMessageContent } from "@/api/lib/chat/persisted-message-content";
+import { storedChatRunTarget } from "@/api/lib/chat/run-target";
 import { readMemoryInAnswers } from "@/api/lib/db/account-row";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
@@ -68,8 +70,12 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { searchFilterFields } from "@/api/lib/search/filter-schema";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { searchGlobalHits } from "@/api/lib/search/index-global";
+import {
+  flushChatThreadSearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
   buildSearchTsQuery,
   validateStellaSearchQuery,
@@ -80,6 +86,7 @@ import {
   type GlobalSearchResultType,
 } from "@/api/lib/search/types";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const SEARCH_REFINE_FAILED = failureSink({
   event: "search.refine_failed",
@@ -247,6 +254,8 @@ export const searchSummaryChatBodySchema = v.object({
   updatedFrom: summarizeSearchBodySchema.entries.updatedFrom,
   updatedTo: summarizeSearchBodySchema.entries.updatedTo,
   limit: summarizeSearchBodySchema.entries.limit,
+  /** How the member's chats send by default, which this one then does. */
+  sendMode: chatSendModeSchema,
 });
 
 type RefineSearchBody = v.InferOutput<typeof refineSearchBodySchema>;
@@ -369,6 +378,7 @@ type GenerateRefinedSearchQueryOptions = {
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   managedAIResidency: ManagedAIResidency;
   resolvedCompletionDeps: ReturnType<SearchCompletionDeps>;
 };
@@ -409,6 +419,7 @@ const generateRefinedSearchQuery = async ({
   organizationId,
   admission,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   resolvedCompletionDeps,
 }: GenerateRefinedSearchQueryOptions) =>
@@ -421,6 +432,8 @@ const generateRefinedSearchQuery = async ({
           task: "short-text",
           serviceTier: "standard",
           orgAIConfig,
+          orgAIConfigStatus,
+          storedChat: null,
           managedAIResidency,
           organizationId,
           admission,
@@ -453,6 +466,7 @@ export const refineSearchQuery = async ({
   organizationId,
   admission,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   promptCachingEnabled,
   safeDb,
@@ -470,7 +484,7 @@ export const refineSearchQuery = async ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId: null,
+      workspaceId: noMatter("unscoped_request"),
     },
     feature: "search.refine",
     modelTask: "short-text",
@@ -495,6 +509,7 @@ export const refineSearchQuery = async ({
       organizationId,
       admission,
       orgAIConfig,
+      orgAIConfigStatus,
       managedAIResidency,
       analytics: aiAnalytics,
       caching: resolveCaching({
@@ -576,6 +591,7 @@ export const summarizeSearchResults = async ({
   accessibleWorkspaceIds,
   grantedScopes,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   promptCachingEnabled,
   safeDb,
@@ -620,7 +636,9 @@ export const summarizeSearchResults = async ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId: null,
+      workspaceId:
+        (resolved.ids.length === 1 ? resolved.ids.at(0) : null) ??
+        noMatter("multiple_matters"),
     },
     feature: "search.summary",
     modelTask: "short-text",
@@ -642,6 +660,8 @@ export const summarizeSearchResults = async ({
           task: "short-text",
           serviceTier: "standard",
           orgAIConfig,
+          orgAIConfigStatus,
+          storedChat: null,
           managedAIResidency,
           organizationId,
           admission,
@@ -766,16 +786,19 @@ export const createSearchSummaryChatThread = async ({
   grantedScopes,
   body,
   organizationId,
+  runTarget,
   safeDb,
   scopedDb,
   search = searchGlobalHits,
-  upsertSearchDocument = upsertChatThreadSearchDocument,
+  flushSearchRepairs = flushChatThreadSearchRepairs,
   userId,
   recordAuditEvent,
 }: SearchSummaryChatContext & {
   body: SearchSummaryChatBody;
+  /** Where the chat starts: it holds messages at once, so it keeps this. */
+  runTarget: ChatRunTarget;
   search?: typeof searchGlobalHits;
-  upsertSearchDocument?: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs?: typeof flushChatThreadSearchRepairs;
 }) => {
   const resolved = await resolveSelectedWorkspaceIds({
     scopedDb,
@@ -853,6 +876,7 @@ export const createSearchSummaryChatThread = async ({
       // moment the user loses access to any contributing matter.
       workspaceId: null,
       dataWorkspaceIds,
+      ...storedChatRunTarget(runTarget),
       createdAt: now,
       updatedAt: now,
     });
@@ -903,6 +927,7 @@ export const createSearchSummaryChatThread = async ({
         createdAt: new Date(now.getTime() + 1),
       },
     ]);
+    await enqueueChatThreadSearchRepairs(tx, [threadId]);
 
     await recordAuditEvent(tx, [
       {
@@ -910,6 +935,9 @@ export const createSearchSummaryChatThread = async ({
         resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
         resourceId: threadId,
         workspaceId: null,
+        changes: {
+          created: { old: null, new: storedChatRunTarget(runTarget) },
+        },
         metadata: {
           source: "search-summary",
           dataWorkspaceIds,
@@ -944,19 +972,13 @@ export const createSearchSummaryChatThread = async ({
     );
   }
 
-  // Index the freshly seeded summary thread so it is findable in
-  // global search. Fire-and-forget: indexing must not fail the create.
-  detached(
-    async () =>
-      upsertSearchDocument(threadId).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "createSearchSummaryChatThread.upsertSearchDocument",
-          ),
-        ),
-      ),
-    "search-summary.index-thread",
-  );
+  flushSearchRepairsAfterCommit({
+    flush: flushSearchRepairs,
+    ids: [threadId],
+    context: handlerErrorContext(
+      "createSearchSummaryChatThread.flushSearchRepairs",
+    ),
+  });
 
   return { threadId };
 };

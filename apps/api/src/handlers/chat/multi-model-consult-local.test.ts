@@ -1,14 +1,16 @@
 import { EventType } from "@tanstack/ai";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import {
   CHAT_CONSULT_ERROR_CODE,
+  CHAT_CONSULT_MAX_ANSWER_CHARS,
   CHAT_CONSULT_STATUS,
   CHAT_CONSULT_WORKER_STATUS,
   parseChatConsultActivityContent,
 } from "@stll/api-contract/chat-consult";
+import { DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH } from "@stll/api-contract/desktop-runner";
 import { assertProperty } from "@stll/property-testing";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -199,11 +201,9 @@ describe("local-only multi-model consult", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: RAW_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: undefined,
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: stubPrimaryModel,
       safeDb: passthroughSafeDb,
       localAgentsEnabled: true,
       readDesktopAIActionPolicy: async () => Result.ok("on"),
@@ -233,11 +233,9 @@ describe("local-only multi-model consult", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: RAW_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: undefined,
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: stubPrimaryModel,
       safeDb: passthroughSafeDb,
       localAgentsEnabled: true,
       readDesktopAIActionPolicy: async () => Result.ok("off"),
@@ -279,11 +277,9 @@ describe("local-only multi-model consult", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: RAW_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: undefined,
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: stubPrimaryModel,
       safeDb: passthroughSafeDb,
       localAgentsEnabled: true,
       readDesktopAIActionPolicy: async () => Result.ok("on"),
@@ -355,6 +351,61 @@ describe("local-only multi-model consult", () => {
     ).toBe(true);
   });
 
+  test("ends a long local answer before a character that would not fit whole", async () => {
+    const fitting = "a".repeat(CHAT_CONSULT_MAX_ANSWER_CHARS - 1);
+    // Two UTF-16 units, the second one past the limit.
+    const answer = `${fitting}\u{20BB7} and more`;
+    const localDeps = makeLocalDeps({
+      harnesses: ["claude-code", "codex"],
+      answersByHarness: { "claude-code": answer, codex: answer },
+    });
+    const plan = await resolveChatConsultPlan({
+      consult: {
+        workers: [
+          {
+            kind: "local",
+            harness: "claude-code",
+            modelId: "claude-sonnet-4-6",
+          },
+          { kind: "local", harness: "codex", modelId: "gpt-5.4" },
+        ],
+      },
+      isLocalRunRequested: false,
+      thirdPartyBoundary: RAW_BOUNDARY,
+      admission: testModelAdmission(ORG_ID),
+      cloud: undefined,
+      modelTier: MANAGED_MODEL_TIER.standard,
+      organizationId: ORG_ID,
+      safeDb: passthroughSafeDb,
+      localAgentsEnabled: true,
+      readDesktopAIActionPolicy: async () => Result.ok("on"),
+    });
+    if (Result.isError(plan)) {
+      panic(plan.error.message);
+    }
+
+    const gen = runConsultWorkers({
+      plan: plan.value,
+      runId: "local-long-answer",
+      history: SAMPLE_HISTORY,
+      abortSignal: new AbortController().signal,
+      executeWorker: async () => panic("Unexpected cloud call"),
+      localDeps,
+    });
+    let step = await gen.next();
+    while (!step.done) {
+      step = await gen.next();
+    }
+
+    expect(
+      step.value.snapshot.workers.map((worker) =>
+        worker.status === CHAT_CONSULT_WORKER_STATUS.done
+          ? worker.answer === fitting
+          : worker.status,
+      ),
+    ).toEqual([true, true]);
+  });
+
   test("refuses image attachments explicitly on local consult without silently dropping", async () => {
     const audits: LocalConsultAuditRecord[] = [];
     const localDeps = makeLocalDeps({
@@ -416,11 +467,9 @@ describe("local-only multi-model consult", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: RAW_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: undefined,
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: stubPrimaryModel,
       safeDb: passthroughSafeDb,
       localAgentsEnabled: true,
       readDesktopAIActionPolicy: async () => Result.ok("on"),
@@ -537,11 +586,9 @@ describe("local-only multi-model consult", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: RAW_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: undefined,
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: undefined,
       safeDb: passthroughSafeDb,
       localAgentsEnabled: true,
       readDesktopAIActionPolicy: async () => Result.ok("on"),
@@ -571,6 +618,7 @@ describe("local-only multi-model consult", () => {
           fileId: "00000000-0000-4000-8000-000000000099",
           fileName: "exhibit.png",
           s3Key: "uploads/exhibit.png",
+          source: "message",
         },
       ],
       control: {
@@ -794,15 +842,17 @@ describe("local-only multi-model consult", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: { type: "raw" },
       admission: testModelAdmission(ORG_ID, "chat.send"),
-      orgAIConfig: {
-        providers: [{ provider: "openai", apiKey: "test-key" }],
-        overrideModels: { chat: { provider: "openai", modelId: "gpt-5.4" } },
-        decision: null,
+      cloud: {
+        orgAIConfig: {
+          providers: [{ provider: "openai", apiKey: "test-key" }],
+          overrideModels: { chat: { provider: "openai", modelId: "gpt-5.4" } },
+          decision: null,
+        },
+        managedAIResidency: "eu",
+        primaryModel: stubPrimaryModel,
       },
-      managedAIResidency: "eu",
       modelTier: "standard",
       organizationId: ORG_ID,
-      primaryModel: undefined,
       safeDb: passthroughSafeDb,
       localAgentsEnabled: true,
       readDesktopAIActionPolicy: async () => Result.ok("on"),
@@ -1257,7 +1307,7 @@ describe("local-only multi-model consult", () => {
         }
         expect(
           baseSystemChars + 2 + outcome.synthesisInstructions.length,
-        ).toBeLessThanOrEqual(65_536);
+        ).toBeLessThanOrEqual(DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH);
       }
       // Tool workers receive the read-only tool prompt, not the conversation-only line.
       for (const instr of seenInstructions) {
@@ -1273,7 +1323,10 @@ describe("local-only multi-model consult", () => {
       fc.asyncProperty(
         fc.array(
           fc.constantFrom("ok" as const, "throw" as const, "limit" as const),
-          { minLength: 2, maxLength: 4 },
+          {
+            minLength: 2,
+            maxLength: 4,
+          },
         ),
         async (outcomes) => {
           const workers = outcomes.map((_, index) => ({

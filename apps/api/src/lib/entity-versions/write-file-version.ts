@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
@@ -9,12 +9,14 @@ import {
   cellMetadata,
   desktopEditSessions,
   entities,
+  entityVersions,
   fields,
   fileChatThreads,
   folioCollabRooms,
   properties,
   workspaces,
 } from "@/api/db/schema";
+import type { FieldContent } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
@@ -24,10 +26,12 @@ import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session
 import type { DocumentSource } from "@/api/lib/document-source";
 import { authorizeBufferWrite } from "@/api/lib/entities/buffer-write-authority";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
+import type { FileProvenance } from "@/api/lib/entities/create-from-buffer";
 import {
-  lockDesktopEditTarget,
-  lockDocxEditTarget,
-} from "@/api/lib/entity-versions/desktop-edit-session-utils";
+  keepDocumentName,
+  readDocumentFile,
+} from "@/api/lib/entities/document-file-name";
+import { lockDesktopEditTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { CARRIED_FIELD_COLUMNS } from "@/api/lib/entity-versions/field-clone-policy";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import type {
@@ -45,11 +49,38 @@ import type { MintedFileId } from "@/api/lib/files/file-object-ids";
 import { pdfDerivativeStateForFile } from "@/api/lib/files/gotenberg";
 import { thumbnailDerivativeStateForFile } from "@/api/lib/files/image-derivative";
 import { FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS } from "@/api/lib/folio-collab-room-contract";
+import {
+  decideFolioCollabRoomsOnReplace,
+  lockDocumentFolioCollabRooms,
+  moveSavedFolioCollabRooms,
+} from "@/api/lib/folio-collab-rooms";
+import type { SavedFolioCollabRoom } from "@/api/lib/folio-collab-rooms";
 
 export type FileVersionWritePolicy =
-  | { type: "replace-current-file" }
+  | {
+      type: "replace-current-file";
+      expectedPropertyId?: SafeId<"property"> | undefined;
+      /**
+       * `keep-current`: a file with the current version's bytes makes no
+       * version, and the answer names the current one. For a write that may
+       * be repeated or sent twice at once.
+       */
+      sameBytes?: "new-version" | "keep-current" | undefined;
+    }
+  | {
+      /**
+       * An edit of a file someone opened. It replaces that file, in its own
+       * file column, and only while no newer one stands there; sending the
+       * stored bytes again makes no version.
+       */
+      type: "replace-opened-file";
+      openedFieldId: SafeId<"field">;
+    }
   | {
       type: "replace-current-file-from-version";
+      /** A staged upload supplies its own name, unlike an in-place edit. */
+      uploaded?: true;
+      expectedPropertyId?: SafeId<"property"> | undefined;
       expectedCurrentVersionId: SafeId<"entityVersion">;
     }
   | {
@@ -105,6 +136,8 @@ export type WriteFileVersionResult =
       entityVersionId: SafeId<"entityVersion">;
       fieldId: SafeId<"field">;
       filePropertyId: SafeId<"property">;
+      /** The name the file is stored under: the document's, for its own file. */
+      fileName: string;
       versionNumber: number;
     }
   | {
@@ -118,6 +151,7 @@ export type WriteFileVersionResult =
         | "missing-file-field"
         | "source-version-not-found"
         | "target-file-not-found"
+        | "unsaved-shared-edit"
         | "workspace-not-active";
     };
 
@@ -138,6 +172,8 @@ type WriteFileVersionInput = {
   sizeBytes: number;
   sha256Hex: string;
   source: DocumentSource | null;
+  /** The stored file the bytes were copied from; recorded on the audit event. */
+  provenance?: FileProvenance | undefined;
   scanWarnings?: string[] | undefined;
   versionMetadata?:
     | {
@@ -147,6 +183,12 @@ type WriteFileVersionInput = {
       }
     | undefined;
   writePolicy: FileVersionWritePolicy;
+  /**
+   * From `readSavedFolioCollabRooms`, before the transaction: the shared
+   * edits that move on with the new version. Empty when the version replaces
+   * no file of the document or is a shared edit's own.
+   */
+  savedRooms: readonly SavedFolioCollabRoom[];
   /**
    * Required: a delayed member action rechecks its authority here, first in
    * the transaction, before the document and matter locks below. `afterWrite`
@@ -226,6 +268,7 @@ export const hasOpenDocxEditSession = async ({
 
 const FILE_PROPERTY_LOCK = {
   "replace-current-file": "none",
+  "replace-opened-file": "none",
   "replace-current-file-from-version": "none",
   "append-derived-file-from-version": "source",
   "automatic-docx-edit": "update",
@@ -237,6 +280,104 @@ const FILE_PROPERTY_LOCK = {
   "none" | "source" | "update"
 >;
 
+/**
+ * Whether the version replaces a file outside the document's shared edits,
+ * which it must then refuse for or move on with. A comparison is stored next
+ * to the current version, and a shared edit's own version moves its room.
+ */
+export const REPLACES_OUTSIDE_SHARED_EDITS = {
+  "replace-current-file": true,
+  "replace-opened-file": true,
+  "replace-current-file-from-version": true,
+  "append-derived-file-from-version": false,
+  "automatic-docx-edit": true,
+  "linked-file-pull": true,
+  "collaboration-room-publish": false,
+  "pdf-signature": true,
+} as const satisfies Record<FileVersionWritePolicy["type"], boolean>;
+
+const SHARED_EDIT_REFUSAL_STATUS = {
+  editing: "edit-session-open",
+  unsaved: "unsaved-shared-edit",
+} as const;
+
+type WriteTarget = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  writePolicy: FileVersionWritePolicy;
+};
+
+/**
+ * Between the matter and the document, the order of a restored version. The
+ * named file's edit lock orders the write with an editor opening that file.
+ */
+const lockReplacedRooms = async ({
+  tx,
+  workspaceId,
+  entityId,
+  writePolicy,
+}: WriteTarget) =>
+  REPLACES_OUTSIDE_SHARED_EDITS[writePolicy.type]
+    ? await lockDocumentFolioCollabRooms(tx, {
+        workspaceId,
+        entityId,
+        filePropertyId:
+          "filePropertyId" in writePolicy
+            ? writePolicy.filePropertyId
+            : undefined,
+      })
+    : [];
+
+/** Whether an editor holds open the one file the version names. */
+const isHeldOpen = async ({
+  tx,
+  workspaceId,
+  entityId,
+  writePolicy,
+}: WriteTarget): Promise<boolean> => {
+  switch (writePolicy.type) {
+    case "replace-current-file":
+    case "replace-opened-file":
+    case "replace-current-file-from-version":
+    case "append-derived-file-from-version": {
+      return false;
+    }
+    // Both replace a file an editor may hold open.
+    case "automatic-docx-edit":
+    case "linked-file-pull": {
+      return await hasOpenDocxEditSession({
+        tx,
+        workspaceId,
+        entityId,
+        filePropertyId: writePolicy.filePropertyId,
+      });
+    }
+    // A signed PDF and a published collaboration snapshot both replace one
+    // named file property from a pinned base, and both must not land while a
+    // desktop session holds that file open.
+    case "collaboration-room-publish":
+    case "pdf-signature": {
+      await lockDesktopEditTarget({
+        entityId,
+        propertyId: writePolicy.filePropertyId,
+        tx,
+        workspaceId,
+      });
+      return await hasOpenDesktopEditSession({
+        tx,
+        workspaceId,
+        entityId,
+        filePropertyId: writePolicy.filePropertyId,
+      });
+    }
+    default: {
+      writePolicy satisfies never;
+      return panic(`Unhandled write policy: ${String(writePolicy)}`);
+    }
+  }
+};
+
 const isAutomaticRoomPublication = (
   writePolicy: FileVersionWritePolicy,
   metadata: WriteFileVersionInput["versionMetadata"],
@@ -244,6 +385,22 @@ const isAutomaticRoomPublication = (
   writePolicy.type === "collaboration-room-publish" &&
   (metadata === undefined ||
     (metadata.label === undefined && metadata.description === undefined));
+
+/** Whether the caller asked for no second version of the current bytes. */
+export const keepsCurrentBytes = (
+  writePolicy: FileVersionWritePolicy,
+): boolean =>
+  writePolicy.type === "replace-current-file" &&
+  writePolicy.sameBytes === "keep-current";
+
+/** Whether a file with the current version's bytes answers with that version. */
+const keepsSameBytes = (
+  writePolicy: FileVersionWritePolicy,
+  metadata: WriteFileVersionInput["versionMetadata"],
+) =>
+  isAutomaticRoomPublication(writePolicy, metadata) ||
+  writePolicy.type === "replace-opened-file" ||
+  keepsCurrentBytes(writePolicy);
 
 type ComparisonReplayResult =
   | Extract<WriteFileVersionResult, { status: "replayed" }>
@@ -351,6 +508,239 @@ const linkedWriteStands = async (
     ...confirmation,
     expectedCurrentVersionId: writePolicy.expectedCurrentVersionId,
   }));
+
+/** Where a version's bytes came from, as its audit entry records it. */
+const versionOrigin = ({
+  provenance,
+  source,
+}: Pick<WriteFileVersionInput, "provenance" | "source">) => ({
+  ...(source !== null && { source }),
+  ...(provenance !== undefined && { provenance }),
+});
+
+type RevisionFileField = {
+  id: SafeId<"field">;
+  propertyId: SafeId<"property">;
+  content: FieldContent;
+};
+
+type TargetedWritePolicy = Extract<
+  FileVersionWritePolicy,
+  { filePropertyId: SafeId<"property"> }
+>;
+
+/** Whether `candidate` holds the file a policy with a file column replaces. */
+const isTargetedFileField = (
+  candidate: RevisionFileField,
+  writePolicy: TargetedWritePolicy,
+): boolean =>
+  candidate.propertyId === writePolicy.filePropertyId &&
+  (writePolicy.type !== "automatic-docx-edit" ||
+    candidate.id === writePolicy.replacedFileFieldId) &&
+  candidate.content.type === "file" &&
+  (writePolicy.type !== "append-derived-file-from-version" ||
+    candidate.content.mimeType === DOCX_MIME_TYPE);
+
+/** A recovery upload may replace the main file only in its original column. */
+const mainFileMoved = (
+  writePolicy: FileVersionWritePolicy,
+  fileField: RevisionFileField | undefined,
+): boolean =>
+  (writePolicy.type === "replace-current-file" ||
+    writePolicy.type === "replace-current-file-from-version") &&
+  writePolicy.expectedPropertyId !== undefined &&
+  writePolicy.expectedPropertyId !== fileField?.propertyId;
+
+type FindDocumentFileFieldOptions = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  entityVersionId: SafeId<"entityVersion">;
+};
+
+type ReadOpenedFileOptions = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  openedFieldId: SafeId<"field">;
+};
+
+/** The file someone opened, by its field in whichever version they read. */
+const readOpenedFile = async ({
+  tx,
+  workspaceId,
+  entityId,
+  openedFieldId,
+}: ReadOpenedFileOptions) =>
+  await tx
+    .select({ propertyId: fields.propertyId, content: fields.content })
+    .from(fields)
+    .innerJoin(
+      entityVersions,
+      and(
+        eq(entityVersions.id, fields.entityVersionId),
+        eq(entityVersions.workspaceId, fields.workspaceId),
+      ),
+    )
+    .where(
+      and(
+        eq(fields.id, openedFieldId),
+        eq(fields.workspaceId, workspaceId),
+        eq(entityVersions.entityId, entityId),
+      ),
+    )
+    .limit(1)
+    .then((rows) => rows.at(0));
+
+/**
+ * Whether two fields hold one stored file. A new version copies the files it
+ * does not replace under new field ids, so those cannot tell.
+ */
+const holdsSameFile = (
+  one: RevisionFileField["content"] | undefined,
+  other: RevisionFileField["content"] | undefined,
+) => one?.type === "file" && other?.type === "file" && one.id === other.id;
+
+/** The document's own file among the version's fields. */
+const findDocumentFileField = async <TField extends RevisionFileField>(
+  candidates: readonly TField[],
+  { tx, ...version }: FindDocumentFileFieldOptions,
+): Promise<TField | undefined> => {
+  const documentFile = await readDocumentFile(tx, version);
+  return candidates.find(({ id }) => id === documentFile?.fieldId);
+};
+
+type FindKeptVersionOptions = Pick<
+  WriteFileVersionInput,
+  | "authority"
+  | "entityId"
+  | "organizationId"
+  | "sha256Hex"
+  | "tx"
+  | "workspaceId"
+>;
+
+/**
+ * The current version a repeated save keeps, looked up before room for its
+ * bytes is reserved, so that a full organization still gets this answer. Null
+ * when there is none, or when the document takes no writes: `writeFileVersion`
+ * then decides under the entity lock.
+ */
+export const findKeptVersion = async ({
+  authority,
+  entityId,
+  organizationId,
+  sha256Hex,
+  tx,
+  workspaceId,
+}: FindKeptVersionOptions): Promise<Extract<
+  WriteFileVersionResult,
+  { status: "replayed" }
+> | null> => {
+  await authorizeBufferWrite(authority, tx);
+  const current = await tx
+    .select({
+      entityVersionId: entityVersions.id,
+      versionNumber: entityVersions.versionNumber,
+      workspaceStatus: workspaces.status,
+    })
+    .from(entities)
+    .innerJoin(
+      entityVersions,
+      and(
+        eq(entityVersions.id, entities.currentVersionId),
+        eq(entityVersions.workspaceId, entities.workspaceId),
+        isNull(entityVersions.deletedAt),
+      ),
+    )
+    .innerJoin(
+      workspaces,
+      and(
+        eq(workspaces.id, entities.workspaceId),
+        eq(workspaces.organizationId, organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(entities.id, entityId),
+        eq(entities.workspaceId, workspaceId),
+        eq(entities.kind, "document"),
+        eq(entities.readOnly, false),
+      ),
+    )
+    .limit(1)
+    .then((rows) => rows.at(0));
+  if (
+    current === undefined ||
+    !workspaceAcceptsWrites(current.workspaceStatus)
+  ) {
+    return null;
+  }
+  const documentFile = await readDocumentFile(tx, {
+    workspaceId,
+    entityVersionId: current.entityVersionId,
+  });
+  return documentFile?.content.sha256Hex === sha256Hex
+    ? {
+        status: "replayed",
+        entityVersionId: current.entityVersionId,
+        fieldId: documentFile.fieldId,
+        filePropertyId: documentFile.propertyId,
+        fileName: documentFile.content.fileName,
+        versionNumber: current.versionNumber,
+      }
+    : null;
+};
+
+/**
+ * Whether a policy's file arrives from outside under a name of its own. The
+ * others write back a file stella holds, under a name read earlier.
+ */
+const BRINGS_FILE_NAME = {
+  "replace-current-file": true,
+  "replace-opened-file": true,
+  "replace-current-file-from-version": false,
+  "append-derived-file-from-version": false,
+  "automatic-docx-edit": false,
+  "linked-file-pull": true,
+  "collaboration-room-publish": false,
+  "pdf-signature": false,
+} as const satisfies Record<FileVersionWritePolicy["type"], boolean>;
+
+type SettleFileNameOptions = Pick<
+  WriteFileVersionInput,
+  | "tx"
+  | "workspaceId"
+  | "entityId"
+  | "recordAuditEvent"
+  | "writePolicy"
+  | "fieldId"
+  | "fileName"
+> & { previousVersionId: SafeId<"entityVersion"> };
+
+/** The name the written file is stored under, once the document kept its own. */
+const settleFileName = async ({
+  tx,
+  writePolicy,
+  fieldId,
+  fileName,
+  ...version
+}: SettleFileNameOptions): Promise<string> => {
+  // A derived comparison is not the document's current version.
+  if (writePolicy.type === "append-derived-file-from-version") {
+    return fileName;
+  }
+  const documentFile = await keepDocumentName(tx, {
+    ...version,
+    uploaded:
+      BRINGS_FILE_NAME[writePolicy.type] ||
+      (writePolicy.type === "replace-current-file-from-version" &&
+        writePolicy.uploaded)
+        ? { fieldId, fileName }
+        : undefined,
+  });
+  return documentFile?.fieldId === fieldId ? documentFile.fileName : fileName;
+};
+
 /**
  * Canonical transaction for writing an entity file version.
  *
@@ -375,9 +765,11 @@ export const writeFileVersion = async ({
   sizeBytes,
   sha256Hex,
   source,
+  provenance,
   scanWarnings,
   versionMetadata,
   writePolicy,
+  savedRooms,
   authority,
   afterWrite,
 }: WriteFileVersionInput): Promise<WriteFileVersionResult> => {
@@ -390,65 +782,14 @@ export const writeFileVersion = async ({
     mode: locksFileProperty ? "update" : "key share",
   });
 
-  switch (writePolicy.type) {
-    case "replace-current-file": {
-      break;
-    }
-    case "replace-current-file-from-version": {
-      break;
-    }
-    case "append-derived-file-from-version": {
-      break;
-    }
-    // Both replace a file an editor may hold open: the edit-target lock
-    // orders them with a desktop session or collaboration room opening it.
-    case "automatic-docx-edit":
-    case "linked-file-pull": {
-      await lockDocxEditTarget({
-        entityId,
-        propertyId: writePolicy.filePropertyId,
-        tx,
-        workspaceId,
-      });
-      if (
-        await hasOpenDocxEditSession({
-          tx,
-          workspaceId,
-          entityId,
-          filePropertyId: writePolicy.filePropertyId,
-        })
-      ) {
-        return { status: "edit-session-open" };
-      }
-      break;
-    }
-    // A signed PDF and a published collaboration snapshot both replace one
-    // named file property from a pinned base, and both must not land while a
-    // desktop session holds that file open.
-    case "collaboration-room-publish":
-    case "pdf-signature": {
-      await lockDesktopEditTarget({
-        entityId,
-        propertyId: writePolicy.filePropertyId,
-        tx,
-        workspaceId,
-      });
-      if (
-        await hasOpenDesktopEditSession({
-          tx,
-          workspaceId,
-          entityId,
-          filePropertyId: writePolicy.filePropertyId,
-        })
-      ) {
-        return { status: "edit-session-open" };
-      }
-      break;
-    }
-    default: {
-      writePolicy satisfies never;
-      return panic(`Unhandled write policy: ${String(writePolicy)}`);
-    }
+  const rooms = await lockReplacedRooms({
+    tx,
+    workspaceId,
+    entityId,
+    writePolicy,
+  });
+  if (await isHeldOpen({ tx, workspaceId, entityId, writePolicy })) {
+    return { status: "edit-session-open" };
   }
 
   const targetsFileProperty = "filePropertyId" in writePolicy;
@@ -504,6 +845,7 @@ export const writeFileVersion = async ({
   const currentVersionId = lockedEntity.currentVersionId;
   if (
     writePolicy.type !== "replace-current-file" &&
+    writePolicy.type !== "replace-opened-file" &&
     currentVersionId !== writePolicy.expectedCurrentVersionId
   ) {
     return { status: "current-version-changed" };
@@ -533,27 +875,45 @@ export const writeFileVersion = async ({
     };
   }
 
-  const fileField = targetsFileProperty
-    ? fieldSourceVersion.fields.find(
-        (candidate) =>
-          candidate.propertyId === writePolicy.filePropertyId &&
-          (writePolicy.type !== "automatic-docx-edit" ||
-            candidate.id === writePolicy.replacedFileFieldId) &&
-          candidate.content.type === "file" &&
-          (writePolicy.type !== "append-derived-file-from-version" ||
-            candidate.content.mimeType === DOCX_MIME_TYPE),
-      )
-    : fieldSourceVersion.fields.find(
-        (candidate) => candidate.content.type === "file",
+  const openedFile =
+    writePolicy.type === "replace-opened-file"
+      ? await readOpenedFile({
+          tx,
+          workspaceId,
+          entityId,
+          openedFieldId: writePolicy.openedFieldId,
+        })
+      : undefined;
+  const findReplacedFile = async () => {
+    if (targetsFileProperty) {
+      return fieldSourceVersion.fields.find((candidate) =>
+        isTargetedFileField(candidate, writePolicy),
       );
-  if (targetsFileProperty && !fileField) {
+    }
+    return writePolicy.type === "replace-opened-file"
+      ? fieldSourceVersion.fields.find(
+          ({ content, propertyId }) =>
+            content.type === "file" && propertyId === openedFile?.propertyId,
+        )
+      : await findDocumentFileField(fieldSourceVersion.fields, {
+          tx,
+          workspaceId,
+          entityVersionId: fieldSourceVersionId,
+        });
+  };
+  const fileField = await findReplacedFile();
+  if (
+    ((targetsFileProperty || writePolicy.type === "replace-opened-file") &&
+      !fileField) ||
+    mainFileMoved(writePolicy, fileField)
+  ) {
     return { status: "target-file-not-found" };
   }
-  // Two collaborators can leave the same room in succession. Compare the
-  // bytes under the entity lock, after checking the base and write policy.
+  // Two collaborators can leave the same room in succession, and a save can
+  // be repeated. Compare the bytes under the entity lock, after checking the base and write policy.
   // An explicitly labelled publication still records its requested metadata.
   if (
-    isAutomaticRoomPublication(writePolicy, versionMetadata) &&
+    keepsSameBytes(writePolicy, versionMetadata) &&
     fileField?.content.type === "file" &&
     fileField.content.sha256Hex === sha256Hex
   ) {
@@ -565,6 +925,13 @@ export const writeFileVersion = async ({
       fileName: fileField.content.fileName,
       versionNumber: fieldSourceVersion.versionNumber,
     };
+  }
+  // After the repeated save above: its own first attempt moved the file on.
+  if (
+    writePolicy.type === "replace-opened-file" &&
+    !holdsSameFile(openedFile?.content, fileField?.content)
+  ) {
+    return { status: "current-version-changed" };
   }
   const systemFileProperty = fileField
     ? undefined
@@ -597,6 +964,15 @@ export const writeFileVersion = async ({
     )
   ) {
     return { status: "missing-file-field" };
+  }
+
+  const roomOutcome = decideFolioCollabRoomsOnReplace({
+    rooms,
+    saved: savedRooms,
+    currentVersionId,
+  });
+  if (roomOutcome.type !== "replaceable") {
+    return { status: SHARED_EDIT_REFUSAL_STATUS[roomOutcome.type] };
   }
 
   // Last of the refusals: an uploaded clearance writes the link here, and
@@ -769,7 +1145,7 @@ export const writeFileVersion = async ({
       mimeType,
       sizeBytes,
       sha256Hex,
-      ...(source !== null && { source }),
+      ...versionOrigin({ provenance, source }),
     },
   } satisfies AuditEvent;
   if (writePolicy.type === "append-derived-file-from-version") {
@@ -789,11 +1165,31 @@ export const writeFileVersion = async ({
     ]);
   }
 
+  const storedFileName = await settleFileName({
+    tx,
+    workspaceId,
+    entityId,
+    previousVersionId: currentVersionId,
+    recordAuditEvent,
+    writePolicy,
+    fieldId,
+    fileName,
+  });
+  await moveSavedFolioCollabRooms({
+    tx,
+    rooms: roomOutcome.move,
+    versionId: entityVersionId,
+    organizationId,
+    workspaceId,
+    recordAuditEvent,
+  });
+
   const result = {
     status: "ok",
     entityVersionId,
     fieldId,
     filePropertyId,
+    fileName: storedFileName,
     versionNumber,
   } as const;
   await afterWrite?.(result);

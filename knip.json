@@ -97,7 +97,9 @@
         "src/web-contract.ts",
         // Callable receiver boundary for authenticated mail transport hosts.
         "src/lib/email/inbound/runtime.ts",
+        "src/handlers/chat/tools/execute/sandbox/script-worker.ts!",
         "src/lib/files/pdf-worker.ts!",
+        "src/lib/files/document-mask-worker.ts!",
         "src/lib/files/office-evidence-worker.ts!",
         "src/lib/search/extraction-worker.ts!",
         "src/lib/ocr-local/ocr-local-worker.ts!",
@@ -110,12 +112,14 @@
         "contracts/**/*.ts",
         "src/**/*.type-test.ts",
         "src/scripts/*.ts",
+        "src/dev/register-local-microsoft.ts",
         "src/dev/register-mock-ai.ts",
         "src/lib/__fixtures__/*.ts",
         "src/handlers/case-law/seed-court-weights.ts",
         "src/handlers/case-law/ingestion/adapters/health-check.ts",
         "src/tests/case-law/update-adapter-fixtures.ts",
         "src/tests/load/*.ts",
+        "src/tests/local-stack-fetch.ts",
         "src/tests/sharepoint/push-settlement-model.ts",
         "src/**/*.test.ts",
         "src/**/*.test.tsx",
@@ -126,6 +130,7 @@
     },
     "apps/web": {
       "entry": [
+        "scripts/migrations/main.ts",
         "src/runtime.ts!",
         // Derived and gitignored: the TanStack Router plugin skips gitignored
         // files, but configured entries are globbed without .gitignore.
@@ -147,8 +152,9 @@
         "@standard-schema/spec"
       ]
     },
-    // WXT discovers the service worker, content script and popup from
-    // src/entrypoints; knip cannot infer that, so they are listed as entries.
+    // scripts/build.ts bundles the service worker, content script, popup, and
+    // offscreen pages from src/entrypoints; knip cannot infer that, so they
+    // are listed as entries.
     "apps/extension": {
       "entry": [
         "src/entrypoints/**/*.ts",
@@ -245,6 +251,12 @@
     "packages/parameter-store": {
       "entry": ["src/read-parameter.ts", "src/**/*.test.ts"]
     },
+    "packages/pdf-engine": {
+      "entry": ["*.test.ts"],
+      // The image fixtures resolve the decoder's sample photos by a computed
+      // name, which the dependency scan cannot follow.
+      "ignoreDependencies": ["@stll/heic-decoder"]
+    },
     "packages/png-encode": {
       "entry": ["src/**/*.test.ts"]
     },
@@ -282,7 +294,9 @@
       // The Postgres lifecycle owner is invoked by scripts/configure-test-postgres.sh.
       "entry": [
         // Test fixture processes are spawned by path from the tests.
-        "src/test-fixtures/*.ts"
+        "src/test-fixtures/*.ts",
+        // Named by path in the Bun config the fault runner writes.
+        "src/mutation/load-mutant.ts"
       ]
     },
     // The three `exports` entry points are derived from package.json, so
@@ -291,6 +305,9 @@
     // tests count as usage.
     "packages/skills": {
       "entry": ["scripts/*.ts", "src/**/*.test.ts"]
+    },
+    "packages/spreadsheet": {
+      "entry": ["src/**/*.test.ts"]
     },
     "packages/stable-stringify": {
       "entry": ["src/**/*.test.ts"]

@@ -11,7 +11,9 @@ export const AddContactMethodForm = ({
   buttonLabel,
   disabled,
   inputMode,
+  label,
   maxLength,
+  onClose,
   onSubmit,
   onValueChange,
   placeholder,
@@ -21,7 +23,10 @@ export const AddContactMethodForm = ({
   buttonLabel: string;
   disabled: boolean;
   inputMode?: "email" | "tel";
+  label: string;
   maxLength?: number;
+  /** Leaves the form: Escape, or moving on from an empty field. */
+  onClose: () => void;
   onSubmit: () => void;
   onValueChange: (value: string) => void;
   placeholder: string;
@@ -36,11 +41,26 @@ export const AddContactMethodForm = ({
     layout="inline"
   >
     <Input
+      aria-label={label}
+      // The form opens on a press that asks for it.
+      autoFocus
       className="h-8 min-w-0 flex-1 text-sm"
       disabled={disabled}
       inputMode={inputMode}
       maxLength={maxLength}
+      onBlur={() => {
+        if (value === "") {
+          onClose();
+        }
+      }}
       onChange={(event) => onValueChange(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          onValueChange("");
+          onClose();
+        }
+      }}
       placeholder={placeholder}
       type={type}
       value={value}

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -9,21 +9,33 @@ import { toMajorUnits, tryToMinorUnits } from "@stll/money";
 
 import { expenseCategorySchema } from "@/api/db/billing-validators";
 import { resultTx } from "@/api/db/safe-db";
-import { BILLING_STATUS, expenses } from "@/api/db/schema";
+import { BILLING_STATUS, expenses, workspaces } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { expenseRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
+  canApproveExpenses,
+  expenseUpdateRefusal,
+} from "@/api/lib/billing/expense-authorization";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
   minorUnitAmountSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
+import { lockMatterAccessWorkspaceRows } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
+import {
+  assertUnchangedSince,
+  optionalExpectedUpdatedAtSchema,
+} from "@/api/lib/optimistic-concurrency";
 import { pickDefined } from "@/api/lib/pick-defined";
 
 const updateExpenseBodySchema = v.object({
   id: resourceIdSchema("expense"),
+  expectedUpdatedAt: optionalExpectedUpdatedAtSchema,
   dateIncurred: v.optional(apiDateSchema),
   amount: v.optional(minorUnitAmountSchema(1)),
   currency: v.optional(currencyCodeSchema),
@@ -58,9 +70,13 @@ const config = {
   description:
     "Change a draft or approved expense in a matter: its date, amount, " +
     "currency, category, description, invoice description, billable flag, " +
-    "markup, work item, or status (draft or approved). A billed or " +
-    "written-off expense is refused; use expenses.delete to write off an " +
-    "unbilled one.",
+    "markup, work item, or status (draft or approved). Approving an expense " +
+    "or returning it to draft needs expense approval access or being the " +
+    "matter lead; changing any other detail of an approved expense needs " +
+    "expense approval access. Send the updatedAt you read as " +
+    "expectedUpdatedAt to refuse the change when the expense was changed " +
+    "meanwhile. A billed or written-off expense is refused; use " +
+    "expenses.delete to write off an unbilled one.",
   permissions: { expense: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },
@@ -69,11 +85,63 @@ const config = {
   body: updateExpenseBodySchema,
 } satisfies WorkspaceHandlerConfig;
 
+type HoldMatterLeadOptions = {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/** The matter's lead, who stays its lead until `tx` ends. */
+const holdMatterLead = async ({
+  tx,
+  organizationId,
+  workspaceId,
+}: HoldMatterLeadOptions): Promise<string | null> => {
+  const held = await lockMatterAccessWorkspaceRows({
+    tx,
+    organizationId,
+    workspaceIds: [workspaceId],
+    mode: "share",
+  });
+  if (held.length === 0) {
+    return null;
+  }
+  const [matter] = await tx
+    .select({ leadUserId: workspaces.leadUserId })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  return matter?.leadUserId ?? null;
+};
+
 const updateExpense = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
+  async function* ({
+    safeDb,
+    workspaceId,
+    memberRole,
+    session,
+    user,
+    body,
+    recordAuditEvent,
+  }) {
+    const { id: _id, expectedUpdatedAt, status, ...fields } = body;
+    const editsFields = Object.values(fields).some(
+      (value) => value !== undefined,
+    );
     const result = yield* Result.await(
       resultTx(safeDb, async (tx) => {
+        // Invoice writers lock the matter row before its expenses, so take it
+        // first here too.
+        const matterLeadUserId =
+          status === undefined || canApproveExpenses(memberRole)
+            ? null
+            : await holdMatterLead({
+                tx,
+                organizationId: session.activeOrganizationId,
+                workspaceId,
+              });
+
         const [existing] = await tx
           .select()
           .from(expenses)
@@ -102,6 +170,32 @@ const updateExpense = createSafeHandler(
               message: "Cannot edit a billed or written-off expense",
             }),
           );
+        }
+
+        const refusal = expenseUpdateRefusal({
+          memberRole,
+          currentUserId: user.id,
+          from: existing.status,
+          to: status ?? existing.status,
+          editsFields,
+          matterLeadUserId,
+        });
+        if (refusal) {
+          return Result.err(refusal);
+        }
+
+        // A repeated approval or return already holds: no second audit event.
+        if (!editsFields && status === existing.status) {
+          return Result.ok({ id: body.id });
+        }
+
+        const conflict = assertUnchangedSince({
+          storedUpdatedAt: existing.updatedAt,
+          expectedUpdatedAt,
+          resource: "Expense",
+        });
+        if (conflict) {
+          return Result.err(conflict);
         }
 
         if (body.matterId !== undefined) {
@@ -183,10 +277,12 @@ const updateExpense = createSafeHandler(
           ]),
           ...(restatedAmount === null ? {} : { amount: restatedAmount }),
           ...(body.amount !== undefined ? { amount: cents(body.amount) } : {}),
-          updatedAt: new Date(),
         };
+        if (Object.keys(updates).length === 0) {
+          return Result.ok({ id: body.id });
+        }
 
-        await tx
+        const [updated] = await tx
           .update(expenses)
           .set(updates)
           .where(
@@ -194,7 +290,11 @@ const updateExpense = createSafeHandler(
               eq(expenses.id, body.id),
               eq(expenses.workspaceId, workspaceId),
             ),
-          );
+          )
+          .returning({ id: expenses.id });
+        if (updated === undefined) {
+          return panic("An expense locked for update is gone");
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,

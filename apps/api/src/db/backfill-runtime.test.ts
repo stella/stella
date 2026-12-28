@@ -23,9 +23,11 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import {
+  admitScriptPage,
   BACKFILL_TABLE_CONTENTION,
   type BackfillTableContention,
   createBackfillRuntime,
+  createDatabaseLoadVerdictReader,
   createScriptBackfillRuntime,
   decodeCheckpoint,
   onSuppliedSlot,
@@ -665,12 +667,14 @@ for (const mode of ["database", "script"] as const) {
         expect(stopped).toBeInstanceOf(BackfillStoppedError);
         // The stop quarantines the checkpoint durably for the backoff cap.
         const quarantineEnd = now + config.holdBackoffCapMs;
-        expect(stopped).toMatchObject({
-          reason: "statement_timeout_at_min_size",
-          timeouts: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
-          holdUntil: quarantineEnd,
-          cause,
-        });
+        expect(stopped).toEqual(
+          expect.objectContaining({
+            reason: "statement_timeout_at_min_size",
+            timeouts: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
+            holdUntil: quarantineEnd,
+            cause,
+          }),
+        );
         expect(checkpoint).toMatchObject({
           cursor: "saved",
           batch: {
@@ -803,3 +807,81 @@ test.each([
     ).toEqual({ worked: false, held: true });
   },
 );
+
+test.each([
+  { balance: ioBalanceSignal(100), busyWindows: [], kind: "normal" },
+  {
+    balance: ioBalanceSignal(defaultConfig.hardFloor - 1),
+    busyWindows: [],
+    kind: "stop",
+  },
+  {
+    balance: { ...ioBalanceSignal(100), kind: "unknown", value: null },
+    busyWindows: [],
+    kind: "unknown",
+  },
+  {
+    balance: ioBalanceSignal(100),
+    busyWindows: [{ start: "00:00", end: "23:59", timeZone: "UTC" }],
+    kind: "stop",
+  },
+] as const)(
+  "ordinary saves read $kind from the database's own load and name no table",
+  async ({ balance, busyWindows, kind }) => {
+    const readVerdict = createDatabaseLoadVerdictReader({
+      tableContention: BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES,
+      config: { ...defaultConfig, busyWindows },
+      clock: () => LOAD_OBSERVED_AT,
+      readEbsSignal: async () => await Promise.resolve(balance),
+      warn: () => {},
+    });
+    const verdict = await readVerdict();
+    expect(verdict.kind).toBe(kind);
+    expect(verdict.signals.map(({ indicator }) => indicator)).toEqual([
+      "ebs_balance",
+      "busy_window",
+    ]);
+  },
+);
+
+test("a script's page waits out a holding verdict and reads on any other", async () => {
+  const now = 1_000_000;
+  const admit = async (kind: Verdict["kind"]) => {
+    const calls: string[] = [];
+    const admission = await Result.tryPromise({
+      try: async () =>
+        await admitScriptPage({
+          health: {
+            readVerdict: async () => {
+              calls.push("asked");
+              return await Promise.resolve({ kind, signals: [] });
+            },
+            settle: async () => {
+              calls.push("settled");
+              await Promise.resolve();
+            },
+          },
+          config: defaultConfig,
+          clock: () => now,
+          signal: new AbortController().signal,
+        }),
+      catch: (cause) => cause,
+    });
+    expect(calls).toEqual(["asked", "settled"]);
+    return admission;
+  };
+  for (const kind of ["normal", "degraded"] as const) {
+    // db-await-in-loop: no database, each verdict is asked on its own
+    expect((await admit(kind)).unwrap("the page is admitted")).toEqual({
+      sleepMs: defaultConfig.minSleepMs,
+    });
+  }
+  for (const kind of ["stop", "unknown"] as const) {
+    // db-await-in-loop: no database, each verdict is asked on its own
+    const held = await admit(kind);
+    expect(held.isErr() ? held.error : "admitted").toMatchObject({
+      _tag: "BackfillHeldError",
+      holdUntil: now + defaultConfig.holdBackoffMs,
+    });
+  }
+});

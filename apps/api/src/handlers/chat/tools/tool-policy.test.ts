@@ -102,6 +102,7 @@ describe("applyChatToolPolicies", () => {
     applyChatToolPolicy(dynamic, CHAT_TOOL_POLICY_KIND.external);
     const tools: ChatToolMap = { dynamic };
 
+    // @ts-expect-error A map that has lost its tools' names cannot be complete.
     expect(applyChatToolPolicies({ policyKinds: {}, tools })).toBe(tools);
     expect(getChatToolPolicy(dynamic).kind).toBe(
       CHAT_TOOL_POLICY_KIND.external,

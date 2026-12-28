@@ -3,7 +3,6 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
 import { DownloadIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import {
@@ -13,15 +12,20 @@ import {
   MenuItem,
   MenuPopup,
   MenuSeparator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
   MenuTrigger,
 } from "@stll/ui/menu";
 
+import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 
 import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
@@ -75,21 +79,25 @@ true satisfies Exclude<
   : never;
 
 type InvoiceExportMenuProps = {
+  grant: BillingReadGrant;
   workspaceId: string;
   /** Export just this invoice; omit to export every issued invoice. */
   invoiceId?: string;
+  /** `quiet` stands among a toolbar's other quiet actions. */
+  emphasis?: "default" | "quiet";
 };
 
-/** Downloads issued invoices as a spreadsheet or an accounting import file. */
-export const InvoiceExportMenu = ({
-  workspaceId,
-  invoiceId,
-}: InvoiceExportMenuProps) => {
+type InvoiceExportOptions = Pick<
+  InvoiceExportMenuProps,
+  "invoiceId" | "workspaceId"
+>;
+
+/** Downloads the chosen format; a failure says so in a toast. */
+const useInvoiceExport = ({ invoiceId, workspaceId }: InvoiceExportOptions) => {
   const t = useTranslations();
-  const [monthlyOpen, setMonthlyOpen] = useState(false);
   const messageLocale = useMessageLocale();
   const analytics = useAnalytics();
-  const exportFile = useMutation({
+  return useMutation({
     mutationFn: async (format: InvoiceExportFormat) => {
       const response = await api
         .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })
@@ -112,18 +120,73 @@ export const InvoiceExportMenu = ({
       notifyUserError(error, t("workspaces.views.exportFailed"));
     },
   });
+};
+
+const ExportFormatItems = ({
+  exportFile,
+}: {
+  exportFile: ReturnType<typeof useInvoiceExport>;
+}) => {
+  const t = useTranslations();
+  return FORMAT_GROUPS.map((group, index) => (
+    <MenuGroup key={group.labelKey}>
+      {index > 0 && <MenuSeparator />}
+      <MenuGroupLabel>{t(group.labelKey)}</MenuGroupLabel>
+      {group.formats.map(([format, label]) => (
+        <MenuItem
+          disabled={exportFile.isPending}
+          key={format}
+          onClick={() => exportFile.mutate(format)}
+        >
+          {typeof label === "string" ? t(label) : label.name}
+        </MenuItem>
+      ))}
+    </MenuGroup>
+  ));
+};
+
+/** The same formats as a branch of the invoice's own menu. */
+export const InvoiceExportSubmenu = (
+  invoice: Required<InvoiceExportOptions>,
+) => {
+  const t = useTranslations();
+  const exportFile = useInvoiceExport(invoice);
+  return (
+    <MenuSub>
+      <MenuSubTrigger>{t("clauses.export")}</MenuSubTrigger>
+      <MenuSubPopup>
+        <ExportFormatItems exportFile={exportFile} />
+      </MenuSubPopup>
+    </MenuSub>
+  );
+};
+
+/** Downloads issued invoices as a spreadsheet or an accounting import file. */
+export const InvoiceExportMenu = ({
+  grant,
+  workspaceId,
+  invoiceId,
+  emphasis = "default",
+}: InvoiceExportMenuProps) => {
+  const t = useTranslations();
+  const [monthlyOpen, setMonthlyOpen] = useState(false);
+  const exportFile = useInvoiceExport({
+    workspaceId,
+    ...(invoiceId === undefined ? {} : { invoiceId }),
+  });
 
   return (
     <>
       <Menu>
         <MenuTrigger
           render={
-            <Button
+            <InvoiceActionButton
               aria-busy={exportFile.isPending}
+              aria-label={t("clauses.export")}
               disabled={exportFile.isPending}
               disabledReason={t("common.preparing")}
               size="sm"
-              variant="outline"
+              variant={emphasis === "quiet" ? "ghost" : "outline"}
             />
           }
         >
@@ -132,7 +195,10 @@ export const InvoiceExportMenu = ({
           ) : (
             <DownloadIcon className="size-3.5" />
           )}
-          {t("clauses.export")}
+          {/* In a toolbar with no room for it, the icon stands for the name. */}
+          <span className="@max-4xl/collection-toolbar:hidden">
+            {t("clauses.export")}
+          </span>
         </MenuTrigger>
         <MenuPopup className="min-w-64">
           {invoiceId === undefined && (
@@ -143,25 +209,14 @@ export const InvoiceExportMenu = ({
               <MenuSeparator />
             </>
           )}
-          {FORMAT_GROUPS.map((group, index) => (
-            <MenuGroup key={group.labelKey}>
-              {index > 0 && <MenuSeparator />}
-              <MenuGroupLabel>{t(group.labelKey)}</MenuGroupLabel>
-              {group.formats.map(([format, label]) => (
-                <MenuItem
-                  disabled={exportFile.isPending}
-                  key={format}
-                  onClick={() => exportFile.mutate(format)}
-                >
-                  {typeof label === "string" ? t(label) : label.name}
-                </MenuItem>
-              ))}
-            </MenuGroup>
-          ))}
+          <ExportFormatItems exportFile={exportFile} />
         </MenuPopup>
       </Menu>
       {monthlyOpen && (
-        <MonthlyReportDialog onClose={() => setMonthlyOpen(false)} />
+        <MonthlyReportDialog
+          grant={grant}
+          onClose={() => setMonthlyOpen(false)}
+        />
       )}
     </>
   );

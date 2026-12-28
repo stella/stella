@@ -8,6 +8,7 @@ import {
   CLIPBOARD_HISTORY_CHANGED_EVENT,
   CLIPBOARD_RETENTIONS,
   CLIPBOARD_SCREEN_CAPTURES,
+  CLIPBOARD_WELCOME_STATUSES,
   CLIPBOARD_WINDOW_SESSION_EVENT,
   isClipboardCaptureRevision,
   isClipboardCopyError,
@@ -20,6 +21,7 @@ import {
   isClipboardSnapshot,
   isClipboardWindowSession,
 } from "../src/clipboard/clipboard-types";
+import { readNativeSource, rustEnumVariants } from "./rust-enum";
 
 const snapshotWithWelcomeStatus = (welcomeStatus: unknown) => ({
   revision: 0,
@@ -55,12 +57,14 @@ test("capture notifications contain only a bounded revision and no clip content"
 
 describe("clipboard snapshot welcome state", () => {
   test("accepts every native welcome status", () => {
-    expect(isClipboardSnapshot(snapshotWithWelcomeStatus("pending"))).toBe(
-      true,
+    const native = rustEnumVariants(
+      readNativeSource("clipboard_welcome.rs"),
+      "ClipboardWelcomeStatus",
     );
-    expect(isClipboardSnapshot(snapshotWithWelcomeStatus("completed"))).toBe(
-      true,
-    );
+    expect(native).toEqual([...CLIPBOARD_WELCOME_STATUSES]);
+    for (const status of native) {
+      expect(isClipboardSnapshot(snapshotWithWelcomeStatus(status))).toBe(true);
+    }
   });
 
   test("rejects missing and frontend-only welcome states from IPC", () => {

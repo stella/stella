@@ -3,8 +3,10 @@ import type { ConsoleMessage, Page } from "@playwright/test";
 
 import { RENDER_STORM_CANARY_TAG } from "../../src/lib/render-storm-canary";
 import { watchWorkflow } from "../core/evidence";
+import { missingEvidence } from "../core/workflows";
 import { isRetriedBusyNavigationError } from "./busy-navigation";
 import { installRecoverableErrorEcho } from "./recoverable-error-echo";
+import { isRepeatedSessionRefusal } from "./repeated-session-refusal";
 import { test as base } from "./storm-watch-fixture";
 
 // Every message the dev render-storm canary logs carries its tag. Such an
@@ -117,7 +119,9 @@ export const createBrowserErrorCollector = (
   const errors: { entry: string; message?: ConsoleMessage }[] = [];
   const capturedEntries = () =>
     errors.flatMap(({ entry, message }) =>
-      message !== undefined && isRetriedBusyNavigationError(message)
+      message !== undefined &&
+      (isRetriedBusyNavigationError(message) ||
+        isRepeatedSessionRefusal(message))
         ? []
         : [entry],
     );
@@ -231,6 +235,14 @@ export const test = base.extend<BrowserErrorFixtures>({
       }
 
       browserErrors.assertEmpty("unexpected browser errors");
+      // Every run of a journey holds it to its registered evidence, so a
+      // changed journey is refused before the nightly verdict reads it.
+      if (testInfo.status === "passed") {
+        expect(
+          missingEvidence(testInfo),
+          "the journey shows the evidence registered in core/areas",
+        ).toEqual([]);
+      }
     },
     { auto: true },
   ],

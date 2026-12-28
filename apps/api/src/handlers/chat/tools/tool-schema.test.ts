@@ -23,7 +23,7 @@ import {
   DuplicateToolNameError,
   resolveDebugOption,
 } from "@tanstack/ai/adapter-internals";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -32,10 +32,12 @@ import {
   BROWSER_CONTROL_PROTOCOL_VERSION,
   type BrowserExtensionCapability,
 } from "@stll/api-contract";
+import { browserControlCommandSchema } from "@stll/api-contract/browser-control";
 import {
   DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
   DOCX_SUGGESTION_SURFACE,
 } from "@stll/api-contract/chat-docx-suggestions";
+import { CHAT_PAGE_TOOLS } from "@stll/api-contract/chat-page-tools";
 import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
 import {
   getFolioToolDefinitions,
@@ -76,8 +78,6 @@ import {
 } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
 import { WRITE_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
-import { REMEMBER_TOOL_NAME } from "@/api/handlers/chat/tools/remember-tool";
-import { SEARCH_MEMORY_TOOL_NAME } from "@/api/handlers/chat/tools/search-memory-tool";
 import {
   createSubagentProposalBuffer,
   projectToolMapForSubagent,
@@ -98,7 +98,9 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import {
   CHAT_TOOL_SET_PURPOSE,
+  type ChatTool,
   chatToolMapToArray,
+  registeredChatTool,
 } from "@/api/lib/chat/chat-tool-types";
 import { projectChatToolSchemasForProvider } from "@/api/lib/chat/provider-tool-projection";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -112,6 +114,8 @@ import {
 import {
   AI_MEMORY_FEATURE_ID,
   FEATURE_REGISTRY,
+  REMEMBER_TOOL_NAME,
+  SEARCH_MEMORY_TOOL_NAME,
 } from "@/api/lib/feature-access/registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
@@ -216,7 +220,7 @@ const editableActiveSkillContext: ActiveChatSkillContext = {
   description: "Review closing files.",
   displayName: "Closing Review",
   editable: true,
-  updatedAt: "2026-03-01T10:00:00.000Z",
+  copyVersion: "working-1.0",
   documentedChatReads: [],
   excludedChatTools: [],
   id: skillId,
@@ -224,6 +228,8 @@ const editableActiveSkillContext: ActiveChatSkillContext = {
   requiredTools: [],
   resources: [{ path: "references/checklist.md" }],
   source: "installed",
+  state: "published",
+  unpublishedChanges: false,
   toolName: "closing-review",
   version: null,
 };
@@ -639,6 +645,18 @@ const providerRequestProbes: ProviderRequestProbe[] = [
   },
 ];
 
+/** What a page's own copy of a tool has to match for its answer to bind. */
+const pageBindingOf = ({
+  approvalSchema,
+  inputSchema,
+  outputSchema,
+}: Pick<ChatTool, "approvalSchema" | "inputSchema" | "outputSchema">) => ({
+  approval: normalizeApprovalSchema(approvalSchema, inputSchema)
+    .responseSchemaHash,
+  input: hashSchemaInput(inputSchema),
+  output: hashSchemaInput(outputSchema),
+});
+
 describe("chat tool schemas", () => {
   test("wraps Valibot schemas as TanStack Standard JSON Schema", async () => {
     const tools = createOrgTools({
@@ -750,7 +768,13 @@ describe("chat tool schemas", () => {
         Promise.resolve().then(
           async () =>
             await execute(
-              { entityRef, matterRef, propertyRef, value },
+              {
+                entityRef,
+                matterRef,
+                propertyRef,
+                expectedFieldId: null,
+                value,
+              },
               executionContext,
             ),
         ),
@@ -774,7 +798,13 @@ describe("chat tool schemas", () => {
         Promise.resolve().then(
           async () =>
             await execute(
-              { entityRef, matterRef, propertyRef, value },
+              {
+                entityRef,
+                matterRef,
+                propertyRef,
+                expectedFieldId: null,
+                value,
+              },
               executionContext,
             ),
         ),
@@ -1782,6 +1812,61 @@ describe("chat tool schemas", () => {
     expect(violations).toEqual([]);
   });
 
+  // A page answers a call only when the schemas it registered hash to those
+  // the server offered, so what a turn offers has to be the contract's object
+  // for every provider the turn may run on.
+  test("every tool the page runs is offered to each provider with the contract's own schemas", () => {
+    const registered = buildFullCoverageChatTools();
+    const changed = Object.entries(CHAT_PAGE_TOOLS).flatMap(
+      ([name, contract]) => {
+        const tool =
+          registeredChatTool(registered, name) ??
+          panic(`The server registers no ${name}, which the page runs`);
+        return TANSTACK_AI_PROVIDERS.flatMap((provider) =>
+          projectChatToolSchemasForProvider({
+            modelTools: [tool],
+            provider,
+          }).flatMap((offered) => {
+            const page = pageBindingOf(contract);
+            const server = pageBindingOf(offered);
+            return (["approval", "input", "output"] as const).flatMap(
+              (schema) =>
+                page[schema] === server[schema]
+                  ? []
+                  : [
+                      `${name}, ${provider}: the server's preparation rewrites its ${schema} schema. Write it in the portable form (\`portableToolSchema\` in chat-page-tools.ts).`,
+                    ],
+            );
+          }),
+        );
+      },
+    );
+
+    expect(changed).toEqual([]);
+  });
+
+  // An approval keeps the hash it was asked with. One asked with the command
+  // schema's own projection is still open when a page loads the contract's.
+  test.each(TANSTACK_AI_PROVIDERS)(
+    "a page answers a browser approval asked with the projected command schema (%s)",
+    (provider) => {
+      const [asked] = projectChatToolSchemasForProvider({
+        modelTools: [
+          {
+            description: "Operates a tab.",
+            inputSchema: toTanStackToolSchema(browserControlCommandSchema),
+            name: BROWSER_CONTROL_TOOL_NAME,
+          },
+        ],
+        provider,
+      });
+
+      expect(hashSchemaInput(asked?.inputSchema)).toBe(
+        hashSchemaInput(CHAT_PAGE_TOOLS[BROWSER_CONTROL_TOOL_NAME].inputSchema),
+      );
+    },
+  );
+
   test("keeps DOCX deletion inputs valid while omitting empty provider enums", () => {
     const suggestChanges =
       buildFullCoverageChatTools()[SUGGEST_CHANGES_TOOL_NAME];
@@ -2710,6 +2795,16 @@ describe("chat tool schemas", () => {
       test("auto mode registers the apply variant", () => {
         expectApplyVariant(
           getChatTools({ ...mutualExclusionArgs, editApplyMode: "auto" }),
+        );
+      });
+
+      test("auto mode queues the edits of a draft or template, which has no file to write", () => {
+        expectQueueVariant(
+          getChatTools({
+            ...mutualExclusionArgs,
+            activeFile: undefined,
+            editApplyMode: "auto",
+          }),
         );
       });
 

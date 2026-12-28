@@ -50,6 +50,7 @@ describe("tool output constructors", () => {
     expect(TOOL_OUTPUT_DIRS.flatMap(sourceFiles)).toContain(CONSTRUCTOR_OWNER);
     expect(
       RAW_OUTPUT_LITERAL.test(
+        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- shows that the census above can see the one permitted literal
         readFileSync(path.join(API_SRC, CONSTRUCTOR_OWNER), "utf-8"),
       ),
     ).toBe(true);

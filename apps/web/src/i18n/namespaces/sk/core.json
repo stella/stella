@@ -53,6 +53,7 @@
       "passportNumber": "Číslo pasu",
       "person": "Osoba",
       "phoneNumber": "Telefónne číslo",
+      "referenceNumber": "Referenčné číslo",
       "registrationNumber": "IČO",
       "socialSecurityNumber": "Číslo sociálneho poistenia",
       "taxIdentificationNumber": "DIČ"
@@ -71,11 +72,14 @@
     "breadcrumb": "Navigačná cesta",
     "cancel": "Zrušiť",
     "cancelling": "Ruší sa…",
+    "cannotBeUndone": "Túto akciu nie je možné vrátiť.",
     "caseLaw": "Judikatúra",
     "catalogue": "Katalóg",
     "category": "Kategória",
     "categoryName": "Názov kategórie",
     "changeColor": "Zmeniť farbu",
+    "changeNotSaved": "Zmenu sa nepodarilo uložiť. Skúste to znova.",
+    "changedTo": "zmenené na",
     "chooseAction": "Vyberte akciu, ktorú chcete potvrdiť.",
     "chooseFile": "Vybrať súbor",
     "citations": "Citácie",
@@ -88,30 +92,20 @@
     "closeNotification": "Zavrieť oznámenie",
     "closeTabNote": "Túto kartu môžete zavrieť.",
     "colorPicker": {
-      "area": "Sýtosť a jas",
-      "areaValue": "Sýtosť {saturation} %, jas {brightness} %",
       "colors": {
         "amber": "Jantárová",
-        "black": "Čierna",
         "blue": "Modrá",
-        "cyan": "Azúrová",
-        "emerald": "Smaragdová",
         "fuchsia": "Fuchsiová",
         "gray": "Sivá",
         "green": "Zelená",
         "indigo": "Indigová",
-        "lime": "Limetková",
         "orange": "Oranžová",
         "purple": "Purpurová",
         "red": "Červená",
-        "sky": "Nebesky modrá",
         "teal": "Modrozelená",
         "violet": "Fialová",
-        "white": "Biela",
         "yellow": "Žltá"
       },
-      "customHex": "Vlastná farba v hex kóde",
-      "hue": "Odtieň",
       "noColor": "Bez farby"
     },
     "columns": "Stĺpce",
@@ -123,8 +117,6 @@
     "connect": "Pripojiť",
     "connected": "Pripojené",
     "connecting": "Pripája sa…",
-    "connectionLost": "Spojenie stratené",
-    "connectionLostDescription": "Stratili sme spojenie so serverom. Automaticky opakujeme.",
     "contactUs": "Kontaktujte nás",
     "convertTo": "Previesť na",
     "copied": "Skopírované",
@@ -143,7 +135,10 @@
     "customize": "Prispôsobiť",
     "date": "Dátum",
     "datePicker": {
+      "hint": "Napríklad 3. 4. alebo zajtra",
+      "invalid": "Zadajte platný dátum.",
       "label": "Výber dátumu",
+      "monthLimit": "Počet dní v mesiaci {month} {year} je {days}.",
       "nextDecade": "Nasledujúce desaťročie",
       "nextMonth": "Nasledujúci mesiac",
       "nextYear": "Nasledujúci rok",
@@ -159,11 +154,16 @@
     "defaultZoomReached": "Predvolené priblíženie je už nastavené.",
     "delete": "Vymazať",
     "deleteCategory": "Odstrániť kategóriu",
+    "deleteComment": "Vymazať komentár",
+    "deleteCommentTitle": "Vymazať tento komentár?",
     "deleteConfirmDescription": "Naozaj chcete vymazať „{name}“? Túto akciu nie je možné vrátiť.",
     "deleteFile": "Vymazať súbor",
+    "deleteNamedTitle": "Vymazať „{name}“?",
+    "deleteNoteTitle": "Vymazať túto poznámku?",
     "deletedCount": "{count, plural, one {# položka zmazaná} few {# položky zmazané} other {# položiek zmazaných} many {# položky zmazané}}",
     "deleting": "Odstraňuje sa…",
     "description": "Popis",
+    "desktopApp": "Desktopová aplikácia",
     "details": "Detaily",
     "detailsHiddenFeatureUnavailable": "Podrobnosti sú skryté: funkcia nie je zapnutá",
     "detailsHiddenUnrecognizedResource": "Pri type prostriedku, ktorý táto verzia nerozpoznáva, boli zaznamenané zmeny.",
@@ -183,6 +183,7 @@
     "done": "Hotovo",
     "doubleClickToRename": "Dvojklikom premenujete",
     "download": "Stiahnuť",
+    "downloadCopy": "Stiahnuť kópiu",
     "downloadOriginal": "Stiahnuť originál",
     "downloading": "Sťahuje sa…",
     "dragAndDrop": {
@@ -206,8 +207,75 @@
     "email": "E-mail",
     "empty": "Prázdne",
     "emptyScreen": {
-      "letUsKnowAt": "Dajte nám vedieť na",
-      "needHelp": "Potrebujete pomoc?"
+      "example": "Ukážka",
+      "scenes": {
+        "clauses": {
+          "before": "Dodávateľ dodá tovar do 30 dní od objednávky.",
+          "courts": {
+            "name": "Riešenie sporov",
+            "text": "Všetky spory rozhodujú súdy v Brne."
+          },
+          "liability": {
+            "text": "Celková zodpovednosť dodávateľa za škodu je obmedzená na 15 % ceny."
+          },
+          "secrecy": {
+            "name": "Dôvernosť",
+            "text": "Každá strana zachová dôvernosť informácií druhej strany počas piatich rokov."
+          }
+        },
+        "contacts": {
+          "amira": "Advokátka protistrany v spise Vltava",
+          "eva": "Klientka v spisoch Meridian a Harbour a na 3 faktúrach",
+          "lukas": "Svedok v spise Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "Celková <hit>zodpovednosť dodávateľa za škodu je obmedzená</hit> na 15 % ceny.",
+            "notice": "Ktorákoľvek strana môže zmluvu vypovedať <hit>s trojmesačnou výpovednou dobou</hit>."
+          },
+          "cap": "Obmedzenie zodpovednosti",
+          "nda": {
+            "cap": "Pri porušení mlčanlivosti <hit>zodpovednosť nie je obmedzená</hit>.",
+            "notice": "Dohodu o mlčanlivosti možno vypovedať <hit>s výpovednou dobou 30 dní</hit>."
+          },
+          "notice": "Výpovedná doba",
+          "search": "Hľadať v dokumentoch"
+        },
+        "invoices": {
+          "call": "Telefonát s klientom",
+          "draft": "Spísanie odvolania",
+          "number": "Faktúra {number}",
+          "review": "Kontrola zmluvy"
+        },
+        "mail": {
+          "client": {
+            "text": "Posielam podpísanú zmluvu."
+          },
+          "court": {
+            "name": "Krajský súd",
+            "text": "Pojednávanie sa presúva na 14. marca o 9:00."
+          }
+        },
+        "matters": {
+          "deadline": "Podať odvolanie",
+          "deadlineWhen": "Lehota do {date}",
+          "documentsMore": "a {count, plural, one {ďalší # dokument} few {ďalšie # dokumenty} many {ďalšieho # dokumentu} other {ďalších # dokumentov}}",
+          "invoicePaid": "Uhradené {date}",
+          "invoices": "Faktúry",
+          "time": "Čas",
+          "timeThisMonth": "Vykázané tento mesiac"
+        },
+        "templates": {
+          "client": "Kto je klient?",
+          "fee": "Ako klient platí?",
+          "feeFixed": "Paušálne",
+          "feeHourly": "Hodinovo",
+          "fixed": "Klient platí paušálnu odmenu <amount></amount>.",
+          "hourly": "Klient platí <amount></amount> za každú hodinu práce.",
+          "parties": "Túto zmluvu uzatvára klient <client></client>.",
+          "title": "Zmluva o poskytovaní služieb"
+        }
+      }
     },
     "enterConfirmationPhrase": "Zadajte potvrdzovaciu frázu.",
     "enterContactMethod": "Zadajte kontaktné údaje.",
@@ -307,14 +375,19 @@
     "lastUpdated": "Naposledy aktualizované",
     "layoutResetAfterProblem": "Po probléme bolo obnovené predvolené rozloženie.",
     "legalDatabase": "Právna databáza",
+    "legislation": "Legislatíva",
     "letterhead": {
       "description": "Vyberte súbor DOCX s hlavičkou alebo pätou vrátane prípadných variantov pre prvú stranu. Existujúce dokumenty sa nezmenia.",
+      "name": "Hlavičkový papier",
       "remove": "Odstrániť hlavičkový papier pre budúce dokumenty a vzory?",
+      "removeFailed": "Hlavičkový papier sa nepodarilo odstrániť",
       "replace": "Nahradiť DOCX",
+      "saveFailed": "Hlavičkový papier sa nepodarilo uložiť",
       "template": "Pridať hlavičkový papier, ak vzor nemá hlavičku ani pätu",
       "title": "Hlavičkový papier organizácie",
       "use": "Použiť hlavičkový papier organizácie"
     },
+    "listTruncated": "Zobrazených je len prvých {count}.",
     "loadFailed": "Nepodarilo sa načítať.",
     "loadMore": "Načítať ďalšie",
     "loading": "Načítavanie",
@@ -340,6 +413,7 @@
     "nextMatch": "Ďalší výskyt",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Žiadne zmeny na uloženie.",
+    "noConnection": "Aplikácia stella nie je pripojená",
     "noDateToClear": "Nie je zadaný žiadny dátum.",
     "noFileChosen": "Nebol vybraný žiadny súbor",
     "noFiltersToClear": "Nie sú nastavené žiadne filtre.",
@@ -350,20 +424,25 @@
     "noType": "Bez typu",
     "noVersions": "Žiadna história verzií",
     "none": "Žiadne",
+    "notConfirmed": "Nepotvrdené",
     "notConnected": "Nepripojené",
     "notNow": "Teraz nie",
+    "notSaved": "Neuložené",
     "notStated": "Neuvedené",
+    "note": "Poznámka",
     "notes": "Poznámky",
     "open": "Otvoriť",
     "openInNewTab": "Otvoriť na novej karte",
     "openInSidePanel": "Otvoriť v bočnom paneli",
     "openInStella": "Otvoriť v aplikácii stella",
     "openOriginalSource": "Otvoriť originál",
+    "openProposal": "Otvoriť návrh",
     "options": "Možnosti",
     "or": "Alebo",
     "organization": "Organizácia",
     "organizationName": "Názov organizácie",
     "organizations": "Organizácie",
+    "otherPeople": "a {count, plural, one {# ďalšia osoba} few {# ďalšie osoby} many {# ďalšej osoby} other {# ďalších osôb}}",
     "outOfDate": "Neaktuálne",
     "outlineCollapse": "Zbaliť oddiel {entry}",
     "outlineExpand": "Rozbaliť oddiel {entry}",
@@ -385,6 +464,7 @@
     "reason": "Dôvod",
     "recommended": "Odporúčané",
     "reconnect": "Pripojiť znova",
+    "reconnectFailed": "Niekoľko pokusov o obnovenie spojenia zlyhalo.",
     "reconnecting": "Obnovenie spojenia…",
     "reference": "Referencia",
     "refresh": "Obnoviť",
@@ -419,6 +499,11 @@
     "scrollToBottom": "Posunúť nadol",
     "scrollToTop": "Posunúť nahor",
     "search": "Hľadať…",
+    "searchFinds": {
+      "countries": "Ďalšie krajiny nájdete hľadaním.",
+      "languages": "Ďalšie jazyky nájdete hľadaním.",
+      "timeZones": "Ďalšie časové pásma nájdete hľadaním."
+    },
     "searchIn": "Hľadať v",
     "searchMembers": "Hľadať členov…",
     "selectAMatter": "Vyberte spis",
@@ -433,6 +518,7 @@
     "selectTimeEntry": "Vyberte časový záznam.",
     "selected": "Vybrané",
     "selectedCount": "{count, plural, one {# vybraný} few {# vybrané} other {# vybraných} many {# vybraného}}",
+    "sendAgain": "Odoslať znova",
     "sending": "Odosiela sa…",
     "settings": "Nastavenia",
     "showAll": "Zobraziť všetko",
@@ -444,6 +530,7 @@
     "showSecretValue": "Zobraziť tajnú hodnotu",
     "signOut": "Odhlásiť sa",
     "signingOut": "Odhlasuje sa…",
+    "skip": "Preskočiť",
     "skipToContent": "Preskočiť na obsah",
     "somethingWentWrong": "Niečo sa pokazilo. Skúste to znova, a ak sa to opakuje, načítajte stránku znova.",
     "sort": "Zoradiť",
@@ -498,7 +585,7 @@
     "website": "Web",
     "whenToUse": "Kedy použiť",
     "workflow": "Pracovný postup",
-    "workflows": "Pracovné postupy",
+    "you": "Vy",
     "zoomIn": "Priblížiť",
     "zoomOut": "Oddialiť"
   },
@@ -538,7 +625,7 @@
       "accountDeletionOtpExpired": "Platnosť overovacieho kódu vypršala. Vyžiadajte si nový kód.",
       "accountDeletionOtpInvalid": "Neplatný overovací kód.",
       "accountDeletionSoleOwner": "Pred odstránením účtu preveďte vlastníctvo organizácií, ktorých ste jediným vlastníkom, alebo ich odstráňte.",
-      "accountDeletionTaskReassignmentInvalid": "Skontrolujte každé preradenie aktívnej úlohy. Každý nový riešiteľ musí byť iným členom spisu, ktorý ešte nie je priradený k úlohe.",
+      "accountDeletionTaskReassignmentInvalid": "Skontrolujte preradenie každej aktívnej úlohy. Každý nový riešiteľ musí byť niekto iný, kto môže otvoriť spis úlohy a ešte nie je priradený k úlohe.",
       "accountDeletionTaskReassignmentLimitExceeded": "Je potrebné preradiť príliš veľa aktívnych úloh. Pred odstránením účtu niektoré úlohy dokončite alebo preraďte.",
       "agentRunAnonymizedRefusal": "Agent číta vaše dokumenty tak, ako sú, takže správu preň nemožno anonymizovať. Odošlite ju bez anonymizácie.",
       "aiConfigDecisionInvalid": "Konfigurácia rozhodovacieho modelu je neplatná. Skontrolujte poskytovateľa a model.",
@@ -554,9 +641,11 @@
       "aiProviderTaskUnsupported": "Nastavený poskytovateľ AI túto úlohu nedokáže vykonať. Vyberte poskytovateľa, ktorý ju dokáže vykonať.",
       "aiUnknown": "Požiadavka AI zlyhala. Skúste to znova.",
       "alreadyOrganizationMember": "Táto osoba už je členom tejto organizácie.",
-      "anonymizationTermConflict": "Niektorý pojem sa zhoduje s inou položkou zoznamu, len má iný zápis. Vynechajte ho alebo najprv odstráňte druhú položku.",
-      "anonymizationTermLimitReached": "Zoznam dosiahol limit pojmov. Odstráňte pojmy, ktoré už nepotrebujete, alebo ich pridajte menej.",
+      "anonymizationTermConflict": "Jedna z položiek už v zozname je, len s iným zápisom. Vynechajte ju alebo najprv odstráňte tú pôvodnú.",
+      "anonymizationTermLimitReached": "Toľko položiek sa do zoznamu nezmestí. Odstráňte tie, ktoré už nepotrebujete, alebo ich pridajte menej.",
       "browserSiteGrantLimitReached": "Povoliť možno najviac 100 webov. Najprv niektorý odoberte v Nastaveniach, v časti Pripojenia.",
+      "chatCommentMentionNotReader": "Označiť možno len toho, kto už tento chat môže otvoriť. Odstráňte meno a skúste to znova.",
+      "chatMessageNotFound": "Táto správa už v chate nie je.",
       "chatQueueSenderFull": "V tomto chate už čaká toľko vašich správ, koľko môže mať jeden človek. Počkajte, kým sa niektoré odošlú.",
       "chatShareAlreadyParticipant": "Tento chat je už s touto osobou zdieľaný.",
       "chatShareCoworkUnavailableForLocalRun": "Tento chat beží na počítači, takže ho možno zdieľať len na čítanie. Aby sa v ňom dalo spolupracovať, spustite ho v cloude.",
@@ -581,14 +670,16 @@
       "clauseDirectivesInvalid": "Prepojené ustanovenie obsahuje neplatné direktívy. Pred vyplnením vzoru ustanovenie opravte.",
       "clauseDirectivesInvalidDetails": "Ustanovenie {clauseName} na pozícii {slotName} obsahuje neplatné direktívy. Otvorte editor ustanovenia, opravte uvedené odseky a znova vyplňte vzor.",
       "clauseDirectivesOverrideInvalidDetails": "Prepísané ustanovenie {clauseName} na pozícii {slotName} obsahuje neplatné direktívy. Pred ďalším vyplnením opravte prepísané znenie v tomto vyplnení.",
+      "commentMentionDocumentClosed": "Dokument už nie je otvorený na úpravy, takže sa označení ľudia o komentári nedozvedeli. Otvorte ho znova a označte ich v novom komentári.",
+      "commentMentionNoAccess": "Niekto z označených ľudí nemôže otvoriť tento spis. Odstráňte jeho meno alebo mu dajte prístup a skúste to znova.",
       "correspondenceSourceChanged": "Táto korešpondencia sa medzitým zmenila. Načítajte stránku znova a akciu zopakujte.",
       "deeplKeyRejected": "Uložený kľúč DeepL bol odmietnutý. Nahraďte ho v nastaveniach organizácie.",
       "deeplQuotaExceeded": "Limit znakov DeepL pre túto organizáciu bol vyčerpaný.",
       "disposableEmailNotAllowed": "Dočasné e-mailové adresy nie sú povolené. Použite trvalú e-mailovú adresu.",
+      "documentMaskOverLimit": "Dokument je príliš dlhý a stella v ňom nestihla vyhľadať všetky mená a slová, ktoré vaša organizácia vždy anonymizuje. Odstráňte zo zoznamu tie, ktoré už nepotrebujete, alebo dokument rozdeľte.",
       "encryptedContent": "Obsah šifrovaného dokumentu nie je možné extrahovať. Odstráňte zo súboru heslo a skúste to znova.",
       "filePropertyTypeImmutable": "Typ súborovej vlastnosti nie je možné zmeniť. Ponechajte existujúci typ; pre iné hodnoty vytvorte vlastnú vlastnosť.",
       "fileSecurityRejected": "Súbor neprešiel bezpečnostnou kontrolou. Odstráňte označený obsah a nahrajte upravenú kópiu.",
-      "flowReviewStepChanged": "Tento krok kontroly už nie je otvorený. Skôr než rozhodnete, pozrite si aktuálny krok pracovného postupu.",
       "forbidden": "Na túto akciu nemáte oprávnenie.",
       "hostedCheckoutOpen": "Pre túto organizáciu je už otvorená objednávka. Dokončite ju alebo začnite novú, keď vyprší.",
       "hostedSubscriptionLive": "Táto organizácia už má predplatné. Zmeňte ho v časti Spravovať hostované využitie.",
@@ -604,21 +695,23 @@
       "invoiceBuyerNameMissing": "Chýba názov klienta.",
       "invoiceBuyerVatIdMissing": "Faktúra s prenesením daňovej povinnosti vyžaduje IČ DPH klienta.",
       "invoiceExemptionReasonMissing": "Každá položka oslobodená od dane potrebuje právny dôvod oslobodenia.",
-      "invoiceNumberSeriesMissing": "Nastavte predvolený číselný rad pre faktúry v nastaveniach organizácie v časti Číselné rady a potom faktúru vystavte.",
+      "invoiceNumberSeriesMissing": "Nastavte predvolený číselný rad pre faktúry v nastaveniach fakturácie a potom faktúru vystavte.",
       "invoiceOriginalMissing": "Dobropis musí odkazovať na vystavenú faktúru, ktorú opravuje.",
       "invoiceSellerAddressMissing": "Profil dodávateľa potrebuje úplnú adresu: ulicu, mesto a krajinu.",
       "invoiceSellerLogoUnreadable": "Logo profilu dodávateľa nemožno načítať. Nahrajte ho znova alebo ho v profile dodávateľa odstráňte.",
       "invoiceSellerNameMissing": "Profil dodávateľa nemá uvedený oficiálny názov.",
-      "invoiceSellerProfileMissing": "Pridajte profil dodávateľa v nastaveniach organizácie v časti Fakturačné profily a potom faktúru vystavte.",
+      "invoiceSellerProfileMissing": "Vyberte pre faktúru profil dodávateľa. Ak žiadny nemáte, pridajte ho v nastaveniach organizácie v časti Fakturačné profily.",
       "invoiceSellerRegisterEntryMissing": "Profil dodávateľa nemá uvedený zápis v registri ani registráciu v advokátskej komore.",
       "invoiceSellerRegistrationIdMissing": "Profil dodávateľa nemá uvedené IČO.",
       "invoiceSellerTaxIdMissing": "Profil dodávateľa nemá platné daňové identifikačné číslo (NIP).",
       "invoiceSellerVatIdMissing": "Profil dodávateľa nemá uvedené IČ DPH.",
       "invoiceTaxableSupplyDateMissing": "Faktúra nemá uvedený dátum dodania.",
+      "invoiceTransitionUnavailable": "Aktuálny stav faktúry túto akciu neumožňuje.",
       "legalHoldActive": "Vymazanie je zablokované, pretože tieto záznamy musia byť zachované.",
       "legalSourceEntityLimitReached": "Tento spis dosiahol limit položiek, preto dokument nebolo možné vytvoriť.",
       "legalSourceFilePropertyMissing": "V tomto spise chýba vlastnosť súboru, preto dokument nebolo možné vytvoriť.",
       "letterheadNotApplied": "Hlavičkový papier sa nepodarilo pridať. Skontrolujte hlavičky a päty alebo vypnite hlavičkový papier a skúste to znova.",
+      "libraryTitlePageUnreadable": "Prvé strany tohto súboru neobsahujú čitateľný text. Osoby zadajte ručne.",
       "localRunAnonymizedRefusal": "Programovací agent vo vašom počítači číta vaše dokumenty tak, ako sú, takže správu preň nemožno anonymizovať. Odošlite ju bez anonymizácie.",
       "matterContactCapacityExceeded": "Tento spis obsahuje viac kontaktov, než možno zobraziť. Odstránením viditeľných prepojení s kontaktmi zobrazíte zostávajúce kontakty.",
       "matterContactCapacityReached": "Tento spis dosiahol limit kontaktov. Pred pridaním ďalšieho kontaktu odstráňte jedno prepojenie s kontaktom.",
@@ -680,6 +773,8 @@
       "sharepointSyncUnavailable": "Udržiavanie súborov aktuálnych podľa SharePointu a OneDrive nie je k dispozícii.",
       "sharepointThrottled": "Microsoft obmedzuje počet požiadaviek. Skúste to čoskoro znova.",
       "sharepointWriteNotGranted": "Ukladanie do SharePointu a OneDrive nie je pre váš účet Microsoft ani vašu organizáciu povolené.",
+      "signalDeadlineDateFixed": "Použite navrhovaný dátum lehoty.",
+      "signalDueDateNotApplicable": "Odstráňte dátum splnenia. Touto akciou nevytvoríte úlohu ani lehotu.",
       "skillFromChatAnonymizedThread": "Z anonymizovanej konverzácie zatiaľ nemožno vytvoriť zručnosť.",
       "skillFromChatEmptyThread": "Táto konverzácia zatiaľ neobsahuje nič, z čoho by sa dala vytvoriť zručnosť.",
       "skillFromChatLocalRunThread": "Táto konverzácia beží na vašom počítači, preto sa z nej zručnosť v cloude nevytvára.",
@@ -691,23 +786,30 @@
       "ssoAlreadyReviewed": "Táto žiadosť už bola schválená alebo zamietnutá.",
       "ssoDomainAlreadyExists": "Táto doména už je pridaná.",
       "ssoDomainDnsFailed": "Dopyt do DNS zlyhal. Skúste to znova o pár minút.",
+      "ssoDomainLimitReached": "Limit domén je vyčerpaný. Najprv odstráňte doménu, ktorú už nepoužívate.",
       "ssoDomainVerifiedElsewhere": "Túto doménu už overila iná organizácia.",
       "ssoInvalidConfig": "Nastavenie pripojenia nie je platné. Skontrolujte hodnoty od poskytovateľa identity.",
       "ssoInvalidUrl": "Zadajte platnú adresu https.",
       "ssoLastProviderWhileRequired": "Toto je posledný poskytovateľ identity a SSO je vyžadované. Najprv nastavte SSO ako možnosť.",
+      "ssoMemberLimitReached": "Vaša organizácia už má najvyšší možný počet členov. Ak chcete schváliť ďalšieho človeka, niekoho odoberte.",
       "ssoMembersNotSignedIn": "Niektorí členovia sa zatiaľ neprihlásili cez SSO. Kým bude možné SSO vyžadovať, musí sa cez neho každý raz prihlásiť.",
       "ssoOidcInvalidDocument": "Adresa nevrátila platnú konfiguráciu OpenID Connect.",
       "ssoOidcIssuerMismatch": "Vydavateľ v konfigurácii poskytovateľa nezodpovedá zadanej adrese.",
       "ssoOidcUnsupportedIssuer": "Tento poskytovateľ identity nie je podporovaný.",
+      "ssoProviderInUseWhileRequired": "Niektorí členovia sa môžu prihlásiť len cez tohto poskytovateľa a SSO je vyžadované. Najprv nastavte SSO ako možnosť.",
+      "ssoProviderLimitReached": "Limit poskytovateľov identity je vyčerpaný. Najprv odstráňte poskytovateľa, ktorého už nepoužívate.",
       "ssoProviderRequired": "Kým začnete SSO vyžadovať, pripojte poskytovateľa identity.",
       "ssoProviderUnreachable": "Poskytovateľa identity sa nepodarilo kontaktovať. Skúste to znova o chvíľu.",
+      "ssoRequestProviderRemoved": "Poskytovateľ identity, cez ktorého sa tento človek prihlásil, bol odobratý. Žiadosť zamietnite a pošlite mu pozvánku.",
       "ssoSamlMetadataInvalidDocument": "Súbor ani adresa neobsahujú platné metadáta SAML.",
       "ssoSeatLimitReached": "Limit miest je vyčerpaný. Na schválenie ďalších ľudí ho zvýšte.",
+      "ssoSignInMethodRequired": "Vaša organizácia vyžaduje SSO a inak sa do nej prihlásiť nemôžete. Požiadajte správcu, aby najprv nastavil SSO ako možnosť.",
       "usageLimitExceeded": "Bol dosiahnutý limit používania.",
       "validationInvalid": "Pole obsahuje hodnotu, ktorú nemožno uložiť.",
       "validationRequired": "Povinné pole je prázdne.",
       "validationTooLong": "Príliš dlhé: použite najviac {limit, number} znakov.",
       "validationTooShort": "Príliš krátke: použite aspoň {limit, number} znakov.",
+      "vatRateMissing": "K dátumu dodania na faktúre neplatí žiadna sadzba DPH. Pridajte ju v nastaveniach organizácie v časti Sadzby DPH a skúste to znova.",
       "versionConflict": "Niekto iný to počas vašej úpravy zmenil. Načítajte znova aktuálnu verziu."
     },
     "failedToChangeViewType": "Zmena typu zobrazenia sa nepodarila",
@@ -722,13 +824,12 @@
     "failedToSaveTemplate": "Vzor sa nepodarilo uložiť",
     "failedToStartWorkflow": "Nepodarilo sa spustiť pracovný postup",
     "matterNotFound": "Spis sa nenašiel",
+    "printFailed": "Dokument sa nepodarilo vytlačiť",
     "uploadFailed": "Nahrávanie zlyhalo"
   },
   "feedback": {
     "area": "Oblasť",
     "areas": {
-      "desktop": "Desktopová aplikácia",
-      "legislation": "Legislatíva",
       "mcpCli": "MCP a CLI",
       "other": "Niečo iné",
       "webApp": "Webová aplikácia"
@@ -786,10 +887,11 @@
     "starts_with": "začína na"
   },
   "guidance": {
-    "notCaseLaw": "Metodický dokument vydaný regulátorom. Nejde o súdne rozhodnutie.",
+    "notCaseLaw": "Usmernenie regulátora, nie súdne rozhodnutie",
     "openAtPublisher": "Otvoriť u vydavateľa",
     "source": "Zdroj: {attribution}",
-    "textUnavailable": "Text tohto dokumentu tu nie je k dispozícii. Prečítajte si ho u vydavateľa."
+    "textUnavailable": "Text tohto dokumentu tu nie je k dispozícii. Prečítajte si ho u vydavateľa.",
+    "title": "Usmernenie"
   },
   "navigation": {
     "chat": "Chat",
@@ -826,10 +928,12 @@
   "routeError": {
     "backToMatters": "Späť na spisy",
     "copyReference": "Kopírovať referenciu chyby",
-    "descriptionAdministrator": "Skúste to znova. Ak problém pretrváva, vráťte sa k svojim spisom alebo kontaktujte správcu s nižšie uvedenou referenciou.",
-    "descriptionNone": "Skúste to znova. Ak problém pretrváva, vráťte sa k svojim spisom.",
-    "descriptionReport": "Skúste to znova. Ak problém pretrváva, vráťte sa k svojim spisom alebo ho nahláste s nižšie uvedenou referenciou.",
+    "descriptionAdministrator": "Skúste to o chvíľu znova. Ak sa to opakuje, pošlite správcovi referenciu z časti Detaily.",
+    "descriptionNone": "Skúste to o chvíľu znova.",
+    "descriptionReport": "Skúste to o chvíľu znova. Ak sa to opakuje, nahláste to v časti Detaily.",
     "errorReferencePending": "Počkajte, kým sa zobrazí identifikátor chyby.",
+    "notAvailable": "Táto stránka nie je dostupná",
+    "notAvailableDescription": "Bola presunutá alebo vymazaná, alebo s vami nebola zdieľaná.",
     "reference": "Referencia chyby",
     "reportProblem": "Nahlásiť problém",
     "title": "Túto stránku sa nepodarilo otvoriť"
@@ -878,6 +982,7 @@
     "noUpcomingDeadlines": "Žiadne nadchádzajúce lehoty",
     "openMatter": "Otvoriť spis <bdi>{name}</bdi>",
     "placeholder": "Vyhľadávať vo všetkých spisoch…",
+    "previewBeginningOnly": "Začiatok textu. Výskyt môže byť ďalej.",
     "previewUnavailable": "Náhľad nie je k dispozícii",
     "recentDocuments": "Nedávne dokumenty",
     "recentSearches": "Nedávne vyhľadávania",
@@ -887,16 +992,48 @@
     "registryCandidateNoOfficialRecord": "Oficiálny register pre toto číslo neobsahuje žiadny záznam",
     "registryChoose": "Vyberte obchodný register",
     "registryCredentialAskAdmin": "Požiadajte správcu organizácie o nastavenie prístupu k tomuto registru.",
+    "registryCredentialRemove": "Odstrániť prístup",
+    "registryCredentialRemoveConsequence": "Odstráni sa pre všetkých vo vašej organizácii. Na ďalšie použitie ho bude potrebné zadať znova.",
+    "registryCredentialRemoveTitle": "Odstrániť uložený prístup k tomuto registru?",
     "registryCredentialSaved": "Prístup k registru bol uložený",
     "registryCredentialSharedHint": "Bezpečne uložené pre všetkých kolegov v organizácii.",
     "registryCredentialUserAgent": "Kontaktné údaje pre SEC",
     "registryCredentialUserAgentHint": "Zadajte názov organizácie a kontaktný e-mail. Údaje sa bezpečne uložia pre všetkých kolegov v organizácii.",
     "registryDetails": {
+      "actingClause": "Spôsob konania",
+      "companiesHouseStatus": {
+        "administration": "Pod správou insolvenčného správcu",
+        "closed": "Uzavretá",
+        "convertedClosed": "Premenená alebo uzavretá",
+        "dissolved": "Zaniknutá",
+        "insolvencyProceedings": "V insolvenčnom konaní",
+        "liquidation": "V likvidácii",
+        "receivership": "Pod nútenou správou",
+        "registered": "Zapísaná",
+        "removed": "Vymazaná z registra",
+        "unknown": "Neznámy stav",
+        "voluntaryArrangement": "Dobrovoľné vyrovnanie"
+      },
+      "companyDetails": "Údaje o spoločnosti",
+      "copyWording": "Kopírovať znenie",
+      "courtFile": "Spisová značka",
+      "dissolved": "Dátum zániku",
+      "editFormat": "Upraviť formát",
       "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné",
+      "entered": "Dátum zápisu",
+      "established": "Dátum vzniku",
+      "hideAddressParts": "Skryť časti adresy",
       "informationalExtract": "Register tento výpis zverejňuje len ako informatívny, nejde o úradný záznam.",
+      "legalForm": "Právna forma",
       "licenceNumber": "Číslo licencie",
+      "nothingListed": "Bez záznamu: {registers}",
+      "openInRegister": "Otvoriť v registri",
+      "register": "Zdrojový register",
+      "shareCapital": "Základné imanie",
+      "showAddressParts": "Zobraziť časti adresy",
+      "statutoryBodies": "Štatutárne orgány",
       "tradeLicence": "Živnosť",
-      "tradeLicencesAbsent": "ARES neuvádza žiadne živnosti.",
+      "tradeLicences": "Živnosti",
       "tradeRegisterUnavailable": "Údaje zo živnostenského registra sú dočasne nedostupné."
     },
     "registryKrsHint": "KRS vyhľadáva podľa registračného čísla, nie podľa názvu spoločnosti. Zadajte desaťmiestne číslo KRS vrátane úvodných núl (napr. 0000006865).",
@@ -938,8 +1075,23 @@
     }
   },
   "session": {
+    "ended": "Vaše prihlásenie sa skončilo",
+    "endedDescription": "Po prihlásení sa vrátite na túto stránku.",
     "expired": "Vaše prihlásenie vypršalo",
     "expiredDescription": "Prihláste sa na novej karte. To, čo ste napísali, na tejto stránke zostane.",
+    "noOrganization": {
+      "description": "Váš text tu zostal. Ak ho potrebujete, skopírujte si ho, skôr než budete pokračovať.",
+      "title": "Na tejto stránke už nemôžete nič uložiť"
+    },
+    "otherOrganization": {
+      "continueIn": "Pokračovať v organizácii {organization}",
+      "stillShown": "Táto stránka stále patrí organizácii {organization}. Čo ste napísali, tu zostáva. Ak v nej chcete pokračovať, prepnite späť.",
+      "switchBack": "Prepnúť späť",
+      "switchBackFailed": "Prepnutie späť sa nepodarilo",
+      "title": "V tomto prehliadači je teraz otvorená iná organizácia",
+      "unsaved": "Zmena sa neuložila. Čo ste napísali, zostáva na tejto stránke.",
+      "unsavedUntilSwitchBack": "Zmena sa neuložila. Čo ste napísali, zostáva na tejto stránke. Ak to chcete uložiť, prepnite späť na organizáciu {organization} a uložte to znova."
+    },
     "rateLimitExceeded": "Príliš veľa pokusov. Skúste to znova neskôr.",
     "reauthenticationRequired": "Ak chcete pokračovať v tejto akcii, prihláste sa znova.",
     "signIn": "Prihlásiť sa",
@@ -952,7 +1104,8 @@
       "setUp": "Nastaviť dvojfaktorové overovanie",
       "setupRequiredDescription": "Táto organizácia vyžaduje dvojfaktorové overovanie. Ak chcete pokračovať, nastavte si overovaciu aplikáciu. Vašich ostatných organizácií sa to netýka.",
       "setupRequiredTitle": "Vyžaduje sa dvojfaktorové overovanie"
-    }
+    },
+    "unfinishedWork": "Ukladanie alebo nahrávanie na tejto stránke sa nedokončilo. Ak teraz odídete, môžete prísť o neuloženú prácu."
   },
   "success": {
     "aiConfigDeleted": "Konfigurácia AI odstránená",
@@ -964,7 +1117,6 @@
     "folderCreated": "Priečinok vytvorený",
     "invitationCanceled": "Pozvánka zrušená",
     "invitationResent": "Pozvánka znovu odoslaná",
-    "invitationSent": "Pozvánka odoslaná",
     "matterNumberingUpdated": "Číslovanie spisov aktualizované",
     "memberAdded": "Člen pridaný",
     "memberRemoved": "Člen odstránený",
@@ -985,7 +1137,6 @@
   },
   "validation": {
     "invalidEmail": "Zadajte platnú e-mailovú adresu.",
-    "organizationNameRequired": "Názov organizácie je povinný",
-    "slugFormat": "Slug smie obsahovať iba malé písmená, čísla a pomlčky"
+    "organizationNameRequired": "Názov organizácie je povinný"
   }
 }

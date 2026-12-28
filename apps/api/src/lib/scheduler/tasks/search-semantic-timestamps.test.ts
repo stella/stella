@@ -5,6 +5,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import type { rootDb } from "@/api/db/root";
 import { toSafeId } from "@/api/lib/branded-types";
+import { logger } from "@/api/lib/observability/logger";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -20,12 +21,16 @@ const { repairSearchSemanticTimestamps } =
   await import("@/api/lib/scheduler/tasks/search-semantic-timestamps");
 
 const runRepair = async (
-  options: Omit<Parameters<typeof repairSearchSemanticTimestamps>[0], "db">,
+  options: Omit<
+    Parameters<typeof repairSearchSemanticTimestamps>[0],
+    "db" | "logger"
+  >,
 ) =>
   await repairSearchSemanticTimestamps({
     ...options,
     db: asTestRaw<Pick<typeof rootDb, "execute">>({ execute: executeMock }),
     indexEntity: upsertSearchDocumentMock,
+    logger,
   });
 
 let analytics: RecordingAnalytics;
@@ -318,6 +323,22 @@ test("does not touch durable state after cancellation", async () => {
 
   expect(outcome).toEqual({ status: "aborted" });
   expect(executeMock).not.toHaveBeenCalled();
+});
+
+test("starts at the first entity when the stored cursor is no entity id", async () => {
+  const outcome = await runRepair({
+    jobId: "search.repairSemanticTimestamps.v2",
+    leaseToken: "runner#lease-1",
+    payload: { cursor: "not-a-cursor", pass: "repair" },
+    signal: new AbortController().signal,
+  });
+
+  expect(outcome).toEqual({ status: "restart" });
+  const pageQuery = new PgDialect().sqlToQuery(
+    executeMock.mock.calls.at(0)?.at(0) ?? sql``,
+  );
+  expect(pageQuery.sql).toContain("WHERE TRUE");
+  expect(pageQuery.params).not.toContain("not-a-cursor");
 });
 
 test("does not checkpoint after cancellation during a bounded reindex", async () => {

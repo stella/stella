@@ -5,6 +5,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { useMountEffect } from "@stll/ui/effects";
 import { ListEmpty } from "@stll/ui/list";
 import {
@@ -14,7 +15,6 @@ import {
 } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type {
   LearnFromEditsChoice,
@@ -53,8 +53,10 @@ export const DictationLearnedFixes = ({
 }) => {
   const t = useTranslations("dictation.learned");
   const tSettings = useTranslations("settings");
+  const tClipboard = useTranslations("clipboard");
+  const tClipboardSettings = useTranslations("clipboardSettings");
   const [stored, setStored] = useState<Stored>({ status: "reading" });
-  const [deleting, setDeleting] = useState<"idle" | "asking">("idle");
+  const [deleting, setDeleting] = useState(false);
   const ids = settingsRowIds(ROW_ID);
   const storedFixes = stored.status === "read" ? stored.fixes : NO_FIXES;
   const {
@@ -62,7 +64,10 @@ export const DictationLearnedFixes = ({
     change,
     failed,
     values: all,
-  } = useSettingChanges<LearnedFix[], `fix:${string}` | "delete">(storedFixes);
+  } = useSettingChanges<LearnedFix[], `fix:${string}` | "delete">(storedFixes, {
+    // Each switch and the deletion of them all write the same list.
+    queueOf: () => "fixes",
+  });
 
   const read = async () => {
     setStored(await readLearned());
@@ -108,7 +113,12 @@ export const DictationLearnedFixes = ({
     <SettingsSection title={t("group")}>
       <SettingsRow
         description={t("description", { shortcut })}
-        footer={<LearnedProblem failed={failed !== null} stored={stored} />}
+        footer={
+          <LearnedProblem
+            failed={failed !== null && failed !== "delete"}
+            stored={stored}
+          />
+        }
         id={ROW_ID}
         title={t("title")}
       >
@@ -154,27 +164,33 @@ export const DictationLearnedFixes = ({
         <li className="px-4 py-2.5">
           <Button
             aria-describedby={ids.description}
-            onClick={() => setDeleting("asking")}
+            onClick={() => setDeleting(true)}
             variant="outline"
           >
             {t("delete")}
           </Button>
-          {deleting === "asking" ? (
-            <ConfirmDialog
-              description={t("deleteConfirmation")}
-              onClose={() => setDeleting("idle")}
-              onConfirm={() => {
-                setDeleting("idle");
-                void act(
-                  "delete",
-                  save(async () => invoke<unknown>("dictation_learned_delete")),
-                );
-              }}
-              title={t("delete")}
-            />
-          ) : null}
         </li>
       )}
+      {/* The list can empty before the delete answers: the question stays
+          until it has its answer. */}
+      <DestructiveConfirm
+        cancelLabel={tClipboard("cancel")}
+        confirmLabel={t("delete")}
+        description={t("deleteConfirmation")}
+        describeFailure={() => tClipboardSettings("errorSave")}
+        onConfirm={async () => {
+          const deleted = await act(
+            "delete",
+            save(async () => invoke<unknown>("dictation_learned_delete")),
+          );
+          return deleted
+            ? "done"
+            : { type: "failed", message: tClipboardSettings("errorSave") };
+        }}
+        onOpenChange={setDeleting}
+        open={deleting}
+        title={t("delete")}
+      />
     </SettingsSection>
   );
 };

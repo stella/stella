@@ -52,12 +52,17 @@ describe("activity contract", () => {
     expect(Object.keys(STOP_REASON_KEYS).toSorted()).toEqual(
       Object.keys(contract.stopReasons).toSorted(),
     );
+    const labels = Object.keys(english.activity.stopReason);
     for (const [reason, key] of Object.entries(STOP_REASON_KEYS)) {
-      expect<string>(key).toBe(`stopReason.${reason}`);
+      // The one reason each system words its own way.
+      const wordings =
+        reason === "keychainNotAnswering"
+          ? [`${reason}Mac`, `${reason}Pc`]
+          : [reason];
+      expect(wordings.map((name) => `stopReason.${name}`)).toContain(key);
+      expect(labels).toEqual(expect.arrayContaining(wordings));
     }
-    expect(Object.keys(english.activity.stopReason).toSorted()).toEqual(
-      Object.keys(contract.stopReasons).toSorted(),
-    );
+    expect(labels).toHaveLength(Object.keys(contract.stopReasons).length + 1);
     expect(english.activity.stopReason.samplerStalled).toBe(
       "Activity stopped responding",
     );

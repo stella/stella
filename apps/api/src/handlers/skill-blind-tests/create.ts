@@ -27,6 +27,10 @@ import {
   blindTestModelByName,
   resolveBlindTestModel,
 } from "@/api/lib/skill-blind-tests/answer-model";
+import type {
+  BLIND_TEST_MODEL_TASK,
+  BLIND_TEST_USAGE_ACTION,
+} from "@/api/lib/skill-blind-tests/contract";
 import { loadBlindDocuments } from "@/api/lib/skill-blind-tests/documents";
 import {
   buildChatReadMatter,
@@ -198,8 +202,8 @@ export const createStartSkillBlindTest = ({
       const authorization = yield* Result.await(
         authorizeHandlerRunSize({
           metering: {
-            actionType: "subagent",
-            modelTask: "chat",
+            actionType: "subagent" satisfies typeof BLIND_TEST_USAGE_ACTION,
+            modelTask: "chat" satisfies typeof BLIND_TEST_MODEL_TASK,
           },
           estimatedUnits,
           confirmedUnits: body.confirmedUnits,

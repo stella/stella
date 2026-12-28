@@ -143,6 +143,7 @@ const startServer = async (
   await docker(
     [
       "run",
+      "--pull=never",
       "--detach",
       "--name",
       containerName,
@@ -219,6 +220,7 @@ const probeRejectedCredential = async (
   await docker(
     [
       "run",
+      "--pull=never",
       "--rm",
       "--network",
       NETWORK ?? "",

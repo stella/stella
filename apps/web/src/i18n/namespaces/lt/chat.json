@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Gaunama prieiga",
-    "accessReadSearch": "Skaitymo ir paieškos prieiga",
     "approve": "Patvirtinti",
     "codeLabel": "Įveskite agento rodomą kodą",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Skaitymas ir paieška",
     "connectedDescription": "Norėdami tęsti, grįžkite prie savo agento.",
     "connectedTitle": "Jūsų agentas prijungtas",
-    "description": "Dirbtinio intelekto agentas jūsų vardu prašo prieigos prie jūsų stella darbo srities. Patvirtinkite tik tuo atveju, jei tai pradėjote jūs.",
+    "description": "stella nežino šios programėlės pavadinimo. Patvirtinkite tik kodą, kurio prašėte patys.",
     "error": "Kažkas nepavyko. Bandykite dar kartą.",
     "errorExpired": "Šios užklausos galiojimas baigėsi. Iš naujo pradėkite ryšį iš savo agento.",
     "errorInvalid": "Šis kodas atrodo neteisingas. Patikrinkite jį ir bandykite dar kartą.",
@@ -53,7 +51,8 @@
     "rewriting": "Tekstas performuluojamas…"
   },
   "aiDisclosure": {
-    "caseLaw": "DI parengtas teismų sprendimų santraukas, pastabas ir analizes generuoja stella; teismai jų nėra patvirtinę ir jos neatspindi pačių teismų argumentacijos. Tai pagalbinės priemonės teisės specialistams, o oficialiu ir lemiamu šaltiniu išlieka sprendimo tekstas."
+    "caseLaw": "DI parengtas teismų sprendimų santraukas, pastabas ir analizes generuoja stella; teismai jų nėra patvirtinę ir jos neatspindi pačių teismų argumentacijos. Tai pagalbinės priemonės teisės specialistams, o oficialiu ir lemiamu šaltiniu išlieka sprendimo tekstas.",
+    "title": "Parašė DI"
   },
   "capabilityActions": {
     "aiMissing": "DI nesukonfigūruotas.",
@@ -197,6 +196,12 @@
       "externalMcpDescription": "Bus išsiųsta tik šiam įrankio iškvietimui reikalinga informacija.",
       "externalMcpQuestion": "Ar stella gali siųsti šią užklausą teikėjui {provider}?",
       "externalMcpToolQuestion": "Ar stella gali paleisti įrankį „{tool}“ teikėjo {provider} sistemoje?",
+      "memory": {
+        "noMatter": "Nebus išsaugota: šis pokalbis neturi bylos",
+        "onlyYou": "Mano pastabos, matomos tik jums",
+        "replaces": "Pakeičia",
+        "savedIn": "Išsaugoma skiltyje"
+      },
       "searchAllPastChatsDescription": "Bus ieškoma ir jūsų pokalbiuose apie kitas bylas.",
       "searchAllPastChatsQuestion": "Ieškoti visuose jūsų pokalbiuose?",
       "uploadedDocumentPlaceholder": "(įkeltas dokumentas)"
@@ -212,6 +217,10 @@
       "placeholder": "Jūsų atsakymas",
       "replyPlaceholder": "Atsakykite arba pasirinkite variantą viršuje",
       "rerun": "Vykdyti iš naujo nuo čia",
+      "rerunRefused": "Naujas jūsų atsakymas nebuvo priimtas. Pokalbyje dabar rodoma tai, kas išsaugota; bandykite dar kartą.",
+      "rerunRefusedHistoryChanged": "Pokalbis pasikeitė, kol buvo siunčiamas naujas atsakymas. Dabar rodoma tai, kas išsaugota; išsiųskite atsakymą dar kartą.",
+      "rerunRefusedTargetMissing": "Šio klausimo pokalbyje nebėra, todėl į jį atsakyti iš naujo negalima.",
+      "rerunRefusedTurnRunning": "Naujo atsakymo negalima išsiųsti, kol pokalbyje rengiamas atsakymas. Bandykite dar kartą, kai jis bus baigtas.",
       "submit": "Pateikti atsakymus",
       "waitsForOthers": "Laukiama kitų jūsų atsakymų"
     },
@@ -267,6 +276,14 @@
     "chatAbout": "Įterpti į DI pokalbį",
     "choosePromptImprovementStrategy": "Užklausos tobulinimo parinktys",
     "commandsSection": "Komandos",
+    "comments": {
+      "cannotOpenYet": "{names}: dar nėra prieigos prie šio pokalbio.",
+      "earlierVersion": "Komentarai apie ankstesnę atsakymo versiją",
+      "notSharedYet": "Dar nebendrinama",
+      "onlyPeople": "Jūsų komentarą gali perskaityti visi, turintys prieigą prie šio pokalbio. Komentaras nesiunčiamas DI.",
+      "shareAndComment": "Bendrinti peržiūrai ir komentuoti",
+      "shareExplained": "Bendrinant matomas visas pokalbis, taip pat ir vėlesnės žinutės. DI čia nebenaudos jūsų asmeninės atminties ir jungčių."
+    },
     "composer": {
       "waitForChat": "Palaukite, kol pokalbyje bus galima išsiųsti žinutę."
     },
@@ -388,6 +405,8 @@
     "dictationDenied": "Diktavimui reikia mikrofono. Leiskite jį šiai svetainei savo naršyklėje.",
     "dictationFailed": "Įrašo nepavyko transkribuoti. Bandykite dar kartą.",
     "dictationFinish": "Baigti diktuoti",
+    "dictationMicrophoneEnded": "Mikrofonas nustojo veikti. Tai, kas jau įrašyta, transkribuojama.",
+    "dictationMicrophoneMuted": "Mikrofonas nutildytas. Įjunkite jį, kad galėtumėte diktuoti toliau.",
     "dictationNoMicrophone": "Mikrofonas nerastas. Prijunkite mikrofoną ir bandykite dar kartą.",
     "dictationSilent": "Kalbos negirdėti.",
     "dictationTranscribing": "Transkribuojama…",
@@ -418,6 +437,12 @@
     "extractingContent": "Turinio ištraukimas…",
     "fileThreadRebound": "Šio failo pokalbis jau pradėtas kitoje sesijoje. Jūsų žinutė išsaugota; išsiųskite ją dar kartą.",
     "fileTooLarge": "Failas viršija {maxSize} limitą",
+    "filesRefused": {
+      "title": "{count, plural, one {# failas nepridėtas} few {# failai nepridėti} many {# failo nepridėta} other {# failų nepridėta}}",
+      "tooLarge": "Failas negali būti didesnis nei {maxSize}.",
+      "tooMany": "Prie vienos žinutės galima pridėti iki {count} failų.",
+      "unreadable": "stella negali perskaityti tokio tipo failų."
+    },
     "focusSuggestion": "Fokusuoti pasiūlymą: {topic}",
     "folioCitationFallback": "{n} p.",
     "forkFromHere": "Pradėti naują pokalbį nuo čia",
@@ -440,8 +465,7 @@
         "powerpoint": "Pateiktis",
         "text": "Tekstinis failas",
         "word": "Word dokumentas"
-      },
-      "showLess": "Rodyti mažiau"
+      }
     },
     "generatedView": "Sugeneruotas vaizdas",
     "generatedViewDrill": "Ieškok sprendimų pagal teismo filtrą {court} ir metus {year}.",
@@ -451,7 +475,8 @@
     "history": {
       "matterUnavailable": "Ši byla nepasiekiama",
       "older": "Senesni",
-      "previous7Days": "Ankstesnės 7 dienos"
+      "previous7Days": "Ankstesnės 7 dienos",
+      "search": "Ieškoti pokalbių"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -527,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {ir dar # failas} few {ir dar # failai} many {ir dar # failo} other {ir dar # failų}}",
       "approvalPaths": "Failai ir aplankai",
       "approvalScopeUnknown": "Nežinoma, kuriuos failus tai paliečia ir ką dar leidžia.",
+      "backgroundStopFailed": "{count, plural, one {Nepavyko sustabdyti # foninės užduoties} few {Nepavyko sustabdyti # foninių užduočių} many {Nepavyko sustabdyti # foninės užduoties} other {Nepavyko sustabdyti # foninių užduočių}}",
+      "backgroundStopUndelivered": "Jūsų kompiuteris atsijungė nepatvirtinęs sustabdymo. {count, plural, one {Jame fone galbūt vis dar vykdoma # užduotis.} few {Jame fone galbūt vis dar vykdomos # užduotys.} many {Jame fone galbūt vis dar vykdoma # užduoties.} other {Jame fone galbūt vis dar vykdoma # užduočių.}}",
+      "backgroundStopping": "{count, plural, one {Stabdoma # foninė užduotis…} few {Stabdomos # foninės užduotys…} many {Stabdoma # foninės užduoties…} other {Stabdoma # foninių užduočių…}}",
       "backgroundTasks": "{count, plural, one {Fone vykdoma # užduotis} few {Fone vykdomos # užduotys} many {Fone vykdoma # užduoties} other {Fone vykdoma # užduočių}}",
       "desktopSettingsSteps": "Savo kompiuteryje programoje stella desktop atidarykite skiltį Nustatymai › Bendra › DI prenumeratos.",
+      "errorAccessEnded": "Jūsų prieiga prie šio pokalbio bylos arba prie agentų jūsų kompiuteryje baigėsi, todėl agentas sustojo. Jei jos vis dar reikia, kreipkitės į administratorių.",
       "errorActionsUnchecked": "Programavimo agentas jūsų kompiuteryje negalėjo patikrinti kai kurių savo veiksmų, todėl jie nebuvo atlikti. Pasirinkite kitą parinktį meniu Leidimai, kad agentas jūsų apie juos paklaustų, ir išsiųskite dar kartą.",
       "errorFailed": "Jūsų kompiuterio agentas užbaigė šį atsakymą nenurodęs priežasties. Bandykite dar kartą.",
       "errorFolderUnavailable": "Su šiuo pokalbiu susietas aplankas jūsų kompiuteryje nepasiekiamas. Patikrinkite jį stella desktop, tada išsiųskite tai dar kartą.",
@@ -541,7 +570,9 @@
       "errorRelinked": "stella desktop jūsų kompiuteryje buvo susietas iš naujo, todėl šis atsakymas sustojo. Išsiųskite jį dar kartą.",
       "errorRestoring": "Jūsų kompiuteris dar atšaukia failų pakeitimus. Po akimirkos išsiųskite tai dar kartą.",
       "errorToolsUnavailable": "Programavimo agentas jūsų kompiuteryje negalėjo prisijungti prie programos stella įrankių, todėl šis atsakymas nebuvo vykdomas. Įsitikinkite, kad jūsų kompiuteris gali prisijungti prie programos stella, ir bandykite dar kartą.",
+      "errorTurnedOff": "Parinktis „Agentai jūsų kompiuteryje“ buvo išjungta, todėl agentas sustojo. Įjunkite ją nustatymuose ir bandykite dar kartą.",
       "errorUnavailable": "Jūsų kompiuteris nustojo apdoroti šį atsakymą. Įsitikinkite, kad stella desktop atidarytas ir prijungtas, ir bandykite dar kartą.",
+      "errorUnlinked": "Jūsų kompiuteris buvo atjungtas nuo stella, todėl jame veikęs agentas sustojo. Vėl prijunkite jį programoje stella desktop ir bandykite dar kartą.",
       "filesNotShared": "Failai, kurių nepavyko bendrinti, lieka jūsų kompiuteryje: {fileNames}",
       "folderApprovalDescription": "Leiskite {harness} dirbti jūsų kompiuterio aplanke „{folder}“. Jis gali jame skaityti, keisti ir trinti failus, o pridėti failai į jį nukopijuojami.",
       "folderApprove": "Leisti aplanke {folder}",
@@ -567,6 +598,7 @@
         "retrying": "Modelis neatsako. Programavimo agentas jūsų kompiuteryje bando dar kartą.",
         "retryingAttempt": "Modelis neatsako. Programavimo agentas jūsų kompiuteryje bando dar kartą (bandymas {attempt, number} iš {maxAttempts, number}).",
         "signInEnding": "Programavimo agentas jūsų kompiuteryje paprašys prisijungti iš naujo laikotarpiu nuo {from} iki {until}. Prisijunkite per stella desktop iki to laiko.",
+        "silent": "Programavimo agentas jūsų kompiuteryje jau kurį laiką nieko neatsiuntė. Galbūt jis vis dar dirba.",
         "skillsUnavailable": "Šiai žinutei nepavyko įkelti jūsų įgūdžių, todėl agentas dirbo be jų."
       },
       "permissionAboveLimit": "Jūsų organizacija to neleidžia",
@@ -622,7 +654,7 @@
     },
     "makeSkill": {
       "command": "Sukurti įgūdį iš šio pokalbio",
-      "drafted": "Įgūdžio juodraštis paruoštas. Peržiūrėkite jį ir tada įjunkite.",
+      "drafted": "Įgūdžio juodraštis paruoštas. Peržiūrėkite jį ir tada paskelbkite.",
       "drafting": "Rengiamas įgūdžio juodraštis iš šio pokalbio…",
       "emptyThread": "Pirmiausia išsiųskite žinutę, tada iš pokalbio bus galima sukurti įgūdį.",
       "failed": "Nepavyko sukurti įgūdžio iš šio pokalbio",
@@ -768,12 +800,14 @@
       "editNeedsComposer": "Atidarykite šį pokalbį, kad redaguotumėte eilėje esančią žinutę.",
       "heldByMember": "Eilė pristabdyta.",
       "heldComputerAway": "Laukiama jūsų kompiuterio: eilėje esančios žinutės bus išsiųstos, kai jis prisijungs.",
+      "heldComputerAwayExpired": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Tęskite eilę ir bandykite dar kartą.",
       "heldSendRefused": "Eilė pristabdyta: pirmosios žinutės išsiųsti nepavyko. Pakeiskite ją arba pašalinkite, tada tęskite.",
       "heldTurnFailed": "Eilė pristabdyta: paskutinis atsakymas nepavyko. Tęskite, kad išsiųstumėte kitą žinutę.",
       "heldTurnInterrupted": "Eilė pristabdyta: paskutinis atsakymas buvo nutrauktas. Tęskite, kad išsiųstumėte kitą žinutę.",
       "heldUsageLimit": "Eilė pristabdyta: pasiekėte naudojimo limitą. Tęskite, kai jis atsinaujins.",
       "noLongerQueued": "Šios žinutės eilėje nebėra.",
       "notSent": "Nepavyko išsiųsti",
+      "notSentComputerAway": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Norėdami bandyti dar kartą, pasirinkite „Siųsti dabar“.",
       "pause": "Pristabdyti eilę",
       "replaceDescription": "Šis pokalbis laukia jūsų atsakymo. Išsiuntus šią žinutę dabar, klausimas ar patvirtinimas, kurio jis laukia, bus atšauktas.",
       "replaceTitle": "Išsiųsti šią žinutę dabar?",
@@ -875,6 +909,7 @@
     "sendError": "Siunčiant žinutę kilo problema. Jei klaida kartojasi, susisiekite su palaikymo komanda.",
     "sendErrorActiveFileNoText": "Atidarytame faile nėra teksto, kurį stella galėtų perskaityti. Uždarykite jį arba atidarykite kitą failą.",
     "sendErrorActiveFileTooLarge": "Atidarytas failas per didelis pokalbiui. Uždarykite jį arba atidarykite mažesnį failą.",
+    "sendErrorAgentRunAtPlan": "Agento vykdymas keičia duomenis, o šis pokalbis veikia režimu „{planLevel}“. Pasirinkite „{askLevel}“ ir išsiųskite žinutę dar kartą.",
     "sendErrorAgentRunsDisabled": "Agento vykdymai čia nepasiekiami. Kreipkitės į darbo srities administratorių.",
     "sendErrorAnonymizationBlocked": "Programai stella nepavyko anonimizuoti vieno priedo, todėl niekas nebuvo išsiųsta. Pašalinkite failą arba siųskite šią žinutę be anonimizavimo.",
     "sendErrorAnonymizationFailed": "Programai stella nepavyko anonimizuoti šios žinutės, todėl niekas nebuvo išsiųsta. Po akimirkos bandykite dar kartą.",
@@ -894,6 +929,7 @@
     "sendErrorMessageEmpty": "Šioje žinutėje nėra teksto, kurį būtų galima išsiųsti. Įrašykite klausimą arba pridėkite failą ir tada išsiųskite žinutę.",
     "sendErrorModelUnavailable": "Sukonfigūruotas DI modelis nebepasiekiamas. Paprašykite darbo srities administratoriaus atnaujinti modelį organizacijos nustatymuose.",
     "sendErrorNotStarted": "Pokalbis vis dar užimtas. Šiek tiek palaukite ir bandykite dar kartą.",
+    "sendErrorPdfHiddenText": "PDF faile yra teksto, kurio nematyti, ir stella negalėjo jo praleisti. Paprašykite švarios kopijos arba siųskite žinutę be failo.",
     "sendErrorPreparationFailed": "Nepavyko paruošti žinutės. Iš naujo atidarykite pokalbį ir bandykite dar kartą.",
     "sendErrorProviderBilling": "DI teikėjas pranešė apie atsiskaitymo problemą. Susisiekite su darbo srities administratoriumi.",
     "sendErrorProviderCredentialsRejected": "DI teikėjas atmetė sukonfigūruotus prisijungimo duomenis. Paprašykite darbo srities administratoriaus patikrinti API raktą organizacijos nustatymuose.",
@@ -1059,6 +1095,8 @@
     "threadFiles": {
       "title": "Šio pokalbio failai"
     },
+    "threadGreeting": "Ko norėtumėte paklausti?",
+    "threadPlaceholder": "Įveskite klausimą",
     "tool": {
       "add_comment": "Pridedamas komentaras",
       "add_matter_member": "Pridėti bylos narį",
@@ -1079,6 +1117,7 @@
       "compare_versions": "Lyginamos versijos",
       "configure_template_fields": "Konfigūruoti šablono laukus",
       "connect_connector": "Prašoma prijungti jungtį",
+      "copy_documents_to_folder": "Kopijuojami originalūs failai",
       "counterparty_check": "Tikrinama priešinga šalis",
       "create-document": "Ruošiamas dokumentas",
       "create_matter_document": "Kuriamas dokumentas",
@@ -1254,7 +1293,6 @@
       "fetchedFrom": "iš {source}",
       "sources": "Šaltiniai",
       "toggleDescription": "Leisti modeliui šiame pokalbyje ieškoti viešajame internete ir skaityti puslapius.",
-      "toggleLabel": "Paieška internete",
       "toggleOff": "Išjungti paiešką internete",
       "toggleOn": "Įjungti paiešką internete"
     },
@@ -1320,22 +1358,32 @@
     "backToCurrent": "Grįžti į dabartinę versiją",
     "basedOnCurrent": "Sukurta iš dabartinės versijos",
     "clearComparison": "Panaikinti palyginimą",
-    "commentFromEarlierRevision": "Parašyta ankstesnei versijai",
-    "comments": "Komentarai",
-    "commentsEmpty": "Pažymėkite tekstą, kad jį pakomentuotumėte.",
+    "deleteProposal": "Ištrinti pasiūlymą",
+    "deleteProposalConsequence": "Kartu ištrinamos ir jo pastabos. Šio veiksmo negalima atšaukti.",
+    "deleteProposalTitle": "Ištrinti šį pasiūlymą?",
+    "exitFullScreen": "Išeiti iš viso ekrano režimo",
     "namesFound": "Rasti vardai ir pavadinimai: {names}",
     "noNames": "Patikrinta. Vardų ir pavadinimų nerasta.",
+    "noNoteChosen": "Pasirinkite bent vieną pastabą.",
     "noRevisions": "Versijų dar nėra",
+    "noteDeleteFailed": "Pastaba neištrinta. Bandykite dar kartą.",
+    "noteLimit": "Vienas pasiūlymas apima ne daugiau kaip {limit} pastabų. Pasirinkta: {selected} iš {open}.",
+    "noteNotPublished": "Šis tekstas dar nepaskelbtas. Pastabą galėsite pridėti jį paskelbus.",
+    "notePlaceholder": "Kas čia negerai?",
+    "noteTextChanged": "Tekstas pasikeitė nuo šios pastabos parašymo.",
+    "noteTextRepeats": "Šis tekstas paskelbtoje versijoje pasikartoja. Pažymėkite ilgesnę ištrauką.",
+    "notesEmpty": "Pažymėkite tekstą nurodymuose, pasirinkite „Pastaba“ ir parašykite, kas negerai.",
+    "proposalBeingPrepared": "Rengiamas pasiūlymas.",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Santraukos nėra",
     "proposals": "Pakeitimų pasiūlymai",
-    "proposalsEmpty": "Pasiūlymų dar nėra",
     "proposeChange": "Siūlyti pakeitimą",
     "proposeFor": "Siūlyti pakeisti „{name}“",
+    "proposeFromNotes": "Parengti pasiūlymą iš pastabų",
     "publishNow": "Skelbti dabar",
     "publishOn": "Skelbti {date}",
     "reject": "Atmesti",
-    "resolveComment": "Išspręsti",
+    "resolveNote": "Išspręsti",
     "restoreRevision": "Atkurti šią versiją",
     "reviewAlreadyDecided": "Dėl šio pakeitimo pasiūlymo jau nusprendė kitas asmuo",
     "reviewAlreadyDecidedDescription": "Dabar rodoma jo dabartinė būsena.",
@@ -1354,18 +1402,21 @@
     "statusScheduled": "Suplanuota",
     "submitForReview": "Pateikti peržiūrai",
     "suggestImprovements": "Siūlyti patobulinimus",
-    "suggestingImprovements": "Siūloma…",
     "summaryLabel": "Santrauka",
     "summaryPlaceholder": "Kas keičiasi?",
-    "updateToCurrent": "Atnaujinti iki dabartinės versijos"
+    "takeOver": "Perkelti į juodraštį",
+    "takeOverDraftChanged": "Juodraštyje yra kitų pakeitimų",
+    "takeOverDraftChangedDescription": "Pirmiausia juos paskelbkite arba atmeskite. Pasiūlymas juos perrašytų.",
+    "takenOver": "Perkelta į juodraštį",
+    "updateToCurrent": "Atnaujinti iki dabartinės versijos",
+    "writtenInCloudInstead": "Parašyta debesyje, nes to neatliko nė vieno nario kompiuteris",
+    "writtenOnMemberComputer": "Parašyta nario kompiuteryje · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Naudokite savo žiniatinklio paieškos API raktus, kad pokalbis galėtų ieškoti žiniatinklyje ir skaityti puslapius naudodamas jūsų teikėjo paskyrą. Be jų pokalbis naudoja bendrus platformos raktus, kai jų yra. Puslapių skaitymas veikia ir be rakto; pridėkite raktą, kad padidintumėte užklausų ribas.",
-      "fetchTitle": "Puslapių skaitytuvo raktas (Jina)",
-      "platformFallback": "Naudojamas bendras platformos raktas. Pridėkite savo raktą, kad naudotumėte savo teikėjo paskyrą ir kvotą.",
-      "searchTitle": "Paieškos teikėjo raktas (Tavily)",
-      "title": "Žiniatinklio paieškos raktai"
+      "fetchDescription": "Pokalbiui skaito tinklalapius. Veikia ir be rakto; savas raktas padidina ribas.",
+      "searchDescription": "Pokalbiui ieško žiniatinklyje."
     }
   }
 }

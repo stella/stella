@@ -10,10 +10,10 @@ import {
 } from "@/lib/account/auth-session.test-fixtures";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { APIError } from "@/lib/errors/api";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   captureDeleteAttempt,
   type DeleteEntitiesVars,
-  invalidateDeletedEntityQueries,
   offerDeleteUndo,
 } from "@/lib/workspaces/mutations/entities.logic";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
@@ -62,11 +62,13 @@ describe("deleted entity cache invalidation", () => {
       otherWorkspaceKey,
     ]);
 
-    await invalidateDeletedEntityQueries({
+    await resourceMutation({
+      mutation: "deleteEntities",
       queryClient,
-      workspaceId: WORKSPACE,
-      entityIds: [ENTITY],
-    });
+      mutationFn: async (_variables: { workspaceId: string }) => ({
+        changedEntities: { type: "named" as const, entityIds: [ENTITY] },
+      }),
+    })({ workspaceId: WORKSPACE });
 
     expect(isInvalidated(queryClient, entityDetailKey)).toBe(true);
     expect(isInvalidated(queryClient, entityVersionsKey)).toBe(true);

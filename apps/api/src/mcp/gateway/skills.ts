@@ -1,6 +1,5 @@
 import { panic, Result } from "better-result";
 
-import type { SafeDbError } from "@/api/db/safe-db-types";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import {
   narrowModelOfferedSkills,
@@ -23,6 +22,7 @@ import {
 } from "@/api/lib/agent-skills/skills";
 import type {
   AvailableChatSkill,
+  ChatSkillLoadError,
   ChatSkillRef,
   LoadedChatSkill,
 } from "@/api/lib/agent-skills/skills";
@@ -296,7 +296,7 @@ const isResolvedSkill = ({
   }
 };
 
-const throwOnLoadFault = <T>(result: Result<T, SafeDbError>): T => {
+const throwOnLoadFault = <T>(result: Result<T, ChatSkillLoadError>): T => {
   if (Result.isError(result)) {
     captureError(
       result.error,

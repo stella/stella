@@ -10,6 +10,7 @@ import {
 import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths";
 import { serviceVolumeMountViolations } from "./check-railway-template-draft";
 import images from "./ci-service-images.json" with { type: "json" };
+import { GOTENBERG_NETWORK_ENV, SELFHOST_SERVICE } from "./selfhost-contract";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -238,6 +239,19 @@ const isLoopbackPublish = (port: unknown): boolean =>
     : isRecord(port) && port["host_ip"] === LOOPBACK_HOST;
 
 describe("local compose services", () => {
+  test("applies the self-hosted converter network policy in development", async () => {
+    const converter = recordField(
+      await readComposeServices(),
+      SELFHOST_SERVICE.gotenberg,
+    );
+    expect(recordField(converter, "environment")).toEqual(
+      GOTENBERG_NETWORK_ENV,
+    );
+    expect(stringArrayField(converter, "security_opt")).toContain(
+      "no-new-privileges:true",
+    );
+  });
+
   test("ships Postgres initialization from a seed-only image context", async () => {
     const services = await readComposeServices();
     const postgres = recordField(services, "postgres");

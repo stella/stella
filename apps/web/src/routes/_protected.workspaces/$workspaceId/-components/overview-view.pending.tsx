@@ -1,41 +1,42 @@
+import { FaceLabelPending } from "@stll/ui/control-face";
 import {
-  CalendarClockIcon,
-  FolderTreeIcon,
-  SquareCheckIcon,
-} from "@stll/ui/icons";
-
-import { StatCardPending } from "@/components/overview-stat-card.pending";
+  List,
+  ListGroup,
+  ListGroupHeader,
+  ListGroupHeading,
+  ListGroupTitlePending,
+  ListItemSkeleton,
+} from "@stll/ui/list-shell";
 
 /** The overview's page: its own scroll column, sized to the view's body. */
 export const OVERVIEW_VIEW_CLASS =
-  "@container flex flex-1 flex-col gap-6 overflow-y-auto p-4 tabular-nums sm:p-6";
+  "@container/overview flex flex-1 flex-col gap-8 overflow-y-auto px-4 py-6 tabular-nums sm:px-8 sm:py-8";
 
-/** The row of stat cards at the top of the overview. */
-export const OVERVIEW_STATS_GRID_CLASS =
-  "grid grid-cols-1 gap-3 @sm:grid-cols-2 @3xl:grid-cols-4";
+export const OVERVIEW_GRID_CLASS = "grid min-w-0 grid-cols-1 gap-8";
+
+/** The hours stand beside the work once there is room for both, and the two
+ *  sides end on one line: the shorter one's last list fills the difference. */
+export const OVERVIEW_GRID_WITH_TIME_CLASS =
+  "@4xl/overview:grid-cols-[minmax(0,1fr)_22rem]";
 
 /**
- * The overview before its data: the page's column and the stat cards every
- * matter has (documents, open tasks, next deadline) with bars where their
- * numbers go. The cards a feature or a permission adds, and the panels below,
- * depend on reads still in flight, so they are not drawn until they load:
- * they join after the cards, and nothing above them moves.
+ * The overview before its data: the agenda's list. What stands beside and
+ * below it depends on reads still in flight, so it joins once they load.
  */
 export const OverviewViewPending = () => (
   <div aria-hidden="true" className={OVERVIEW_VIEW_CLASS}>
-    <div className={OVERVIEW_STATS_GRID_CLASS}>
-      <StatCardPending
-        icon={<FolderTreeIcon className="size-4" />}
-        label="workspaces.overview.totalDocuments"
-      />
-      <StatCardPending
-        icon={<SquareCheckIcon className="size-4" />}
-        label="workspaces.overview.openTasks"
-      />
-      <StatCardPending
-        icon={<CalendarClockIcon className="size-4" />}
-        label="workspaces.overview.nextDeadline"
-      />
-    </div>
+    <ListGroup>
+      <ListGroupHeader>
+        <ListGroupHeading>
+          <ListGroupTitlePending />
+        </ListGroupHeading>
+        <FaceLabelPending className="h-7 w-14" />
+      </ListGroupHeader>
+      <List>
+        {[0, 1, 2].map((index) => (
+          <ListItemSkeleton index={index} key={index} media trailing="text" />
+        ))}
+      </List>
+    </ListGroup>
   </div>
 );

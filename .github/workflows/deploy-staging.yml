@@ -392,9 +392,9 @@ jobs:
       inputs.sha != '' &&
       needs.staging-health.outputs.wake == 'true'
     runs-on: ubuntu-24.04
-    # Covers the script's bounds: 15 minutes for the start run and 45 for
+    # Covers the script's bounds: 45 minutes for the power job and 45 for
     # readiness.
-    timeout-minutes: 70
+    timeout-minutes: 100
     permissions:
       contents: read
       statuses: write
@@ -432,7 +432,7 @@ jobs:
 
       - name: Mint staging power token
         id: power-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.STELLA_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}
@@ -443,7 +443,7 @@ jobs:
       - name: Start staging and wait until it is ready
         id: wake
         if: ${{ !cancelled() && steps.power-token.outcome != 'skipped' }}
-        timeout-minutes: 65
+        timeout-minutes: 95
         env:
           GH_TOKEN: ${{ github.token }}
           STAGING_POWER_TOKEN: ${{ steps.power-token.outputs.token }}
@@ -512,7 +512,7 @@ jobs:
       # the workflow revision; the copy is removed before it can enter the build
       # context.
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -758,7 +758,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 3
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -947,7 +947,7 @@ jobs:
           # The infrastructure promote holds its own lease while it runs: the
           # first lease bridges until it starts, the second covers every later
           # step's timeout-minutes (scripts/staging-proof-lease.test.ts).
-          staging-lease-before-hours: ${{ inputs.release_ref != '' && '1' || '' }}
+          staging-lease-before-hours: ${{ inputs.release_ref != '' && '2' || '' }}
           staging-lease-after-hours: ${{ inputs.release_ref != '' && '4' || '' }}
           staging-lease-sha: ${{ inputs.release_ref != '' && needs.resolve.outputs.sha || '' }}
           proof-state-path: ${{ env.STAGING_PROOF_STATE_PATH }}
@@ -1011,6 +1011,7 @@ jobs:
             scripts/flaky-test-quarantine-action.ts
             scripts/flaky-test-quarantine-preload.ts
             scripts/flaky-test-quarantine.json
+            scripts/flaky-test-evidence.ts
             scripts/flaky-test-history.ts
             scripts/flaky-test-quarantine.ts
             scripts/api-test-shard-plan.ts
@@ -1053,7 +1054,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 3
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 

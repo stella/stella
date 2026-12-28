@@ -1,31 +1,19 @@
 import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
 
-import { isUuid } from "@stll/uuid-codec";
-
 import { schedulerJobs } from "@/api/db/schema";
 import { env } from "@/api/env";
-import type { SafeId } from "@/api/lib/branded-types";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { brandPersistedEntityId } from "@/api/lib/safe-id-boundaries";
+import {
+  readStoredCursor,
+  rowIdCursor,
+} from "@/api/lib/scheduler/due-row-walk";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import { runWorkAttentionScout } from "@/api/lib/scouts/work-attention";
 
 export const WORK_ATTENTION_SCOUT_TASK =
   "workObligations.attentionScout" as const;
-
-const scoutCursor = (
-  payload: Record<string, unknown> | null,
-): SafeId<"entity"> | null => {
-  const cursor = payload?.["cursor"];
-  if (cursor === undefined || cursor === null) {
-    return null;
-  }
-  if (typeof cursor !== "string" || !isUuid(cursor)) {
-    return panic("Work-attention scout cursor must be a UUID");
-  }
-  return brandPersistedEntityId(cursor);
-};
 
 /**
  * Sweep one bounded page of governed work for signals a supervisor should see.
@@ -47,7 +35,13 @@ export const runWorkAttentionScoutTask: SchedulerTask = async ({
   const leaseToken =
     job.lockedBy ?? panic("Work-attention scout requires a scheduler lease");
   const outcome = await runWorkAttentionScout({
-    cursor: scoutCursor(job.payload),
+    cursor: readStoredCursor(
+      { job, logger },
+      {
+        stored: job.payload?.["cursor"],
+        decode: rowIdCursor(brandPersistedEntityId),
+      },
+    ),
     // The page is judged at the claim, not at an older due slot: the cursor is
     // checkpointed past this page, so an obligation judged against a stale
     // instant would not be reconsidered until the sweep wraps.

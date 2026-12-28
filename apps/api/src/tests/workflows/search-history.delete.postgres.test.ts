@@ -6,29 +6,28 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   remove,
-  "deleting a search after a user switch preserves every other entry and records one import barrier",
+  "deleting a search preserves every other entry and records one import barrier",
   async (verify, databaseUrl) => {
     await withHistoryRemoval(
       databaseUrl,
       async ({ read, before, context, owner, target, otherMember }) => {
-        const input = (expectedUserId: typeof owner.userId) =>
+        const input = ({ id }: typeof target) =>
           createTestHandlerContext<Parameters<typeof remove.handler>[0]>({
             ...context,
-            params: { entryId: target.id },
-            query: { ...context.query, expectedUserId },
+            params: { entryId: id },
           });
         await verify({
           read,
           before,
-          refused: input(otherMember.userId),
+          refused: input(otherMember),
           refusal: {
-            code: 409,
+            code: 404,
             response: {
               message:
-                "Your signed-in scope changed. List history again with search-history.list and use its scope for this mutation.",
+                "Search history entry not found: list your history with `search-history.list` for current ids.",
             },
           },
-          retry: input(owner.userId),
+          retry: input(target),
           success: { id: target.id },
           after: {
             ids: before.ids.difference(new Set([target.id])),

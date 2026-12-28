@@ -1,5 +1,13 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 import { arrayContains, asc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -34,6 +42,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { AnnounceChatCommentsChange } from "@/api/lib/chat/comment-announcement";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { toDataUrl } from "@/api/lib/data-url";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -42,7 +51,10 @@ import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -53,6 +65,9 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const streamChatMock = createChatStreamMock();
+const announceCommentsChangeMock = mock<AnnounceChatCommentsChange>(
+  () => undefined,
+);
 const loadExternalMcpToolsForTest = async () => {
   const close = async () => undefined;
   return {
@@ -62,14 +77,15 @@ const loadExternalMcpToolsForTest = async () => {
       closeClients: close,
       sourceTools: {},
     }),
-    tools: {},
+    tools: asTestConnectorTools({}),
   };
 };
 
 const sendMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: async () => undefined,
+  announceCommentsChange: announceCommentsChangeMock,
+  flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: loadExternalMcpToolsForTest,
   loadWebSearchProviders: async () => ({
     urlFetcher: null,
@@ -109,6 +125,10 @@ beforeAll(async () => {
   );
   safeDb = toSafeDbMock(scopedDb);
   fakeS3 = startFakeS3();
+});
+
+beforeEach(() => {
+  announceCommentsChangeMock.mockClear();
 });
 
 afterAll(async () => {
@@ -255,6 +275,10 @@ describe("explicit chat regeneration", () => {
 
     expect(result).toBeInstanceOf(Response);
     expect(streamChatMock).toHaveBeenCalledTimes(1);
+    // Comments on the removed answer stand elsewhere now.
+    expect(announceCommentsChangeMock.mock.calls).toEqual([
+      [{ organizationId: ids.orgA, threadId, userId: ids.userA1 }],
+    ]);
 
     const messages = await testDb
       .select({ id: chatMessages.id, role: chatMessages.role })
@@ -277,6 +301,44 @@ describe("explicit chat regeneration", () => {
       userMessageId,
     });
     expect(turns.at(0)?.executionId).not.toBeNull();
+  });
+
+  test("a plain send removes no message and announces no change of comments", async () => {
+    const threadId = await seedThread({
+      messages: [
+        {
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          role: "user",
+          text: "Draft an NDA",
+        },
+        {
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          role: "assistant",
+          text: "First draft",
+        },
+      ],
+    });
+
+    const result = await sendMessage.handler(
+      createContext({
+        message: {
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          parts: [{ content: "Shorten it", type: "text" }],
+          role: "user",
+        },
+        send: "newMessage",
+        threadId,
+      }),
+    );
+
+    expect(result).toBeInstanceOf(Response);
+    expect(
+      await testDb
+        .select({ id: chatMessages.id })
+        .from(chatMessages)
+        .where(eq(chatMessages.threadId, threadId)),
+    ).toHaveLength(3);
+    expect(announceCommentsChangeMock).not.toHaveBeenCalled();
   });
 
   test("rejects regenerating an older user turn without deleting its tail", async () => {

@@ -6,7 +6,6 @@ import { useTranslations } from "use-intl";
 
 import { Badge } from "@stll/ui/badge";
 import { useMountEffect } from "@stll/ui/effects";
-import { TriangleAlertIcon } from "@stll/ui/icons";
 import {
   Select,
   SelectItem,
@@ -16,6 +15,8 @@ import {
 } from "@stll/ui/select";
 import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
+
+import { SettingsWarning } from "./settings-layout";
 
 export type DictationDestinationValue = "local" | "cloud";
 
@@ -154,6 +155,25 @@ export const shownCloudModel = (
     null
   );
 };
+
+/** Whether stella AI may be suggested to someone who has not chosen yet: a
+ *  model is known that needs nothing said about it first, because it stays in
+ *  the organization's region and its provider keeps no audio. */
+export const suggestsCloud = (
+  offered: CloudModels | null,
+  cloudModel: string | null,
+  cloudModelUnreadable = false,
+): boolean => {
+  if (offered === null) {
+    return false;
+  }
+  const model = shownCloudModel(offered, cloudModel, cloudModelUnreadable);
+  return model !== null && !needsDisclosure(model);
+};
+
+/** The model sends speech out of the region, or its provider keeps it. */
+export const needsDisclosure = ({ outsideRegion, retainsData }: CloudModel) =>
+  outsideRegion === true || retainsData === true;
 
 /** Where dictation is transcribed: this computer (the default) or stella AI,
  *  with a model the organization's region offers. stella AI is offered only
@@ -359,15 +379,10 @@ const DictationModelTags = ({ model }: { model: CloudModel }) => {
 export const RetentionWarning = ({ provider }: { provider: string }) => {
   const t = useTranslations("dictation.destination");
   return (
-    <div
-      className="border-warning/32 bg-warning/8 text-warning-foreground flex gap-2.5 rounded-lg border px-3 py-2.5"
-      role="alert"
-    >
-      <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-      <div className="flex min-w-0 flex-col gap-0.5 text-xs text-pretty">
-        <p className="font-semibold">{t("retainsDataTitle", { provider })}</p>
-        <p>{t("retainsDataWarning", { provider })}</p>
-      </div>
+    <div role="alert">
+      <SettingsWarning title={t("retainsDataTitle", { provider })}>
+        {t("retainsDataWarning", { provider })}
+      </SettingsWarning>
     </div>
   );
 };

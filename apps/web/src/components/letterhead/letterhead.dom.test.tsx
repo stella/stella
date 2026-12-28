@@ -6,6 +6,10 @@ import { ok } from "node:assert";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { DocumentDesign } from "@/features/style-sets/style-set-picker-dialog";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
@@ -21,9 +25,10 @@ const { IntlProvider } = await import("use-intl");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
-const { OrganizationLetterheadCard } =
-  await import("@/routes/_protected.settings/organization/-components/organization/letterhead-card");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { OrganizationLetterheadRow } =
+  await import("@/components/letterhead/organization-letterhead-row");
 const { StyleSetPickerDialog } =
   await import("@/features/style-sets/style-set-picker-dialog");
 
@@ -60,7 +65,7 @@ const mount = (role: "owner" | "member" | "external") => {
       <AuthenticatedUserProvider user={user}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <TooltipProvider>
-            <OrganizationLetterheadCard />
+            <OrganizationLetterheadRow />
             {kind === "template" ? (
               <StyleSetPickerDialog
                 kind="template"
@@ -98,6 +103,17 @@ const mount = (role: "owner" | "member" | "external") => {
 };
 
 const fileButton = (name: string) => screen.getByRole("button", { name });
+const selectAction = async (name: string) => {
+  await waitFor(() =>
+    expect(isDisabledControl(fileButton(messages.common.actions))).toBe(false),
+  );
+  fireEvent.keyDown(fileButton(messages.common.actions), {
+    key: "ArrowDown",
+    code: "ArrowDown",
+  });
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+};
+
 const customize = async () => {
   const button = await screen.findByRole("button", {
     name: messages.common.customize,
@@ -175,22 +191,24 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
   const { client, picker, templatePicker, creations } = mount("owner");
   // The signed-in frame has read the session; a save refreshes for its owner.
   await act(async () => await client.query(sessionOptions));
-  const { chooseFile, letterhead, remove } = messages.common;
+  const { actions, chooseFile, letterhead, remove } = messages.common;
+  const replace = async () => {
+    await selectAction(letterhead.replace);
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText(letterhead.description);
+    await pressWhenEnabled(() =>
+      dialog.getByRole("button", { name: chooseFile }),
+    );
+  };
   fireEvent.click(await screen.findByRole("button", { name: chooseFile }));
   selectFile("first.docx");
   await waitFor(() => expect(reads).toContain("first.docx"));
-  await waitFor(() =>
-    expect(fileButton(letterhead.replace).hasAttribute("disabled")).toBe(false),
-  );
-  fireEvent.click(fileButton(letterhead.replace));
+  await replace();
   revision = "other-admin";
   selectFile("stale.docx");
   await waitFor(() => expect(reads).toContain("other-admin"));
   expect(saved).toEqual(["first.docx"]);
-  await waitFor(() =>
-    expect(fileButton(letterhead.replace).hasAttribute("disabled")).toBe(false),
-  );
-  fireEvent.click(fileButton(letterhead.replace));
+  await replace();
   selectFile("replacement.docx");
   await waitFor(() => expect(reads).toContain("replacement.docx"));
   expect(saved).toEqual(["first.docx", "replacement.docx"]);
@@ -220,19 +238,19 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
   ]);
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
   await waitFor(() =>
-    expect(fileButton(remove).hasAttribute("disabled")).toBe(false),
+    expect(isDisabledControl(fileButton(actions))).toBe(false),
   );
   templatePicker();
   const template = within(await screen.findByRole("dialog"));
   expect(template.queryByRole("switch", { name: letterhead.use })).toBeNull();
   expect(
-    template
-      .getByRole("button", { name: messages.styleSets.create })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      template.getByRole("button", { name: messages.styleSets.create }),
+    ),
   ).toBe(false);
   picker(false);
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
-  fireEvent.click(fileButton(remove));
+  await selectAction(remove);
   const dialog = within(await screen.findByRole("alertdialog"));
   fireEvent.change(dialog.getByRole("textbox"), {
     target: { value: letterhead.title },
@@ -258,12 +276,12 @@ test("members see status without administration and external collaborators never
     { preconnect: originalFetch.preconnect },
   );
   const { client } = mount("member");
-  await screen.findByText(messages.common.active);
+  await screen.findByText(messages.styleSets.defaultBadge);
   expect(
     screen.queryByRole("button", { name: messages.common.remove }),
   ).toBeNull();
   expect(
-    screen.queryByRole("button", { name: messages.common.letterhead.replace }),
+    screen.queryByRole("button", { name: messages.common.actions }),
   ).toBeNull();
   cleanup();
   client.clear();
@@ -512,4 +530,66 @@ test("preview examples never become document text and a saved design contains on
   expect(second.creations[0]?.starter?.body).toBeUndefined();
   cleanup();
   second.client.clear();
+});
+
+test("a removal another administrator beat closes, and the next one asks about the stored letterhead", async () => {
+  let revision = "shown";
+  const removed: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path === "/api/auth/get-session") {
+        return Response.json({
+          session: {
+            userId: user.id,
+            activeOrganizationId: user.activeOrganizationId,
+          },
+          user,
+        });
+      }
+      if (path !== "/v1/organization-settings/letterhead") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      if (request.method === "GET") {
+        return Response.json({
+          configured: revision !== "removed",
+          revision,
+        });
+      }
+      const body: unknown = await request.json();
+      removed.push(body);
+      if (!Bun.deepEquals(body, { revision })) {
+        return Response.json(
+          { code: "version_conflict", message: "Setting changed" },
+          { status: 409 },
+        );
+      }
+      revision = "removed";
+      return Response.json({ configured: false });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { client } = mount("owner");
+  await act(async () => await client.query(sessionOptions));
+  const { letterhead, remove } = messages.common;
+  const confirmRemoval = async () => {
+    await selectAction(remove);
+    const dialog = within(await screen.findByRole("alertdialog"));
+    fireEvent.change(dialog.getByRole("textbox"), {
+      target: { value: letterhead.title },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: remove }));
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog") === null).toBe(true),
+    );
+  };
+  await screen.findByRole("button", { name: messages.common.actions });
+  revision = "other-admin";
+  await confirmRemoval();
+  await confirmRemoval();
+  expect(removed).toEqual([{ revision: "shown" }, { revision: "other-admin" }]);
+  await screen.findByRole("button", { name: messages.common.chooseFile });
+  cleanup();
+  client.clear();
 });

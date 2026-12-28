@@ -45,7 +45,7 @@ testRlsWriteWorkflow(
           role: "member",
           auditEvents,
           params: { skillId },
-          query: { format: "skill" },
+          query: { format: "skill", state: "published" },
         });
       const readSkill = async () => ({
         skills: await testDb
@@ -92,7 +92,11 @@ testRlsWriteWorkflow(
               keyPrefix: `exports/${organizationId}/skills/${skillId}/`,
             },
           },
-          besideDownload: { format: "skill" },
+          besideDownload: {
+            format: "skill",
+            publication: "published",
+            state: "published",
+          },
           readContents: async (bytes) => {
             const entries = (await ZipArchive.read(bytes)).entries();
             const textOf = async (path: string) =>

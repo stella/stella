@@ -135,5 +135,12 @@ describe("projectPdfText", () => {
       type: "no-text",
       reason: RETENTION_TEXT_ABSENCE.OVER_CHECK_BUDGET,
     });
+    // A caller's own limit admits the same file; these bytes are no PDF.
+    expect(
+      await projectPdfText(
+        new Uint8Array(PDF_PROJECTION_MAX_BYTES + 1),
+        PDF_PROJECTION_MAX_BYTES + 1,
+      ),
+    ).toMatchObject({ type: "unreadable" });
   });
 });

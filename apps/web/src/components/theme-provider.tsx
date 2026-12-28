@@ -1,10 +1,10 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type { PropsWithChildren } from "react";
 
-import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
+import { useLayoutSyncEffect } from "@stll/ui/effects";
 
 import { useHydrated } from "@/hooks/use-hydrated";
-import { PALETTES, THEMES } from "@/lib/account/presentation-prefs/preferences";
+import { THEMES } from "@/lib/account/presentation-prefs/preferences";
 import type { PresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import { forceReflow } from "@/lib/utils";
@@ -13,27 +13,20 @@ import { syncThemeColorMeta } from "./theme-color";
 
 type Theme = PresentationPrefs["theme"];
 
-type Palette = PresentationPrefs["palette"];
-
 type ThemeProviderState = {
   theme: Theme;
   setTheme: (theme: Theme) => void;
-  palette: Palette;
-  setPalette: (palette: Palette) => void;
   resolvedTheme: "light" | "dark";
 };
 
 const initialState: ThemeProviderState = {
   theme: "system",
   setTheme: () => undefined,
-  palette: "neutral",
-  setPalette: () => undefined,
   resolvedTheme: "light",
 };
 
 const ThemeProviderContext = createContext(initialState);
 
-const PALETTE_PREFIX = "palette-";
 const getSystemTheme = (): "light" | "dark" => {
   if (typeof matchMedia === "undefined") {
     return "light";
@@ -73,7 +66,7 @@ const suppressTransitions = () => {
 export const ThemeProvider = ({ children }: PropsWithChildren) => {
   const hydrated = useHydrated();
   const {
-    prefs: { theme, palette },
+    prefs: { theme },
     setPrefs,
   } = usePresentationPrefs();
   const systemTheme = useSystemTheme();
@@ -81,10 +74,6 @@ export const ThemeProvider = ({ children }: PropsWithChildren) => {
 
   const setTheme = (next: Theme) => {
     setPrefs(() => ({ theme: next }));
-  };
-
-  const setPalette = (next: Palette) => {
-    setPrefs(() => ({ palette: next }));
   };
 
   useLayoutSyncEffect(() => {
@@ -105,31 +94,8 @@ export const ThemeProvider = ({ children }: PropsWithChildren) => {
     restore();
   }, [hydrated, resolvedTheme]);
 
-  useExternalSyncEffect(() => {
-    if (!hydrated) {
-      return;
-    }
-    const root = document.documentElement;
-    const restore = suppressTransitions();
-
-    for (const className of [...root.classList]) {
-      if (className.startsWith(PALETTE_PREFIX)) {
-        root.classList.remove(className);
-      }
-    }
-
-    if (palette !== "neutral") {
-      root.classList.add(`${PALETTE_PREFIX}${palette}`);
-    }
-
-    syncThemeColorMeta();
-    restore();
-  }, [hydrated, palette]);
-
   return (
-    <ThemeProviderContext
-      value={{ theme, setTheme, palette, setPalette, resolvedTheme }}
-    >
+    <ThemeProviderContext value={{ theme, setTheme, resolvedTheme }}>
       {children}
     </ThemeProviderContext>
   );
@@ -137,4 +103,4 @@ export const ThemeProvider = ({ children }: PropsWithChildren) => {
 
 export const useTheme = (): ThemeProviderState => use(ThemeProviderContext);
 
-export { THEMES, PALETTES };
+export { THEMES };

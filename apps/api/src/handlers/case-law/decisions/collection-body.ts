@@ -24,7 +24,7 @@ import {
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
-import { readCappedByGroup } from "@/api/lib/db/read-bounded";
+import { readLeading } from "@/api/lib/db/read-bounded";
 import { decodeCollectionDocumentBody } from "@/api/lib/legal-search/collection-document-part";
 import { collectionDocumentPartReadSchema } from "@/api/lib/legal-search/collection-document-part-read";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
@@ -101,11 +101,7 @@ export const readCollectionPublications = async ({
     );
   // The leading publications; their exact total is counted apart, so a
   // truncated projection still says how many it omits.
-  const { rows } = await readCappedByGroup(query, {
-    cap: COLLECTION_PUBLICATION_PROJECTION_MAX,
-    readRows: async (limited) => await limited,
-    groupKeyOf: () => "publications",
-  });
+  const rows = await readLeading(query, COLLECTION_PUBLICATION_PROJECTION_MAX);
   return { decisionId, rows, totalCount: rows.at(0)?.totalCount ?? 0 };
 };
 

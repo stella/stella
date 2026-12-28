@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
+import { splitPng } from "@stll/pdf-engine/image-fixture";
 
 import {
   contentMatchesConvertibleMime,
@@ -20,7 +21,6 @@ import {
   packageOf,
   wordPerfectFile,
 } from "@/api/tests/helpers/converted-document-fixtures";
-import { splitPng } from "@/api/tests/helpers/image-fixtures";
 import { legacyWordFile } from "@/api/tests/helpers/legacy-word-fixture";
 
 const encode = (value: string): Uint8Array => new TextEncoder().encode(value);

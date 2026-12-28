@@ -3,18 +3,18 @@ import { useTranslations } from "use-intl";
 
 import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { ImageIcon, ImageOffIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
 import type { TranslationKey } from "@/i18n/types";
-import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { sendSellerLogoCommand } from "@/lib/organization/seller-profiles";
 import type { SellerLogoCommand } from "@/lib/organization/seller-profiles";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { OrganizationProfileLogoRow } from "@/routes/_protected.settings/organization/-components/organization/profile-card.pending";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
   SELLER_LOGO_ACCEPT,
@@ -90,7 +90,7 @@ export const SellerLogoRow = ({
 
   return (
     <div className="flex flex-col gap-2">
-      <OrganizationProfileLogoRow>
+      <div className="flex items-center gap-3">
         <div className="bg-muted text-muted-foreground flex size-12 shrink-0 items-center justify-center rounded-lg">
           {logoFormat === null ? (
             <ImageOffIcon aria-hidden className="size-5" />
@@ -126,21 +126,35 @@ export const SellerLogoRow = ({
               : t("billing.sellerProfiles.replaceLogo")}
           </Button>
           {logoFormat !== null && (
-            <Button
-              disabled={pendingCommand === "upload"}
-              disabledReason={t("common.saving")}
-              loading={pendingCommand === "remove"}
-              onClick={() => mutation.mutate({ type: "remove", id: profileId })}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t("common.remove")}
-            </Button>
+            <DestructiveConfirm
+              cancelLabel={t("common.cancel")}
+              confirmLabel={t("billing.sellerProfiles.removeLogo")}
+              description={t("billing.sellerProfiles.removeLogoConsequence")}
+              describeFailure={(error) =>
+                describeUserError(error, t("errors.actionFailed"))
+              }
+              onConfirm={async () => {
+                await mutation.mutateAsync({ type: "remove", id: profileId });
+                return "done";
+              }}
+              title={t("billing.sellerProfiles.removeLogoTitle")}
+              trigger={
+                <Button
+                  disabled={pendingCommand === "upload"}
+                  disabledReason={t("common.saving")}
+                  loading={pendingCommand === "remove"}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("common.remove")}
+                </Button>
+              }
+            />
           )}
         </div>
-      </OrganizationProfileLogoRow>
-      {mutation.error !== null && (
+      </div>
+      {mutation.error !== null && mutation.variables.type === "upload" && (
         <SellerProfileRefusal error={mutation.error} />
       )}
     </div>

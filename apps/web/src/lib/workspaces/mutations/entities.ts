@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { NetworkMode, QueryClient } from "@tanstack/react-query";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -30,7 +30,6 @@ import {
 import type { DeleteEntitiesVars } from "@/lib/workspaces/mutations/entities.logic";
 import {
   captureDeleteAttempt,
-  invalidateDeletedEntityQueries,
   offerDeleteUndo,
 } from "@/lib/workspaces/mutations/entities.logic";
 
@@ -42,21 +41,37 @@ type CreateEntitiesVars = {
   name: string;
 };
 
-export const useCreateEntities = () => {
+type UseCreateEntitiesOptions = {
+  /** `always` fails at once without a connection instead of waiting for one. */
+  networkMode?: NetworkMode;
+};
+
+export const useCreateEntities = ({
+  networkMode = "online",
+}: UseCreateEntitiesOptions = {}) => {
   const analytics = useAnalytics();
 
   return useIdempotentMutation({
-    mutationFn: async ({ workspaceId, ...body }: CreateEntitiesVars) => {
+    networkMode,
+    mutationFn: async (
+      { workspaceId, ...body }: CreateEntitiesVars,
+      request,
+    ) => {
       const response = await api
         .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .put({
-          name: body.name,
-          ...(body.kind !== undefined && { kind: body.kind }),
-          ...(body.parentId !== undefined && {
-            parentId:
-              body.parentId === null ? null : toSafeId<"entity">(body.parentId),
-          }),
-        });
+        .put(
+          {
+            name: body.name,
+            ...(body.kind !== undefined && { kind: body.kind }),
+            ...(body.parentId !== undefined && {
+              parentId:
+                body.parentId === null
+                  ? null
+                  : toSafeId<"entity">(body.parentId),
+            }),
+          },
+          request,
+        );
 
       return unwrapApiResponse(response);
     },
@@ -78,37 +93,40 @@ export const useDeleteEntities = () => {
   const requestDelete = (selection: DeleteEntitiesVars): void => {
     offerDeleteUndo(queryClient, selection, mutation.mutate);
   };
-  const mutation = useMutation({
+  const mutation = useResourceMutation({
+    resource: { mutation: "deleteEntities" },
     // An offline delete must not resume under a different account.
     networkMode: "always",
     retry: false,
+    meta: { showsAhead: [] },
     onMutate: (selection: DeleteEntitiesVars) =>
       captureDeleteAttempt(queryClient, selection),
-    mutationFn: async ({ workspaceId, entityIds }: DeleteEntitiesVars) => {
+    mutationFn: async (selection: DeleteEntitiesVars) => {
+      const { workspaceId, entityIds } = selection;
+      const attempt = captureDeleteAttempt(queryClient, selection);
       const response = await api
         .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .delete({
           entityIds: entityIds.map((entityId) => toSafeId<"entity">(entityId)),
         });
 
-      return unwrapApiResponse(response);
+      unwrapApiResponse(response);
+      // Before the matter's reads refresh, so no open tab reads what is gone.
+      if (attempt.isCurrent()) {
+        closeInspectorTabsForEntities(entityIds);
+      }
+      return { changedEntities: { type: "named", entityIds } } as const;
     },
-    onSuccess: async (_data, { workspaceId, entityIds, name }, attempt) => {
+    onSuccess: (_data, { entityIds, name }, attempt) => {
       if (!attempt.isCurrent()) {
         return;
       }
-      closeInspectorTabsForEntities(entityIds);
       stellaToast.add({
         title:
           name === null
             ? t("common.deletedCount", { count: entityIds.length })
             : t("workspaces.deletedItem", { name }),
         type: "success",
-      });
-      await invalidateDeletedEntityQueries({
-        queryClient,
-        workspaceId,
-        entityIds,
       });
     },
     onError: (error, _selection, attempt): void => {
@@ -267,6 +285,7 @@ export const useRenameEntity = (
   });
 
   const mutation = useMutation({
+    meta: { showsAhead: [] },
     onMutate: async ({
       workspaceId,
       entityId,
@@ -416,6 +435,7 @@ export const useRenameEntity = (
 };
 
 type UpsertFieldVars = {
+  expectedFieldId: string;
   workspaceId: string;
   propertyId: string;
   entityId: string;
@@ -427,6 +447,7 @@ type UpsertFieldVars = {
  * writes itself (one invalidation, one toast) instead of per write.
  */
 export const upsertFieldRequest = async ({
+  expectedFieldId,
   workspaceId,
   propertyId,
   entityId,
@@ -435,6 +456,10 @@ export const upsertFieldRequest = async ({
   const response = await api
     .fields({ workspaceId: toSafeId<"workspace">(workspaceId) })
     .post({
+      expectedFieldId:
+        expectedFieldId === "empty"
+          ? "empty"
+          : toSafeId<"field">(expectedFieldId),
       propertyId: toSafeId<"property">(propertyId),
       entityId: toSafeId<"entity">(entityId),
       content,
@@ -444,10 +469,12 @@ export const upsertFieldRequest = async ({
 };
 
 type UpdateKanbanPlacementVars = {
+  expectedUpdatedAt: string;
   workspaceId: string;
   entityId: string;
   status?: string | undefined;
   fields: {
+    expectedFieldId: string;
     propertyId: string;
     content: UpsertFieldContent;
   }[];
@@ -455,6 +482,7 @@ type UpdateKanbanPlacementVars = {
 
 /** Move one card to a subgroup cell: its column and lane in one request. */
 export const updateKanbanPlacementRequest = async ({
+  expectedUpdatedAt,
   workspaceId,
   entityId,
   status,
@@ -465,9 +493,14 @@ export const updateKanbanPlacementRequest = async ({
   });
 
   const response = await fieldsApi["kanban-placement"].patch({
+    expectedUpdatedAt,
     entityId: toSafeId<"entity">(entityId),
     ...(status !== undefined && { status }),
-    fields: fields.map(({ propertyId, content }) => ({
+    fields: fields.map(({ propertyId, content, expectedFieldId }) => ({
+      expectedFieldId:
+        expectedFieldId === "empty"
+          ? "empty"
+          : toSafeId<"field">(expectedFieldId),
       propertyId: toSafeId<"property">(propertyId),
       content,
     })),

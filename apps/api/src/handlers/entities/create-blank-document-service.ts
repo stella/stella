@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { Result, UnhandledException } from "better-result";
 import * as v from "valibot";
 
 import {
@@ -21,14 +21,11 @@ import {
   DocumentWriteRefusedError,
 } from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
-import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import { createEntityWithReceipt } from "@/api/lib/entities/create-entity-with-receipt";
 import { validateParentId } from "@/api/lib/entities/validate-parent-id";
 import { HandlerError, unreachable } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
-import {
-  OrganizationFileUsageError,
-  organizationFileUsageHandlerError,
-} from "@/api/lib/files/organization-file-usage";
+import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import {
   libraryUseOperationKey,
@@ -67,6 +64,7 @@ type CreateBlankDocumentOptions = {
   parentId: SafeId<"entity"> | null;
   /** The style the document starts from, counted as used with it. */
   style: LibraryStyleItem;
+  requestReceipt: HandlerRequestReceipt | undefined;
 };
 
 export const createBlankDocument = async ({
@@ -83,6 +81,7 @@ export const createBlankDocument = async ({
   name,
   parentId,
   style,
+  requestReceipt,
 }: CreateBlankDocumentOptions) => {
   if (stationery && stationery.type !== "none") {
     const access = requireInternalMember(memberRole);
@@ -122,7 +121,7 @@ export const createBlankDocument = async ({
   if (Result.isError(authored)) {
     return Result.err(authored.error);
   }
-  return await createEntityFromBuffer({
+  const created = await createEntityWithReceipt({
     authority: CALLER_AUTHORIZED,
     scopedDb,
     organizationId,
@@ -134,7 +133,8 @@ export const createBlankDocument = async ({
     mimeType: DOCX_MIME_TYPE,
     encryption: serverBuiltFileEncryption(),
     parentId,
-    afterCreate: async (tx, persisted) => {
+    requestReceipt,
+    record: async (tx, persisted) => {
       await recordLibraryUses({
         tx,
         organizationId,
@@ -147,21 +147,27 @@ export const createBlankDocument = async ({
         ],
       });
     },
-  }).then((result) => Result.mapError(result, toHandlerError));
+    answer: ({ entityId, fieldId, fileName }) => ({
+      entityId,
+      fieldId,
+      fileName,
+    }),
+  });
+  return created.mapError((error) =>
+    HandlerError.is(error) || UnhandledException.is(error)
+      ? error
+      : toHandlerError(error),
+  );
 };
 
 const toHandlerError = (
   error:
-    | OrganizationFileUsageError
     | { _tag: "DocumentTooLargeError" }
     | { _tag: "EntityLimitError" }
     | { _tag: "InvalidParentError"; message: string }
     | { _tag: "MissingFilePropertyError" }
     | DocumentWriteRefusedError,
 ): HandlerError => {
-  if (error instanceof OrganizationFileUsageError) {
-    return organizationFileUsageHandlerError(error);
-  }
   if (DocumentWriteRefusedError.is(error)) {
     return documentWriteRefusalHandlerError(error);
   }

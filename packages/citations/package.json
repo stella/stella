@@ -13,6 +13,7 @@
     "./format-citation": "./src/format-citation.ts",
     "./national-decision": "./src/national-decision.ts",
     "./national-statute": "./src/national-statute.ts",
+    "./primary-citation": "./src/primary-citation.ts",
     "./quotation": "./src/quotation.ts",
     "./quoted-copy": "./src/quoted-copy.ts"
   },
@@ -29,7 +30,7 @@
     "@stll/collections": "workspace:*",
     "@stll/legal-ast": "workspace:*",
     "@stll/locales": "workspace:*",
-    "@stll/time": "0.5.2",
+    "@stll/time": "0.5.3",
     "better-result": "catalog:"
   },
   "devDependencies": {

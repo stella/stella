@@ -229,6 +229,8 @@ const createContext = ({
         orgAIConfig: null,
         orgAIConfigStatus: "ok" as const,
         managedAIResidency: "eu" as const,
+        desktopAIActions: "preferred" as const,
+        lawSuggestions: "off" as const,
         promptCachingEnabled: false,
       }),
       consumeInvokeCapabilityRateLimit: async () => ({

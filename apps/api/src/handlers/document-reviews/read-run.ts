@@ -27,12 +27,13 @@ const config = {
 
 const readDocumentReviewRun = createSafeHandler(
   config,
-  async function* ({ params, safeDb, session, workspaceId }) {
+  async function* ({ params, safeDb, session, user, workspaceId }) {
     const detail = yield* readDocumentReviewRunDetail({
       safeDb,
       workspaceId,
       organizationId: session.activeOrganizationId,
       runId: params.runId,
+      userId: user.id,
     });
     if (detail === null) {
       return Result.err(

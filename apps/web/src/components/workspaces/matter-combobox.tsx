@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -15,9 +16,11 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import type { ControlSize } from "@stll/ui/control-size";
 import { SearchIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { MatterOptionLabel } from "@stll/ui/matter-option-label";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import {
   chatActivityByWorkspace,
@@ -34,10 +37,8 @@ import type {
   MatterOptionGroup,
   MatterOptionGroupKey,
 } from "@/components/workspaces/matter-combobox.logic";
-import {
-  groupedChatThreadsOptions,
-  mergeGroupedChatThreadPages,
-} from "@/features/chat/queries";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
+import { mergeGroupedChatThreadPages } from "@/features/chat/queries";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import { usePinnedStore } from "@/lib/pinned-store";
@@ -74,6 +75,22 @@ const GROUP_LABEL = {
   [MATTER_OPTION_GROUP.all]: "inspector.matterPicker.allMatters",
 } as const satisfies Record<MatterOptionGroupKey, TranslationKey>;
 
+const PURPOSE = {
+  choose: {
+    icon: <SearchIcon />,
+    placeholder: "common.selectAMatter",
+    size: "default",
+  },
+  narrow: {
+    icon: <MatterIcon className="size-4" variant="all" />,
+    placeholder: "inspector.matterPicker.allMatters",
+    size: "sm",
+  },
+} as const satisfies Record<
+  NonNullable<MatterComboboxProps["purpose"]>,
+  { icon: ReactNode; placeholder: TranslationKey; size: ControlSize }
+>;
+
 type MatterComboboxProps = {
   popup?: {
     disabled: boolean;
@@ -92,7 +109,15 @@ type MatterComboboxProps = {
   /** Archived matters too, for an action that only reads the matter. */
   matters?: "active" | "active-and-archived";
   onChange: (matter: MatterOption | null) => void;
+  /**
+   * `choose` asks for one matter in a form. `narrow` keeps a page's list to
+   * one matter: it sits in the page's toolbar at that row's control height,
+   * and without a matter it says that every one is shown.
+   */
+  purpose?: "choose" | "narrow";
   value: MatterOption | null;
+  /** Names the field where no label does. */
+  "aria-label"?: string;
 };
 
 /**
@@ -114,7 +139,9 @@ export const MatterCombobox = ({
   id,
   matters: offered = "active",
   onChange,
+  purpose = "choose",
   value,
+  "aria-label": ariaLabel,
 }: MatterComboboxProps) => {
   const t = useTranslations();
   const [query, setQuery] = useState(value?.name ?? "");
@@ -169,6 +196,28 @@ export const MatterCombobox = ({
     return groupMatterOptions({ matters, recentIds });
   })();
 
+  const failure =
+    error === null ? null : (
+      <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
+        <TruncatedText className="text-destructive">
+          {t("errors.actionFailed")}
+        </TruncatedText>
+        <Button
+          onClick={() => detached(refetch(), "matter-combobox.retry")}
+          size="xs"
+          variant="ghost"
+        >
+          {t("common.retry")}
+        </Button>
+      </div>
+    );
+  // A toolbar row has one line: without matters the failure takes the field's
+  // place there, so an empty field cannot claim that every matter is shown.
+  // Matters read before a failed refresh still work.
+  if (purpose === "narrow" && navigation === undefined && failure !== null) {
+    return failure;
+  }
+
   return (
     <div className="flex flex-col gap-2">
       <Combobox
@@ -185,11 +234,17 @@ export const MatterCombobox = ({
         value={value}
       >
         <ComboboxInput
+          aria-label={ariaLabel}
           id={id}
-          placeholder={t("common.selectAMatter")}
+          placeholder={t(PURPOSE[purpose].placeholder)}
           showClear={value !== null}
+          size={PURPOSE[purpose].size}
           startAddon={
-            value === null ? <SearchIcon /> : <MatterIcon matter={value} />
+            value === null ? (
+              PURPOSE[purpose].icon
+            ) : (
+              <MatterIcon matter={value} />
+            )
           }
           triggerLabel={t("common.showOptions")}
           clearLabel={t("common.clearSelection")}
@@ -224,18 +279,7 @@ export const MatterCombobox = ({
           </ComboboxEmpty>
         </ComboboxPopup>
       </Combobox>
-      {error !== null && (
-        <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="text-destructive">{t("errors.actionFailed")}</span>
-          <Button
-            onClick={() => detached(refetch(), "matter-combobox.retry")}
-            size="xs"
-            variant="ghost"
-          >
-            {t("common.retry")}
-          </Button>
-        </div>
-      )}
+      {purpose === "choose" ? failure : null}
     </div>
   );
 };

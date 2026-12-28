@@ -70,3 +70,26 @@ const validateDailySchedule = ({
     panic("Scheduler daily timeZone must not be empty");
   }
 };
+
+export const sameSchedule = (
+  left: SchedulerSchedule,
+  right: SchedulerSchedule,
+): boolean => {
+  if (left.type !== right.type) {
+    return false;
+  }
+
+  if (left.type === "interval" && right.type === "interval") {
+    return left.everyMs === right.everyMs;
+  }
+
+  if (left.type !== "daily" || right.type !== "daily") {
+    return false;
+  }
+
+  return (
+    left.hour === right.hour &&
+    left.minute === right.minute &&
+    left.timeZone === right.timeZone
+  );
+};

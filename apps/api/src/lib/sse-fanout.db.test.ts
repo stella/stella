@@ -11,10 +11,12 @@ import {
 
 import {
   chatBackgroundTasksChangedRealtimeEvent,
+  chatCommentsChangedRealtimeEvent,
   chatQueueChangedRealtimeEvent,
   chatRunsChangedRealtimeEvent,
   chatThreadsChangedRealtimeEvent,
   type DesktopEditSessionRealtimeEvent,
+  lawSuggestionComputerChangedRealtimeEvent,
   newNotificationRealtimeEvent,
   type OrganizationRealtimeEvent,
   parseDesktopEditSessionRealtimeEvent,
@@ -122,23 +124,16 @@ const FANOUT_CASES: { [C in RealtimeChannel]: readonly ChannelEvent[C][] } = {
         status: "streaming",
       },
     },
-    {
-      type: REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE,
-      data: {
-        runId: "run-1",
-        status: "running",
-        currentStepIndex: 0,
-        steps: [{ index: 0, status: "running" }],
-      },
-    },
   ],
   organization: [resourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.ENTITY)],
   user: [
     newNotificationRealtimeEvent(),
     chatBackgroundTasksChangedRealtimeEvent(),
+    chatCommentsChangedRealtimeEvent(),
     chatQueueChangedRealtimeEvent(),
     chatRunsChangedRealtimeEvent(),
     chatThreadsChangedRealtimeEvent(),
+    lawSuggestionComputerChangedRealtimeEvent(),
     timersChangedRealtimeEvent(),
   ],
   session: [
@@ -222,6 +217,7 @@ let testDb: TestDatabase;
 /** Redis stand-in: a publish reaches every attached subscriber callback. */
 const subscriberCallbacks = new Set<(message: string) => void>();
 let redisPublishes = 0;
+let onPublish: (() => void) | undefined;
 /**
  * One counter per Redis delivery. A real subscriber receives the message on
  * its own connection, outside the publisher's context, so its statements
@@ -260,6 +256,7 @@ const loopbackPublisher = createSseBroadcastPublisher({
     onClose: () => () => undefined,
     publish: async (_channel, message) => {
       redisPublishes += 1;
+      onPublish?.();
       for (const deliver of subscriberCallbacks) {
         runOutsideQueryCounter(() => {
           runWithQueryCounter((counter) => {
@@ -692,7 +689,11 @@ const measurePublish = async <C extends RealtimeChannel>({
   const encode = spyOn(TextEncoder.prototype, "encode");
   try {
     const { reads, statements } = await runWithQueryCounter(async (counter) => {
+      // Session streams can close locally before their detached Redis publish.
+      const published = Promise.withResolvers<undefined>();
+      onPublish = () => published.resolve(undefined);
       harness.publish(event);
+      await published.promise;
       const received = await Promise.all(
         entitled.map(async (reader) => await reader.read()),
       );
@@ -713,6 +714,7 @@ const measurePublish = async <C extends RealtimeChannel>({
       statements: statements + deliveryStatements,
     };
   } finally {
+    onPublish = undefined;
     encode.mockRestore();
     controller.abort();
     await Promise.all(

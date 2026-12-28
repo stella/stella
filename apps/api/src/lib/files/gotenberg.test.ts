@@ -8,6 +8,20 @@ import {
 } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { failureGradeOf, readFailureBrand } from "@stll/errors";
+import {
+  declaredPng,
+  declaredSizePng,
+  heicFixture,
+  sixteenBitPng,
+  splitBmp,
+  splitGif,
+  splitJpeg,
+  splitPng,
+  splitTiffPage,
+  splitWebp,
+  tiffFile,
+  withJpegComponents,
+} from "@stll/pdf-engine/image-fixture";
 import { waitFor } from "@stll/test-kit";
 
 import {
@@ -33,20 +47,6 @@ import {
   webArchiveFile,
   wordPerfectFile,
 } from "@/api/tests/helpers/converted-document-fixtures";
-import {
-  declaredPng,
-  declaredSizePng,
-  heicFixture,
-  sixteenBitPng,
-  splitBmp,
-  splitGif,
-  splitJpeg,
-  splitPng,
-  splitTiffPage,
-  splitWebp,
-  tiffFile,
-  withJpegComponents,
-} from "@/api/tests/helpers/image-fixtures";
 import { legacyWordFile } from "@/api/tests/helpers/legacy-word-fixture";
 import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
@@ -446,6 +446,28 @@ describe("PDF conversion routes", () => {
 
     expect(Result.isError(result)).toBe(true);
     expect(urls).toHaveLength(1);
+  });
+
+  test("a limited conversion starts no retry it has no time for", async () => {
+    const calls = spyOn(AbortSignal, "timeout");
+    try {
+      const { result, urls } = await withConverterFetch(
+        () => new Response("busy", { status: 503 }),
+        async () =>
+          await convertToPdf(
+            fileOf(legacyWordFile(["ordinary text"]), "application/msword"),
+            { limitMs: 3000 },
+          ),
+      );
+
+      expect(Result.isError(result)).toBe(true);
+      expect(urls).toHaveLength(1);
+      const [[callMs] = []] = calls.mock.calls;
+      expect(callMs).toBeGreaterThan(0);
+      expect(callMs).toBeLessThanOrEqual(3000);
+    } finally {
+      calls.mockRestore();
+    }
   });
 });
 

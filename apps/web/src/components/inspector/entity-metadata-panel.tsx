@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import {
   lazy,
   Suspense,
@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import {
+  useMutation,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -21,12 +22,22 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { CheckIcon, SparklesIcon as Sparkles } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { useCopyControl } from "@/components/copy-control";
+import { DocumentCitations } from "@/components/inspector/document-citations";
 import { DocumentPropertiesSection } from "@/components/inspector/document-properties-section";
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
+import { HiddenTextSection } from "@/components/inspector/hidden-text-section";
+import {
+  MetadataBlank,
+  MetadataRow,
+  revealFold,
+} from "@/components/inspector/metadata-section";
+import { UnusualFileProperties } from "@/components/inspector/unusual-file-properties";
+import { useUnusualFileProperties } from "@/components/inspector/use-unusual-file-properties";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
@@ -51,7 +62,11 @@ import {
   isPlaybookVerdictProperty,
   playbookVerdictByAskId,
 } from "@/lib/workspaces/playbook-verdicts";
-import { entityOptions } from "@/lib/workspaces/queries/entities";
+import {
+  entitiesKeys,
+  entityOptions,
+  fetchEntityCitationsPage,
+} from "@/lib/workspaces/queries/entities";
 import { invalidateEveryEntity } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { entityVersionsOptions } from "@/lib/workspaces/queries/entity-versions";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
@@ -96,6 +111,15 @@ type EntityMetadataContentProps = {
   activeJustificationFieldId: string | null;
   onAiFieldClick: ((args: AiFieldClickArgs) => void) | undefined;
   entity: {
+    extractionFileFieldId?: string | null;
+    currentVersionId?: string | null;
+    citations?:
+      ComponentProps<typeof DocumentCitations>["citations"] | undefined;
+    citationsStatus?:
+      ComponentProps<typeof DocumentCitations>["citationsStatus"] | undefined;
+    citationsRetry?: ComponentProps<typeof DocumentCitations>["citationsRetry"];
+    hasMoreCitations?: boolean | undefined;
+    nextCitationsCursor?: string | null | undefined;
     kind: EntityKind;
     entityId: EntityId;
     fields: EntityField[];
@@ -190,6 +214,16 @@ const EntityMetadataContent = ({
       workflowView satisfies never;
       panic("Unhandled workflow query state");
   }
+  const filePropertiesOpenState = useState(false);
+  const hiddenTextOpenState = useState(false);
+  const filePropertiesFold = useRef<HTMLDivElement>(null);
+  const hiddenTextFold = useRef<HTMLDivElement>(null);
+  const unusual = useUnusualFileProperties({
+    entityId: entity.entityId,
+    fields: entity.fields,
+    fileFieldId,
+    workspaceId,
+  });
   const sawWorkflowRunning = useRef(false);
   const propertiesQuery = useQuery(propertiesOptions(workspaceId));
   const properties = propertiesQuery.data ?? EMPTY_PROPERTIES;
@@ -440,39 +474,25 @@ const EntityMetadataContent = ({
     const verdictField = verdictFieldByAskId.get(property.id);
     const verdictProperty = verdictPropertyByAskId.get(property.id);
     const fieldBody = (
-      <>
-        <span
-          className={cn(
-            "text-foreground-strong-muted text-3xs inline-flex items-center gap-1 font-medium tracking-wide uppercase",
-            isPending && "opacity-60",
-          )}
-        >
-          {/* Carries what the AI section heading used to say, now per row:
-              which columns AI filled is a fact about the column, not a
-              separate kind of metadata. */}
-          {isAiField && (
-            <Sparkles
-              aria-label={t("inspector.metadata.aiExtractedHeading")}
-              className="text-primary size-3 shrink-0"
-            />
-          )}
-          {property.name}
-          {verdictField !== undefined && verdictProperty !== undefined && (
-            <span className="normal-case">
-              <EditableField
-                content={verdictField.content}
-                entityId={entity.entityId}
-                entityKind={entity.kind}
-                property={verdictProperty}
-                propertyId={verdictField.propertyId}
-                readonly
-                workspaceId={workspaceId}
+      <MetadataRow
+        label={
+          <span className={cn(isPending && "opacity-60")}>
+            {property.name}
+            {/* Which columns AI filled is a fact about the column, not a
+                separate kind of metadata. */}
+            {isAiField && (
+              <Sparkles
+                aria-label={t("inspector.metadata.aiExtractedHeading")}
+                className="ms-1 inline size-3 align-[-0.0625rem]"
               />
-            </span>
-          )}
-        </span>
-        {/* A span: this body can sit inside the justification button. */}
-        <span className="text-foreground block text-sm leading-snug">
+            )}
+          </span>
+        }
+      >
+        {/* Spans: this body can sit inside the justification button. The
+            field brings its own padding for its hover box; the negative
+            margin keeps its text on the edge every value shares. */}
+        <span className="-mx-2 -my-1 block">
           <EditableField
             content={field.content}
             entityKind={entity.kind}
@@ -483,7 +503,20 @@ const EntityMetadataContent = ({
             workspaceId={workspaceId}
           />
         </span>
-      </>
+        {verdictField !== undefined && verdictProperty !== undefined && (
+          <span className="-mx-2 mt-1 block">
+            <EditableField
+              content={verdictField.content}
+              entityId={entity.entityId}
+              entityKind={entity.kind}
+              property={verdictProperty}
+              propertyId={verdictField.propertyId}
+              readonly
+              workspaceId={workspaceId}
+            />
+          </span>
+        )}
+      </MetadataRow>
     );
     if (handleJustifyClick) {
       return (
@@ -499,7 +532,7 @@ const EntityMetadataContent = ({
           >
             <span
               className={cn(
-                "flex w-full flex-col gap-1 rounded-md px-2 py-2",
+                "block w-full rounded-md",
                 !isActive && "hover:bg-accent",
               )}
             >
@@ -507,8 +540,8 @@ const EntityMetadataContent = ({
             </span>
           </Button>
           {isActive && activeJustification && fileFieldId !== null && (
-            <div className="border-s-primary mx-2 mb-2 max-h-48 overflow-y-auto border-s-2 ps-3">
-              <div className="text-primary text-3xs mb-1 font-semibold tracking-wide uppercase">
+            <div className="mx-2 mb-2 max-h-48 overflow-y-auto border-s-2 ps-3">
+              <div className="text-muted-foreground mb-1 text-xs font-medium">
                 {t("workspaces.justification")}
               </div>
               <div className="text-foreground-strong-muted text-xs leading-relaxed wrap-break-word">
@@ -525,14 +558,7 @@ const EntityMetadataContent = ({
         </div>
       );
     }
-    return (
-      <div
-        className="flex flex-col gap-1 rounded-md px-2 py-2"
-        key={field.id + field.propertyId}
-      >
-        {fieldBody}
-      </div>
-    );
+    return <div key={field.id + field.propertyId}>{fieldBody}</div>;
   };
 
   return (
@@ -540,8 +566,20 @@ const EntityMetadataContent = ({
       <WorkflowQueryFeedback view={workflowView} />
       <QueryViewFeedback view={versionsDataView} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <SectionHeading>{t("inspector.metadata.stellaHeading")}</SectionHeading>
-        <div className="flex flex-col gap-px px-2 pb-2">
+        <UnusualFileProperties
+          onOpen={({ type }) => {
+            const [[, setOpen], fold] =
+              type === "hidden-text"
+                ? [hiddenTextOpenState, hiddenTextFold]
+                : [filePropertiesOpenState, filePropertiesFold];
+            detached(
+              revealFold(fold.current, () => setOpen(true)),
+              "entity-metadata-panel.reveal-fold",
+            );
+          }}
+          unusual={unusual}
+        />
+        <div className="flex flex-col px-2 py-3">
           {/* A person is shown as a person here, the same as everywhere else
               in the app; a bare name in a panel of machine fields read as one
               more string. Version and its timestamp answer the same question
@@ -574,61 +612,104 @@ const EntityMetadataContent = ({
           ) : null}
         </div>
 
+        {/* What the matter records about the document is what people come
+            for, so it stands above what the file says about itself. One list:
+            the sparkle says which columns AI filled. */}
+        {columnFields.length > 0 && (
+          <section className="border-t py-3">
+            <Heading className="mx-4 mb-1.5" level={3} variant="label">
+              {t("inspector.metadata.matterColumnsHeading")}
+            </Heading>
+            <div className="flex flex-col px-2">
+              {columnFields.map(renderField)}
+            </div>
+          </section>
+        )}
+        <DocumentCitationsPanelSection
+          entity={entity}
+          fileFieldId={fileFieldId}
+          workspaceId={workspaceId}
+        />
         {fileFieldId !== null && (
           <>
-            <SectionHeading>
-              {t("inspector.metadata.documentProperties.heading")}
-            </SectionHeading>
-            <DocumentPropertiesSection
-              fileFieldId={fileFieldId}
-              workspaceId={workspaceId}
-            />
             <Suspense fallback={null}>
               <SimilarDocumentsSection
                 entityId={entity.entityId}
-                heading={(title) => <SectionHeading>{title}</SectionHeading>}
                 workspaceId={workspaceId}
               />
             </Suspense>
+            <HiddenTextSection
+              entityId={entity.entityId}
+              fieldId={fileFieldId}
+              foldRef={hiddenTextFold}
+              openState={hiddenTextOpenState}
+              workspaceId={workspaceId}
+            />
+            <DocumentPropertiesSection
+              fileFieldId={fileFieldId}
+              foldRef={filePropertiesFold}
+              openState={filePropertiesOpenState}
+              unusual={unusual}
+              workspaceId={workspaceId}
+            />
           </>
         )}
-
-        {/* One list, not an AI section beside a manual one: those named
-            different things — who produced the value, and what the value is —
-            so they read as alternatives when an AI-filled column is also a
-            column. Which ones AI filled is a property of the row, and the
-            sparkle already says it. */}
-        <SectionHeading>
-          {t("inspector.metadata.matterColumnsHeading")}
-        </SectionHeading>
-        {columnFields.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 px-6 py-6 text-center">
-            <span className="text-muted-foreground text-sm">
-              {t("inspector.metadata.noMatterColumns")}
-            </span>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-px p-2 pt-0">
-            {columnFields.map(renderField)}
-          </div>
-        )}
       </div>
-      <div className={cn("flex shrink-0 border-t", TOOLBAR_ROW_HEIGHT)}>
+      <div
+        className={cn(
+          "flex shrink-0 items-center border-t",
+          TOOLBAR_ROW_HEIGHT,
+        )}
+      >
         {extractionAction}
       </div>
     </div>
   );
 };
 
-const SectionHeading = ({
-  children,
-  icon,
-}: PropsWithChildren<{ icon?: ReactNode }>) => (
-  <div className="bg-muted/40 text-foreground flex items-center gap-1.5 border-b px-4 py-2 text-sm font-semibold">
-    {icon}
-    {children}
-  </div>
-);
+const DocumentCitationsPanelSection = ({
+  entity,
+  fileFieldId,
+  workspaceId,
+}: {
+  entity: EntityMetadataContentProps["entity"];
+  fileFieldId: string | null;
+  workspaceId: string;
+}) => {
+  const queryClient = useQueryClient();
+  const retryCitations = useMutation({
+    mutationFn: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: entitiesKeys.detail(workspaceId, entity.entityId),
+      });
+    },
+  });
+  if (
+    entity.kind !== "document" ||
+    (fileFieldId !== null && entity.extractionFileFieldId !== fileFieldId)
+  ) {
+    return null;
+  }
+  const loadMoreCitations = async (cursor: string) =>
+    await fetchEntityCitationsPage({
+      workspaceId,
+      entityId: entity.entityId,
+      cursor,
+    });
+  const readAgain = async () => await retryCitations.mutateAsync();
+  return (
+    <DocumentCitations
+      citations={entity.citations}
+      citationsRetry={entity.citationsRetry}
+      citationsStatus={entity.citationsStatus ?? "not_indexed"}
+      hasMore={entity.hasMoreCitations === true}
+      key={entity.entityId}
+      nextCursor={entity.nextCitationsCursor ?? null}
+      onLoadMore={loadMoreCitations}
+      onRetry={readAgain}
+    />
+  );
+};
 
 type PersonRowProps = {
   label: string;
@@ -636,10 +717,9 @@ type PersonRowProps = {
 };
 
 const PersonRow = ({ label, person }: PersonRowProps) => (
-  <div className="flex flex-col gap-1 rounded-md px-2 py-2">
-    <span className="text-muted-foreground text-xs font-medium">{label}</span>
+  <MetadataRow label={label}>
     {person === null ? (
-      <span className="text-muted-foreground text-sm">—</span>
+      <MetadataBlank />
     ) : (
       <UserIdentity
         avatarClassName="size-5 shrink-0 text-[0.5625rem]"
@@ -649,7 +729,7 @@ const PersonRow = ({ label, person }: PersonRowProps) => (
         nameClassName="text-sm"
       />
     )}
-  </div>
+  </MetadataRow>
 );
 
 type ReadOnlyRowProps = {
@@ -661,22 +741,18 @@ type ReadOnlyRowProps = {
 };
 
 const ReadOnlyRow = ({ label, value, title, trailing }: ReadOnlyRowProps) => {
-  const content = value ?? <span className="text-muted-foreground">—</span>;
+  const content = value ?? <MetadataBlank />;
   return (
-    <div className="flex flex-col gap-1 rounded-md px-2 py-2">
-      <span className="text-muted-foreground text-xs font-medium">{label}</span>
-      <div className="flex flex-wrap items-center gap-1.5">
+    <MetadataRow label={label}>
+      <span className="flex flex-wrap items-center gap-1.5">
         {title === undefined ? (
-          <span className="text-foreground text-sm">{content}</span>
+          <span>{content}</span>
         ) : (
-          <Tooltip
-            content={title}
-            render={<span className="text-foreground text-sm">{content}</span>}
-          />
+          <Tooltip content={title} render={<span>{content}</span>} />
         )}
         {trailing}
-      </div>
-    </div>
+      </span>
+    </MetadataRow>
   );
 };
 

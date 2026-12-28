@@ -698,7 +698,7 @@ const installNativeBoundary = async ({
               id: "matter-1",
               name: "Example matter",
               reference: "M-001",
-              color: "--option-emerald",
+              color: "--option-teal",
             },
           ] satisfies DesktopMatter[],
         time_entry_candidates: async () => {
@@ -714,7 +714,7 @@ const installNativeBoundary = async ({
               {
                 id: "matter-1",
                 name: "Example matter",
-                color: "--option-emerald",
+                color: "--option-teal",
               },
               {
                 id: "matter-2",
@@ -1036,7 +1036,7 @@ for (const history of ["keep", "delete"] as const) {
   }) => {
     await installNativeBoundary({ page, view: "settings" });
     await captureMode(page, "Example Editor", "captureModeNothing").click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
     expect(await tauriInvocations(page)).not.toContainEqual(
       expect.objectContaining({ command: "activity_exclude_app" }),
     );
@@ -1048,7 +1048,7 @@ for (const history of ["keep", "delete"] as const) {
             : enMessages.activity.deleteHistory,
       })
       .click();
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("alertdialog")).toBeHidden();
     expect(await tauriInvocations(page)).toContainEqual({
       command: "activity_exclude_app",
       args: {
@@ -1066,7 +1066,7 @@ test("canceling exclusion leaves recording and history unchanged", async ({
   await installNativeBoundary({ page, view: "settings" });
   await captureMode(page, "Example Editor", "captureModeNothing").click();
   await page.getByRole("button", { name: enMessages.activity.cancel }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
   // Details are off in this fixture, so the editor records its name only.
   await expect(
     captureMode(page, "Example Editor", "captureModeAppOnly"),
@@ -1675,10 +1675,13 @@ for (const currentKeyStatus of ["available", "keyMissing"] as const) {
       })
       .click();
     await page
-      .getByRole("dialog")
-      .getByRole("button", { name: enMessages.activity.delete, exact: true })
+      .getByRole("alertdialog")
+      .getByRole("button", {
+        name: enMessages.activity.deleteOtherAccountHistory,
+        exact: true,
+      })
       .click();
-    await expect(page.getByRole("dialog")).toContainText(
+    await expect(page.getByRole("alertdialog")).toContainText(
       enMessages.activity.unrecoverableOtherHistoryConfirmation,
     );
     expect(await tauriInvocations(page)).toContainEqual({
@@ -1693,8 +1696,11 @@ for (const currentKeyStatus of ["available", "keyMissing"] as const) {
       args: { recovery: "discardUnrecoverable" },
     });
     await page
-      .getByRole("dialog")
-      .getByRole("button", { name: enMessages.activity.delete, exact: true })
+      .getByRole("alertdialog")
+      .getByRole("button", {
+        name: enMessages.activity.deleteOtherAccountHistory,
+        exact: true,
+      })
       .click();
     expect(await tauriInvocations(page)).toContainEqual({
       command: "activity_delete_other_account_history",
@@ -1787,12 +1793,15 @@ test("stored pending retry permits confirmed unreadable repair while ordinary de
   });
   await expect(repair).toBeEnabled();
   await repair.click();
-  await expect(page.getByRole("dialog")).toContainText(
+  await expect(page.getByRole("alertdialog")).toContainText(
     enMessages.activity.unreadableEraseConfirmation,
   );
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.unreadableEraseAction,
+      exact: true,
+    })
     .click();
   await expect(repair).toHaveCount(0);
   await expect(deleteDay).toBeEnabled();
@@ -1816,15 +1825,18 @@ test("unreadable activity erase requires confirmation of lost pending recovery",
       exact: true,
     })
     .click();
-  await expect(page.getByRole("dialog")).toContainText(
+  await expect(page.getByRole("alertdialog")).toContainText(
     enMessages.activity.unreadableEraseConfirmation,
   );
   expect(await tauriInvocations(page)).not.toContainEqual(
     expect.objectContaining({ command: "activity_delete_all" }),
   );
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.unreadableEraseAction,
+      exact: true,
+    })
     .click();
   expect(await tauriInvocations(page)).toContainEqual({
     command: "activity_delete_all",
@@ -1848,15 +1860,21 @@ test("inactive unreadable history reaches its dedicated confirmed recovery path"
     })
     .click();
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteOtherAccountHistory,
+      exact: true,
+    })
     .click();
-  await expect(page.getByRole("dialog")).toContainText(
+  await expect(page.getByRole("alertdialog")).toContainText(
     enMessages.activity.unrecoverableOtherHistoryConfirmation,
   );
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteOtherAccountHistory,
+      exact: true,
+    })
     .click();
   expect(await tauriInvocations(page)).toContainEqual({
     command: "activity_delete_other_account_history",
@@ -1880,17 +1898,23 @@ test("mixed inactive recovery failures use one confirmation and one discard mode
     })
     .click();
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteOtherAccountHistory,
+      exact: true,
+    })
     .click();
-  await expect(page.getByRole("dialog")).toContainText(
+  await expect(page.getByRole("alertdialog")).toContainText(
     enMessages.activity.unrecoverableOtherHistoryConfirmation,
   );
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteOtherAccountHistory,
+      exact: true,
+    })
     .click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(
     (await tauriInvocations(page)).filter(
       ({ command }) => command === "activity_delete_other_account_history",
@@ -1938,7 +1962,7 @@ for (const view of ["activity", "settings"] as const) {
         exact: true,
       }),
     ).toHaveCount(0);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
 }
 
@@ -1983,7 +2007,7 @@ test("an open erase dialog disappears safely when saved history becomes incompat
   await page
     .getByRole("button", { name: enMessages.activity.deleteDay, exact: true })
     .click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
   await page.evaluate(
     (next) => {
       const update: ((snapshot: typeof next) => void) | undefined = Reflect.get(
@@ -1997,7 +2021,7 @@ test("an open erase dialog disappears safely when saved history becomes incompat
     },
     { ...SNAPSHOT, deletionStatus: "incompatible" },
   );
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveText(
     enMessages.activity.incompatibleActivity,
   );
@@ -2023,10 +2047,13 @@ test("inactive incompatible history closes consent and requests an app update", 
     })
     .click();
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteOtherAccountHistory,
+      exact: true,
+    })
     .click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText(
     enMessages.activity.incompatibleActivity,
   );
@@ -2052,15 +2079,18 @@ test("missing-key erase requires explicit confirmation that draft recovery will 
   await page
     .getByRole("button", { name: enMessages.activity.deleteAll, exact: true })
     .click();
-  await expect(page.getByRole("dialog")).toContainText(
+  await expect(page.getByRole("alertdialog")).toContainText(
     enMessages.activity.missingKeyEraseConfirmation,
   );
   expect(await tauriInvocations(page)).not.toContainEqual(
     expect.objectContaining({ command: "activity_delete_all" }),
   );
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteAll,
+      exact: true,
+    })
     .click();
   expect(await tauriInvocations(page)).toContainEqual({
     command: "activity_delete_all",
@@ -2120,7 +2150,7 @@ for (const state of [
       exact: true,
     });
     await openDelete.click();
-    await expect(page.getByRole("dialog")).toContainText(
+    await expect(page.getByRole("alertdialog")).toContainText(
       "Delete 3 saved days from other accounts on this device? This cannot be undone.",
     );
     expect(await tauriInvocations(page)).not.toContainEqual(
@@ -2129,10 +2159,10 @@ for (const state of [
       }),
     );
     await page
-      .getByRole("dialog")
+      .getByRole("alertdialog")
       .getByRole("button", { name: enMessages.activity.cancel, exact: true })
       .click();
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("alertdialog")).toBeHidden();
     expect(await tauriInvocations(page)).not.toContainEqual(
       expect.objectContaining({
         command: "activity_delete_other_account_history",
@@ -2140,10 +2170,13 @@ for (const state of [
     );
     await openDelete.click();
     await page
-      .getByRole("dialog")
-      .getByRole("button", { name: enMessages.activity.delete, exact: true })
+      .getByRole("alertdialog")
+      .getByRole("button", {
+        name: enMessages.activity.deleteOtherAccountHistory,
+        exact: true,
+      })
       .click();
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("alertdialog")).toBeHidden();
     await expect(openDelete).toBeHidden();
     expect(await tauriInvocations(page)).toContainEqual({
       command: "activity_delete_other_account_history",
@@ -2973,7 +3006,7 @@ test("the settings app list reuses local app visuals and keeps a neutral fallbac
   await expect(fallback.locator("svg").first()).toBeVisible();
   await captureMode(page, "Example Editor", "captureModeNothing").click();
   await expect(
-    page.getByRole("dialog").getByRole("heading").locator("img"),
+    page.getByRole("alertdialog").getByRole("heading").locator("img"),
   ).toHaveAttribute("src", iconDataUrl);
 });
 
@@ -3009,7 +3042,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
             ? element.style.borderInlineStartColor
             : null,
         ),
-      ).toBe("var(--option-emerald)");
+      ).toBe("var(--option-teal)");
     }
     const proposed = preview.locator("[data-activity-preview-matter]");
     if (motion === "reduce") {
@@ -3217,7 +3250,7 @@ test("suggestions render as dashed blocks and the day is triaged from the keyboa
   const card = suggestionCard(page, "Third matter");
   await expect(
     card.getByRole("button", { name: acceptName(enMessages) }),
-  ).toContainText(/↩|Enter/u);
+  ).toContainText(/↵|Enter/u);
   await expect(
     card.getByRole("button", { name: rejectName(enMessages) }),
   ).toContainText(/⌫|Backspace/u);
@@ -4241,13 +4274,16 @@ test("Settings allows stella AI drafts again with the consent a card asks for", 
   await expect(
     page.getByText(enMessages.activity.billingDraftsRevoked),
   ).toBeVisible();
-  // What a draft sends shows on focus, as a tooltip.
+  // What a draft sends opens from the keyboard, and Escape puts it away.
   await page
     .getByRole("button", { name: enMessages.activity.aiDraftWhatIsSent })
-    .focus();
-  await expect(page.locator("[data-slot=tooltip-popup]")).toContainText(
+    .press("Enter");
+  const sent = page.locator("[data-slot=dotted-detail-card]");
+  await expect(sent).toContainText(
     enMessages.activity.aiDraftConsent.slice(0, 20),
   );
+  await page.keyboard.press("Escape");
+  await expect(sent).toBeHidden();
   await page
     .getByRole("switch", { name: enMessages.activity.billingDraftsTitle })
     .click();
@@ -4373,10 +4409,10 @@ test("the minutes an entry claims can be set apart from what was recorded, and t
     .filter({ hasText: "Lease review.docx" });
   await lease.getByRole("button", { name: review.makeEntry }).click();
   const editor = page.locator("[data-activity-entry-editor]");
-  const worked = editor.getByRole("spinbutton", {
+  const worked = editor.getByRole("textbox", {
     name: enMessages.activity.entryWorked,
   });
-  await expect(worked).toHaveValue("30");
+  await expect(worked).toHaveValue("0:30");
   await worked.fill("45");
   await worked.blur();
   const useRecorded = editor.getByRole("button", {
@@ -4384,9 +4420,16 @@ test("the minutes an entry claims can be set apart from what was recorded, and t
   });
   await expect(useRecorded).toBeVisible();
   await useRecorded.click();
-  await expect(worked).toHaveValue("30");
+  await expect(worked).toHaveValue("0:30");
   await expect(useRecorded).toHaveCount(0);
-  await worked.fill("45");
+  // A text that is no duration claims nothing, not the last one typed.
+  await worked.fill("soon");
+  await worked.blur();
+  await expect(worked).toHaveAttribute("aria-invalid", "true");
+  await expect(
+    editor.getByRole("button", { name: review.createEntry }),
+  ).toBeDisabled();
+  await worked.fill("45 min");
   await worked.blur();
   await editor.getByRole("button", { name: review.createEntry }).click();
   await expect
@@ -4448,8 +4491,8 @@ test("rows picked together become one entry on one matter, holding all their tim
     .getByRole("textbox", { name: enMessages.activity.entryNarrative })
     .fill("Lease review and client correspondence");
   await expect(
-    editor.getByRole("spinbutton", { name: enMessages.activity.entryWorked }),
-  ).toHaveValue("45");
+    editor.getByRole("textbox", { name: enMessages.activity.entryWorked }),
+  ).toHaveValue("0:45");
   await editor.getByRole("button", { name: review.createEntry }).click();
   await expect
     .poll(async () => batchRequests(await tauriInvocations(page)))
@@ -4640,19 +4683,20 @@ test("with every row skipped, the review is not caught up and its totals count w
   }
   await expect(page.getByText(review.caughtUpTitle)).toHaveCount(0);
   await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
-  await expect(
-    page.locator('[data-activity-day-line] [data-part="unassigned"]'),
-  ).toHaveText(
-    filled(enMessages.activity.dayLine.unassignedWithSkipped, {
-      duration: "45 min",
-      skipped: "45 min",
-    }),
+  await expect(dayLeft(page)).toHaveText(
+    enMessages.activity.dayLine.nothingLeft,
+  );
+  await expect(dayLinePart(page, "skipped")).toHaveText(
+    filled(enMessages.activity.dayLine.skipped, { duration: "45 min" }),
   );
 });
 
 /** One part of the header's day line. */
 const dayLinePart = (page: Page, part: string) =>
   page.locator(`[data-activity-day-line] [data-part="${part}"]`);
+
+/** The header's large figure: what is left of the day to enter. */
+const dayLeft = (page: Page) => page.locator("[data-activity-day-left]");
 
 /** A message with its arguments in place. */
 const filled = (message: string, values: Record<string, string>) => {
@@ -4698,13 +4742,16 @@ test("the day line sets recorded time against the timesheet, and the review list
   for (const [part, duration] of [
     ["recorded", "45 min"],
     ["entered", "57 min"],
-    ["unassigned", "45 min"],
-    ["missing", "0 min"],
     ["billed", "48 min"],
   ] as const) {
     await expect(dayLinePart(page, part)).toHaveText(
       filled(dayLine[part], { duration }),
     );
+  }
+  await expect(dayLeft(page)).toHaveText(`45 min${dayLine.left}`);
+  // A part with nothing in it is left out.
+  for (const part of ["missing", "skipped"]) {
+    await expect(dayLinePart(page, part)).toHaveCount(0);
   }
   const entries = page.getByRole("region", {
     name: enMessages.activity.timeEntries,
@@ -4746,7 +4793,7 @@ test("a timesheet that cannot be read leaves the day line's entered and billed t
   await expect.poll(reads).toBe(before + 1);
 });
 
-test("a matter's seconds that claim no whole minute leave nothing to review, and the day line still counts them as unassigned", async ({
+test("a matter's seconds that claim no whole minute leave nothing to review, and the header still counts them as left", async ({
   page,
 }) => {
   await installNativeBoundary({
@@ -4776,13 +4823,13 @@ test("a matter's seconds that claim no whole minute leave nothing to review, and
     .getByRole("button", { name: enMessages.onboarding.skip })
     .click();
   await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
-  // Unassigned is recorded time no entry holds: the skipped row and the
-  // seconds in no row alike.
-  await expect(dayLinePart(page, "unassigned")).toHaveText(
-    filled(enMessages.activity.dayLine.unassignedWithSkipped, {
-      duration: "30 min",
-      skipped: "30 min",
-    }),
+  // Left is recorded time no entry holds and nobody skipped, the seconds in
+  // no row included.
+  await expect(dayLeft(page)).toHaveText(
+    `${enMessages.activity.durationUnderMinute}${enMessages.activity.dayLine.left}`,
+  );
+  await expect(dayLinePart(page, "skipped")).toHaveText(
+    filled(enMessages.activity.dayLine.skipped, { duration: "30 min" }),
   );
 });
 
@@ -4839,7 +4886,7 @@ test("adding time by hand starts clean each time", async ({ page }) => {
   await expect(
     page
       .locator("[data-activity-entry-editor]")
-      .getByRole("spinbutton", { name: enMessages.activity.entryWorked }),
+      .getByRole("textbox", { name: enMessages.activity.entryWorked }),
   ).toHaveCount(0);
   await narrative.fill("Call with the other side");
   await page

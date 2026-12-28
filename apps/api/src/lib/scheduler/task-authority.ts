@@ -273,6 +273,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "skill-blind-test-retention.ts",
     "Deletes blind tests past their expiry or without their skill, unless a legal hold retains them.",
   ),
+  "contacts.sweepExtractionUploads": platform(
+    "contact-extraction-upload-sweep.ts",
+    "Removes expired contact extraction uploads.",
+  ),
   "fileComparisons.sweepExpired": platform(
     "file-comparison-sweep.ts",
     "Removes expired comparison uploads.",
@@ -284,20 +288,6 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "files.repairDerivatives": platform(
     "file-derivative-repair.ts",
     "Hands stuck renditions back to the derivatives queue.",
-  ),
-  "flow.run": {
-    authority: "member-run",
-    module: `${TASKS}/flow-run.ts`,
-    runActor: {
-      module: "apps/api/src/lib/flows/start-automated-flow-run.ts",
-      resolver: "resolveMemberAuthorization",
-    },
-    reason:
-      "Starts a scheduled flow as its author, after checking the author's access to the workspace.",
-  },
-  "flows.reconcileOrphanRuns": platform(
-    "flow-run-orphan-reconcile.ts",
-    "Hands stalled flow runs back to their queue.",
   ),
   "emailDeliverability.receive": platform(
     "email-deliverability-receive.ts",
@@ -322,6 +312,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "legislation.refreshSitemapShards": platform(
     "statute-sitemap-shard-refresh.ts",
     "Public legal corpus sitemap.",
+  ),
+  "legalHolds.finishAccountDeletions": platform(
+    "account-deletion-finish.ts",
+    "Deletes the content of already deleted accounts once no legal hold retains it; reads ids and object keys only.",
   ),
   "legalHolds.finishMatterDeletions": platform(
     "matter-deletion-finish.ts",
@@ -357,6 +351,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "organization-access-state-reconcile.ts",
     "Records organization access state.",
   ),
+  "owedWork.run": platform(
+    "owed-work.ts",
+    "Does the work a committed write recorded, inside the organization and matter that record names.",
+  ),
   "reviewOrganization.reset": platform(
     "review-organization-reset.ts",
     "Resets the configured restricted review organization; each run first proves its only member is the configured review account.",
@@ -380,6 +378,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "sanctions.drainMonitoring": platform(
     "sanctions-monitoring.ts",
     "Processes organization-scoped contact screening marks without a member run.",
+  ),
+  "sharepoint.reconcileWriteRuns": platform(
+    "sharepoint-write-run-reconcile.ts",
+    "Closes runs that lost their worker, deletes ended ones past their retention, and hands queued ones back to their queue, whose worker resolves the requester's run actor.",
   ),
   "sharepoint.syncPoll": {
     authority: "member-run",
@@ -445,6 +447,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "templates.cleanDeletionObjects": platform(
     "template-deletion-cleanup.ts",
     "Removes stored objects of deleted templates.",
+  ),
+  "uploads.backfillHeldUploads": platform(
+    "held-upload-backfill.ts",
+    "Owes the keeping of uploads the organization's holds already retain.",
   ),
   "usage.reconcilePolicySeeds": platform(
     "usage-policy-seed-reconcile.ts",

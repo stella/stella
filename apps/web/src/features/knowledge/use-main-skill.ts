@@ -1,12 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { useMatch } from "@tanstack/react-router";
 
 import {
   type ActiveSkillChatContext,
   skillEditorChatSkill,
 } from "@/components/inspector/inspector-active-skill";
-import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { skillDetailOptions } from "@/lib/knowledge/queries";
+import { useSkillView } from "@/components/inspector/skill-history/use-skill-view";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
@@ -21,17 +19,14 @@ export const useMainSkill = (): ActiveSkillChatContext | undefined => {
     shouldThrow: false,
     select: (match) => match.params.skillId,
   });
-  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
-  const detailQuery = useQuery({
-    ...skillDetailOptions(activeOrganizationId, userId, skillId ?? ""),
-    enabled: skillId !== undefined,
-  });
-  const detailView = queryView(detailQuery);
+  const { access, detail } = useSkillView({ skillId });
+  const detailView = queryView(detail);
   useQueryViewError(detailView, "useMainSkill:query");
   if (skillId === undefined || detailView.type !== "items") {
     return undefined;
   }
   return skillEditorChatSkill({
+    access,
     name: detailView.items.name,
     skillId,
     slug: detailView.items.slug,

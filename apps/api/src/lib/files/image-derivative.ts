@@ -1,5 +1,7 @@
 import { Result, TaggedError } from "better-result";
 
+import { IMAGE_PIXELS_MAX } from "@stll/pdf-engine/image-header";
+
 import { LIMITS } from "@/api/lib/limits";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -104,10 +106,10 @@ export const generateImageThumbnail = async (
   }
 
   const pixels = metadata.value.width * metadata.value.height;
-  if (pixels > LIMITS.imageDerivativeSourcePixelsMax) {
+  if (pixels > IMAGE_PIXELS_MAX) {
     return Result.err(
       new ImageDerivativeError({
-        message: `Image declares ${pixels} pixels, above the ${LIMITS.imageDerivativeSourcePixelsMax}-pixel thumbnail budget`,
+        message: `Image declares ${pixels} pixels, above the ${IMAGE_PIXELS_MAX}-pixel thumbnail budget`,
         code: IMAGE_SOURCE_TOO_LARGE_CODE,
       }),
     );

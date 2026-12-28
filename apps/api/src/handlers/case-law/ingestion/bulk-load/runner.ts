@@ -219,6 +219,8 @@ export type BulkLoadRunOptions = {
   outputPrefix: string;
   extract: string;
   part: string;
+  /** The list of left-out decisions stated as read (`readBulkLoadPart`). */
+  leftOutSha256: string | null;
   sourceId: SafeId<"caseLawSource">;
   adapterKey: string;
   jurisdiction: string;
@@ -237,7 +239,11 @@ export type BulkLoadRunOptions = {
    */
   priorRows: {
     prefix: string;
-    put: (key: string, bytes: Uint8Array, signal: AbortSignal) => Promise<void>;
+    put: (
+      key: string,
+      bytes: Uint8Array,
+      options: { signal: AbortSignal; sendBeforeMs: number },
+    ) => Promise<void>;
   } | null;
   /** `prepareBulkChunk` in a deployment. */
   prepare: (
@@ -584,30 +590,33 @@ const chunkLoaderOf = (writes: CaseLawBulkLoadWrites) => {
 };
 
 /** Stores what one try of a chunk replaces, under that try's own key. */
-const priorSaver =
-  (
-    { priorRows, part }: RunContext,
-    {
-      key: { runId, shardId },
-      fromRecord,
-      toRecord,
-      signal,
-    }: Pick<ChunkAttemptOptions, "key" | "fromRecord" | "toRecord"> & {
-      signal: AbortSignal;
-    },
-  ): ReplaceBulkChunkOptions["savePrior"] =>
-  async ({ order }, decisions) => {
-    const { prefix, put } =
-      priorRows ?? panic("A replacement has nowhere to save what it replaces");
-    await put(
+const priorSaver = (
+  { priorRows, part }: RunContext,
+  {
+    key: { runId, shardId },
+    fromRecord,
+    toRecord,
+    signal,
+  }: Pick<ChunkAttemptOptions, "key" | "fromRecord" | "toRecord"> & {
+    signal: AbortSignal;
+  },
+): ReplaceBulkChunkOptions["savePrior"] => {
+  const saves = () =>
+    priorRows ?? panic("A replacement has nowhere to save what it replaces");
+  return {
+    keyOf: ({ order }) =>
       priorSaveKey(
-        { priorRowsPrefix: prefix, runId, part },
+        { priorRowsPrefix: saves().prefix, runId, part },
         { shardId, fromRecord, toRecord, order },
       ),
-      await encodePriorSave(decisions),
-      signal,
-    );
+    put: async (saveKey, decisions, { sendBeforeMs }) => {
+      await saves().put(saveKey, await encodePriorSave(decisions), {
+        signal,
+        sendBeforeMs,
+      });
+    },
   };
+};
 
 /** One try of one chunk: prepare it from the shard, then load it. */
 const attemptChunk = async (
@@ -660,6 +669,7 @@ const attemptChunk = async (
               adapterKey: context.adapterKey,
               jurisdiction: context.jurisdiction,
               chunk: prepared.value,
+              grant: run.grant,
               mode: context.mode,
               log: context.log,
               signal,
@@ -915,7 +925,8 @@ const loadNextChunk = async (
       tuplesUpdated: null,
     };
     if (tried.type === "committed") {
-      context.chunks.committed(tried.loaded.timings.gateHoldMs);
+      // A coarse clock may read no time at all; the governor takes only time.
+      context.chunks.committed(Math.max(1, tried.loaded.timings.gateHoldMs));
       const decisions = toRecord - fromRecord;
       const { inserted, replaced, unchanged } = tried.loaded;
       const excepted = tried.loaded.exceptions.length;
@@ -1176,6 +1187,11 @@ const checkPartProgress = ({
         `Shard ${row.shardId} was opened by a load that ${row.writes}s; transform the part again to ${writes} its decisions`,
       );
     }
+    if (row.finalization?.outcome === "restored") {
+      return ledgerMismatch(
+        `The load of shard ${row.shardId} was restored; transform the part again to ${writes} its decisions`,
+      );
+    }
     if (
       !row.objectsMarked &&
       row.finalization?.versions &&
@@ -1253,7 +1269,9 @@ const tagLoadedShard = async (
     return recorded.stop;
   }
   if (!recorded.value) {
-    return panic(`Shard ${row.shardId} was loaded but its mark failed`);
+    return ledgerMismatch(
+      `Shard ${row.shardId} is not loaded any more: a restore wrote over it`,
+    );
   }
   context.log("case_law.bulk_load.shard_marked", {
     shardId: row.shardId,
@@ -1308,6 +1326,33 @@ const tagLoadedPart = async (context: RunContext) => {
   return { marked, stop: null };
 };
 
+/** What a load would write, read under the same governor and stop signal. */
+const surveyAdmittedPart = async (
+  options: BulkLoadRunOptions,
+  part: AdmittedBulkPart,
+  chunks: ChunkGovernor,
+) =>
+  await surveyBulkLoadPart({
+    objects: options.objects,
+    outputPrefix: options.outputPrefix,
+    part,
+    read: options.read,
+    sourceId: options.sourceId,
+    jurisdiction: options.jurisdiction,
+    chunkSize: options.chunking.initial,
+    writes: options.writes,
+    chunks,
+    pause: async (milliseconds) =>
+      await sleepUnlessStopped(
+        options.governor.sleep,
+        milliseconds,
+        options.signal,
+      ),
+    clock: options.governor.clock,
+    signal: options.signal,
+    log: options.log,
+  });
+
 /**
  * Load one extract part of the bulk transform's output, or, as a dry run,
  * check it and survey what a load would write without writing anything.
@@ -1361,6 +1406,7 @@ export const runBulkLoadPart = async (
     outputPrefix: options.outputPrefix,
     extract: options.extract,
     part: options.part,
+    leftOutSha256: options.leftOutSha256,
     readExtractManifest: options.readExtractManifest,
     readFinalization: async (runId) => {
       progress = await readPartProgress(options, runId);
@@ -1410,6 +1456,15 @@ export const runBulkLoadPart = async (
       loaded ? [[shardId, manifestSha256] as const] : [],
     ),
   );
+  const chunks = createChunkGovernor({
+    governor: options.governor,
+    initialSize: chunking.initial,
+    minSize: chunking.floor,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    onHold: (hold) => {
+      options.log("case_law.bulk_load.governor_held", hold);
+    },
+  });
   const source = {
     transact: options.read,
     sourceId: options.sourceId,
@@ -1437,23 +1492,17 @@ export const runBulkLoadPart = async (
       return stopped(refusedStop(admission.error));
     }
     if (options.dryRun) {
-      const survey = await surveyBulkLoadPart({
-        objects: options.objects,
-        outputPrefix: options.outputPrefix,
-        part: admitted.value,
-        read: options.read,
-        sourceId: options.sourceId,
-        jurisdiction: options.jurisdiction,
-        chunkSize: chunking.initial,
-        writes: options.writes,
-      });
+      const survey = await surveyAdmittedPart(options, admitted.value, chunks);
       if (survey.isErr()) {
         return stopped(refusedStop(survey.error));
+      }
+      if (survey.value.type === "governor-stopped") {
+        return stopped(survey.value);
       }
       return {
         type: "surveyed",
         admission: admission.value,
-        survey: survey.value,
+        survey: survey.value.survey,
       };
     }
   }
@@ -1461,15 +1510,7 @@ export const runBulkLoadPart = async (
     ...options,
     location,
     admitted: admitted.value,
-    chunks: createChunkGovernor({
-      governor: options.governor,
-      initialSize: chunking.initial,
-      minSize: chunking.floor,
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-      onHold: (hold) => {
-        options.log("case_law.bulk_load.governor_held", hold);
-      },
-    }),
+    chunks,
     leaseCap: { size: chunking.initial },
     measures: [],
     refusedWrites: [],

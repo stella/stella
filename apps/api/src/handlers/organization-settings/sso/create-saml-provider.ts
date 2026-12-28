@@ -5,7 +5,6 @@ import { createSamlSsoProviderBodySchema } from "@stll/api-contract/sso";
 import { createOrgSamlProvider } from "@/api/db/root";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 
 import { mapSsoManagementError } from "./sso-error-map";
 import { ssoProviderUrls } from "./sso-urls";
@@ -26,40 +25,24 @@ const config = {
 
 const createOrganizationSamlSsoProvider = createSafeRootHandler(
   config,
-  async function* ({ session, user, body, safeDb, recordAuditEvent }) {
-    const created = await createOrgSamlProvider({
-      organizationId: session.activeOrganizationId,
-      userId: user.id,
-      ...(body.providerId !== undefined ? { providerId: body.providerId } : {}),
-      displayName: body.displayName,
-      issuer: body.issuer,
-      entryPoint: body.entryPoint,
-      cert: body.cert,
-      domains: body.domains,
-      urls: ssoProviderUrls,
-    });
-    if (created.isErr()) {
-      return Result.err(mapSsoManagementError(created.error));
-    }
-
-    yield* Result.await(
-      safeDb(async (tx) => {
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.CREATE,
-          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-          resourceId: created.value.id,
-          metadata: {
-            setting: "sso_provider",
-            providerId: created.value.providerId,
-            protocol: created.value.protocol,
-            issuer: created.value.issuer,
-            domains: created.value.domains,
-          },
-        });
-      }),
+  async function* ({ session, user, body, recordAuditEvent }) {
+    const created = yield* Result.await(
+      createOrgSamlProvider({
+        organizationId: session.activeOrganizationId,
+        userId: user.id,
+        ...(body.providerId !== undefined
+          ? { providerId: body.providerId }
+          : {}),
+        displayName: body.displayName,
+        issuer: body.issuer,
+        entryPoint: body.entryPoint,
+        cert: body.cert,
+        domains: body.domains,
+        urls: ssoProviderUrls,
+        recordAuditEvent,
+      }).then((result) => Result.mapError(result, mapSsoManagementError)),
     );
-
-    return Result.ok(created.value);
+    return Result.ok(created);
   },
 );
 

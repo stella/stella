@@ -21,8 +21,13 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { invoicesInfiniteOptions } =
   await import("@/lib/workspaces/queries/invoices");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
+const { INVOICE_PREFILL_PERMISSION } =
+  await import("@/lib/organization/permissions/permission-grant");
 const { AdvanceInvoiceDialog } = await import("./advance-invoice-dialog");
 
+const PREFILL_GRANT = ownerGrant(INVOICE_PREFILL_PERMISSION);
 const WORKSPACE = "019086ce-4321-7000-8000-000000000001";
 const OTHER_WORKSPACE = "019086ce-4321-7000-8000-000000000009";
 const INVOICE = "019086ce-4321-7000-8000-000000000002";
@@ -71,7 +76,11 @@ test.each([{ outcome: "created" }, { outcome: "refused" }])(
     const stops = [WORKSPACE, OTHER_WORKSPACE].map((workspaceId) =>
       new InfiniteQueryObserver(
         client,
-        invoicesInfiniteOptions(workspaceId, 50, null),
+        invoicesInfiniteOptions(PREFILL_GRANT, {
+          workspaceId,
+          limit: 50,
+          documentType: null,
+        }),
       ).subscribe(() => undefined),
     );
     let open = true;
@@ -81,6 +90,7 @@ test.each([{ outcome: "created" }, { outcome: "refused" }])(
       path: "/",
       component: () => (
         <AdvanceInvoiceDialog
+          grant={PREFILL_GRANT}
           onOpenChange={(next) => {
             open = next;
           }}

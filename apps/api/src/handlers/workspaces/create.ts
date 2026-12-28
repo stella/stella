@@ -13,7 +13,6 @@ import {
   workspaceViews,
 } from "@/api/db/schema";
 import { organizationWorkspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -34,7 +33,6 @@ import {
 import { databaseConstraintRefusal } from "@/api/lib/db/constraint-refusals";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -44,7 +42,10 @@ import {
 } from "@/api/lib/matter-reference";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { buildDefaultViewRows } from "@/api/lib/views";
 import { parseViewLayoutSafe } from "@/api/lib/views-schema";
@@ -133,18 +134,12 @@ export type CreateWorkspaceHandlerProps = {
 const flushCreatedWorkspaceSearch = (
   workspaceId: Parameters<typeof flushWorkspaceSearchRepairs>[0][number],
 ) => {
-  afterCommit(() => {
-    detached(
-      async () =>
-        flushWorkspaceSearchRepairs([workspaceId]).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "createWorkspaceHandler.flushWorkspaceSearchRepairs",
-            ),
-          ),
-        ),
-      "workspaces-create.flush-workspace-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushWorkspaceSearchRepairs,
+    ids: [workspaceId],
+    context: handlerErrorContext(
+      "createWorkspaceHandler.flushWorkspaceSearchRepairs",
+    ),
   });
 };
 
@@ -251,40 +246,34 @@ export const createWorkspaceHandler = async function* ({
         duplicatedNames.map(({ name }) => name),
       );
 
-      const pattern =
-        settings?.matterNumberPattern ?? DEFAULT_MATTER_NUMBER_PATTERN;
-      const padding =
-        settings?.matterNumberPadding ?? DEFAULT_MATTER_NUMBER_PADDING;
-      const now = new Date();
-      let reference = body.reference;
-      if (reference === undefined) {
-        const referenceResult = await allocateMatterReference({
-          tx,
-          organizationId,
-          pattern,
-          now,
-          padding,
-        });
-
-        if (Result.isError(referenceResult)) {
-          return Result.err(referenceResult.error);
-        }
-        reference = referenceResult.value;
-      }
-
-      // The database creates the matter in this transaction's organization
-      // and, when the creator would not reach it otherwise, assigns them, so
-      // the inserts below pass the row policies through the access rule.
-      await createWorkspaceInTransaction(tx, {
+      const workspace = {
         id: workspaceId,
         clientId: body.clientId ?? null,
         name: newName,
-        reference,
         visibility,
         ...(body.billingReference === undefined
           ? {}
           : { billingReference: body.billingReference }),
-      });
+      };
+      let reference = body.reference;
+      if (reference === undefined) {
+        const created = await allocateMatterReference({
+          tx,
+          organizationId,
+          pattern:
+            settings?.matterNumberPattern ?? DEFAULT_MATTER_NUMBER_PATTERN,
+          now: new Date(),
+          padding:
+            settings?.matterNumberPadding ?? DEFAULT_MATTER_NUMBER_PADDING,
+          workspace,
+        });
+        if (created.isErr()) {
+          return Result.err(created.error);
+        }
+        reference = created.value;
+      } else {
+        await createWorkspaceInTransaction(tx, { ...workspace, reference });
+      }
 
       await tx
         .insert(workspaceMembers)

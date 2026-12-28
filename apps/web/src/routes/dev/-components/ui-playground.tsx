@@ -3,7 +3,6 @@ import type * as React from "react";
 
 import { useTranslations } from "use-intl";
 
-import { BRAND_COLORS } from "@stll/brand";
 import { sleep } from "@stll/concurrency/sleep";
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import {
@@ -49,7 +48,10 @@ import {
   DestructiveActionConfirmation,
   useDestructiveActionConfirmation,
 } from "@stll/ui/destructive-action-confirmation";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import {
+  DestructiveConfirm,
+  DestructiveConfirmDialog,
+} from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -77,7 +79,7 @@ import {
   FramePanel,
   FrameTitle,
 } from "@stll/ui/frame";
-import { HexColorPicker } from "@stll/ui/hex-color-picker";
+import { Heading } from "@stll/ui/heading";
 import {
   AlignJustifyIcon,
   ArchiveIcon,
@@ -196,6 +198,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
+import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
@@ -209,10 +212,27 @@ import { DatePickerPopover } from "@/components/date-picker-popover";
 import { AIKeyRequiredDialog } from "@/components/require-ai-key";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useFormatter } from "@/i18n/formatting-context";
+import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
+import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import { ControlSizesPlayground } from "@/routes/dev/-components/control-sizes-playground";
 import { createPlaygroundChatApproval } from "@/routes/dev/-components/playground-chat-approval";
+
+const PLAYGROUND_USER = {
+  activeOrganizationId: "playground-organization",
+  email: "playground@example.test",
+  id: "playground-user",
+  image: null,
+  name: "Playground member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+} satisfies AuthenticatedUser;
 
 const renderPlaygroundAnchor = ({
   children,
@@ -358,9 +378,6 @@ export function UiPlayground() {
   const [otpValue, setOtpValue] = useState("123");
   const [dateValue, setDateValue] = useState<string | null>("2026-04-27");
   const [colorValue, setColorValue] = useState("blue");
-  const [hexColor, setHexColor] = useState(
-    BRAND_COLORS.blueAccent.toUpperCase(),
-  );
   const [byokDialogOpen, setByokDialogOpen] = useState(false);
   const destructiveConfirmation = useDestructiveActionConfirmation(
     "delete this workspace",
@@ -376,9 +393,9 @@ export function UiPlayground() {
     <div className="min-h-0 flex-1">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-6 sm:px-6 lg:px-8">
         <header className="flex flex-col gap-2 border-b pb-6">
-          <h1 className="text-2xl font-semibold tracking-normal">
+          <Heading level={1} variant="title">
             Stella UI Playground
-          </h1>
+          </Heading>
           <p className="text-muted-foreground max-w-3xl text-sm">
             Stable primitives from @stll/ui with mock content, core variants,
             and common edge states.
@@ -625,7 +642,10 @@ export function UiPlayground() {
                     <InputGroupAddon>
                       <SearchIcon />
                     </InputGroupAddon>
-                    <InputGroupInput placeholder="Search matters" />
+                    <InputGroupInput
+                      aria-label="Search matters"
+                      placeholder="Search matters"
+                    />
                     <InputGroupAddon align="inline-end">
                       <InputGroupText>⌘K</InputGroupText>
                     </InputGroupAddon>
@@ -635,7 +655,10 @@ export function UiPlayground() {
                     <InputGroupAddon align="block-start">
                       <InputGroupText>Internal summary</InputGroupText>
                     </InputGroupAddon>
-                    <InputGroupTextarea defaultValue="Longer text keeps the same frame and focus treatment." />
+                    <InputGroupTextarea
+                      aria-label="Internal summary"
+                      defaultValue="Longer text keeps the same frame and focus treatment."
+                    />
                   </InputGroup>
 
                   <Button className="w-fit" type="submit">
@@ -676,7 +699,7 @@ export function UiPlayground() {
                   }}
                   value={selectValue}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Select matter type">
                     <SelectValue placeholder="Select matter type" />
                   </SelectTrigger>
                   <SelectPopup>
@@ -695,6 +718,7 @@ export function UiPlayground() {
                   value={comboboxValue}
                 >
                   <ComboboxInput
+                    aria-label="Search contacts"
                     clearLabel={t("common.clearSelection")}
                     placeholder="Search contacts"
                     showClear={comboboxQuery.length > 0}
@@ -722,6 +746,7 @@ export function UiPlayground() {
                 </Combobox>
 
                 <InputOTP
+                  aria-label="Verification code"
                   maxLength={OTP_FIRST_GROUP.length + OTP_SECOND_GROUP.length}
                   onChange={setOtpValue}
                   value={otpValue}
@@ -741,12 +766,12 @@ export function UiPlayground() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <DatePickerPopover
+                    day="personal"
                     onChange={setDateValue}
                     value={dateValue}
                   />
                   <ColorPicker
                     clearLabel={t("common.colorPicker.noColor")}
-                    labels={colorPickerText.labels}
                     onClear={() => setColorValue("")}
                     onSelect={setColorValue}
                     presets={colorPickerText.presets}
@@ -762,18 +787,6 @@ export function UiPlayground() {
                       </Button>
                     }
                     value={colorValue}
-                  />
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <span className="text-foreground text-sm font-medium">
-                    Hex color picker
-                  </span>
-                  <HexColorPicker
-                    className="!h-36 !w-full max-w-sm overflow-hidden rounded-lg border"
-                    color={hexColor}
-                    labels={colorPickerText.labels}
-                    onChange={setHexColor}
                   />
                 </div>
               </PlaygroundSection>
@@ -920,6 +933,13 @@ export function UiPlayground() {
               </PlaygroundSection>
 
               <PlaygroundSection
+                description="One question before one item is deleted. It stays open while the delete runs and keeps a failure on screen; the second button always fails."
+                title="DestructiveConfirm"
+              >
+                <DestructiveConfirmPlayground />
+              </PlaygroundSection>
+
+              <PlaygroundSection
                 description="Production BYOK setup dialog as shown when AI requires an organization key."
                 title="BYOK dialog"
               >
@@ -930,10 +950,13 @@ export function UiPlayground() {
                 >
                   Open BYOK dialog
                 </Button>
-                <AIKeyRequiredDialog
-                  onOpenChange={setByokDialogOpen}
-                  open={byokDialogOpen}
-                />
+                <AuthenticatedUserProvider user={PLAYGROUND_USER}>
+                  <AIKeyRequiredDialog
+                    onEdit={() => undefined}
+                    onOpenChange={setByokDialogOpen}
+                    open={byokDialogOpen}
+                  />
+                </AuthenticatedUserProvider>
               </PlaygroundSection>
 
               <PlaygroundSection
@@ -1485,6 +1508,76 @@ export function UiPlayground() {
   );
 }
 
+const RATE_TABLE_NAME = "Standard 2026";
+const RATE_TABLE_ENTRY_COUNT = 3;
+const EXPENSE_NAME = "Court filing fee";
+const EXPENSE_AMOUNT_CENTS = 12_500;
+const INVOICE_LINE_DESCRIPTION = "Review of the draft supply agreement";
+
+function DestructiveConfirmPlayground() {
+  const t = useTranslations();
+  const amount = formatCurrencyAmount(EXPENSE_AMOUNT_CENTS, "EUR");
+  const rateTable = {
+    confirmLabel: t("billing.rates.deleteRateTable"),
+    description: t("billing.rates.deleteRateTableConsequence", {
+      count: RATE_TABLE_ENTRY_COUNT,
+    }),
+    title: t("common.deleteNamedTitle", { name: RATE_TABLE_NAME }),
+  };
+  const examples = [
+    { ...rateTable, id: "rate-table", outcome: "done" },
+    {
+      confirmLabel: t("billing.expenses.deleteExpense"),
+      description: t("billing.expenses.deleteConsequence", { amount }),
+      id: "expense",
+      outcome: "done",
+      title: t("common.deleteNamedTitle", { name: EXPENSE_NAME }),
+    },
+    {
+      confirmLabel: t("billing.invoices.removeLine"),
+      description: t("billing.invoices.removeRecordedLineConsequence"),
+      id: "invoice-line",
+      outcome: "done",
+      title: t("billing.invoices.removeLineTitle", {
+        description: INVOICE_LINE_DESCRIPTION,
+      }),
+    },
+    {
+      confirmLabel: t("common.deleteComment"),
+      description: t("common.cannotBeUndone"),
+      id: "comment",
+      outcome: "done",
+      title: t("common.deleteCommentTitle"),
+    },
+    { ...rateTable, id: "fails", outcome: "fails" },
+  ] as const;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {examples.map(({ id, outcome, ...content }) => (
+        <DestructiveConfirm
+          {...content}
+          cancelLabel={t("common.cancel")}
+          describeFailure={(error) =>
+            describeUserError(error, t("errors.actionFailed"))
+          }
+          key={id}
+          onConfirm={async () => {
+            await sleep(900);
+            return outcome === "fails"
+              ? { type: "failed", message: t("errors.actionFailed") }
+              : outcome;
+          }}
+          trigger={
+            <Button data-testid={`confirm-${id}`} variant="destructive-outline">
+              {content.confirmLabel}
+            </Button>
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
 const MATTER_CONFIRMATION = "Supply agreement review";
 const CONTACT_CONFIRMATION = "Anna Novak";
 
@@ -1494,10 +1587,11 @@ function DestructiveConfirmDialogPlayground() {
   const [contactOpen, setContactOpen] = useState(false);
   const [contactLoading, setContactLoading] = useState(false);
 
-  const handleMatterConfirm = () => {
+  const handleMatterConfirm = async () => {
     stellaToast.success(
       t("workspaces.deletedItem", { name: MATTER_CONFIRMATION }),
     );
+    return await Promise.resolve("done" as const);
   };
 
   const handleContactConfirm = async () => {
@@ -1507,6 +1601,7 @@ function DestructiveConfirmDialogPlayground() {
     stellaToast.success(
       t("workspaces.deletedItem", { name: CONTACT_CONFIRMATION }),
     );
+    return "done" as const;
   };
 
   return (
@@ -1530,6 +1625,9 @@ function DestructiveConfirmDialogPlayground() {
         confirmation={MATTER_CONFIRMATION}
         confirmLabel={t("common.delete")}
         description={t("workspaces.deleteWorkspaceConfirmDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         onConfirm={handleMatterConfirm}
         onOpenChange={setMatterOpen}
@@ -1541,6 +1639,9 @@ function DestructiveConfirmDialogPlayground() {
         confirmation={CONTACT_CONFIRMATION}
         confirmLabel={t("common.delete")}
         description={t("contacts.deleteContactConfirmDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         loading={contactLoading}
         onConfirm={handleContactConfirm}
@@ -1683,7 +1784,9 @@ function PlaygroundSection({
   return (
     <section className="bg-background flex min-w-0 flex-col gap-4 rounded-lg border p-4 shadow-xs/5">
       <div className="flex flex-col gap-1">
-        <h2 className="text-sm font-semibold">{title}</h2>
+        <Heading level={2} variant="label">
+          {title}
+        </Heading>
         <p className="text-muted-foreground text-sm">{description}</p>
       </div>
       <div className="flex min-w-0 flex-col gap-4">{children}</div>

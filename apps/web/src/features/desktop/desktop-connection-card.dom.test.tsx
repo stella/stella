@@ -16,6 +16,7 @@ import type { DesktopPresence } from "@stll/api-contract/desktop-presence";
 import { DESKTOP_ACCOUNT_POLICY } from "@stll/api-contract/desktop-registry";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
@@ -179,7 +180,7 @@ test.each(
       fireEvent.click(connect);
     });
     const busy = connect.getAttribute("aria-busy");
-    const disabled = connect.hasAttribute("disabled");
+    const disabled = isDisabledControl(connect);
     await act(async () => {
       attempt.resolve(started);
       await attempt.promise;
@@ -187,7 +188,7 @@ test.each(
     expect(link).toHaveBeenCalledTimes(1);
     expect(busy).toBe("true");
     expect(disabled).toBe(true);
-    expect(connect.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(connect)).toBe(false);
     expect(connect.hasAttribute("aria-busy")).toBe(false);
   },
 );

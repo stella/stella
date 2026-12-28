@@ -1,0 +1,11 @@
+{
+  "id": "one-click-delete",
+  "type": "full",
+  "check": [
+    "bun",
+    "--cwd=apps/web",
+    "--env-file=.env.example",
+    "test",
+    "./src/one-click-delete.test.ts"
+  ]
+}

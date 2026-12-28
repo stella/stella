@@ -1,6 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { chatLocalFolderOption } from "@stll/api-contract/chat-local-run-state";
 import type {
   ChatLocalRunFolder,
   ChatLocalRunTarget,
@@ -10,17 +11,13 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import {
-  CHAT_LOCAL_HARNESS_NAMES,
-  chatLocalFolderOption,
-} from "@/components/chat/chat-run-target-menu.logic";
+import { CHAT_LOCAL_HARNESS_NAMES } from "@/components/chat/chat-run-target-menu.logic";
 import { localRunnersOptions } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
@@ -43,8 +40,7 @@ export const LocalFolderApproval = ({
   const runnersView = queryView(
     useQuery({ ...runners, enabled: target.folder !== undefined }),
   );
-  const approve = useIdempotentMutation({
-    idempotencyScope: `chat.local-folder.${target.folder?.linkId ?? "none"}.approve`,
+  const approve = useMutation({
     // Only the member's own click allows a folder: an agent cannot let
     // itself work somewhere, so the write has no automation capability.
     mutationFn: resourceMutation({

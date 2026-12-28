@@ -128,3 +128,50 @@ export const defineTextFieldSpec = <TPayload, TItem>({
     return fields;
   },
 });
+
+/**
+ * Normalized read/write pair over one text. A shape's text is not always a
+ * lone scalar: a multi-select holds several array values, a paragraph holds
+ * its text and its runs, a condition holds a tree. Every text becomes one unit
+ * apiece, so a spec iterates units without re-deriving the shape.
+ */
+export type TextUnit = {
+  read: () => string | null | undefined;
+  write: (value: string) => void;
+};
+
+export const textUnit = (
+  read: TextUnit["read"],
+  write: TextUnit["write"],
+): TextUnit => ({ read, write });
+
+/** One unit per element, written back into the same array. */
+export const listTextUnits = (values: string[]): TextUnit[] =>
+  values.map((_value, index) =>
+    textUnit(
+      () => values[index],
+      (value) => {
+        values[index] = value;
+      },
+    ),
+  );
+
+/** One spec over a flat list of units that share an anonymization scope. */
+export const textUnitTextFieldSpec = <TPayload>({
+  path,
+  scopeId,
+  units,
+}: {
+  path: string;
+  scopeId: string;
+  units: (payload: TPayload) => readonly TextUnit[];
+}): McpTextFieldSpec<TPayload> =>
+  defineTextFieldSpec({
+    path,
+    items: units,
+    scope: () => scopeId,
+    read: (unit: TextUnit) => unit.read(),
+    apply: (unit: TextUnit, value) => {
+      unit.write(value);
+    },
+  });

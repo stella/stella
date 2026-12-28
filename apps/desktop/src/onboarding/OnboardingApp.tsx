@@ -4,10 +4,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { BRAND_CLAIM } from "@stll/brand/claim";
+import { BrandOpening } from "@stll/ui/brand-opening";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import type { FlutedGlassVariant } from "@stll/ui/fluted-glass";
+import { SetupStage } from "@stll/ui/setup-frame";
 import { cn } from "@stll/ui/utils";
 
+import { useDesktopLanguage } from "../i18n";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import { WindowDragRegion } from "../shared/WindowDragRegion";
@@ -16,7 +21,6 @@ import { ConnectStep } from "./ConnectStep";
 import { DictationStep } from "./DictationStep";
 import { DoneStep } from "./DoneStep";
 import { FixView } from "./FixView";
-import { HowItWorksStep } from "./HowItWorksStep";
 import { IntroduceDictationView } from "./IntroduceDictationView";
 import { IntroduceView } from "./IntroduceView";
 import { reportOnboardingFailure } from "./onboarding-telemetry";
@@ -30,14 +34,57 @@ import type {
   OnboardingSnapshot,
   OnboardingStep,
 } from "./onboarding-types";
-import { PermissionsStep } from "./PermissionsStep";
+import { SetupStageProvider } from "./SetupStage";
+import "./setup-stage.css";
+import { TourProgress } from "./TourProgress";
 import { TryItStep } from "./TryItStep";
-import { WelcomeStep } from "./WelcomeStep";
 
 type FlowState =
   | { status: "loading" }
   | { status: "failed" }
   | { snapshot: OnboardingSnapshot; status: "ready" };
+
+/** What closes the window for good, each from its own button. */
+type LeaveCommand =
+  "onboarding_complete" | "onboarding_dismiss" | "onboarding_open_activity";
+
+/** Calm glass sits behind the steps, each with its own arrangement, and
+ *  heavy glass closes the tour as it opened it. */
+const glassOf = (
+  flow: FlowState,
+): { placement: number; variant: FlutedGlassVariant } => {
+  if (flow.status !== "ready" || flow.snapshot.mode.type !== "tour") {
+    return { placement: 0, variant: "calm" };
+  }
+  const { step, steps } = flow.snapshot;
+  return {
+    placement: steps.indexOf(step),
+    variant: step === "done" ? "heavy" : "calm",
+  };
+};
+
+/** Whether the step is the first that asks for something. */
+const isFirstStep = ({ step, steps }: OnboardingSnapshot) =>
+  steps.indexOf(step) === 1;
+
+/** Whether the tour is at its opening, which fills the window. */
+const isOpening = ({ mode, step }: OnboardingSnapshot) =>
+  mode.type === "tour" && step === "welcome";
+
+/** The step or notice on view, the same through a refresh of its details. */
+const placeOf = ({ mode, step }: OnboardingSnapshot) => {
+  switch (mode.type) {
+    case "tour":
+      return `tour ${step}`;
+    case "introduce":
+      return `introduce ${mode.feature}`;
+    case "fix":
+      return "fix";
+    default:
+      mode satisfies never;
+      return panic("Unknown onboarding mode.");
+  }
+};
 
 /** The setup window. A retry remounts the flow, which reloads it. */
 const OnboardingApp = () => {
@@ -53,8 +100,15 @@ const OnboardingApp = () => {
 /** One step at a time, driven by the native flow. */
 const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   const t = useTranslations("onboarding");
+  const language = useDesktopLanguage();
   const [flow, setFlow] = useState<FlowState>({ status: "loading" });
+  // This window showed the opening, which then slides off the first step.
+  const [opened, setOpened] = useState(false);
+  const [stage, setStage] = useState<HTMLElement | null>(null);
+  // Where the window was asked to close and stayed open.
+  const [refusedAt, setRefusedAt] = useState<string | null>(null);
   const operations = useRef(Promise.resolve());
+  const shown = flow.status === "ready" ? flow.snapshot : null;
 
   const enqueue = useCallback(async (operation: () => Promise<void>) => {
     const queued = operations.current.then(operation);
@@ -77,6 +131,9 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
         return;
       }
       setFlow({ snapshot: result.value, status: "ready" });
+      if (isOpening(result.value)) {
+        setOpened(true);
+      }
     };
     const stopFlow = subscribeDesktopEvent({
       event: ONBOARDING_CHANGED_EVENT,
@@ -117,54 +174,80 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     });
   };
 
-  const finish = async (openSettings: boolean) => {
-    if (openSettings) {
-      const settingsResult = await Result.tryPromise(async () =>
-        invoke("onboarding_open_settings"),
-      );
-      if (Result.isError(settingsResult)) {
-        reportOnboardingFailure();
-      }
-    }
-    const result = await Result.tryPromise(async () =>
-      invoke("onboarding_complete"),
-    );
-    if (Result.isError(result)) {
-      reportOnboardingFailure();
-    }
-  };
-
-  const close = async (
-    command: "onboarding_dismiss" | "onboarding_open_activity",
-  ) => {
+  /** Asks the native flow to close the window, which stays open when it
+   *  refuses. */
+  const leave = async (command: LeaveCommand) => {
     const result = await Result.tryPromise(async () => invoke(command));
     if (Result.isError(result)) {
       reportOnboardingFailure();
+      setRefusedAt(shown === null ? null : placeOf(shown));
     }
   };
 
-  /** Settings hold what an introduction leaves out; the introduction is
-   *  done once they open. */
-  const openSettingsAndDismiss = async () => {
+  /** Settings hold what setup leaves out; setup is done once they open, and
+   *  also when they do not. */
+  const openSettingsAndLeave = async (command: LeaveCommand) => {
     const result = await Result.tryPromise(async () =>
       invoke("onboarding_open_settings"),
     );
     if (Result.isError(result)) {
       reportOnboardingFailure();
     }
-    await close("onboarding_dismiss");
+    await leave(command);
   };
 
+  if (flow.status === "loading") {
+    // The opening or a step comes next, and only the native flow knows which.
+    // Half of either would flash before it.
+    return (
+      <div className="bg-background h-dvh">
+        <WindowDragRegion />
+      </div>
+    );
+  }
   return (
-    <main
-      className={cn(
-        "bg-background text-foreground flex h-dvh flex-col px-10 pb-7",
-        DESKTOP_PLATFORM === "mac" ? "pt-10" : "pt-6",
-      )}
-    >
-      <WindowDragRegion />
-      {flowContent()}
-    </main>
+    <SetupStageProvider value={stage}>
+      <div
+        className="bg-background text-foreground relative flex h-dvh overflow-hidden"
+        data-after-opening={
+          opened && shown !== null && isFirstStep(shown) ? "" : undefined
+        }
+      >
+        <WindowDragRegion />
+        {opened && shown !== null ? (
+          <BrandOpening
+            claim={BRAND_CLAIM[language]}
+            leaving={!isOpening(shown)}
+            onOpened={() => {
+              void advance("welcome", "continue");
+            }}
+          />
+        ) : null}
+        <main
+          className={cn(
+            "flex h-dvh w-1/2 min-w-0 flex-col px-12 pb-8",
+            DESKTOP_PLATFORM === "mac" ? "pt-16" : "pt-12",
+          )}
+          // Any next choice drops the message: it answers the last one alone.
+          onClickCapture={() => {
+            setRefusedAt(null);
+          }}
+        >
+          {flowContent()}
+          {shown !== null && refusedAt === placeOf(shown) ? (
+            <p
+              className="text-destructive-foreground motion-safe:animate-swap-in mt-3 text-sm text-pretty"
+              role="alert"
+            >
+              {t("errorClose")}
+            </p>
+          ) : null}
+        </main>
+        <SetupStage className="w-1/2" {...glassOf(flow)}>
+          <div className="absolute inset-0" ref={setStage} />
+        </SetupStage>
+      </div>
+    </SetupStageProvider>
   );
 
   function flowContent() {
@@ -188,7 +271,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             return (
               <FixView
                 onDismiss={() => {
-                  void close("onboarding_dismiss");
+                  void leave("onboarding_dismiss");
                 }}
                 permissions={flow.snapshot.mode.permissions}
               />
@@ -201,13 +284,19 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             flow.snapshot.mode satisfies never;
             return panic("Unknown onboarding mode.");
         }
+        if (isOpening(flow.snapshot)) {
+          return null;
+        }
         return (
-          <div
-            className="motion-safe:animate-swap-in flex min-h-0 flex-1 flex-col"
-            key={flow.snapshot.step}
-          >
-            {stepContent(flow.snapshot)}
-          </div>
+          <>
+            <TourProgress snapshot={flow.snapshot} />
+            <div
+              className="motion-safe:animate-swap-in flex min-h-0 flex-1 flex-col"
+              key={flow.snapshot.step}
+            >
+              {stepContent(flow.snapshot)}
+            </div>
+          </>
         );
       default:
         flow satisfies never;
@@ -220,7 +309,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     feature: IntroducedFeature,
   ) {
     const onDismiss = () => {
-      void close("onboarding_dismiss");
+      void leave("onboarding_dismiss");
     };
     switch (feature) {
       case "activityTimeline":
@@ -229,7 +318,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             activityPermissions={snapshot.activityPermissions}
             onDismiss={onDismiss}
             onOpenActivity={() => {
-              void close("onboarding_open_activity");
+              void leave("onboarding_open_activity");
             }}
           />
         );
@@ -239,7 +328,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             dictationPermissions={snapshot.dictationPermissions}
             onDismiss={onDismiss}
             onOpenSettings={() => {
-              void openSettingsAndDismiss();
+              void openSettingsAndLeave("onboarding_dismiss");
             }}
           />
         );
@@ -251,9 +340,12 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
 
   function stepContent(snapshot: OnboardingSnapshot) {
     const props = {
-      onBack: () => {
-        void advance(snapshot.step, "back");
-      },
+      // The opening plays once; nothing leads back to it.
+      onBack: isFirstStep(snapshot)
+        ? undefined
+        : () => {
+            void advance(snapshot.step, "back");
+          },
       onContinue: () => {
         void advance(snapshot.step, "continue");
       },
@@ -261,15 +353,11 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     };
     switch (snapshot.step) {
       case "welcome":
-        return <WelcomeStep {...props} />;
+        return null;
       case "connect":
         return <ConnectStep {...props} />;
-      case "howItWorks":
-        return <HowItWorksStep {...props} />;
       case "activity":
         return <ActivityStep {...props} />;
-      case "permissions":
-        return <PermissionsStep {...props} />;
       case "tryIt":
         return <TryItStep {...props} />;
       case "dictation":
@@ -278,10 +366,10 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
         return (
           <DoneStep
             onFinish={() => {
-              void finish(false);
+              void leave("onboarding_complete");
             }}
             onOpenSettings={() => {
-              void finish(true);
+              void openSettingsAndLeave("onboarding_complete");
             }}
             snapshot={snapshot}
           />

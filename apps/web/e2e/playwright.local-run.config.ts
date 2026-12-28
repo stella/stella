@@ -4,9 +4,13 @@ import path from "node:path";
 import { devices } from "@stll/playwright-tools/devices";
 
 // Chats that run on the member's computer, against the stand-in computer:
-// `bun run agent:up -- --local-runner` starts it locally, and CI starts it
-// with `packages/scripts/src/e2e-local-runner.ts`. There is one computer and the tests
-// take it offline and relink it, so they run one at a time.
+// `REQUIRE_PERSONAL_AI_KEY=true bun run agent:up -- --local-runner` starts it
+// locally, and CI starts it with `packages/scripts/src/e2e-local-runner.ts`. The
+// variable leaves the seeded organization without a cloud model, as in CI:
+// `no-cloud-model.spec.ts` checks that first, and no cloud turn passes for a run
+// on the computer. The API reads it at its start, so a stack that already runs is
+// ended first (`bun run agent:down`). There is one computer and the tests take
+// it offline and relink it, so they run one at a time.
 
 // Mirrors apps/api/scripts/seed-test-user.ts: repo-root .playwright/.
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -16,6 +20,9 @@ const WEB_BASE_URL = process.env["E2E_WEB_URL"] ?? "http://localhost:3000";
 const API_BASE_URL = process.env["E2E_API_URL"] ?? "http://localhost:3001";
 const IS_CI = process.env["CI"] !== undefined;
 const OUTPUT_DIR = "test-results/local-run";
+// Fails the run for a listed scenario without its one passed test, so a run of
+// a few files needs `--reporter=list`.
+const SCENARIO_REPORTER = ["./local-run/reporter.ts"] as const;
 
 export default defineConfig({
   testDir: "./local-run",
@@ -39,8 +46,9 @@ export default defineConfig({
               ".cache/playwright-timings.json",
           },
         ],
+        SCENARIO_REPORTER,
       ]
-    : [["list"], ["html", { open: "never" }]],
+    : [["list"], ["html", { open: "never" }], SCENARIO_REPORTER],
   timeout: 90_000,
   expect: { timeout: 15_000 },
 

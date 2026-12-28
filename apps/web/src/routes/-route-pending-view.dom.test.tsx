@@ -5,9 +5,11 @@ import type { RouteComponent } from "@tanstack/react-router";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { createTestState } from "@stll/test-state";
 
 import messages from "@/i18n/langs/en.json";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
+import type { AppFrameScope } from "@/routes/-app-frame-scope";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
@@ -19,10 +21,19 @@ const { IntlProvider } = await import("use-intl");
 const { AppFrameHost } = await import("@/routes/-app-frame-host");
 const { RootPendingComponent } = await import("@/routes/-root-pending");
 const { framePendingView } = await import("@/routes/-pending-view.logic");
-const { LeafPendingView, redirectRouteComponent } =
+const { LeafPendingView, leavesAppFrame, redirectRouteComponent } =
   await import("@/routes/-route-pending-view");
 const { ProtectedPendingSkeleton } =
   await import("@/routes/-protected-pending-skeleton");
+const { PageNotFound } = await import("@/components/route-components");
+const { ToolEntryNotFound } =
+  await import("@/routes/knowledge/-tool-entry-not-found");
+const { ToolEntryPending } =
+  await import("@/routes/knowledge/-public/tool-entry.pending");
+const { ToolContributePending } =
+  await import("@/routes/knowledge/-public/tool-contribute.pending");
+const { CatalogueTemplatePending } =
+  await import("@/routes/knowledge/-catalogue-template.pending");
 const { rememberTimeBillingAccess } =
   await import("@/lib/workspaces/time-billing-access-memory");
 const { initializeBrowserPresentationPrefs, PresentationPrefsProvider } =
@@ -30,6 +41,8 @@ const { initializeBrowserPresentationPrefs, PresentationPrefsProvider } =
 const { createTestPresentationPrefsSync } =
   await import("@/lib/account/presentation-prefs/sync.test-fixtures");
 const { isPublicLawEnabled } = await import("@/lib/public-law-launch");
+const { env } = await import("@/env");
+const deployment = createTestState({ file: import.meta.path, config: env });
 
 afterEach(() => {
   testing.cleanup();
@@ -328,6 +341,39 @@ test("the server's paint of the frame's nav follows the presentation cookie", ()
   expect(serverNav(false)).not.toContain('data-nav-item="timesheets"');
 });
 
+test("a page in the server's frame stands in its one main landmark", () => {
+  const root = router.createRootRoute();
+  const appRouter = router.createRouter({
+    history: router.createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: true,
+    routeTree: root,
+  });
+  for (const Content of [
+    ToolEntryPending,
+    ToolEntryNotFound,
+    ToolContributePending,
+    CatalogueTemplatePending,
+    PageNotFound,
+  ]) {
+    const markup = renderToStaticMarkup(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <router.RouterContextProvider router={appRouter}>
+          <ProtectedPendingSkeleton
+            content={
+              <>
+                <Page />
+                <Content />
+              </>
+            }
+          />
+        </router.RouterContextProvider>
+      </IntlProvider>,
+    );
+    expect(markup.match(/<main\b/gu)).toHaveLength(1);
+    expect(markup).toMatch(/<main\b[^>]*><p data-testid="page"><\/p>/u);
+  }
+});
+
 test("code-split lazyRouteComponent pending views still render inside the cold-load frame", async () => {
   const LazyPagePending = router.lazyRouteComponent(
     async () => await Promise.resolve({ pendingComponent: PagePending }),
@@ -369,3 +415,64 @@ test("code-split lazyRouteComponent pending views still render inside the cold-l
     expect(view.queryByTestId("page-pending") !== null).toBe(true);
   });
 });
+
+test.each([
+  { access: "with an account only", isPublic: false },
+  { access: "without an account", isPublic: true },
+])(
+  "a navigation leaves the frame only where another one is drawn: Knowledge $access",
+  ({ isPublic }) => {
+    deployment.setConfig("VITE_PUBLIC_KNOWLEDGE_ENABLED", isPublic);
+    const rootRoute = router.createRootRoute();
+    const layout = (path: string, appFrame: AppFrameScope) =>
+      router.createRoute({
+        getParentRoute: () => rootRoute,
+        path,
+        staticData: { appFrame },
+      });
+    const page = (parent: ReturnType<typeof layout>, path: string) =>
+      router.createRoute({ getParentRoute: () => parent, path });
+    const matters = layout("/matters", APP_FRAME_SCOPE.member);
+    const knowledge = layout("/knowledge", APP_FRAME_SCOPE.knowledge);
+    const published = layout("/published", APP_FRAME_SCOPE.published);
+    const law = layout("/law", APP_FRAME_SCOPE.shell);
+    const tools = layout("/tools", APP_FRAME_SCOPE.shell);
+    const { routesById } = router.createRouter({
+      routeTree: rootRoute.addChildren([
+        matters.addChildren([page(matters, "/document")]),
+        knowledge.addChildren([page(knowledge, "/clauses")]),
+        published.addChildren([page(published, "/$entry")]),
+        law.addChildren([page(law, "/statutes")]),
+        tools,
+      ]),
+    });
+    const leaves = (
+      current: string,
+      next: string,
+      [from, to] = [current, next],
+    ) =>
+      leavesAppFrame(routesById, {
+        current: { pathname: from, routeId: current },
+        next: { pathname: to, routeId: next },
+      });
+
+    expect(leaves("/matters/document", "/matters")).toBe(false);
+    expect(leaves("/matters/document", "/knowledge/clauses")).toBe(isPublic);
+    expect(leaves("/knowledge/clauses", "/matters/document")).toBe(false);
+    expect(leaves("/knowledge/clauses", "/published/$entry")).toBe(false);
+    expect(leaves("/matters/document", "/published/$entry")).toBe(isPublic);
+    expect(leaves("/published/$entry", "/knowledge/clauses")).toBe(isPublic);
+    expect(leaves("/published/$entry", "/published/$entry")).toBe(false);
+    expect(
+      leaves("/published/$entry", "/published/$entry", [
+        "/published/first",
+        "/published/second",
+      ]),
+    ).toBe(isPublic);
+    expect(leaves("/law", "/law/statutes")).toBe(false);
+    expect(leaves("/matters/document", "/law/statutes")).toBe(true);
+    expect(leaves("/law/statutes", "/matters/document")).toBe(true);
+    expect(leaves("/law/statutes", "/tools")).toBe(true);
+    expect(leaves("/matters/document", "/nowhere")).toBe(true);
+  },
+);

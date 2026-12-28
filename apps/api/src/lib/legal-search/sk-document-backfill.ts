@@ -76,7 +76,11 @@ import {
   type ReadOutcome,
   type ReadUnavailableCause,
 } from "@stll/case-law-ingestion-core/read-outcome";
-import { isUnreadablePdfError } from "@stll/case-law-parsers/sk-courts";
+import {
+  isUnreadablePdfError,
+  NO_SK_OMITTED_LINES,
+  type SkOmittedLines,
+} from "@stll/case-law-parsers/sk-courts";
 import { sanitizeErrorForOutput } from "@stll/errors";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
@@ -99,11 +103,13 @@ import { corpusStorageMode } from "@/api/env-base";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import {
   writeDecisionResolution,
   writtenDecisions,
 } from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { caseLawPayloadOwnerFromSelection } from "@/api/lib/case-law/payload-read-admission";
 import {
   replayWrite,
@@ -256,7 +262,7 @@ export type SkDocumentFetch = (
  */
 export type SkDocumentRetentionCheck = (input: {
   readonly decision: PendingDocument & StoredDecisionHeader;
-  readonly omittedMetadataRows: readonly string[];
+  readonly omittedLines: SkOmittedLines;
   /** The PDF bytes the document was parsed from. */
   readonly pdfBytes: Uint8Array;
   readonly blocks: Block[];
@@ -616,8 +622,11 @@ const belowParkingThreshold = lt(
 export const storesNoCorpusDocument =
   storesNoCorpusDocumentSql(caseLawDecisions);
 
-export const pendingDocumentPredicate =
-  pendingDeferredDocumentSql(caseLawDecisions);
+const indexedDocumentPredicate = pendingDeferredDocumentSql(caseLawDecisions);
+export const pendingDocumentPredicate = and(
+  indexedDocumentPredicate,
+  loadableDecisionSql(),
+);
 
 /** Pending, asked for by a reader, and still within its retry budget. */
 export const requestedDocumentPredicate = and(
@@ -844,7 +853,7 @@ export const remainingDocumentCandidateQuery = ({
       .where(
         and(
           eq(caseLawDecisions.sourceId, sourceId),
-          pendingDocumentPredicate,
+          indexedDocumentPredicate,
           cursorWhere,
         ),
       )
@@ -894,7 +903,13 @@ export const pendingDocumentPresenceQuery = ({
     .select({ id: caseLawDecisions.id })
     .from(caseLawDecisions)
     .where(
-      and(eq(caseLawDecisions.sourceId, sourceId), pendingDocumentPredicate),
+      // The alias is authoritative even before retirement backfill. This
+      // read-only probe needs just the two columns in the covering index.
+      and(
+        eq(caseLawDecisions.sourceId, sourceId),
+        indexedDocumentPredicate,
+        eq(canonicalDecisionIdSql(caseLawDecisions.id), caseLawDecisions.id),
+      ),
     )
     .limit(1);
 
@@ -1198,6 +1213,7 @@ const storedPayloadOwner = ({
     eq(caseLawDecisions.sourceId, fence.sourceId),
     isNull(caseLawDecisions.redactedAt),
     isNull(caseLawDecisions.textWithdrawnAt),
+    loadableDecisionSql(),
     not(storedInlineTextIsPresentFor(caseLawDecisions.fulltext)),
     // The text column stops being the whole answer once a canonical store
     // nulls it: without this, a store whose parse outlived its claim would
@@ -1538,6 +1554,7 @@ const claimDocumentFetchOwned = async ({
             eq(caseLawDecisions.sourceId, fence.sourceId),
             isNull(caseLawDecisions.redactedAt),
             isNull(caseLawDecisions.textWithdrawnAt),
+            loadableDecisionSql(),
             isNull(caseLawDecisions.fulltext),
             or(
               isNull(caseLawDecisions.documentFetchAttemptedAt),
@@ -1631,6 +1648,7 @@ const markDocumentUnavailableOwned = async ({
           eq(caseLawDecisions.sourceId, fence.sourceId),
           isNull(caseLawDecisions.redactedAt),
           isNull(caseLawDecisions.textWithdrawnAt),
+          loadableDecisionSql(),
           isNull(caseLawDecisions.fulltext),
           storesNoCorpusDocument,
           holdsClaimedSource(decision.sourceHash),
@@ -1671,6 +1689,7 @@ const parkDocumentFetchOwned = async ({
       eq(caseLawDecisions.sourceId, fence.sourceId),
       isNull(caseLawDecisions.redactedAt),
       isNull(caseLawDecisions.textWithdrawnAt),
+      loadableDecisionSql(),
       isNull(caseLawDecisions.fulltext),
       holdsClaimedSource(decision.sourceHash),
     );
@@ -1891,7 +1910,7 @@ const challengePageRefusal = (
 type ParsedDocument = {
   type: "parsed";
   document: BackfilledDocument | undefined;
-  omittedMetadataRows: readonly string[];
+  omittedLines: SkOmittedLines;
 };
 
 type ParseFetchedDocumentResult =
@@ -1912,11 +1931,11 @@ const parseReadableDocument = async (
   bytes: Uint8Array,
 ): Promise<ReadableDocumentParse> => {
   assertPdfBody(bytes);
-  let omittedMetadataRows: readonly string[] = [];
+  let omittedLines = NO_SK_OMITTED_LINES;
   const parsed = await Result.tryPromise({
     try: async () =>
-      await parsePendingDocument(decision, bytes, (rows) => {
-        omittedMetadataRows = rows;
+      await parsePendingDocument(decision, bytes, (omitted) => {
+        omittedLines = omitted;
       }),
     catch: (error) => error,
   });
@@ -1928,7 +1947,7 @@ const parseReadableDocument = async (
   }
   return parsed.value.isErr()
     ? { type: "failed", error: parsed.value.error }
-    : { type: "parsed", document: parsed.value.value, omittedMetadataRows };
+    : { type: "parsed", document: parsed.value.value, omittedLines };
 };
 
 /**
@@ -2110,7 +2129,11 @@ const settleFetchedDocument = async ({
           };
     }
     case "absent":
-      return { type: "parsed", document: undefined, omittedMetadataRows: [] };
+      return {
+        type: "parsed",
+        document: undefined,
+        omittedLines: NO_SK_OMITTED_LINES,
+      };
     case "refused":
       return {
         type: "settled",
@@ -2231,6 +2254,7 @@ const processClaimedDocument = async ({
           eq(caseLawDecisions.sourceId, fence.sourceId),
           isNull(caseLawDecisions.redactedAt),
           isNull(caseLawDecisions.textWithdrawnAt),
+          loadableDecisionSql(),
           holdsClaimedSource(decision.sourceHash),
           sql`${caseLawDecisions.sourceRawS3Key} IS NOT DISTINCT FROM ${decision.sourceRawS3Key}`,
         ),
@@ -2302,7 +2326,7 @@ const processClaimedDocument = async ({
   if (fetched.type === "document") {
     checkRetention({
       decision,
-      omittedMetadataRows: parsed.omittedMetadataRows,
+      omittedLines: parsed.omittedLines,
       pdfBytes: fetched.bytes,
       blocks: document.documentAst.blocks,
     });

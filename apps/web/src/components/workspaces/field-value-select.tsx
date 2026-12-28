@@ -23,6 +23,8 @@ type FieldValueSelectProps = (
       onChange: (value: string[]) => void;
     }
 ) & {
+  /** Names the select: the property it fills in. */
+  label: string;
   options: SelectPropertyOption[];
   /** Open the dropdown as soon as it mounts (for click-to-edit cells). */
   defaultOpen?: boolean;
@@ -30,6 +32,7 @@ type FieldValueSelectProps = (
 };
 
 export const FieldValueSelect = ({
+  label: propertyName,
   options,
   type,
   value,
@@ -57,7 +60,10 @@ export const FieldValueSelect = ({
       }}
       value={value}
     >
-      <SelectTrigger className="grid grid-cols-[1fr_auto]">
+      <SelectTrigger
+        aria-label={propertyName}
+        className="grid grid-cols-[1fr_auto]"
+      >
         <SelectValue>
           {(current: string | null | string[]) => (
             <SelectValueContent options={options} type={type} value={current} />

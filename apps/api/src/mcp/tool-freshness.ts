@@ -7,6 +7,7 @@ import { withTimeout } from "@stll/concurrency/with-timeout";
 
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
@@ -118,6 +119,7 @@ export class McpToolFreshnessRegistry {
         const [oldestId, evicted] = oldest;
         this.#sessions.delete(oldestId);
         // An evicted client would stay connected without further signals.
+        // loss-ok: the stream to close belongs to this process and ends with it
         detached(
           async () => await this.#close(evicted),
           "mcp.tool-freshness-evict",
@@ -141,6 +143,8 @@ export class McpToolFreshnessRegistry {
     };
     this.#sessions.set(id, session);
     const opened = this.#reprojectWithinDeadline(session);
+    // loss-ok: the stream ends with this process; the next one starts with a
+    // projection of its own
     detached(async () => await opened, "mcp.tool-freshness-register");
     return {
       opened,
@@ -268,6 +272,8 @@ export const getMcpToolFreshnessRegistry = (): McpToolFreshnessRegistry => {
 // Live sessions are held per API replica; a change written on another replica
 // reaches this one's sessions through the shared broadcast channel.
 registerMcpToolProjectionDelivery((identity) => {
+  // loss-ok: only streams open on this process are told; a client that opens
+  // a new one is told to list its tools again
   detached(
     async () => await getMcpToolFreshnessRegistry().publish(identity),
     "mcp.replica-tool-projection",
@@ -282,4 +288,19 @@ export const publishMcpToolProjectionChange = async (
     announceMcpToolProjectionChange(identity),
     getMcpToolFreshnessRegistry().publish(identity),
   ]);
+};
+
+/** Tells live clients to list their tools again once the caller's change of
+ *  access has committed. */
+export const publishMcpToolProjectionChangeAfterCommit = (
+  identity: McpToolProjectionIdentity,
+): void => {
+  afterCommit(() => {
+    // loss-ok: each tool call checks the member's current access, and a client
+    // is told to list its tools again whenever it opens a new stream
+    detached(
+      async () => await publishMcpToolProjectionChange(identity),
+      "mcp.tool-projection-change",
+    );
+  });
 };

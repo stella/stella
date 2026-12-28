@@ -1,9 +1,12 @@
 import type { Ref } from "react";
 
+import { documentAuthorName } from "@stll/api-contract/document-comment";
 import { DocxEditor as FolioDocxEditor } from "@stll/folio-react";
-import type { DocxEditorProps, DocxEditorRef } from "@stll/folio-react";
+import type {
+  DocxEditorProps as FolioDocxEditorProps,
+  DocxEditorRef,
+} from "@stll/folio-react";
 
-import { getWordEditAuthorName } from "@/features/chat/hooks/use-chat-user-context";
 import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isCancellation } from "@/lib/errors/api";
@@ -11,15 +14,14 @@ import { folioUIComponents } from "@/lib/folio-ui-components";
 
 import { useDocxOutlineDepth } from "./use-docx-outline-depth";
 
-export type { DocxEditorProps, DocxEditorRef } from "@stll/folio-react";
+export type { DocxEditorRef } from "@stll/folio-react";
 
 /**
- * The controlled `comments` array `DocxEditor` reads and emits through
- * `onCommentsChange`. Derived from the prop so app code (the file-chat comment
- * tools) can type its comment-state round-trip without importing folio-core's
- * `Comment` directly (web depends on `@stll/folio-react`, not `folio-core`).
+ * No `comments`: folio makes the document match that list, so a host that has
+ * not read the document's comments would remove them. The document owns them;
+ * read and change them through the editor ref.
  */
-export type DocxComments = NonNullable<DocxEditorProps["comments"]>;
+export type DocxEditorProps = FolioDocxEditorProps & { comments?: never };
 
 /**
  * App-bound `DocxEditor`: folio's editor with the app's design-system chrome
@@ -37,7 +39,7 @@ export const DocxEditor = (
 ) => {
   const { depth, setDepth } = useDocxOutlineDepth();
   const user = useMaybeAuthenticatedUser();
-  const author = props.author ?? (user ? getWordEditAuthorName(user) : "");
+  const author = props.author ?? (user ? documentAuthorName(user) : "");
   return (
     <FolioDocxEditor
       {...props}

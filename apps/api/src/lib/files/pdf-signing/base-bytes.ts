@@ -41,18 +41,18 @@ export const loadPdfSigningBaseBytes = async ({
       return { status: "diverged" } as const;
     }
 
-    const target = await readVersionPdfSigningTarget({
+    const found = await readVersionPdfSigningTarget({
       entityVersionId: session.baseVersionId,
       propertyId: session.propertyId,
       tx,
       workspaceId: session.workspaceId,
     });
 
-    if (!target || target.status === "rejected") {
+    if (!found || found.target.status === "rejected") {
       return { status: "diverged" } as const;
     }
 
-    return { status: "found", fileContent: target.fileContent } as const;
+    return { status: "found", fileContent: found.target.fileContent } as const;
   });
 
   if (Result.isError(resolved)) {

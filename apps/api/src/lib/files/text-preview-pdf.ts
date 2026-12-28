@@ -17,12 +17,12 @@
 import { panic } from "better-result";
 
 import { maxOf, pushEach } from "@stll/collections";
-
 import {
   CSV_DELIMITERS,
   CSV_PARSE_STATUS,
   parseCSVWithMetadata,
-} from "@/api/lib/csv";
+} from "@stll/spreadsheet/csv";
+
 import { createTextPdf } from "@/api/lib/files/darkline-page-editor";
 import {
   PDF_NEUTRALS,

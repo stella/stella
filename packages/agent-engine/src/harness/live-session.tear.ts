@@ -38,7 +38,7 @@ type LiveSessionHarness = {
 };
 
 type Act =
-  | { op: "setBg"; count: 0 | 1 | 2 }
+  | { op: "setBg"; count: 0 | 1 | 2; unread: 0 | 1 }
   | { op: "take" }
   | { op: "end" }
   | { op: "finishStopBg"; ok: boolean }
@@ -48,6 +48,8 @@ type Reply = { op: Act["op"]; ok: boolean };
 
 type Snap = {
   backgroundCount: number;
+  backgroundDone: boolean;
+  status: "open" | "ended";
   reportedTasks: number;
   takenCount: number;
   notifications: number[];
@@ -260,7 +262,7 @@ const liveSessionHost = host<LiveSessionHarness, Act, Reply, Snap>({
   },
   act: async (h, a) => {
     if (a.op === "setBg") {
-      h.background.set(a.count);
+      h.background.set(a.count, a.unread);
       await flushMicrotasks();
       return { op: "setBg", ok: true };
     }
@@ -312,6 +314,8 @@ const liveSessionHost = host<LiveSessionHarness, Act, Reply, Snap>({
   },
   observe: (h) => ({
     backgroundCount: h.background.count,
+    backgroundDone: h.background.done,
+    status: h.kept.session.status,
     reportedTasks: h.kept.session.backgroundTasks,
     takenCount: h.takenCount,
     notifications: [...h.notifications],
@@ -354,9 +358,11 @@ export default test<
   choices(w): Choice<Act>[] {
     const snap = w.snapshots.live;
     const out: Choice<Act>[] = [
-      choice<Act>({ op: "setBg", count: 0 }, 2),
-      choice<Act>({ op: "setBg", count: 1 }, 2),
-      choice<Act>({ op: "setBg", count: 2 }, 1),
+      choice<Act>({ op: "setBg", count: 0, unread: 0 }, 2),
+      choice<Act>({ op: "setBg", count: 0, unread: 1 }, 2),
+      choice<Act>({ op: "setBg", count: 1, unread: 0 }, 2),
+      choice<Act>({ op: "setBg", count: 1, unread: 1 }, 1),
+      choice<Act>({ op: "setBg", count: 2, unread: 0 }, 1),
       choice<Act>({ op: "take" }, 3),
       choice<Act>({ op: "end" }, 3),
     ];
@@ -426,6 +432,20 @@ export default test<
       if (snap.takenCount === 0) {
         const last = snap.notifications.at(-1);
         expect(last, "exited-notifies-zero").toEqual(0);
+      }
+    }
+
+    // It ends when asked to, when its process exits, or when neither work nor
+    // an unread result is left, and for nothing else.
+    if (snap.takenCount === 0 && !snap.exited && snap.endCallCount === 0) {
+      if (snap.backgroundDone) {
+        expect(snap.status, "done-ends").toEqual("ended");
+      }
+      if (snap.status === "open") {
+        expect(snap.stopBgCalls, "open-never-stops-bg").toEqual(0);
+        expect(snap.reportedTasks, "open-reports-tasks").toEqual(
+          snap.backgroundCount,
+        );
       }
     }
 

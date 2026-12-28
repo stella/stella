@@ -48,6 +48,12 @@ export type BackgroundReplayReservation =
   | { type: "budget-exhausted" }
   | { type: "empty" };
 
+/** A dry run may also find its row not yet due, or out of attempts. */
+export type BackgroundReplayPreview =
+  | BackgroundReplayReservation
+  | { type: "waiting" }
+  | { type: "preview-exhausted"; decisionId: SafeId<"caseLawDecision"> };
+
 type BackgroundReplayCompletion = {
   report: ReplayRunReport;
   durationMs: number;
@@ -110,7 +116,7 @@ export type BackgroundReplayDependencies = {
   previewBatch: (
     source: BackgroundReplaySource,
     after: SafeId<"caseLawDecision"> | null,
-  ) => Promise<BackgroundReplayReservation | { type: "waiting" }>;
+  ) => Promise<BackgroundReplayPreview>;
   replay: (
     batch: BackgroundReplayBatch,
     options: { apply: boolean },
@@ -169,18 +175,20 @@ type BackgroundReplayTickOptions = {
   signal?: AbortSignal;
 };
 
+type ReplayStop = "killed" | "time-limit";
+
 type AdmitReplayBatchOptions = {
   source: BackgroundReplaySource;
   dependencies: BackgroundReplayDependencies;
   after: SafeId<"caseLawDecision"> | null;
-  stopRequested: () => Promise<"killed" | "time-limit" | null>;
+  stopRequested: () => Promise<ReplayStop | null>;
 };
 
 type ReplayAdmission =
-  | BackgroundReplayReservation
+  | Exclude<BackgroundReplayPreview, { type: "waiting" }>
   | {
       type: "stopped";
-      status: "killed" | "time-limit" | "retryable";
+      status: ReplayStop | "retryable";
     };
 
 /** Resume durable work before inspecting current parser lag or reserving new work. */
@@ -408,10 +416,35 @@ const runReplayBatch = async ({
   return { durationMs, stop };
 };
 
+type ReturnUnusedAttemptOptions = Pick<
+  RunReplayBatchOptions,
+  "batch" | "dependencies" | "signal" | "verdict"
+> & { stop: ReplayStop };
+
+/** Gives back the attempt spent on a row that a stopping tick never read. */
+const returnUnusedAttempt = async ({
+  dependencies,
+  batch,
+  signal,
+  verdict,
+  stop,
+}: ReturnUnusedAttemptOptions) => {
+  const cancelled = await Result.tryPromise(
+    async () =>
+      await dependencies.recordFailure(batch, {
+        ...replayFailure(signal?.aborted ? "tick-deadline" : "tick-cancelled"),
+        durationMs: 0,
+        verdict,
+        healthyEvidence: "none",
+      }),
+  );
+  return cancelled.isErr() ? "failed" : stop;
+};
+
 type ReplayPickupOptions = {
   dependencies: BackgroundReplayDependencies;
   batch: BackgroundReplayBatch;
-  stopRequested: () => Promise<"killed" | "time-limit" | null>;
+  stopRequested: () => Promise<ReplayStop | null>;
   signal: AbortSignal | undefined;
   verdict: Verdict;
 };
@@ -434,18 +467,15 @@ const pickUpReplayBatch = async ({
   if (afterPickup === null) {
     return { type: "ready" } as const;
   }
-  const cancelled = await Result.tryPromise(
-    async () =>
-      await dependencies.recordFailure(batch, {
-        ...replayFailure(signal?.aborted ? "tick-deadline" : "tick-cancelled"),
-        durationMs: 0,
-        verdict,
-        healthyEvidence: "none",
-      }),
-  );
   return {
     type: "stopped",
-    status: cancelled.isErr() ? "failed" : afterPickup,
+    status: await returnUnusedAttempt({
+      dependencies,
+      batch,
+      signal,
+      verdict,
+      stop: afterPickup,
+    }),
   } as const;
 };
 
@@ -576,9 +606,24 @@ const admitAndRunRow = async ({
   if (admission.type === "empty") {
     return "complete";
   }
+  if (admission.type === "preview-exhausted") {
+    report.attempted += 1;
+    report.errors += 1;
+    countFailedOutcome("failed", report);
+    return { after: admission.decisionId, durationMs: 0 };
+  }
   const afterAdmission = await stopRequested();
   if (afterAdmission !== null) {
-    return afterAdmission;
+    // A dry run spends the attempt on admission, an enrolled one on pickup.
+    return source.mode === "dry-run" && admission.type === "reserved"
+      ? await returnUnusedAttempt({
+          dependencies,
+          batch: admission.batch,
+          signal,
+          verdict,
+          stop: afterAdmission,
+        })
+      : afterAdmission;
   }
   if (admission.type !== "reserved") {
     const startedAt = dependencies.now();

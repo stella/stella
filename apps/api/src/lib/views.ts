@@ -7,7 +7,6 @@ import { conditionIncludesKind } from "@stll/conditions";
 
 import type { EntityKind } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
-import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { SupportedLang } from "@/api/lib/locale";
 import type { ViewLayout } from "@/api/lib/views-schema";
 
@@ -59,7 +58,7 @@ const emptyLayout = (
   return { version: 1, type, ...base };
 };
 
-const listLayout = (): ViewLayout => ({
+const taskBoardLayout = (): ViewLayout => ({
   version: 1,
   type: "kanban",
   filters: [
@@ -90,112 +89,98 @@ const VIEW_NAMES = {
     overview: "Overview",
     table: "Table",
     files: "Files",
-    lists: "Lists",
-    todos: "Todos",
+    tasks: "Tasks",
     correspondence: "Correspondence",
   },
   ar: {
     overview: "نظرة عامة",
     table: "جدول",
     files: "الملفات",
-    lists: "القوائم",
-    todos: "المهام",
+    tasks: "المهام",
     correspondence: "المراسلات",
   },
   cs: {
     overview: "Přehled",
     table: "Tabulka",
     files: "Soubory",
-    lists: "Seznamy",
-    todos: "Úkoly",
+    tasks: "Úkoly",
     correspondence: "Korespondence",
   },
   de: {
     overview: "Übersicht",
     table: "Tabelle",
     files: "Dateien",
-    lists: "Listen",
-    todos: "Aufgaben",
+    tasks: "Aufgaben",
     correspondence: "Korrespondenz",
   },
   es: {
     overview: "Resumen",
     table: "Tabla",
     files: "Archivos",
-    lists: "Listas",
-    todos: "Tareas",
+    tasks: "Tareas",
     correspondence: "Correspondencia",
   },
   et: {
     overview: "Ülevaade",
     table: "Tabel",
     files: "Failid",
-    lists: "Loendid",
-    todos: "Ülesanded",
+    tasks: "Ülesanded",
     correspondence: "Kirjavahetus",
   },
   fr: {
     overview: "Aperçu",
     table: "Tableau",
     files: "Fichiers",
-    lists: "Listes",
-    todos: "Tâches",
+    tasks: "Tâches",
     correspondence: "Correspondance",
   },
   hu: {
     overview: "Áttekintés",
     table: "Táblázat",
     files: "Fájlok",
-    lists: "Listák",
-    todos: "Feladatok",
+    tasks: "Feladatok",
     correspondence: "Levelezés",
   },
   it: {
     overview: "Panoramica",
     table: "Tabella",
     files: "File",
-    lists: "Elenchi",
-    todos: "Da fare",
+    tasks: "Attività",
     correspondence: "Corrispondenza",
   },
   lt: {
     overview: "Apžvalga",
     table: "Lentelė",
     files: "Failai",
-    lists: "Sąrašai",
-    todos: "Užduotys",
+    tasks: "Užduotys",
     correspondence: "Korespondencija",
   },
   lv: {
     overview: "Pārskats",
     table: "Tabula",
     files: "Faili",
-    lists: "Saraksti",
-    todos: "Uzdevumi",
+    tasks: "Uzdevumi",
     correspondence: "Sarakste",
   },
   pl: {
     overview: "Przegląd",
     table: "Tabela",
     files: "Pliki",
-    lists: "Listy",
-    todos: "Zadania",
+    tasks: "Zadania",
     correspondence: "Korespondencja",
   },
   "pt-BR": {
     overview: "Visão geral",
     table: "Tabela",
     files: "Arquivos",
-    lists: "Listas",
-    todos: "Tarefas",
+    tasks: "Tarefas",
     correspondence: "Correspondência",
   },
   sk: {
     overview: "Prehľad",
     table: "Tabuľka",
     files: "Súbory",
-    lists: "Zoznamy",
-    todos: "Úlohy",
+    tasks: "Úlohy",
     correspondence: "Korešpondencia",
   },
 } as const satisfies Record<SupportedLang, Record<string, string>>;
@@ -204,22 +189,18 @@ const VIEW_NAMES = {
  * Templates for default views. Use `getDefaultViews(lang)` to
  * get localized view definitions.
  */
-const defaultViewTemplates = (
-  legalListsEnabled: boolean,
-): readonly DefaultViewTemplate[] => [
+const DEFAULT_VIEW_TEMPLATES = [
   { nameKey: "overview", layout: emptyLayout("overview"), position: 0 },
   { nameKey: "table", layout: emptyLayout("table"), position: 1 },
   { nameKey: "files", layout: emptyLayout("filesystem"), position: 2 },
-  legalListsEnabled
-    ? { nameKey: "lists", layout: listLayout(), position: 3 }
-    : { nameKey: "todos", layout: listLayout(), position: 3 },
+  { nameKey: "tasks", layout: taskBoardLayout(), position: 3 },
   // Last, and removable: a matter without inbound mail can drop the tab.
   {
     nameKey: "correspondence",
     layout: emptyLayout("correspondence"),
     position: 4,
   },
-];
+] as const satisfies readonly DefaultViewTemplate[];
 
 type DefaultView = {
   name: string;
@@ -228,7 +209,6 @@ type DefaultView = {
 };
 
 type GetDefaultViewsOptions = {
-  legalListsEnabled?: boolean;
   tableColumnPinning?: string[];
 };
 
@@ -265,11 +245,7 @@ export const getDefaultViews = (
   options: GetDefaultViewsOptions = {},
 ): DefaultView[] => {
   const names = VIEW_NAMES[lang];
-  const templates = defaultViewTemplates(
-    options.legalListsEnabled ??
-      isDeploymentFeatureEnabled("FEATURE_LEGAL_LISTS"),
-  );
-  return templates.map((tmpl) => ({
+  return DEFAULT_VIEW_TEMPLATES.map((tmpl) => ({
     name: names[tmpl.nameKey],
     layout: cloneDefaultLayout(tmpl.layout, options),
     position: tmpl.position,
@@ -322,23 +298,27 @@ const BASE_LAYOUT_TYPE_TO_NAME_KEY: Partial<
   overview: "overview",
   table: "table",
   filesystem: "files",
+  kanban: "tasks",
   correspondence: "correspondence",
 };
 
-const LEGACY_TODO_VIEW_NAMES = [
+/** Names the task board was seeded with before it was called Tasks. */
+const FORMER_TASK_BOARD_NAMES = [
+  "Lists",
+  "القوائم",
+  "Seznamy",
+  "Listen",
+  "Listas",
+  "Loendid",
+  "Listes",
+  "Listák",
+  "Elenchi",
+  "Sąrašai",
+  "Saraksti",
+  "Listy",
+  "Zoznamy",
   "Todos",
-  "المهام",
-  "Úkoly",
-  "Aufgaben",
-  "Tareas",
-  "Ülesanded",
-  "Tâches",
-  "Feladatok",
-  "Užduotys",
-  "Uzdevumi",
-  "Zadania",
-  "Tarefas",
-  "Úlohy",
+  "Da fare",
 ] as const;
 
 // Every localized default name per key, so an un-renamed default view can be
@@ -351,31 +331,24 @@ const DEFAULT_NAME_SETS: Record<
     overview: new Set<string>(),
     table: new Set<string>(),
     files: new Set<string>(),
-    lists: new Set<string>(),
-    todos: new Set<string>(),
+    tasks: new Set<string>(FORMER_TASK_BOARD_NAMES),
     correspondence: new Set<string>(),
   };
   for (const names of Object.values(VIEW_NAMES)) {
     sets.overview.add(names.overview);
     sets.table.add(names.table);
     sets.files.add(names.files);
-    sets.lists.add(names.lists);
-    sets.todos.add(names.todos);
-    sets.todos.add(names.lists);
+    sets.tasks.add(names.tasks);
     sets.correspondence.add(names.correspondence);
-  }
-  for (const legacyName of LEGACY_TODO_VIEW_NAMES) {
-    sets.lists.add(legacyName);
-    sets.todos.add(legacyName);
   }
   return sets;
 })();
 
 /**
- * Old default Todos views had no explicit kind filter because status-grouped
+ * Old default task boards had no explicit kind filter because status-grouped
  * kanban implicitly selected tasks. Add the filter in the read model so a
- * user can convert the renamed Lists view to a table without documents
- * suddenly appearing or list items disappearing.
+ * user can convert the board to a table without documents suddenly appearing
+ * or tasks disappearing.
  */
 export const normalizeDefaultViewLayout = ({
   layout,
@@ -387,13 +360,13 @@ export const normalizeDefaultViewLayout = ({
   if (
     layout.type !== "kanban" ||
     layout.groupByPropertyId !== "_status" ||
-    !DEFAULT_NAME_SETS.lists.has(name) ||
+    !DEFAULT_NAME_SETS.tasks.has(name) ||
     conditionIncludesKind(layout.filters, "task")
   ) {
     return layout;
   }
 
-  return { ...layout, filters: listLayout().filters };
+  return { ...layout, filters: taskBoardLayout().filters };
 };
 
 /**
@@ -412,20 +385,15 @@ export const normalizeDefaultViewLayout = ({
  * re-localized on read. Acceptable given the low collision likelihood.
  */
 export const localizeDefaultViewName = ({
-  legalListsEnabled = isDeploymentFeatureEnabled("FEATURE_LEGAL_LISTS"),
   lang,
   layoutType,
   name,
 }: {
-  legalListsEnabled?: boolean;
   lang: SupportedLang;
   layoutType: ViewLayoutType;
   name: string;
 }): string => {
-  let nameKey = BASE_LAYOUT_TYPE_TO_NAME_KEY[layoutType];
-  if (layoutType === "kanban") {
-    nameKey = legalListsEnabled ? "lists" : "todos";
-  }
+  const nameKey = BASE_LAYOUT_TYPE_TO_NAME_KEY[layoutType];
   if (nameKey === undefined || !DEFAULT_NAME_SETS[nameKey].has(name)) {
     return name;
   }

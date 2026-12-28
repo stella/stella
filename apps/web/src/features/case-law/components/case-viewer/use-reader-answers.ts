@@ -5,11 +5,13 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { DataTag, QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type {
   ReaderAnswer,
   ReaderAnswerAnchor,
 } from "@stll/api-contract/reader-answers";
 import { Temporal } from "@stll/time";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { getCoreTranslator } from "@/i18n/translator";
@@ -17,8 +19,9 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { APIError } from "@/lib/errors/api";
 import { captureQueryError, readQueryResult } from "@/lib/errors/query-result";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import {
   allUnownedReaderClaimsExpired,
@@ -361,6 +364,8 @@ type PerformReaderAnswerOperationOptions = Pick<
 > & {
   id: string | null;
   operationId: ReaderAnswerOperation;
+  /** Who tells the person that the operation failed. */
+  errorOwner: "notice" | "dialog";
   operation: (signal: AbortSignal) => Promise<void | Result<void, Error>>;
   enabled: boolean;
   authenticated: boolean;
@@ -368,6 +373,7 @@ type PerformReaderAnswerOperationOptions = Pick<
 };
 type ReaderAnswerOperationResult =
   | { status: "started" }
+  | { status: "failed"; error: unknown }
   | { status: "queued"; settled: Promise<void> }
   | {
       status: "refused";
@@ -378,6 +384,7 @@ const performReaderAnswerOperation = async (
   {
     id,
     operationId,
+    errorOwner,
     operation,
     enabled,
     authenticated,
@@ -451,7 +458,7 @@ const performReaderAnswerOperation = async (
     return { status: "refused", reason: "cancelled" };
   }
   const result = outcome.andThen((value) => value ?? Result.ok(undefined));
-  if (result.isErr()) {
+  if (result.isErr() && errorOwner === "notice") {
     recordReaderAnswerError({
       operation: operationId,
       key: busyKey,
@@ -469,7 +476,9 @@ const performReaderAnswerOperation = async (
       return next;
     });
   }
-  return { status: "started" };
+  return result.isErr()
+    ? { status: "failed", error: result.error }
+    : { status: "started" };
 };
 
 type ReaderAnswersRecoveryOptions = {
@@ -487,102 +496,112 @@ const readerAnswersRecoveryOptions = ({
   ...key
 }: ReaderAnswersRecoveryOptions) => {
   const options = readerAnswersOptions(key);
-  return queryOptions({
-    ...options,
-    retry: false,
-    networkMode: "always",
-    refetchIntervalInBackground: true,
-    refetchInterval: ({ state }) =>
-      readerAnswerPollDelay({
-        answers: state.data ?? [],
-        ownedMessageIds: runtime.ownedMessageIds,
-        now: readerPollingNow(),
-      }),
-    queryFn: async (context) => {
-      const cached = queryClient.getQueryData(options.queryKey) ?? [];
-      const polling = {
-        answers: cached,
-        ownedMessageIds: runtime.ownedMessageIds,
-        now: readerPollingNow(),
-      };
-      const remaining = readerAnswerClaimRemainder(polling);
-      const signal =
-        remaining === null
-          ? context.signal
-          : AbortSignal.any([
-              context.signal,
-              // A cached deadline cannot establish whether the server finished while unmounted.
-              AbortSignal.timeout(
-                Math.max(MIN_RECOVERY_REQUEST_TIMEOUT_MS, remaining),
-              ),
-            ]);
-      const read = options.queryFn;
-      if (typeof read !== "function") {
-        return panic("Reader answers query must own a fetch function");
-      }
-      const fetched = await Result.tryPromise({
-        try: async () => await read({ ...context, signal }),
-        catch: (cause) =>
-          cause instanceof Error
-            ? cause
-            : new ReaderAnswerFailure({
-                kind: "request",
-                message: "Reader answer request failed",
-              }),
-      });
-      const now = readerPollingNow();
-      if (fetched.isOk()) {
-        if (!context.signal.aborted && !runtime.isCancelled()) {
-          setErrors((current) => {
-            const next = new Map(current);
-            for (const answer of fetched.value) {
-              const failure = current.get(answer.id);
-              if (failure?.type !== "stream") {
-                continue;
+  return resourceQueryOptions(
+    queryOptions({
+      ...options,
+      retry: false,
+      networkMode: "always",
+      refetchIntervalInBackground: true,
+      refetchInterval: ({ state }) =>
+        readerAnswerPollDelay({
+          answers: state.data ?? [],
+          ownedMessageIds: runtime.ownedMessageIds,
+          now: readerPollingNow(),
+        }),
+      queryFn: async (context) => {
+        const cached = queryClient.getQueryData(options.queryKey) ?? [];
+        const polling = {
+          answers: cached,
+          ownedMessageIds: runtime.ownedMessageIds,
+          now: readerPollingNow(),
+        };
+        const remaining = readerAnswerClaimRemainder(polling);
+        const signal =
+          remaining === null
+            ? context.signal
+            : AbortSignal.any([
+                context.signal,
+                // A cached deadline cannot establish whether the server finished while unmounted.
+                AbortSignal.timeout(
+                  Math.max(MIN_RECOVERY_REQUEST_TIMEOUT_MS, remaining),
+                ),
+              ]);
+        const read = options.queryFn;
+        if (typeof read !== "function") {
+          return panic("Reader answers query must own a fetch function");
+        }
+        const fetched = await Result.tryPromise({
+          try: async () => await read({ ...context, signal }),
+          catch: (cause) =>
+            cause instanceof Error
+              ? cause
+              : new ReaderAnswerFailure({
+                  kind: "request",
+                  message: "Reader answer request failed",
+                }),
+        });
+        const now = readerPollingNow();
+        if (fetched.isOk()) {
+          if (!context.signal.aborted && !runtime.isCancelled()) {
+            setErrors((current) => {
+              const next = new Map(current);
+              for (const answer of fetched.value) {
+                const failure = current.get(answer.id);
+                if (failure?.type !== "stream") {
+                  continue;
+                }
+                const assistant = answer.messages.findLast(
+                  (message) => message.role === "assistant",
+                );
+                if (
+                  assistant?.id === failure.messageId &&
+                  TERMINAL_READER_ANSWER_STATUSES[assistant.status]
+                ) {
+                  next.delete(answer.id);
+                }
               }
-              const assistant = answer.messages.findLast(
-                (message) => message.role === "assistant",
-              );
-              if (
-                assistant?.id === failure.messageId &&
-                TERMINAL_READER_ANSWER_STATUSES[assistant.status]
-              ) {
-                next.delete(answer.id);
-              }
-            }
-            return next.size === current.size ? current : next;
+              return next.size === current.size ? current : next;
+            });
+          }
+          return projectExpiredReaderAnswers({
+            answers: fetched.value,
+            ownedMessageIds: runtime.ownedMessageIds,
+            now,
           });
         }
-        return projectExpiredReaderAnswers({
-          answers: fetched.value,
-          ownedMessageIds: runtime.ownedMessageIds,
-          now,
+        if (context.signal.aborted || runtime.isCancelled()) {
+          return readQueryResult(fetched);
+        }
+        captureQueryError(fetched.error, {
+          fingerprintKey: "readerAnswersRecoveryOptions.queryFn:failure",
+          scope: {
+            type: "handler",
+            handlerId: "readerAnswersRecoveryOptions.queryFn:failure",
+          },
         });
-      }
-      if (context.signal.aborted || runtime.isCancelled()) {
+        // A failed recovery may time out expired claims, but must preserve newer terminal cache data.
+        const current = {
+          ...polling,
+          answers: queryClient.getQueryData(options.queryKey) ?? cached,
+          now,
+        };
+        const projected = projectExpiredReaderAnswers(current);
+        queryClient.setQueryData(options.queryKey, projected);
+        if (allUnownedReaderClaimsExpired(current)) {
+          return projected;
+        }
         return readQueryResult(fetched);
-      }
-      captureQueryError(fetched.error, {
-        fingerprintKey: "readerAnswersRecoveryOptions.queryFn:failure",
-        scope: {
-          type: "handler",
-          handlerId: "readerAnswersRecoveryOptions.queryFn:failure",
-        },
-      });
-      // A failed recovery may time out expired claims, but must preserve newer terminal cache data.
-      const current = {
-        ...polling,
-        answers: queryClient.getQueryData(options.queryKey) ?? cached,
-        now,
-      };
-      const projected = projectExpiredReaderAnswers(current);
-      queryClient.setQueryData(options.queryKey, projected);
-      if (allUnownedReaderClaimsExpired(current)) {
-        return projected;
-      }
-      return readQueryResult(fetched);
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.CASE_LAW_DECISION],
+      scope: {
+        type: "organization",
+        organizationId: key.organizationId,
+        userId: key.userId,
+      },
     },
-  });
+  );
 };
 
 type SaveReaderAnswerLanguageOptions = {
@@ -639,6 +658,30 @@ const saveReaderAnswerLanguage = async ({
     default:
       saved satisfies never;
       panic("Unhandled reader answer language save status");
+  }
+};
+
+/** How a removal ended, for the dialog that asked. */
+const removalOutcome = (
+  result: Awaited<ReturnType<typeof performReaderAnswerOperation>>,
+): DestructiveConfirmOutcome => {
+  const fallback = getCoreTranslator()("errors.actionFailed");
+  switch (result.status) {
+    case "started":
+      return "done";
+    case "failed": {
+      const message = describeUserError(result.error, fallback);
+      return message === null ? "keep-open" : { type: "failed", message };
+    }
+    case "queued":
+      return { type: "failed", message: fallback };
+    case "refused":
+      return result.reason === "cancelled"
+        ? "keep-open"
+        : { type: "failed", message: fallback };
+    default:
+      result satisfies never;
+      return panic("Unhandled reader answer removal");
   }
 };
 
@@ -709,14 +752,20 @@ export const useReaderAnswers = ({
   type PerformReaderAnswerArgs = {
     operationId: ReaderAnswerOperation;
     run: PerformReaderAnswerOperationOptions["operation"];
+    errorOwner?: "notice" | "dialog";
   };
   const perform = async (
     id: string | null,
-    { operationId, run: operation }: PerformReaderAnswerArgs,
+    {
+      operationId,
+      run: operation,
+      errorOwner = "notice",
+    }: PerformReaderAnswerArgs,
   ) =>
     await performReaderAnswerOperation(options.queryKey, {
       id,
       operationId,
+      errorOwner,
       operation,
       enabled: generationMode === "enabled",
       authenticated: user !== null,
@@ -796,9 +845,10 @@ export const useReaderAnswers = ({
         regenerate: true,
       });
     },
-    remove: async (answerId: string) =>
-      await perform(answerId, {
+    remove: async (answerId: string): Promise<DestructiveConfirmOutcome> => {
+      const result = await perform(answerId, {
         operationId: "remove",
+        errorOwner: "dialog",
         run: async (signal) => {
           await deleteReaderAnswer(answerId, signal);
           if (runtime.isCancelled() || signal.aborted) {
@@ -815,7 +865,9 @@ export const useReaderAnswers = ({
               : current,
           );
         },
-      }),
+      });
+      return removalOutcome(result);
+    },
     setVisibility: async (
       answerId: string,
       visibility: ReaderAnswer["visibility"],

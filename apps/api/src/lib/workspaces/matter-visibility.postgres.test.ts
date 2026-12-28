@@ -296,13 +296,20 @@ describe.skipIf(!runPostgresTests)("matter visibility (postgres)", () => {
             .where(eq(member.id, a.memberIds.member)),
       );
       // An external member may leave; they never kept the matter reachable.
+      expect((await readerSet(db, a, a.users.external)).has(matter)).toBe(true);
       await db.delete(workspaceMembers).where(assignment(a.users.external));
+      expect((await readerSet(db, a, a.users.external)).has(matter)).toBe(
+        false,
+      );
 
       // With another internal member assigned, the first may leave.
       await db
         .insert(workspaceMembers)
         .values({ workspaceId: matter, userId: a.users.intern });
+      expect((await readerSet(db, a, a.users.member)).has(matter)).toBe(true);
       await db.delete(workspaceMembers).where(assignment(a.users.member));
+      expect((await readerSet(db, a, a.users.member)).has(matter)).toBe(false);
+      expect((await readerSet(db, a, a.users.intern)).has(matter)).toBe(true);
       // A role change between internal roles keeps the matter reachable.
       await db
         .update(member)

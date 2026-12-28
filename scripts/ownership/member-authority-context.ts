@@ -12,9 +12,9 @@ export default {
     names: ["sessionMemberRole", "authorizedMemberRole"],
     allowed: [
       {
-        path: "apps/api/src/lib/agent-skills/law-proposals.ts",
+        path: "apps/api/src/lib/agent-skills/member-edit-access.ts",
         reason:
-          "Rebuilds reviewer and drafting authority from a live membership scoped to the skill before a deferred operation.",
+          "Rebuilds a member's authority over one skill from their live membership, for work that runs without a request.",
       },
       {
         path: "apps/api/src/lib/machine-api-keys/personal-lifecycle.ts",

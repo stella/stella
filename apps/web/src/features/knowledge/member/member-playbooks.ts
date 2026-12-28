@@ -4,7 +4,6 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import {
   knowledgeKeys,
   playbooksOptions,
@@ -18,14 +17,9 @@ type StarterId = Parameters<
   (typeof api.playbooks)["from-starter"]["post"]
 >[0]["starterId"];
 
-const PLAYBOOKS_PAGE_LIMIT = 50;
-
-/** The first page of the organization's playbooks. */
+/** The organization's playbooks, all of them. */
 const usePlaybooks = (organizationId: string) =>
-  useQuery({
-    ...playbooksOptions(organizationId),
-    refetchOnWindowFocus: false,
-  });
+  useQuery(playbooksOptions(organizationId));
 
 /** The organization's recently used playbooks. */
 const useRecentPlaybooks = (organizationId: string) => {
@@ -72,7 +66,6 @@ export const memberPlaybooksSource = {
  * before; each returns the API response so the caller keeps its own handling.
  */
 const usePlaybookActions = (organizationId: string) => {
-  const submit = useIdempotentSubmit();
   const queryClient = useQueryClient();
 
   return {
@@ -84,19 +77,9 @@ const usePlaybookActions = (organizationId: string) => {
         "knowledge-playbooks.invalidate",
       );
     },
-    loadPage: async (cursor: string, signal: AbortSignal) =>
-      api.playbooks.get({
-        query: { cursor, limit: PLAYBOOKS_PAGE_LIMIT },
-        fetch: { signal },
-      }),
     createFromStarter: async (starterId: StarterId) =>
       unwrapApiResponse(
-        await submit.run({
-          operation: "playbook-from-starter",
-          body: { starterId },
-          send: async (creationPayload) =>
-            api.playbooks["from-starter"].post(creationPayload),
-        }),
+        await api.playbooks["from-starter"].post({ starterId }),
       ),
   };
 };

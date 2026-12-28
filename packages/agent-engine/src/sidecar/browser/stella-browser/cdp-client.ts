@@ -189,6 +189,7 @@ export const createCdpClient = (
   let nextId = 0;
   const pending = new Map<number, Pending>();
   const listeners = new Map<string, Set<Listener>>();
+  const disconnectListeners = new Set<() => void>();
   let connected = true;
 
   const send = async <M extends CdpMethod>(
@@ -302,9 +303,25 @@ export const createCdpClient = (
       call.settle(Result.err({ type: "disconnected" }));
     }
     listeners.clear();
+    for (const listener of [...disconnectListeners]) {
+      listener();
+    }
+    disconnectListeners.clear();
   };
 
-  return { send, receive, on, disconnect };
+  /** Calls `listener` once the pipe ends: no event comes after that. */
+  const onDisconnect = (listener: () => void): (() => void) => {
+    if (!connected) {
+      listener();
+      return () => undefined;
+    }
+    disconnectListeners.add(listener);
+    return () => {
+      disconnectListeners.delete(listener);
+    };
+  };
+
+  return { send, receive, on, onDisconnect, disconnect };
 };
 
 export type CdpClient = ReturnType<typeof createCdpClient>;

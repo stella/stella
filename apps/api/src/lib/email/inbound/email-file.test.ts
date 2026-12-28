@@ -7,6 +7,7 @@ import {
   buildOutlookMessage,
   toArrayBuffer,
 } from "@/api/lib/files/outlook-msg.test-fixture";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 
 import {
   EMAIL_FILE_RENDERINGS,
@@ -76,10 +77,10 @@ describe("email file normalization", () => {
   });
 
   test.each([...EMAIL_FILE_FORMATS])(
-    "rejects a %s file above the raw inbound limit before parsing",
+    "rejects a %s file above the document upload limit before parsing",
     async (format) => {
       const parsed = await parseEmailFile({
-        bytes: new ArrayBuffer(INBOUND_MAIL_LIMITS.rawBytes + 1),
+        bytes: new ArrayBuffer(FILE_SIZE_LIMIT_BYTES.document + 1),
         format,
       });
       expect(parsed.isErr() && parsed.error.reason).toBe("rawTooLarge");
@@ -190,7 +191,7 @@ describe("attachment policy by source", () => {
     },
   );
 
-  test("both sources still bound attachment size", async () => {
+  test("only delivery applies the stored attachment size limit", async () => {
     const attachment = {
       fileName: "large.pdf",
       mimeType: "application/pdf",
@@ -206,9 +207,25 @@ describe("attachment policy by source", () => {
     expect(delivered.isErr() && delivered.error.reason).toBe(
       "attachmentTooLarge",
     );
-    expect(uploaded.isErr() && uploaded.error.reason).toBe(
-      "attachmentTooLarge",
+    expect(
+      uploaded.isOk() && uploaded.value.attachments.at(0)?.bytes.byteLength,
+    ).toBe(attachment.bytes.byteLength);
+  });
+
+  test("an upload larger than the delivery envelope can still be filed", async () => {
+    const bytes = new Uint8Array(INBOUND_MAIL_LIMITS.rawBytes + 1);
+    bytes.set(
+      new TextEncoder().encode(
+        "From: law@example.com\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=scan.pdf\r\n\r\n",
+      ),
     );
+    const delivered = await parseInboundMessage(bytes);
+    expect(delivered.isErr() && delivered.error.reason).toBe("rawTooLarge");
+    const uploaded = await parseEmailFile({
+      bytes: bytes.buffer,
+      format: "eml",
+    });
+    expect(uploaded.isOk() && uploaded.value.attachments).toHaveLength(1);
   });
 });
 
@@ -234,9 +251,9 @@ describe("email file normalization invariants", () => {
     );
   });
 
-  test("both formats enforce the attachment count limit", async () => {
+  test("only delivery counts attachments against the storage limit", async () => {
     await assertProperty(
-      "both formats enforce the attachment count limit",
+      "only delivery counts attachments against the storage limit",
       fc.asyncProperty(
         fc.integer({ min: 0, max: INBOUND_MAIL_LIMITS.attachmentCount + 3 }),
         fc.constantFrom(...EMAIL_FILE_FORMATS),
@@ -254,10 +271,10 @@ describe("email file normalization invariants", () => {
             format,
           });
           if (count > INBOUND_MAIL_LIMITS.attachmentCount) {
-            expect(parsed.isErr() && parsed.error.reason).toBe(
+            const delivery = await parseInboundMessage(emlBytes(message));
+            expect(delivery.isErr() && delivery.error.reason).toBe(
               "tooManyAttachments",
             );
-            return;
           }
           expect(parsed.isOk() && parsed.value.attachments).toHaveLength(count);
         },

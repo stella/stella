@@ -5,6 +5,7 @@ import { ok } from "node:assert";
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { StyleSetEditorSettings } from "@/features/style-sets/style-set-editor-types";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
@@ -235,7 +236,7 @@ test.each([
     const button = save();
     ok(button instanceof HTMLButtonElement);
     expect(button.type).toBe("submit");
-    expect(button.disabled).toBe(false);
+    expect(isDisabledControl(button)).toBe(false);
     expect(button.form?.checkValidity()).toBe(true);
     act(() => {
       button.click();

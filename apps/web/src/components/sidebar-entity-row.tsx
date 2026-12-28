@@ -29,6 +29,7 @@ type SidebarEntityRowProps = {
   renamePlaceholder?: string | undefined;
   /** A task's status, which its menu can change; `null` for other kinds. */
   taskStatus: TaskStatus | null;
+  updatedAt: string;
   workspaceId: string;
 };
 
@@ -42,6 +43,7 @@ export const SidebarEntityRow = ({
   onOpen,
   renamePlaceholder,
   taskStatus,
+  updatedAt,
   workspaceId,
 }: SidebarEntityRowProps) => {
   const t = useTranslations();
@@ -56,7 +58,11 @@ export const SidebarEntityRow = ({
     onCommit: (nextName, { setError }) => {
       renameEntity.mutate(
         { entityId, name: nextName, workspaceId },
-        { onError: () => setError(t("errors.actionFailed")) },
+        {
+          onError: () => {
+            setError(t("errors.actionFailed"));
+          },
+        },
       );
     },
   });
@@ -71,7 +77,7 @@ export const SidebarEntityRow = ({
         ]
       : []),
     ...(canUpdate && taskStatus !== null
-      ? [taskStatusAction(entityId, taskStatus)]
+      ? [taskStatusAction(entityId, taskStatus, updatedAt)]
       : []),
     ...(canDelete
       ? [

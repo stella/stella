@@ -19,6 +19,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { announceCorrespondenceChanged } from "@/api/lib/email/correspondence/realtime";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sanitizeEmailBodyHtml } from "@/api/lib/files/email-to-html";
 
@@ -338,7 +339,7 @@ const planCorrespondenceContent = async (options: PlanContentOptions) => {
  * write; the record this source backs is locked here before its source set is
  * read.
  */
-export const persistCorrespondenceContent = async ({
+const writeCorrespondenceContent = async ({
   tx,
   organizationId,
   workspaceId,
@@ -521,4 +522,19 @@ export const persistCorrespondenceContent = async ({
     contentHash: winner.contentHash,
     status: "existing" as const,
   });
+};
+
+/**
+ * The one writer of filed content, whichever way a message arrives, so every
+ * filing also reaches the open views of its matter. An existing record counts
+ * too: its caller may add a filer or a source to it in this transaction.
+ */
+export const persistCorrespondenceContent = async (
+  options: PersistContentOptions,
+) => {
+  const written = await writeCorrespondenceContent(options);
+  if (written.isOk() && written.value.status !== "invalid_content") {
+    announceCorrespondenceChanged(options.workspaceId);
+  }
+  return written;
 };

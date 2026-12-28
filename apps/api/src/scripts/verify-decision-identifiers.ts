@@ -13,7 +13,9 @@ await runScriptWithErrorOutput(async () => {
   const { values } = parseArgs({
     options: { us: { type: "boolean" } },
   });
-  const { rootDb } = await openCaseLawReadOnlySession();
+  const { rootDb } = await openCaseLawReadOnlySession({
+    reads: { listedFor: "src/scripts/verify-decision-identifiers.ts" },
+  });
   const verification = await verifyDecisionIdentifierBackfill(
     rootDb,
     undefined,

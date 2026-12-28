@@ -3,12 +3,14 @@ import type { ReactElement, ReactNode, Ref } from "react";
 
 import { panic } from "better-result";
 
+import type { CourtSentenceRecord } from "@stll/api-contract/case-law-court-sentences";
 import type { ProvisionPlacementFailure } from "@stll/api-contract/provision-placement";
 import { pushEach } from "@stll/collections";
 import {
   firstDissentBlock,
   visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
+import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import { locateCitationSpans } from "@stll/legal-ast/citation-passage";
 import type { CitationSpan } from "@stll/legal-ast/citation-passage";
 import type { DecisionCaption } from "@stll/legal-ast/decision-caption";
@@ -20,7 +22,7 @@ import {
 } from "@stll/legal-ast/document-ast";
 import type { Inline } from "@stll/legal-ast/inline";
 import { dropOverlappingSpans } from "@stll/legal-ast/text-spans";
-import { BidiText } from "@stll/ui/bidi-text";
+import { BidiText, stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { LEGAL_TEXT_CLASS_NAME } from "@stll/ui/prose";
 import { cn } from "@stll/ui/utils";
@@ -45,9 +47,7 @@ import { missingBodyReason } from "./decision-body-state.logic";
 import {
   annotationsOverlappingTextSpan,
   apparatusBlockIds,
-  courtHeadnoteOrigin,
   decisionCaption,
-  decisionDisplayReference,
   footnoteParts,
   resolveDecisionLinkOverlaps,
   wrappedParagraphRuns,
@@ -60,17 +60,18 @@ import {
   BlockRenderer,
   DecisionCaptionHeader,
   FulltextFallback,
-  HighlightedText,
   InlineContent,
   rangesForPiece,
   READER_PROSE_CLASS,
   WrappedParagraphRun,
 } from "./document-ast-text";
 import type { TextAnchor } from "./document-ast-text";
+import { documentLanguageProps } from "./document-language";
 import { enumeratedItems } from "./enumerated-text.logic";
 import { locateExternalCjeuCitations } from "./fallback-legal-anchors";
-import { HeadnoteBlock } from "./headnote-block";
-import type { HeadnoteOrigin } from "./headnote-block";
+import { HeadnoteBlock, HeadnoteLead } from "./headnote-block";
+import { courtHeadnoteOrigin, topMatterOrigin } from "./headnote-origin.logic";
+import { LeadText } from "./lead-text";
 import type {
   InstrumentProvisionAnchorSource,
   InstrumentProvisionAnchorSpan,
@@ -87,7 +88,6 @@ import { PublisherCredit } from "./publisher-credit";
 import type { DecisionReaderAdapters } from "./reader-adapters";
 import { useReaderAdapters, useReaderMessages } from "./reader-adapters";
 import { ReaderDisclosure } from "./reader-disclosure";
-import { ReaderInsetBox } from "./reader-inset-box";
 import type { ReaderSearchMatchRange } from "./reader-search";
 import {
   decisionBodyContent,
@@ -116,12 +116,11 @@ export type DecisionTextProps = {
   articleRef?: Ref<HTMLElement> | undefined;
   placements: DecisionTextAnchorPlacements;
   /**
-   * The model's headnote and abstract, drawn in the top matter under the
-   * court's own. A node rather than the analysis itself: the order the two
-   * origins are read in belongs to the decision, and nothing else about an
-   * analysis does.
+   * What a model wrote about the decision, drawn by the host: it leads where
+   * the court published no sentence of its own, and folds away where it did.
    */
-  aiHeadnotes?: ReactNode | undefined;
+  renderAiHeadnotes?:
+    ((placement: AiHeadnotePlacement) => ReactNode) | undefined;
   /** The reader's own marks and what colleagues shared. */
   annotationAnchors?: readonly AnnotationAnchorSource[] | undefined;
   decision: Decision;
@@ -153,7 +152,6 @@ export type DecisionTextProps = {
 const NO_ACTIVE_MATCH = -1;
 const NO_SEARCH_RANGES: Record<string, ReaderSearchMatchRange[]> = {};
 
-const DECISION_REFERENCE_ID = "decision-reference";
 const HUDOC_ADAPTER_KEY = "coe-echr";
 
 /** A publisher's credit line, or the host a reader recognises. */
@@ -237,25 +235,6 @@ const DecisionSourceAttribution = ({
     </footer>
   );
 };
-
-const DecisionReference = ({
-  activeMatchIndex,
-  ranges,
-  text,
-}: {
-  activeMatchIndex: number;
-  ranges: ReaderSearchMatchRange[];
-  text: string;
-}) => (
-  <p className="reader-chrome text-muted-foreground mb-4 text-end text-xs italic">
-    <HighlightedText
-      activeMatchIndex={activeMatchIndex}
-      pieceId={DECISION_REFERENCE_ID}
-      ranges={ranges}
-      text={text}
-    />
-  </p>
-);
 
 /**
  * Wrap runs of apparatus blocks in one collapsed disclosure while leaving
@@ -580,6 +559,15 @@ const TopMatterBody = ({
   );
 };
 
+/** The length of a section's text as its source states it. */
+const topMatterCharacters = (source: TopMatterSource): number =>
+  source.type === "text"
+    ? source.text.length
+    : source.blocks.reduce(
+        (total, { inlines }) => total + plainTextOf(inlines).length,
+        0,
+      );
+
 /** Whether the reader's find landed inside this section. */
 const sourceHasMatch = (
   source: TopMatterSource | null,
@@ -596,60 +584,148 @@ const sourceHasMatch = (
   );
 };
 
+const NO_COURT_SENTENCES: readonly CourtSentenceRecord[] = [];
+
+type CourtSentencesProps = {
+  decision: Decision;
+  /** The court's own sentence stands above, so these follow it. */
+  followsLead: boolean;
+  records: readonly CourtSentenceRecord[];
+};
+
 /**
- * What a decision opens with: the headnote it is cited by, the publisher's
- * abstract of it, and — under them, in the same blocks — what a model made of
- * the two.
+ * The legal sentences a court publishes about the decision apart from it,
+ * each record under its own source. The first leads where the decision has no
+ * sentence of its own; the rest follow at the size of the text. All are
+ * marked as chrome, so none is highlighted or quoted as the decision's text.
+ */
+const CourtSentences = ({
+  decision,
+  followsLead,
+  records,
+}: CourtSentencesProps) => {
+  const messages = useReaderMessages();
+  const origin = courtHeadnoteOrigin(decision, "not-stated");
+  return records.map(({ source, sentences, keywords }, index) => {
+    const href = sanitizeHref(source.url);
+    const key = `${source.name}:${source.url ?? ""}:${sentences.at(0)?.text ?? ""}`;
+    const shared = {
+      label: messages["caseLaw.viewer.legalSentence"],
+      origin,
+      content: "beside-decision",
+    } as const;
+    const words = sentences.map(({ kind, text }) => (
+      <p className="mb-2" key={`${kind}:${text}`}>
+        <BidiText>
+          <LeadText text={stripDirectionalControls(text)} />
+        </BidiText>
+      </p>
+    ));
+    const about = (
+      <div className="reader-chrome text-muted-foreground space-y-1 text-xs">
+        {keywords.length > 0 && (
+          <p>
+            <BidiText>{keywords.join(" · ")}</BidiText>
+          </p>
+        )}
+        <p>
+          {messages.sourceAttribution(source.name, (chunks) =>
+            href === undefined ? (
+              <BidiText>{chunks}</BidiText>
+            ) : (
+              <a
+                className="hover:text-foreground underline underline-offset-2"
+                href={href}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                <BidiText>{chunks}</BidiText>
+              </a>
+            ),
+          )}
+        </p>
+      </div>
+    );
+    return index === 0 && !followsLead ? (
+      <HeadnoteLead
+        characters={sentences.reduce(
+          (total, { text }) => total + text.length,
+          0,
+        )}
+        key={key}
+        {...shared}
+      >
+        {words}
+        {about}
+      </HeadnoteLead>
+    ) : (
+      <HeadnoteBlock defaultOpen key={key} {...shared}>
+        {words}
+        {about}
+      </HeadnoteBlock>
+    );
+  });
+};
+
+/** Where the host draws what a model wrote about the decision. */
+export type AiHeadnotePlacement = "lead" | "folded";
+
+/**
+ * What a decision opens with: one sentence saying what it decided, and folded
+ * rows under it.
  *
- * All of it sits above the court's own text, where a reader looks for it,
- * instead of folded into the document at the place the publisher happened to
- * print it. A headnote is open — it is the reason most readers came — and an
- * abstract is folded, because it repeats the decision at length; the fold
- * follows the section, not its author, so neither author's headnote is
- * ranked above the other by shape. A find match opens the section it is in
- * for as long as it is inside.
+ * The court's own sentence leads wherever there is one, and what a model
+ * wrote folds away beneath it; without one the model's sentence leads, under
+ * its own byline. The publisher's abstract stays folded, because it repeats
+ * the decision at length, and opens for as long as a find match is inside.
+ * All of it sits above the court's text, where a reader looks for it, instead
+ * of folded into the document where the publisher happened to print it.
  */
 const DecisionTopMatterSections = ({
   activeMatchIndex,
-  aiHeadnotes,
   anchorsByPieceId,
   annotationAnchors,
   answerPlacement,
-  courtOrigin,
+  courtSentences,
+  decision,
   footnotes,
   notesByAnchorId,
   rangesByPieceId,
+  renderAiHeadnotes,
   topMatter,
 }: {
   activeMatchIndex: number;
-  aiHeadnotes: ReactNode;
   anchorsByPieceId: Record<string, TextAnchor[]>;
   annotationAnchors: readonly AnnotationAnchorSource[];
   answerPlacement: SupplementAnswerPlacement;
-  courtOrigin: HeadnoteOrigin;
+  courtSentences: readonly CourtSentenceRecord[];
+  decision: Decision;
   footnotes: FootnoteParts;
   notesByAnchorId: ReadonlyMap<string, ReactNode> | undefined;
   rangesByPieceId: Record<string, ReaderSearchMatchRange[]>;
+  renderAiHeadnotes: DecisionTextProps["renderAiHeadnotes"];
   topMatter: DecisionTopMatter;
 }) => {
   const messages = useReaderMessages();
   const { abstract, legalSentence } = topMatter;
-  const hasAi = aiHeadnotes !== null && aiHeadnotes !== undefined;
+  const courtLeads = legalSentence !== null || courtSentences.length > 0;
 
-  if (legalSentence === null && abstract === null && !hasAi) {
+  if (!courtLeads && abstract === null && renderAiHeadnotes === undefined) {
     return null;
   }
 
   return (
     // The text is read like the decision it belongs to: the article's serif,
-    // size and line-height, inherited. Only the labels are chrome.
-    <ReaderInsetBox className="mb-8" density="roomy">
+    // inherited. Only the labels are chrome.
+    // Starts on the line the paragraphs start on, inside the edge that
+    // carries their section's colour.
+    <div className="mb-10 ps-3.5" data-slot="decision-top-matter">
       {legalSentence !== null && (
-        <HeadnoteBlock
-          defaultOpen
-          forceOpen={sourceHasMatch(legalSentence, rangesByPieceId)}
+        <HeadnoteLead
+          characters={topMatterCharacters(legalSentence)}
+          content="decision-document"
           label={messages["caseLaw.viewer.legalSentence"]}
-          origin={courtOrigin}
+          origin={topMatterOrigin(legalSentence, decision)}
         >
           <TopMatterBody
             activeMatchIndex={activeMatchIndex}
@@ -662,14 +738,21 @@ const DecisionTopMatterSections = ({
             source={legalSentence}
             variant="legal-sentence"
           />
-        </HeadnoteBlock>
+        </HeadnoteLead>
       )}
+      <CourtSentences
+        decision={decision}
+        followsLead={legalSentence !== null}
+        records={courtSentences}
+      />
+      {!courtLeads && renderAiHeadnotes?.("lead")}
       {abstract !== null && (
         <HeadnoteBlock
+          content="decision-document"
           defaultOpen={false}
           forceOpen={sourceHasMatch(abstract, rangesByPieceId)}
           label={messages["caseLaw.viewer.abstract"]}
-          origin={courtOrigin}
+          origin={topMatterOrigin(abstract, decision)}
         >
           <TopMatterBody
             activeMatchIndex={activeMatchIndex}
@@ -684,8 +767,8 @@ const DecisionTopMatterSections = ({
           />
         </HeadnoteBlock>
       )}
-      {aiHeadnotes}
-    </ReaderInsetBox>
+      {courtLeads && renderAiHeadnotes?.("folded")}
+    </div>
   );
 };
 
@@ -1658,7 +1741,7 @@ const renderBlocksWithHoldingZone = ({
 const NO_ANNOTATION_ANCHORS: readonly AnnotationAnchorSource[] = [];
 
 export const DecisionText = ({
-  aiHeadnotes = null,
+  renderAiHeadnotes,
   annotationAnchors = NO_ANNOTATION_ANCHORS,
   decision,
   decisionId,
@@ -1676,7 +1759,6 @@ export const DecisionText = ({
   const ast = parseDocumentAst(decision.documentAst);
   const admittedBody = decisionBodyContent({
     ast,
-    caseNumberType: decision.caseNumberType,
     fulltext: decision.fulltext,
     textFields: decision.textFields,
   });
@@ -1684,12 +1766,8 @@ export const DecisionText = ({
     admittedBody.supplementDiagnostic === null &&
     admittedBody.content.type === "fulltext" &&
     admittedBody.visibleBlocks.length > 0;
-  const { primary, editions } = visibleDecisionParts(
-    ast,
-    decision.caseNumberType,
-  );
+  const { primary, editions } = visibleDecisionParts(ast);
   const { topMatter, visibleBlocks } = admittedBody;
-  const courtOrigin = courtHeadnoteOrigin(decision);
   // The document renders what the top matter did not take. Anchors still come
   // from every visible block, wherever it ends up drawn; note grouping and
   // the landing passage follow the order the page renders,
@@ -1705,12 +1783,6 @@ export const DecisionText = ({
   });
   const hydrated = isHydrated ?? false;
   const adapters = useReaderAdapters();
-
-  const displayRef = decisionDisplayReference({
-    ast,
-    caseNumber: decision.caseNumber,
-    caseNumberType: decision.caseNumberType,
-  });
 
   // A separate opinion is bylined where the court's own text does not say
   // whose it is: the names come from the read, the place from the AST, and
@@ -1776,15 +1848,18 @@ export const DecisionText = ({
   // One return, so the attribution line cannot be forgotten on the branch
   // somebody adds next: it is required wherever a decision is rendered,
   // including the states where the text itself did not resolve.
+  // A case number alone is not the decision's text: the page still says why
+  // the rest is missing, under the line the court did print.
+  const showsBlocks = addsPlaintext || !visibleBlocks.every(isCaseNumberLine);
   const body = ((): ReactElement => {
-    if (visibleBlocks.length > 0) {
+    if (showsBlocks) {
       return (
         <article
           className={cn(
             LEGAL_TEXT_CLASS_NAME,
             "text-card-foreground text-start",
           )}
-          lang={decision.language}
+          {...documentLanguageProps(decision.language)}
           ref={articleRef}
           style={{
             fontFamily: "var(--reader-body-font)",
@@ -1824,16 +1899,12 @@ export const DecisionText = ({
                 })}
             </div>
           )}
-          <DecisionReference
-            activeMatchIndex={NO_ACTIVE_MATCH}
-            ranges={[]}
-            text={`${decision.court}, ${displayRef}`}
-          />
           <DecisionTopMatterSections
             activeMatchIndex={NO_ACTIVE_MATCH}
-            aiHeadnotes={aiHeadnotes}
+            renderAiHeadnotes={renderAiHeadnotes}
             anchorsByPieceId={anchorsByPieceId}
-            courtOrigin={courtOrigin}
+            decision={decision}
+            courtSentences={decision.courtLegalSentences ?? NO_COURT_SENTENCES}
             annotationAnchors={topMatterAnnotations}
             answerPlacement={supplementAnswers}
             footnotes={footnotes}
@@ -1850,7 +1921,12 @@ export const DecisionText = ({
             return (
               <ReaderDisclosure
                 key={sourceRowId}
-                label={messages["caseLaw.reader.otherEdition"]}
+                label={[
+                  messages["caseLaw.reader.otherEdition"],
+                  sourceRowId.split("-").slice(1).join("_"),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
                 landingAnchorId={landing?.anchorId}
               >
                 {renderPart(blocks, "edition")}
@@ -1877,7 +1953,7 @@ export const DecisionText = ({
             LEGAL_TEXT_CLASS_NAME,
             "text-card-foreground text-start",
           )}
-          lang={decision.language}
+          {...documentLanguageProps(decision.language)}
           ref={articleRef}
           style={{
             fontFamily: "var(--reader-body-font)",
@@ -1885,16 +1961,12 @@ export const DecisionText = ({
             lineHeight: "var(--reader-body-line-height)",
           }}
         >
-          <DecisionReference
-            activeMatchIndex={NO_ACTIVE_MATCH}
-            ranges={[]}
-            text={`${decision.court}, ${displayRef}`}
-          />
           <DecisionTopMatterSections
             activeMatchIndex={NO_ACTIVE_MATCH}
-            aiHeadnotes={aiHeadnotes}
+            renderAiHeadnotes={renderAiHeadnotes}
             anchorsByPieceId={anchorsByPieceId}
-            courtOrigin={courtOrigin}
+            decision={decision}
+            courtSentences={decision.courtLegalSentences ?? NO_COURT_SENTENCES}
             annotationAnchors={topMatterAnnotations}
             answerPlacement={supplementAnswers}
             footnotes={footnotes}
@@ -1903,6 +1975,7 @@ export const DecisionText = ({
             rangesByPieceId={NO_SEARCH_RANGES}
             topMatter={topMatter}
           />
+          {bodyBlocks.length > 0 && renderPart(bodyBlocks, "primary")}
           <FulltextFallback
             activeMatchIndex={NO_ACTIVE_MATCH}
             anchorsByPieceId={anchorsByPieceId}
@@ -1922,7 +1995,7 @@ export const DecisionText = ({
     return (
       <article
         className={cn(LEGAL_TEXT_CLASS_NAME, "text-card-foreground text-start")}
-        lang={decision.language}
+        {...documentLanguageProps(decision.language)}
         ref={articleRef}
         style={{
           fontFamily: "var(--reader-body-font)",
@@ -1932,9 +2005,10 @@ export const DecisionText = ({
       >
         <DecisionTopMatterSections
           activeMatchIndex={NO_ACTIVE_MATCH}
-          aiHeadnotes={aiHeadnotes}
+          renderAiHeadnotes={renderAiHeadnotes}
           anchorsByPieceId={anchorsByPieceId}
-          courtOrigin={courtOrigin}
+          decision={decision}
+          courtSentences={decision.courtLegalSentences ?? NO_COURT_SENTENCES}
           annotationAnchors={topMatterAnnotations}
           answerPlacement={supplementAnswers}
           footnotes={footnotes}
@@ -1943,6 +2017,7 @@ export const DecisionText = ({
           rangesByPieceId={NO_SEARCH_RANGES}
           topMatter={topMatter}
         />
+        {bodyBlocks.length > 0 && renderPart(bodyBlocks, "primary")}
         {adapters.renderBodyUnavailable({
           decisionId: decision.id,
           reason: missingBodyReason(decision),

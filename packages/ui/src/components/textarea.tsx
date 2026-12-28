@@ -175,6 +175,9 @@ const Textarea = ({
           <textarea
             className={cn(
               editorClass,
+              // The page balances its last lines (`text-pretty`), which in a
+              // field ends lines early and moves words while someone types.
+              "text-wrap",
               fieldSizing === "content"
                 ? "field-sizing-content"
                 : "field-sizing-fixed resize-none",

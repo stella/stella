@@ -45,11 +45,11 @@ default list is the hosted production stella origins; `build:staging` builds
 an extension that trusts only the hosted staging app instead, and `build`
 checks that the release manifest never names staging. The controlled tab
 never loads any hosted stella, trusted or not. A self-hosted deployment sets
-`WXT_STELLA_ORIGINS` at build time to a comma-separated list of exact HTTPS
+`STELLA_EXTENSION_ORIGINS` at build time to a comma-separated list of exact HTTPS
 origins:
 
 ```bash
-WXT_STELLA_ORIGINS=https://stella.example.org bun --filter @stll/extension build
+STELLA_EXTENSION_ORIGINS=https://stella.example.org bun --filter @stll/extension build
 ```
 
 Only development builds (`dev`, `build:dev`) and the Playwright build also
@@ -255,6 +255,9 @@ every browser host.
 Each browser command is approved in stella chat. The user may choose, per web
 session, to auto-approve page reads; every other command always asks.
 
-WXT is pinned and used only as the build shell. Runtime messaging, permissions,
+The extension is built directly with `Bun.build` (`scripts/build.ts` and
+`scripts/manifest.ts`). Run `bun --filter @stll/extension dev` to rebuild
+`.output/chrome-mv3-dev` on file changes (reload the unpacked extension in
+`chrome://extensions` after a rebuild). Runtime messaging, permissions,
 storage, and scripting use standard Chrome APIs and a stella-owned versioned
 protocol.

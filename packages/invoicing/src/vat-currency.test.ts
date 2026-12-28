@@ -5,6 +5,7 @@ import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  formatExchangeRate,
   homeCurrencyVat,
   normalizeVatExchangeRate,
   vatRateReferenceDate,
@@ -74,6 +75,29 @@ describe("VAT currency", () => {
       "0.1525",
     );
     expect(normalizeVatExchangeRate({ quote: "1.25", units: 1n })).toBe("1.25");
+    // Twelve decimal places unless the caller asks for fewer.
+    expect(normalizeVatExchangeRate({ quote: "1", units: 3n })).toBe(
+      "0.333333333333",
+    );
+  });
+
+  test("states a rate in the reader's notation, exact and without padding zeros", () => {
+    expect(formatExchangeRate("25.340000", "cs")).toBe("25,34");
+    expect(formatExchangeRate("25.340000", "en")).toBe("25.34");
+    expect(formatExchangeRate("4.000000", "pl")).toBe("4");
+    expect(formatExchangeRate("4", "pl")).toBe("4");
+    // More digits than a double holds.
+    expect(formatExchangeRate("1.12345678901234567891", "sk")).toBe(
+      "1,12345678901234567891",
+    );
+  });
+
+  test("refuses a rate that is not a positive decimal", () => {
+    for (const quote of ["0", "0.000", "-1.2", "1,2", "1e3", "1.", "", " 1"]) {
+      expect(() => normalizeVatExchangeRate({ quote, units: 1n })).toThrow(
+        /Rate must be (?:a )?positive/u,
+      );
+    }
   });
 
   test("an ECB quote converts by one exact division, so a half cent still rounds up", () => {

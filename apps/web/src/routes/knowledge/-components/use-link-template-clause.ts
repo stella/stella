@@ -26,11 +26,17 @@ export const useLinkTemplateClause = (templateId: string) => {
         await idempotentSubmit.run({
           operation: `templates.${templateId}.clauses.create`,
           body,
-          send: async (payload) =>
+          send: async (payload, replay) =>
             await invokeCapability("templates.clauses.link", async (request) =>
               api
                 .templates({ templateId: toSafeId<"template">(templateId) })
-                .clauses.put(payload, request),
+                .clauses.put(payload, {
+                  ...request,
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    ...request.headers,
+                  },
+                }),
             ),
         }),
       ),

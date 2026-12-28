@@ -62,6 +62,7 @@ export const MatterDocumentPicker = ({
   later,
 }: MatterDocumentPickerProps) => {
   const t = useTranslations();
+  const headingId = useId();
   const laterNoteId = useId();
   const [search, setSearch] = useState("");
   const searchFieldRef = useRef<HTMLInputElement>(null);
@@ -138,10 +139,16 @@ export const MatterDocumentPicker = ({
   const choices = { disabled, maxPicked, onToggle: toggle, pickedEntityIds };
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div
+      aria-labelledby={headingId}
+      className="flex flex-col gap-1.5"
+      role="group"
+    >
       {formState}
       <QueryViewFeedback view={filesView} />
-      <Label render={<span />}>{heading}</Label>
+      <Label id={headingId} render={<span />}>
+        {heading}
+      </Label>
       <SearchField
         ref={searchFieldRef}
         aria-label={t("common.search")}

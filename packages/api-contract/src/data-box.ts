@@ -101,6 +101,10 @@ export type DataBoxDeliveryEvent = v.InferOutput<
 
 /** The envelope exactly as the exported file states it. */
 export const dataBoxStatedEnvelopeSchema = v.object({
+  /** File count from the original message, absent on older filings and receipts. */
+  expectedAttachmentCount: v.optional(
+    v.pipe(v.number(), v.integer(), v.minValue(0)),
+  ),
   messageId: v.pipe(v.string(), v.regex(DATA_BOX_MESSAGE_ID_PATTERN)),
   /** `dmType`: a one-letter message kind (V public, K postal, ...). */
   messageType: nullableText,

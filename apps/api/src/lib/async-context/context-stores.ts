@@ -30,10 +30,12 @@ const { request: REQUEST, process: PROCESS } = CONTEXT_STORE_SCOPES;
 
 const CONTEXT_STORES = {
   "auth.adapter-transaction": REQUEST,
+  "auth.invitation-acceptance": REQUEST,
   "auth.organization-creation-transaction": REQUEST,
   "case-law-ingestion.document-window": PROCESS,
   "case-law-ingestion.publisher-limit": PROCESS,
   "case-law.held-publisher-part-source": PROCESS,
+  "case-law.read-transaction": REQUEST,
   "case-law.search-call": REQUEST,
   "case-law.search-caller-slot-wait": REQUEST,
   "case-law.search-phrasing": REQUEST,
@@ -44,6 +46,7 @@ const CONTEXT_STORES = {
   "corpus.engine-request-kind": REQUEST,
   "corpus.engine-tally": REQUEST,
   "corpus.patient-reads": REQUEST,
+  "corpus.payload-deadline": REQUEST,
   "corpus.search-caller": REQUEST,
   "corpus.search-lane": REQUEST,
   "db.organization-slug-update": REQUEST,

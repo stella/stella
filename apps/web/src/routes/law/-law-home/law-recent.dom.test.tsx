@@ -3,13 +3,20 @@ import { useState } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_USER_HEADER,
+} from "@stll/api-contract/page-member";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { LawHistoryCountry } from "@/features/law-search-history/law-search-history-query";
 import arabicMessages from "@/i18n/langs/ar.json";
 import messages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { browserStateStorage } from "@/lib/account/browser-storage";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import type { LawRecentFilter } from "@/lib/law-search-history/law-search-history.logic";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -18,6 +25,8 @@ const { act, cleanup, fireEvent, render, screen, within, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { claimPage, setPageHost } = await import("@/lib/account/page-document");
+const { LawHomeShell } = await import("./law-home.pending");
 const { LawRecent, LawRecentList } = await import("./law-recent");
 
 const usage = {
@@ -164,13 +173,20 @@ const mount = async (
         timeZone="UTC"
       >
         <FormattingProvider locale={locale} timeZone="UTC">
-          <Fixture />
+          <LawHomeShell
+            browse={null}
+            entry={null}
+            recent={<Fixture />}
+            signals={null}
+            topCourts={{ heading: null, rows: null }}
+          />
         </FormattingProvider>
       </IntlProvider>,
     );
   });
   return calls;
 };
+const SCROLL_BOX = '[data-slot="scroll-area-viewport"]';
 const click = async (name: string | RegExp) =>
   act(async () => {
     fireEvent.click(screen.getByRole("button", { name }));
@@ -180,8 +196,8 @@ for (const [locale, catalog] of [
   ["en", messages],
   ["ar", arabicMessages],
 ] as const) {
-  for (const count of [0, 1, 5, 6, 50]) {
-    test(`recent history stays bounded and toggles all rows (${locale}, ${count})`, async () => {
+  for (const count of [0, 1, 5, 6, 9, 50]) {
+    test(`recent history shows its first rows and toggles all of them (${locale}, ${count})`, async () => {
       const entries = Array.from({ length: count }, (_, index) => ({
         ...seed[0],
         id: toSafeId<"searchHistoryEntry">(`history-${index}`),
@@ -190,47 +206,46 @@ for (const [locale, catalog] of [
       await mount(locale, entries);
       const rows = () =>
         screen.queryAllByRole("button", { name: /^Recent query/u });
-      expect(rows()).toHaveLength(Math.min(count, 5));
-      if (count <= 5) {
-        expect(
-          screen.queryByRole("button", { name: catalog.common.showMore }),
-        ).toBeNull();
+      const shown = count > 6 ? 5 : count;
+      expect(rows()).toHaveLength(shown);
+      const more = new RegExp(
+        `^${catalog.common.showMoreCount.replace("{count}", () => String.raw`\p{N}+`)}$`,
+        "u",
+      );
+      // The page scrolls, and the list grows with it: no box of its own.
+      const scrollBoxesAroundRows = () =>
+        [
+          ...(rows().at(0)?.ownerDocument.querySelectorAll(SCROLL_BOX) ?? []),
+        ].filter((box) => box.contains(rows().at(0) ?? null)).length;
+      if (count === shown) {
+        expect(screen.queryByRole("button", { name: more })).toBeNull();
         return;
       }
-      const toggle = screen.getByRole("button", {
-        name: catalog.common.showMore,
-      });
-      expect(toggle.getAttribute("aria-expanded")).toBe("false");
-      const listId = toggle.getAttribute("aria-controls");
-      if (listId === null) {
-        throw new TypeError("Recent disclosure must control a list");
-      }
-      const list = toggle.ownerDocument.querySelector(`[id="${listId}"]`);
-      expect(list).not.toBeNull();
-      expect(list?.classList.contains("h-64")).toBe(true);
-      expect(list?.classList.contains("max-h-[40dvh]")).toBe(true);
-      const boundedLayout = list?.className;
-      await click(catalog.common.showMore);
-      expect(rows()).toHaveLength(count);
       expect(
         screen
-          .getByRole("button", { name: catalog.common.showLess })
+          .getByRole("button", { name: more })
           .getAttribute("aria-expanded"),
-      ).toBe("true");
-      expect(
-        toggle.ownerDocument.querySelector(`[id="${listId}"]`)?.className,
-      ).toBe(boundedLayout);
+      ).toBe("false");
+      expect(scrollBoxesAroundRows()).toBe(1);
+      await click(more);
+      expect(rows()).toHaveLength(count);
+      expect(scrollBoxesAroundRows()).toBe(1);
+      const less = screen.getByRole("button", {
+        name: catalog.common.showLess,
+      });
+      expect(less.getAttribute("aria-expanded")).toBe("true");
+      // Under the last row.
+      expect(less.closest("li")?.previousElementSibling).toBe(
+        rows().at(-1)?.closest("li") ?? null,
+      );
       await click(catalog.common.showLess);
       expect(rows()).toHaveLength(5);
-      expect(
-        toggle.ownerDocument.querySelector(`[id="${listId}"]`)?.className,
-      ).toBe(boundedLayout);
-      await click(catalog.common.showMore);
+      await click(more);
       await click(catalog.lawHome.recentSearchFilter);
       expect(rows()).toHaveLength(5);
       expect(
         screen
-          .getByRole("button", { name: catalog.common.showMore })
+          .getByRole("button", { name: more })
           .getAttribute("aria-expanded"),
       ).toBe("false");
     });
@@ -364,7 +379,11 @@ test("recents stay a placeholder until the session says who is visiting", async 
         <QueryClientProvider client={client}>
           <IntlProvider locale="en" messages={messages} timeZone="UTC">
             <FormattingProvider locale="en" timeZone="UTC">
-              <LawRecent country="CZE" onSearch={() => undefined} />
+              <LawRecent
+                country="CZE"
+                onEdit={() => undefined}
+                onSearch={() => undefined}
+              />
             </FormattingProvider>
           </IntlProvider>
         </QueryClientProvider>,
@@ -454,7 +473,11 @@ test("signed-in recents import local data once and always display server data", 
         <QueryClientProvider client={client}>
           <IntlProvider locale="en" messages={messages} timeZone="UTC">
             <FormattingProvider locale="en" timeZone="UTC">
-              <LawRecent country="CZE" onSearch={() => undefined} />
+              <LawRecent
+                country="CZE"
+                onEdit={() => undefined}
+                onSearch={() => undefined}
+              />
             </FormattingProvider>
           </IntlProvider>
         </QueryClientProvider>,
@@ -549,7 +572,18 @@ test("signed-in recents import local data once and always display server data", 
   }
 });
 
-type HistoryRequest = { url: URL; method: string };
+type HistoryRequest = {
+  url: URL;
+  method: string;
+  /** The member the request names. */
+  member: { userId: string | null; organizationId: string | null };
+};
+/** Each member's page is a document of its own. */
+const openDocumentOf = (member: { userId: string; organizationId: string }) => {
+  setPageHost(testPageHost());
+  claimPage(member);
+};
+
 const mountServerHistory = async (
   respond: (request: HistoryRequest) => Response | Promise<Response>,
 ) => {
@@ -567,6 +601,10 @@ const mountServerHistory = async (
     },
   });
   client.setQueryData(sessionOptions.queryKey, signedSession);
+  openDocumentOf({
+    userId: "scoped-history-reader",
+    organizationId: "scoped-history-org-a",
+  });
   const requests: HistoryRequest[] = [];
   const transport = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
@@ -574,10 +612,18 @@ const mountServerHistory = async (
         input: Parameters<typeof fetch>[0],
         init?: Parameters<typeof fetch>[1],
       ) => {
+        const headers = new Headers(
+          init?.headers ??
+            (input instanceof Request ? input.headers : undefined),
+        );
         const request = {
           url: new URL(input instanceof Request ? input.url : String(input)),
           method:
             init?.method ?? (input instanceof Request ? input.method : "GET"),
+          member: {
+            userId: headers.get(PAGE_USER_HEADER),
+            organizationId: headers.get(PAGE_ORGANIZATION_HEADER),
+          },
         };
         requests.push(request);
         return respond(request);
@@ -589,7 +635,11 @@ const mountServerHistory = async (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <LawRecent country={country} onSearch={() => undefined} />
+          <LawRecent
+            country={country}
+            onEdit={() => undefined}
+            onSearch={() => undefined}
+          />
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>
@@ -621,6 +671,7 @@ const mountServerHistory = async (
       userId: string;
       organizationId: string;
     }) => {
+      openDocumentOf({ userId, organizationId });
       await act(async () => {
         client.setQueryData(
           sessionOptions.queryKey,
@@ -629,6 +680,7 @@ const mountServerHistory = async (
       });
     },
     setOrganization: async (organizationId: string) => {
+      openDocumentOf({ userId: signedSession.user.id, organizationId });
       await act(async () => {
         client.setQueryData(
           sessionOptions.queryKey,
@@ -643,6 +695,7 @@ const mountServerHistory = async (
       await act(async () => cleanup());
       client.clear();
       transport.mockRestore();
+      setPageHost(null);
     },
   };
 };
@@ -911,10 +964,7 @@ test("clear confirmation belongs to its opening organization and cannot survive 
       ).toHaveLength(1),
     );
     const deletion = fixture.requests.find(({ method }) => method === "DELETE");
-    expect(deletion?.url.searchParams.get("expectedOrganizationId")).toBe(
-      organizationB,
-    );
-    expect(deletion?.url.searchParams.get("expectedUserId")).toBe(userId);
+    expect(deletion?.member).toEqual({ userId, organizationId: organizationB });
     await waitFor(() =>
       expect(screen.getByText(messages.lawHome.noRecent)).toBeTruthy(),
     );
@@ -963,8 +1013,8 @@ for (const change of [
     }[] = [];
     const settled: { request: HistoryRequest; status: number }[] = [];
     let serverScope = originalScope;
-    const fixture = await mountServerHistory(async ({ url, method }) => {
-      if (!url.pathname.endsWith("/import")) {
+    const fixture = await mountServerHistory(async (request) => {
+      if (!request.url.pathname.endsWith("/import")) {
         return Response.json({
           items: [],
           nextCursor: null,
@@ -972,7 +1022,6 @@ for (const change of [
         });
       }
       const response = Promise.withResolvers<Response>();
-      const request = { url, method };
       pending.push({ request, response });
       return response.promise.then((result) => {
         settled.push({ request, status: result.status });
@@ -985,12 +1034,7 @@ for (const change of [
       if (!first) {
         throw new TypeError("Expected an originating import request");
       }
-      expect(first.request.url.searchParams.get("expectedUserId")).toBe(
-        originalScope.userId,
-      );
-      expect(first.request.url.searchParams.get("expectedOrganizationId")).toBe(
-        originalScope.organizationId,
-      );
+      expect(first.request.member).toEqual(originalScope);
       const activeScope = {
         userId: change.userId,
         organizationId: change.organizationId,
@@ -998,17 +1042,12 @@ for (const change of [
       serverScope = activeScope;
       await fixture.setScope(activeScope);
       await waitFor(() => expect(pending.length).toBe(2));
-      const mismatch =
-        first.request.url.searchParams.get("expectedUserId") !==
-          activeScope.userId ||
-        first.request.url.searchParams.get("expectedOrganizationId") !==
-          activeScope.organizationId;
-      expect(mismatch).toBe(true);
+      expect(first.request.member).not.toEqual(activeScope);
       await act(async () => {
         first.response.resolve(
           Response.json(
-            { message: "Signed-in scope changed" },
-            { status: 409 },
+            { code: PAGE_MEMBER_CHANGED_CODE, message: "Refused" },
+            { status: 412 },
           ),
         );
       });
@@ -1016,7 +1055,7 @@ for (const change of [
         expect(
           settled.some(
             ({ request, status }) =>
-              request === first.request && status === 409,
+              request === first.request && status === 412,
           ),
         ).toBe(true),
       );
@@ -1030,8 +1069,8 @@ for (const change of [
         for (const request of pending) {
           request.response.resolve(
             Response.json(
-              { message: "Signed-in scope changed" },
-              { status: 409 },
+              { code: PAGE_MEMBER_CHANGED_CODE, message: "Refused" },
+              { status: 412 },
             ),
           );
         }
@@ -1410,10 +1449,7 @@ for (const [operation, title] of [
               : messages.common.remove,
         });
         expect(deleteAttempts).toBe(1);
-        expect(
-          button.hasAttribute("disabled") ||
-            button.getAttribute("aria-disabled") === "true",
-        ).toBe(true);
+        expect(isDisabledControl(button)).toBe(true);
       });
       await act(async () => finishFailedWrite.resolve(undefined));
       await waitFor(() => {
@@ -1429,9 +1465,9 @@ for (const [operation, title] of [
         if (operation === "clear") {
           expect(screen.getByRole("alertdialog")).toBeTruthy();
           expect(
-            screen
-              .getByRole("button", { name: messages.common.delete })
-              .hasAttribute("disabled"),
+            isDisabledControl(
+              screen.getByRole("button", { name: messages.common.delete }),
+            ),
           ).toBe(false);
         } else {
           expect(

@@ -17,6 +17,8 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { transactionRole } from "@/api/lib/db/aggregate-lock";
+import { announceCorrespondenceChanged } from "@/api/lib/email/correspondence/realtime";
 import {
   evaluateInboundAcceptance,
   type InboundFiler,
@@ -101,7 +103,7 @@ export const createInboundMailStore =
                 : null;
             const setMatterContext = async () => {
               await tx.execute(sql`select
-          set_config('role', ${stella.name}, true),
+          ${transactionRole(tx, stella.name)},
           set_config(${SETTING_USER_ID}, '', true),
           set_config(${SETTING_ORGANIZATION_ID}, ${hint.organizationId}, true),
           set_config(${SETTING_WORKSPACE_ACCESS_MODE}, ${WORKSPACE_ACCESS_MODE.explicit}, true),
@@ -160,6 +162,7 @@ export const createInboundMailStore =
                   receivedAt: new Date(receivedAt),
                 })
                 .onConflictDoNothing({ target: correspondenceDropLogs.id });
+              announceCorrespondenceChanged(matter.id);
               return { status: "dropped", reason };
             };
             if (address.revokedAt || matter.status !== "active") {

@@ -20,7 +20,10 @@ import {
   resolveCrumbRenameShortcut,
 } from "@/components/breadcrumbs/pdf-breadcrumb.logic";
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
+import { KEPT_CRUMB } from "@/components/breadcrumbs/shared";
 import { DocumentIcon } from "@/components/document-icon";
+import { DocxDocumentStatus } from "@/components/docx/docx-document-status";
+import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
 import { fileExtensionSuffix } from "@/components/file-extension-suffix";
 import { InlineEdit } from "@/components/inline-edit";
 import Tooltip from "@/components/tooltip";
@@ -111,7 +114,7 @@ export const PdfBreadcrumb = () => {
   return (
     <>
       <BreadcrumbQueryContent view={fileNameView} />
-      <BreadcrumbItem>
+      <BreadcrumbItem {...KEPT_CRUMB}>
         {/* The stored file's type, not the PDF the viewer renders from it. */}
         <DocumentIcon
           className="size-3.5 shrink-0"
@@ -211,6 +214,10 @@ export const PdfBreadcrumb = () => {
             workspaceId={workspaceId}
           />
         ) : null}
+        <DocxDocumentStatus
+          document={{ entityId, fileFieldId: fieldId, workspaceId }}
+          header={DOCX_EDITOR_SLOT.main}
+        />
       </BreadcrumbItem>
       {pdfMode === "organize" && (
         <>

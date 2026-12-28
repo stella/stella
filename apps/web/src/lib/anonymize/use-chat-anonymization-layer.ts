@@ -21,16 +21,8 @@ import { optionalReadonlyArray } from "@/lib/arrays";
  * current text (debounced via TanStack Query), and pushes the
  * resulting placeholder pairs into the editor as inline
  * ProseMirror decorations.
- *
- * Call from every surface that mounts its own chat editor (the
- * `/chat` landing page, dedicated thread page, document overlay,
- * inspector chat tab, …) so the in-editor pills are consistent.
- *
- * `workspaceId` only scopes the wasm pipeline / query cache —
- * pass the surface's actual workspace id when there is one,
- * otherwise the thread id or any stable scope label is fine.
  */
-export const useChatAnonymizationLayer = ({
+const useChatAnonymizationLayer = ({
   editor,
   enabled,
   focused,
@@ -112,11 +104,18 @@ export const useChatAnonymizationLayer = ({
 
 /**
  * Null-rendering wrapper that owns the anonymization layer's
- * keystroke-driven state. Mounting this as a *sibling* of a chat
- * input — instead of calling `useChatAnonymizationLayer` from the
- * page component itself — keeps the per-keystroke re-render
- * scoped to a leaf that returns `null`, so big page trees don't
- * thrash on every character typed.
+ * keystroke-driven state. Mounted as a *sibling* of a chat input,
+ * it keeps the per-keystroke re-render scoped to a leaf that
+ * returns `null`, so big page trees don't thrash on every
+ * character typed.
+ *
+ * Mount on every surface that has its own chat editor (the
+ * `/chat` landing page, dedicated thread page, document overlay,
+ * inspector chat tab, …) so the in-editor pills are consistent.
+ *
+ * `workspaceId` only scopes the wasm pipeline / query cache:
+ * pass the surface's actual workspace id when there is one,
+ * otherwise the thread id or any stable scope label is fine.
  */
 export const ChatAnonymizationLayer = ({
   editor,

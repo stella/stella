@@ -66,7 +66,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-postgres_image=${POSTGRES_IMAGE:-postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328}
+postgres_image=${POSTGRES_IMAGE:-postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579}
 redis_image=${REDIS_IMAGE:-redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53}
 # CI prepares both images before logging out of the registry.
 if [[ "${CI:-}" != true ]]; then
@@ -120,7 +120,7 @@ psql_smoke() {
   docker exec -i "$postgres" psql -U "$database_owner" -d stella -v ON_ERROR_STOP=1 "$@"
 }
 run_probe() {
-  docker run --rm --name "$probe" --label "$owner_label=$run_id" --network "$network" "$@"
+  docker run --pull=never --rm --name "$probe" --label "$owner_label=$run_id" --network "$network" "$@"
 }
 # Every migration step logs a line, so a migrate run is bounded by its
 # progress, not by a wall clock: it stops only after this many seconds
@@ -205,7 +205,7 @@ fi
 # Apply the deployed migration bundle while the upgrade fixture is a superuser.
 migrate "$legacy_database_url"
 privileged_exit=0
-privileged_output=$(docker run --rm --name "$probe" --label "$owner_label=$run_id" \
+privileged_output=$(docker run --pull=never --rm --name "$probe" --label "$owner_label=$run_id" \
   --network "container:$postgres" "${api_env[@]}" \
   --env "DATABASE_URL=$legacy_database_url" \
   "$image_id" timeout 30 bun --aot-program-file /app/server.aot 2>&1) || privileged_exit=$?
@@ -262,7 +262,7 @@ psql_smoke -c 'DROP TABLE drizzle.__migration_history_smoke_backup' >/dev/null
 migrate
 echo 'PASS: stale bundle refused with pending SQL and restored history accepted'
 
-docker run --detach --name "$api" --label "$owner_label=$run_id" --network "container:$postgres" \
+docker run --pull=never --detach --name "$api" --label "$owner_label=$run_id" --network "container:$postgres" \
   "${api_env[@]}" --env "DATABASE_URL=$legacy_database_url" \
   "$image_id" >/dev/null
 ready=false
@@ -294,7 +294,7 @@ if grep -qiE 'cannot (find|resolve) (module|package)' <<< "$output" \
 fi
 echo 'PASS: collab reached environment validation'
 
-for entrypoint in /app/document-processing-worker.js /app/file-derivative-worker.js /app/backfill-case-law-slugs.js /app/complete-sk-us-raw.js /app/load-bulk-case-law-part.js /app/link-source-twins.js /app/import-cz-us-roster.js /app/review-account.js /app/partner-oauth-client.js; do
+for entrypoint in /app/document-processing-worker.js /app/file-derivative-worker.js /app/backfill-case-law-slugs.js /app/backfill-document-citations.js /app/complete-sk-us-raw.js /app/load-bulk-case-law-part.js /app/link-source-twins.js /app/sk-court-index-report.js /app/sk-court-index-load.js /app/link-superseded-index-decisions.js /app/import-cz-us-roster.js /app/review-account.js /app/partner-oauth-client.js; do
   output=$(run_probe "$image_id" timeout 20 bun "$entrypoint" 2>&1 || true)
   if grep -qiE 'cannot (find|resolve) (module|package)' <<< "$output" \
     || ! grep -q 'Invalid environment variables' <<< "$output"; then

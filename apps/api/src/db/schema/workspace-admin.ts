@@ -8,6 +8,7 @@ import {
   CHAT_LOCAL_RUN_APPROVAL_CEILINGS,
   CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS,
 } from "@stll/api-contract/chat-run-target";
+import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
 import { ORGANIZATION_DATA_BOX_LIMIT } from "@stll/api-contract/data-box";
 import {
   DEFAULT_DESKTOP_AI_ACTION_POLICY,
@@ -44,12 +45,14 @@ import {
   bytea,
   jsonb,
   organization,
+  organizationCheck,
   orgPolicies,
   pUuid,
   safeOrganizationId,
   safeUuid,
   safeWorkspaceId,
   sql,
+  stella,
   timestamptz,
   user,
   wsPolicies,
@@ -236,6 +239,84 @@ export const organizationLetterheads = p.pgTable(
   ],
 );
 
+export const OWED_WORK_KINDS = [
+  "upload_flows",
+  "version_diff",
+  "list_comment_mention",
+  "mcp_token_revocation",
+  "task_assigned",
+  "task_comment_mention",
+  "task_comment",
+  "chat_comment_mention",
+  "chat_comment",
+  "chat_shared",
+  "document_comment_mention",
+  "signal_event",
+  "held_upload",
+] as const;
+export type OwedWorkKind = (typeof OWED_WORK_KINDS)[number];
+
+const owedWorkOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.owed_work'::regclass)`;
+
+/**
+ * Work a committed write still owes (`lib/idempotency/owed-work.ts`). A
+ * request records its own; only the owner reads, retries and removes it.
+ */
+export const owedWork = p.pgTable(
+  "owed_work",
+  {
+    kind: p.text("kind", { enum: OWED_WORK_KINDS }).notNull(),
+    /** The row the work follows; it may be gone by the time the work runs. */
+    sourceId: p.uuid("source_id").notNull(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** Parsed by the kind's schema when the work runs. */
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    /** Claims so far; each one is a new holder of the row. */
+    attempts: p.integer("attempts").notNull().default(0),
+    /** When the scheduler may claim it: past the holder's time, or a retry. */
+    runAt: timestamptz("run_at").notNull(),
+    /** The row's last moment: it is removed then, tried or not. */
+    keepUntil: timestamptz("keep_until"),
+  },
+  (table) => [
+    p.primaryKey({
+      columns: [table.kind, table.sourceId],
+      name: "owed_work_pk",
+    }),
+    // One organization's due rows, oldest first; also the cascade's lookup.
+    p
+      .index("owed_work_turn_idx")
+      .on(table.organizationId, table.runAt, table.kind, table.sourceId),
+    // Whether anything is due at all, without a visit to each organization.
+    p.index("owed_work_run_at_idx").on(table.runAt),
+    p
+      .index("owed_work_keep_until_idx")
+      .on(table.keepUntil)
+      .where(sql`${table.keepUntil} IS NOT NULL`),
+    p.check(
+      "owed_work_kind_check",
+      sql`${table.kind} IN (${sql.join(
+        OWED_WORK_KINDS.map((kind) => sql.raw(`'${kind}'`)),
+        sql`, `,
+      )})`,
+    ),
+    p.check("owed_work_attempts_check", sql`${table.attempts} >= 0`),
+    p.pgPolicy("owed_work_owner", {
+      for: "all",
+      to: "public",
+      using: owedWorkOwner,
+      withCheck: owedWorkOwner,
+    }),
+    p.pgPolicy("owed_work_insert", {
+      for: "insert",
+      to: stella,
+      withCheck: organizationCheck,
+    }),
+  ],
+);
+
 export const organizationSettings = p.pgTable(
   "organization_settings",
   {
@@ -317,6 +398,11 @@ export const organizationSettings = p.pgTable(
      * leaves uploaded names alone. See `@stll/api-contract/document-name`.
      */
     documentNamePattern: p.varchar("document_name_pattern", { length: 128 }),
+    /**
+     * Citation style chosen for the organization; null derives it from the
+     * primary practice jurisdiction. See `citationStyleOfPractice`.
+     */
+    citationStyle: p.text("citation_style").$type<ReleasedCitationStyleId>(),
     matterNumberPadding: p
       .integer("matter_number_padding")
       .notNull()
@@ -497,6 +583,11 @@ export const organizationSettings = p.pgTable(
       .boolean("template_packs_hidden")
       .notNull()
       .default(false),
+    /**
+     * Start of the current opt-in window of suggested skill wording for
+     * changes in the law; null while it is off (`agent-skills/law-suggestions.ts`).
+     */
+    lawSuggestionsEnabledAt: timestamptz("law_suggestions_enabled_at"),
     /** Start of the current opt-in window; null while extraction is off. */
     memoryExtractionEnabledAt: timestamptz("memory_extraction_enabled_at"),
     /**
@@ -641,7 +732,9 @@ export const anonymizationAllowlistEntries = p.pgTable(
     organizationId: safeOrganizationId("organization_id").notNull(),
     workspaceId: safeWorkspaceId("workspace_id").references(
       () => workspaces.id,
-      { onDelete: "cascade" },
+      {
+        onDelete: "cascade",
+      },
     ),
     entityId: safeUuid<"entity">("entity_id").references(() => entities.id, {
       onDelete: "cascade",
@@ -720,7 +813,9 @@ export const anonymizationBlacklistEntries = p.pgTable(
      */
     workspaceId: safeWorkspaceId("workspace_id").references(
       () => workspaces.id,
-      { onDelete: "cascade" },
+      {
+        onDelete: "cascade",
+      },
     ),
     label: p.varchar({ length: 64 }).notNull(),
     canonical: p.varchar({ length: 512 }).notNull(),

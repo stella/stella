@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { UI_LOCALES } from "@stll/locales";
+
+import { isShownStage, STAGE_LABELS } from "../../src/dictation/preview-stages";
+import type { ShownStage } from "../../src/dictation/preview-stages";
+import { messageIn } from "../catalog-messages";
+import { bubbleFaults } from "./dictation-bubble";
 import {
   emitTauriEvent,
   installTauriIpc,
@@ -15,7 +21,7 @@ const CHANGED_EVENT = "dictation-preview-changed";
 const SNAPSHOT_GLOBAL = "__dictationPreviewSnapshot";
 
 type Snapshot = {
-  stage: "hidden" | "listening" | "locked" | "finishing" | "cleaningUp";
+  stage: "hidden" | ShownStage;
   text: string;
   anchor: "top" | "bottom";
   /** Absent: none, as outside a locked dictation. */
@@ -51,18 +57,19 @@ const openPanel = async (
   page: Page,
   scheme: "dark" | "light",
   snapshot: Snapshot,
+  language = "en",
 ) => {
   await page.setViewportSize(PANEL);
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
   await installTauriIpc(page, {
     windowLabel: "dictation-preview",
     unhandled: "rejectAsUnexpected",
-    arg: { initial: answered(snapshot), global: SNAPSHOT_GLOBAL },
+    arg: { global: SNAPSHOT_GLOBAL, initial: answered(snapshot), language },
     handlers: (data) => ({
       account_record_use: () => null,
       desktop_report_error: () => null,
       get_desktop_appearance: () => "system",
-      get_desktop_language: () => "en",
+      get_desktop_language: () => data.language,
       set_desktop_language: () => null,
       dictation_preview_get_snapshot: () => {
         const next: unknown = Reflect.get(globalThis, data.global);
@@ -81,6 +88,26 @@ const answer = async (page: Page, snapshot: Snapshot) => {
     { global: SNAPSHOT_GLOBAL, next: answered(snapshot) },
   );
   await emitTauriEvent(page, CHANGED_EVENT);
+};
+
+/** Waits until the panel hears of changes and has read its snapshot: an empty
+ *  shell can mount before it does. */
+const listening = async (page: Page) => {
+  await expect
+    .poll(async () => {
+      const calls = await tauriInvocations(page);
+      return {
+        listening: calls.some(
+          ({ command, args }) =>
+            command === "plugin:event|listen" &&
+            args["event"] === CHANGED_EVENT,
+        ),
+        read: calls.some(
+          ({ command }) => command === "dictation_preview_get_snapshot",
+        ),
+      };
+    })
+    .toEqual({ listening: true, read: true });
 };
 
 const card = (page: Page) =>
@@ -156,6 +183,21 @@ for (const scheme of ["light", "dark"] as const) {
 
     await answer(page, HIDDEN);
     await expect(card(page)).toHaveCount(0);
+  });
+}
+
+for (const language of UI_LOCALES) {
+  test(`every status stands on one line beside the waves (${language})`, async ({
+    page,
+  }) => {
+    await openPanel(page, "light", HIDDEN, language);
+    await listening(page);
+    const status = page.locator("section:has(canvas) p").first();
+    for (const stage of Object.keys(STAGE_LABELS).filter(isShownStage)) {
+      await answer(page, { anchor: "top", stage, text: "0" });
+      await expect(status).toHaveText(messageIn(language, STAGE_LABELS[stage]));
+      expect(await bubbleFaults(page), stage).toEqual([]);
+    }
   });
 }
 
@@ -246,22 +288,7 @@ test("nothing shows before the first text or for a hidden dictation", async ({
     anchor: "top",
   });
   await expect(page.locator("main.dictation-preview-window")).toBeAttached();
-  // An empty shell can mount before the panel subscribes and reads its snapshot.
-  await expect
-    .poll(async () => {
-      const calls = await tauriInvocations(page);
-      return {
-        listening: calls.some(
-          ({ command, args }) =>
-            command === "plugin:event|listen" &&
-            args["event"] === CHANGED_EVENT,
-        ),
-        read: calls.some(
-          ({ command }) => command === "dictation_preview_get_snapshot",
-        ),
-      };
-    })
-    .toEqual({ listening: true, read: true });
+  await listening(page);
   await expect(card(page)).toHaveCount(0);
 
   const text = "The parties agree.";

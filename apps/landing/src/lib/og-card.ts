@@ -6,6 +6,8 @@
 import { Resvg } from "@resvg/resvg-js";
 import { readFileSync } from "node:fs";
 
+import { flutedGlassSvg } from "@stll/ui/fluted-glass-artwork";
+
 import {
   CARD_FACES,
   type CardDirection,
@@ -32,15 +34,14 @@ type OgCardOptions = {
 };
 
 /**
- * Truecolor PNG, ~540 kB at maximum zlib level. The card is mostly a soft
- * gradient, and palette quantization (Bun.Image, 128 or 256 colours)
- * posterizes it into visible contour bands; its dither option smears the
- * headline instead of hiding them. The size is the price of a smooth gradient
- * until a quantizer with a working error-diffusion pass is available.
+ * Truecolor PNG at maximum zlib level. The rays are soft gradients, and
+ * palette quantization (Bun.Image, 128 or 256 colours) posterizes them into
+ * visible contour bands; its dither option smears the headline instead of
+ * hiding them.
  */
 export const renderOgCard = async (options: OgCardOptions): Promise<Buffer> => {
   const face = CARD_FACES[options.direction ?? "ltr"];
-  const rendered = new Resvg(await cardSvg(options), {
+  const rendered = new Resvg(cardSvg(options), {
     fitTo: { mode: "width", value: WIDTH },
     font: { fontFiles: [face.path], loadSystemFonts: false },
   }).render();
@@ -51,11 +52,11 @@ export const renderOgCard = async (options: OgCardOptions): Promise<Buffer> => {
     .buffer();
 };
 
-const cardSvg = async ({
+const cardSvg = ({
   headline,
   badge,
   direction = "ltr",
-}: OgCardOptions): Promise<string> => {
+}: OgCardOptions): string => {
   const rtl = direction === "rtl";
   // The whole card mirrors, not just the text: an Arabic reader starts at the
   // right edge, so the wordmark and the headline both anchor there.
@@ -76,7 +77,7 @@ const cardSvg = async ({
     )
     .join("\n  ");
 
-  const backgroundImage = await cardBackground();
+  const backgroundImage = cardBackground(direction);
   return String.raw`<svg width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <style>
@@ -108,33 +109,37 @@ const cardSvg = async ({
 
 const WORDMARK_WIDTH = 236;
 
-let background: Promise<string> | undefined;
+/** How much of the card's width the glass may take, from the edge the words
+ *  end at. The rays thin out towards the words. */
+const GLASS_SHARE = 0.62;
+/** How far the glass moves out over that edge. */
+const GLASS_SHIFT = 0.1;
+
+const backgrounds = new Map<CardDirection, string>();
 
 /**
- * The hero gradient, pre-scaled to card size once. Re-decoding the full-size
- * source per card dominated render time when every page started getting one.
+ * The brand's glass opposite the edge the page's direction starts at, so the
+ * wordmark and the start of every line stand on clear ground; only a long
+ * line's end reaches the rays, where they are palest. Drawn at card size once
+ * per direction: its blur dominates a card's render time, and every page gets
+ * a card.
  */
-const cardBackground = async (): Promise<string> => {
-  background ??= (async () => {
-    Bun.Image.backend = "bun";
-    const source = await new Bun.Image(
-      readFileSync(
-        resolveLandingPath("public", "brand", "stella-gradient-1.webp"),
-      ),
-    )
-      .resize(WIDTH)
-      .png({ compressionLevel: 9 })
-      .toBase64();
-
-    return new Resvg(
-      String.raw`<svg width="${WIDTH}" height="${HEIGHT}" xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,${source}" x="0" y="0" width="${WIDTH}" height="${HEIGHT}" preserveAspectRatio="xMidYMid slice" /></svg>`,
-      { fitTo: { mode: "width", value: WIDTH } },
-    )
-      .render()
-      .asPng()
-      .toBase64();
-  })();
-  return await background;
+export const cardBackground = (direction: CardDirection): string => {
+  const cached = backgrounds.get(direction);
+  if (cached !== undefined) {
+    return cached;
+  }
+  // The drawing is densest at its left edge, which is where Arabic ends.
+  const side = direction === "rtl" ? "" : `translate(${WIDTH} 0) scale(-1 1) `;
+  const drawn = new Resvg(
+    `<svg width="${WIDTH}" height="${HEIGHT}" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="side"><rect width="${WIDTH * GLASS_SHARE}" height="${HEIGHT}" /></clipPath></defs><rect width="100%" height="100%" fill="white" /><g transform="${side}" clip-path="url(#side)"><g transform="translate(${-WIDTH * GLASS_SHIFT} 0)">${flutedGlassSvg()}</g></g></svg>`,
+    { fitTo: { mode: "width", value: WIDTH } },
+  )
+    .render()
+    .asPng()
+    .toString("base64");
+  backgrounds.set(direction, drawn);
+  return drawn;
 };
 
 const logos = new Map<string, string>();

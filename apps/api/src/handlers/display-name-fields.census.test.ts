@@ -117,6 +117,10 @@ const MCP_NOT_DISPLAY_NAMES = [
   "check_counterparty input.subject.first_name",
   "check_counterparty input.subject.last_name",
   "check_counterparty input.subject.name",
+  // The wording of a signature block in the member's document, not a stored
+  // name: the editor gets exactly the text the member was shown.
+  "suggest_changes input.operations[].parties[].name",
+  "suggest_changes input.operations[].parties[].signatories[].name",
 ];
 
 const NOT_DISPLAY_NAMES = new Set([
@@ -152,6 +156,10 @@ const normalizesDisplayName = (schema: unknown): boolean => {
   }
   if (Array.isArray(schema["options"])) {
     return schema["options"].every(normalizesDisplayName);
+  }
+  // A name in parts (family, given) is owned when each of its parts is.
+  if (isRecord(schema["entries"])) {
+    return Object.values(schema["entries"]).every(normalizesDisplayName);
   }
   const pipe = listOf(schema["pipe"]);
   return (
@@ -259,8 +267,27 @@ const fixtureRoute = (body: v.GenericSchema): RouteEntry => ({
 
 describe("display name fields", () => {
   test("a raw name field fails and an owned one passes, through wrappers", () => {
+    const nameInParts = (given: v.GenericSchema) =>
+      v.pipe(
+        v.variant("type", [
+          v.strictObject({
+            type: v.literal("person"),
+            family: displayNameSchema(),
+            given,
+          }),
+          v.strictObject({
+            type: v.literal("organization"),
+            name: displayNameSchema(),
+          }),
+        ]),
+        v.check(() => true),
+      );
     const body = v.strictObject({
       name: v.pipe(v.string(), v.minLength(1)),
+      people: v.array(
+        v.strictObject({ name: nameInParts(displayNameSchema()) }),
+      ),
+      signers: v.array(v.strictObject({ name: nameInParts(v.string()) })),
       parts: v.array(
         v.object({
           firstName: v.optional(v.nullable(displayNameSchema())),
@@ -272,6 +299,10 @@ describe("display name fields", () => {
     });
     expect(Object.fromEntries(routeNameFields([fixtureRoute(body)]))).toEqual({
       "PUT /fixture/widgets body.name": false,
+      "PUT /fixture/widgets body.people[].name": true,
+      "PUT /fixture/widgets body.people[].name.name": true,
+      "PUT /fixture/widgets body.signers[].name": false,
+      "PUT /fixture/widgets body.signers[].name.name": true,
       "PUT /fixture/widgets body.parts[].firstName": true,
       "PUT /fixture/widgets body.parts[].lastName": true,
       "PUT /fixture/widgets body.parts[].cleared_name": true,

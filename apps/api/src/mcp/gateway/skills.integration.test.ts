@@ -94,15 +94,29 @@ const insertSkill = async ({
  * A real database behind a `safeDb` that records every row a query returned,
  * so a test can see which instruction bodies a code path actually read.
  */
+/** Every text under `key`, however deep a read nests its rows. */
+const textsUnder = (value: unknown, key: string): string[] => {
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => textsUnder(item, key));
+  }
+  if (value instanceof Map) {
+    return textsUnder([...value.values()], key);
+  }
+  if (typeof value !== "object" || value === null) {
+    return [];
+  }
+  return Object.entries(value).flatMap(([name, item]) =>
+    name === key && typeof item === "string" ? [item] : textsUnder(item, key),
+  );
+};
+
 const createRecordingContext = (userId: SafeId<"user">) => {
-  const returnedRows: Record<string, unknown>[] = [];
+  const returned: unknown[] = [];
   const transactionSafeDb = safeDbFromScoped(transactionScopedDb(testDb));
   const safeDb: SafeDb = async (callback) => {
     const result = await transactionSafeDb(callback);
-    if (Result.isOk(result) && Array.isArray(result.value)) {
-      for (const row of result.value) {
-        returnedRows.push(asTestRaw<Record<string, unknown>>(row));
-      }
+    if (Result.isOk(result)) {
+      returned.push(result.value);
     }
     return result;
   };
@@ -120,14 +134,8 @@ const createRecordingContext = (userId: SafeId<"user">) => {
     safeDb,
     userId,
   });
-  const bodiesRead = () =>
-    returnedRows.flatMap((row) =>
-      typeof row["body"] === "string" ? [row["body"]] : [],
-    );
-  const resourceContentsRead = () =>
-    returnedRows.flatMap((row) =>
-      typeof row["content"] === "string" ? [row["content"]] : [],
-    );
+  const bodiesRead = () => textsUnder(returned, "body");
+  const resourceContentsRead = () => textsUnder(returned, "content");
   return { bodiesRead, context, resourceContentsRead };
 };
 

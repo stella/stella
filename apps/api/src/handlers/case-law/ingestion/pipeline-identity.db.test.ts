@@ -35,6 +35,7 @@ import { czUsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-us";
 import { bareCitationKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { MAX_LEGACY_DOCKET_CANDIDATES } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -1115,6 +1116,75 @@ if (!databaseUrl || !runPostgresTests) {
           sourceDocumentId: "uncut-docket-document",
         },
       ]);
+    });
+
+    test("adopts the last legacy row of a long docket", async () => {
+      const caseNumber = "0T/47/2019";
+      const rowCount = MAX_LEGACY_DOCKET_CANDIDATES + 1;
+      let observationOrder = 0n;
+      const store = async (input: IngestionResult) => {
+        observationOrder += 1n;
+        const outcome = (
+          await processDecision({
+            input,
+            observationOrder,
+            sourceId,
+            scopedDb,
+            observedAt: new Date("2026-07-31T12:00:00.000Z"),
+          })
+        ).unwrap();
+        expect(outcome.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+      };
+      const legacy = (index: number) =>
+        plainTextIngestionResult({
+          ...decisionAt("Long docket", undefined),
+          caseNumber,
+          decisionDate: `${String(1980 + index)}-01-15`,
+          fulltext: `Long docket ${String(index)}`,
+          rawHash: `hash-long-docket-${String(index)}`,
+          sourceUrl: `https://publisher.test/long-docket/${String(index)}`,
+        });
+      for (const index of Array.from({ length: rowCount }).keys()) {
+        await store(legacy(index));
+      }
+      const storedRows = async () =>
+        await db
+          .select({
+            id: caseLawDecisions.id,
+            sourceDocumentId: caseLawDecisions.sourceDocumentId,
+            sourceUrl: caseLawDecisions.sourceUrl,
+          })
+          .from(caseLawDecisions)
+          .where(
+            and(
+              eq(caseLawDecisions.sourceId, sourceId),
+              eq(caseLawDecisions.caseNumber, caseNumber),
+            ),
+          )
+          .orderBy(caseLawDecisions.id);
+      const before = await storedRows();
+      expect(before).toHaveLength(rowCount);
+      // Rows are compared in id order, so this one comes after every other.
+      const last = before.at(-1) ?? panic("The docket must hold rows");
+      const lastUrl = last.sourceUrl ?? panic("The legacy row must have a URL");
+      const index = Number(lastUrl.split("/").at(-1));
+
+      const identified = plainTextIngestionResult({
+        ...legacy(index),
+        sourceDocumentId: "long-docket-document",
+        legacySourceUrls: [lastUrl],
+        rawHash: "hash-long-docket-identified",
+      });
+      await store(identified);
+      await store(identified);
+
+      expect(await storedRows()).toEqual(
+        before.map((row) =>
+          row.id === last.id
+            ? { ...row, sourceDocumentId: "long-docket-document" }
+            : row,
+        ),
+      );
     });
 
     test("proves each legacy candidate when the cut and uncut dockets both hold one", async () => {

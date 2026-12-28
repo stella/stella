@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import { TIME_ENTRY_BILLABLE_DEFAULT } from "@stll/api-contract/billing";
 import { EMPTY_LOCALE_INPUT_TEXT, type LocaleInputText } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
@@ -26,9 +27,10 @@ import { DurationInput } from "@/components/billing/duration-input";
 import { DEFAULT_CURRENCY } from "@/components/billing/format-currency";
 import { MatterCombobox } from "@/components/billing/matter-combobox";
 import { TimeEntryNarrativeField } from "@/components/billing/time-entry-narrative-field";
+import { useResolvedRate } from "@/components/billing/use-time-entry-rate";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { usePermissions } from "@/hooks/use-permissions";
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { localISODate } from "@/lib/local-iso-date";
@@ -72,6 +74,7 @@ type TimeEntryFormProps = {
 const timeEntryFormSchema = (
   contextState: "available" | "unavailable",
   matterRequired: string,
+  durationRequired: string,
 ) =>
   v.strictObject({
     matterId: v.pipe(
@@ -82,7 +85,10 @@ const timeEntryFormSchema = (
       ),
     ),
     dateWorked: v.string(),
-    durationMinutes: v.number(),
+    durationMinutes: v.pipe(
+      v.number(),
+      v.check((minutes) => minutes > 0, durationRequired),
+    ),
     narrative: v.string(),
     narrativeLanguage: v.nullable(v.string()),
     invoiceNarrative: v.string(),
@@ -115,7 +121,7 @@ const initialTimeEntryValues = (
   narrative: entry?.narrative ?? "",
   narrativeLanguage: entry?.narrativeLanguage ?? null,
   invoiceNarrative: entry?.invoiceNarrative ?? "",
-  billable: entry?.billable ?? true,
+  billable: entry?.billable ?? TIME_ENTRY_BILLABLE_DEFAULT,
   taskCode: entry?.taskCode ?? "",
   activityCode: entry?.activityCode ?? "",
 });
@@ -133,6 +139,8 @@ export const TimeEntryForm = ({
   contextState = "available",
 }: TimeEntryFormProps) => {
   const t = useTranslations();
+  const id = useId();
+  const [durationText, setDurationText] = useState<string | null>(null);
   const {
     form,
     canReadBilling,
@@ -167,6 +175,7 @@ export const TimeEntryForm = ({
       dirty={dirty}
       onDiscard={() => {
         form.reset();
+        setDurationText(null);
         resetPricing();
       }}
       errors={formErrors}
@@ -181,7 +190,7 @@ export const TimeEntryForm = ({
     >
       <QueryViewFeedback view={taskCodesView} />
       <QueryViewFeedback view={activityCodesView} />
-      {canReadBilling && <QueryViewFeedback view={resolvedView} />}
+      {resolvedView !== null && <QueryViewFeedback view={resolvedView} />}
       <div className="flex flex-col gap-1.5">
         <form.Field name="matterId">
           {(field) => (
@@ -201,34 +210,42 @@ export const TimeEntryForm = ({
         </form.Field>
       </div>
 
-      <div className="flex gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-1 flex-col gap-1.5">
-          <Label>{t("common.date")}</Label>
+          <Label id={`${id}-date`} render={<span />}>
+            {t("common.date")}
+          </Label>
           <form.Field name="dateWorked">
             {(field) => (
               <DatePickerPopover
+                day="personal"
+                labelledBy={`${id}-date`}
                 onChange={(value) => field.handleChange(value ?? "")}
                 value={field.state.value}
+                yearlessDate="latest"
+                variant="field"
               />
             )}
           </form.Field>
         </div>
 
-        <div className="flex flex-1 flex-col gap-1.5">
-          <Label id="billing-time-entry-duration-label">
-            {t("billing.duration")}
-          </Label>
-          <form.Field name="durationMinutes">
-            {(field) => (
+        <form.Field name="durationMinutes">
+          {(field) => (
+            <Field className="flex-1" name={field.name}>
+              <FieldLabel>{t("billing.duration")}</FieldLabel>
               <DurationInput
-                id="billing-time-entry-duration"
-                labelledBy="billing-time-entry-duration-label"
-                onChange={field.handleChange}
+                onChange={(minutes, text) => {
+                  field.handleChange(minutes);
+                  setDurationText(text);
+                }}
+                storedMinutes={defaultValues?.durationMinutes}
+                text={durationText}
                 value={field.state.value}
               />
-            )}
-          </form.Field>
-        </div>
+              <FieldError />
+            </Field>
+          )}
+        </form.Field>
       </div>
 
       {canReadBilling && (
@@ -262,10 +279,13 @@ export const TimeEntryForm = ({
       </form.Field>
 
       <div className="flex flex-col gap-1.5">
-        <Label>{t("billing.invoiceNarrative")}</Label>
+        <Label htmlFor={`${id}-narrative`}>
+          {t("billing.invoiceNarrative")}
+        </Label>
         <form.Field name="invoiceNarrative">
           {(field) => (
             <Textarea
+              id={`${id}-narrative`}
               onChange={(e) => field.handleChange(e.currentTarget.value)}
               placeholder={t("billing.invoiceNarrativePlaceholder")}
               rows={2}
@@ -304,10 +324,11 @@ export const TimeEntryForm = ({
         {(field) => (
           <div className="flex items-center gap-2">
             <Checkbox
+              id={`${id}-billable`}
               checked={field.state.value}
               onCheckedChange={(checked) => field.handleChange(checked)}
             />
-            <Label>{t("billing.billable")}</Label>
+            <Label htmlFor={`${id}-billable`}>{t("billing.billable")}</Label>
           </div>
         )}
       </form.Field>
@@ -346,15 +367,16 @@ const TimeEntryCodeSelect = ({
   onChange: (value: string) => void;
 }) => {
   const t = useTranslations();
+  const id = useId();
   const label = t(`billing.codes.${type}Code`);
   return (
     <div className="flex flex-col gap-1.5">
-      <Label>{label}</Label>
+      <Label htmlFor={id}>{label}</Label>
       <Select
         onValueChange={(selected) => onChange(selected ?? "")}
         value={value || null}
       >
-        <SelectTrigger aria-label={label} size="sm">
+        <SelectTrigger id={id} size="sm">
           <SelectValue placeholder={label} />
         </SelectTrigger>
         <SelectPopup>
@@ -379,10 +401,25 @@ const useTimeEntryFormState = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const queryClient = useQueryClient();
-  const canReadBilling = usePermissions(BILLING_MATTER_READ_PERMISSION);
+  const access = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
+  const canReadBilling = access.type === "granted";
   const [pricingSelection, setPricingSelection] = useState(() =>
     initialPricingSelection(defaultValues, locale),
   );
+  // Who cannot read rates leaves the price to the server; while that is still
+  // unknown, the missing lookup keeps the price pending.
+  const effectiveSelection: TimeEntryPricingSelection =
+    access.type === "denied" ? { type: "hidden" } : pricingSelection;
+  const rateLookup = (date: string, activity: string) =>
+    access.type === "granted"
+      ? {
+          grant: access.grant,
+          workspaceId,
+          userId,
+          date,
+          activityCode: activity,
+        }
+      : null;
 
   const taskCodesQuery = useQuery(
     billingCodesOptions(
@@ -403,24 +440,29 @@ const useTimeEntryFormState = ({
 
   const form = useForm(
     schemaFormOptions({
-      schema: timeEntryFormSchema(contextState, t("billing.matterRequired")),
+      schema: timeEntryFormSchema(
+        contextState,
+        t("billing.matterRequired"),
+        t("billing.quickEntry.positiveDurationRequired"),
+      ),
       submitValues: "raw",
       defaultValues: initialTimeEntryValues(defaultValues),
       onSubmit: async ({ value }) => {
         // Read the exact submitted lookup again: validation may outlive a render.
+        const submittedLookup = rateLookup(
+          value.dateWorked,
+          value.activityCode,
+        );
         const pricing = deriveTimeEntryPricing({
-          selection: canReadBilling ? pricingSelection : { type: "hidden" },
+          selection: effectiveSelection,
           locale,
-          lookup: canReadBilling
-            ? queryClient.getQueryState(
-                resolvedRateOptions({
-                  workspaceId,
-                  userId,
-                  date: value.dateWorked,
-                  activityCode: value.activityCode,
-                }).queryKey,
-              )
-            : undefined,
+          lookup:
+            submittedLookup === null
+              ? undefined
+              : queryClient.getQueryState(
+                  resolvedRateOptions(submittedLookup.grant, submittedLookup)
+                    .queryKey,
+                ),
         });
         if (pricing.status !== "ready") {
           return;
@@ -438,30 +480,20 @@ const useTimeEntryFormState = ({
 
   const activityCode = useSelector(form.store, (s) => s.values.activityCode);
 
-  const resolvedOptions = resolvedRateOptions({
-    workspaceId,
-    userId,
-    date: dateWorked,
-    activityCode,
-  });
-  const resolvedQuery = useQuery({
-    ...resolvedOptions,
-    enabled: canReadBilling && (resolvedOptions.enabled ?? true),
-  });
-  const resolvedView = queryView(resolvedQuery);
+  const resolvedQuery = useResolvedRate(rateLookup(dateWorked, activityCode));
+  const resolvedView =
+    resolvedQuery === undefined ? null : queryView(resolvedQuery);
   const pricing = deriveTimeEntryPricing({
-    selection: canReadBilling ? pricingSelection : { type: "hidden" },
+    selection: effectiveSelection,
     locale,
     lookup:
-      !canReadBilling || resolvedQuery.isPlaceholderData
-        ? undefined
-        : resolvedQuery,
+      resolvedQuery?.isPlaceholderData === true ? undefined : resolvedQuery,
   });
   // Whose table priced the automatic rate; a manual rate names none.
   const rateSource =
     pricingSelection.type === "automatic" &&
-    !resolvedQuery.isPlaceholderData &&
-    resolvedView.type === "items"
+    resolvedQuery?.isPlaceholderData === false &&
+    resolvedView?.type === "items"
       ? resolvedView.items.source
       : null;
   const currentRate = pricing.rateAtEntry;

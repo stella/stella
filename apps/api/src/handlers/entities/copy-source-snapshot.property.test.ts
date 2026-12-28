@@ -35,6 +35,7 @@ const snapshots = fc
           createdBy: null,
           source: null,
           collaborationContributorUserIds: null,
+          emailFilingRefusal: null,
           detectedLanguage: null,
           createdAt: new Date(createdAt),
           deletedAt: null,
@@ -54,6 +55,7 @@ const snapshots = fc
           name,
           readOnly,
           parentId: null,
+          entityFeatureGate: "open",
           currentVersionId: versions.at(-1)?.id ?? null,
           versions,
         } satisfies EntitySnapshot;
@@ -89,6 +91,7 @@ test("entity-transfer.carried-state-invariance", () => {
           name: { name: `${entity.name} changed` },
           parentId: { parentId: toSafeId<"entity">("another_parent") },
           readOnly: { readOnly: !entity.readOnly },
+          entityFeatureGate: { entityFeatureGate: "legal-lists" },
           currentVersionId: { currentVersionId: null },
           versions: { versions: [] },
         } satisfies {
@@ -118,6 +121,12 @@ test("entity-transfer.carried-state-invariance", () => {
               collaborationContributorUserIds: [
                 toSafeId<"user">("contributor"),
               ],
+            },
+            emailFilingRefusal: {
+              emailFilingRefusal: {
+                sourceFileId: "source",
+                reason: "no_sender",
+              },
             },
             detectedLanguage: { detectedLanguage: "CS" },
             deletedAt: { deletedAt: new Date(version.createdAt.getTime() + 2) },

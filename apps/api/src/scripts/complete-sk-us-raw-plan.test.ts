@@ -43,6 +43,7 @@ import {
   completedSkUsRawEnvelope,
   completeSkUsRawObservation,
   prepareSkUsRawCompletion,
+  readByPage,
   runSkUsRawBatch,
   runSkUsRawPage,
 } from "@/api/scripts/complete-sk-us-raw-plan";
@@ -911,4 +912,28 @@ test("bounded batch results are invariant under page size and stop before later 
     ),
     { numRuns: 60, seed: 4377 },
   );
+});
+
+test("a dry run reads the rows of a page in one read, a missing one included", async () => {
+  const ids = Array.from({ length: 5 }, () =>
+    createSafeId<"caseLawDecision">(),
+  );
+  const [, missing] = ids;
+  const reads: (readonly string[])[] = [];
+  const read = readByPage({
+    ids,
+    pageSize: 2,
+    readRows: async (pageIds) => {
+      reads.push(pageIds);
+      return await Promise.resolve(
+        pageIds.filter((id) => id !== missing).map((id) => ({ id })),
+      );
+    },
+  });
+  const rows: ({ id: string } | undefined)[] = [];
+  for (const id of ids) {
+    rows.push(await read(id));
+  }
+  expect(rows).toEqual(ids.map((id) => (id === missing ? undefined : { id })));
+  expect(reads).toEqual([ids.slice(0, 2), ids.slice(2, 4), ids.slice(4)]);
 });

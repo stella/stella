@@ -1,5 +1,4 @@
-import { asc, eq, gt, ilike, inArray, or, sql } from "drizzle-orm";
-import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { asc, eq, gt, ilike, or, sql } from "drizzle-orm";
 
 import { user } from "@/api/db/auth-schema";
 import { allOf } from "@/api/db/predicates";
@@ -13,10 +12,11 @@ import { visibleActivityCondition } from "./read-overview-activity.visibility";
 // Actor identities for a matter's activity feed.
 //
 // Every actor id read here comes from audit rows already scoped to the
-// authorized organization and workspace, and the feed keeps attributing work
-// to an actor after their membership ends. A membership join would erase that
-// attribution, so this module is listed in the user-query lint rule's
-// `allowedFiles` instead. Keep it to identity reads keyed by audit actor ids.
+// authorized organization and workspace, and an actor stays listed by id after
+// their membership ends. Whether they still have a name is up to the row policy
+// of `user` (`auth_user_select`), which scopes the read, so this module is
+// listed in the user-query lint rule's `allowedFiles`. Keep it to identity
+// reads keyed by audit actor ids.
 
 const historicalActorId = () =>
   sql<string>`coalesce(${auditLogs.performerId}, ${auditLogs.userId})`;
@@ -72,28 +72,9 @@ export const readOverviewActivityActorRows = async ({
         name: user.name,
       })
       .from(historicalActors)
-      // The actor ID comes from an organization-and-workspace-scoped audit
-      // row, so attribution remains authorized after membership ends.
+      // An actor the row policy of `user` hides stays listed, without a name.
       .leftJoin(user, eq(user.id, historicalActors.id))
       .where(identityCondition)
       .orderBy(asc(historicalActors.id))
       .limit(limit + 1);
   });
-
-/** Names, emails and avatars for the actor ids of one activity page. */
-export const readActivityActorIdentities = async (
-  tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "selectDistinct">,
-  actorIds: readonly string[],
-) =>
-  actorIds.length === 0
-    ? []
-    : await tx
-        .selectDistinct({
-          deletedAt: user.deletedAt,
-          email: user.email,
-          id: user.id,
-          image: user.image,
-          name: user.name,
-        })
-        .from(user)
-        .where(inArray(user.id, [...actorIds]));

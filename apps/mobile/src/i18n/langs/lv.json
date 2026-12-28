@@ -54,6 +54,23 @@
     "attachment": "Pielikums",
     "attachmentReading": "Sagatavo…",
     "attachmentUploading": "Augšupielādē…",
+    "background": {
+      "running": "{count, plural, zero {Fonā darbojas # uzdevumu} one {Fonā darbojas # uzdevums} other {Fonā darbojas # uzdevumi}}",
+      "stopFailed": "{count, plural, zero {Neizdevās apturēt # fona uzdevumu} one {Neizdevās apturēt # fona uzdevumu} other {Neizdevās apturēt # fona uzdevumus}}",
+      "stopping": "{count, plural, zero {Aptur # fona uzdevumu…} one {Aptur # fona uzdevumu…} other {Aptur # fona uzdevumus…}}",
+      "undelivered": "Jūsu dators atvienojās, pirms apstiprināja apturēšanu. {count, plural, zero {Tur fonā, iespējams, joprojām darbojas # uzdevumu.} one {Tur fonā, iespējams, joprojām darbojas # uzdevums.} other {Tur fonā, iespējams, joprojām darbojas # uzdevumi.}}"
+    },
+    "comments": {
+      "cannotOpenYet": "{names}: vēl nav piekļuves šai tērzēšanai.",
+      "earlierVersion": "Komentāri par agrāku atbildes versiju",
+      "mentionNotReader": "Pieminēt var tikai tos, kas jau var atvērt šo tērzēšanu. Noņemiet vārdu un mēģiniet vēlreiz.",
+      "messageGone": "Šī ziņojuma tērzēšanā vairs nav.",
+      "notSharedYet": "Vēl nav kopīgots",
+      "onlyPeople": "To redz tikai cilvēki.",
+      "reply": "Atbildēt",
+      "shareAndComment": "Kopīgot skatīšanai un komentēt",
+      "shareExplained": "Kopīgojot būs redzama visa tērzēšana, arī vēlākie ziņojumi. AI šeit vairs neizmantos jūsu personīgo atmiņu un savienotājus."
+    },
     "composerMenu": "Atvērt pielikumu un rīku izvēlni",
     "composerPlaceholder": "Jautājiet lietotnei stella",
     "dictate": "Diktēt",
@@ -127,14 +144,14 @@
     "elsewhereReview": "Pārskatiet ierosinātās izmaiņas dokumentu redaktorā. Pēc tam atgriezieties šeit un atsvaidziniet sarunu.",
     "elsewhereSecret": "Šim solim nepieciešama atslēga. Drošības dēļ atslēgas pievieno stella datorā, nevis lietotnē.",
     "elsewhereUnreadable": "Lietotnei neizdevās ielādēt nākamo darbību. Lai turpinātu, atsvaidziniet sarunu vai atveriet to pārlūkā.",
-    "emptyDescription": "Šeit tiks parādītas jaunās sarunas un nesenie pavedieni.",
-    "emptyTitle": "Sarunu vēl nav",
+    "emptyDescription": "Jautājiet par savām lietām un dokumentiem un vēlāk atgriezieties pie katras atbildes.",
     "failure": {
       "aiDeadlineExceeded": "AI neatbildēja laikā. Mēģiniet vēlreiz pēc brīža.",
       "aiOutputInvalid": "AI atbilde bija neparedzētā formātā. Mēģiniet vēlreiz.",
       "aiOutputModerated": "AI pakalpojumu sniedzējs moderēja izvadi. Pārfrāzējiet pieprasījumu vai izvēlieties citu modeli.",
       "aiPromptBlocked": "AI pakalpojumu sniedzējs bloķēja šo pieprasījumu. Pārfrāzējiet to vai izvēlieties citu modeli.",
       "aiUnknown": "AI pieprasījums neizdevās. Mēģiniet vēlreiz.",
+      "errorAccessEnded": "Jūsu piekļuve lietai šajā tērzēšanā vai aģentiem jūsu datorā beidzās, tāpēc aģents apstājās. Ja tā joprojām ir vajadzīga, vērsieties pie administratora.",
       "errorActionsUnchecked": "Programmēšanas aģents jūsu datorā nevarēja pārbaudīt dažas savas darbības, tāpēc tās netika izpildītas. Izvēlieties citu iespēju izvēlnē Atļaujas, lai aģents jums par tām pajautātu, un nosūtiet vēlreiz.",
       "errorFailed": "Jūsu datora aģents pabeidza šo atbildi, nenorādot iemeslu. Mēģiniet vēlreiz.",
       "errorFolderUnavailable": "Ar šo tērzēšanu saistītā mape jūsu datorā nav pieejama. Pārbaudiet to stella desktop un pēc tam nosūtiet vēlreiz.",
@@ -146,7 +163,9 @@
       "errorRelinked": "stella desktop jūsu datorā tika saistīts no jauna, tāpēc šī atbilde apstājās. Nosūtiet to vēlreiz.",
       "errorRestoring": "Jūsu dators vēl atsauc failu izmaiņas. Pēc brīža nosūtiet to vēlreiz.",
       "errorToolsUnavailable": "Programmēšanas aģents jūsu datorā nevarēja izveidot savienojumu ar lietotnes stella rīkiem, tāpēc šī atbilde netika izpildīta. Pārliecinieties, ka jūsu dators var sasniegt lietotni stella, un mēģiniet vēlreiz.",
+      "errorTurnedOff": "Opcija „Aģenti jūsu datorā” tika izslēgta, tāpēc aģents apstājās. Ieslēdziet to iestatījumos un mēģiniet vēlreiz.",
       "errorUnavailable": "Jūsu dators pārtrauca apstrādāt šo atbildi. Pārliecinieties, ka stella desktop ir atvērts un savienots, un mēģiniet vēlreiz.",
+      "errorUnlinked": "Jūsu dators tika atvienots no stella, tāpēc aģents tajā apstājās. Savienojiet to no jauna lietotnē stella desktop un mēģiniet vēlreiz.",
       "refusalFolderNotApproved": "Vispirms atļaujiet programmēšanas aģentam strādāt ar šo tērzēšanu saistītajā mapē.",
       "refusalHarnessUnavailable": "Programmēšanas aģents jūsu datorā šobrīd nevar pieņemt šo pieprasījumu. Pārbaudiet to lietotnē stella desktop.",
       "refusalModelUnavailable": "Programmēšanas aģents jūsu datorā vairs nepiedāvā šo modeli. Izvēlieties citu izvēlnē Palaist.",
@@ -217,6 +236,7 @@
         "retrying": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz.",
         "retryingAttempt": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz ({attempt, number}. mēģinājums no {maxAttempts, number}).",
         "signInEnding": "Programmēšanas aģents jūsu datorā laikā no {from} līdz {until} prasīs pieteikties vēlreiz. Piesakieties lietotnē stella desktop pirms tam.",
+        "silent": "Programmēšanas aģents jūsu datorā jau kādu laiku neko nav atsūtījis. Iespējams, tas joprojām strādā.",
         "skillsUnavailable": "Šim ziņojumam neizdevās ielādēt jūsu prasmes, tāpēc aģents strādāja bez tām."
       },
       "output": {
@@ -245,6 +265,13 @@
         "withdrawn": "Vairs nav vajadzīgs: aģents turpināja bez šī soļa."
       },
       "sessionNotResumed": "Programmēšanas aģents jūsu datorā nevarēja atsākt no vietas, kur apstājās, tāpēc tas turpināja darbu, balstoties uz šīs tērzēšanas ziņām.",
+      "stateLimitUntil": "Limits sasniegts līdz {time}",
+      "stateNeedsLogin": "Jāpiesakās",
+      "stateNotInstalled": "Nav instalēts",
+      "stateOffline": "Dators ir bezsaistē",
+      "stateOrganizationOff": "Izslēdza jūsu organizācija",
+      "stateUnavailable": "Pašlaik nav pieejams",
+      "stateUnsupported": "Šī versija netiek atbalstīta",
       "status": {
         "failed": "Neizdevās",
         "interrupted": "Apturēts",
@@ -308,6 +335,7 @@
       "edit": "Rediģēt",
       "held": {
         "computer-away": "Gaida jūsu datoru: rindā esošās ziņas tiks nosūtītas, tiklīdz tas pieslēgsies.",
+        "computer_away_expired": "Nav nosūtīts: jūsu dators 3 dienu laikā nepieslēdzās. Turpiniet rindu, lai mēģinātu vēlreiz.",
         "member": "Rinda apturēta.",
         "send-refused": "Rinda apturēta: pirmo ziņu neizdevās nosūtīt. Rediģējiet vai noņemiet to un pēc tam turpiniet.",
         "turn-failed": "Rinda apturēta: pēdējā atbilde neizdevās. Turpiniet, lai nosūtītu nākamo ziņu.",
@@ -318,6 +346,7 @@
       "moveUp": "Pārvietot augšup",
       "noLongerQueued": "Šīs ziņas vairs nav rindā.",
       "notSent": "Neizdevās nosūtīt",
+      "notSentComputerAway": "Nav nosūtīts: jūsu dators 3 dienu laikā nepieslēdzās. Lai mēģinātu vēlreiz, izvēlieties “Sūtīt tūlīt”.",
       "notice": "Rindā: tiks nosūtīts, kad pabeigsies pašreizējā atbilde",
       "pause": "Apturēt rindu",
       "prompt": "Sūtīt, kad aģents pabeigs",
@@ -344,6 +373,14 @@
       "finished": "Pabeigts",
       "needsYou": "Gaida jūs",
       "openHint": "Atver sarunu"
+    },
+    "runOn": {
+      "checkFailed": "Neizdevās pārbaudīt jūsu datoru",
+      "chipLabel": "Darbojas: {place}",
+      "cloud": "Mākonis",
+      "localPlace": "Jūsu dators, {harness}",
+      "startedInCloud": "Šī jaunā tērzēšana sākās mākonī, jo {harness} jūsu datorā nav pieejams ({state})",
+      "startedInCloudCheckFailed": "Šī jaunā tērzēšana sākās mākonī, jo neizdevās pārbaudīt jūsu datoru"
     },
     "runsLoadFailed": "Neizdevās pārbaudīt, kuras sarunas gaida jūs.",
     "scanDocument": "Skenēt dokumentu",
@@ -376,7 +413,6 @@
       "coworkPlaceholder": "Rakstiet ziņu šeit",
       "description": "Izvēlieties, ko katra persona var darīt: lasīt tērzēšanu vai sadarboties tajā un sūtīt ziņas savā vārdā. Mainīt tās iestatījumus un kopīgot tālāk varat tikai jūs.",
       "everyoneInMatter": "Visi šajā lietā",
-      "formerMember": "Bijušais dalībnieks",
       "leave": "Pamest",
       "leaveDescription": "Jūs vairs neredzēsiet šo tērzēšanu, ja vien tā netiks atkal kopīgota ar jums.",
       "leaveFailed": "Neizdevās pamest tērzēšanu. Mēģiniet vēlreiz.",
@@ -467,6 +503,7 @@
       "compare_versions": "Versiju salīdzināšana",
       "configure_template_fields": "Konfigurēt veidnes laukus",
       "connect_connector": "Lūdz pievienot savienotāju",
+      "copy_documents_to_folder": "Oriģinālo failu kopēšana",
       "counterparty_check": "Pretpuses pārbaude",
       "create-document": "Dokumenta sagatavošana",
       "create_matter_document": "Dokumenta izveide",
@@ -573,10 +610,13 @@
     "unread": "Neizlasīta",
     "unsupportedFileType": "Neatbalstīts faila tips",
     "untitled": "Saruna bez nosaukuma",
-    "uploadFailed": "Neizdevās apstrādāt failu"
+    "uploadFailed": "Neizdevās apstrādāt failu",
+    "waitingForYou": "{count, plural, zero {# tērzēšanu gaida jūs} one {# tērzēšana gaida jūs} other {# tērzēšanas gaida jūs}}"
   },
   "common": {
-    "previewTruncated": "Pilns teksts šajā priekšskatījumā nav pieejams."
+    "formerMember": "Bijušais dalībnieks",
+    "previewTruncated": "Pilns teksts šajā priekšskatījumā nav pieejams.",
+    "save": "Saglabāt"
   },
   "devicePrivacy": {
     "appLock": "Bloķēt ar biometriju vai piekļuves kodu",
@@ -594,6 +634,10 @@
       "dark": "Izskats: tumšs",
       "light": "Izskats: gaišs",
       "system": "Izskats: automātisks"
+    },
+    "comments": {
+      "gone": "Šī komentāra dokumentā vairs nav.",
+      "notTold": "Neizdevās paziņot komentārā pieminētajām personām."
     },
     "details": "Detalizēta informācija",
     "edit": {
@@ -747,6 +791,14 @@
     },
     "unnamed": "Datne bez nosaukuma"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Ko maina jaunais spriedums?",
+      "notice": "Cik ilgs ir uzteikuma termiņš nomas līgumā?",
+      "reply": "Sagatavo atbildi otras puses advokātam"
+    },
+    "example": "Piemērs"
+  },
   "header": {
     "search": "Meklēt"
   },
@@ -837,6 +889,16 @@
     "warmTitle": "Turēt mikrofonu gatavu"
   },
   "law": {
+    "country": {
+      "CZ": "Čehija",
+      "EU": "Eiropas Savienība",
+      "HU": "Ungārija",
+      "PL": "Polija",
+      "SK": "Slovākija"
+    },
+    "countryTitle": "Valsts",
+    "courtSentencesReadFailed": "Tiesas kopsavilkumus neizdevās ielādēt",
+    "emptyTitle": "Nolēmumu vēl nav",
     "headnote": "Kopsavilkums",
     "loadFailed": "Tiesu praksi neizdevās ielādēt.",
     "newest": "Jaunākie nolēmumi",
@@ -844,6 +906,7 @@
     "noResultsHint": "Mēģiniet mazāk vai citus vārdus: jēdzienus, ko lietotu nolēmums, nevis teikumu, kādā tiek uzdots jautājums.",
     "openSource": "Atvērt sākotnējo avotu",
     "retry": "Mēģināt vēlreiz",
+    "searchPlaceholder": "Lietas numurs, ECLI vai vārdi, piem. 22 Cdo 2653/2012",
     "searchStopped": "Meklēšana apstājās, pirms tā bija pabeigta, tāpēc var būt rezultāti, līdz kuriem tā nenonāca. Mēģiniet šaurāku meklēšanu.",
     "share": "Kopīgot",
     "textLeftCorpus": "Šis nolēmums šeit vairs nav pieejams",
@@ -851,7 +914,13 @@
     "textReadFailed": "Nolēmuma tekstu neizdevās ielādēt",
     "textUnavailable": "Šim nolēmumam teksts nav pieejams",
     "textWithheld": "Avota noteikumi neļauj šeit parādīt šo tekstu",
-    "title": "Tiesu prakse"
+    "title": "Juridiskā datubāze"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Kad mainās likums, kas citēts prasmē, kuru varat rediģēt, ieteikumu jūsu datorā uzraksta Claude Code vai Codex, izmantojot jūsu abonementu. Tas saņem tiesību normas veco un jauno redakciju un skartās prasmes rindas.",
+    "running": "Jūsu datorā tiek rakstīts ieteikums par likuma izmaiņām",
+    "stopped": "Apturēts līdz rītdienai",
+    "title": "Rakstīt jūsu datorā ieteikumus, kad mainās likums"
   },
   "link": {
     "cancel": "Atcelt",
@@ -904,14 +973,18 @@
       "folder": "Mape",
       "task": "Uzdevums"
     },
+    "lastActive": "Pēdējoreiz aktīvs: {time}",
     "loadFailed": "Lietu neizdevās ielādēt.",
     "loadMore": "Ielādēt vairāk",
     "loadMoreFailed": "Vairāk ierakstu neizdevās ielādēt.",
     "newTask": "Jauns uzdevums",
+    "noDocuments": "Dokumentu vēl nav",
     "pauseTimer": "Apturēt taimeri",
+    "recentDocuments": "Nesenie dokumenti",
     "resumeTimer": "Turpināt taimeri",
     "retry": "Mēģināt vēlreiz",
     "scanDocument": "Skenēt dokumentu",
+    "showAll": "Rādīt visu",
     "startTimer": "Sākt taimeri",
     "status": {
       "cancelled": "Atcelts",
@@ -998,16 +1071,15 @@
     "addPerson": "Pievienot “{name}” kā personu",
     "archivedEmpty": "Nav arhivētu lietu.",
     "archivedMatters": "Arhivētās lietas",
+    "byClient": "Pēc klienta",
     "client": "Klients",
     "contactsFailed": "Kontaktus neizdevās ielādēt.",
     "create": "Izveidot",
     "createFailed": "Lietu neizdevās izveidot. Mēģiniet vēlreiz.",
     "duplicatesFailed": "Lietas ar līdzīgu nosaukumu neizdevās pārbaudīt.",
-    "emptyDescription": "Šeit tiks parādītas jūsu nesenās lietas.",
-    "emptyTitle": "Lietu vēl nav",
+    "emptyDescription": "Viss par viena klienta lietu vienuviet: dokumenti, termiņi, laiks un rēķini.",
     "findClient": "Atrast vai pievienot kontaktu",
     "groupBy": "Grupēt pēc",
-    "groupClient": "Klients",
     "loadFailed": "Jūsu lietas neizdevās ielādēt.",
     "name": "Lietas nosaukums",
     "newMatter": "Jauna lieta",
@@ -1026,12 +1098,38 @@
     "you": "Jūs"
   },
   "more": {
-    "timers": "Taimeri"
+    "timers": "Laiks"
   },
   "network": {
     "offline": "Bezsaistē · izmaiņas sinhronizēsies, kad būs savienojums"
   },
   "notifications": {
+    "cannotOpen": "Šo vienumu vairs nevar atvērt",
+    "empty": "Pagaidām nav paziņojumu",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> komentēja tērzēšanā",
+      "chatShared": "<bdi>{actorName}</bdi> kopīgoja ar jums tērzēšanu",
+      "comment": "<bdi>{actorName}</bdi> komentēja uzdevumu",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> nodeva jums vienumu",
+      "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",
+      "mention": "<bdi>{actorName}</bdi> pieminēja jūs komentārā",
+      "reportExportFailed": "Neizdevās eksportēt pārskatu",
+      "reportExportSucceeded": "Jūsu pārskats ir gatavs",
+      "requestAccepted": "<bdi>{actorName}</bdi> pieņēma jūsu pieprasījumu",
+      "requestDeclined": "<bdi>{actorName}</bdi> noraidīja jūsu pieprasījumu",
+      "requestReopened": "<bdi>{actorName}</bdi> atkārtoti atvēra jūsu pieprasījumu",
+      "taskAssigned": "<bdi>{actorName}</bdi> jums piešķīra uzdevumu"
+    },
+    "loadFailed": "Jūsu paziņojumus neizdevās ielādēt.",
+    "markAllRead": "Atzīmēt visus kā izlasītus",
+    "mute": {
+      "failed": "Izmaiņas netika saglabātas. Mēģiniet vēlreiz.",
+      "mute": "Izslēgt šī uzdevuma paziņojumus. Par pieminējumiem joprojām saņemsiet ziņu.",
+      "muted": "Izslēgts",
+      "unmute": "Izslēgts. Ieslēgt šī uzdevuma paziņojumus"
+    },
+    "newCount": "{count, plural, zero {# jaunu} one {# jauns} other {# jauni}}",
     "preferences": {
       "channel": {
         "email": "E-pasts",
@@ -1043,17 +1141,21 @@
           "description": "Kad jūsu organizācija publicē paziņojumu.",
           "title": "Paziņojumi organizācijai"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",
-          "title": "Apstiprinājumi"
+        "chatComment": {
+          "description": "Kad kāds komentē jūsu tērzēšanā vai pēc jūsu komentāra kopīgotā tērzēšanā.",
+          "title": "Komentāri tērzēšanās"
         },
-        "flowRunCompleted": {
-          "description": "Kad jūsu palaista darbplūsma tiek pabeigta.",
-          "title": "Pabeigtās darbplūsmas"
+        "chatShared": {
+          "description": "Kad kāds jums personīgi kopīgo tērzēšanu.",
+          "title": "Ar jums kopīgotās tērzēšanas"
         },
-        "flowRunFailed": {
-          "description": "Kad jūsu palaista darbplūsma neizdodas.",
-          "title": "Neizdevušās darbplūsmas"
+        "comment": {
+          "description": "Kad kāds komentē jūsu uzdevumu vai uzdevumu, kuru esat komentējis.",
+          "title": "Uzdevumu komentāri"
+        },
+        "inboxItemPassedOn": {
+          "description": "Kad kāds jums nodod vienumu.",
+          "title": "Jums nodotie vienumi"
         },
         "localRunLimitReset": {
           "description": "Kad programmēšanas aģents jūsu datorā var turpināt tērzēšanu, par kuru jautājāt.",
@@ -1071,6 +1173,18 @@
           "description": "Kad jūsu sāktais pārskata eksports ir gatavs.",
           "title": "Gatavie pārskatu eksporti"
         },
+        "requestAccepted": {
+          "description": "Kad kāds pieņem jūsu pieprasījumu.",
+          "title": "Pieņemtie pieprasījumi"
+        },
+        "requestDeclined": {
+          "description": "Kad kāds noraida jūsu pieprasījumu.",
+          "title": "Noraidītie pieprasījumi"
+        },
+        "requestReopened": {
+          "description": "Kad kāds atkārtoti atver jūsu pieprasījumu.",
+          "title": "Atkārtoti atvērtie pieprasījumi"
+        },
         "taskAssigned": {
           "description": "Kad kāds jums piešķir uzdevumu.",
           "title": "Piešķirtie uzdevumi"
@@ -1082,7 +1196,8 @@
       "saveFailed": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz.",
       "saveUnconfirmed": "Jūsu serveris neatbildēja, tāpēc šis iestatījums, iespējams, nav saglabāts. Ielādējiet no jauna, lai redzētu, kas ir saglabāts."
     },
-    "title": "Paziņojumi"
+    "title": "Paziņojumi",
+    "unreadLabel": "{count, plural, zero {# neizlasītu paziņojumu} one {# neizlasīts paziņojums} other {# neizlasīti paziņojumi}}"
   },
   "palette": {
     "noResults": "Nekas neatbilst “{query}”",
@@ -1152,7 +1267,6 @@
     "pdfFailed": "PDF neizdevās izveidot. Mēģiniet vēlreiz.",
     "removePage": "Noņemt {number}. lappusi",
     "rotatePage": "Pagriezt {number}. lappusi",
-    "save": "Saglabāt",
     "saveTitle": "Saglabāt lietā",
     "share": "Kopīgot",
     "shareFailed": "PDF neizdevās kopīgot. Mēģiniet vēlreiz.",
@@ -1185,6 +1299,8 @@
   },
   "settings": {
     "accountTitle": "Konts",
+    "betaLocalAgents": "Aģenti jūsu datorā",
+    "betaRequiresFeatures": "Vispirms ieslēdziet: {features}",
     "deleteAccount": "Dzēst kontu",
     "deleteAccountHint": "Atver jūsu kontu tīmeklī, kur varat to dzēst kopā ar visu, kas ir jūsu.",
     "dictationBuiltInMicrophone": "Vienmēr izmantot iPhone mikrofonu",
@@ -1196,6 +1312,7 @@
     "dictationEnabled": "Diktēšana šajā ierīcē",
     "dictationEnabledHint": "Parāda mikrofona pogu ziņojuma laukā šajā ierīcē.",
     "dictationLearnedDelete": "Dzēst stella apgūto",
+    "dictationLearnedDeleteMessage": "Tiek dzēsti visi no jūsu labojumiem apgūtie labojumi, arī tie, kas vēl tiek apgūti. Šo darbību nevar atsaukt.",
     "dictationLearnedEmpty": "Vēl nekas nav apgūts.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Ja diktēta vārda vai nosaukuma rakstību divreiz izlabojat vienādi, stella turpmākajos diktējumos to rakstīs tā. Tiek sinhronizēts ar jūsu citām ierīcēm; to redzat tikai jūs.",
@@ -1224,6 +1341,7 @@
     "dictationTranslateHint": "Labotais teksts tiek uzrakstīts šajā valodā neatkarīgi no tā, kādā valodā jūs diktējat.",
     "dictationTranslateOff": "Netulkot",
     "lockScreenTitle": "Bloķēšanas ekrāns",
+    "manageProfile": "Pārvaldīt profilu tīmeklī",
     "server": "Serveris",
     "signOut": "Atslēgties",
     "signOutFailed": "Neizdevās pabeigt izrakstīšanos. Mēģiniet vēlreiz.",
@@ -1250,24 +1368,31 @@
     "continueWithEmail": "Turpināt ar e-pastu",
     "continueWithGoogle": "Turpināt ar Google",
     "continueWithMicrosoft": "Turpināt ar Microsoft",
-    "continueWithSso": "Vienotā pierakstīšanās (SSO)",
+    "continueWithSso": "Turpināt ar SSO",
     "done": "Gatavs",
+    "email": "E-pasts",
     "errors": {
       "address": "Ievadiet https adresi, piemēram, stella.example.com.",
       "denied": "Pieslēgšanās netika apstiprināta.",
       "failed": "Pieslēgšanās netika pabeigta. Mēģiniet vēlreiz.",
       "unreachable": "Šajā adresē neatbildēja neviens stella serveris."
     },
-    "headline": "Skaidrība ikvienā lietā.",
     "options": "Pierakstīšanās iespējas",
+    "reason": "Lasiet un skenējiet dokumentus un jautājiet par tiem lietotnei stella.",
+    "scene": {
+      "matter": "Riverside nomas līguma pagarināšana",
+      "saved": "Saglabāts lietā",
+      "scan": "Parakstīts nomas līgums",
+      "scanDetail": "Skenēts, 4 lpp."
+    },
     "serverDescription": "Lietotne pierakstās stella. Norādiet citu serveri tikai tad, ja jūsu organizācijai ir savs.",
     "serverLabel": "Servera adrese",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Serveris",
     "sessionEnded": "Jūsu sesija ir beigusies. Pieslēdzieties vēlreiz.",
     "submit": "Pieslēgties",
-    "subtitle": "Dokumenti, tiesu prakse un pārskatīšana kontrolēti. Ar AI palīdzību.",
     "terms": "Turpinot jūs piekrītat mūsu <terms>pakalpojumu lietošanas noteikumiem</terms>.",
+    "title": "Jūsu lietas vienmēr pa rokai",
     "useStella": "Izmantot stella"
   },
   "signedFile": {
@@ -1296,7 +1421,7 @@
   "tabs": {
     "chat": "Tērzēšana",
     "close": "Aizvērt",
-    "law": "Tiesu prakse",
+    "law": "Juridiskā datubāze",
     "matters": "Lietas",
     "more": "Vairāk",
     "settings": "Iestatījumi",
@@ -1309,6 +1434,21 @@
     "assignFailed": "Uzdevumu neizdevās piešķirt. Mēģiniet vēlreiz.",
     "assignedTo": "Piešķirts",
     "cancel": "Atcelt",
+    "comments": {
+      "add": "Pievienot komentāru…",
+      "cannotBeUndone": "Šo darbību nevar atsaukt.",
+      "comment": "Komentārs",
+      "delete": "Dzēst komentāru",
+      "deleteFailed": "Komentārs netika izdzēsts. Mēģiniet vēlreiz.",
+      "deleteTitle": "Vai dzēst šo komentāru?",
+      "edit": "Rediģēt komentāru",
+      "edited": "Rediģēts",
+      "loadFailed": "Komentāri netika ielādēti.",
+      "noPerson": "Neviena ar šādu vārdu",
+      "peopleFailed": "Personu saraksts netika ielādēts.",
+      "saveFailed": "Komentārs netika saglabāts. Jūsu teksts joprojām ir šeit. Mēģiniet vēlreiz.",
+      "title": "Komentāri"
+    },
     "delete": "Dzēst uzdevumu",
     "deleteMessage": "Vai tiešām vēlaties dzēst “{name}”? Šo darbību nevar atsaukt.",
     "deleteTitle": "Vai dzēst uzdevumu?",
@@ -1331,11 +1471,9 @@
     },
     "dueOn": "termiņš {day}",
     "dueTitle": "Termiņš",
-    "emptyDescription": "Šeit parādīsies jums piešķirtie atvērtie uzdevumi.",
     "emptyFilteredDescription": "Šim filtram atbilstošie uzdevumi tiks parādīti šeit.",
     "emptyFilteredTitle": "Nav uzdevumu",
     "emptyTitle": "Nav atvērtu uzdevumu",
-    "filter": "Filtrs",
     "findMatter": "Meklēt lietu",
     "linked": "Saistītie vienumi",
     "loadFailed": "Jūsu uzdevumus neizdevās ielādēt.",
@@ -1346,11 +1484,12 @@
     "markedDone": "Uzdevums pabeigts",
     "matterTitle": "Lieta",
     "mattersFailed": "Jūsu lietas neizdevās ielādēt.",
-    "membersFailed": "Neizdevās ielādēt lietas dalībniekus.",
     "name": "Uzdevuma nosaukums",
     "newTask": "Jauns uzdevums",
+    "noAccess": "Nav piekļuves",
     "nobody": "Nav piešķirts",
     "openMatter": "Atvērt lietu",
+    "overdueOn": "Kavējas kopš {day}",
     "pickDescription": "Izvēlieties uzdevumu no saraksta, lai to redzētu šeit.",
     "pickTitle": "Izvēlieties uzdevumu",
     "priority": {
@@ -1388,17 +1527,18 @@
     "changeFailed": "Taimeri neizdevās mainīt. Mēģiniet vēlreiz.",
     "description": "Pie kā strādājat?",
     "discard": "Atmest",
+    "discardMessage": "Tas noņems taimeri un tā reģistrēto laiku, nesaglabājot laika ierakstu.",
+    "discardTitle": "Atmest šo taimeri?",
     "emptyDescription": "Sāciet taimeri ar + un beigās saglabājiet to kā laika ierakstu.",
     "emptyTitle": "Nav taimeru",
     "loadFailed": "Jūsu taimerus neizdevās ielādēt.",
     "matterTitle": "Lieta",
     "newTimer": "Jauns taimeris",
     "retry": "Mēģināt vēlreiz",
-    "save": "Saglabāt",
     "start": "Sākt",
     "startFailed": "Taimeri neizdevās sākt. Mēģiniet vēlreiz.",
     "startTimer": "Sākt taimeri",
-    "title": "Taimeri",
+    "title": "Laiks",
     "unavailable": "Jūsu organizācijā laika uzskaite nav ieslēgta."
   },
   "updates": {

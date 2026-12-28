@@ -9,6 +9,7 @@ import {
   auditLogs,
 } from "@/api/db/schema";
 import uploadSkill from "@/api/handlers/skills/upload";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -18,7 +19,7 @@ import { seedSkillExportScaling } from "@/api/tests/read-scaling/skill-export";
 
 testPostgresWriteWorkflow(
   uploadSkill,
-  "a member cannot install a pack for the team, and their own install stores its files without archiver metadata",
+  "a member cannot install a pack for the team, and their own install, also when it is sent twice, stores its files once without archiver metadata, in use at once",
   async (verify, databaseUrl) => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const {
@@ -48,6 +49,9 @@ testPostgresWriteWorkflow(
             session: { activeOrganizationId: organizationId },
             user: { id: userId },
             memberRole: sessionMemberRole("member"),
+            request: new Request("https://example.test/v1/skills/upload", {
+              method: "POST",
+            }),
             body: {
               scope,
               file: new File([buffer], "filing-review.zip", {
@@ -64,6 +68,8 @@ testPostgresWriteWorkflow(
                   userId: agentSkills.userId,
                   scope: agentSkills.scope,
                   origin: agentSkills.origin,
+                  enabled: agentSkills.enabled,
+                  publication: agentSkills.publication,
                   name: agentSkills.name,
                   body: agentSkills.body,
                 })
@@ -100,6 +106,7 @@ testPostgresWriteWorkflow(
             userId,
             scope: "private",
             origin: "authored",
+            ...INSTALLED_SKILL_USE,
             name: "Export scaling",
             body: "Read the references.",
           },
@@ -125,7 +132,8 @@ testPostgresWriteWorkflow(
               message: "Only admins and owners can install team skills",
             },
           },
-          retry: upload("private"),
+          retry: () => upload("private"),
+          replay: "stored-response",
           seededIds: [neighbor],
           created: (id) => ({
             skills: new Set([
@@ -135,6 +143,7 @@ testPostgresWriteWorkflow(
                 userId,
                 scope: "private",
                 origin: "upload",
+                ...INSTALLED_SKILL_USE,
                 name: "filing-review",
                 body: "Check the deadline.",
               },

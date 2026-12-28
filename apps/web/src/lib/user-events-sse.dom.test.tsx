@@ -1,19 +1,22 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { QueryKey, QueryMeta } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import {
   chatQueueChangedRealtimeEvent,
   chatRunsChangedRealtimeEvent,
   chatThreadsChangedRealtimeEvent,
+  lawSuggestionComputerChangedRealtimeEvent,
   newNotificationRealtimeEvent,
   RESOURCE_TYPE,
   resourceSetUpdatedRealtimeEvent,
   timersChangedRealtimeEvent,
 } from "@stll/api-contract";
+import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceMemberPreview } from "@/lib/workspaces/queries/workspace-member-previews";
 
@@ -50,15 +53,22 @@ class FakeEventSource extends EventTarget {
 }
 Object.assign(globalThis, { EventSource: FakeEventSource });
 
-const { act, cleanup, renderHook } = await import("@testing-library/react");
+const { act, cleanup, renderHook, waitFor } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, QueryObserver } =
   await import("@tanstack/react-query");
 const { activeChatRunsOptions } = await import("@/features/chat/active-runs");
+const { setChatConsult, takeChatConsult } =
+  await import("@/features/chat/chat-consult-store");
 const { chatKeys } = await import("@/features/chat/chat-query-contract");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { useChatDraftStore } = await import("@/lib/chat-draft-store");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
+const { lawSuggestionComputerOptions } =
+  await import("@/features/law-suggestions/law-suggestion-computer-query");
 const { timeTimersOptions } = await import("@/features/time-timers/queries");
 const { contactsKeys } = await import("@/lib/contacts/queries");
-const { notificationsOptions } =
+const { notificationsOptions, taskMuteStateOptions } =
   await import("@/lib/notifications/notification-queries");
 const { useUserEventRefreshes } = await import("./user-events-sse");
 const { taskDetailOptions, taskKeys } =
@@ -76,8 +86,10 @@ const { MEMBER_SESSION } =
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { readQueryResult } = await import("@/lib/errors/query-result");
 
+const originalFetch = globalThis.fetch;
 afterEach(() => {
   cleanup();
+  globalThis.fetch = originalFetch;
   FakeEventSource.opened.length = 0;
 });
 afterAll(async () => await unregisterDomEnvironment());
@@ -112,19 +124,30 @@ const mount = () => {
   const activeRuns = activeChatRunsOptions({
     activeOrganizationId: ORGANIZATION,
     userId: USER,
-  }).queryKey;
+  });
   // The history's pinned section: any grouped list of the reader's chats.
   const chatThreads = groupedChatThreadsOptions({
     activeOrganizationId: ORGANIZATION,
     pinState: "pinned",
     userId: USER,
-  }).queryKey;
+  });
   // One open chat's queue.
   const chatQueue = chatKeys.queue(ORGANIZATION, USER, "thread-one");
+  const taskMuteState = taskMuteStateOptions({
+    organizationId: ORGANIZATION,
+    taskId: "task-one",
+    userId: USER,
+    workspaceId: "matter-one",
+  }).queryKey;
+  queryClient.setQueryData(taskMuteState, { muteState: "unmuted" });
+  // What people said in one open chat.
+  const chatComments = [
+    ...chatKeys.commentLists(ORGANIZATION, USER),
+    "thread-one",
+  ];
   for (const key of [
-    activeRuns,
+    chatComments,
     chatQueue,
-    chatThreads,
     contactsList,
     otherFirmContacts,
   ]) {
@@ -139,7 +162,19 @@ const mount = () => {
     "2026-10-31",
   );
   const pendingApprovals = timeApprovalPendingOptions(ORGANIZATION, USER);
-  for (const { queryKey, meta } of [timers, matterTime, pendingApprovals]) {
+  const lawSuggestionComputer = lawSuggestionComputerOptions({
+    organizationId: ORGANIZATION,
+    userId: USER,
+  });
+  // Each query keeps its own `meta`: it names the owner a refresh must match.
+  for (const { queryKey, meta } of [
+    activeRuns,
+    chatThreads,
+    lawSuggestionComputer,
+    timers,
+    matterTime,
+    pendingApprovals,
+  ]) {
     queryClient.getQueryCache().build(queryClient, { queryKey, meta });
     // The placeholder is no real answer, so the key's data type is set aside.
     const placeholderKey: QueryKey = queryKey;
@@ -148,7 +183,7 @@ const mount = () => {
   // The notification refresh trims an infinite list to its first page.
   queryClient.setQueryData(notifications, {
     pages: [{ items: [], nextCursor: null, limit: 20, unreadCount: 0 }],
-    pageParams: [null],
+    pageParams: [undefined],
   });
   renderHook(
     () => useUserEventRefreshes({ organizationId: ORGANIZATION, userId: USER }),
@@ -163,15 +198,19 @@ const mount = () => {
   const isStale = (key: readonly unknown[]) =>
     queryClient.getQueryState(key)?.isInvalidated === true;
   return {
-    activeRuns,
+    activeRuns: activeRuns.queryKey,
+    chatComments,
     chatQueue,
-    chatThreads,
+    chatThreads: chatThreads.queryKey,
     contactsList,
     isStale,
+    lawSuggestionComputer: lawSuggestionComputer.queryKey,
     matterTime: matterTime.queryKey,
     notifications,
     otherFirmContacts,
     pendingApprovals: pendingApprovals.queryKey,
+    queryClient,
+    taskMuteState,
     timers: timers.queryKey,
   };
 };
@@ -195,13 +234,14 @@ test("an organization contact change refreshes that firm's contacts only", async
   expect(view.isStale(view.notifications)).toBe(false);
 });
 
-test("a notification event refreshes the notifications", async () => {
+test("a notification event refreshes the notifications and the mute of the open task", async () => {
   const view = mount();
   await act(async () => {
     FakeEventSource.opened.at(0)?.push(newNotificationRealtimeEvent());
   });
 
   expect(view.isStale(view.notifications)).toBe(true);
+  expect(view.isStale(view.taskMuteState)).toBe(true);
   expect(view.isStale(view.contactsList)).toBe(false);
 });
 
@@ -218,6 +258,80 @@ test("a chat run change refreshes the active runs, the chat lists, whose rows tu
   expect(view.isStale(view.contactsList)).toBe(false);
 });
 
+/** Answers the member's law suggestions, and counts how often they are read. */
+const lawSuggestionReads = () => {
+  let reads = 0;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { pathname } = new URL(new Request(input, init).url);
+      if (pathname.endsWith("/organization-settings/my-law-suggestions")) {
+        reads += 1;
+      }
+      return Response.json({ running: "running" });
+    },
+    { preconnect: () => undefined },
+  );
+  return () => reads;
+};
+
+test("a change of the member's law suggestions reads their answer only", async () => {
+  const reads = lawSuggestionReads();
+  const view = mount();
+  await act(async () => {
+    FakeEventSource.opened
+      .at(0)
+      ?.push(lawSuggestionComputerChangedRealtimeEvent());
+  });
+
+  // Nothing on the page asks for it.
+  await waitFor(() =>
+    expect(
+      view.queryClient.getQueryData(view.lawSuggestionComputer),
+    ).toMatchObject({ running: "running" }),
+  );
+  expect(reads()).toBe(1);
+  expect(view.isStale(view.notifications)).toBe(false);
+  expect(view.isStale(view.chatThreads)).toBe(false);
+});
+
+test("the member's law suggestions are read on their own event only, also as the first word of them", async () => {
+  const reads = lawSuggestionReads();
+  const client = createStreamClient();
+  const { queryKey } = lawSuggestionComputerOptions({
+    organizationId: ORGANIZATION,
+    userId: USER,
+  });
+  renderHook(
+    () => useUserEventRefreshes({ organizationId: ORGANIZATION, userId: USER }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  const stream = FakeEventSource.opened.at(0);
+  const elsewhere = async () =>
+    await act(async () => {
+      stream?.open();
+      for (const resource of [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER]) {
+        stream?.push(resourceSetUpdatedRealtimeEvent(resource));
+      }
+      stream?.drop();
+      stream?.open();
+    });
+  await elsewhere();
+  expect(client.getQueryState(queryKey)).toBeUndefined();
+
+  await act(async () => {
+    stream?.push(lawSuggestionComputerChangedRealtimeEvent());
+  });
+  await waitFor(() =>
+    expect(client.getQueryState(queryKey)?.status).toBe("success"),
+  );
+  await elsewhere();
+  expect(reads()).toBe(1);
+});
+
 test("a chat read or pin change refreshes the chat lists only", async () => {
   const view = mount();
   await act(async () => {
@@ -228,6 +342,181 @@ test("a chat read or pin change refreshes the chat lists only", async () => {
   expect(view.isStale(view.activeRuns)).toBe(false);
   expect(view.isStale(view.notifications)).toBe(false);
   expect(view.isStale(view.contactsList)).toBe(false);
+});
+
+test("a chat-threads change refreshes active shared chats, skips already-ended ones, drops inactive shared chat caches without wiping their drafts or consult state, and leaves owned chats fresh", async () => {
+  const view = mount();
+  const openSharedId = toChatThreadId("shared-open");
+  const endedSharedId = toChatThreadId("shared-ended");
+  const closedSharedId = toChatThreadId("shared-closed");
+  const ownedId = toChatThreadId("owned-open");
+
+  const openSharedKey = chatKeys.thread(ORGANIZATION, {
+    scope: "global",
+    threadId: openSharedId,
+    allowMissingThread: true,
+    contextKind: "active-file",
+  });
+  const endedSharedKey = chatKeys.thread(ORGANIZATION, {
+    scope: "global",
+    threadId: endedSharedId,
+    allowMissingThread: true,
+    contextKind: "plain",
+  });
+  const closedSharedRef = {
+    scope: "global" as const,
+    threadId: closedSharedId,
+  };
+  const closedSharedKey = chatKeys.thread(ORGANIZATION, {
+    ...closedSharedRef,
+    allowMissingThread: true,
+    contextKind: "plain",
+  });
+  const closedThreadKey = getChatThreadKey(closedSharedRef);
+  const closedSiblingKeys = [
+    chatKeys.messageRewrite(ORGANIZATION, closedSharedRef, "m-2", "rw-1"),
+    chatKeys.recap(ORGANIZATION, closedSharedRef, "m-2"),
+    chatKeys.suggestedPrompts(ORGANIZATION, closedSharedRef, "m-2"),
+    chatKeys.shares(ORGANIZATION, closedSharedRef),
+    chatKeys.draftMeta(ORGANIZATION, closedSharedRef),
+    chatKeys.answerSnapshot({
+      activeOrganizationId: ORGANIZATION,
+      userId: USER,
+      threadId: closedSharedId,
+      messageId: "m-2",
+      revision: 1,
+    }),
+    chatKeys.answerHistory({
+      activeOrganizationId: ORGANIZATION,
+      userId: USER,
+      threadId: closedSharedId,
+      messageId: "m-2",
+      revision: 1,
+    }),
+    chatKeys.threadTitle(ORGANIZATION, { threadId: closedSharedId }),
+    chatKeys.limitReminder(ORGANIZATION, USER, closedThreadKey),
+    chatKeys.queue(ORGANIZATION, USER, closedSharedId),
+    chatKeys.backgroundTasks(ORGANIZATION, USER, closedSharedId),
+    chatKeys.toolGrants(ORGANIZATION, USER, closedSharedId),
+    chatKeys.localFilesUndo(ORGANIZATION, USER, closedSharedId, "m-2"),
+    chatKeys.localRunStepOutput({
+      activeOrganizationId: ORGANIZATION,
+      userId: USER,
+      threadId: closedSharedId,
+      callId: "call-1",
+    }),
+  ];
+  const ownedKey = chatKeys.thread(ORGANIZATION, {
+    scope: "global",
+    threadId: ownedId,
+    allowMissingThread: true,
+    contextKind: "plain",
+  });
+
+  view.queryClient.setQueryData(openSharedKey, {
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    threadExists: true,
+    messages: [{ id: "m-1" }],
+  });
+  view.queryClient.setQueryData(endedSharedKey, {
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    threadExists: false,
+    messages: [],
+  });
+  view.queryClient.setQueryData(closedSharedKey, {
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    threadExists: true,
+    messages: [{ id: "m-2" }],
+  });
+  for (const siblingKey of closedSiblingKeys) {
+    view.queryClient.setQueryData(siblingKey, { cached: true });
+  }
+  setChatConsult(closedSharedRef, { workers: [] });
+  const attachment = {
+    type: "file" as const,
+    id: "att-1",
+    file: new File(["x"], "brief.docx"),
+    filename: "brief.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  };
+  useChatDraftStore.getState().setDraft(closedThreadKey, {
+    attachments: [attachment],
+    doc: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "My unsent draft note" }],
+        },
+      ],
+    },
+    updatedAt: 1,
+  });
+  view.queryClient.setQueryData(ownedKey, {
+    access: { type: CHAT_THREAD_ACCESS_TYPE.owner },
+    threadExists: true,
+    messages: [{ id: "m-3" }],
+  });
+
+  const openQueryFn = mock(async () => ({
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    threadExists: false,
+    messages: [],
+  }));
+  const endedQueryFn = mock(async () => ({
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    threadExists: false,
+    messages: [],
+  }));
+  const openObserver = new QueryObserver(view.queryClient, {
+    queryKey: openSharedKey,
+    queryFn: openQueryFn,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const endedObserver = new QueryObserver(view.queryClient, {
+    queryKey: endedSharedKey,
+    queryFn: endedQueryFn,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const unsubOpen = openObserver.subscribe(() => undefined);
+  const unsubEnded = endedObserver.subscribe(() => undefined);
+  try {
+    await act(async () => {
+      FakeEventSource.opened.at(0)?.push(chatThreadsChangedRealtimeEvent());
+    });
+
+    expect(openQueryFn).toHaveBeenCalledTimes(1);
+    expect(endedQueryFn).toHaveBeenCalledTimes(0);
+    expect(view.isStale(ownedKey)).toBe(false);
+    // All server-fetched cache entries for the inactive shared thread are
+    // dropped so reopening re-reads the server, while drafts, attachments, and
+    // consult state stay intact because a generic chat-threads event does not
+    // confirm sharing ended.
+    expect(view.queryClient.getQueryData(closedSharedKey)).toBeUndefined();
+    for (const siblingKey of closedSiblingKeys) {
+      expect(view.queryClient.getQueryData(siblingKey)).toBeUndefined();
+    }
+    expect(takeChatConsult(closedSharedRef)).toEqual({ workers: [] });
+    const preservedDraft = useChatDraftStore
+      .getState()
+      .getDraft(closedThreadKey);
+    expect(preservedDraft?.attachments).toEqual([attachment]);
+    expect(preservedDraft?.doc).toEqual({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "My unsent draft note" }],
+        },
+      ],
+    });
+  } finally {
+    unsubOpen();
+    unsubEnded();
+    setChatConsult(closedSharedRef, null);
+    useChatDraftStore.getState().clearDraft(closedThreadKey);
+  }
 });
 
 test("a queue change refreshes the open chats' queues only", async () => {
@@ -291,8 +580,11 @@ test("a reopen after a drop re-reads everything the stream keeps fresh", async (
   expect(view.isStale(view.activeRuns)).toBe(true);
   expect(view.isStale(view.chatThreads)).toBe(true);
   expect(view.isStale(view.chatQueue)).toBe(true);
+  expect(view.isStale(view.chatComments)).toBe(true);
   expect(view.isStale(view.notifications)).toBe(true);
+  expect(view.isStale(view.taskMuteState)).toBe(true);
   expect(view.isStale(view.contactsList)).toBe(true);
+  expect(view.isStale(view.lawSuggestionComputer)).toBe(true);
   expect(view.isStale(view.timers)).toBe(true);
   expect(view.isStale(view.otherFirmContacts)).toBe(false);
 });

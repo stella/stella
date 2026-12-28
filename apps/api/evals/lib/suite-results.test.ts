@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { assertProperty } from "@stll/property-testing";
-
-import { CSV_PARSE_STATUS, parseCSV } from "@/api/lib/csv";
+import { CSV_PARSE_STATUS, parseCSV } from "@stll/spreadsheet/csv";
 
 import { buildEvalFile } from "./harness";
 import type { EvalModelSummary } from "./harness";

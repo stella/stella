@@ -233,7 +233,7 @@ runs:
         mkdir -p "$PUBLISHED"
         # Variables named without a value pass from this step's environment,
         # so the key never appears on a command line or in an image.
-        container="$(docker create \
+        container="$(docker create --pull=never \
           -e POSTHOG_SOURCEMAP_PUBLISH -e POSTHOG_CLI_API_KEY -e POSTHOG_CLI_HOST \
           -e POSTHOG_CLI_PROJECT_ID -e STELLA_VERSION \
           "$IMAGE" bun apps/web/scripts/publish-sourcemaps.ts)"
@@ -284,7 +284,7 @@ runs:
         set -euo pipefail
         bash "${TOOLING_PATH}/scripts/retry.sh" docker pull --platform linux/arm64 "$PREVIOUS_IMAGE" >/dev/null
         bash "${TOOLING_PATH}/scripts/retry.sh" docker pull --platform linux/arm64 "$NEW_IMAGE" >/dev/null
-        container="$(docker create --platform linux/arm64 "$PREVIOUS_IMAGE")"
+        container="$(docker create --pull=never --platform linux/arm64 "$PREVIOUS_IMAGE")"
         trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
         mkdir -p "$RUNNER_TEMP/previous-web-assets"
         docker cp "$container:/app/apps/web/dist/client/." "$RUNNER_TEMP/previous-web-assets"

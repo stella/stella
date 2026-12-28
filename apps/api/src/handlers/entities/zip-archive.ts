@@ -3,7 +3,11 @@
 
 import { compareCodeUnit } from "@stll/collation";
 
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  sanitizeFilename,
+  stripInvisibleFormatting,
+  trimEndDotsAndSpaces,
+} from "@/api/lib/sanitize-filename";
 
 /** A folder descendant, with the fields needed to rebuild the tree. */
 export type ArchiveNode = {
@@ -18,6 +22,15 @@ type BuildArchivePathsArgs = {
   rootName: string;
   nodes: readonly ArchiveNode[];
 };
+
+/**
+ * A folder's name in the archive. Windows cannot make a folder whose name
+ * ends in a dot or a space.
+ */
+const folderSegment = (name: string): string =>
+  trimEndDotsAndSpaces(
+    sanitizeFilename(trimEndDotsAndSpaces(stripInvisibleFormatting(name))),
+  );
 
 // Deterministic archive entry order (id/name fields as stable sort keys, not
 // linguistic sorting) so the same subtree always streams identically.
@@ -69,7 +82,7 @@ export const buildArchivePaths = ({
   rootName,
   nodes,
 }: BuildArchivePathsArgs): Map<string, string> => {
-  const sanitizedRoot = sanitizeFilename(rootName);
+  const sanitizedRoot = folderSegment(rootName);
   const orderedNodes = nodes.toSorted(compareArchiveNode);
 
   const nodeById = new Map<string, ArchiveNode>();
@@ -93,9 +106,8 @@ export const buildArchivePaths = ({
       return sanitizedRoot;
     }
     resolving.add(id);
-    const sanitizedSegment = sanitizeFilename(node.name);
     if (node.kind !== "folder") {
-      const path = `${resolve(node.parentId)}/${sanitizedSegment}`;
+      const path = `${resolve(node.parentId)}/${sanitizeFilename(node.name)}`;
       resolving.delete(id);
       paths.set(id, path);
       return path;
@@ -104,7 +116,7 @@ export const buildArchivePaths = ({
     const seenSegments =
       seenFolderSegmentsByParentId.get(node.parentId) ?? new Set();
     seenFolderSegmentsByParentId.set(node.parentId, seenSegments);
-    const segment = uniqueSegment(seenSegments, sanitizedSegment);
+    const segment = uniqueSegment(seenSegments, folderSegment(node.name));
     const path = `${resolve(node.parentId)}/${segment}`;
     resolving.delete(id);
     paths.set(id, path);

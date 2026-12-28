@@ -6,21 +6,20 @@ import type { OwnedCallsResult } from "@stll/api-contract/ai-execution";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
-  createRewriteDeadline,
   type FileChange,
   type FileSnapshot,
   requestSkillChanges,
 } from "@/api/lib/agent-skills/file-changes";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { skillStateQuery } from "@/api/lib/agent-skills/skill-folder";
 import {
   readSkillSnapshot,
   validateSkillPreview,
 } from "@/api/lib/agent-skills/skill-snapshot";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   createCompletionSession,
   type CustomerCompletionDeps,
@@ -28,6 +27,7 @@ import {
   type CustomerTextDeps,
   generateCustomerText,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -36,19 +36,41 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import {
   deadlineCutOf,
   ModelDeadlineExceededError,
 } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const REWRITE_PROMPT_MAX_CHARS = 2000;
 const REWRITE_MAX_OUTPUT_TOKENS = 8192;
+
+/** The files of the skill a preview handed to the model. */
+const previewReadEvent = ({
+  skillId,
+  path,
+  readPaths,
+}: {
+  skillId: SafeId<"agentSkill">;
+  path: string;
+  readPaths: ReadonlySet<string>;
+}) => ({
+  action: AUDIT_ACTION.ACCESS,
+  resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+  resourceId: skillId,
+  metadata: { path, operation: "preview", readPaths: [...readPaths] },
+});
 
 const rewriteSkillResourceParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -56,7 +78,10 @@ const rewriteSkillResourceParamsSchema = v.object({
 
 const rewriteSkillResourceBodySchema = v.object({
   preview: v.optional(
-    v.strictObject({ expectedUpdatedAt: expectedUpdatedAtSchema }),
+    v.strictObject({
+      expectedCopyVersion: expectedCopyVersionSchema,
+      state: skillStateQuery(),
+    }),
   ),
   path: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
   prompt: v.pipe(
@@ -67,7 +92,7 @@ const rewriteSkillResourceBodySchema = v.object({
 });
 
 type RewriteResult = OwnedCallsResult<{
-  updatedAt: Date;
+  copyVersion: string;
   path: string;
   content: string;
   changes: FileChange[];
@@ -79,10 +104,11 @@ const config = {
   description:
     "Rewrite one file of an agent skill with the model, from a free-text " +
     "instruction and the file's current content. Returns the proposed " +
-    "content without saving it: persist it with skills.resources.update, passing the returned updatedAt as expectedUpdatedAt. " +
-    "For a file change set including moves and splits, pass preview.expectedUpdatedAt from skills.get. Review all returned changes before skills.resources.changes.create. Consumes AI usage.",
+    "content without saving it: persist it with skills.resources.update, passing the returned copyVersion as expectedCopyVersion. " +
+    "For a file change set including moves and splits, pass preview.expectedCopyVersion from skills.get. Review all returned changes before skills.resources.changes.create. Consumes AI usage.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: {
     type: "capability",
     reason: "agent_tool_authoring",
@@ -122,6 +148,10 @@ const rewriteResource = (
   return Result.ok(resource);
 };
 
+/** The turns of the review spent the time, so the model answered too late. */
+const tooLate = (deadlineMs: number) =>
+  new ModelDeadlineExceededError({ deadlineMs });
+
 /**
  * The handler, with where its completion runs supplied: the running service
  * passes `customerCompletionDeps`; a proof passes a fake computer.
@@ -140,28 +170,23 @@ export const createRewriteSkillResource = (
       body,
       memberRole,
       params,
+      request,
       safeDb,
       session,
       user,
       getOrgAISettings,
     }) {
-      const remaining = createRewriteDeadline();
+      // All turns share the allowance.
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const {
         managedAIResidency,
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
+      } = aiWorkSettings(await getOrgAISettings());
 
       if (!body.preview) {
         yield* Result.await(
@@ -180,8 +205,9 @@ export const createRewriteSkillResource = (
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
           userId: user.id,
-          expectedUpdatedAt: body.preview?.expectedUpdatedAt,
+          expectedCopyVersion: body.preview?.expectedCopyVersion,
           resourcePath: body.preview ? undefined : body.path,
+          state: body.preview?.state ?? "draft",
         }),
       );
       yield* requireEditableSkillOrigin(snapshot.skill.origin);
@@ -194,7 +220,7 @@ export const createRewriteSkillResource = (
           safeDb,
           serviceTier: "standard",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("organization"),
         },
         feature: "skills.rewrite_resource",
         modelTask: "short-text",
@@ -208,9 +234,11 @@ export const createRewriteSkillResource = (
       const generate = async (
         prompt: string,
       ): Promise<Result<{ text: string }, HandlerError>> => {
-        const budget = remaining();
-        if (Result.isError(budget)) {
-          return budget;
+        const deadline = budget
+          .remaining()
+          .mapError(() => tooLate(REQUEST_WORK_LIMIT_MS));
+        if (Result.isError(deadline)) {
+          return deadline;
         }
         return await Result.tryPromise({
           try: async () =>
@@ -219,12 +247,14 @@ export const createRewriteSkillResource = (
                 userId: user.id,
                 dataClass: "customer",
                 admission: configuredModelAdmission({ modelAdmission }),
-                deadlineMs: budget.value,
+                deadlineMs: deadline.value,
                 finishPolicy: "require-complete",
                 maxOutputTokens: REWRITE_MAX_OUTPUT_TOKENS,
                 task: "short-text",
                 serviceTier: "standard",
                 orgAIConfig,
+                orgAIConfigStatus,
+                storedChat: null,
                 managedAIResidency,
                 organizationId: session.activeOrganizationId,
                 // Root-scoped handler: no workspace id is available here.
@@ -245,14 +275,17 @@ export const createRewriteSkillResource = (
               },
             ),
           catch: (cause) => {
-            const timeout =
+            const answered =
+              cause instanceof ActionUnavailableError ||
               cause instanceof ModelDeadlineExceededError
                 ? cause
                 : deadlineCutOf(cause);
-            if (timeout) {
-              return timeout;
+            if (answered) {
+              return answered;
             }
-            const left = remaining();
+            const left = budget
+              .remaining()
+              .mapError(() => tooLate(REQUEST_WORK_LIMIT_MS));
             if (Result.isError(left)) {
               return left.error;
             }
@@ -266,7 +299,7 @@ export const createRewriteSkillResource = (
           },
         });
       };
-      const updatedAt = snapshot.skill.updatedAt;
+      const { copyVersion } = snapshot;
       if (body.preview) {
         const readPaths = new Set<string>();
         const review = await requestSkillChanges({
@@ -276,27 +309,21 @@ export const createRewriteSkillResource = (
           files: snapshot.files,
           path: resource.path,
           instruction: body.prompt.trim(),
-          updatedAt: updatedAt.toISOString(),
+          copyVersion,
           generate,
         });
+        const { skillId } = params;
+        const event = previewReadEvent({ skillId, path: body.path, readPaths });
         yield* Result.await(
-          safeDb(async (tx) => {
-            await recordAuditEvent(tx, {
-              action: AUDIT_ACTION.ACCESS,
-              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-              resourceId: params.skillId,
-              metadata: {
-                path: body.path,
-                operation: "preview",
-                readPaths: [...readPaths],
-              },
-            });
-          }),
+          budget.finish(
+            async () =>
+              await safeDb(async (tx) => await recordAuditEvent(tx, event)),
+          ),
         );
         const proposed = yield* review;
         const changes = yield* validateSkillPreview(snapshot, proposed);
         return Result.ok({
-          updatedAt,
+          copyVersion,
           path: resource.path,
           content: resource.content,
           changes,
@@ -318,7 +345,7 @@ export const createRewriteSkillResource = (
 
       const rewritten = yield* validateRewrite(generation.value.text);
       return Result.ok({
-        updatedAt,
+        copyVersion,
         changes: [],
         content: rewritten,
         path: resource.path,

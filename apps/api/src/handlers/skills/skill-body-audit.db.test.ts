@@ -141,7 +141,7 @@ describe("skill body audit rows", () => {
         audit: recordAuditEvent,
         params: { skillId },
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           body: NEW_BODY,
         },
       }),

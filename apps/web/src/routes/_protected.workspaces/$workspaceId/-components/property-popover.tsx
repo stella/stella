@@ -1,7 +1,7 @@
 import { useOptimistic, useRef, useState, useTransition } from "react";
 
 import { useSelector } from "@tanstack/react-form";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { PROPERTY_SORT_KINDS } from "@stll/api-contract";
@@ -37,7 +37,6 @@ import { PropertyPopoverTrigger } from "@/components/workspaces/properties/share
 import { SortProperty } from "@/components/workspaces/properties/sort-property";
 import { ALL_SORT_DIRECTIONS_AVAILABLE } from "@/components/workspaces/properties/sort-property.logic";
 import type { TableHeader } from "@/components/workspaces/table/types";
-import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -293,28 +292,23 @@ export const PropertyPopover = ({
     setImmediateDeps(nextDependencies);
     startDepsTransition(async () => {
       applyDependencyReplacement({ index, next });
-      try {
-        await updateProperty.mutateAsync({
-          workspaceId,
-          propertyId: id,
-          name,
-          content,
-          tool: { ...tool, dependencies: nextDependencies },
-        });
+      // A save that fails is reported where it is sent.
+      const saved = await Result.tryPromise(
+        async () =>
+          await updateProperty.mutateAsync({
+            workspaceId,
+            propertyId: id,
+            expectedUpdatedAt: property.updatedAt ?? property.createdAt,
+            name,
+            content,
+            tool: { ...tool, dependencies: nextDependencies },
+          }),
+      );
+      if (dependencyGenerationRef.current === generation) {
+        setImmediateDeps(null);
+      }
+      if (Result.isOk(saved)) {
         detached(startWorkflow(), "property-popover.start-workflow");
-      } catch (error) {
-        getAnalytics().captureError(error, {
-          fingerprintKey: "PropertyPopover.replaceDependency:failure",
-          scope: {
-            type: "handler",
-            handlerId: "PropertyPopover.replaceDependency:failure",
-          },
-        });
-        notifyUserError(error, t("errors.actionFailed"));
-      } finally {
-        if (dependencyGenerationRef.current === generation) {
-          setImmediateDeps(null);
-        }
       }
     });
   };
@@ -338,27 +332,27 @@ export const PropertyPopover = ({
           title: t("workspaces.workflow.startedSuccessfully"),
           type: "success",
         });
-        return;
+        break;
       case "already-running":
         stellaToast.add({
           title: t("common.running"),
           type: "info",
         });
-        return;
+        break;
       case "skipped":
         stellaToast.add({
           title: t("workspaces.workflow.noFieldsToProcess"),
           type: "info",
         });
-        return;
+        break;
       case "ai-unavailable":
         // Running a column is an explicit request, so say why nothing
         // happened; the side-effect call sites stay quiet on this one.
         notifyUserProblem("workflow-start", t("errors.failedToStartWorkflow"));
-        return;
+        break;
       case "failed":
         // Already reported by `useStartWorkflow`, error included.
-        return;
+        break;
       default: {
         status satisfies never;
         panic(`Unhandled workflow start status: ${String(status)}`);
@@ -471,7 +465,10 @@ export const PropertyPopover = ({
                   });
                   return (
                     <CapabilityAction
-                      action={{ capability: "ai" }}
+                      action={{
+                        capability: "ai",
+                        actionKind: "workflow.start",
+                      }}
                       surface="control"
                       key={action}
                     >

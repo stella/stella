@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -7,11 +8,12 @@ import {
   courtListenerClusterReference,
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import type { DocumentAst, Inline } from "@stll/legal-ast/document-ast";
 import { CorpusDocumentLanguageUndeclaredError } from "@stll/legal-morphology/corpus-language";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -44,12 +46,16 @@ import type {
   CaseLawProjectionInput,
   LegislationV2ProjectionInput,
 } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
-import { caseLawProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  caseLawProjectionInputFromCanonical,
+  legislationProjectionRow,
+} from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   CORPUS_PROJECTION_APPEND_MAX_REVISION_BYTES,
   CORPUS_PROJECTION_APPEND_MAX_SINGLE_REVISION_BYTES,
   planCorpusProjectionAppendRequests,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { deriveCorpusProjectionRow } from "@/api/lib/legal-search/corpus-index-projection-row";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -68,6 +74,7 @@ const CASE_LAW_INPUT = {
   redacted: false,
   listingOnly: false,
   retired: false,
+  courtSentences: [],
   provisionKeys: [],
   rankingSignals: {
     citationAuthorityBucket: 0,
@@ -624,6 +631,30 @@ test("v7 writes a headnote and a classification to their own fields", () => {
   // field it could not fill is a field it does not emit.
   expect("headnote_stem" in (document ?? {})).toBe(true);
   expect("keywords_stem" in (document ?? {})).toBe(false);
+});
+
+test("a court's own sentences are searched as the headnote, never as the text", () => {
+  const documentOf = (courtSentences: string[], legalSentence?: string) =>
+    buildCaseLawProjectionDocuments({
+      manifest: CORPUS_INDEX_MANIFESTS.case_law_v7,
+      input: {
+        ...CASE_LAW_INPUT,
+        metadata: legalSentence === undefined ? {} : { legalSentence },
+        courtSentences,
+      },
+      payload: { text: "Odůvodnění", ast: null },
+      revision: REVISION,
+      projectionEpoch: 1n,
+    }).at(0);
+
+  expect(documentOf(["First.", "Second."])).toMatchObject({
+    headnote: "First.\n\nSecond.",
+    text: "Odůvodnění",
+  });
+  expect(documentOf(["First.", "Second."], "First.")).toMatchObject({
+    headnote: "First.\n\nSecond.",
+  });
+  expect("headnote" in (documentOf([]) ?? {})).toBe(false);
 });
 
 test("v6 prefers a marked apparatus paragraph to a metadata key", () => {
@@ -1194,13 +1225,46 @@ test("a statute in a language its country does not declare is refused where stem
   ).toBe(true);
 });
 
-test("legislation v4 writes each status of the vocabulary as stored and no other", () => {
+test("legislation v4 writes every indexed status and no other", () => {
   for (const status of LEGISLATION_DOCUMENT_STATUSES) {
-    const [document] = buildLegislationV4({
-      ...LEGISLATION_INPUT,
-      status,
-    }).unwrap();
-    expect(document?.["status"]).toBe(status);
+    const project = (
+      claimCutoff: string | null,
+      versionValidTo: string | null = null,
+    ) => {
+      const row = legislationProjectionRow({
+        ...LEGISLATION_INPUT,
+        documentId: toSafeId<"legislationDocument">(
+          LEGISLATION_INPUT.documentId,
+        ),
+        sourceId: toSafeId<"legislationSource">(LEGISLATION_INPUT.sourceId),
+        sourceDescriptor: null,
+        status,
+        claimCutoff,
+        versionValidTo,
+      });
+      const outcome = deriveCorpusProjectionRow(
+        CORPUS_INDEX_MANIFESTS.legislation_v4,
+        row,
+      );
+      if (outcome.type !== "upsert") {
+        return panic("Expected an indexed version");
+      }
+      const [document] = buildLegislationV4(outcome.input).unwrap();
+      expect(document?.["status"]).toBe(outcome.input.status);
+      if (claimCutoff === null || versionValidTo !== null) {
+        expect(document?.["status"]).toBe(status);
+      }
+      return outcome.descriptor.fingerprint;
+    };
+    const initial = project(null);
+    const limited = project("2026-03-01");
+    expect(limited === initial).toBe(
+      status !== "current" && status !== "historical",
+    );
+    expect(project("2026-04-01")).toBe(limited);
+    expect(project("2026-03-01", "2026-05-01")).toBe(
+      project(null, "2026-05-01"),
+    );
   }
   expect(() =>
     buildLegislationV4({ ...LEGISLATION_INPUT, status: "omitted" }),
@@ -1359,6 +1423,7 @@ test("a key set at the cap fits a passage and one past it is refused", () => {
       manifest: CORPUS_INDEX_MANIFESTS.case_law_v9,
       input: {
         ...DATED_CASE_LAW_INPUT,
+        courtSentences: [],
         provisionKeys: [...atCap, "one past the cap"],
       },
       payload: { text: "Právní věta", ast: null },
@@ -1425,7 +1490,10 @@ test("edition passages stay searchable under one decision with a primary opening
     furtherEditions: [
       {
         sourceRowId: "22",
-        blocks: [alternate, { ...primary, id: "b4", anchorId: "b4" }],
+        blocks: [
+          { ...alternate, plainText: "stale" },
+          { ...primary, id: "b4", anchorId: "b4" },
+        ],
       },
     ],
   } satisfies DocumentAst;
@@ -1454,14 +1522,54 @@ test("edition passages stay searchable under one decision with a primary opening
   expect(documents.at(1)?.headnote).toBeUndefined();
   expect(documents.at(0)?.decision_terms).toBe(documents.at(0)?.text_stem);
 
-  const project = (document: DocumentAst) =>
+  const project = (document: DocumentAst, text: string = primary.plainText) =>
     buildCaseLawProjectionDocuments({
       manifest: CORPUS_INDEX_MANIFESTS.case_law_v13,
       input: US_DECISION,
-      payload: { text: primary.plainText, ast: document },
+      payload: { text, ast: document },
       revision: REVISION,
       projectionEpoch: 41n,
     });
+  const fallback = "See 28 U.S.C. § 1331.";
+  for (const block of [
+    { ...primary, role: "case-number" },
+    { ...headnote, inlines: [] },
+    { type: "image", id: "img", anchorId: "img", src: "figure", plainText: "" },
+  ] satisfies DocumentAst["blocks"]) {
+    const copy = project({ ...SUMMARY_AST, blocks: [block] }, fallback);
+    expect(copy.at(0)?.provision_keys).toEqual(["28 U.S.C. 1331|s1331"]);
+    expect(copy.at(0)?.headnote).toBeUndefined();
+    expect(copy.at(-1)?.text).toBe(fallback);
+  }
+  const note = { type: "footnote", label: "5", noteId: "5" } as const;
+  const call = {
+    type: "link",
+    href: "#b2",
+    children: [{ type: "text", text: "5" }],
+  } satisfies Inline;
+  const rows = [[{ plainText: "stale", inlines: [call] }]];
+  const stale = {
+    ...ast,
+    blocks: [
+      {
+        ...headnote,
+        plainText: "av čl. III",
+        inlines: [
+          { type: "text", text: "a v čl. III" },
+          { type: "line-break" },
+          { type: "text", text: "R O Z S U D E K" },
+        ],
+      },
+      { type: "table", id: "t", anchorId: "t", plainText: "old", rows },
+      { ...primary, plainText: "old", note },
+    ],
+  } satisfies DocumentAst;
+  const original = structuredClone(stale);
+  const [opening, printing] = project(stale);
+  expect(stale).toEqual(original);
+  expect(opening?.text).toBe("a v čl. III\nROZSUDEK\n\n[5]\n\nOdůvodnění");
+  expect(opening?.headnote).toBe("a v čl. III\nROZSUDEK");
+  expect(printing?.text).toBe(documents.at(1)?.text);
   const rebuilt = project(ast);
   expect(rebuilt.at(0)).toEqual(project(SUMMARY_AST).at(0));
   expect(rebuilt.at(1)).toMatchObject({
@@ -1803,7 +1911,7 @@ test("the comparison twin writes v11's documents, marked with their generation",
   });
   expect(v12.decisionTerms).toEqual(v11.decisionTerms);
   expect(v12.documents).toEqual(
-    v11.documents.map((document) => ({
+    v11.documents.map(({ text_sha256: _digest, ...document }) => ({
       ...document,
       [PROJECTION_GENERATION_FIELD]: "case_law_v12",
     })),
@@ -1860,7 +1968,7 @@ const US_DECISION = {
 } as const satisfies CaseLawProjectionInput;
 
 test("a generation writes a passage kind, a copy epoch and an identifier exactly where its mapping holds them", () => {
-  const ownOfV13 = ["passage_kind", "epoch"];
+  const ownOfV13 = ["passage_kind", "epoch", "text_sha256"];
   const leftOutOfV13 = ["case_number", "ecli"];
   const written = [...ownOfV13, ...leftOutOfV13];
   for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
@@ -1937,6 +2045,7 @@ test("case_law_v13 writes what v11 writes for the decision, beside its own field
         [PROJECTION_GENERATION_FIELD]: "case_law_v13",
         passage_kind: document.is_opening ? "opening" : "body",
         epoch: 3,
+        text_sha256: sha256Hex(document.text),
       }),
     ),
   );

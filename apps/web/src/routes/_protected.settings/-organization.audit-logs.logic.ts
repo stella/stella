@@ -68,3 +68,54 @@ export const resolveAuditResourceTypeFilter = (
   }
   return { type: "unmatched" };
 };
+
+type AuditLogDay<Entry> = { day: string; entries: readonly Entry[] };
+
+/** The entries under the days they fell on, in the order the log lists them. */
+export const groupAuditLogDays = <Entry>(
+  entries: readonly Entry[],
+  dayOf: (entry: Entry) => string,
+): readonly AuditLogDay<Entry>[] =>
+  [...Map.groupBy(entries, dayOf)].map(([day, dayEntries]) => ({
+    day,
+    entries: dayEntries,
+  }));
+
+type AuditRunEntry = {
+  action: string;
+  actor: string;
+  performerType: string;
+  resourceId: string;
+  resourceType: string;
+  userId: string | null;
+};
+
+/** One row of the log: an entry, or several alike that follow each other. */
+export type AuditLogRun<Entry> = readonly [Entry, ...Entry[]];
+
+const isSameActivity = (a: AuditRunEntry, b: AuditRunEntry) =>
+  a.userId === b.userId &&
+  a.actor === b.actor &&
+  a.performerType === b.performerType &&
+  a.action === b.action &&
+  a.resourceType === b.resourceType &&
+  a.resourceId === b.resourceId;
+
+/**
+ * Neighbouring entries of one person doing one thing to one item, together.
+ * Every entry stays in exactly one run, in the log's order.
+ */
+export const groupAuditLogRuns = <Entry extends AuditRunEntry>(
+  entries: readonly Entry[],
+): readonly AuditLogRun<Entry>[] => {
+  const runs: [Entry, ...Entry[]][] = [];
+  for (const entry of entries) {
+    const run = runs.at(-1);
+    if (run !== undefined && isSameActivity(run[0], entry)) {
+      run.push(entry);
+    } else {
+      runs.push([entry]);
+    }
+  }
+  return runs;
+};

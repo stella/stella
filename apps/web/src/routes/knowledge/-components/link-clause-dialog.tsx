@@ -39,8 +39,8 @@ import { toAPIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
+  allClausesOptions,
   clauseCategoriesOptions,
-  clausesOptions,
   templateClausesOptions,
   templatePreviewOptions,
 } from "@/lib/knowledge/queries";
@@ -145,7 +145,7 @@ export const LinkClauseDialog = ({
     isLoading: clausesLoading,
     isError: clausesError,
   } = useQuery({
-    ...clausesOptions(activeOrganizationId, { limit: 200 }),
+    ...allClausesOptions(activeOrganizationId),
     enabled: open,
   });
 
@@ -470,7 +470,10 @@ export const LinkClauseDialog = ({
                 }
                 value={selectedVariantId ?? ""}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger
+                  aria-label={t("clauses.variant")}
+                  className="w-full"
+                >
                   <SelectValue placeholder={t("clauses.variantDefault")} />
                 </SelectTrigger>
                 <SelectPopup>
@@ -519,7 +522,10 @@ export const LinkClauseDialog = ({
               }
               value={slotValue ?? SLOT_VALUE_NONE}
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger
+                aria-label={t("clauses.slotName")}
+                className="w-full"
+              >
                 <SelectValue placeholder={t("clauses.slotNone")} />
               </SelectTrigger>
               <SelectPopup>

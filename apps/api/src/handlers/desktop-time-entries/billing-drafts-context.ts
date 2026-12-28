@@ -64,7 +64,6 @@ export const BILLING_DRAFT_CONTEXT_LIMITS = {
   earlierEntries: 200,
   candidateMatters: 20,
   promptCharacters: 100_000,
-  timeoutMs: 60_000,
   codeNames: DESKTOP_BILLING_DRAFT_LIMITS.codeNames,
 } as const;
 

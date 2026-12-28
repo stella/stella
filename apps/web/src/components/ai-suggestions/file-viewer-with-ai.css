@@ -55,21 +55,56 @@
   bottom: var(--document-panel-bottom-inset, 0px) !important;
 }
 
+/* On a page one file fills (`pageDockedComposer`) the stack is part of the
+ * scrolling page and sticks to its bottom edge. It takes its own room there,
+ * at whatever height it has, so nothing is reserved for it and no veil is
+ * needed: its ground is the page's. */
+[data-page-docked-composer="docked"]
+  [data-file-viewer-ai]
+  > [data-slot="docked-chat-column"] {
+  position: sticky;
+  inset-block-end: 0;
+  margin-block-start: auto;
+  padding-block: 0.5rem 0.875rem;
+  background: var(--background);
+  pointer-events: auto;
+}
+
+[data-page-docked-composer="docked"] [data-slot="composer-veil"] {
+  display: none;
+}
+
+[data-page-docked-composer="docked"]
+  [data-file-viewer-ai]
+  [data-docked-composer-clearance] {
+  padding-block-end: 1.5rem;
+}
+
+/* Text brought into view stops above the stack. Only while the text has the
+ * cursor: typing in the stack itself must not move the page. */
+[data-page-docked-composer="docked"]:has(
+  [data-file-viewer-ai]
+    :is(.md-editor, [data-docked-composer-clearance]):focus-within
+) {
+  scroll-padding-block-end: calc(var(--page-composer-height, 0px) + 3rem);
+}
+
 /* A legal reader scrolls its own paper rather than Folio's viewport. Reserve
- * the same trailing space so the last paragraph can clear the composer stack
- * instead of resting under it. Box-sizing keeps the reserve inside the paper's
- * min-height, so a short document gains no scrollbar from it. Both slots,
- * because a decision reader draws its paper and a statute reader does not;
- * :is() keeps the reserve single on a column that is both. A paper inside a
- * column is an excerpt the column lays out (a provision's wording above its
- * citing decisions), not the end of the scroll: the column already reserves
- * the space, so the excerpt takes none and no gap opens under it. */
+ * the height the composer stack publishes, a notice above its bar included, so
+ * the last paragraph can clear the stack instead of resting under it.
+ * Box-sizing keeps the reserve inside the paper's min-height, so a short
+ * document gains no scrollbar from it. Both slots, because a decision reader
+ * draws its paper and a statute reader does not; :is() keeps the reserve
+ * single on a column that is both. A paper inside a column is an excerpt the
+ * column lays out (a provision's wording above its citing decisions), not the
+ * end of the scroll: the column already reserves the space, so the excerpt
+ * takes none and no gap opens under it. */
 [data-file-viewer-ai]
   :is(
     .reader-paper:not([data-slot="reader-document-column"] *),
     [data-slot="reader-document-column"]
   ) {
-  padding-block-end: 8rem;
+  padding-block-end: max(8rem, var(--document-panel-bottom-inset, 0px));
 }
 
 /* Folio's native suggested mode must remain legible over authored DOCX

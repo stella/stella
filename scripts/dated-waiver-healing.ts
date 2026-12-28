@@ -29,6 +29,7 @@ import {
   type RemovalAssessment,
 } from "./dated-waiver-fix-task";
 import {
+  AUTOMATIC_REMOVAL_ALLOWED,
   createDocumentationPhase,
   createProbeBudget,
   type CutOffProbe,
@@ -727,10 +728,13 @@ const probeEntry = async ({
     if (isolated) {
       prepareProbeInputs(root, checkout);
     }
+    const isRemovable = AUTOMATIC_REMOVAL_ALLOWED[entry.kind];
     const prepared = Result.try(() =>
-      removeWaiver(entry, (source) =>
-        readFileSync(path.join(checkout, source), "utf-8"),
-      ),
+      isRemovable
+        ? removeWaiver(entry, (source) =>
+            readFileSync(path.join(checkout, source), "utf-8"),
+          )
+        : [],
     );
     if (Result.isError(prepared)) {
       return {
@@ -814,7 +818,13 @@ const probeEntry = async ({
         ? `https://github.com/stella/stella/actions/runs/${process.env["GITHUB_RUN_ID"]}`
         : "local",
     };
-    return { status: result.status, evidence, files, baseFiles };
+    // A waiver only a person removes stays a task, with the probe's own answer.
+    return {
+      status: isRemovable ? result.status : "red",
+      evidence,
+      files,
+      baseFiles,
+    };
   } finally {
     if (isolated) {
       checkedGit(["worktree", "remove", "--force", checkout]);

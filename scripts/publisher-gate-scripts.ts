@@ -27,8 +27,24 @@ import {
   walk,
 } from "../packages/scripts/src/syntax-tree.ts";
 
-const GATE_HOOK =
+export const PUBLISHER_GATE_HOOK =
   "packages/case-law-ingestion-core/src/publisher-request-gate-hook.ts";
+/**
+ * The module that owns the shared publisher gate. Loading it registers
+ * nothing: each process calls the registration once, and the gate hook refuses
+ * every publisher request until then.
+ */
+export const PUBLISHER_GATE_INSTALLER =
+  "apps/api/src/lib/rate-limit/publisher-request-gate.ts";
+
+/** Bundles that register from the module that starts their paced command. */
+export const PUBLISHER_GATE_REGISTRARS: ReadonlyMap<string, string> = new Map([
+  [
+    "apps/legal-atlas-runner/src/index.ts",
+    "apps/legal-atlas-runner/src/runners/case-law-ingest.ts",
+  ],
+]);
+
 const GATE_READER = "getPublisherRequestGate";
 const GATE_WRITER = "registerPublisherRequestGate";
 /** Every export that puts a gate in force; the second only for test files. */
@@ -576,7 +592,7 @@ const readImportGraph = ({
   };
   /** The sources that take the hook's registration, under any name. */
   const registrars = (): string[] =>
-    [...new Set(importers.get(GATE_HOOK))].filter((file) => {
+    [...new Set(importers.get(PUBLISHER_GATE_HOOK))].filter((file) => {
       if (!listed.has(file) || NOT_A_SCRIPT.test(file)) {
         return false;
       }
@@ -593,14 +609,17 @@ const readImportGraph = ({
           return false;
         }
         const target = targetOf(file, source.specifier);
-        return target.type === "source" && target.file === GATE_HOOK;
+        return target.type === "source" && target.file === PUBLISHER_GATE_HOOK;
       });
     });
   /**
    * Every module from which the walk can arrive at the gate, or at an import
    * it has to report: from any other it finds nothing.
    */
-  const worthWalking = withImporters([GATE_HOOK, ...openEnded], passOver);
+  const worthWalking = withImporters(
+    [PUBLISHER_GATE_HOOK, ...openEnded],
+    passOver,
+  );
   return { importersOf, registrars, worthWalking };
 };
 
@@ -671,7 +690,7 @@ const createGateWalk = ({
     // The walk appends to the queue it iterates.
     for (const step of queue) {
       const { file, name } = step;
-      if (file === GATE_HOOK && name === `export ${GATE_READER}`) {
+      if (file === PUBLISHER_GATE_HOOK && name === `export ${GATE_READER}`) {
         const steps: string[] = [];
         for (let at: Step | undefined = step; at !== undefined; at = at.from) {
           steps.unshift(`${at.file}: ${at.name}`);

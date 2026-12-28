@@ -73,6 +73,34 @@
   padding-block: 0.75rem;
 }
 
+/* The engine adds five lines below the text, inline, while it has the focus and
+   the caret stands at the end. Whatever a host shows under the editor would
+   move as the focus goes to it, away from the pointer that pressed it. The
+   marker on the caret keeps the last line in view instead. */
+.md-editor.md-theme-stella > .md-editor-content {
+  padding-block-end: 0 !important;
+}
+
+/* A host that sets both insets under this class keeps the text in line with
+   what stands around it. Everywhere else the engine's own rules apply, which
+   also make room for its insert actions. */
+.markdown-host-inset .md-editor.md-theme-stella > .md-editor-content {
+  padding-block-start: var(--markdown-inset-block-start);
+  padding-inline: var(--markdown-inset-inline);
+}
+
+.markdown-editor-placeholder {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(0.75rem + var(--markdown-inset-block-start, 0px));
+  inset-inline: var(--markdown-inset-inline, 1rem);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: start;
+  pointer-events: none;
+}
+
 .dark .md-editor.md-theme-stella {
   --vscode-editor-findMatchBackground: color-mix(
     in oklab,
@@ -84,6 +112,16 @@
     var(--warning) 20%,
     transparent
   );
+}
+
+/* The engine draws a list with the browser's own markers, which the app's
+   reset takes away. */
+.md-theme-stella ul {
+  list-style-type: disc;
+}
+
+.md-theme-stella ol {
+  list-style-type: decimal;
 }
 
 /*
@@ -130,6 +168,14 @@
       )
       center / 100% 1px no-repeat,
     color-mix(in oklch, var(--destructive) 10%, transparent);
+}
+
+/* The engine renders baseline text as the active block, whose background
+   spreads over the line above; nobody edits this text, so it takes none. Set on
+   the container because a table's background is painted by its wrapper, outside
+   the element that carries the diff class. */
+.md-theme-stella .md-diff-decoration {
+  --md-block-active-background: transparent;
 }
 
 /* Baseline text shown beside the document: a whole removed block, or the old

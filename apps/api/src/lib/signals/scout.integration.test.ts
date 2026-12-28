@@ -1,13 +1,22 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, gte } from "drizzle-orm";
 
-import { SCOUT_KEY } from "@stll/api-contract/signals";
+import {
+  RESOURCE_TYPE,
+  resourceSetUpdatedRealtimeEvent,
+} from "@stll/api-contract";
+import {
+  SCOUT_KEY,
+  SIGNAL_KIND,
+  SIGNAL_SEVERITY,
+} from "@stll/api-contract/signals";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { SCOUT_RUN_STATUS, scoutRuns } from "@/api/db/schema";
+import { SCOUT_RUN_STATUS, scoutRuns, signals } from "@/api/db/schema";
 import { ModelRunError } from "@/api/lib/errors/provider-call-error";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { runScout } from "@/api/lib/signals/scout";
+import { subscribeUser } from "@/api/lib/sse";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -111,5 +120,58 @@ describe("a failed scout observation", () => {
       );
       expect(JSON.stringify(after)).not.toContain(SENTINEL);
     });
+  }
+});
+
+test("a new signal is announced to the organization's open Inboxes", async () => {
+  const dedupeKey = `scout-announcement:${startedAt.toISOString()}`;
+  const db = createRootScopedDb(
+    {
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      workspaceIds: [ids.wsA1],
+    },
+    applicationRoleDatabase(testDb),
+  );
+  const tab = new AbortController();
+  const events = subscribeUser({
+    organizationId: ids.orgA,
+    holder: { id: "scout-announcement", kind: "session" },
+    signal: tab.signal,
+    userId: ids.userA1,
+  }).getReader();
+  try {
+    await runScout({
+      db,
+      organizationId: ids.orgA,
+      scoutKey: SCOUT_KEY.MANUAL_REQUEST,
+      observe: () => [
+        {
+          kind: SIGNAL_KIND.REQUEST_SUBMITTED,
+          scoutKey: SCOUT_KEY.MANUAL_REQUEST,
+          workspaceId: ids.wsA1,
+          severity: SIGNAL_SEVERITY.NOTICE,
+          confidence: null,
+          title: "Review the lease",
+          summary: "Review the lease",
+          subject: { type: "workspace", workspaceId: ids.wsA1 },
+          evidence: {
+            kind: SIGNAL_KIND.REQUEST_SUBMITTED,
+            description: "Review the lease",
+            attachments: [],
+          },
+          suggestions: [],
+          dedupeKey,
+        },
+      ],
+    });
+    tab.abort();
+    const { value } = await events.read();
+    expect(new TextDecoder().decode(value)).toContain(
+      JSON.stringify(resourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.SIGNAL)),
+    );
+  } finally {
+    tab.abort();
+    await testDb.delete(signals).where(eq(signals.dedupeKey, dedupeKey));
   }
 });

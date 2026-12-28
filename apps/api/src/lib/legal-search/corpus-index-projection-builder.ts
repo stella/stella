@@ -6,11 +6,7 @@ import {
   isLegislationDocumentStatus,
   type LegislationDocumentStatus,
 } from "@stll/api-contract/legislation-status";
-import {
-  type DocumentAst,
-  documentParts,
-  hasUsableAst,
-} from "@stll/legal-ast/document-ast";
+import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import {
   type CorpusDocumentLanguageUndeclaredError,
   corpusDocumentStemLanguage,
@@ -18,26 +14,21 @@ import {
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import type { MorphologyLanguage } from "@stll/legal-morphology/stem";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import { PROVISION_KEYS_MAX_COUNT } from "@/api/lib/case-law/provision-keys";
-import {
-  publisherHeadnoteOf,
-  publisherKeywordsOf,
-  type PublisherSummaryInput,
-  publisherSummaryOf,
-} from "@/api/lib/case-law/publisher-summary";
+import { publisherKeywordsOf } from "@/api/lib/case-law/publisher-summary";
 import {
   type UsProvisionKeys,
   usProvisionKeysOfTexts,
 } from "@/api/lib/case-law/us-provision-keys";
 import {
-  caseLawIndexedPassageText,
   ChunkBudgetError,
-  chunkDocument,
   chunkLegislationDocument,
 } from "@/api/lib/corpus-index/chunking";
 import type { CorpusDocumentPayload } from "@/api/lib/corpus-index/core";
+import { caseLawIndexText } from "@/api/lib/legal-search/case-law-index-text";
 import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
 import {
   COPY_EPOCH_FIELD,
@@ -87,6 +78,11 @@ import {
   legislationIndexEffectiveDate,
   legislationIndexWindow,
 } from "@/api/lib/legal-search/legislation-index-window";
+import {
+  projectedHeadnoteOf,
+  type ProjectedPublisherTextInput,
+  projectedSummaryOf,
+} from "@/api/lib/legal-search/projected-publisher-text";
 import { LIMITS } from "@/api/lib/limits";
 
 type ProjectionRevision = SafeId<"corpusIndexProjectionIntent">;
@@ -103,8 +99,19 @@ type SharedProjectionDocument = {
   is_opening: boolean;
 };
 
+type CaseLawGeneration = BuildCaseLawOptions["manifest"]["generation"];
+// Desired state sees metadata alone and cannot judge the digest of passage text.
+type PassageGeneration =
+  | { [PROJECTION_GENERATION_FIELD]: "case_law_v13"; text_sha256: string }
+  | {
+      [PROJECTION_GENERATION_FIELD]?: Exclude<
+        CaseLawGeneration,
+        "case_law_v13"
+      >;
+      text_sha256?: never;
+    };
+
 type CaseLawProjectionDocument = SharedProjectionDocument & {
-  [PROJECTION_GENERATION_FIELD]?: string;
   chunk_id?: string;
   anchor_id?: string;
   case_number?: string;
@@ -123,7 +130,8 @@ type CaseLawProjectionDocument = SharedProjectionDocument & {
   [DECISION_TERMS_PARTIAL_FIELD]?: true;
   [PASSAGE_KIND_FIELD]?: (typeof PASSAGE_KINDS)[keyof typeof PASSAGE_KINDS];
   [COPY_EPOCH_FIELD]?: number;
-} & RankingSignalFields;
+} & RankingSignalFields &
+  PassageGeneration;
 
 /** What a generation carrying ranking signals writes on every passage. */
 type RankingSignalFields = {
@@ -220,7 +228,7 @@ const publisherField = (
  */
 const publisherProjection = (
   publisher: CorpusIndexPublisherFields,
-  input: PublisherSummaryInput,
+  input: ProjectedPublisherTextInput,
 ): PublisherProjection => {
   switch (publisher.kind) {
     case "none":
@@ -229,7 +237,7 @@ const publisherProjection = (
       return {
         summary: publisherField(
           publisher.summaryField,
-          publisherSummaryOf(input),
+          projectedSummaryOf(input),
         ),
         keywords: null,
       };
@@ -237,7 +245,7 @@ const publisherProjection = (
       return {
         summary: publisherField(
           publisher.summaryField,
-          publisherHeadnoteOf(input),
+          projectedHeadnoteOf(input),
         ),
         keywords: publisherField(
           publisher.keywordsField,
@@ -249,25 +257,6 @@ const publisherProjection = (
       return panic(`Unhandled publisher fields: ${String(publisher)}`);
   }
 };
-
-/**
- * The texts of the decision this build is given, one per edition. Provision
- * keys are read from each of them: a section any edition cites is one the
- * decision cites. The primary edition comes first, then the others in stored
- * order: past the bound on citations, the first ones read are kept.
- */
-const decisionTexts = (
-  text: string,
-  ast: DocumentAst | null,
-): readonly string[] => [
-  text,
-  ...(ast === null
-    ? []
-    : documentParts(ast).editions.map(({ blocks }) =>
-        // Joined as the stored text of the primary edition is.
-        blocks.map(({ plainText }) => plainText).join("\n\n"),
-      )),
-];
 
 const provisionKeyFields = (
   documentId: string,
@@ -301,8 +290,8 @@ type GroupContractProjection = {
  * decision that cites none writes none, rather than an empty array.
  */
 const groupContractProjection = (
-  { manifest, input, payload }: BuildCaseLawOptions,
-  ast: DocumentAst | null,
+  { manifest, input }: BuildCaseLawOptions,
+  editionTexts: () => string[],
 ): GroupContractProjection => {
   const contract = corpusIndexGroupContractForJurisdiction(
     manifest,
@@ -328,7 +317,7 @@ const groupContractProjection = (
             usProvisionKeys: null,
           };
         case "us_code_reader": {
-          const read = usProvisionKeysOfTexts(decisionTexts(payload.text, ast));
+          const read = usProvisionKeysOfTexts(editionTexts());
           return {
             fields: provisionKeyFields(input.documentId, read.keys),
             usProvisionKeys: read,
@@ -626,13 +615,11 @@ export const buildCaseLawProjection = (
       ({ name }) => name,
     ),
   );
-  const ast = hasUsableAst(payload.ast) ? payload.ast : null;
-  const groupContract = groupContractProjection(options, ast);
+  const { chunks, publisherAst, editionTexts, indexedText } =
+    caseLawIndexText(payload);
+  const groupContract = groupContractProjection(options, editionTexts);
   const shared = {
     ...sharedFields(input, revision),
-    ...(generationField === null
-      ? {}
-      : { [generationField]: manifest.generation }),
     ...groupContract.fields,
     ...copyEpoch(manifest, projectionEpoch),
     ...identifierFields(mapped, input),
@@ -646,15 +633,15 @@ export const buildCaseLawProjection = (
   const decisionYear =
     input.decisionDate === null ? null : Number(input.decisionDate.slice(0, 4));
   const publisher = publisherProjection(corpusIndexPublisherFields(manifest), {
-    documentAst: ast,
+    documentAst: publisherAst,
     metadata: input.metadata,
+    courtSentences: input.courtSentences,
   });
   const stemmed = caseLawProjectionStemming(manifest, input);
   const summaryStem =
     stemmed === null || publisher.summary === null
       ? null
       : stemCorpusText(publisher.summary.value, stemmed.language);
-  const chunks = chunkDocument({ ast, fallbackText: payload.text });
   const signals = rankingSignalFields(
     manifest,
     input,
@@ -667,15 +654,27 @@ export const buildCaseLawProjection = (
   );
   const documents: CaseLawProjectionDocument[] = [];
   for (const chunk of chunks) {
-    // Source-supplied plain text and fallback text can bypass inline projection.
-    const text = caseLawIndexedPassageText(chunk.text);
+    const text = indexedText(chunk);
     const textStem =
       stemmed === null ? null : stemCorpusText(text, stemmed.language);
     if (!chunk.otherEdition) {
       decisionTerms.add(text, textStem);
     }
+    let generation: PassageGeneration;
+    if (manifest.generation === "case_law_v13") {
+      generation = {
+        [PROJECTION_GENERATION_FIELD]: manifest.generation,
+        text_sha256: sha256Hex(text),
+      };
+    } else {
+      generation =
+        generationField === null
+          ? {}
+          : { [generationField]: manifest.generation };
+    }
     documents.push({
       ...shared,
+      ...generation,
       ...signals,
       // The manifest owns whether passages can be addressed independently;
       // the revision clause keeps this stable sequence inside its applied copy.

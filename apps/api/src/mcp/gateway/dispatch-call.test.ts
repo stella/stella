@@ -46,6 +46,7 @@ const loadedSkill = {
   body: "# Alpha skill body",
   compatibility: "stella>=1",
   contentHash: "0".repeat(64),
+  copyVersion: "working-1.0",
   description: "Alpha",
   id: toSafeId<"agentSkill">("skill_alpha"),
   license: "MIT",

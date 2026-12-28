@@ -159,6 +159,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   ...Object.keys(envOnlineIndexServerSchema),
   "DB_HOST",
   "DB_NAME",
+  "DB_PASSWORD_SECRET_ARN",
   "DB_PORT",
   "DB_USER",
   "DEBUG_UNREDACTED_ERRORS",
@@ -169,6 +170,8 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DOCUMENT_PROCESSING_CLAIM_MODE",
   "DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES",
   "E2E_DISABLE_AUTH_RATE_LIMIT",
+  "E2E_NOTIFICATION_EMAIL_DELAY_SECONDS",
+  "E2E_PDF_SIGNING_HANDOFF_SECONDS",
   "SCHEDULED_JOBS_MODE",
   "EXTENSION_ORIGIN",
   "OUTLOOK_ADDIN_ORIGIN",
@@ -266,6 +269,8 @@ const EXAMPLE_VALUES: Record<string, string> = {
   DB_HOST: "localhost",
   DB_NAME: "stella",
   DB_PASSWORD: "",
+  DB_PASSWORD_SECRET_ARN:
+    "arn:aws:secretsmanager:eu-west-1:123456789012:secret:database-login",
   DB_PORT: "5432",
   DB_SSLMODE: "require",
   DB_USER: "postgres",
@@ -523,6 +528,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Postgres database name used with the component settings when DATABASE_URL is unset.",
   DB_PASSWORD:
     "Postgres password used with the component settings when DATABASE_URL is unset.",
+  DB_PASSWORD_SECRET_ARN:
+    "AWS Secrets Manager secret holding the database username and password. When set, new connections read the password from it, so a changed password needs no restart.",
   DB_PORT:
     "Postgres port used with the component settings when DATABASE_URL is unset.",
   DB_SSLMODE:
@@ -954,6 +961,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DB_LOAD_GATE_START_FLOOR: ENV_CREDENTIAL_KIND.notCredential,
   DB_NAME: ENV_CREDENTIAL_KIND.notCredential,
   DB_PASSWORD: ENV_CREDENTIAL_KIND.credential,
+  DB_PASSWORD_SECRET_ARN: ENV_CREDENTIAL_KIND.notCredential,
   DB_PORT: ENV_CREDENTIAL_KIND.notCredential,
   DB_SSLMODE: ENV_CREDENTIAL_KIND.notCredential,
   DB_USER: ENV_CREDENTIAL_KIND.notCredential,
@@ -968,6 +976,8 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DOCUMENT_PROCESSING_CLAIM_MODE: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES: ENV_CREDENTIAL_KIND.notCredential,
   E2E_DISABLE_AUTH_RATE_LIMIT: ENV_CREDENTIAL_KIND.notCredential,
+  E2E_NOTIFICATION_EMAIL_DELAY_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
+  E2E_PDF_SIGNING_HANDOFF_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
   SCHEDULED_JOBS_MODE: ENV_CREDENTIAL_KIND.notCredential,
   EDGAR_USER_AGENT: ENV_CREDENTIAL_KIND.notCredential,
   EMAIL_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
@@ -1200,12 +1210,9 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   VITE_PUBLIC_KNOWLEDGE_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_PUBLIC_LAW_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_PUBLIC_LAW_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_PUBLIC_TOOLS_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_PUBLIC_TOOLS_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SELFHOST: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SEO_INDEXABLE: ENV_CREDENTIAL_KIND.notCredential,
   VITE_TERMS_URL: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_WORKFLOWS_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   WEB_FETCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
   WEB_SEARCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
 } as const satisfies Record<
@@ -1299,7 +1306,7 @@ const sectionFor = (name: string) => {
     return "Email and feedback";
   }
   if (
-    /^(FEATURE_|VITE_FEATURE|VITE_PUBLIC_LAW|VITE_PLAYBOOKS|VITE_WORKFLOWS|VITE_SEO)/u.test(
+    /^(FEATURE_|VITE_FEATURE|VITE_PUBLIC_LAW|VITE_PLAYBOOKS|VITE_SEO)/u.test(
       name,
     )
   ) {
@@ -1479,6 +1486,8 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "DB_STATEMENT_TIMEOUT_MS",
   "DB_TRANSACTION_TIMEOUT_MS",
   "DISABLED_ADAPTERS",
+  // Loopback port for the iOS simulator share journey.
+  "EXPO_PUBLIC_STELLA_DRAFT_PORT",
   // Expo inlines it into the mobile bundle; apps/mobile/src/env.ts reads it.
   "EXPO_PUBLIC_STELLA_SERVER_URL",
   "HOME",
@@ -1518,6 +1527,7 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "STELLA_ENABLE_DEBUG_RUNNER_PERSISTENCE",
   "STELLA_ENABLE_DEBUG_TRANSCRIBE_HISTORY_PERSISTENCE",
   "STELLA_GENERATED_STORE",
+  "STELLA_GENERATION_READS",
   "STELLA_MARKETING_CAPTURE",
   "STELLA_PGLITE_SNAPSHOT_CACHE_DIR",
   "STELLA_SEED_EMAIL_WORKSPACE_ID",
@@ -1562,8 +1572,6 @@ export const DEPLOYMENT_ENV_KEYS = new Set([
   "PUBLIC_POSTHOG_HOST",
   "PUBLIC_POSTHOG_UI_HOST",
   "PUBLIC_POSTHOG_TOKEN",
-  "PUBLIC_TOOLS_ENABLED",
-  "PUBLIC_TOOLS_INDEXING_ENABLED",
   "SEO_INDEXABLE",
   "STELLA_API_CPUS",
   "STELLA_API_ENV_FILE",
@@ -1638,6 +1646,10 @@ export const TOOLING_ENV_KEYS = new Set([
   "SOFTHSM2_MODULE",
   // The desktop transcribe-window browser test saves its screenshots here when set.
   "TRANSCRIBE_SCREENSHOTS",
+  "MAESTRO_DRAFT_CLIENT",
+  "MAESTRO_DRAFT_QUESTION",
+  "MAESTRO_DRAFT_SHARE",
+  "MAESTRO_DRAFT_THREAD",
   "MOBILE_BUILD_NUMBER",
   "MOBILE_PROFILE_UUID",
   "MOBILE_WIDGETS_PROFILE_UUID",
@@ -1673,6 +1685,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "FAKE_BROWSER_SCENARIO",
   // The browser the stella browser's end-to-end leg runs; unset skips it.
   "STELLA_BROWSER_E2E_EXECUTABLE",
+  "STELLA_DESKTOP_EXECUTABLE",
   // The pinned agent CLIs CI installed (scripts/ci-harness-clis.sh); set, the
   // agent engine's installed-CLI suites are required instead of skipped.
   "STELLA_REAL_HARNESS_CLIS",
@@ -1712,6 +1725,10 @@ export const TOOLING_ENV_KEYS = new Set([
   "JOB_SERVICES",
   // Workflow lint resolves the checksum-verified actionlint executable.
   "ACTIONLINT_BIN",
+  // An installed Hadolint for local Dockerfile lint runs; CI refuses it.
+  "HADOLINT_BIN",
+  // Optional compiler project paths from the manual type cost workflow.
+  "TYPE_COST_PROJECTS",
   // CI verification steps set it; workspace hygiene then requires prepared
   // API typecheck configs instead of skipping their install-time absence.
   "STELLA_VERIFY",
@@ -1782,6 +1799,24 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_DEV_SESSION_ID",
   // ci-result evaluates each independently scoped suite in folded jobs.
   "FOLDED_SUITES",
+  // The step passes the plan's outputs to scripts/ci/evaluate-outcome.sh.
+  "EVENT",
+  "RUN_REQUIRED",
+  "HEAD_REF",
+  "HEAD_REPO_ID",
+  "COVERAGE_PROFILE",
+  "QUEUE_DEPTH",
+  "THIN_JOBS",
+  "HEAVY_PROOF",
+  "ARMED_DELTA",
+  "NORMAL_SOURCE_RUN_ID",
+  "ARMED_PROOF_SOURCE_RUN_ID",
+  "PR_DEPTH_ONLY",
+  "PR_DEPTH_REUSED",
+  "PR_DEPTH_SOURCE_RUN_ID",
+  "PR_HEAVY_SUITES",
+  "PR_HEAVY_SOURCE_RUN_ID",
+  "PR_HEAVY_SOURCE_SHA",
   // CI steps export the GitHub API retry helper's path after installing it.
   "GH_RETRY_SCRIPT",
   // gh-dispatch-workflow.sh reads gh-retry.sh's final HTTP status from here.
@@ -1815,7 +1850,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "STAGING_WAKE_START_POLL_SECONDS",
   "STAGING_WAKE_READY_MINUTES",
   "STAGING_WAKE_READY_POLL_SECONDS",
-  // Run-artifact downloads: the bound of one attempt and the pauses between attempts.
+  // Run-artifact downloads: the bound of each attempt and the pauses between attempts.
   "ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS",
   "ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS",
   // The staging proof gate shares its monitor state across workflow steps.
@@ -1858,6 +1893,10 @@ export const TOOLING_ENV_KEYS = new Set([
   "API_DEPLOYMENT_STABLE_PROBES",
   "API_DEPLOYMENT_URL",
   "API_SCOPE_UNKNOWN",
+  // ci-plan tells its API test planners whether the generated sources exist.
+  "RUNTIME_SOURCES_READY",
+  // Set on the API shards that leave the Tear models to the first one.
+  "API_TEAR_MODELS",
   "API_TEST_ARTIFACT_DIR",
   "API_TEST_CHILD_TIMEOUT_MS",
   // Resolved weight identity changes the Turbo test cache key.
@@ -1889,6 +1928,8 @@ export const TOOLING_ENV_KEYS = new Set([
   // Exact-base CI rehearsal: loopback URL for the separate disposable clean cluster.
   "CLEAN_DATABASE_URL",
   "CODEX_API_KEY",
+  // Core journeys verdict: where the merged report leaves it for the report step.
+  "CORE_VERDICT_FILE",
   "DEV_API_PROXY_TARGET",
   "DEV_LINKED_PACKAGE_ROOTS",
   // Nightly issue reporter: suppress writes while exercising failure reporting.
@@ -1956,6 +1997,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "JOURNEY_WEB_STATUTES_URL",
   "JOURNEY_WEB_URL",
   "LANDING_SITE",
+  // Core journeys verdict: where the merged local run report leaves its part of it.
+  "LOCAL_RUN_VERDICT_FILE",
   // Release pull request refresh: the main commit it plans from.
   "MAIN_SHA",
   "MARKETING_CAPTURE",
@@ -2138,11 +2181,16 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_RUN_CONVERTER_TESTS",
   "STELLA_RUN_CORPUS_ENGINE_TESTS",
   "STELLA_RUN_POSTGRES_TESTS",
+  // The interrupted reread a parent test hands its child process.
+  "REREAD_TEST_CASE",
   "QUERY_PERF_SHARD",
   "STELLA_RUN_QUERY_PERF_TESTS",
   // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.
   "SEARCH_SCORE_OUTPUT",
   "SEARCH_SCORE_ONLY",
+  // The matter search scorecard: where it writes its numbers, and its last, largest step.
+  "GLOBAL_SEARCH_SCORE_OUTPUT",
+  "GLOBAL_SEARCH_SCORE_FULL",
   // The search timing mode (`search-timing.test.ts`): on, where it writes, its label,
   // engine delay, repeats, and concurrent callers.
   "SEARCH_TIMING",
@@ -2236,7 +2284,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "TEST_QUARANTINED",
   "TEST_RESOLVER_ERROR",
   "TEST_UPSTREAM_BLOCKED",
-  "WXT_STELLA_ORIGINS",
+  "STELLA_EXTENSION_ORIGINS",
   // The Outlook add-in build bakes these origins, the provider name, support
   // link and version into its bundle and manifest
   // (apps/outlook/scripts/render-manifest.ts), records the release's upload

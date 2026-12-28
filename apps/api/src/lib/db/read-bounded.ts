@@ -1,10 +1,18 @@
 import { panic } from "better-result";
 
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { createCursorPage } from "@/api/lib/pagination";
 
-type BoundedReadQuery<TRow> = {
-  limit: (limit: number) => PromiseLike<TRow[]>;
-};
+/** A builder still open for its limit, or a read that takes it, as `findMany` does. */
+type BoundedReadQuery<TRow> =
+  | { limit: (limit: number) => PromiseLike<TRow[]> }
+  | ((limit: number) => PromiseLike<TRow[]>);
+
+const readUpTo = async <TRow>(
+  query: BoundedReadQuery<TRow>,
+  limit: number,
+): Promise<TRow[]> =>
+  typeof query === "function" ? await query(limit) : await query.limit(limit);
 
 export type BoundedReadResult<TRow> =
   { type: "complete"; rows: TRow[] } | { type: "overflow"; cap: number };
@@ -25,7 +33,7 @@ export const readBounded = async <TRow>(
   query: BoundedReadQuery<TRow>,
   cap: number,
 ): Promise<BoundedReadResult<TRow>> => {
-  const rows = await query.limit(boundedReadLimit(cap));
+  const rows = await readUpTo(query, boundedReadLimit(cap));
   if (rows.length > cap) {
     return { type: "overflow", cap };
   }
@@ -33,27 +41,40 @@ export const readBounded = async <TRow>(
   return { type: "complete", rows };
 };
 
-export type CappedReadResult<TRow> = {
-  /** Leading rows up to `cap`, in the order they were read. */
-  rows: TRow[];
-  /** True when the sentinel row arrived: more than `cap` rows exist. */
-  truncated: boolean;
-};
+/** `partial` holds the leading `cap` rows, in the order they were read; more exist. */
+export type CappedReadResult<TRow> =
+  | { type: "complete"; rows: TRow[] }
+  | { type: "partial"; shown: TRow[]; cap: number };
 
 /**
- * Reads up to `cap` rows plus one sentinel row, returning the leading `cap`
- * rows and `truncated: true` when more rows exist, for summaries that display
- * leading rows and signal truncation rather than refusing the whole read.
+ * Reads up to `cap` rows plus one sentinel row, for a summary that shows the
+ * leading rows and says that more exist rather than refusing the whole read.
  */
 export const readCapped = async <TRow>(
   query: BoundedReadQuery<TRow>,
   cap: number,
 ): Promise<CappedReadResult<TRow>> => {
-  const rows = await query.limit(boundedReadLimit(cap));
-  if (rows.length > cap) {
-    return { rows: rows.slice(0, cap), truncated: true };
+  const rows = await readUpTo(query, boundedReadLimit(cap));
+  return rows.length > cap
+    ? { type: "partial", shown: rows.slice(0, cap), cap }
+    : { type: "complete", rows };
+};
+
+/**
+ * The first `count` rows, where the rest does not matter: the next batch of a
+ * queue, the best candidates, a sample whose total is counted apart. Nothing
+ * here says whether more exist, so the result never stands for the whole set.
+ */
+export const readLeading = async <TRow>(
+  query: BoundedReadQuery<TRow>,
+  count: number,
+): Promise<TRow[]> => {
+  if (!Number.isSafeInteger(count) || count < 0) {
+    panic("A leading read requires a nonnegative safe integer count", {
+      count,
+    });
   }
-  return { rows, truncated: false };
+  return await readUpTo(query, count);
 };
 
 type GroupedReadQuery<TLimited> = { limit: (limit: number) => TLimited };
@@ -82,12 +103,18 @@ export const readBoundedByGroup = async <TLimited, TRow>(
   return { type: "complete", rows };
 };
 
-export type CappedGroupReadResult<TRow> = {
-  /** Each group's first `cap` rows, in the order they were read. */
-  rows: TRow[];
-  /** Groups whose sentinel arrived: they held more than `cap` rows. */
-  overflowed: ReadonlySet<PropertyKey>;
-};
+/**
+ * `partial` holds each group's first `cap` rows, in the order they were read,
+ * and names the groups that held more.
+ */
+export type CappedGroupReadResult<TRow> =
+  | { type: "complete"; rows: TRow[] }
+  | {
+      type: "partial";
+      shown: TRow[];
+      overflowed: ReadonlySet<PropertyKey>;
+      cap: number;
+    };
 
 /**
  * A lateral query keeps each group's first `cap` rows and names the groups it
@@ -113,7 +140,9 @@ export const readCappedByGroup = async <TLimited, TRow>(
       rows.push(row);
     }
   }
-  return { rows, overflowed };
+  return overflowed.size > 0
+    ? { type: "partial", shown: rows, overflowed, cap }
+    : { type: "complete", rows };
 };
 
 type CursorReadOptions<TRow> = {
@@ -137,16 +166,18 @@ export const readCursorPage = async <TRow>(
     );
   }
   return createCursorPage({
-    rows: await query.limit(limit + 1),
+    rows: await readUpTo(query, limit + 1),
     limit,
     cursorForItem,
   });
 };
 
 export const BOUNDED_READ_EXPORTS = {
+  boundedAll,
   readBounded,
   readBoundedByGroup,
   readCapped,
   readCappedByGroup,
   readCursorPage,
+  readLeading,
 } as const;

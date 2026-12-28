@@ -3,7 +3,7 @@
   "kind": "native-tool",
   "slug": "boe",
   "displayName": "BOE",
-  "description": "Spanish consolidated legislation, daily gazette, and BORME (commercial registry gazette) from the official Boletín Oficial del Estado open-data API.",
+  "description": "Find Spanish laws in force, the daily gazette and company notices in the official state gazette.",
   "author": "stella",
   "authorUrl": "https://github.com/stella",
   "license": "Apache-2.0",

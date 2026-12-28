@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import type { ChatLocalRunApprovalCeiling } from "@stll/api-contract/chat-run-target";
+import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
 import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import type { LocalRunNetworkMode } from "@stll/api-contract/local-run-network";
 import type { TimeZoneId } from "@stll/time";
@@ -64,7 +65,7 @@ const config = {
   description:
     "Read the organization's general settings: document processing mode, " +
     "matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt " +
-    "caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar " +
+    "caching, organization AI instructions, memory extraction, time policy, the citation style (null while the primary practice jurisdiction decides it), myCitationStyle, the one the caller picked for themselves over it (null when none), the time zone whose calendar " +
     "decides the organization's day, localRunMaxApprovalMode, the most a " +
     "chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' " +
     "computers may reach on the internet (open, closed, an allowlist of domains, or ask before any domain not listed), and desktopAIActions, whether AI actions run on " +
@@ -96,6 +97,7 @@ type OrganizationSettingsRow = {
   matterNumberPadding: number;
   matterNumberPattern: string;
   documentNamePattern: string | null;
+  citationStyle: ReleasedCitationStyleId | null;
   practiceJurisdictions: PracticeJurisdiction[];
   promptCachingEnabled: boolean;
   aiInstructions: string;
@@ -182,6 +184,7 @@ export const projectOrganizationSettingsRow = (
     matterNumberingEnabled: row?.matterNumberingEnabled ?? false,
     notificationDetailsHidden: row?.notificationDetailsHidden ?? false,
     documentNamePattern: row?.documentNamePattern ?? null,
+    citationStyle: row?.citationStyle ?? null,
     practiceJurisdictions,
     promptCachingEnabled: row?.promptCachingEnabled ?? true,
     aiInstructions: row?.aiInstructions ?? "",
@@ -199,33 +202,44 @@ export const projectOrganizationSettingsRow = (
 const readOrganizationSettings = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, user, featureAccessSnapshot }) {
-    const row = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.organizationSettings.findFirst({
-          where: { organizationId: { eq: session.activeOrganizationId } },
-          columns: {
-            documentProcessingMode: true,
-            matterNumberPattern: true,
-            matterNumberPadding: true,
-            matterNumberingEnabled: true,
-            notificationDetailsHidden: true,
-            documentNamePattern: true,
-            practiceJurisdictions: true,
-            promptCachingEnabled: true,
-            aiInstructions: true,
-            managedAIResidency: true,
-            memoryExtractionEnabled: true,
-            localRunMaxApprovalMode: true,
-            localRunNetworkMode: true,
-            localRunNetworkDomains: true,
-            desktopAIActions: true,
-            timeMinimumUnitMinutes: true,
-            timeEditWindowDays: true,
-            timeLockedThroughMonth: true,
-            timeNarrativeRequired: true,
-            timeZone: true,
-          },
-        }),
+    const [row, own] = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          [
+            await tx.query.organizationSettings.findFirst({
+              where: { organizationId: { eq: session.activeOrganizationId } },
+              columns: {
+                documentProcessingMode: true,
+                matterNumberPattern: true,
+                matterNumberPadding: true,
+                matterNumberingEnabled: true,
+                notificationDetailsHidden: true,
+                documentNamePattern: true,
+                citationStyle: true,
+                practiceJurisdictions: true,
+                promptCachingEnabled: true,
+                aiInstructions: true,
+                managedAIResidency: true,
+                memoryExtractionEnabled: true,
+                localRunMaxApprovalMode: true,
+                localRunNetworkMode: true,
+                localRunNetworkDomains: true,
+                desktopAIActions: true,
+                timeMinimumUnitMinutes: true,
+                timeEditWindowDays: true,
+                timeLockedThroughMonth: true,
+                timeNarrativeRequired: true,
+                timeZone: true,
+              },
+            }),
+            await tx.query.citationStyleUserChoices.findFirst({
+              where: {
+                organizationId: { eq: session.activeOrganizationId },
+                userId: { eq: user.id },
+              },
+              columns: { style: true },
+            }),
+          ] as const,
       ),
     );
 
@@ -241,7 +255,10 @@ const readOrganizationSettings = createSafeRootHandler(
             loadFeatureAccessSnapshot({ safeDb, ...principal }),
           );
 
-    return Result.ok(projectOrganizationSettingsRow(row, snapshot));
+    return Result.ok({
+      ...projectOrganizationSettingsRow(row, snapshot),
+      myCitationStyle: own?.style ?? null,
+    });
   },
 );
 

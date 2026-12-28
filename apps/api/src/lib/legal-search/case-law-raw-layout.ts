@@ -140,7 +140,8 @@ const RAW_ENVELOPE_READ_MAX_BYTES = 64 * 1024 * 1024;
 
 type ReconcileRawRowOptions = {
   scopedDb: ScopedDb;
-  decisionId: SafeId<"caseLawDecision">;
+  /** The decision as its page read it. */
+  pageRow: RawLayoutRow;
   mode: RawLayoutMode;
   /**
    * Read every payload for the files it names, not only those recorded as
@@ -154,10 +155,32 @@ type ReconcileRawRowOptions = {
 
 type RawRowReconciliation = { outcome: RawLayoutRowOutcome; copies: number };
 
+/**
+ * The row to judge. A plan writes nothing, so it judges the one its page read:
+ * each read of its own would wait for the database load again.
+ */
+const rowToReconcile = async ({
+  scopedDb,
+  pageRow,
+  mode,
+}: Pick<ReconcileRawRowOptions, "scopedDb" | "pageRow" | "mode">): Promise<
+  RawLayoutRow | undefined
+> =>
+  mode === RAW_LAYOUT_MODE.PLAN
+    ? pageRow
+    : await scopedDb(async (tx) =>
+        (
+          await tx
+            .select(RAW_LAYOUT_ROW_COLUMNS)
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, pageRow.id))
+        ).at(0),
+      );
+
 /** Reconcile one decision's raw pointer with the per-decision layout. */
 const reconcileRawRow = async ({
   scopedDb,
-  decisionId,
+  pageRow,
   mode,
   readEveryPayload,
   signal: cancelled,
@@ -166,14 +189,7 @@ const reconcileRawRow = async ({
   // a slow page never starts a write outside the window of its own read:
   // see `RAW_SOURCE_WRITE_WINDOW_MS`.
   const window = openRawSourceWriteWindow();
-  const row: RawLayoutRow | undefined = await scopedDb(async (tx) =>
-    (
-      await tx
-        .select(RAW_LAYOUT_ROW_COLUMNS)
-        .from(caseLawDecisions)
-        .where(eq(caseLawDecisions.id, decisionId))
-    ).at(0),
-  );
+  const row = await rowToReconcile({ scopedDb, pageRow, mode });
   const isUnredacted = row?.redactedAt === null;
   if (
     !isUnredacted ||
@@ -240,7 +256,7 @@ const reconcileRawRow = async ({
 
   const read = await readAdmittedCaseLawStoredRaw(
     caseLawPayloadOwnerFromRow({
-      decisionId,
+      decisionId: row.id,
       generation: storedKey,
       redactedAt: row.redactedAt,
       textWithdrawnAt: row.textWithdrawnAt,
@@ -518,7 +534,7 @@ export const reconcileCaseLawRawLayoutPage = async ({
   const rows = await scopedDb(
     async (tx) =>
       await tx
-        .select({ id: caseLawDecisions.id })
+        .select(RAW_LAYOUT_ROW_COLUMNS)
         .from(caseLawDecisions)
         .where(
           and(
@@ -542,12 +558,12 @@ export const reconcileCaseLawRawLayoutPage = async ({
     copies: 0,
   };
   const reported: RawLayoutPageResult["reported"] = [];
-  const reconcile = async (row: { id: SafeId<"caseLawDecision"> }) =>
+  const reconcile = async (pageRow: RawLayoutRow) =>
     await Result.tryPromise({
       try: async () =>
         await reconcileRawRow({
           scopedDb,
-          decisionId: row.id,
+          pageRow,
           mode,
           readEveryPayload,
           signal,

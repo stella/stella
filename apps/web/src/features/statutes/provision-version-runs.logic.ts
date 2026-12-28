@@ -1,3 +1,9 @@
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
+import type {
+  LegislationWindowDispositionBasis,
+  LegislationWindowEnd,
+} from "@stll/api-contract/legislation-expression";
+
 import type { ProvisionHistoryItem } from "@/features/statutes/queries/provision-history";
 
 /** How a consolidation's wording relates to the one just before it. */
@@ -165,6 +171,8 @@ export const previousWordingVersion = <V extends ActVersion>(
 type DatedVersion = ActVersion & {
   versionValidFrom: string | null;
   versionValidTo: string | null;
+  claimCutoff: string | null;
+  windowDispositionBasis: LegislationWindowDispositionBasis | null;
 };
 
 /**
@@ -179,7 +187,7 @@ export type RunWindow =
   | {
       type: "window";
       from: string | null;
-      to: string | null;
+      end: LegislationWindowEnd;
       /** Versions in force now or before, which the window spans. */
       count: number;
       /** The first day of the earliest version not yet in force, if any. */
@@ -191,9 +199,11 @@ export const runWindow = <V extends DatedVersion>(
   isFuture: (version: V) => boolean,
 ): RunWindow => {
   const oldest = members.at(-1);
+  const newest = members.at(0);
   const past = members.filter((member) => !isFuture(member));
   const future = members.filter(isFuture);
-  if (past.length === 0) {
+  const end = newest === undefined ? null : legislationWindowEnd(newest);
+  if (end === null || (past.length === 0 && end.type !== "stated-until")) {
     return { type: "future", from: oldest?.versionValidFrom ?? null };
   }
   return {
@@ -202,9 +212,12 @@ export const runWindow = <V extends DatedVersion>(
     // The wording outlives the newest version in force when a later one
     // keeps it, so the window ends with the newest member, open or not,
     // rather than the day before that later version.
-    to: (future.at(0) ?? past.at(0))?.versionValidTo ?? null,
+    end,
     count: past.length,
-    alsoFrom: future.at(-1)?.versionValidFrom ?? null,
+    alsoFrom:
+      end.type === "stated-until"
+        ? null
+        : (future.at(-1)?.versionValidFrom ?? null),
   };
 };
 

@@ -362,16 +362,25 @@ export const transcriptionEndpointFor = (
   return undefined;
 };
 
+/** The model a caller gets when it names none, where it is served. */
+const PREFERRED_MODEL_ID: TranscriptionModelId = "elevenlabs-direct/scribe-v3";
+
 /**
- * The model a caller gets when it names none: the cheapest one offered in
- * the organization's region at that region's price, or `undefined` when the
- * region offers none. Ties keep catalog order. A default never leaves the
- * region.
+ * The model a caller gets when it names none: the preferred one where the
+ * organization's region serves it, else the cheapest one offered there at
+ * that region's price, or `undefined` when the region offers none. Ties keep
+ * catalog order. A default never leaves the region.
  */
 export const defaultTranscriptionModelId = (
   residency: TranscriptionResidency,
   served: TranscriptionServed = SERVED_EVERYWHERE,
 ): TranscriptionModelId | undefined => {
+  if (
+    availabilityAt(PREFERRED_MODEL_ID, residency).status === "available" &&
+    served(PREFERRED_MODEL_ID, residency)
+  ) {
+    return PREFERRED_MODEL_ID;
+  }
   let cheapest:
     | { modelId: TranscriptionModelId; price: TranscriptionDurationPrice }
     | undefined;

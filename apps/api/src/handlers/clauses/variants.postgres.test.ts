@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { SafeDb } from "@/api/db/safe-db";
 import { resultTx } from "@/api/db/safe-db";
 import {
   auditLogs,
@@ -12,6 +11,7 @@ import {
   clauseVersions,
 } from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import { AUDIT_RESOURCE_TYPE, createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -23,6 +23,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 import { importHandler } from "./import";
@@ -155,6 +156,7 @@ const seedVariants = async ({
     organizationId: fixture.organizationId,
     clauseId,
     label: `Saved ${index}`,
+    updatedAt: new Date("2026-01-01T00:00:00Z"),
     body: [{ text: `Wording ${index}` }],
     sortOrder: 0,
     createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -274,9 +276,9 @@ if (!databaseUrl || !runPostgresTests) {
         // Coordinate entry without holding a parent lock at the barrier. If the
         // count escapes its transaction, coordinate both stale counts as well:
         // reverting the transaction fix then deterministically overfills the clause.
-        const coordinate = (realSafeDb: SafeDb): SafeDb => {
+        const coordinate = (realSafeDb: SnapshotSafeDb) => {
           let firstCall = true;
-          return async (run, retry) => {
+          return interceptSafeDb(realSafeDb, (open) => async (run, retry) => {
             if (firstCall) {
               firstCall = false;
               admissions += 1;
@@ -285,7 +287,7 @@ if (!databaseUrl || !runPostgresTests) {
               }
               await admitted.promise;
             }
-            const result = await realSafeDb(run, retry);
+            const result = await open(run, retry);
             if (result.isOk() && typeof result.value === "number") {
               counts += 1;
               if (counts === 2) {
@@ -294,7 +296,7 @@ if (!databaseUrl || !runPostgresTests) {
               await counted.promise;
             }
             return result;
-          };
+          });
         };
         const outcomes = await Promise.all([
           create({ ...fixture, safeDb: coordinate(fixture.safeDb) }, clauseId),
@@ -428,7 +430,10 @@ if (!databaseUrl || !runPostgresTests) {
             organizationId: fixture.organizationId,
             clauseId,
             variantId: last.id,
-            body: { sortOrder: 1 },
+            body: {
+              sortOrder: 1,
+              expectedUpdatedAt: last.updatedAt.toISOString(),
+            },
             recordAuditEvent: fixture.recordAuditEvent,
           }),
         );

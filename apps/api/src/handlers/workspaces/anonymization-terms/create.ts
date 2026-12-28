@@ -6,6 +6,7 @@ import { anonymizationTermKey } from "@stll/api-contract/anonymization-term";
 import { anonymizationBlacklistEntries } from "@/api/db/schema";
 import { workspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
+  anonymizationTermLabelSchema,
   anonymizationTermWriteError,
   normalizeAnonymizationBlacklistEntries,
 } from "@/api/lib/anonymization-blacklist";
@@ -19,7 +20,7 @@ import { LIMITS } from "@/api/lib/limits";
 
 const termSchema = v.object({
   canonical: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
-  label: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  label: anonymizationTermLabelSchema,
   variants: v.optional(
     v.pipe(
       v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(512))),

@@ -133,6 +133,7 @@ if (!databaseUrl || !runPostgresTests) {
           dedupKey,
           language: "en",
           sourceDataWorkspaceIds: [],
+          sourceMessageId: null,
           source: "user",
           status: "active",
           pinned: false,
@@ -198,6 +199,7 @@ if (!databaseUrl || !runPostgresTests) {
                 content,
                 language: "en",
                 sourceDataWorkspaceIds: [],
+                sourceMessageId: null,
                 source: "user",
                 pinned: false,
               },
@@ -317,6 +319,7 @@ if (databaseUrl && runPostgresTests) {
               pinned: false,
               source: "user",
               sourceDataWorkspaceIds: [],
+              sourceMessageId: null,
             },
           });
 

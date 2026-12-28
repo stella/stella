@@ -1,5 +1,6 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import {
   WORKSPACE_STATUS,
@@ -37,7 +38,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { withTimeout } from "@/api/lib/with-timeout";
-import type { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
+import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 
 export { lockOrganizationObjectIntentsForWriter } from "@/api/lib/files/object-cleanup-intent-fence";
 
@@ -166,12 +167,21 @@ type ActiveWorkspaceBufferIntentOptions = {
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
 } & (
-  { mode: "share" } | { mode: "update"; organizationId: SafeId<"organization"> }
+  | { mode: "share" }
+  | { mode: "key share" | "update"; organizationId: SafeId<"organization"> }
 );
 
 /**
- * Readers reserve intents under SHARE; publication takes UPDATE before child
- * locks so it never upgrades a SHARE fence later in the transaction.
+ * Holds the matter open for writes until the transaction ends. Pick the mode
+ * by what the transaction does next:
+ *
+ * - `share` only reserves an intent and locks nothing after it.
+ * - `key share` locks a room or a document next. A matter leaves `active`
+ *   only under its row's UPDATE lock, so this holds its status. SHARE would
+ *   also wait for a version writer that records the matter's last activity
+ *   while it holds that room.
+ * - `update` publishes: it takes the lock before child locks, so it never
+ *   upgrades one later in the transaction.
  */
 export const lockActiveWorkspaceForBufferIntent = async (
   options: ActiveWorkspaceBufferIntentOptions,
@@ -434,6 +444,16 @@ const OBJECT_WRITER_SETTLEMENT_SOURCE_STATUSES = [
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING,
 ] as const;
 
+const retireObjectCleanupIntents = async (
+  tx: Transaction,
+  ...conditions: [SQL, ...SQL[]]
+) =>
+  // audit: skip; crash-recovery ownership only, once the object is published or gone.
+  await tx
+    .delete(bufferObjectCleanupIntents)
+    .where(and(...conditions))
+    .returning({ id: bufferObjectCleanupIntents.id });
+
 export const settleObjectCleanupIntentsAfterWriterInTransaction = async ({
   intentIds,
   objectState,
@@ -448,19 +468,14 @@ export const settleObjectCleanupIntentsAfterWriterInTransaction = async ({
     return;
   }
   if (objectState === "object-deleted") {
-    // audit: skip; original-writer crash-recovery ownership settlement only.
-    const deleted = await tx
-      .delete(bufferObjectCleanupIntents)
-      .where(
-        and(
-          inArray(bufferObjectCleanupIntents.id, uniqueIntentIds),
-          inArray(
-            bufferObjectCleanupIntents.status,
-            OBJECT_WRITER_SETTLEMENT_SOURCE_STATUSES,
-          ),
-        ),
-      )
-      .returning({ id: bufferObjectCleanupIntents.id });
+    const deleted = await retireObjectCleanupIntents(
+      tx,
+      inArray(bufferObjectCleanupIntents.id, uniqueIntentIds),
+      inArray(
+        bufferObjectCleanupIntents.status,
+        OBJECT_WRITER_SETTLEMENT_SOURCE_STATUSES,
+      ),
+    );
     if (deleted.length !== uniqueIntentIds.length) {
       throw new BufferIntentOwnershipError({
         message: "Object cleanup settlement ownership was lost",
@@ -529,6 +544,27 @@ export const retirePublishedObjectCleanupIntentsInTransaction = async ({
     objectState: "object-deleted",
     tx,
   });
+
+/**
+ * Retire the writer-free cleanup an object owed, once the object is gone. By
+ * id: the request role may not read the keys or owners of these rows.
+ */
+export const retireOwedObjectDeletionsInTransaction = async ({
+  intentIds,
+  tx,
+}: {
+  intentIds: readonly SafeId<"pendingUpload">[];
+  tx: Transaction;
+}): Promise<void> => {
+  await retireObjectCleanupIntents(
+    tx,
+    inArray(bufferObjectCleanupIntents.id, [...intentIds]),
+    eq(
+      bufferObjectCleanupIntents.status,
+      BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+    ),
+  );
+};
 
 /** Settle recovery ownership after the original writer can no longer publish.
  * Successful exact-key deletion retires the proof only after a confirmed PUT.
@@ -890,6 +926,7 @@ const reconcileStaleBufferIntentBatch = async ({
           AND ${pendingUploads.workspaceId} = ${scope.workspaceId}
           AND ${pendingUploads.purpose} = ${scope.purpose}`;
   const claimedResult = await safeDb(async (tx) => {
+    // due-rows: the same transaction sets a fresh claim time on every row
     const staleRows = await tx
       .select({
         declaredMime: pendingUploads.declaredMime,
@@ -1118,7 +1155,8 @@ export const reconcileBufferObjectCleanupIntents = async ({
         cleanup.map((value) => value ?? Result.ok(undefined)),
       );
       if (Result.isError(deleted)) {
-        if (!signal?.aborted) {
+        // A hold only delays the cleanup, which stays owed.
+        if (!signal?.aborted && !LegalHoldActiveError.is(deleted.error)) {
           captureError(
             deleted.error,
             handlerErrorContext("bufferIntent.reconcileObjectCleanup", {

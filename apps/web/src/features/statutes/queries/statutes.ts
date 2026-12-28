@@ -30,6 +30,7 @@ import {
 } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { normalizeClaimCutoff } from "@/lib/statutes/statute-format";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const VERSIONS_PAGE_SIZE = 200;
@@ -154,8 +155,7 @@ const readStatutesPage = async ({
   });
 
   const data = unwrapPublicLawResponse(response, "listPublicStatutes");
-
-  return data;
+  return { ...data, items: data.items.map(normalizeClaimCutoff) };
 };
 
 /** One Work as the statute list shows it: its latest wording, summarised. */
@@ -219,7 +219,14 @@ const readStatuteSearchPage = async ({
         },
       },
     );
-    return unwrapPublicLawResponse(response, "searchPublicStatutes");
+    const data = unwrapPublicLawResponse(response, "searchPublicStatutes");
+    return {
+      ...data,
+      items: data.items.map((item) => ({
+        ...normalizeClaimCutoff(item),
+        windowDispositionBasis: item.windowDispositionBasis ?? null,
+      })),
+    };
   });
 
 export type StatuteSearchHit = Awaited<
@@ -227,14 +234,17 @@ export type StatuteSearchHit = Awaited<
 >["items"][number];
 
 export const statuteSearchInfiniteOptions = (filters: StatuteSearchFilters) =>
-  infiniteQueryOptions({
-    queryKey: [...statuteKeys.all, "full-text", filters],
-    queryFn: async ({ pageParam, signal }) =>
-      await readStatuteSearchPage({ cursor: pageParam, filters, signal }),
-    initialPageParam: nullableStringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [...statuteKeys.all, "full-text", filters],
+      queryFn: async ({ pageParam, signal }) =>
+        await readStatuteSearchPage({ cursor: pageParam, filters, signal }),
+      initialPageParam: nullableStringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /**
  * The kinds of act a jurisdiction holds, with how many Works each has: the
@@ -267,32 +277,35 @@ export const statuteFacetsOptions = (country: string) =>
  * comes into force next, for one jurisdiction.
  */
 export const legislationShelfOptions = (country: string) =>
-  queryOptions({
-    queryKey: statuteKeys.shelf(country),
-    queryFn: async ({ signal }) => {
-      const response = await api.law.statutes.shelf.get({
-        query: { country },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: statuteKeys.shelf(country),
+      queryFn: async ({ signal }) => {
+        const response = await api.law.statutes.shelf.get({
+          query: { country },
+          fetch: { signal },
+        });
 
-      const data = unwrapPublicLawResponse(
-        response,
-        "readPublicLegislationShelf",
-      );
+        const data = unwrapPublicLawResponse(
+          response,
+          "readPublicLegislationShelf",
+        );
 
-      return data;
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return data;
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 const readStatute = async (documentId: string, signal: AbortSignal) => {
   const response = await api.law
     .statutes({ documentId: toSafeId<"legislationDocument">(documentId) })
     .get({ fetch: { signal } });
 
-  const data = unwrapPublicLawResponse(response, "readPublicStatute");
-
-  return data;
+  return normalizeClaimCutoff(
+    unwrapPublicLawResponse(response, "readPublicStatute"),
+  );
 };
 
 /** One consolidation of a statute, as the public reader sees it. */
@@ -356,7 +369,9 @@ const readStatutePageById = async (
     return null;
   }
 
-  return unwrapPublicLawResponse(response, "readPublicStatute");
+  return normalizeClaimCutoff(
+    unwrapPublicLawResponse(response, "readPublicStatute"),
+  );
 };
 
 const windowGapBodySchema = v.object({
@@ -367,6 +382,7 @@ const windowGapBodySchema = v.object({
       language: v.string(),
       versionValidFrom: v.nullable(v.string()),
       versionValidTo: v.nullable(v.string()),
+      claimCutoff: v.optional(v.nullable(v.string()), null),
       basis: v.nullable(
         v.picklist(Object.values(LEGISLATION_WINDOW_DISPOSITION_BASES).flat()),
       ),
@@ -399,7 +415,9 @@ const readStatutePageBySlug = async (
     return windowGap;
   }
 
-  return unwrapPublicLawResponse(response, "readPublicStatuteBySlug");
+  return normalizeClaimCutoff(
+    unwrapPublicLawResponse(response, "readPublicStatuteBySlug"),
+  );
 };
 
 /**
@@ -485,8 +503,7 @@ const readStatuteVersionsPage = async ({
     });
 
   const data = unwrapPublicLawResponse(response, "listPublicStatuteVersions");
-
-  return data;
+  return { ...data, items: data.items.map(normalizeClaimCutoff) };
 };
 
 type StatuteVersionsPage = Awaited<ReturnType<typeof readStatuteVersionsPage>>;
@@ -547,15 +564,18 @@ export type PublicStatuteVersion = StatuteVersionsPage["items"][number];
 
 /** Every consolidated version of the work, newest window first. */
 export const statuteVersionsOptions = (documentId: string) =>
-  queryOptions({
-    queryKey: statuteKeys.versions(documentId),
-    queryFn: async ({ signal }) =>
-      await readStatuteVersionsFrom({
-        collected: [],
-        cursor: null,
-        documentId,
-        pagesLeft: VERSIONS_MAX_PAGES,
-        signal,
-      }),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: statuteKeys.versions(documentId),
+      queryFn: async ({ signal }) =>
+        await readStatuteVersionsFrom({
+          collected: [],
+          cursor: null,
+          documentId,
+          pagesLeft: VERSIONS_MAX_PAGES,
+          signal,
+        }),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );

@@ -24,6 +24,8 @@ import {
   user,
 } from "@/api/db/auth-schema";
 import {
+  readGrantTwoFactorAccess,
+  readLiveSessionTwoFactorAccess,
   readOrgTwoFactorSettings,
   resetOrgMemberTwoFactor,
   updateOrgTwoFactorRequirement,
@@ -42,7 +44,6 @@ import { routes } from "@/api/http/route";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import {
   getAuth,
-  readActiveOrganizationTwoFactorAccess,
   resolveUserRealtimeAuthorization,
   resolveWorkspaceRealtimeAudience,
 } from "@/api/lib/auth";
@@ -52,6 +53,7 @@ import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-g
 import { recordTwoFactorRefusal } from "@/api/lib/auth/organization-refusal-audit";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { twoFactorAccessColumn } from "@/api/lib/db/two-factor-access";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
@@ -88,6 +90,7 @@ import {
   verifiedClaims,
 } from "@/api/tests/helpers/sso-identity-provider";
 import { serveForTest } from "@/api/tests/helpers/test-server";
+import { readTwoFactorAccessOf } from "@/api/tests/helpers/two-factor-access";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -429,12 +432,7 @@ describe("an organization's two-factor requirement", () => {
         { sessionIds: [sessionId], workspaceId: matterId },
         testDb,
       );
-      const access = (
-        await readActiveOrganizationTwoFactorAccess({
-          headers: browser.headers(),
-          responseHeaders: {},
-        })
-      ).unwrap();
+      const access = await readTwoFactorAccessOf(browser.headers());
       return {
         memberRoute: memberRoute.status,
         organizationMembers: organizationMembers.status,
@@ -703,6 +701,83 @@ describe("an organization's two-factor requirement", () => {
     } finally {
       await server.stop();
     }
+  });
+
+  test("single sign-on covers the session it created, and an app by the session its token names", async () => {
+    const owner = await signInHuman(`sso-cover-owner-${unique()}@stella.dev`);
+    const { id } = await createOrganization(owner, "sso-cover");
+    const organizationId = toSafeId<"organization">(id);
+    await enroll(owner.userId);
+    const domain = `sso-cover-${unique()}.test`;
+    const provider = await registerProvider(testDb, id, [domain]);
+    const email = `person@${domain}`;
+    const bySso = signedInBrowser(
+      await signInWithSso(
+        await createIdentityProvider(),
+        provider.providerId,
+        verifiedClaims(`sso-cover-${unique()}`, email),
+      ),
+    );
+    const { userId } = bySso;
+    await addMember(testDb, id, userId);
+    await acceptProfessionalUse(userId);
+    await bySso.setActiveOrganization(id);
+    await grantOAuthClient(bySso, await registerOAuthClient());
+    const [grant] = await testDb
+      .select({ id: oauthConsent.id })
+      .from(oauthConsent)
+      .where(eq(oauthConsent.userId, userId));
+    const grantId = grant?.id ?? panic("the app's grant is missing");
+    const ssoSessionId =
+      (await sessionIdOf(bySso)) ?? panic("the person's session ended");
+    const emailSessionId =
+      (await sessionIdOf(await signInHuman(email))) ??
+      panic("the person's session ended");
+    expect(Result.isOk(await requireAs(id, owner, "required"))).toBe(true);
+
+    const { ssoCovered, setupRequired } = TWO_FACTOR_ACCESS_STATUS;
+    const appAccess = async (sessionId: string | null) =>
+      (
+        await testDb
+          .select({
+            status: twoFactorAccessColumn({
+              kind: "app_grant",
+              sessionId,
+              grantId,
+              autoConnectIssuerId: null,
+            }),
+          })
+          .from(member)
+          .where(and(eq(member.organizationId, id), eq(member.userId, userId)))
+      ).at(0)?.status;
+    // The token's own session decides, though single sign-on made the grant.
+    expect(await appAccess(ssoSessionId)).toBe(ssoCovered);
+    expect(await appAccess(emailSessionId)).toBe(setupRequired);
+    expect(await appAccess(null)).toBe(ssoCovered);
+
+    const lookup = { organizationId, userId, sessionId: ssoSessionId };
+    expect(await readLiveSessionTwoFactorAccess(lookup)).toEqual({
+      status: ssoCovered,
+    });
+    // The same person's email sign-in is not covered.
+    const byEmail = { ...lookup, sessionId: emailSessionId };
+    for (const access of [
+      await readLiveSessionTwoFactorAccess(byEmail),
+      await readGrantTwoFactorAccess(byEmail),
+    ]) {
+      expect(access).toEqual({ status: setupRequired });
+    }
+    await testDb
+      .update(session)
+      .set({ expiresAt: sql`now() - interval '1 minute'` })
+      .where(eq(session.id, ssoSessionId));
+    // An expired session approves nothing new; what it approved stands.
+    expect(await readLiveSessionTwoFactorAccess(lookup)).toEqual({
+      status: setupRequired,
+    });
+    expect(await readGrantTwoFactorAccess(lookup)).toEqual({
+      status: ssoCovered,
+    });
   });
 
   test("only a covered administrator can change the two-factor requirement in either direction", async () => {
@@ -1098,14 +1173,9 @@ describe("an organization's two-factor requirement", () => {
     expect(await sessionIdOf(lostSession)).toBeNull();
     const again = await signInHuman(lost.email);
     await again.setActiveOrganization(organization.id);
-    expect(
-      (
-        await readActiveOrganizationTwoFactorAccess({
-          headers: again.headers(),
-          responseHeaders: {},
-        })
-      ).unwrap().status,
-    ).toBe(TWO_FACTOR_ACCESS_STATUS.setupRequired);
+    expect((await readTwoFactorAccessOf(again.headers())).status).toBe(
+      TWO_FACTOR_ACCESS_STATUS.setupRequired,
+    );
   });
 
   test("records a refusal the server's own work met as that work, with the member accountable", async () => {

@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import type { OrganizationSsoDomainSummary } from "@stll/api-contract/sso";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import {
@@ -30,16 +31,18 @@ import {
   verifyOrgSsoDomain,
 } from "@/features/sso/sso-api";
 import { useTextSubmission } from "@/hooks/use-text-submission";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
-import { CopyValueField } from "./sso-shared";
+import { CopyValueField, SsoListTruncated } from "./sso-shared";
 
 const DNS_RECORD_TYPE = "TXT";
 
 type SsoDomainsProps = {
   domains: readonly OrganizationSsoDomainSummary[];
+  /** The organization has more domains than `domains` holds. */
+  domainsTruncated: boolean;
   onChanged: () => Promise<void>;
   /** A titled list on its own; none inside the setup checklist's step. */
   header?: { title: string; description: string } | undefined;
@@ -49,7 +52,12 @@ type SsoDomainsProps = {
  * The organization's email domains: the table with each domain's status,
  * the DNS record a pending domain still needs, and adding or removing one.
  */
-export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
+export const SsoDomains = ({
+  domains,
+  domainsTruncated,
+  header,
+  onChanged,
+}: SsoDomainsProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const [pendingDelete, setPendingDelete] =
@@ -72,19 +80,17 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
         type: "success",
       });
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
   });
 
   const pendingDomains = domains.filter(
     (domain) => domain.status === "pending",
   );
 
-  const confirmDeleteDomain = async () => {
+  const confirmDeleteDomain = async (): Promise<DestructiveConfirmOutcome> => {
     if (pendingDelete !== null) {
       await deleteDomainMutation.mutateAsync(pendingDelete.id);
     }
+    return "done";
   };
 
   return (
@@ -135,6 +141,7 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
           )}
         </ListGroup>
       )}
+      {domainsTruncated && <SsoListTruncated shown={domains.length} />}
 
       {pendingDomains.map((domain) => (
         <DnsRecordInstructions
@@ -151,13 +158,16 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
         confirmation={pendingDeleteDomain}
         confirmLabel={t("common.remove")}
         description={pendingDeleteDomain}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", {
           name: pendingDeleteDomain,
         })}
         loading={deleteDomainMutation.isPending}
         onConfirm={confirmDeleteDomain}
         onOpenChange={(open) => {
-          if (!open && !deleteDomainMutation.isPending) {
+          if (!open) {
             setPendingDelete(null);
           }
         }}

@@ -65,11 +65,6 @@
     "reason": "Existing DELETE route awaits ownership declaration at its route definition."
   },
   {
-    "key": "DELETE /v1/flows/:flowId",
-    "count": 1,
-    "reason": "Existing DELETE route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "DELETE /v1/invoices/:workspaceId/:invoiceId",
     "count": 1,
     "reason": "Existing DELETE route awaits ownership declaration at its route definition."
@@ -90,17 +85,7 @@
     "reason": "Existing DELETE route awaits ownership declaration at its route definition."
   },
   {
-    "key": "DELETE /v1/mcp/connectors/:slug",
-    "count": 1,
-    "reason": "Existing DELETE route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "DELETE /v1/me/oauth-connections/:consentId",
-    "count": 1,
-    "reason": "Existing DELETE route awaits ownership declaration at its route definition."
-  },
-  {
-    "key": "DELETE /v1/organization-settings/ai-config",
     "count": 1,
     "reason": "Existing DELETE route awaits ownership declaration at its route definition."
   },
@@ -1075,11 +1060,6 @@
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },
   {
-    "key": "POST /v1/lists/:workspaceId/item-comments",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "POST /v1/lists/:workspaceId/item-reviews",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."
@@ -1166,11 +1146,6 @@
   },
   {
     "key": "POST /v1/organization-settings",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
-    "key": "POST /v1/organization-settings/ai-config",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },
@@ -1781,21 +1756,6 @@
   },
   {
     "key": "POST /v1/workspaces/:workspaceId/duplicate",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
-    "key": "POST /v1/workspaces/:workspaceId/flows/runs",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
-    "key": "POST /v1/workspaces/:workspaceId/flows/runs/:runId/cancel",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
-    "key": "POST /v1/workspaces/:workspaceId/flows/runs/:runId/review",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },

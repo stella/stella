@@ -1,11 +1,14 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import fc from "fast-check";
 
+import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { assertProperty } from "@stll/property-testing";
 
+import createSkill from "@/api/handlers/skills/create";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { skillTier } from "@/api/lib/agent-skills/skill-tier";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -13,6 +16,12 @@ import {
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
+import { installSkill } from "@/api/lib/skills/install";
+import {
+  handlerFailure,
+  skillHandlerContext,
+} from "@/api/tests/helpers/agent-skill-db";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
   setupRlsTestData,
@@ -25,14 +34,16 @@ import {
 
 import { member } from "./auth-schema";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
+import type { SafeDb } from "./safe-db-types";
 import {
   agentSkillGrants,
   agentSkills,
   organizationGroupMembers,
   organizationGroups,
   SKILL_TIERS,
+  workspaceMembers,
 } from "./schema";
-import { createScopedDb } from "./scoped";
+import { createSafeDb, createScopedDb } from "./scoped";
 import { createSkillGrantBackfill } from "./skill-grant-backfill";
 
 const ids = createTestIds();
@@ -196,13 +207,18 @@ test("skill grants reject private skills, cross-organization targets and duplica
   ).toBe(0);
 });
 
-const members = [
-  { userId: ids.userAdmin, role: "owner", reach: [ids.wsA1, ids.wsA2] },
-  { userId: ids.userA1, role: "member", reach: [ids.wsA1, ids.wsA2] },
-  { userId: ids.userA2, role: "member", reach: [ids.wsA2] },
-] as const;
+type Role = (typeof ORGANIZATION_ROLE_NAMES)[number];
 
-const access = async (after: boolean) => {
+const setAuthorRole = async (role: Role) => {
+  await db.update(member).set({ role }).where(eq(member.id, ids.memberA1org));
+};
+
+const access = async (after: boolean, authorRole: Role = "member") => {
+  const members = [
+    { userId: ids.userAdmin, role: "owner", reach: [ids.wsA1, ids.wsA2] },
+    { userId: ids.userA1, role: authorRole, reach: [ids.wsA1, ids.wsA2] },
+    { userId: ids.userA2, role: "member", reach: [ids.wsA2] },
+  ] as const;
   const matrix = [];
   for (const { userId, role, reach } of members) {
     const memberRole = sessionMemberRole(role);
@@ -244,36 +260,316 @@ const access = async (after: boolean) => {
   return matrix;
 };
 
-test("the online migration preserves every member and skill access pair across batches and replay", async () => {
-  const connection: OnlineMigrationConnection = {
-    query: async (statement, params = []) =>
-      (await db.$client.query(statement, [...params])).rows,
-    execute: async (statement, params = []) => {
-      await db.$client.query(statement, [...params]);
-    },
-    release: () => undefined,
-  };
-  const repair = createSkillGrantBackfill({
-    batchSize: 1,
-    readVerdict: async () => ({ kind: "normal", signals: [] }),
-    sleep: async () => {},
-    log: () => undefined,
-  });
-  await clearGrants();
-  const before = await access(false);
-  expect((await repair.repair(connection)).type).toBe("complete");
-  expect(await access(true)).toEqual(before);
-  const once = await targets();
-  expect(once).toHaveLength(4);
-  expect((await repair.repair(connection)).type).toBe("complete");
-  expect(await targets()).toEqual(once);
+const connection: OnlineMigrationConnection = {
+  query: async (statement, params = []) =>
+    (await db.$client.query(statement, [...params])).rows,
+  execute: async (statement, params = []) => {
+    await db.$client.query(statement, [...params]);
+  },
+  release: () => undefined,
+};
+const defaultGrants = createSkillGrantBackfill({
+  batchSize: 1,
+  readVerdict: async () => ({ kind: "normal", signals: [] }),
+  sleep: async () => {},
+  log: () => undefined,
 });
+const runDefaultGrants = async () => {
+  expect((await defaultGrants.repair(connection)).type).toBe("complete");
+  expect((await defaultGrants.readCompletion(connection)).type).toBe(
+    "complete",
+  );
+};
+
+test.each(ORGANIZATION_ROLE_NAMES)(
+  "default grants give an author with the role %s exactly the access they have, once",
+  async (role) => {
+    await setAuthorRole(role);
+    await clearGrants();
+    const before = await access(false, role);
+    await runDefaultGrants();
+    expect(await access(true, role)).toEqual(before);
+    const once = await targets();
+    expect(once).toHaveLength(4);
+    await runDefaultGrants();
+    expect(await targets()).toEqual(once);
+  },
+);
+
+test.each(["intern", "external"] as const)(
+  "an author who was %s when the grants were written edits once promoted",
+  async (role) => {
+    await setAuthorRole(role);
+    await clearGrants();
+    // The defaults as an earlier run left them: only the organization's.
+    await db.insert(agentSkillGrants).values(
+      [team, matter, departed].map(({ id }) => ({
+        organizationId,
+        skillId: id,
+        granteeType: "organization" as const,
+        tier: "view" as const,
+      })),
+    );
+    expect((await defaultGrants.readCompletion(connection)).type).not.toBe(
+      "complete",
+    );
+    await runDefaultGrants();
+    expect(await access(true, role)).toEqual(await access(false, role));
+
+    await setAuthorRole("member");
+    const promoted = await access(true);
+    expect(promoted).toEqual(await access(false));
+    expect(promoted).toContainEqual([ids.userA1, matter.id, true, true]);
+  },
+);
+
+test("an author who left the matter is granted nothing until they reach it again", async () => {
+  const assignment = and(
+    eq(workspaceMembers.workspaceId, ids.wsA1),
+    eq(workspaceMembers.userId, ids.userA1),
+  );
+  const authorGrant = [matter.id, "user", ids.userA1, "admin"].join("/");
+  await db.delete(workspaceMembers).where(assignment);
+  try {
+    await clearGrants();
+    await runDefaultGrants();
+    expect(await targets()).not.toContain(authorGrant);
+    expect(await targets()).toHaveLength(3);
+  } finally {
+    await db.insert(workspaceMembers).values({
+      id: ids.memberA1wsA1,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+    });
+  }
+  await runDefaultGrants();
+  expect(await targets()).toContain(authorGrant);
+});
+
+test("a grant removed once grants can be managed stays removed", async () => {
+  // The state the repair reads: grants have a delete policy. It lets nobody
+  // delete here, so the owner removes the rows.
+  await db.execute(
+    sql`CREATE POLICY skill_grant_delete ON agent_skill_grants FOR DELETE TO CURRENT_USER USING (false)`,
+  );
+  try {
+    await clearGrants();
+    await runDefaultGrants();
+    expect(await targets()).toEqual([]);
+  } finally {
+    await db.execute(sql`DROP POLICY skill_grant_delete ON agent_skill_grants`);
+  }
+  // Without the policy the same rows are owed, so the policy decided it.
+  await runDefaultGrants();
+  expect(await targets()).toHaveLength(4);
+});
+
+type TieredPolicy = {
+  table: string;
+  policy: string;
+  skill: "own" | "parent";
+  tier: "view" | "edit";
+};
+// Every policy a new skill's rows pass, held to the grants on top of what it
+// already asks.
+const TIERED_POLICIES: readonly TieredPolicy[] = [
+  {
+    table: "agent_skills",
+    policy: "agent_skill_select",
+    skill: "own",
+    tier: "view",
+  },
+  {
+    table: "agent_skills",
+    policy: "agent_skill_update",
+    skill: "own",
+    tier: "edit",
+  },
+  {
+    table: "agent_skill_resources",
+    policy: "agent_skill_resource_select",
+    skill: "parent",
+    tier: "view",
+  },
+  {
+    table: "agent_skill_resources",
+    policy: "agent_skill_resource_insert",
+    skill: "parent",
+    tier: "edit",
+  },
+  {
+    table: "agent_skill_citations",
+    policy: "agent_skill_citation_select",
+    skill: "parent",
+    tier: "view",
+  },
+  {
+    table: "agent_skill_citations",
+    policy: "agent_skill_citation_insert",
+    skill: "parent",
+    tier: "edit",
+  },
+];
+
+const withGrantPolicies = async (run: () => Promise<void>) => {
+  const alter = async (
+    { policy, table }: TieredPolicy,
+    using: string | null,
+    check: string | null,
+  ) => {
+    await db.$client.query(
+      `ALTER POLICY ${policy} ON ${table}${using === null ? "" : ` USING (${using})`}${check === null ? "" : ` WITH CHECK (${check})`}`,
+    );
+  };
+  const stated = await Promise.all(
+    TIERED_POLICIES.map(async (entry) => {
+      const { rows } = await db.$client.query<{
+        qual: string | null;
+        with_check: string | null;
+      }>(
+        "SELECT qual, with_check FROM pg_policies WHERE schemaname = 'public' AND tablename = $1 AND policyname = $2",
+        [entry.table, entry.policy],
+      );
+      return {
+        entry,
+        rule: rows.at(0) ?? panic(`${entry.policy} is not a policy`),
+      };
+    }),
+  );
+  try {
+    for (const { entry, rule } of stated) {
+      const id =
+        entry.skill === "own" ? "agent_skills.id" : `${entry.table}.skill_id`;
+      const tiered =
+        entry.skill === "own"
+          ? `(scope = 'private' OR agent_skill_has_tier(organization_id, ${id}, '${entry.tier}'))`
+          : `agent_skill_has_tier(organization_id, ${id}, '${entry.tier}')`;
+      const held = (text: string | null) =>
+        text === null ? null : `(${text}) AND ${tiered}`;
+      await alter(entry, held(rule.qual), held(rule.with_check));
+    }
+    await run();
+  } finally {
+    for (const { entry, rule } of stated) {
+      await alter(entry, rule.qual, rule.with_check);
+    }
+  }
+};
+
+const createMatterSkill = async () => {
+  const name = `Matter ${Bun.randomUUIDv7()}`;
+  const created = await createSkill.handler(
+    skillHandlerContext<Parameters<typeof createSkill.handler>[0]>({
+      testDb: db,
+      organizationId,
+      userId: ids.userA1,
+      role: "member",
+      workspaceIds: [ids.wsA1],
+      body: {
+        scope: "team",
+        boundWorkspaceId: ids.wsA1,
+        name,
+        description: "Review the terms",
+        body: "Apply § 1 of the agreement.",
+      },
+    }),
+  );
+  expect(handlerFailure(created)).toBeNull();
+  return name;
+};
+const installMatterSkill = async (origin: "upload" | "url") => {
+  const name = `matter-${Bun.randomUUIDv7()}`;
+  const content = "Fixture terms";
+  const parsed = {
+    body: "Follow the steps.",
+    compatibility: null,
+    description: "Installed for a matter",
+    entrypointHash: "c".repeat(64),
+    binaryFiles: [],
+    skippedFiles: [],
+    identity: null,
+    invocation: "auto" as const,
+    license: null,
+    metadata: {},
+    name,
+    resources: [
+      { content, path: "references/terms.md", sizeBytes: content.length },
+    ],
+    sourceUrl: null,
+    version: null,
+  };
+  const options = {
+    binding: { boundClientId: null, boundWorkspaceId: ids.wsA1 },
+    memberRole: sessionMemberRole("member"),
+    recordAuditEvent: async () => undefined,
+    safeDb: asTestRaw<SafeDb>(
+      createSafeDb(db, [ids.wsA1], organizationId, ids.userA1),
+    ),
+    scope: "team",
+    session: { activeOrganizationId: organizationId },
+    use: INSTALLED_SKILL_USE,
+    user: { id: ids.userA1 },
+  } as const;
+  const installed = await installSkill(
+    origin === "url"
+      ? {
+          ...options,
+          origin,
+          parsed: { ...parsed, urlReplayIdentity: "content-hash" },
+        }
+      : { ...options, origin, parsed },
+  );
+  if (Result.isError(installed)) {
+    throw installed.error;
+  }
+  return name;
+};
+
+test.each([
+  {
+    policies: "current",
+    within: async (run: () => Promise<void>) => await run(),
+  },
+  { policies: "grant", within: withGrantPolicies },
+])(
+  "a member creates and installs a skill for their matter under the $policies policies",
+  async ({ within }) => {
+    await within(async () => {
+      const names = [
+        await createMatterSkill(),
+        await installMatterSkill("upload"),
+        await installMatterSkill("url"),
+      ];
+      for (const name of names) {
+        const [created] = await createScopedDb(
+          db,
+          [ids.wsA1],
+          organizationId,
+          ids.userA1,
+        )(
+          async (tx) =>
+            await tx
+              .select({ id: agentSkills.id })
+              .from(agentSkills)
+              .where(eq(agentSkills.name, name)),
+        );
+        const id = created?.id ?? panic(`${name} was not stored`);
+        expect(await targets()).toEqual(
+          expect.arrayContaining([
+            [id, "organization", null, "view"].join("/"),
+            [id, "user", ids.userA1, "admin"].join("/"),
+          ]),
+        );
+      }
+    });
+  },
+);
 
 test("SQL and TypeScript agree on generated team grant sets", async () => {
   await assertProperty(
     "SQL and TypeScript agree on generated team grant sets",
     fc.asyncProperty(
-      fc.constantFrom("owner", "admin", "member", "intern", "external"),
+      fc.constantFrom(...ORGANIZATION_ROLE_NAMES),
       fc.uniqueArray(
         fc.record({
           skillId: fc.constantFrom(null, team.id, matter.id),
@@ -283,10 +579,7 @@ test("SQL and TypeScript agree on generated team grant sets", async () => {
         { selector: (g) => [g.skillId, g.target].join("/"), maxLength: 9 },
       ),
       async (role, entries) => {
-        await db
-          .update(member)
-          .set({ role })
-          .where(eq(member.id, ids.memberA1org));
+        await setAuthorRole(role);
         await clearGrants();
         for (const { skillId, target, tier } of entries) {
           const granteeUserId = target === "other" ? ids.userA2 : ids.userA1;

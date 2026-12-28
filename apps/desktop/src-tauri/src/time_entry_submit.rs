@@ -427,21 +427,75 @@ impl ConfirmedBatch {
   }
 }
 
+// The API contract's refusal codes (`refusal-constants.ts`).
+const RATE_REQUIRED_CODE: &str = "time_entry_rate_required";
+const RATE_ADMIN_REQUIRED_CODE: &str = "time_entry_rate_admin_required";
+
+/// What the member can do about a refused batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RefusalReason {
+  /// No rate applies, and the member may add one.
+  MissingRate,
+  /// No rate applies, and only an administrator may add one.
+  MissingRateAskAdministrator,
+  Other,
+}
+
+impl RefusalReason {
+  fn from_body(body: &[u8]) -> Self {
+    #[derive(Deserialize)]
+    struct Refusal {
+      code: Option<String>,
+    }
+    // Plain-text refusals carry no code.
+    match serde_json::from_slice::<Refusal>(body)
+      .ok()
+      .and_then(|refusal| refusal.code)
+      .as_deref()
+    {
+      Some(RATE_REQUIRED_CODE) => Self::MissingRate,
+      Some(RATE_ADMIN_REQUIRED_CODE) => Self::MissingRateAskAdministrator,
+      _ => Self::Other,
+    }
+  }
+}
+
 #[derive(Debug)]
 enum AttemptFailure {
-  Rejected,
+  Rejected(RefusalReason),
   Uncertain,
+}
+
+async fn batch_body(
+  response: &mut reqwest::Response,
+) -> Result<Vec<u8>, AttemptFailure> {
+  let mut body = Vec::new();
+  while let Some(chunk) = response.chunk().await.map_err(|error| {
+    log_request_error(&error, FAILURE);
+    AttemptFailure::Uncertain
+  })? {
+    if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+      return Err(AttemptFailure::Uncertain);
+    }
+    body.extend_from_slice(&chunk);
+  }
+  Ok(body)
 }
 
 async fn submit_batch(
   account: &AccountRequest,
   batch: &ConfirmedBatch,
 ) -> Result<CreatedBatch, AttemptFailure> {
-  batch
-    .validate()
-    .map_err(replaced_logged(FAILURE, AttemptFailure::Rejected))?;
+  batch.validate().map_err(replaced_logged(
+    FAILURE,
+    AttemptFailure::Rejected(RefusalReason::Other),
+  ))?;
   let request = client()
-    .map_err(replaced_logged(FAILURE, AttemptFailure::Rejected))?
+    .map_err(replaced_logged(
+      FAILURE,
+      AttemptFailure::Rejected(RefusalReason::Other),
+    ))?
     .put(format!(
       "{}/v1/desktop/time-entries/batch",
       account.api_base_url
@@ -453,7 +507,10 @@ async fn submit_batch(
     Some(&account.credential.key),
     None,
   )
-  .map_err(replaced_logged(FAILURE, AttemptFailure::Rejected))?
+  .map_err(replaced_logged(
+    FAILURE,
+    AttemptFailure::Rejected(RefusalReason::Other),
+  ))?
   .send()
   .await
   .map_err(|error| {
@@ -463,24 +520,17 @@ async fn submit_batch(
   if !response.status().is_success() {
     // Client rejection still needs ledger recovery: an earlier attempt may
     // have committed even when this retry cannot be accepted.
-    return Err(
-      if response.status().is_client_error() && response.status().as_u16() != 408 {
-        AttemptFailure::Rejected
-      } else {
-        AttemptFailure::Uncertain
-      },
-    );
-  }
-  let mut body = Vec::new();
-  while let Some(chunk) = response.chunk().await.map_err(|error| {
-    log_request_error(&error, FAILURE);
-    AttemptFailure::Uncertain
-  })? {
-    if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+    if !response.status().is_client_error() || response.status().as_u16() == 408 {
       return Err(AttemptFailure::Uncertain);
     }
-    body.extend_from_slice(&chunk);
+    // The reason only words the message; without it the refusal still stands.
+    return Err(AttemptFailure::Rejected(
+      batch_body(&mut response)
+        .await
+        .map_or(RefusalReason::Other, |body| RefusalReason::from_body(&body)),
+    ));
   }
+  let body = batch_body(&mut response).await?;
   let created: CreatedBatch = serde_json::from_slice(&body).map_err(|error| {
     log_json_error(&error, FAILURE);
     AttemptFailure::Uncertain
@@ -517,7 +567,7 @@ enum BatchStatus {
 
 #[derive(Debug)]
 pub enum SubmitFailure {
-  Cancelled,
+  Cancelled(RefusalReason),
   Uncertain,
 }
 
@@ -526,7 +576,7 @@ pub async fn submit_batch_with_recovery(
   batch: &ConfirmedBatch,
 ) -> Result<CreatedBatch, SubmitFailure> {
   match submit_batch(account, batch).await {
-    Err(AttemptFailure::Rejected) => {
+    Err(AttemptFailure::Rejected(reason)) => {
       let body = response_body(
         crate::http_client::device_proof_request(
           client()
@@ -555,7 +605,7 @@ pub async fn submit_batch_with_recovery(
             SubmitFailure::Uncertain
           })
         }
-        BatchStatus::Cancelled => Err(SubmitFailure::Cancelled),
+        BatchStatus::Cancelled => Err(SubmitFailure::Cancelled(reason)),
       }
     }
     Ok(created) => Ok(created),
@@ -728,6 +778,32 @@ mod tests {
     server.abort();
   }
 
+  #[test]
+  fn a_refusal_names_a_missing_rate_as_the_contract_spells_it() {
+    let contract =
+      include_str!("../../../../packages/api-contract/src/refusal-constants.ts");
+    for (code, reason) in [
+      (RATE_REQUIRED_CODE, RefusalReason::MissingRate),
+      (
+        RATE_ADMIN_REQUIRED_CODE,
+        RefusalReason::MissingRateAskAdministrator,
+      ),
+    ] {
+      assert!(contract.contains(&format!("\"{code}\"")));
+      let body = serde_json::json!({ "code": code, "message": "refused" });
+      assert_eq!(
+        RefusalReason::from_body(body.to_string().as_bytes()),
+        reason
+      );
+    }
+    for body in ["Forbidden", "{}", r#"{"code":"time_entry_limit"}"#] {
+      assert_eq!(
+        RefusalReason::from_body(body.as_bytes()),
+        RefusalReason::Other
+      );
+    }
+  }
+
   #[tokio::test]
   async fn uncertain_attempt_then_rejection_recovers_only_an_authoritative_outcome() {
     use axum::http::StatusCode;
@@ -765,7 +841,13 @@ mod tests {
           );
           assert!(submission_proofs.lock().unwrap().insert(claims["jti"].as_str().unwrap().to_string()));
           let attempt = submissions.fetch_add(1, Ordering::SeqCst);
-          async move { if attempt == 0 { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::UNPROCESSABLE_ENTITY } }
+          async move {
+            if attempt == 0 {
+              (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({})))
+            } else {
+              (StatusCode::BAD_REQUEST, Json(serde_json::json!({"code": RATE_ADMIN_REQUIRED_CODE, "message": "refused"})))
+            }
+          }
         }))
         .route("/v1/desktop/time-entries/batch/status", put(move |headers: HeaderMap, Json(body): Json<serde_json::Value>| {
           let mut request = reqwest::Request::new(reqwest::Method::PUT, recovery_url.parse().unwrap());
@@ -799,7 +881,12 @@ mod tests {
       let outcome = submit_batch_with_recovery(&account, &batch).await;
       drop(account);
       match status {
-        "cancelled" => assert!(matches!(outcome, Err(SubmitFailure::Cancelled))),
+        "cancelled" => assert!(matches!(
+          outcome,
+          Err(SubmitFailure::Cancelled(
+            RefusalReason::MissingRateAskAdministrator
+          ))
+        )),
         "committed" => assert_eq!(outcome.unwrap().entries[0].id, "original_entry"),
         _ => assert!(matches!(outcome, Err(SubmitFailure::Uncertain))),
       }

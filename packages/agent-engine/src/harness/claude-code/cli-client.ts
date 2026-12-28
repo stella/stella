@@ -108,6 +108,24 @@ export const startClaudeCli = ({
   handlers,
 }: StartClaudeCliOptions): Result<ClaudeCliClient, HarnessSpawnError> => {
   const state = { nextId: 1 };
+  const replays = args.some(({ flag }) => flag === "--replay-user-messages");
+  /**
+   * The CLI's requests stella answered whose answer has not come back yet:
+   * with `--replay-user-messages` the CLI repeats each answer it reads.
+   */
+  const unechoed = new Set<string>();
+
+  const answer = (
+    response: { request_id: string } & (
+      | { subtype: "success"; response: object }
+      | { subtype: "error"; error: string }
+    ),
+  ) => {
+    if (replays) {
+      unechoed.add(response.request_id);
+    }
+    cli.write({ type: "control_response", response });
+  };
 
   const settleResponse = (raw: unknown) => {
     const parsed = v.safeParse(ControlResponseSchema, raw);
@@ -127,7 +145,7 @@ export const startClaudeCli = ({
           )
         : Result.ok(response.response ?? {}),
     );
-    if (!answered) {
+    if (!answered && !unechoed.delete(response.request_id)) {
       handlers.violation("The harness answered a request that was not sent.");
     }
   };
@@ -207,16 +225,10 @@ export const startClaudeCli = ({
       cli.write(claudeUserFrame(input));
     },
     respond: (requestId, response) => {
-      cli.write({
-        type: "control_response",
-        response: { subtype: "success", request_id: requestId, response },
-      });
+      answer({ subtype: "success", request_id: requestId, response });
     },
     respondError: (requestId, message) => {
-      cli.write({
-        type: "control_response",
-        response: { subtype: "error", request_id: requestId, error: message },
-      });
+      answer({ subtype: "error", request_id: requestId, error: message });
     },
     exited: cli.exited,
     closeInput: cli.closeInput,

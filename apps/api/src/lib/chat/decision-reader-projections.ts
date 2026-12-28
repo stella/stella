@@ -15,6 +15,7 @@ import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-s
 import {
   boundedDaySchema,
   provisionWordingOnDaySchema,
+  statedUntilSchema,
 } from "@stll/api-contract/provision-wording-on-day";
 import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -162,6 +163,17 @@ const previewHeading = v.strictObject({
   level: v.number(),
   text: v.string(),
 });
+// Not a list of the known kinds: the view reads one it lacks as a gap too.
+const previewGaps = v.optional(
+  v.array(
+    v.strictObject({
+      kind: v.string(),
+      file: v.optional(v.string()),
+      page: v.optional(v.number()),
+      at: v.number(),
+    }),
+  ),
+);
 export const provisionPreviewOutput = v.strictObject({
   url: v.nullable(v.string()),
   /** The statute's country, whose publisher grammar its anchors are in. */
@@ -172,11 +184,21 @@ export const provisionPreviewOutput = v.strictObject({
   citedAnchorId: v.nullable(v.string()),
   // Absent as `as_of` above can be; the wording is then shown without a date.
   wordingOnDay: v.optional(provisionWordingOnDaySchema),
+  windowEnd: v.optional(statedUntilSchema),
   headings: v.array(previewHeading),
   heading: v.nullable(
-    v.strictObject({ id: v.string(), ...previewHeading.entries }),
+    v.strictObject({
+      id: v.string(),
+      ...previewHeading.entries,
+      gaps: previewGaps,
+    }),
   ),
   blocks: v.array(
-    v.strictObject({ id: v.string(), anchorId: v.string(), text: v.string() }),
+    v.strictObject({
+      id: v.string(),
+      anchorId: v.string(),
+      text: v.string(),
+      gaps: previewGaps,
+    }),
   ),
 });

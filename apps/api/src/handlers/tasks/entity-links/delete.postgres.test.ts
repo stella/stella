@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { deepStrictEqual } from "node:assert";
 
-import { safeDbFromScoped } from "@/api/db/safe-db";
 import { auditLogs, entities, entityLinks } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import deleteEntityLink from "@/api/handlers/tasks/entity-links/delete";
@@ -14,6 +13,7 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { pauseBeforeWrite } from "@/api/tests/helpers/lock-then-write-race";
 import { withTaskWorkflow } from "@/api/tests/helpers/task-workflow";
+import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const databaseUrl = process.env["DATABASE_URL"] ?? "";
 
@@ -101,7 +101,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               };
               const result = await deleteEntityLink.handler({
                 ...delayed,
-                safeDb: safeDbFromScoped(
+                safeDb: toSafeDbMock(
                   async (run) =>
                     await contender(
                       async (tx) =>

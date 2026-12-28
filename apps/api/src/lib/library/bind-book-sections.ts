@@ -5,6 +5,9 @@ import { createSafeId } from "@/api/lib/branded-types";
 
 import type { IngestedLibraryBook } from "./ingest-docx";
 
+/** Between a part's id and a section's own slug in an edition of several files. */
+export const PART_SLUG_SEPARATOR = "--";
+
 // A parsed part may be reused more than once. Bind its local indices to new
 // identities before applying the edition offset, without mutating the source.
 export const bindBookSections = (
@@ -17,7 +20,7 @@ export const bindBookSections = (
     }
     return {
       id: createSafeId<"librarySection">(),
-      slug: slugPrefix ? `${slugPrefix}--${slug}` : slug,
+      slug: slugPrefix ? `${slugPrefix}${PART_SLUG_SEPARATOR}${slug}` : slug,
       sectionIndex: sectionIndexOffset + index,
     };
   });

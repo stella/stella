@@ -105,7 +105,7 @@ describe("starting a playbook run", () => {
       // without classifying it answers success for a review nothing grades.
       const source = sourceOf(file);
       expect(callsDependency(source, "startWorkflow")).toBe(true);
-      expect(source).toContain("playbookRunStartOutcome(");
+      expect(source).toMatch(/playbookRunStart(?:Error|Outcome)\(/u);
     },
   );
 

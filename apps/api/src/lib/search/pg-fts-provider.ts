@@ -3,26 +3,24 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { entities, searchDocuments } from "@/api/db/schema";
+import { entities } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { LIMITS } from "@/api/lib/limits";
 import { encodeCursor } from "@/api/lib/search/cursor";
 import { escapeAndHighlight } from "@/api/lib/search/highlight";
-import { upsertSearchDocument } from "@/api/lib/search/index-entity";
-import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
 import {
   buildContentSearchQueries,
   buildDocumentSearchQueries,
 } from "@/api/lib/search/pg-fts-search-query";
+import { indexEntityProjection } from "@/api/lib/search/projection-repair-queue";
 import { parseEntityKind } from "@/api/lib/search/types";
 import type {
   ContentSearchHit,
   ContentSearchQuery,
   ContentSearchResult,
   FacetBucket,
-  RemoveEntityOptions,
   SearchHit,
   SearchMaintenance,
   SearchQuery,
@@ -133,18 +131,8 @@ const searchContent = async (
 };
 
 const indexEntity = async (entityId: SafeId<"entity">): Promise<void> => {
-  await upsertSearchDocument(entityId);
-};
-
-const removeEntity = async ({
-  entityId,
-  workspaceId,
-}: RemoveEntityOptions): Promise<void> => {
-  await rootDb
-    .delete(searchDocuments)
-    .where(eq(searchDocuments.entityId, entityId));
-
-  await syncWorkspaceSearchActivity(workspaceId);
+  // Requests index through here as well, so the lookup is left to the job.
+  await indexEntityProjection(rootDb, { entityId, lookup: "later" });
 };
 
 // Upsert all entities without deleting first to avoid search
@@ -217,6 +205,5 @@ export const createPgFtsSearchReader = (scopedDb: ScopedDb): SearchReader => ({
 
 export const pgFtsSearchMaintenance: SearchMaintenance = {
   indexEntity,
-  removeEntity,
   rebuildIndex,
 };

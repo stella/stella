@@ -10,10 +10,13 @@ import {
   type ChatLocalRunKnownApprovalScope,
   fitsLocalRunApproval,
 } from "@stll/api-contract/chat-local-run-approval-paths";
+import {
+  spelledOutName,
+  spelledOutText,
+} from "@stll/api-contract/chat-local-run-shown-text";
 import { chatLocalRunShownText } from "@stll/api-contract/chat-local-run-tool";
 
 import type { HarnessToolCall } from "./events";
-import { spelledOutName, spelledOutText } from "./shown-text";
 import { runRelativePath } from "./step-output";
 import { HARNESS_TOOL_NAMES } from "./tool-parts";
 

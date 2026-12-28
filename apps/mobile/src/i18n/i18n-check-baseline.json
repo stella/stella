@@ -65,20 +65,19 @@
     "matterInfo.typeName",
     "matterInfo.you",
     "matters.client",
-    "matters.groupClient",
     "matters.loadFailed",
     "matters.name",
     "matters.retry",
     "matters.team",
     "matters.you",
     "more.timers",
+    "notifications.preferences.channel.email",
     "role.retry",
     "scan.deletePage",
     "scan.discard",
     "scan.matterTitle",
     "scan.moveDown",
     "scan.moveUp",
-    "scan.save",
     "scan.share",
     "scan.title",
     "search.cancel",
@@ -90,6 +89,7 @@
     "share.start",
     "shortcuts.search",
     "signIn.done",
+    "signIn.email",
     "signIn.serverTitle",
     "tabs.close",
     "tabs.law",
@@ -112,7 +112,6 @@
     "timers.discard",
     "timers.matterTitle",
     "timers.retry",
-    "timers.save",
     "timers.start",
     "timers.title"
   ],
@@ -125,6 +124,13 @@
     ],
     "chat.localRun.patternInPath": [
       "it"
+    ],
+    "chat.runOn.cloud": [
+      "cs",
+      "de",
+      "fr",
+      "it",
+      "sk"
     ],
     "chat.threadTitle": [
       "fr"
@@ -194,9 +200,6 @@
       "pl"
     ],
     "matters.client": [
-      "fr"
-    ],
-    "matters.groupClient": [
       "fr"
     ],
     "matters.personal": [
@@ -302,11 +305,6 @@
       "es",
       "it",
       "pt-BR",
-      "sk"
-    ],
-    "tasks.filter": [
-      "de",
-      "et",
       "sk"
     ],
     "tasks.statusTitle": [

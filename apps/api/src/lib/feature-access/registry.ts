@@ -48,7 +48,7 @@ export type FeatureRegistry = Readonly<Record<string, FeatureDefinition>>;
 
 export const AI_MEMORY_FEATURE_ID = "ai-memory";
 export const REMEMBER_TOOL_NAME = "remember";
-export const SEARCH_MEMORY_TOOL_NAME = "search-memory";
+export const SEARCH_MEMORY_TOOL_NAME = "search_memory";
 
 export const LEGAL_LISTS_FEATURE_ID = "legal-lists";
 
@@ -71,7 +71,6 @@ export const FEATURE_REGISTRY = defineFeatureRegistry({
       tableSchemaFiles: [],
       coreModules: [
         "apps/api/src/lib/memory/persist-explicit-memory.ts",
-        "apps/api/src/handlers/chat/tools/remember-tool.ts",
         "apps/api/src/handlers/chat/memory-context.ts",
       ],
       dispatchModules: [
@@ -79,6 +78,12 @@ export const FEATURE_REGISTRY = defineFeatureRegistry({
           type: "admitted",
           module: "apps/api/src/handlers/chat/tools/chat-tools.ts",
           admission: "isMcpDescriptorFeatureEnabled",
+        },
+        {
+          type: "admitted",
+          module: "apps/api/src/mcp/memory-tools.ts",
+          admission: "resolveFeatureAccess",
+          specifier: "@/api/lib/auth/feature-access/context",
         },
         {
           type: "admitted",
@@ -386,8 +391,6 @@ export const FEATURE_REGISTRY = defineFeatureRegistry({
 export type FeatureId = keyof typeof FEATURE_REGISTRY;
 
 export const CHAT_ONLY_FEATURE_TOOL_DEFINITIONS = [
-  { name: REMEMBER_TOOL_NAME, featureId: AI_MEMORY_FEATURE_ID },
-  { name: SEARCH_MEMORY_TOOL_NAME, featureId: AI_MEMORY_FEATURE_ID },
   { name: VISUAL_PREVIEW_TOOL_NAME, featureId: GENERATED_VIEWS_FEATURE_ID },
 ] as const satisfies readonly { name: string; featureId: FeatureId }[];
 

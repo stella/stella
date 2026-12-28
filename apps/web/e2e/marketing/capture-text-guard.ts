@@ -1,6 +1,8 @@
 /// <reference lib="dom" />
 // The collector runs in the page; the DOM lib types it wherever it is checked.
 
+import { MOCK_CHAT_REPLY } from "@stll/api-contract/chat-mock-prompts";
+
 /**
  * Text that must never reach a marketing capture: placeholder and fixture
  * markers that would show invented data as if it were the product's. The
@@ -10,8 +12,21 @@
 /** One visible element's own text, with where it sits on the page. */
 export type CaptureTextElement = {
   descriptor: string;
+  /** Whether any of it lies inside the captured frame. */
+  inFrame: boolean;
   text: string;
 };
+
+/** The captured area, in CSS pixels of the page's viewport. */
+export type CaptureFrame = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+type CollectCaptureTextOptions =
+  { checkLayout: true; frame: CaptureFrame } | { checkLayout: false };
 
 /**
  * Each visible element's own text, read in the page: its text, including what
@@ -20,13 +35,11 @@ export type CaptureTextElement = {
  * Self-contained, because `page.evaluate` runs it from its source; a DOM
  * without layout passes `checkLayout: false`.
  */
-export const collectCaptureText = ({
-  checkLayout,
-}: {
-  checkLayout: boolean;
-}): CaptureTextElement[] => {
+export const collectCaptureText = (
+  options: CollectCaptureTextOptions,
+): CaptureTextElement[] => {
   const visible = (element: HTMLElement) => {
-    if (!checkLayout) {
+    if (!options.checkLayout) {
       return true;
     }
     const style = getComputedStyle(element);
@@ -41,6 +54,27 @@ export const collectCaptureText = ({
       style.visibility !== "hidden" &&
       bounds.width > 0 &&
       bounds.height > 0
+    );
+  };
+  const insideFrame = (element: HTMLElement) => {
+    if (!options.checkLayout) {
+      return true;
+    }
+    const { frame } = options;
+    // The text's own boxes: a `display: contents` element has none itself.
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return [
+      element.getBoundingClientRect(),
+      range.getBoundingClientRect(),
+    ].some(
+      (box) =>
+        box.width > 0 &&
+        box.height > 0 &&
+        box.left < frame.x + frame.width &&
+        box.right > frame.x &&
+        box.top < frame.y + frame.height &&
+        box.bottom > frame.y,
     );
   };
   const descriptorFor = (element: HTMLElement) => {
@@ -122,7 +156,15 @@ export const collectCaptureText = ({
     .filter((element) => visible(element) && readHere(element))
     .flatMap((element) => {
       const text = shownText(element).replaceAll(/\s+/gu, " ").trim();
-      return text ? [{ descriptor: descriptorFor(element), text }] : [];
+      return text
+        ? [
+            {
+              descriptor: descriptorFor(element),
+              inFrame: insideFrame(element),
+              text,
+            },
+          ]
+        : [];
     });
 };
 
@@ -159,9 +201,15 @@ const BANNED_CAPTURE_TEXT = [
   },
 ] as const satisfies readonly { marker: string; pattern: RegExp }[];
 
+// The development model's one answer to every unscripted request. A long page
+// may hold it below the frame (suggestions under the agent thread); inside the
+// frame it would ship as the product's answer about the filmed content.
+const MOCK_REPLY_MARKER = "mock chat reply";
+
 export type CaptureTextViolation = {
   element: string;
-  marker: (typeof BANNED_CAPTURE_TEXT)[number]["marker"];
+  marker:
+    (typeof BANNED_CAPTURE_TEXT)[number]["marker"] | typeof MOCK_REPLY_MARKER;
   matchedText: string;
 };
 
@@ -169,12 +217,21 @@ export type CaptureTextViolation = {
 export const findCaptureTextViolations = (
   elements: readonly CaptureTextElement[],
 ): CaptureTextViolation[] =>
-  elements.flatMap(({ descriptor, text }) =>
-    BANNED_CAPTURE_TEXT.flatMap(({ marker, pattern }) =>
+  elements.flatMap(({ descriptor, inFrame, text }) => [
+    ...BANNED_CAPTURE_TEXT.flatMap(({ marker, pattern }) =>
       [...text.matchAll(pattern)].map(({ 0: matchedText }) => ({
         element: descriptor,
         marker,
         matchedText,
       })),
     ),
-  );
+    ...(inFrame && text.includes(MOCK_CHAT_REPLY)
+      ? [
+          {
+            element: descriptor,
+            marker: MOCK_REPLY_MARKER,
+            matchedText: MOCK_CHAT_REPLY,
+          } as const,
+        ]
+      : []),
+  ]);

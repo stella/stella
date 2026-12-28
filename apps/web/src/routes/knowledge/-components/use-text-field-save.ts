@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { useLatestCallback } from "@stll/ui/effects";
 
+import { duringPageWork } from "@/lib/account/page-work";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -124,30 +125,38 @@ export const useTextFieldSave = ({
     setDraft({ text, status: unchanged ? "saved" : "edited" });
   };
 
-  const save = useLatestCallback((text: string) => {
+  /** Resolves `false` when the text was refused, after telling the person. */
+  const submit = useLatestCallback(async (text: string): Promise<boolean> => {
     const next = normalizeFieldText(text);
     const untouched =
       draft.status === "saved" && next === normalizeFieldText(draft.text);
     if (untouched || next === readKnown()) {
-      return;
+      return true;
     }
-    const submit = async () => {
-      const result = await Result.tryPromise(async () => await persist(next));
-      if (Result.isError(result)) {
-        notifyUserError(result.error.cause, failureTitle, {
-          description: userErrorFromThrown(
-            result.error,
-            t("common.unexpectedError"),
-          ),
-        });
-      }
-    };
-    detached(submit(), "knowledge.text-field-save");
+    const result = await Result.tryPromise(async () => await persist(next));
+    if (Result.isError(result)) {
+      notifyUserError(result.error.cause, failureTitle, {
+        description: userErrorFromThrown(
+          result.error,
+          t("common.unexpectedError"),
+        ),
+      });
+    }
+    return Result.isOk(result);
   });
+  const save = (text: string) => {
+    detached(
+      duringPageWork("write", async () => await submit(text), {
+        isDone: (stored) => stored,
+      }),
+      "knowledge.text-field-save",
+    );
+  };
 
   return {
     text: draft.text,
     change,
     save,
+    submit,
   };
 };

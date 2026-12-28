@@ -20,6 +20,7 @@ import {
 import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
+import { lifecycleIn, lifecycleIs } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   corpusIndexProjectionDeleteTasks,
@@ -105,8 +106,6 @@ import {
   corpusIndexProjectionRevisionIsRestorable,
   corpusIndexProjectionRevisionKeepsServing,
   corpusIndexProjectionStateServesRevision,
-  lifecycleIn,
-  lifecycleIs,
   lifecycleRawIn,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { readPostgresClock } from "@/api/lib/legal-search/corpus-index-projection-state-work";
@@ -1138,6 +1137,7 @@ export const corpusProjectionSettlementTaskWalk = (
     scopedEntityIds,
   }: CorpusProjectionSettlementTaskWalkOptions,
 ) =>
+  // due-rows: the claim leases or deletes the tasks it plans, except busy ones
   tx
     .select({ deleteOpstamp: corpusIndexProjectionDeleteTasks.deleteOpstamp })
     .from(corpusIndexProjectionDeleteTasks)
@@ -1446,6 +1446,7 @@ export const claimCorpusProjectionCleanupSettlementTx = async <
         .from(corpusIndexProjectionIntents)
         .where(settleable),
     );
+    // due-rows: the claim leases the revisions of the tasks it takes
     return await tx
       .with(rankedRevisions)
       .select({
@@ -2921,6 +2922,7 @@ export const recoverExpiredCorpusProjectionIntentsTx = async <
     family,
     generation,
   );
+  // due-rows: the same transaction ends the lease of every row it reads
   const candidates = await tx
     .select({
       id: corpusIndexProjectionIntents.id,
@@ -2967,6 +2969,7 @@ export const recoverExpiredCorpusProjectionIntentsTx = async <
           generation,
           entityIds: stateEntityIds,
         });
+  // due-rows: the same transaction ends the lease of every row it reads
   const rows = await tx
     .select({
       id: corpusIndexProjectionIntents.id,

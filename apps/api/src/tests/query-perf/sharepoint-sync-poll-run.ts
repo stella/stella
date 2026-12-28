@@ -36,7 +36,7 @@ import {
   FAKE_GRAPH_REQUEST,
   fakeGraphBytes,
 } from "@/api/tests/helpers/fake-graph";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 
 import { measureScheduledTaskReplay } from "./scheduled-task-replay";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
@@ -337,7 +337,7 @@ export const measureSharepointSyncPollHistory = async (
       });
     }
     // db-await-in-loop: one measured check per independently seeded history size.
-    const measured = await withTestFetch(
+    const measured = await withOutboundTestFetch(
       graph.fetch,
       async () =>
         await measureScheduledTaskReplay({

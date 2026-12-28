@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
+import type { NotificationKind } from "@stll/api-contract/notifications";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -11,22 +12,34 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/settings/account/profile",
   width: 1280,
 });
+// Beta availability otherwise reads the request host through the server
+// runtime; the deployment switch decides it here.
+Object.assign(import.meta.env, { VITE_BETA_FEATURES_ENABLED: "true" });
 
 const testing = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { PendingTextIntlScope } = await import("@/components/pending-text");
+const { getWorkspacePrimaryNavItems, SIDEBAR_BELL } =
+  await import("@/components/workspace-primary-nav");
 const {
-  ACCOUNT_SECTION,
-  ORGANIZATION_SECTIONS,
+  SETTINGS_NAV_ITEM_CLASS,
+  SETTINGS_NAV_SECTION_LABEL_CLASS,
   SettingsChromeScope,
   SettingsPagePending,
 } =
   await import("@/routes/_protected.settings/-components/settings-shell/settings-shell.pending");
+const { SETTINGS_ENTRY_ICONS } =
+  await import("@/routes/_protected.settings/-components/settings-shell/settings-icons.logic");
+const { SETTINGS_MENU } =
+  await import("@/routes/_protected.settings/-components/settings-shell/settings-map.logic");
+const { AIGroupPending, MattersGroupPending, SecurityGroupPending } =
+  await import("@/routes/_protected.settings/-components/settings-shell/settings-group.pending");
 const { ProfilePending } =
   await import("@/routes/_protected.settings/-account.profile.pending");
 const { NotificationsPending } =
   await import("@/routes/_protected.settings/-account.notifications.pending");
-const { NOTIFICATION_KIND_ORDER, NOTIFICATION_KINDS } =
+const { env } = await import("@/env");
+const { listedNotificationKinds, NOTIFICATION_KINDS } =
   await import("@stll/api-contract/notifications");
 const { NOTIFICATION_CHANNEL_LABELS, NOTIFICATION_KIND_LABELS } =
   await import("@/lib/notifications/notification-kind-labels.logic");
@@ -36,18 +49,16 @@ const { ConnectionsPending } =
   await import("@/routes/_protected.settings/-account.connections.pending");
 const { MemoryPending } =
   await import("@/routes/_protected.settings/-account.memory.pending");
-const { BetaPending } =
-  await import("@/routes/_protected.settings/-account.beta.pending");
 const { AIConfigPending } =
-  await import("@/routes/_protected.settings/-organization.ai.pending");
+  await import("@/routes/_protected.settings/-organization.models.pending");
 const { AnonymizationPending } =
   await import("@/routes/_protected.settings/-organization.anonymization.pending");
 const { OrganizationGeneralPending } =
   await import("@/routes/_protected.settings/-organization.general.pending");
 const { MatterNumberingPending } =
   await import("@/routes/_protected.settings/-organization.matter-numbering.pending");
-const { TimePolicyPending } =
-  await import("@/routes/_protected.settings/-organization.time-policy.pending");
+const { BillingSettingsPending } =
+  await import("@/routes/_protected.settings/-organization.billing.pending");
 const { QueryClient } = await import("@tanstack/react-query");
 const { PendingCacheScope } = await import("@/components/pending-cache");
 const { organizationSettingsKeys } =
@@ -82,16 +93,49 @@ const withIntl = (node: ReactNode) => (
   </IntlProvider>
 );
 
+/** The menu's rows, and the search field over them. */
 const navRowCount = (container: HTMLElement) =>
-  container.querySelectorAll(".bg-muted\\/30 svg").length;
+  [
+    ...container.querySelectorAll(
+      ".bg-muted\\/30 span, .bg-muted\\/30 .lucide-search",
+    ),
+  ].filter(
+    (element) =>
+      element.matches(".lucide-search") ||
+      element.className === SETTINGS_NAV_ITEM_CLASS,
+  ).length;
 
-const UNGATED_ACCOUNT_ROWS = ACCOUNT_SECTION.items.filter(
-  (item) => !("gate" in item),
-).length;
+/** Under a member whose role is known to manage the organization. */
+const asManager = (node: ReactNode) => {
+  const client = new QueryClient();
+  client.setQueryData(rootKeys.role, "owner");
+  return <PendingCacheScope client={client}>{node}</PendingCacheScope>;
+};
 
-const UNGATED_ORGANIZATION_ROWS = ORGANIZATION_SECTIONS.flatMap(({ items }) =>
-  items.filter((item) => !("gate" in item)),
-).length;
+const ungatedRows = (id: (typeof SETTINGS_MENU)[number]["id"]) =>
+  SETTINGS_MENU.filter((group) => group.id === id).flatMap(({ entries }) =>
+    [...entries].filter((entry) => !("gate" in entry)),
+  ).length;
+const UNGATED_ACCOUNT_ROWS = ungatedRows("you");
+const UNGATED_ORGANIZATION_ROWS = ungatedRows("organization");
+// The search field's own glyph.
+const SEARCH_ROW = 1;
+
+test("what the sidebar has a row for keeps the sidebar's icon in the menu", () => {
+  const sidebar = getWorkspacePrimaryNavItems({
+    includeInbox: true,
+    includePublicLaw: true,
+    includeTimesheets: true,
+    publicKnowledge: false,
+  });
+  const matters = sidebar.find(({ id }) => id === "matters");
+  expect(matters?.icon).toBe(
+    SETTINGS_ENTRY_ICONS["/settings/organization/matters"],
+  );
+  expect(SIDEBAR_BELL.icon).toBe(
+    SETTINGS_ENTRY_ICONS["/settings/account/notifications"],
+  );
+});
 
 describe("a settings page's pending view", () => {
   test("drawn before the shell mounts, it brings the settings chrome around the page", () => {
@@ -101,8 +145,8 @@ describe("a settings page's pending view", () => {
       </SettingsPagePending>,
     );
     expect(view.getByTestId("page").closest("section") !== null).toBe(true);
-    // The account rows every member sees, plus the shortcuts row.
-    expect(navRowCount(view.container)).toBe(UNGATED_ACCOUNT_ROWS + 1);
+    // The account rows every member sees, under the search.
+    expect(navRowCount(view.container)).toBe(UNGATED_ACCOUNT_ROWS + SEARCH_ROW);
     // Painted before intl: no label text, only its bars.
     expect(view.container.textContent).toBe("");
   });
@@ -110,25 +154,25 @@ describe("a settings page's pending view", () => {
   test("an organization page's chrome adds the organization's sections", () => {
     const view = testing.render(
       withIntl(
-        <SettingsPagePending area="organization">
-          <p data-testid="page" />
-        </SettingsPagePending>,
+        asManager(
+          <SettingsPagePending area="organization">
+            <p data-testid="page" />
+          </SettingsPagePending>,
+        ),
       ),
     );
-    // The account rows and the shortcuts row, then every organization row
+    // The search and the account rows, then every organization row
     // its managers see whatever the organization's features.
     expect(UNGATED_ORGANIZATION_ROWS > 0).toBe(true);
     expect(navRowCount(view.container)).toBe(
-      UNGATED_ACCOUNT_ROWS + 1 + UNGATED_ORGANIZATION_ROWS,
+      UNGATED_ACCOUNT_ROWS + SEARCH_ROW + UNGATED_ORGANIZATION_ROWS,
     );
-    const captions = [
-      ...view.container.querySelectorAll(".bg-muted\\/30 .uppercase"),
-    ].map((caption) => caption.textContent);
+    const captions = [...view.container.querySelectorAll("div")]
+      .filter(({ className }) => className === SETTINGS_NAV_SECTION_LABEL_CLASS)
+      .map((caption) => caption.textContent);
     expect(captions).toEqual([
-      messages.settings.account.title,
-      messages.common.organization,
-      messages.admin.ai,
-      messages.admin.firmSetup,
+      messages.common.you,
+      messages.settings.menu.yourFirm,
     ]);
   });
 
@@ -149,7 +193,6 @@ describe("a settings page's pending view", () => {
 
 describe("the account pages' pending views", () => {
   const views = {
-    beta: BetaPending,
     connections: ConnectionsPending,
     memory: MemoryPending,
     profile: ProfilePending,
@@ -200,6 +243,7 @@ describe("the account pages' pending views", () => {
       messages.common.documents,
       messages.settings.account.localePreferences,
       messages.navigation.chat,
+      messages.settings.account.beta,
       messages.settings.account.title,
     ]);
     expect(
@@ -208,7 +252,7 @@ describe("the account pages' pending views", () => {
       ].map((label) => label.textContent),
     ).toEqual([
       messages.common.displayName,
-      messages.settings.account.timezone,
+      messages.settings.organization.timeZone.title,
       messages.settings.account.preferredName,
       messages.settings.account.wordEditShortcut,
     ]);
@@ -219,7 +263,8 @@ describe("the account pages' pending views", () => {
     expect(chatRows).toEqual([messages.settings.account.chatTechnicalDetails]);
   });
 
-  test("notifications: every kind once, in order, with its three channels, then this browser", () => {
+  test("notifications: every listed kind once, in order, with its three channels, then this browser", () => {
+    const listed = listedNotificationKinds({ inbox: env.VITE_FEATURE_INBOX });
     const view = testing.render(
       withIntl(
         <SettingsChromeScope>
@@ -228,10 +273,12 @@ describe("the account pages' pending views", () => {
       ),
     );
     const text = view.container.textContent;
-    expect(NOTIFICATION_KIND_ORDER.toSorted()).toEqual(
-      NOTIFICATION_KINDS.toSorted(),
+    const labelled = (kind: NotificationKind) =>
+      text.includes(messageAt(NOTIFICATION_KIND_LABELS[kind].title));
+    expect(NOTIFICATION_KINDS.filter(labelled).toSorted()).toEqual(
+      listed.toSorted(),
     );
-    const positions = NOTIFICATION_KIND_ORDER.map((kind) =>
+    const positions = listed.map((kind) =>
       text.indexOf(messageAt(NOTIFICATION_KIND_LABELS[kind].title)),
     );
     expect(positions.every((position) => position >= 0)).toBe(true);
@@ -244,10 +291,7 @@ describe("the account pages' pending views", () => {
     ).toBe(messages.notifications.preferences.thisBrowser);
     expect(
       view.container.querySelectorAll('[data-slot="checkbox-face"]').length,
-    ).toBe(
-      NOTIFICATION_KINDS.length *
-        Object.keys(NOTIFICATION_CHANNEL_LABELS).length,
-    );
+    ).toBe(listed.length * Object.keys(NOTIFICATION_CHANNEL_LABELS).length);
   });
 });
 
@@ -255,18 +299,23 @@ describe("the organization forms' pending views", () => {
   const views = {
     ai: AIConfigPending,
     anonymization: AnonymizationPending,
+    "ai, grouped": AIGroupPending,
     general: OrganizationGeneralPending,
     "matter numbering": MatterNumberingPending,
-    "time policy": TimePolicyPending,
+    "matters and documents": MattersGroupPending,
+    security: SecurityGroupPending,
+    billing: BillingSettingsPending,
   } as const;
 
   for (const [name, View] of Object.entries(views)) {
     test(`${name}: the real heading, and no loading line where content belongs`, () => {
       const view = testing.render(
         withIntl(
-          <SettingsChromeScope>
-            <View />
-          </SettingsChromeScope>,
+          asManager(
+            <SettingsChromeScope>
+              <View />
+            </SettingsChromeScope>,
+          ),
         ),
       );
       const heading = view.getByRole("heading", { level: 1 });
@@ -278,10 +327,42 @@ describe("the organization forms' pending views", () => {
       expect(navRowCount(view.container)).toBe(0);
     });
 
+    test(`${name}: names nothing of the organization until the role is known`, () => {
+      const pending = (role?: string) => {
+        const client = new QueryClient();
+        if (role !== undefined) {
+          client.setQueryData(rootKeys.role, role);
+        }
+        return withIntl(
+          <PendingCacheScope client={client}>
+            <View />
+          </PendingCacheScope>,
+        );
+      };
+      const account = testing.render(
+        withIntl(
+          <SettingsPagePending area="account">
+            <span />
+          </SettingsPagePending>,
+        ),
+      ).container.textContent;
+      expect(account).toContain(messages.common.profile);
+      for (const role of [undefined, "member"]) {
+        const view = testing.render(pending(role));
+        expect(view.container.textContent).toBe(account);
+        expect(navRowCount(view.container)).toBe(
+          UNGATED_ACCOUNT_ROWS + SEARCH_ROW + UNGATED_ORGANIZATION_ROWS,
+        );
+      }
+      expect(testing.render(pending("owner")).container.textContent).toContain(
+        messages.settings.menu.yourFirm,
+      );
+    });
+
     test(`${name}: drawn before intl, the organization's chrome and no text`, () => {
       const view = testing.render(<View />);
       expect(navRowCount(view.container)).toBe(
-        UNGATED_ACCOUNT_ROWS + 1 + UNGATED_ORGANIZATION_ROWS,
+        UNGATED_ACCOUNT_ROWS + SEARCH_ROW + UNGATED_ORGANIZATION_ROWS,
       );
       expect(view.container.textContent).toBe("");
     });
@@ -295,6 +376,7 @@ describe("the AI page's pending view and the organization's features", () => {
 
   const renderWithCache = (featureIds: readonly string[] | null) => {
     const client = new QueryClient();
+    client.setQueryData(rootKeys.role, "owner");
     client.setQueryData(rootKeys.session, {
       user: { id: "user-a" },
       session: { activeOrganizationId: "org-a" },

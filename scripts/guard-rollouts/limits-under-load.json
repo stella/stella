@@ -1,0 +1,5 @@
+{
+  "id": "limits-under-load",
+  "type": "full",
+  "check": ["bun", "scripts/flake-gate.ts", "--limits-under-load"]
+}

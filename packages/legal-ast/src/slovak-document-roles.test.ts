@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import {
   isSkOpeningFormula,
   isSkPortalMetadataRow,
+  isSkReasoningMarker,
+  isSkReasoningTitle,
   isSkStateLine,
   isSkVerdictFormulaLine,
   skSectionHeading,
@@ -135,4 +137,27 @@ describe("a Slovak criminal verdict's formula lines", () => {
       expect(isSkVerdictFormulaLine(line)).toBe(false);
     },
   );
+});
+
+describe("the reasons' heading without its colon", () => {
+  test.each([
+    "Odôvodnenie",
+    "ODÔVODNENIE",
+    "O d ô v o d n e n i e",
+    "o d ô v o d n e n i e",
+  ])("%j is the title and not the marker", (text) => {
+    expect(isSkReasoningTitle(text)).toBe(true);
+    expect(isSkReasoningMarker(text)).toBe(false);
+  });
+
+  test.each([
+    "odôvodnenie",
+    "Odôvodnenie:",
+    "Odôvodnenie rozsudku je zákonné",
+    "Odôvodnenie.",
+    "riadne odôvodnenie",
+    "odôvodnenie rozsudku",
+  ])("%j is not", (text) => {
+    expect(isSkReasoningTitle(text)).toBe(false);
+  });
 });

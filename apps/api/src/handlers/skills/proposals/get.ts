@@ -7,9 +7,13 @@ import { agentSkillProposals, agentSkillRevisions } from "@/api/db/schema";
 import {
   canManageSkill,
   loadVisibleSkill,
+  skillEditAccess,
 } from "@/api/lib/agent-skills/access";
 import { publicationTiming } from "@/api/lib/agent-skills/law-publication-date";
+import { readLawSuggestionWrittenOn } from "@/api/lib/agent-skills/law-suggestion-status";
+import { proposalTakeOver } from "@/api/lib/agent-skills/proposal-take-over";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
+import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -25,7 +29,9 @@ const config = {
   contract: "patch",
   description:
     "Read one change proposal for an agent skill, with its proposed body and " +
-    "the body of the revision it branched from, so the two can be diffed.",
+    "the body of the revision it branched from, so the two can be diffed. " +
+    "takeOver says whether skills.update can save its text to the draft; null when you may not edit the skill. " +
+    "writtenOn says where a law change suggestion was written; null for any other proposal.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -102,6 +108,13 @@ const getSkillProposal = createSafeRootHandler(
           organizationId: session.activeOrganizationId,
         });
         const baseIsCurrent = latest?.id === row.baseRevisionId;
+        const writtenOn =
+          row.lawSignalId === null
+            ? null
+            : await readLawSuggestionWrittenOn(tx, {
+                organizationId: session.activeOrganizationId,
+                proposalId: row.id,
+              });
         const canReview = canManageSkill({
           skill: skill.value,
           userId: user.id,
@@ -113,7 +126,40 @@ const getSkillProposal = createSafeRootHandler(
           baseIsCurrent &&
           row.status === "proposed" &&
           publicationTiming(row, new Date()) === "future";
-        return Result.ok({ ...row, baseIsCurrent, canReview, canSchedule });
+        const access = skillEditAccess({
+          memberRole,
+          skill: skill.value,
+          userId: user.id,
+        });
+        // What the draft holds is told to its editors alone.
+        if (access !== "content") {
+          return Result.ok({
+            ...row,
+            baseIsCurrent,
+            canReview,
+            canSchedule,
+            writtenOn,
+            takeOver: null,
+          });
+        }
+        const folder = await readSkillFolder(tx, {
+          organizationId: session.activeOrganizationId,
+          skillId: params.skillId,
+          state: "draft",
+        });
+        return folder.map(({ draft, published }) => ({
+          ...row,
+          baseIsCurrent,
+          canReview,
+          canSchedule,
+          writtenOn,
+          takeOver: proposalTakeOver({
+            baseBody: row.baseBody,
+            draftBody: draft?.body ?? null,
+            proposal: row,
+            publishedBody: published.body,
+          }),
+        }));
       }),
     );
 

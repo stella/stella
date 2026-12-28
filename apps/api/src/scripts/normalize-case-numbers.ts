@@ -25,7 +25,10 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
  */
 
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import {
+  enterCaseLawMaintenanceLane,
+  openCaseLawReadOnlySession,
+} from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -33,13 +36,19 @@ import {
   sheetNumberSurveyStatement,
 } from "@/api/scripts/normalize-case-numbers-sql";
 
-// Hold the maintenance lane before the first statement: operator passes over
-// the case-law tables serialize here instead of deadlocking on row locks.
-await runScriptWithErrorOutput(async () => {
-  const { rootDb } = await enterCaseLawMaintenanceLane();
-
+// A writing run holds the maintenance lane before its first statement: operator
+// passes over the case-law tables serialize there instead of deadlocking on row
+// locks. The survey is one statement that only reads, so it takes no lane.
+export const runSheetNumberNormalization = async (
+  argv: readonly string[],
+): Promise<void> => {
   const BATCH = 2000;
-  const DRY_RUN = process.argv.includes("--dry-run");
+  const DRY_RUN = argv.includes("--dry-run");
+  const { rootDb } = DRY_RUN
+    ? await openCaseLawReadOnlySession({
+        reads: { listedFor: "src/scripts/normalize-case-numbers.ts" },
+      })
+    : await enterCaseLawMaintenanceLane();
 
   const firstNumber = (result: unknown, key: string): number => {
     const row = executedRows(result).at(0);
@@ -84,4 +93,10 @@ await runScriptWithErrorOutput(async () => {
   );
 
   process.exit(0);
-});
+};
+
+if (import.meta.main) {
+  await runScriptWithErrorOutput(
+    async () => await runSheetNumberNormalization(process.argv.slice(2)),
+  );
+}

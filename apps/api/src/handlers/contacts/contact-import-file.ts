@@ -23,6 +23,12 @@ import {
 } from "@stll/api-contract";
 import { maxOf } from "@stll/collections";
 import { isCountryCode } from "@stll/country-codes";
+import {
+  CSV_DELIMITERS,
+  CSV_PARSE_STATUS,
+  parseCSVWithMetadata,
+} from "@stll/spreadsheet/csv";
+import type { CSVDelimiter } from "@stll/spreadsheet/csv";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import type {
@@ -36,12 +42,6 @@ import { classifyBrazilianTaxId } from "@/api/handlers/contacts/contact-import-r
 import { isValidDateOfBirth } from "@/api/handlers/contacts/person-details";
 import { contactTaxIdentifiers } from "@/api/lib/billing/invoice-prefill.logic";
 import type { DateOfBirth } from "@/api/lib/business-registries/date-of-birth";
-import {
-  CSV_DELIMITERS,
-  CSV_PARSE_STATUS,
-  parseCSVWithMetadata,
-} from "@/api/lib/csv";
-import type { CSVDelimiter } from "@/api/lib/csv";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const CONTACT_IMPORT_SAMPLE_LIMIT = 3;

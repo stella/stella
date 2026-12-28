@@ -4,7 +4,7 @@
  * links it can unlink to the byte, it never links content other than what was
  * compared, and it takes neither more nor fewer pairs than the file names.
  */
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -25,6 +25,7 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { drainCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
+import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { resolveCitationBatch } from "@/api/lib/case-law/citation-resolution";
@@ -39,6 +40,7 @@ import {
   parseSourceTwinPairs,
   runSourceTwins,
   type SourceTwinPair,
+  sourceTwinPartOf,
   type SourceTwinRunOptions,
 } from "@/api/scripts/link-source-twins-plan";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
@@ -197,6 +199,7 @@ const run = async (
   const outcome = await runSourceTwins({
     sourceId: SOURCE_ID,
     dryRun: false,
+    isPartLoaded: async () => await Promise.resolve(true),
     pageSize: 2,
     read: async (work) =>
       await db.transaction(async (tx) => await work(testTransaction(tx))),
@@ -699,6 +702,241 @@ test("a dry run surveys the whole file and writes nothing", async () => {
     counts: { ready: 2, "not-stored": 1 },
   });
   expect(await snapshot()).toEqual(before);
+});
+
+test("a part whose load has not ended is not linked, though its pairs are ready", async () => {
+  await storeAll("a", "a-2", "b", "b-2");
+  const before = await snapshot();
+  const isPartLoaded = async () => await Promise.resolve(false);
+  const pairs = [twin("a", "a-2"), twin("b", "b-2")];
+  for (const dryRun of [true, false]) {
+    // db-await-in-loop: the two modes of one refusal, each on its own
+    const { outcome } = await run({
+      pairs,
+      action: "link",
+      dryRun,
+      isPartLoaded,
+      write: () => panic("A refused run writes nothing"),
+    });
+    expect(outcome).toEqual({
+      type: "refused",
+      refusal: "part-not-loaded",
+      counts: {},
+    });
+    expect(governedRunExitCode(outcome)).toBe(1);
+  }
+  expect(await snapshot()).toEqual(before);
+
+  // The way back never waits for a load, nor asks which one it was: one group
+  // is undone from a file of one line, kept under any key.
+  await run({ pairs: [twin("a", "a-2")], action: "link" });
+  const linkedOne = await snapshot();
+  await run({ pairs: [twin("b", "b-2")], action: "link" });
+  const unlink = async (pair: SourceTwinPair) => {
+    const file = `${JSON.stringify({ canonical: pair.canonical, retired: [pair.retired] })}\n`;
+    expect(
+      sourceTwinPartOf({ action: "unlink", pairsKey: "undo/one.ndjson" }),
+    ).toEqual(Result.ok(null));
+    return await run({
+      pairs: parseSourceTwinPairs(file).unwrap("the one line reads"),
+      action: "unlink",
+      isPartLoaded: () => panic("Unlinking asks for no load"),
+    });
+  };
+  const undone = await unlink(twin("b", "b-2"));
+  expect(undone.outcome).toEqual({ type: "complete", counts: { written: 1 } });
+  expect(await snapshot()).toEqual(linkedOne);
+  await unlink(twin("a", "a-2"));
+  expect(await snapshot()).toEqual(before);
+});
+
+test("a restore between two pages ends the link before the second is written", async () => {
+  await storeAll("a", "a-2", "b", "b-2");
+  const pairs = [twin("a", "a-2"), twin("b", "b-2")];
+  let restored = false;
+  const { outcome } = await run({
+    pairs,
+    action: "link",
+    pageSize: 1,
+    isPartLoaded: async () => await Promise.resolve(!restored),
+    log: (event) => {
+      if (event === "case_law.source_twins.page_committed") {
+        restored = true;
+      }
+    },
+  });
+  expect(outcome).toEqual({
+    type: "refused",
+    refusal: "part-not-loaded",
+    counts: { written: 1 },
+  });
+  expect(governedRunExitCode(outcome)).toBe(1);
+  expect(await retiredDocuments()).toEqual(["a-2"]);
+  expect(await ownerOf("b-2")).toBe("b-2");
+});
+
+test("a restore between two pages ends a dry run before it counts the second", async () => {
+  await storeAll("a", "a-2", "b", "b-2");
+  let restored = false;
+  const { outcome } = await run({
+    pairs: [twin("a", "a-2"), twin("b", "b-2")],
+    action: "link",
+    dryRun: true,
+    pageSize: 1,
+    isPartLoaded: async () => await Promise.resolve(!restored),
+    write: () => panic("A dry run opens no write"),
+    log: (event) => {
+      if (event === "case_law.source_twins.survey_progress") {
+        restored = true;
+      }
+    },
+  });
+  expect(outcome).toEqual({
+    type: "refused",
+    refusal: "part-not-loaded",
+    counts: { ready: 1 },
+  });
+});
+
+test("the key of a file to link names its run and part, or is refused", () => {
+  const partOf = (pairsKey: string) =>
+    sourceTwinPartOf({ action: "link", pairsKey });
+  expect(
+    partOf(
+      "operator-output/transform/us-20261224.a1/twins/federal-2/twin-pairs.ndjson",
+    ).unwrap(),
+  ).toEqual({ runId: "us-20261224.a1", part: "federal-2" });
+  for (const key of [
+    "twins/federal-2/twin-pairs.ndjson",
+    "run/twins/twin-pairs.ndjson",
+    "run/twins/federal-2/twin-map.ndjson",
+    "run/twins/federal-2/twin-pairs.ndjson.old",
+  ]) {
+    expect(partOf(key).isErr()).toBe(true);
+  }
+});
+
+/** Pairs nothing stores, enough of them for a page size to show. */
+const unstoredPairs = (count: number) =>
+  Array.from({ length: count }, (_, n) => twin(`none-${n}`, `none-${n}-2`));
+
+test("a dry run asks the load governor before every page, waits between them and grows back", async () => {
+  const events: string[] = [];
+  const surveyedTo: unknown[] = [];
+  let now = 1_000_000;
+  let asked = 0;
+  const { outcome } = await run({
+    pairs: unstoredPairs(120),
+    action: "link",
+    dryRun: true,
+    pageSize: 8,
+    write: () => panic("A dry run opens no write"),
+    read: async (work) => {
+      events.push("read");
+      return await db.transaction(
+        async (tx) => await work(testTransaction(tx)),
+      );
+    },
+    governor: {
+      readVerdict: async () => {
+        events.push("asked");
+        asked += 1;
+        return await Promise.resolve(
+          asked <= 3 ? { kind: "degraded" as const, signals: [] } : NORMAL,
+        );
+      },
+      config: { ...defaultConfig, busyWindows: [], maxHeldMs: 60_000 },
+      clock: () => now,
+      sleep: async (milliseconds) => {
+        events.push("waited");
+        now += milliseconds;
+        await Promise.resolve();
+      },
+    },
+    log: (event, fields) => {
+      if (event === "case_law.source_twins.survey_progress") {
+        expect(fields["partPairs"]).toBe(120);
+        surveyedTo.push(fields["pairs"]);
+      }
+    },
+  });
+  expect(outcome).toEqual({ type: "complete", counts: { "not-stored": 120 } });
+  // The ledger is read once, before the first page is asked for.
+  expect(events).toEqual([
+    "read",
+    ...surveyedTo
+      .flatMap(() => ["asked", "read", "waited"])
+      .slice(0, surveyedTo.length * 3 - 1),
+  ]);
+  const sizes = surveyedTo.map(
+    (to, page) => Number(to) - Number(surveyedTo[page - 1] ?? 0),
+  );
+  expect(sizes.slice(0, 3)).toEqual([4, 2, 1]);
+  expect(Math.max(...sizes)).toBe(8);
+});
+
+test("a stop verdict ends a dry run where it stands, and an abort before it reads", async () => {
+  let asked = 0;
+  let reads = 0;
+  let now = 1_000_000;
+  const read: SourceTwinRunOptions["read"] = async (work) => {
+    reads += 1;
+    return await db.transaction(async (tx) => await work(testTransaction(tx)));
+  };
+  const governorAnswering = (
+    verdict: () => Verdict,
+  ): SourceTwinRunOptions["governor"] => ({
+    readVerdict: async () => await Promise.resolve(verdict()),
+    config: { ...defaultConfig, busyWindows: [], maxHeldMs: 60_000 },
+    clock: () => now,
+    sleep: async (milliseconds) => {
+      now += milliseconds;
+      await Promise.resolve();
+    },
+  });
+  const options = {
+    pairs: unstoredPairs(6),
+    action: "link",
+    dryRun: true,
+    pageSize: 2,
+    read,
+  } as const;
+  const { outcome } = await run({
+    ...options,
+    governor: governorAnswering(() => {
+      asked += 1;
+      return asked === 1 ? NORMAL : STOP;
+    }),
+  });
+  expect(outcome).toEqual({
+    type: "stopped",
+    stop: "governor",
+    nextPair: 2,
+    counts: { "not-stored": 2 },
+  });
+  expect(governedRunExitCode(outcome)).toBe(2);
+  // The ledger, then the one page.
+  expect(reads).toBe(2);
+
+  const stop = new AbortController();
+  const reason = new DOMException("The task was stopped", "AbortError");
+  const stopping = run({
+    ...options,
+    signal: stop.signal,
+    governor: governorAnswering(() => {
+      stop.abort(reason);
+      return NORMAL;
+    }),
+  });
+  expect(await rejectionOf(stopping)).toBe(reason);
+  // The ledger again, and no page.
+  expect(reads).toBe(3);
+
+  // Stopped before it started, a run reads nothing at all.
+  expect(await rejectionOf(run({ ...options, signal: stop.signal }))).toBe(
+    reason,
+  );
+  expect(reads).toBe(3);
 });
 
 test("twins and republications each keep to their own sources and way back", async () => {

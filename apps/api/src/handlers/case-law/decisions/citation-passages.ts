@@ -94,6 +94,10 @@ import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { defineWindowedRead } from "@/api/lib/files/windowed-read-surface";
 import {
+  epochClock,
+  tombstoneAnswer,
+} from "@/api/lib/legal-search/corpus-tombstone-answer";
+import {
   corpusTombstoneReaderForTx,
   primedCorpusTombstoneReader,
 } from "@/api/lib/legal-search/corpus-tombstones";
@@ -706,6 +710,7 @@ const readDecisionTextAttempt = async ({
   ...page
 }: DecisionTextAttemptOptions): Promise<DecisionTextAttempt> => {
   const { caseLawDb, pointers } = page;
+  const askedAtMs = epochClock();
   const before = await Result.tryPromise(
     async () => await readCitationAdmission(page),
   );
@@ -718,7 +723,10 @@ const readDecisionTextAttempt = async ({
   }
   const readTombstones = primedCorpusTombstoneReader({
     locations: astLocations(pointers),
-    denied: before.value.tombstones,
+    denied: tombstoneAnswer(
+      before.value.tombstones,
+      before.value.tombstones.askedAtMs ?? askedAtMs,
+    ),
     read:
       page.readTombstones ??
       (async (locations) =>

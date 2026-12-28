@@ -43,6 +43,10 @@ import {
 } from "@/api/db/schema";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import type { BulkLoadWriteDoor } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
+import {
+  leftOutDecision,
+  leftOutListSha256,
+} from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
@@ -550,6 +554,25 @@ test("an anchor the new document renames still leads to its text", async () => {
   expect(to).not.toBe(from);
 });
 
+test("a dry run names a bounded sample of the changed texts, the same one each time", async () => {
+  const numbers = Array.from({ length: 33 }, (_, index) => index + 1);
+  await insertAll(corpusOf(numbers));
+  const part = await transform(
+    // The last decision keeps its text.
+    new Map([...editedCorpus(numbers), [33, stated(33)]]),
+    "run-replace",
+  );
+  const first = await survey(part);
+  const { textChanged, textChangedSample } =
+    "writes" in first && first.writes === "replace"
+      ? first
+      : expect.unreachable();
+  expect(textChanged).toBe(32);
+  expect(new Set(textChangedSample).size).toBe(30);
+  expect(textChangedSample).not.toContain((await rowOf(33)).id);
+  expect(await survey(part)).toEqual(first);
+});
+
 test("a dry run tells text, structure and parser version apart, writes nothing, and a run then does what it counted", async () => {
   const before = corpusOf([1, 2, 3, 4, 5]);
   await insertAll(before);
@@ -576,6 +599,7 @@ test("a dry run tells text, structure and parser version apart, writes nothing, 
     decisions: 6,
     quarantined: {},
     textChanged: 1,
+    textChangedSample: [(await rowOf(1)).id],
     structureOnly: 2,
     parserVersionOnly: 1,
     unchanged: 1,
@@ -680,6 +704,40 @@ test("a held decision stays as it is, named by what holds it", async () => {
   );
   expect(await rowsByDocument()).toEqual(rows);
   expect(await activeReservations()).toBe(0);
+});
+
+test("a stored decision the transform leaves out keeps its text, and nothing is replaced before its list is read", async () => {
+  await insertAll(corpusOf([1, 2]));
+  const rows = await rowsByDocument();
+  const before = await rowOf(1);
+  const text = payloadAt(before.textS3Key);
+  const part = await transform(
+    editedCorpus([1, 2]),
+    "run-replace",
+    (planned) =>
+      planned.record.sourceDocumentId === clusterId(1)
+        ? leftOutDecision(planned)
+        : planned,
+  );
+  expect(await load(part, "replace")).toMatchObject({
+    type: "stopped",
+    stop: { type: "refused", refusal: { type: "part-unloadable" } },
+  });
+  expect(await rowsByDocument()).toEqual(rows);
+
+  const leftOutSha256 = leftOutListSha256(part);
+  expect(
+    loadedSummary(await load(part, "replace", { leftOutSha256 })),
+  ).toMatchObject({ inserted: 0, replaced: 1, unchanged: 0 });
+  // Not written at all: the same row version, read from the same file.
+  expect(await rowOf(1)).toEqual(before);
+  expect(payloadAt((await rowOf(1)).textS3Key)).toBe(text);
+  expect((await rowOf(2)).contentHash).not.toBe(
+    rows.get(clusterId(2))?.contentHash,
+  );
+  expect(await exceptionKinds()).toEqual(
+    new Map([[clusterId(1), "quarantined"]]),
+  );
 });
 
 test("a run stopped after a committed chunk resumes from its ledger and replaces every decision once", async () => {

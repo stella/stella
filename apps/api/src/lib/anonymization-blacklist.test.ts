@@ -11,7 +11,7 @@ describe("anonymization blacklist normalization", () => {
     expect(
       normalizeAnonymizationBlacklistEntry({
         canonical: "  Acme GmbH  ",
-        label: " organization ",
+        label: "organization",
         variants: [" Acme ", "", "Acme", "ACME GmbH "],
       }),
     ).toEqual({

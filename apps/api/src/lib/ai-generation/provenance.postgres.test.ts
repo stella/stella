@@ -20,6 +20,7 @@ import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { generateAdmittedThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
@@ -33,7 +34,10 @@ import { readChatExportSource } from "@/api/lib/chat/export-source";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import {
+  refreshRun,
+  upsertChatThreadSearchDocument,
+} from "@/api/lib/search/index-chat";
 import { searchGlobal } from "@/api/lib/search/index-global";
 import { readSearchPreview } from "@/api/lib/search/preview";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
@@ -508,6 +512,7 @@ describe.skipIf(!enabled)("generated artefact storage (postgres)", () => {
         messages,
         organizationId,
         userId,
+        cloud: { orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok },
         orgAIConfig: null,
         managedAIResidency: "eu",
         promptCachingEnabled: false,
@@ -520,7 +525,7 @@ describe.skipIf(!enabled)("generated artefact storage (postgres)", () => {
         recordAuditEvent: async () => {
           recorded++;
         },
-        indexThread: async () => {
+        flushSearchRepairs: async () => {
           indexed++;
         },
         completionDeps: cloudOnlyCompletionDeps,
@@ -573,7 +578,7 @@ describe.skipIf(!enabled)("generated artefact storage (postgres)", () => {
         .update(chatMessages)
         .set({ content: retainedUserContent })
         .where(eq(chatMessages.id, userMessageId));
-      await upsertChatThreadSearchDocument(threadId, db);
+      await upsertChatThreadSearchDocument(threadId, refreshRun(db));
       const query = {
         organizationId,
         userId,

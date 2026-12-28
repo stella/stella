@@ -3,6 +3,8 @@ import { panic } from "better-result";
 import { CHAT_SEND_MODE, type ChatSendMode } from "@stll/anonymize-chat";
 import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import {
+  CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_SEND_REFUSAL,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
@@ -15,11 +17,13 @@ import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop
 import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
 
 import type {
-  ChatDraftStoredFileAttachment,
+  ChatMessageDraftFile,
   ChatMessageDraftHandoff,
 } from "@/components/chat-editor-provider";
+import { decodeBase64DataUrl } from "@/components/chat/chat-thread-messages.logic";
 import type { ChatQueue, ChatQueueItem } from "@/features/chat/chat-queue";
 import {
+  type ChatSendFailure,
   type ChatSendMessageOptions,
   type ChatUserMessageInput,
   hasChatErrorCode,
@@ -73,12 +77,11 @@ export const messagePartsOf = (
     : message.content;
 
 /**
- * A file part the server stores, as the composer holds it again: by
- * reference. `null` for any other part (an inline file was never stored).
+ * A file part as the composer holds it again: one the server stores by
+ * reference, one sent inline (`buildChatRequestMessage`) as the file it was
+ * picked as. `null` for any other part.
  */
-const storedFileOfPart = (
-  part: unknown,
-): ChatDraftStoredFileAttachment | null => {
+const draftFileOfPart = (part: unknown): ChatMessageDraftFile | null => {
   if (
     typeof part !== "object" ||
     part === null ||
@@ -88,8 +91,7 @@ const storedFileOfPart = (
     typeof part.source !== "object" ||
     part.source === null ||
     !("value" in part.source) ||
-    typeof part.source.value !== "string" ||
-    userFileIdFromUrl(part.source.value) === null
+    typeof part.source.value !== "string"
   ) {
     return null;
   }
@@ -104,30 +106,44 @@ const storedFileOfPart = (
     "filename" in part.metadata &&
     typeof part.metadata.filename === "string"
       ? part.metadata.filename
-      : part.source.value;
+      : undefined;
+  const { value } = part.source;
+  if (userFileIdFromUrl(value) !== null) {
+    return {
+      type: "stored_file",
+      filename: filename ?? value,
+      id: createUuid(),
+      mimeType,
+      url: value,
+    };
+  }
+  const bytes = decodeBase64DataUrl(value);
+  if (bytes.isErr() || filename === undefined) {
+    return null;
+  }
   return {
-    type: "stored_file",
+    type: "file",
+    file: new File([bytes.value], filename, { type: mimeType }),
     filename,
     id: createUuid(),
     mimeType,
-    url: part.source.value,
   };
 };
 
 /**
  * What of a message the composer can hold again: its markup, its pasted
- * texts and its stored files (by reference).
+ * texts and its files.
  */
 export const composerDraftOfParts = (
   parts: readonly unknown[],
 ): ChatMessageDraftHandoff => {
   const html: string[] = [];
   const pastedTexts: string[] = [];
-  const storedFiles: ChatDraftStoredFileAttachment[] = [];
+  const files: ChatMessageDraftFile[] = [];
   for (const part of parts) {
-    const storedFile = storedFileOfPart(part);
-    if (storedFile !== null) {
-      storedFiles.push(storedFile);
+    const file = draftFileOfPart(part);
+    if (file !== null) {
+      files.push(file);
     } else if (isChatPastedTextPart(part)) {
       pastedTexts.push(part.content);
     } else if (
@@ -141,7 +157,7 @@ export const composerDraftOfParts = (
       html.push(part.content);
     }
   }
-  return { html: html.join(""), pastedTexts, storedFiles };
+  return { files, html: html.join(""), pastedTexts };
 };
 
 /**
@@ -155,16 +171,16 @@ const rawTextOfParts = ({
   parts: readonly unknown[];
   sendMode: ChatSendMode | undefined;
 }): string | null => {
-  if (sendMode === CHAT_SEND_MODE.anonymized || parts.length === 0) {
+  if (
+    sendMode === CHAT_SEND_MODE.anonymized ||
+    parts.length === 0 ||
+    !parts.every(isTextPart)
+  ) {
     return null;
   }
   const draft = composerDraftOfParts(parts);
   const text = draft.html.trim();
-  return draft.pastedTexts.length === 0 &&
-    parts.every(isTextPart) &&
-    text !== ""
-    ? text
-    : null;
+  return draft.pastedTexts.length === 0 && text !== "" ? text : null;
 };
 
 /**
@@ -262,10 +278,73 @@ export const CHAT_QUEUE_HOLD_NOTICE_KEYS = {
 } as const satisfies Record<ChatQueueHoldReason, TranslationKey>;
 
 /**
- * Whether the server refused a sent message so that it is queued instead: a
- * turn runs, a turn waits on the member, or messages wait ahead of it.
+ * What the queue banner says for a hold. It speaks of the member's computer
+ * and of Resume only where one of the expired messages is theirs to send, and
+ * of the first message only where the refused one is first; else it says that
+ * the queue is paused, and the message concerned is marked.
  */
-export const isQueueInsteadRefusal = (error: unknown): boolean =>
+export const chatQueueHoldNoticeKey = ({
+  hold,
+  items,
+  maySend,
+}: {
+  hold: NonNullable<ChatQueue["hold"]>;
+  items: readonly Pick<ChatQueueItem, "id" | "senderUserId">[];
+  /** Whether the member sends what `senderUserId` queued. */
+  maySend: (senderUserId: string) => boolean;
+}): TranslationKey => {
+  if (hold.reason !== CHAT_QUEUE_HOLD_REASON.sendRefused) {
+    return CHAT_QUEUE_HOLD_NOTICE_KEYS[hold.reason];
+  }
+  if (hold.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired) {
+    return items.some(({ senderUserId }) => maySend(senderUserId))
+      ? "chat.queue.heldComputerAwayExpired"
+      : CHAT_QUEUE_HOLD_NOTICE_KEYS.member;
+  }
+  return items.at(0)?.id === hold.queuedMessageId
+    ? CHAT_QUEUE_HOLD_NOTICE_KEYS["send-refused"]
+    : CHAT_QUEUE_HOLD_NOTICE_KEYS.member;
+};
+
+/**
+ * What a queued message says of itself when it does not go in its turn; null
+ * for one that waits like any other. One that waited out its time for the
+ * computer says so beside messages that still go, whose notice is the
+ * queue's; where the queue's notice says it already, or the message is not
+ * the member's to send, the mark is short.
+ */
+export const queuedMessageNoticeKey = ({
+  hold,
+  item,
+  maySend,
+}: {
+  hold: ChatQueue["hold"];
+  item: Pick<ChatQueueItem, "id" | "refusalCode">;
+  maySend: boolean;
+}): TranslationKey | null => {
+  const isShort =
+    !maySend ||
+    hold?.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired;
+  if (item.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired) {
+    return isShort ? "chat.queue.notSent" : "chat.queue.notSentComputerAway";
+  }
+  return hold?.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
+    hold.queuedMessageId === item.id
+    ? "chat.queue.notSent"
+    : null;
+};
+
+/**
+ * Whether the server refused a sent message so that it is queued instead: a
+ * turn runs, a turn waits on the member, or messages wait ahead of it. One
+ * that may have arrived is not: what is ahead of it can be an earlier attempt
+ * of its own.
+ */
+export const isQueueInsteadRefusal = ({
+  error,
+  undelivered,
+}: ChatSendFailure): boolean =>
+  undelivered === "not_sent" &&
   Object.values(CHAT_SEND_QUEUES_INSTEAD_CODE).some((code) =>
     hasChatErrorCode(error, code),
   );

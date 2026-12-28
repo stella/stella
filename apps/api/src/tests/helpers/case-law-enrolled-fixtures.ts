@@ -85,6 +85,7 @@ import {
   type UnreadPublisherOutcome,
 } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
@@ -103,6 +104,7 @@ import {
   CZ_UOHS_SYNTHETIC_LISTING,
   czUohsSyntheticPdf,
 } from "@/api/handlers/case-law/ingestion/adapters/__fixtures__/cz-uohs.synthetic";
+import skNssIndexSynthetic from "@/api/handlers/case-law/ingestion/adapters/__fixtures__/sk-nss-index-synthetic.json";
 import type { SourceRegistrationKey } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { createAtFindokAdapter } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
 import { brTjdftAdapter } from "@/api/handlers/case-law/ingestion/adapters/br-tjdft";
@@ -3468,7 +3470,12 @@ const PL_UOKIK_SOURCE_ID = "pl-uokik-inventory-fixture";
  * assembly, with the file's object reference closed into the envelope the way
  * the pipeline closes it.
  */
-export const plUokikFixture = (): EnrolledAdapterFixture => ({
+export const plUokikFixture = ({
+  file = PL_UOKIK_PDF,
+}: {
+  /** What the register serves as the decision's file. */
+  file?: URL;
+} = {}): EnrolledAdapterFixture => ({
   rawFieldValues: {
     "listing.@position": "13911",
     "listing.@siblings": "22253",
@@ -3499,7 +3506,11 @@ export const plUokikFixture = (): EnrolledAdapterFixture => ({
       parsePlUokikDetail(html)
         ?.fields.find(({ label }) => label === PL_UOKIK_LABEL.DECISION_FILES)
         ?.files.at(0)?.name ?? panic("the pl-uokik page names no file");
-    const pdfBytes = new Uint8Array(await Bun.file(PL_UOKIK_PDF).arrayBuffer());
+    const pdfBytes = new Uint8Array(await Bun.file(file).arrayBuffer());
+    // The rulings on the page are read beside the decision: one page each.
+    const attachedBytes = new Uint8Array(
+      await Bun.file(PL_UOKIK_RULING_PDF).arrayBuffer(),
+    );
     const detailUrl = plUokikDetailUrl(PL_UOKIK_DECISION_UNID);
     const fileUrl =
       plUokikFileUrl(PL_UOKIK_DECISION_UNID, name) ??
@@ -3514,12 +3525,9 @@ export const plUokikFixture = (): EnrolledAdapterFixture => ({
             }),
           );
         }
-        if (
-          href === fileUrl ||
-          href.includes(`/${PL_UOKIK_DECISION_UNID}/$FILE/`)
-        ) {
+        if (href.includes(`/${PL_UOKIK_DECISION_UNID}/$FILE/`)) {
           return await Promise.resolve(
-            new Response(pdfBytes, {
+            new Response(href === fileUrl ? pdfBytes : attachedBytes, {
               headers: { "Content-Type": "application/pdf" },
             }),
           );
@@ -3581,7 +3589,8 @@ const PL_UOKIK_RULING_DETAIL = new URL(
   import.meta.url,
 );
 
-const PL_UOKIK_RULING_PDF = new URL(
+/** The judgment's file, one page long. */
+export const PL_UOKIK_RULING_PDF = new URL(
   "../../handlers/case-law/ingestion/parsers/__fixtures__/pl-uokik-ruling-vi-aca-527-08.pdf",
   import.meta.url,
 );
@@ -4108,9 +4117,31 @@ export const italianCrawlFixture = (): EnrolledAdapterFixture => ({
   },
 });
 
+// The parser comparison also loads these fixtures on revisions predating the
+// court index sources, so their builders load on use.
+export const skNssIndexFixture = (): EnrolledAdapterFixture => ({
+  rawFieldValues: skNssIndexSynthetic.row,
+  buildDecision: async () => {
+    const { builtSkNssIndexDecision } =
+      await import("@/api/tests/helpers/sk-nss-index-fixture");
+    return await builtSkNssIndexDecision();
+  },
+});
+
+export const skNssSentencesFixture = (): EnrolledAdapterFixture => ({
+  rawFieldValues: skNssIndexSynthetic.row,
+  buildDecision: async () => {
+    const { buildSkNssSentences, skNssIndexEntry } =
+      await import("@/api/tests/helpers/sk-nss-index-fixture");
+    return buildSkNssSentences(skNssIndexEntry());
+  },
+});
+
 /** Total fixture coverage shared by field inventory and publication invariants. */
 export const CASE_LAW_CONFORMANCE_FIXTURES = {
   [COURTLISTENER_IMPORT_KEY]: courtListenerConformanceFixture,
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: skNssIndexFixture,
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: skNssSentencesFixture,
   [ADAPTER_KEYS.CZ_NS]: czNsFixture,
   [ADAPTER_KEYS.CZ_NSS]: czNssFixture,
   [ADAPTER_KEYS.CZ_US]: czUsFixture,

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Heading } from "@stll/ui/heading";
 import { cn } from "@stll/ui/utils";
 
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
@@ -65,9 +66,9 @@ export const ToolDetailSection = ({
   children: ReactNode;
 }) => (
   <section className="flex flex-col gap-2.5">
-    <h3 className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
+    <Heading level={3} tone="muted" variant="note">
       {title}
-    </h3>
+    </Heading>
     {children}
   </section>
 );

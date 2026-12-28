@@ -1,7 +1,6 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense } from "react";
 
 import { getRouteApi } from "@tanstack/react-router";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -14,12 +13,7 @@ import {
   memberKnowledgeSource,
 } from "@/features/knowledge/member/member-knowledge";
 import { KnowledgeStatusMessage } from "@/features/knowledge/views/knowledge-status-message";
-import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
-import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
-import type { PlaybookListItem } from "@/lib/knowledge/playbook-types";
 import { PlaybookList } from "@/routes/knowledge/-components/playbook-list";
 import { PlaybooksPending } from "@/routes/knowledge/-member/playbooks.pending";
 
@@ -81,14 +75,6 @@ export function MemberPlaybooksPage({
     );
   };
 
-  // Extra playbooks from cursor-based pagination. nextCursor is three-state:
-  // undefined = "not yet loaded extras" (fall back to initialNextCursor),
-  // string = "has more pages", null = "reached the last page".
-  const [extraPlaybooks, setExtraPlaybooks] = useState<PlaybookListItem[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null | undefined>();
-  const [loadingMore, setLoadingMore] = useState(false);
-  const loadMoreAbort = useRef<AbortController | null>(null);
-
   const {
     data: playbooksData,
     isLoading,
@@ -97,101 +83,8 @@ export function MemberPlaybooksPage({
   const playbookActions =
     memberKnowledgeActions.usePlaybookActions(activeOrganizationId);
 
-  const initialPlaybooks: PlaybookListItem[] =
-    playbooksData && "items" in playbooksData ? playbooksData.items : [];
-
-  const initialNextCursor =
-    playbooksData && "nextCursor" in playbooksData
-      ? playbooksData.nextCursor
-      : null;
-
   const playbooks =
-    extraPlaybooks.length > 0
-      ? [...initialPlaybooks, ...extraPlaybooks]
-      : initialPlaybooks;
-
-  const currentNextCursor =
-    nextCursor === undefined ? initialNextCursor : nextCursor;
-
-  const handleLoadMore = async () => {
-    const cursor = currentNextCursor;
-    if (!cursor) {
-      return;
-    }
-
-    loadMoreAbort.current?.abort();
-    const controller = new AbortController();
-    loadMoreAbort.current = controller;
-    setLoadingMore(true);
-
-    // Result.tryPromise instead of try/finally: the try/finally form trips the
-    // React Compiler bailout guard, and the request can throw on abort.
-
-    const result = await Result.tryPromise(async () => {
-      const { data, error } = await playbookActions.loadPage(
-        cursor,
-        controller.signal,
-      );
-      return { data, error };
-    });
-
-    // A superseding load aborted this one; leave the loading state to that call.
-    if (controller.signal.aborted) {
-      return;
-    }
-    setLoadingMore(false);
-
-    // Reported, not swallowed: a load that failed outright is captured and
-    // told the same way as one the server refused.
-    if (Result.isError(result)) {
-      getAnalytics().captureError(result.error, {
-        fingerprintKey: "MemberPlaybooksPage:failure",
-        scope: { type: "handler", handlerId: "MemberPlaybooksPage:failure" },
-      });
-      notifyUserError(result.error, t("knowledge.playbooks.loadFailed"), {
-        description: userErrorFromThrown(
-          result.error,
-          t("common.unexpectedError"),
-        ),
-      });
-      return;
-    }
-
-    const response = result.value;
-    if (response.error) {
-      notifyUserError(
-        toAPIError(response.error),
-        t("knowledge.playbooks.loadFailed"),
-        {
-          description: userErrorMessage(
-            response.error,
-            t("common.unexpectedError"),
-          ),
-        },
-      );
-      return;
-    }
-
-    const { data } = response;
-    if (!data || !("items" in data)) {
-      return;
-    }
-
-    setExtraPlaybooks((prev) => [...prev, ...data.items]);
-    setNextCursor(data.nextCursor);
-  };
-
-  const handleRefresh = () => {
-    // Abort any in-flight page load so its result cannot append a stale page
-    // back into the list we are about to reset. handleLoadMore's abort branch
-    // intentionally leaves loadingMore set, so clear it here.
-    loadMoreAbort.current?.abort();
-    loadMoreAbort.current = null;
-    setLoadingMore(false);
-    setExtraPlaybooks([]);
-    setNextCursor(undefined);
-    playbookActions.invalidatePlaybooks();
-  };
+    playbooksData && "items" in playbooksData ? playbooksData.items : [];
 
   const handleBackToList = () => {
     if (linkedPlaybook !== undefined) {
@@ -200,7 +93,7 @@ export function MemberPlaybooksPage({
         "knowledge-playbooks.clear-link",
       );
     }
-    handleRefresh();
+    playbookActions.invalidatePlaybooks();
   };
 
   if (view.kind === "editor") {
@@ -247,13 +140,7 @@ export function MemberPlaybooksPage({
           );
         }}
         starterIntent={starterIntent}
-        loading={loadingMore}
-        nextCursor={currentNextCursor}
-        onLoadMore={() => {
-          detached(handleLoadMore(), "knowledge-playbooks.load-more");
-        }}
         onNewPlaybook={() => openPlaybook("new")}
-        onRefresh={handleRefresh}
         onSelect={openPlaybook}
         organizationId={activeOrganizationId}
         playbooks={playbooks}

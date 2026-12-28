@@ -1,9 +1,11 @@
+// parser-output-unchanged: The index record is split into its facts and the court's sentences; its fields and values are unchanged.
 // parser-output-unchanged: Decision-index types and schemas are additive; issue records and joins are unchanged.
 import { TaggedError } from "better-result";
 import type { Result } from "better-result";
 import * as v from "valibot";
 
 import type { RawIngestionResult } from "./ingestion-types";
+import { isIngestionRecord } from "./internal-helpers";
 
 export const SK_COLLECTION_SERIES = {
   NS_R: "ns-r",
@@ -106,11 +108,10 @@ export type SkCollectionReadOptions = {
 /**
  * One record of the Supreme Administrative Court's decision index. The index
  * annotates a decision the portal source holds; it never supplies its text.
- * Document links are left out because they expire: the ECLI is the record's
- * identity. Keywords and legal sentences each name their source, so either can
- * be withdrawn without the rest of the record.
+ * The ECLI is the record's identity. Keywords and legal sentences each name
+ * their source, so either can be withdrawn without the rest of the record.
  */
-const skCourtIndexRecordSchema = v.strictObject({
+const skCourtIndexFactsSchema = v.strictObject({
   ecli: v.string(),
   docket: v.string(),
   fileNumber: v.string(),
@@ -120,10 +121,6 @@ const skCourtIndexRecordSchema = v.strictObject({
   outcome: v.string(),
   originCourt: v.nullable(v.string()),
   originDocket: v.nullable(v.string()),
-  keywords: v.strictObject({
-    source: v.literal("court-index"),
-    values: v.array(v.string()),
-  }),
   issuedUnder: v.nullable(v.string()),
   substantiveProvisions: v.nullable(v.string()),
   proceduralProvisions: v.nullable(v.string()),
@@ -143,6 +140,26 @@ const skCourtIndexRecordSchema = v.strictObject({
     v.strictObject({ status: v.literal("not-stated") }),
     v.strictObject({ status: v.literal("stated"), docket: v.string() }),
   ]),
+  separateOpinion: v.picklist(["stated", "not-stated"]),
+  chamber: v.picklist(["ordinary", "grand-or-competence"]),
+});
+
+/** What the index states of a decision besides its sentences and keywords. */
+export type SkCourtIndexFacts = v.InferOutput<typeof skCourtIndexFactsSchema>;
+
+/** Where an attached record keeps the court's sentences and keywords. */
+export const SK_COURT_SENTENCES_METADATA_KEY = "courtSentences";
+
+/**
+ * The court's own words on a decision: its keywords and legal sentences, each
+ * naming its source. Stored apart from the decision they describe.
+ */
+export const skCourtSentencesSchema = v.strictObject({
+  ecli: v.string(),
+  keywords: v.strictObject({
+    source: v.literal("court-index"),
+    values: v.array(v.string()),
+  }),
   /** The decision's own sentence and the collection's are separate texts. */
   legalSentences: v.array(
     v.strictObject({
@@ -150,18 +167,34 @@ const skCourtIndexRecordSchema = v.strictObject({
       text: v.string(),
     }),
   ),
-  separateOpinion: v.picklist(["stated", "not-stated"]),
-  chamber: v.picklist(["ordinary", "grand-or-competence"]),
+});
+
+export type SkCourtSentences = v.InferOutput<typeof skCourtSentencesSchema>;
+
+const skCourtIndexRecordSchema = v.strictObject({
+  ...skCourtIndexFactsSchema.entries,
+  ...skCourtSentencesSchema.entries,
 });
 
 export type SkCourtIndexRecord = v.InferOutput<typeof skCourtIndexRecordSchema>;
 
-/** An identified record whose named publisher fields could not be read. */
+/**
+ * One row as the publisher served it, without its signed document links: they
+ * expire and are never stored. A field this reader does not know is kept.
+ */
+const skCourtIndexRowSchema =
+  v.custom<Record<string, unknown>>(isIngestionRecord);
+
+export type SkCourtIndexRow = v.InferOutput<typeof skCourtIndexRowSchema>;
+
 const skCourtIndexEntrySchema = v.variant("status", [
   v.strictObject({
     status: v.literal("read"),
+    /** What `row` states, as this reader reads it. */
     record: skCourtIndexRecordSchema,
+    row: skCourtIndexRowSchema,
   }),
+  /** An identified record whose named publisher fields could not be read. */
   v.strictObject({
     status: v.literal("unreadable"),
     ecli: v.string(),
@@ -170,6 +203,11 @@ const skCourtIndexEntrySchema = v.variant("status", [
 ]);
 
 export type SkCourtIndexEntry = v.InferOutput<typeof skCourtIndexEntrySchema>;
+
+export type SkCourtIndexReadEntry = Extract<
+  SkCourtIndexEntry,
+  { status: "read" }
+>;
 
 const SK_COURT_INDEX_DEFECTS = [
   "total-changed",
@@ -216,6 +254,8 @@ export const skCourtIndexRunSchema = v.variant("status", [
     total: totalSchema,
     entries: v.array(skCourtIndexEntrySchema),
     unknownFields: v.array(v.string()),
+    /** The day the last page was read: the edition a load records. */
+    completedOn: v.pipe(v.string(), v.isoDate()),
   }),
   v.strictObject({
     status: v.literal("incomplete"),
@@ -235,6 +275,18 @@ export type SkCourtIndexReadOutcome =
   | { status: "version-differs"; version: number }
   | { status: "advanced"; run: SkCourtIndexRun };
 
+/** What reading the PDF of one index record found. */
+export type SkCourtIndexPdfOutcome =
+  | { status: "disabled" }
+  | { status: "robots-denied" }
+  /** The index no longer lists the record where the run found it. */
+  | { status: "not-listed" }
+  /** The index lists the record without a document of its own. */
+  | { status: "no-document" }
+  /** The publisher refused the request; none may follow. */
+  | { status: "publisher-refused"; httpStatus: number | null }
+  | { status: "read"; bytes: Uint8Array };
+
 /** A held decision's identity, as its own source states it. */
 export type SkCourtIndexHeldDecision = {
   id: string;
@@ -244,6 +296,8 @@ export type SkCourtIndexHeldDecision = {
   docket: string;
   fileNumber: string | null;
   decisionDate: string | null;
+  /** "pending" while the text's corpus write has not finished. */
+  corpusMirrorStatus: "pending" | "settled";
 };
 
 export type SkCourtIndexCrossCheck = {
@@ -298,6 +352,12 @@ export type SkCollectionConnector = {
     run: SkCourtIndexRun;
     signal?: AbortSignal | undefined;
   }) => Promise<Result<SkCourtIndexReadOutcome, SkCollectionIssueError>>;
+  /** Reads the PDF of one record of a complete run. */
+  readDecisionPdf: (options: {
+    run: Extract<SkCourtIndexRun, { status: "complete" }>;
+    ecli: string;
+    signal?: AbortSignal | undefined;
+  }) => Promise<Result<SkCourtIndexPdfOutcome, SkCollectionIssueError>>;
   join: (
     records: readonly SkCollectionRecord[],
     decisions: readonly SkCollectionDecision[],

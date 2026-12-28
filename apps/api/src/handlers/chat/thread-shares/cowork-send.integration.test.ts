@@ -35,6 +35,7 @@ import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
+import { storeAnswerMatter } from "@/api/tests/helpers/stored-answer-matters";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
@@ -721,8 +722,8 @@ describe("rewriting a thread shared to co-work", () => {
         workspaceIds: [ids.wsA2],
       }),
     ).toEqual({ status: "streamed" });
-    // Nobody shares it any more, and an answer it kept drew on a matter
-    // nothing left in the thread names.
+    // Nobody shares it any more, and the answer the next rewrite removes is
+    // the only message that names one of its matters.
     await testDb
       .delete(chatThreadShares)
       .where(eq(chatThreadShares.threadId, threadId));
@@ -730,6 +731,12 @@ describe("rewriting a thread shared to co-work", () => {
       .update(chatThreads)
       .set({ dataWorkspaceIds: [ids.wsA2, ids.wsA1] })
       .where(eq(chatThreads.id, threadId));
+    await storeAnswerMatter({
+      messageId:
+        (await storedOf(threadId)).at(-1)?.id ?? panic("No answer stored"),
+      testDb,
+      workspaceId: ids.wsA1,
+    });
 
     expect(
       await rewriteAs({

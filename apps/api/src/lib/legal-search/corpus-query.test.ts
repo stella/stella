@@ -4,7 +4,10 @@ import fc from "fast-check";
 
 import { ITALIAN_DECISION_TYPES } from "@stll/case-law-parsers/it-constitutional";
 import { flattenInlineText, type Inline } from "@stll/legal-ast/inline";
-import { PROFILED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
+import {
+  ADMITTED_PROVISION_PROFILES,
+  PROFILED_PROVISION_PROFILES,
+} from "@stll/legal-atlas/provision-citation-profiles";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { functionWordsFor } from "@stll/legal-morphology/function-words";
 import {
@@ -1318,7 +1321,7 @@ test("multiple act groups share the same drop priority before either loses title
   expect(countLeaves(clause)).toBe(CORPUS_QUERY_LEAF_BUDGET);
 });
 
-test("provision spans read the registry's profile for exactly the jurisdictions it holds", () => {
+test("provision spans read the registry's profile for exactly the admitted jurisdictions", () => {
   const tokens = tokenizeCorpusFreeText("§ 106 OZ");
   const partitionFor = (
     queryVariant: CorpusIndexQueryVariant,
@@ -1333,7 +1336,7 @@ test("provision spans read the registry's profile for exactly the jurisdictions 
   for (const queryVariant of CORPUS_INDEX_QUERY_VARIANTS) {
     const { provisions } = CORPUS_QUERY_VARIANT_POLICY[queryVariant];
     for (const [jurisdiction, profile] of Object.entries(
-      PROFILED_PROVISION_PROFILES,
+      ADMITTED_PROVISION_PROFILES,
     )) {
       expect(partitionFor(queryVariant, jurisdiction)).toBe(
         provisions ? profile : null,

@@ -7,26 +7,37 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import {
+  isVerifiedOAuthConsentClient,
+  keptOAuthScopes,
+  oauthScopeSwitches,
+  reachesStella,
+} from "@stll/api-contract/oauth-consent-scopes";
+import type { OAuthScopeSwitchId } from "@stll/api-contract/oauth-consent-scopes";
+import { Button } from "@stll/ui/button";
+
+import {
+  ConsentClientOrigin,
+  ConsentClientTitle,
+} from "@/components/oauth-consent/client-identity";
 import { resolveConsentClientIdentity } from "@/components/oauth-consent/client-identity.logic";
 import {
-  ConsentScrollBody,
-  useConsentCardChrome,
-} from "@/components/oauth-consent/consent-card";
-import { consentChromePending } from "@/components/oauth-consent/consent-card-shell.pending";
-import {
-  ConsentAccountRows,
-  ConsentActingAs,
-  ConsentDecisionBar,
+  ConsentDecision,
+  ConsentLine,
+  ConsentOrganizationSelect,
 } from "@/components/oauth-consent/consent-controls";
-import { useOAuthAccountSwitch } from "@/components/oauth-consent/oauth-account";
-import { OAuthClientDetails } from "@/components/oauth-consent/oauth-client-details";
-import { ScopeSummary } from "@/components/oauth-consent/scope-summary";
-import { authClient, submitOAuthConsent } from "@/lib/auth-client";
 import {
-  refreshAuthQueries,
-  roleOptions,
-  sessionOptions,
-} from "@/lib/auth-queries";
+  consentClientPending,
+  consentTitlePending,
+} from "@/components/oauth-consent/consent-step.pending";
+import { useOAuthAccountSwitch } from "@/components/oauth-consent/oauth-account";
+import { ConsentPermissions } from "@/components/oauth-consent/scope-summary";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
+import type { SettledWork } from "@/hooks/settle-open-work";
+import { changeActiveOrganization } from "@/lib/account/session-change";
+import { authClient, submitOAuthConsent } from "@/lib/auth-client";
+import { refreshAuthQueries, roleOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { transformUnknownError } from "@/lib/errors/client";
@@ -37,20 +48,21 @@ import {
   getSignedOauthQueryFromHash,
   oauthConsentInfoSchema,
 } from "@/lib/oauth-provider";
+import type { OAuthConsentInfo } from "@/lib/oauth-provider";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
-import { optionalOrganizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceQuery } from "@/lib/workspace-realtime";
+import { optionalOrganizationSettingsOptions } from "@/queries/organization-settings";
 import {
+  consentAllowBlocked,
   consentCompletion,
   isConsentAiClientRefused,
-  isConsentAllowDisabled,
 } from "@/routes/-consent-completion.logic";
 import { ConsentSuccess } from "@/routes/-consent-success";
 
-import { ConsentCardShell } from "./-consent.pending";
+import { ConsentStepShell } from "./-consent.pending";
 
 const routeApi = getRouteApi("/consent");
 
@@ -70,11 +82,141 @@ const ConsentAiClientRefusal = ({ refused }: { refused: boolean }) => {
   );
 };
 
-export function ConsentPage() {
+const ConsentLoadError = ({ onRetry }: { onRetry?: () => void }) => {
   const t = useTranslations();
+  return (
+    <div role="alert" className="flex flex-col items-start gap-2">
+      <p className="text-destructive text-sm">{t("consent.error")}</p>
+      {onRetry !== undefined && (
+        <Button onClick={onRetry} size="sm" variant="outline">
+          {t("common.tryAgain")}
+        </Button>
+      )}
+    </div>
+  );
+};
+
+/** Asks whoever can to finish the organization's setup, in a tab of its own. */
+const ConsentJurisdictionsNotice = ({
+  organizationId,
+  userId,
+}: {
+  organizationId: string | null;
+  userId: string;
+}) => {
+  const t = useTranslations();
+  const roleView = queryView(
+    useQuery({
+      ...roleOptions,
+      enabled: organizationId !== null,
+      staleTime: Number.POSITIVE_INFINITY,
+    }),
+  );
+  useQueryViewError(roleView, "ConsentPage:query-3");
+  const canManageOrganization =
+    roleView.type === "items" &&
+    roleView.refetchError === undefined &&
+    hasOrganizationManagementAccess(roleView.items);
+  const jurisdictionsView = queryView(
+    useQuery({
+      ...optionalOrganizationSettingsOptions({ organizationId, userId }),
+      enabled: organizationId !== null && canManageOrganization,
+      select: (settings) => settings.practiceJurisdictions,
+    }),
+  );
+  useQueryViewError(jurisdictionsView, "ConsentPage:query-4");
+  if (!canManageOrganization || jurisdictionsView.type !== "empty") {
+    return null;
+  }
+  return (
+    <div className="border-border bg-muted/50 flex flex-col gap-2 rounded-md border p-3">
+      <p className="text-foreground text-sm">
+        {t("consent.missingJurisdictions")}
+      </p>
+      <Link
+        className="text-primary text-sm font-medium hover:underline"
+        to="/settings/organization/members"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {t("consent.completeSetup")}
+      </Link>
+    </div>
+  );
+};
+
+/**
+ * Which switches are on: as the server's record of the app has them start,
+ * until the person moves one. Null while the app's details are loading.
+ */
+const useConsentSwitches = ({
+  info,
+  organizationId,
+  scopes,
+}: {
+  info: OAuthConsentInfo | null | undefined;
+  organizationId: string | null;
+  scopes: readonly string[];
+}) => {
+  const [choice, setChoice] = useState<{
+    moved: ReadonlyMap<OAuthScopeSwitchId, boolean>;
+    grant: string;
+  }>({ moved: new Map(), grant: "" });
+  // A refreshed grant can change which permissions a switch controls.
+  const grant = JSON.stringify([
+    organizationId,
+    info?.heldScopes,
+    info?.client.type,
+    scopes,
+  ]);
+  const moved: typeof choice.moved =
+    choice.grant === grant ? choice.moved : new Map();
+  if (!info) {
+    return { keptScopes: [...scopes], nothingOn: false, switches: null };
+  }
+  const verified = isVerifiedOAuthConsentClient(info.client);
+  const items = oauthScopeSwitches({
+    heldScopes: info.heldScopes,
+    scopes,
+    verified,
+  });
+  const isOn = (item: (typeof items)[number]) =>
+    moved.get(item.id) ?? item.startsOn;
+  const keptScopes = keptOAuthScopes(scopes, items, isOn);
+  return {
+    keptScopes,
+    nothingOn: reachesStella(scopes) && !reachesStella(keptScopes),
+    switches: {
+      isOn,
+      items,
+      onSwitch: (id: OAuthScopeSwitchId, on: boolean) => {
+        setChoice((current) => ({
+          moved: new Map(current.grant === grant ? current.moved : []).set(
+            id,
+            on,
+          ),
+          grant,
+        }));
+      },
+      verified,
+    },
+  };
+};
+
+/** One request, one answer: a next request starts as the server says again. */
+export function ConsentPage() {
   const bridgedQuery = useLocation({
     select: (location) => getSignedOauthQueryFromHash(location.hash),
   });
+  return <ConsentRequest bridgedQuery={bridgedQuery} key={bridgedQuery} />;
+}
+
+const ConsentRequest = ({
+  bridgedQuery,
+}: {
+  bridgedQuery: ReturnType<typeof getSignedOauthQueryFromHash>;
+}) => {
+  const t = useTranslations();
   const bridgedParams = bridgedQuery ? new URLSearchParams(bridgedQuery) : null;
   const clientId = bridgedParams?.get("client_id") ?? null;
   const scope = bridgedParams?.get("scope") ?? undefined;
@@ -104,18 +246,6 @@ export function ConsentPage() {
   useQueryViewError(organizationsView, "ConsentPage:query-2");
   const organizations =
     organizationsView.type === "items" ? organizationsView.items : undefined;
-  const roleView = queryView(
-    useQuery({
-      ...roleOptions,
-      enabled: activeOrganizationId !== null,
-      staleTime: Number.POSITIVE_INFINITY,
-    }),
-  );
-  useQueryViewError(roleView, "ConsentPage:query-3");
-  const canManageOrganization =
-    roleView.type === "items" &&
-    roleView.refetchError === undefined &&
-    hasOrganizationManagementAccess(roleView.items);
 
   const clientQuery = useResourceQuery({
     enabled: clientId !== null,
@@ -123,6 +253,8 @@ export function ConsentPage() {
     // organization switch on this page reads it again.
     queryKey: ["oauth-consent-info", clientId, activeOrganizationId],
     resourceReads: { type: "independent" },
+    // The app may have been disconnected in another tab meanwhile.
+    refetchOnWindowFocus: "always",
     queryFn: async ({ signal }) => {
       if (!clientId) {
         return null;
@@ -141,40 +273,30 @@ export function ConsentPage() {
     },
   });
 
-  const jurisdictionsView = queryView(
-    useQuery({
-      ...optionalOrganizationSettingsOptions({
-        organizationId: activeOrganizationId,
-        userId,
-      }),
-      enabled: activeOrganizationId !== null && canManageOrganization,
-      select: (settings) => settings.practiceJurisdictions,
-    }),
-  );
-  useQueryViewError(jurisdictionsView, "ConsentPage:query-4");
-  const showJurisdictionsNotice =
-    canManageOrganization && jurisdictionsView.type === "empty";
-
   const aiClientRefused = isConsentAiClientRefused(clientQuery.data);
   const scopes = scope ? scope.split(" ").filter(Boolean) : [];
+  const { keptScopes, nothingOn, switches } = useConsentSwitches({
+    info: clientQuery.data,
+    organizationId: activeOrganizationId,
+    scopes,
+  });
   const identity = resolveConsentClientIdentity(
     clientQuery.data,
     t("consent.defaultClientName"),
   );
-  const chrome = useConsentCardChrome(identity);
-  const clientName = identity.name;
   const organizationName =
     organizations?.find(
       (organization) => organization.id === activeOrganizationId,
     )?.name ?? null;
 
-  const handleOrganizationSwitch = async (organizationId: string) => {
-    setSubmission({ status: "pending" });
+  const switchOrganization = async (
+    left: SettledWork,
+    organizationId: string,
+  ) => {
     // The grant binds to the session's active organization when consent is
     // given, so switching here is what decides where the app will work.
     const selected = await Result.tryPromise({
-      try: async () =>
-        await authClient.organization.setActive({ organizationId }),
+      try: async () => await changeActiveOrganization(left, organizationId),
       catch: transformUnknownError,
     });
     // A failed request may still have committed. Always confirm the session.
@@ -182,14 +304,21 @@ export function ConsentPage() {
       try: async () => await refreshAuthQueries(queryClient),
       catch: transformUnknownError,
     });
-    const outcome = refreshed.andThen(() =>
+    return refreshed.andThen(() =>
       selected.andThen(({ error }) =>
         error ? Result.err(toAuthClientError(error)) : Result.ok(undefined),
       ),
     );
-    if (outcome.isErr()) {
+  };
+
+  const handleOrganizationSwitch = async (organizationId: string) => {
+    setSubmission({ status: "pending" });
+    const outcome = await settleBeforeSessionChange(
+      async (left) => await switchOrganization(left, organizationId),
+    );
+    if (outcome.type === "ran" && outcome.result.isErr()) {
       setSubmission({ status: "error" });
-      notifyUserError(outcome.error, t("consent.error"));
+      notifyUserError(outcome.result.error, t("consent.error"));
       return;
     }
     setSubmission({ status: "idle" });
@@ -198,18 +327,29 @@ export function ConsentPage() {
   const handleAccountSwitch = async () => {
     setSubmission({ status: "pending" });
     const outcome = await switchAccount();
-    if (outcome.isErr()) {
+    if (outcome.type === "stayed") {
+      setSubmission({ status: "idle" });
+      return;
+    }
+    if (outcome.result.isErr()) {
       setSubmission({ status: "error" });
-      notifyUserError(outcome.error, t("consent.error"));
+      notifyUserError(outcome.result.error, t("consent.error"));
     }
   };
 
   const handleConsent = async (accept: boolean) => {
-    const approved = { identity, organizationName, scopes };
+    const approved = { identity, organizationName, scopes: keptScopes };
     setSubmission({ status: "pending" });
 
     const outcome = await Result.tryPromise(
-      async () => await submitOAuthConsent(accept, bridgedQuery),
+      async () =>
+        await submitOAuthConsent({
+          accept,
+          // Always named: the server never takes a silent answer from an app
+          // it has not verified as a yes to everything.
+          keptScopes: accept && scopes.length > 0 ? keptScopes : null,
+          oauthQuery: bridgedQuery,
+        }),
     );
     if (outcome.isErr()) {
       setSubmission({ status: "error" });
@@ -253,35 +393,35 @@ export function ConsentPage() {
   };
 
   if (submission.status === "connected") {
-    return <ConsentSuccess {...submission.receipt} />;
+    return <ConsentSuccess {...submission.receipt} surface="embedded" />;
   }
 
+  const clientPending = clientId !== null && clientQuery.isPending;
   return (
-    <ConsentCardShell
-      {...(clientId !== null && clientQuery.isPending
-        ? consentChromePending
-        : chrome)}
-      Body={ConsentScrollBody}
-      details={
-        clientQuery.data ? (
-          <OAuthClientDetails
-            info={clientQuery.data}
-            clientName={clientName}
-            redirectUri={bridgedParams?.get("redirect_uri") ?? null}
-          />
-        ) : null
+    <ConsentStepShell
+      setup={
+        <ConsentJurisdictionsNotice
+          organizationId={activeOrganizationId}
+          userId={userId}
+        />
       }
       decision={
-        <ConsentDecisionBar
-          allowDisabled={isConsentAllowDisabled({
+        <ConsentDecision
+          allowBlocked={consentAllowBlocked({
+            organizationKnown:
+              activeOrganizationId === null || organizationName !== null,
             clientInfoFailed: clientQuery.isError,
             clientInfoLoaded:
               clientQuery.data !== undefined && clientQuery.data !== null,
             aiClientRefused,
+            nothingOn,
             session: sessionView,
           })}
           hasError={hasError}
           isPending={isPending}
+          onAccountSwitch={() => {
+            detached(handleAccountSwitch(), "consent.switch-account");
+          }}
           onDecide={(accept) => {
             if (accept) {
               detached(handleConsent(true), "consent.allow");
@@ -291,14 +431,35 @@ export function ConsentPage() {
           }}
         />
       }
+      line={
+        <ConsentLine
+          email={email ?? ""}
+          organizationName={organizationName}
+          pending={
+            activeOrganizationId !== null &&
+            organizationsView.type === "pending"
+          }
+        />
+      }
+      title={
+        clientPending ? (
+          consentTitlePending
+        ) : (
+          <ConsentClientTitle identity={identity} />
+        )
+      }
     >
-      <ConsentAccountRows
+      {clientPending && consentClientPending}
+      {clientQuery.data ? (
+        <ConsentClientOrigin
+          identity={identity}
+          info={clientQuery.data}
+          redirectUri={bridgedParams?.get("redirect_uri") ?? null}
+        />
+      ) : null}
+      <ConsentOrganizationSelect
         activeOrganizationId={activeOrganizationId}
         disabled={isPending}
-        email={email ?? ""}
-        onAccountSwitch={() => {
-          detached(handleAccountSwitch(), "consent.switch-account");
-        }}
         onOrganizationSwitch={(organizationId) => {
           detached(
             handleOrganizationSwitch(organizationId),
@@ -306,44 +467,24 @@ export function ConsentPage() {
           );
         }}
         organizationName={organizationName}
-        organizationsPending={organizationsView.type === "pending"}
         organizations={organizations}
       />
-      <ConsentActingAs
-        clientName={clientName}
-        organizationName={organizationName}
-        pending={
-          activeOrganizationId !== null && organizationsView.type === "pending"
-        }
+      <ConsentPermissions
+        scopes={scopes}
+        switches={switches && { ...switches, disabled: isPending }}
       />
-      <ScopeSummary scopes={scopes} />
       <ConsentAiClientRefusal refused={aiClientRefused} />
-      {clientQuery.isError ? (
-        <p role="alert" className="text-destructive text-sm">
-          {t("consent.error")}
-        </p>
-      ) : null}
-      <p className="text-muted-foreground text-xs text-pretty">
-        {t("consent.connectionDuration")}
-      </p>
-      {showJurisdictionsNotice ? (
-        <div className="border-border bg-muted/50 flex flex-col gap-2 rounded-md border p-3">
-          <p className="text-foreground text-sm">
-            {t("consent.missingJurisdictions")}
-          </p>
-          <Link
-            className="text-primary text-sm font-medium hover:underline"
-            to="/settings/organization/members"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t("consent.completeSetup")}
-          </Link>
-        </div>
-      ) : null}
-    </ConsentCardShell>
+      {organizationsView.type === "error" && (
+        <ConsentLoadError
+          onRetry={() => {
+            detached(organizationsView.retry(), "consent.organizations");
+          }}
+        />
+      )}
+      {clientQuery.isError && <ConsentLoadError />}
+    </ConsentStepShell>
   );
-}
+};
 
 type ConsentSubmission =
   | { status: "idle" }

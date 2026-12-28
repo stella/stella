@@ -24,6 +24,7 @@ import type { DocxEditorRef, FolioAIBlock } from "@stll/folio-react";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { ChevronDownIcon, ChevronUpIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -297,9 +298,9 @@ export const ReviewMarginNotes = ({
       </div>
       {unanchored.length > 0 && (
         <section className="max-h-48 shrink-0 overflow-y-auto border-t px-2 py-2">
-          <h3 className="text-muted-foreground text-2xs mb-1 px-1 font-medium tracking-wide uppercase">
+          <Heading className="mx-1 mb-1" level={3} tone="muted" variant="note">
             {t("inspector.review.marginNotes.unanchored")}
-          </h3>
+          </Heading>
           <ul className="space-y-1">
             {unanchored.map((note) => (
               <li key={note.id}>
@@ -426,7 +427,7 @@ const EdgePill = ({
       >
         {/* The pill is the button's whole box, so the button's shared touch
             reach is the pill's. */}
-        <span className="bg-background/90 text-muted-foreground hover:text-foreground text-2xs relative flex items-center gap-1 rounded-full border px-2 py-1 tabular-nums shadow-xs backdrop-blur">
+        <span className="bg-background text-muted-foreground hover:text-foreground text-2xs relative flex items-center gap-1 rounded-full border px-2 py-1 tabular-nums shadow-xs">
           <Icon className="size-3" />
           {t(labelKey, { count: ids.length })}
         </span>

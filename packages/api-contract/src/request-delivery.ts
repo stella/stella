@@ -14,3 +14,14 @@ export const mayHaveReachedServer = (status: number | undefined): boolean =>
   status < CLIENT_ERROR_STATUS ||
   status === REQUEST_TIMEOUT_STATUS ||
   status >= SERVER_ERROR_STATUS;
+
+const CONTENT_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 413, 422]);
+
+/**
+ * Whether an edit checkpoint sent again was refused for what it holds. The
+ * server judges the bytes only under the session's current token, so this
+ * alone proves that the first attempt was never stored; every other refusal
+ * leaves that open and the same bytes have to be sent again.
+ */
+export const checkpointNeverStored = (status: number | undefined): boolean =>
+  status !== undefined && CONTENT_REFUSAL_STATUSES.has(status);

@@ -22,14 +22,19 @@ import {
   SKILL_BLIND_TEST_LIMITS,
   SKILL_BLIND_TEST_STATUSES,
 } from "@stll/api-contract/skill-blind-test";
-import type { SkillBlindTestStatus } from "@stll/api-contract/skill-blind-test";
+import type {
+  SkillBlindTestDecisionChange,
+  SkillBlindTestStatus,
+} from "@stll/api-contract/skill-blind-test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
 import { member } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  agentSkillDrafts,
   agentSkillResources,
+  agentSkills,
   aiMemories,
   auditLogs,
   chatMessages,
@@ -80,9 +85,13 @@ import {
   tokensForChars,
   UNLISTED_MODEL_OUTPUT_TOKENS,
 } from "@/api/lib/skill-blind-tests/contract";
+import { loadBlindTestSkill } from "@/api/lib/skill-blind-tests/eligibility";
 import { planBlindTestCalls } from "@/api/lib/skill-blind-tests/estimate";
 import { answerPromptChars } from "@/api/lib/skill-blind-tests/output-budget";
-import { CAUSES_PROMPT } from "@/api/lib/skill-blind-tests/prompts";
+import {
+  CAUSES_PROMPT,
+  MATCHING_PROMPT,
+} from "@/api/lib/skill-blind-tests/prompts";
 import { skillBlindTestQueue } from "@/api/lib/skill-blind-tests/run-queue";
 import type { resolveTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
@@ -412,7 +421,9 @@ const STRUCTURED = {
       {
         id: "p1",
         answers: ["A", "B"].map((answer) => {
-          const isSkill = text.includes(`<answer-${answer}>\n${SKILL_ANSWER}`);
+          const isSkill = text.includes(
+            JSON.stringify({ label: answer, text: SKILL_ANSWER }),
+          );
           return isSkill
             ? {
                 answer,
@@ -449,6 +460,7 @@ const ANSWER_TURNS: readonly ScriptedTurn[] = [
 
 const DEFAULT_MODEL = "blind-test-model";
 /** Tells the request for the causes from the one for the matching. */
+const MATCHING_OPENING = MATCHING_PROMPT.slice(0, 60);
 const CAUSES_OPENING = CAUSES_PROMPT.slice(0, 60);
 
 type CapturingModelOptions = {
@@ -518,10 +530,10 @@ const capturingModel = ({
             const causes = await onCauses();
             return { data: causes, rawText: JSON.stringify(causes) };
           }
-          if (!text.includes("<answer-A>")) {
+          if (!text.includes(MATCHING_OPENING)) {
             await onPoints?.();
           }
-          const data = text.includes("<answer-A>")
+          const data = text.includes(MATCHING_OPENING)
             ? STRUCTURED.matching(
                 chatOptions.messages
                   .map(({ content }) =>
@@ -1457,7 +1469,11 @@ describe("a test on an archived matter", () => {
         await decidePoint.handler(
           contextFor({
             params: { testId: id },
-            body: { pointId: "p1", decision: "outcome_wrong" },
+            body: {
+              answer: "withSkill",
+              pointId: "p1",
+              decision: "outcome_wrong",
+            },
           }),
         ),
       ).decisions,
@@ -1741,12 +1757,15 @@ describe("a finished test", () => {
     await work(id);
     await confirmPoints(id);
     await work(id);
-    const decide = async (decision: string | null) =>
+    const decide = async (
+      decision: string | null,
+      answer: SkillBlindTestDecisionChange["answer"] = "withSkill",
+    ) =>
       succeeded(
         await decidePoint.handler(
           contextFor({
             params: { testId: id },
-            body: { pointId: "p1", decision },
+            body: { answer, pointId: "p1", decision },
           }),
         ),
       ).decisions;
@@ -1767,6 +1786,23 @@ describe("a finished test", () => {
       results: { results: [{ withSkill: { verdict: "found" } }] },
     });
     expect(await decide(null)).toEqual({});
+    expect(await scoresInList()).toEqual([found]);
+    // The other answer has a view of its own, beside the first and apart.
+    expect(await decide("found", "withoutSkill")).toEqual({
+      "p1:withoutSkill": "found",
+    });
+    expect(await scoresInList()).toEqual([
+      { total: 1, withSkill: 1, withoutSkill: 1 },
+    ]);
+    expect(await decide("missed")).toEqual({
+      p1: "missed",
+      "p1:withoutSkill": "found",
+    });
+    expect(await scoresInList()).toEqual([
+      { total: 1, withSkill: 0, withoutSkill: 1 },
+    ]);
+    expect(await decide(null)).toEqual({ "p1:withoutSkill": "found" });
+    expect(await decide(null, "withoutSkill")).toEqual({});
     expect(await scoresInList()).toEqual([found]);
     await placeHold();
     expect(await scoresInList()).toEqual([null]);
@@ -1816,5 +1852,66 @@ describe("a finished test", () => {
       .where(eq(skillBlindTests.id, id));
     expect(await work(id)).toHaveLength(0);
     expect((await rowOf(id)).errorCode).toBe("skill_changed");
+  });
+});
+
+describe("the copy of a skill a test uses", () => {
+  const DRAFT_BODY = "Read the notices before the contract.";
+  const PUBLISHED_BODY = "Read the contract.";
+  const tested = async (
+    role: "admin" | "member",
+    publication: "published" | "unpublished",
+  ) => {
+    const teamSkillId = await insertTestSkill(testDb, {
+      organizationId: ids.orgA,
+      userId: ids.userAdmin,
+      body: publication === "published" ? PUBLISHED_BODY : DRAFT_BODY,
+      publication,
+      scope: "team",
+    });
+    if (publication === "published") {
+      await testDb.insert(agentSkillDrafts).values({
+        organizationId: ids.orgA,
+        skillId: teamSkillId,
+        baseBodySha256: "a".repeat(64),
+        body: DRAFT_BODY,
+        contentHash: "b".repeat(64),
+      });
+    }
+    const membership = and(
+      eq(member.organizationId, ids.orgA),
+      eq(member.userId, ids.userA2),
+    );
+    await testDb.update(member).set({ role }).where(membership);
+    try {
+      const loaded = await loadBlindTestSkill(
+        asTestRaw<SafeDb>(
+          createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA2),
+        ),
+        {
+          organizationId: ids.orgA,
+          skillId: teamSkillId,
+          userId: ids.userA2,
+          workspaceId: ids.wsA1,
+        },
+      );
+      const outcome = loaded.unwrap();
+      return outcome.type === "refused"
+        ? outcome.refusal
+        : outcome.skill.files.map(({ content }) => content);
+    } finally {
+      await testDb.update(member).set({ role: "member" }).where(membership);
+      await testDb.delete(agentSkills).where(eq(agentSkills.id, teamSkillId));
+    }
+  };
+
+  test("is the working one for its editors", async () => {
+    expect(await tested("admin", "published")).toEqual([DRAFT_BODY]);
+    expect(await tested("admin", "unpublished")).toEqual([DRAFT_BODY]);
+  });
+
+  test("is the published one for its readers", async () => {
+    expect(await tested("member", "published")).toEqual([PUBLISHED_BODY]);
+    expect(await tested("member", "unpublished")).toBe("skill_unavailable");
   });
 });

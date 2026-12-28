@@ -531,6 +531,10 @@ export const ORGANIZATION_SSO_PENDING_REASONS = [
   "admin_approval",
   "seat_limit_reached",
 ] as const;
+export const ORGANIZATION_SSO_PENDING_ROUTES = [
+  "company_sign_in",
+  "auto_connect",
+] as const;
 export const ORGANIZATION_SSO_PENDING_STATUSES = [
   "pending",
   "approved",
@@ -770,6 +774,13 @@ export const organizationSsoPendingMember = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     name: text("name"),
+    /**
+     * How the person asked to join. Null on requests made before the column
+     * existed, which nothing else tells apart.
+     */
+    requestedThrough: text("requested_through", {
+      enum: ORGANIZATION_SSO_PENDING_ROUTES,
+    }),
     ssoProviderId: text("sso_provider_id"),
     reason: text("reason", {
       enum: ORGANIZATION_SSO_PENDING_REASONS,
@@ -809,6 +820,10 @@ export const organizationSsoPendingMember = pgTable(
       table.status,
     ),
     index("organization_sso_pending_member_user_id_idx").on(table.userId),
+    check(
+      "organization_sso_pending_member_requested_through_check",
+      inArray(table.requestedThrough, ORGANIZATION_SSO_PENDING_ROUTES),
+    ),
     check(
       "organization_sso_pending_member_reason_check",
       inArray(table.reason, ORGANIZATION_SSO_PENDING_REASONS),

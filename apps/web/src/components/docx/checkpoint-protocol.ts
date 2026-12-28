@@ -1,14 +1,30 @@
-import type { DocxEditorRef } from "@stll/folio-react";
+import { panic } from "better-result";
 
+import type { DraftCapture, DraftSuggestion } from "./docx-draft-suggestions";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
+import { storeEditorDocument } from "./editor-snapshot";
+import type {
+  SnapshotEditor,
+  SnapshotRecord,
+  SnapshotResult,
+  UnwrittenText,
+} from "./editor-snapshot";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
 
-// A superseded snapshot may neither acknowledge newer edits nor finalize.
-type WriteSnapshot = (
-  buffer: ArrayBuffer,
-) => Promise<CheckpointOutcome | { type: "superseded" } | null>;
+/** Writes the editor's document and checkpoints it. */
+type CheckpointSnapshot = (editor: SnapshotEditor) => Promise<SnapshotResult>;
 export type FinishAfterDrain = (
-  prepare: () => WriteSnapshot | null,
+  prepare: () => CheckpointSnapshot | null,
+) => Promise<boolean>;
+
+/**
+ * Ends the session a leave is asked for, after its saves. `decisions` are the
+ * review decisions still on their way, which the last save waits for. False
+ * when the session was replaced or went with its page meanwhile.
+ */
+export type FinishAfterCheckpoints = (
+  finish: FinishAfterDrain,
+  decisions?: Promise<unknown>,
 ) => Promise<boolean>;
 
 export type CheckpointConnection = {
@@ -21,22 +37,30 @@ type CheckpointWriterOptions = {
   mode: "autosave" | "final";
   connection: { readonly current: CheckpointConnection | null };
   changeRevision: { readonly current: number };
-  markDirty: () => void;
-  saveCheckpoint: (buffer: ArrayBuffer) => Promise<CheckpointOutcome>;
+  record: SnapshotRecord;
+  /** Reads what the document the editor just took holds. */
+  captureContent: () => DraftCapture;
+  keepUnwritten: () => Promise<UnwrittenText>;
+  saveCheckpoint: (
+    buffer: ArrayBuffer,
+    suggestions: readonly DraftSuggestion[],
+  ) => Promise<CheckpointOutcome>;
   setAutosaveStatus: (status: AutosaveStatus) => void;
 };
 
-// Capture before serialization so a reconnect or session change during
-// ref.save() counts the same as one during the upload.
+// Capture before serialization so a reconnect or session change while the
+// editor writes counts the same as one during the upload.
 export const prepareSnapshot = ({
   owner,
   mode,
   connection,
   changeRevision,
-  markDirty,
+  record,
+  captureContent,
+  keepUnwritten,
   saveCheckpoint,
   setAutosaveStatus,
-}: CheckpointWriterOptions): WriteSnapshot => {
+}: CheckpointWriterOptions): CheckpointSnapshot => {
   const generation = owner.generation;
   const revision = changeRevision.current;
   // A close can stop before it has bytes to upload. Preserve any armed
@@ -44,65 +68,107 @@ export const prepareSnapshot = ({
   if (mode === "autosave") {
     owner.retryAfter = null;
   }
-  return async (buffer) => {
-    if (owner !== connection.current) {
-      return null;
+  return async (editor) => {
+    const taken: { copy: DraftCapture | null } = { copy: null };
+    const storing = storeEditorDocument({
+      editor,
+      record,
+      wasChanged: () => revision !== changeRevision.current,
+      captureContent: () => {
+        const copy = captureContent();
+        taken.copy = copy;
+        return copy;
+      },
+      keepUnwritten: async () => {
+        if (owner !== connection.current) {
+          return null;
+        }
+        const text = await keepUnwritten();
+        return owner === connection.current ? text : null;
+      },
+      upload: async (buffer, { noteStored, suggestions }) => {
+        if (owner !== connection.current) {
+          return null;
+        }
+        if (mode === "final") {
+          setAutosaveStatus("syncing");
+        }
+        owner.retryAfter = null;
+        const checkpoint = await saveCheckpoint(buffer, suggestions);
+        if (checkpoint.type === "saved") {
+          noteStored();
+        }
+        if (owner !== connection.current) {
+          return null;
+        }
+        if (checkpoint.type === "unreachable") {
+          owner.retryAfter = generation;
+        }
+        return checkpoint;
+      },
+    });
+    const result = await storing.finally(() => taken.copy?.dropUnsent());
+    if (result.type === "superseded") {
+      setAutosaveStatus("pending");
     }
-    if (mode === "final") {
-      setAutosaveStatus("syncing");
-    }
-    owner.retryAfter = null;
-    const outcome = await saveCheckpoint(buffer);
-    if (owner !== connection.current) {
-      return null;
-    }
-    if (outcome.type === "unreachable") {
+    if (result.type === "unwritten" && result.text.type === "onScreen") {
       owner.retryAfter = generation;
-      return outcome;
     }
-    if (revision !== changeRevision.current) {
-      // Acknowledging an older snapshot must not clear the unload guard.
-      markDirty();
-      return mode === "final" && outcome.type === "saved"
-        ? { type: "superseded" }
-        : null;
-    }
-    return outcome;
+    return result;
   };
 };
 
 // Folio can deliver the last change notification after the locked snapshot
-// was taken. Re-read once under the same lock only after a successful upload.
-// A second invalidation leaves the editor open with its dirty guard intact.
+// was taken. Re-read once under the same lock, only where the newest bytes
+// decide: after a successful upload, and for a copy the person may be asked to
+// give up. A second invalidation of an upload leaves the editor open with its
+// dirty guard intact.
 const FINAL_SNAPSHOT_LIMIT = 2;
 
+type LeavingSnapshot = Extract<
+  SnapshotResult,
+  { type: "answered" | "unwritten" }
+>;
+
+/** Every answer of the server that is not outdated reaches the caller. */
 export const checkpointBeforeLeave = async (
   prepare: Parameters<FinishAfterDrain>[0],
-  editorRef: { readonly current: Pick<DocxEditorRef, "save"> | null },
-  onUnavailable: (reason: "editorUnmounted" | "serializeFailed") => void,
-) => {
+  editorRef: { readonly current: SnapshotEditor | null },
+  onEditorUnmounted: () => void,
+): Promise<LeavingSnapshot | null> => {
+  let answered: Extract<SnapshotResult, { type: "answered" }> | null = null;
   for (let attempt = 0; attempt < FINAL_SNAPSHOT_LIMIT; attempt++) {
-    const write = prepare();
-    if (!write) {
+    const checkpointSnapshot = prepare();
+    if (!checkpointSnapshot) {
       return null;
     }
     const editor = editorRef.current;
     if (!editor) {
-      onUnavailable("editorUnmounted");
+      onEditorUnmounted();
       return null;
     }
-    const buffer = await editor.save({ selective: true });
-    if (!buffer) {
-      onUnavailable("serializeFailed");
-      return null;
-    }
-    const checkpoint = await write(buffer);
-    if (!checkpoint) {
-      return null;
-    }
-    if (checkpoint.type !== "superseded") {
-      return { buffer, checkpoint };
+    const result = await checkpointSnapshot(editor);
+    switch (result.type) {
+      case "answered":
+        if (
+          result.checkpoint.type !== "recover" ||
+          result.unsaved !== "newer"
+        ) {
+          return result;
+        }
+        answered = result;
+        break;
+      case "superseded":
+        answered = null;
+        break;
+      case "unwritten":
+        return result;
+      case "outdated":
+        return null;
+      default:
+        result satisfies never;
+        return panic("Unhandled snapshot result");
     }
   }
-  return null;
+  return answered;
 };

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
@@ -10,22 +10,50 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { documentMaskMatches } from "@/api/lib/files/document-mask-matches";
+import { searchDocumentMask } from "@/api/lib/files/document-mask-search";
 import { fileFieldQuery } from "@/api/lib/files/live-version-field";
 import { readPdfPages } from "@/api/lib/files/pdf-text-lines";
 import { readUntrustedFile } from "@/api/lib/files/read-untrusted-file";
 import { LIMITS } from "@/api/lib/limits";
 
-const unavailable = () =>
+const unavailable = (cause?: unknown) =>
   new HandlerError({
     status: 502,
     code: "upstream_unavailable",
     message: "The complete document masking policy could not be verified",
+    cause,
   });
 
-export const readDocumentMask = async (
-  input: Parameters<typeof printPdfHandler>[0],
-) => {
+const busy = (retryAfterMs: number) =>
+  new HandlerError({
+    status: 503,
+    code: "upstream_unavailable",
+    message: "Document masking is temporarily busy",
+    retryable: true,
+    retryAfterMs,
+  });
+
+/** A client error: the same search runs into the same limit again. */
+const overLimit = () =>
+  new HandlerError({
+    status: 422,
+    code: "document_mask_over_limit",
+    message:
+      "The document is too long to search for all terms the organization lists",
+    hint: "Remove listed terms or spellings the organization no longer needs, or split the document, then open it again",
+  });
+
+type ReadDocumentMaskOptions = Parameters<typeof printPdfHandler>[0] & {
+  /** Aborting stops the search, so a closed document frees its slot. */
+  signal: AbortSignal;
+  searchTimeoutMs?: number | undefined;
+};
+
+export const readDocumentMask = async ({
+  signal,
+  searchTimeoutMs,
+  ...input
+}: ReadDocumentMaskOptions) => {
   const { scopedDb, organizationId, workspaceId, fieldId } = input;
   const field = (await fileFieldQuery(scopedDb, fieldId, workspaceId)).at(0);
   if (field?.content.type !== "file" || field.content.encrypted) {
@@ -68,15 +96,7 @@ export const readDocumentMask = async (
       ),
   });
   if (extracted.status === "deferred") {
-    return Result.err(
-      new HandlerError({
-        status: 503,
-        code: "upstream_unavailable",
-        message: "Document masking is temporarily busy",
-        retryable: true,
-        retryAfterMs: extracted.retryAfterMs,
-      }),
-    );
+    return Result.err(busy(extracted.retryAfterMs));
   }
   if (
     extracted.status === "failed" ||
@@ -88,7 +108,25 @@ export const readDocumentMask = async (
   if (text.length > LIMITS.extractedContentMaxChars) {
     return Result.err(unavailable());
   }
-  const matches = documentMaskMatches(text, terms);
+  const search = await searchDocumentMask({
+    text,
+    terms,
+    signal,
+    timeoutMs: searchTimeoutMs,
+  });
+  switch (search.status) {
+    case "deferred":
+      return Result.err(busy(search.retryAfterMs));
+    case "over-limit":
+      return Result.err(overLimit());
+    case "failed":
+      return Result.err(unavailable(search.cause));
+    case "searched":
+      break;
+    default:
+      search satisfies never;
+      return panic("Unhandled document mask search");
+  }
   const current = (await fileFieldQuery(scopedDb, fieldId, workspaceId)).at(0);
   if (
     current?.content.type !== "file" ||
@@ -97,7 +135,7 @@ export const readDocumentMask = async (
   ) {
     return Result.err(unavailable());
   }
-  return Result.ok({ matches, textSha256: sha256Hex(text) });
+  return Result.ok({ matches: search.matches, textSha256: sha256Hex(text) });
 };
 
 export const documentMaskEndpoint = createSafeHandler(
@@ -113,6 +151,7 @@ export const documentMaskEndpoint = createSafeHandler(
   } satisfies WorkspaceHandlerConfig,
   async function* ({
     params: { fieldId },
+    request,
     scopedDb,
     session,
     workspaceId,
@@ -127,6 +166,7 @@ export const documentMaskEndpoint = createSafeHandler(
             workspaceId,
             scopedDb,
             recordAuditEvent,
+            signal: request.signal,
           }),
       ),
     );

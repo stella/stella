@@ -1,6 +1,6 @@
 import { createSerializationAdapter } from "@tanstack/react-router";
 
-import { APIError } from "@/lib/errors/api";
+import { APIError, apiErrorOrigin } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { PublicLawUnavailableError } from "@/lib/public-law-api";
 import { CriticalQueryTimeoutError } from "@/lib/react-query";
@@ -20,7 +20,12 @@ const apiErrorAdapter = createSerializationAdapter({
     status,
     transportKind,
   }),
-  fromSerializable: (fields) => new APIError(fields),
+  fromSerializable: ({ code, message, status, transportKind }) =>
+    new APIError({
+      code,
+      message,
+      ...apiErrorOrigin({ status, transportKind }),
+    }),
 });
 
 const authClientErrorAdapter = createSerializationAdapter({

@@ -21,13 +21,18 @@ export type RefusedReason =
 export type FileChoice =
   | {
       status: "ready";
-      /** Which choice this is; a start names it back. */
+      /** Which choice this is, the newest the highest; a start names it back. */
       selection: number;
       name: string;
       format: string;
       durationMs: number | null;
     }
-  | { status: "refused"; name: string; reason: RefusedReason };
+  | {
+      status: "refused";
+      selection: number;
+      name: string;
+      reason: RefusedReason;
+    };
 
 export type TranscribeSnapshot = {
   available: boolean;
@@ -108,12 +113,15 @@ export const isTranscribeFailure = (
   typeof value === "string" && Object.hasOwn(FAILURES, value);
 
 export const isFileChoice = (value: unknown): value is FileChoice => {
-  if (!isRecord(value) || typeof value["name"] !== "string") {
+  if (
+    !isRecord(value) ||
+    typeof value["name"] !== "string" ||
+    typeof value["selection"] !== "number"
+  ) {
     return false;
   }
   if (value["status"] === "ready") {
     return (
-      typeof value["selection"] === "number" &&
       typeof value["format"] === "string" &&
       (value["durationMs"] === null || typeof value["durationMs"] === "number")
     );
@@ -149,28 +157,6 @@ export const isShownModel = (value: unknown): value is ShownModel =>
   isRecord(value) &&
   typeof value["ticket"] === "number" &&
   isRecordingModel(value);
-
-type ReadyChoice = Extract<FileChoice, { status: "ready" }>;
-
-/**
- * What follows a start native code refused. On this computer the newest
- * file announced meanwhile starts at once. With stella AI the model is read
- * again first, so a file is kept, the newest announced or else the refused
- * one, and starts only when the user asks, once the model and any warning
- * about it are shown again.
- */
-export const afterRefusedStart = ({
-  destination,
-  refused,
-  waiting,
-}: {
-  destination: TranscribeDestination;
-  refused: ReadyChoice;
-  waiting: ReadyChoice | null;
-}): { startNow: ReadyChoice | null; keep: ReadyChoice | null } =>
-  destination === "local"
-    ? { startNow: waiting, keep: null }
-    : { startNow: null, keep: waiting ?? refused };
 
 export const isPieceText = (value: unknown): value is PieceText =>
   isRecord(value) &&

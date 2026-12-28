@@ -44,6 +44,7 @@ import {
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { retainOutlinePageNumbers } from "@/components/docx/folio-outline-items.logic";
+import { FolioPopupContext } from "@/components/docx/folio-popup-context";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 
@@ -59,7 +60,6 @@ const LocalizedColorPicker = ({
   // picker renders it directly as the popover trigger.
   const picker = {
     ...props,
-    labels: text.labels,
     presets: presets ?? text.presets,
   };
   return onClear === undefined
@@ -104,6 +104,11 @@ const FolioOutlineRail = ({
   });
 };
 
+// A date in a document belongs to the person writing it.
+const FolioDatePicker = (
+  props: ComponentProps<FolioUIComponents["DatePickerPopover"]>,
+) => createElement(DatePickerPopover, { ...props, day: "personal" });
+
 type FolioButtonProps = ComponentProps<FolioUIComponents["Button"]>;
 
 // A reason-gated folio Button is aria-disabled but keeps its presses: the
@@ -135,7 +140,11 @@ const FolioPopoverPopup = ({
   createElement(
     PopoverPopup,
     { ...props, layer: "popup", padding: "none" },
-    createElement("div", { className }, children),
+    createElement(
+      FolioPopupContext,
+      { value: true },
+      createElement("div", { className }, children),
+    ),
   );
 
 /**
@@ -154,7 +163,7 @@ export const folioUIComponents: FolioUIComponents = {
   Checkbox,
   Input: FolioInput,
   ColorPicker: LocalizedColorPicker,
-  DatePickerPopover,
+  DatePickerPopover: FolioDatePicker,
   OutlineRail: FolioOutlineRail,
   Dialog: {
     Root: Dialog,

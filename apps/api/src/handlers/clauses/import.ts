@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { CSV_PARSE_STATUS, parseCSV } from "@stll/spreadsheet/csv";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import { resultTx } from "@/api/db/safe-db";
 import { clauseCategories, clauses, clauseVersions } from "@/api/db/schema";
@@ -18,7 +20,6 @@ import {
 } from "@/api/lib/clauses/clause-directives";
 import type { ClauseDirectiveWarning } from "@/api/lib/clauses/clause-directives";
 import type { ClauseParagraph } from "@/api/lib/clauses/types";
-import { CSV_PARSE_STATUS, parseCSV } from "@/api/lib/csv";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
@@ -115,60 +116,70 @@ export const importHandler = async function* ({
           limit: LIMITS.clauseCategoriesCount,
         });
 
-        const categoryByName = new Map(
-          allCategories.map((c) => [c.name.toLowerCase(), c]),
-        );
-
         const toProcess = parsed.clauses.slice(0, capacity.value);
         const skipped = parsed.clauses.length - toProcess.length;
-        const categoriesToInsert: {
-          id: SafeId<"clauseCategory">;
-          name: string;
+        const categoriesToInsert: ((typeof allCategories)[number] & {
           organizationId: SafeId<"organization">;
-        }[] = [];
+        })[] = [];
         const categoryAuditEvents: AuditEvent[] = [];
 
-        for (const { categoryName } of toProcess) {
-          if (!categoryName) {
-            continue;
-          }
+        const importErrors: string[] = [];
 
-          const key = categoryName.toLowerCase();
-          if (
-            categoryByName.has(key) ||
-            allCategories.length + categoriesToInsert.length >=
-              LIMITS.clauseCategoriesCount
-          ) {
-            continue;
-          }
-
-          const id = createSafeId<"clauseCategory">();
-          categoriesToInsert.push({ id, name: categoryName, organizationId });
-          categoryByName.set(key, { id, name: categoryName, parentId: null });
-          categoryAuditEvents.push({
-            action: AUDIT_ACTION.CREATE,
-            resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
-            resourceId: id,
-            changes: {
-              created: {
-                old: null,
-                new: { name: categoryName, parentId: null },
-              },
-            },
-            metadata: { source: "import" },
-          });
-        }
-
-        const variantErrors: string[] = [];
         const prepared = toProcess.map((item) => {
+          const { categoryName, categoryPath, title } = item;
+          // Older exports only identified a root by name. Never match a
+          // namesake in another branch or create a partial path at capacity.
+          const path = categoryPath ?? (categoryName ? [categoryName] : []);
+          let parentId: SafeId<"clauseCategory"> | null = null;
+          for (const [index, name] of path.entries()) {
+            const key = name.toLowerCase();
+            const branch: SafeId<"clauseCategory"> | null = parentId;
+            const matches: typeof allCategories = allCategories.filter(
+              (category) =>
+                category.parentId === branch &&
+                category.name.toLowerCase() === key,
+            );
+            if (matches.length > 1) {
+              importErrors.push(
+                `Clause "${title}": imported without a category because the path is ambiguous.`,
+              );
+              parentId = null;
+              break;
+            }
+            const existing = matches.at(0);
+            if (existing) {
+              parentId = existing.id;
+              continue;
+            }
+            if (
+              allCategories.length + path.length - index >
+              LIMITS.clauseCategoriesCount
+            ) {
+              importErrors.push(
+                `Clause "${title}": imported without a category because the category limit would be exceeded.`,
+              );
+              parentId = null;
+              break;
+            }
+            const id = createSafeId<"clauseCategory">();
+            const category = { id, name, parentId, organizationId };
+            categoriesToInsert.push(category);
+            allCategories.push(category);
+            categoryAuditEvents.push({
+              action: AUDIT_ACTION.CREATE,
+              resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
+              resourceId: id,
+              changes: { created: { old: null, new: { name, parentId } } },
+              metadata: { source: "import" },
+            });
+            parentId = id;
+          }
+          const categoryId = parentId;
           const clauseId = createSafeId<"clause">();
-          const categoryId = item.categoryName
-            ? (categoryByName.get(item.categoryName.toLowerCase())?.id ?? null)
-            : null;
           const allVariants = arrayOrEmpty(item.variants);
           const variants = allVariants.slice(0, LIMITS.clauseVariantsPerClause);
           if (allVariants.length > variants.length) {
-            variantErrors.push(
+            importErrors.push(
               `Clause "${item.title}": kept ${variants.length} of ${allVariants.length} variants (max ${LIMITS.clauseVariantsPerClause} per clause).`,
             );
           }
@@ -255,7 +266,7 @@ export const importHandler = async function* ({
         return Result.ok({
           created: prepared.length,
           skipped,
-          errors: variantErrors,
+          errors: importErrors,
           clauseWarnings,
         });
       }),

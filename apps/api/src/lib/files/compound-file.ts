@@ -8,7 +8,7 @@
  *
  * - every sector read is checked against the file length;
  * - a sector chain (FAT, mini FAT, DIFAT) never revisits a sector and stops at
- *   `MAX_CHAIN_SECTORS`;
+ *   `MAX_CHAIN_SECTORS` unless a regular stream has an explicit byte budget;
  * - the FAT may not claim more sectors than the file can hold;
  * - the directory stops at `MAX_DIRECTORY_ENTRIES` before it is read whole;
  * - the directory tree is walked with an explicit stack, never recursion, and
@@ -128,7 +128,10 @@ export class CompoundFile {
    */
   readonly unreachableEntryCount: number;
 
-  private constructor(parts: CompoundFileParts) {
+  private remainingStreamBytes: number | undefined;
+
+  private constructor(parts: CompoundFileParts, streamBudget?: number) {
+    this.remainingStreamBytes = streamBudget;
     this.layout = parts.layout;
     this.miniSectorSize = parts.miniSectorSize;
     this.miniStreamCutoff = parts.miniStreamCutoff;
@@ -139,13 +142,34 @@ export class CompoundFile {
   }
 
   /** Reads the header, the allocation tables and the directory tree. */
-  static parse(bytes: Uint8Array): ParseResult<CompoundFile> {
-    return parseParts(bytes).map((parts) => new CompoundFile(parts));
+  static parse(
+    bytes: Uint8Array,
+    streamBudget?: number,
+  ): ParseResult<CompoundFile> {
+    return parseParts(bytes).map(
+      (parts) => new CompoundFile(parts, streamBudget),
+    );
   }
 
   readStream(entry: CompoundFileEntry): ParseResult<Uint8Array> {
+    // Uploaded messages may contain large regular streams. Charge each
+    // property against one shared budget even when entries alias a chain.
+    if (this.remainingStreamBytes !== undefined) {
+      if (entry.streamSize > this.remainingStreamBytes) {
+        return Result.err(
+          limit("Compound file exceeds the stream byte budget"),
+        );
+      }
+      this.remainingStreamBytes -= entry.streamSize;
+    }
     if (entry.streamSize >= this.miniStreamCutoff) {
-      return readRegularStream(this.layout, entry);
+      return readRegularStream(
+        this.layout,
+        entry,
+        this.remainingStreamBytes === undefined
+          ? MAX_CHAIN_SECTORS
+          : Math.ceil(entry.streamSize / this.layout.sectorSize),
+      );
     }
     return this.readMiniStream(entry);
   }
@@ -485,12 +509,13 @@ const collectTree = (
 const readRegularStream = (
   layout: FatLayout,
   entry: CompoundFileEntry,
+  maxSectors = MAX_CHAIN_SECTORS,
 ): ParseResult<Uint8Array> => {
   if (entry.streamSize === 0 || entry.startSector === END_OF_CHAIN) {
     return Result.ok(new Uint8Array());
   }
-  return readSectorChain(layout, entry.startSector).map((bytes) =>
-    bytes.slice(0, entry.streamSize),
+  return readSectorChain(layout, entry.startSector, maxSectors).map((bytes) =>
+    bytes.subarray(0, entry.streamSize),
   );
 };
 

@@ -2,6 +2,7 @@ import type { PropsWithChildren } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { Button } from "@stll/ui/button";
 import { ChevronDownIcon, Columns2Icon } from "@stll/ui/icons";
 import {
@@ -18,6 +19,7 @@ import { StatuteVersionChanges } from "@/features/statutes/components/statute-ve
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import {
   ineligibleExpressionLabelKey,
+  isComingVersion,
   isVersionInForce,
 } from "@/features/statutes/statute-expression";
 import {
@@ -26,10 +28,8 @@ import {
   type StatuteDisplayStatus,
 } from "@/features/statutes/statute-status";
 import { useFormatter } from "@/i18n/formatting-context";
-import {
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 
 const ROW_LABELLED_STATUSES: ReadonlySet<StatuteDisplayStatus> = new Set([
   "repealed",
@@ -63,7 +63,13 @@ const rowStatusLabel = ({
   return ROW_LABELLED_STATUSES.has(displayStatus) ? label(displayStatus) : null;
 };
 
-type StatuteVersionMenuProps = {
+/**
+ * What names the version on a phone: the trigger itself, or the day picker
+ * it stands beside, which leaves the trigger its chevron there.
+ */
+type StatuteVersionPhoneName = "trigger" | "day-picker";
+
+type StatuteVersionListProps = {
   currentVersionId: string;
   /**
    * Sets another version beside the one on screen, named by the day its
@@ -74,6 +80,10 @@ type StatuteVersionMenuProps = {
   versions: readonly PublicStatuteVersion[];
 };
 
+type StatuteVersionMenuProps = StatuteVersionListProps & {
+  phoneName: StatuteVersionPhoneName;
+};
+
 /**
  * Compact top-bar history for one legislative Work. Version selection lives
  * here so the document itself does not grow a second navigation control.
@@ -82,6 +92,7 @@ export const StatuteVersionMenu = ({
   currentVersionId,
   onCompare,
   onVersionChange,
+  phoneName,
   versions,
 }: StatuteVersionMenuProps) => {
   const versionLabel = useStatuteVersionLabel();
@@ -98,7 +109,10 @@ export const StatuteVersionMenu = ({
   }
 
   return (
-    <StatuteVersionMenuPopover triggerLabel={versionLabel(currentVersion)}>
+    <StatuteVersionMenuPopover
+      phoneName={phoneName}
+      triggerLabel={versionLabel(currentVersion)}
+    >
       <StatuteVersionList
         currentVersionId={currentVersionId}
         onCompare={onCompare}
@@ -116,23 +130,19 @@ export const StatuteVersionMenu = ({
 export const useStatuteVersionLabel = () => {
   const t = useTranslations();
   const format = useFormatter();
+  const { validityRange } = useStatuteWindowFormat();
   return (version: PublicStatuteVersion): string => {
+    const end = legislationWindowEnd(version);
     const futureDate =
-      version.versionValidTo === null &&
-      resolveStatuteDisplayStatus({
-        status: version.status,
-        validFrom: version.versionValidFrom,
-      }) === "future"
+      end.type === "open" && isComingVersion(version)
         ? formatValidityDate(version.versionValidFrom, format)
         : null;
     // An open end reads "until now", which a version not yet in force has
     // not reached: it is dated by the day it takes effect instead.
     return futureDate === null
-      ? formatValidityRange({
-          format,
-          openEnded: t("statutes.openEnded"),
+      ? validityRange({
           validFrom: version.versionValidFrom,
-          validTo: version.versionValidTo,
+          end,
         })
       : t("lawHome.inForceFrom", { date: futureDate });
   };
@@ -140,6 +150,7 @@ export const useStatuteVersionLabel = () => {
 
 type StatuteVersionMenuPopoverProps = PropsWithChildren<{
   onOpenChange?: (open: boolean) => void;
+  phoneName: StatuteVersionPhoneName;
   triggerLabel: string;
 }>;
 
@@ -147,13 +158,19 @@ type StatuteVersionMenuPopoverProps = PropsWithChildren<{
 export const StatuteVersionMenuPopover = ({
   children,
   onOpenChange,
+  phoneName,
   triggerLabel,
 }: StatuteVersionMenuPopoverProps) => (
   <Popover {...(onOpenChange === undefined ? {} : { onOpenChange })}>
     <PopoverTrigger
       render={
         <Button size="sm" variant="ghost">
-          <TruncatedText className="max-w-52 tabular-nums">
+          <TruncatedText
+            className={cn(
+              "max-w-52 tabular-nums",
+              phoneName === "day-picker" && "max-md:sr-only",
+            )}
+          >
             {triggerLabel}
           </TruncatedText>
           <ChevronDownIcon className="size-3.5" />
@@ -177,11 +194,12 @@ export const StatuteVersionList = ({
   onCompare,
   onVersionChange,
   versions,
-}: StatuteVersionMenuProps) => {
+}: StatuteVersionListProps) => {
   const t = useTranslations();
   const versionLabel = useStatuteVersionLabel();
   const rows = versions.map((version) => {
     const displayStatus = resolveStatuteDisplayStatus({
+      end: legislationWindowEnd(version),
       status: version.status,
       validFrom: version.versionValidFrom,
     });
@@ -241,6 +259,7 @@ export const StatuteVersionList = ({
               >
                 <span className="bg-popover relative z-10 mt-1 flex size-2 items-center justify-center">
                   <StatuteStatusDot
+                    end={legislationWindowEnd(version)}
                     expression={version}
                     status={version.status}
                     validFrom={version.versionValidFrom}
@@ -259,7 +278,7 @@ export const StatuteVersionList = ({
                   {rowLabel === null ? null : (
                     <span
                       className={cn(
-                        "text-2xs mt-0.5 block font-medium tracking-wide uppercase",
+                        "text-2xs mt-0.5 block font-medium",
                         inForce ? "text-success" : "text-muted-foreground",
                       )}
                     >

@@ -2,9 +2,9 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
-import type { SafeDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import {
   toPersistableChatMessage,
   toPersistedChatMessageContentV3,
@@ -151,7 +151,7 @@ const seedRunningTurnWithCheckpoint = async (): Promise<SeededTurn> => {
   };
 };
 
-const memberOf = (userId: SafeId<"user">, safeDb: SafeDb) => ({
+const memberOf = (userId: SafeId<"user">, safeDb: SnapshotSafeDb) => ({
   getActiveWorkspaceIds: async () => await Promise.resolve([ids.wsA1]),
   recordAuditEvent: noAudit,
   safeDb,
@@ -166,7 +166,7 @@ const load = async (
     checkpointMessageId: seeded.checkpointMessageId,
     createRefRegistry: createChatRefRegistry,
     execution: seeded.execution,
-    indexThread: async () => {},
+    flushSearchRepairs: async () => {},
     member,
     threadId: seeded.threadId,
   });
@@ -283,6 +283,7 @@ describe("adopting a handed-over turn", () => {
     await handOver(seeded, "future");
     const adopted = (await adopt(seeded)) ?? panic("Expected the turn adopted");
     const answer = {
+      handedAnswer: released.turn.owningAssistantMessage,
       outcome: { type: "completed" },
       responseMessage: completedAnswer(seeded, [READING, DONE]),
     } as const;

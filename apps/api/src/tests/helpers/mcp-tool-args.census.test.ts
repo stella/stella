@@ -111,6 +111,13 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/handlers/chat/tools/registry-adapter/registry-projection-contract.test.ts",
+    rule: "handlers-access",
+    count: 2,
+    reason:
+      "Reads the outbound permit mark, which sits on the set's own handler and not on the accessor's wrapper.",
+  },
+  {
+    file: "src/handlers/chat/tools/registry-adapter/registry-projection-contract.test.ts",
     rule: "unchecked-tool-handler",
     count: 2,
     reason:
@@ -129,6 +136,13 @@ const ALLOWED: readonly Allowance[] = [
     count: 1,
     reason:
       "Sends {} to each time-billing tool the mode lists, which is refused before its input is read.",
+  },
+  {
+    file: "src/mcp/anonymized-output-census.test.ts",
+    rule: "unchecked-tool-name",
+    count: 1,
+    reason:
+      "Makes the dispatcher refuse a call in each way it knows, among them a tool that does not exist and an argument no schema declares.",
   },
   {
     file: "src/mcp/capability-tools.test.ts",
@@ -181,8 +195,9 @@ const ALLOWED: readonly Allowance[] = [
   {
     file: "src/mcp/gateway/list-tools.test.ts",
     rule: "unchecked-tool-name",
-    count: 1,
-    reason: "Calls a skill tool, which only the gateway registers.",
+    count: 2,
+    reason:
+      "Calls a skill tool, which only the gateway registers, and calls every tool by name on each surface that does not serve it.",
   },
   {
     file: "src/mcp/gateway/skill-tool-contract.integration.test.ts",
@@ -253,6 +268,13 @@ const ALLOWED: readonly Allowance[] = [
     count: 4,
     reason:
       "Sends set_practice_jurisdictions the unknown country code ZZZ, camelCase countryCode and isPrimary keys, no jurisdictions, and jurisdictions as a string.",
+  },
+  {
+    file: "src/mcp/generated-refusals.test.ts",
+    rule: "unchecked-tool-name",
+    count: 1,
+    reason:
+      "Sends every served tool the missing, mistyped, empty and unknown arguments its schema refuses.",
   },
   {
     file: "src/mcp/registry-quality.test.ts",
@@ -371,12 +393,6 @@ const ALLOWED: readonly Allowance[] = [
     count: 1,
     reason:
       "Imports McpCallToolName only to constrain a generic call wrapper's TName, which call-name-annotation holds it to.",
-  },
-  {
-    file: "src/tests/helpers/mcp-tool-args.test.ts",
-    rule: "handlers-access",
-    count: 1,
-    reason: "Checks the unchecked accessor returns the set's own handler.",
   },
   {
     file: "src/tests/helpers/mcp-tool-args.test.ts",

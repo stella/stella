@@ -10,12 +10,14 @@ import {
   ORGANIZATION_LEAVE_REFUSAL_CODE,
 } from "@stll/api-contract/error";
 import { MATTER_STEWARD_HANDOVER_REQUIRED_CODE } from "@stll/api-contract/matter-visibility";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
+import { SettingsPanel } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
-import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
+import type { OrganizationDeparture } from "@/lib/account/next-document-notice";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
@@ -24,12 +26,14 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyPageHeld } from "@/lib/errors/page-held";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 
 import { OrganizationAuditArchive } from "./organization-audit-archive";
 import { OrganizationAuditArchivePending } from "./organization-audit-archive.pending";
@@ -42,7 +46,8 @@ type OrganizationDangerZoneProps = {
   organizationId: string;
   organizationName: string;
   isOwner: boolean;
-  onSuccess: () => Promise<void>;
+  /** Awaited inside the mutation, so a failure reaches its error handling. */
+  onSuccess: (departure: OrganizationDeparture) => Promise<void>;
 };
 
 const SUBSCRIPTION_RENEWS_CODE = "organization_subscription_renews";
@@ -56,7 +61,7 @@ const resolveRefusalMessageKey = (code: string | undefined) => {
       return "admin.deleteRefusedSubscription";
     case ORGANIZATION_LEAVE_REFUSAL_CODE.onlyOwner:
       return "admin.leaveRefusedOnlyOwner";
-    case ORGANIZATION_LEAVE_REFUSAL_CODE.organizationChanged:
+    case PAGE_MEMBER_CHANGED_CODE:
       return "admin.leaveRefusedOrganizationChanged";
     case ORGANIZATION_LEAVE_REFUSAL_CODE.timerInLockedMonth:
       return "admin.leaveRefusedLockedMonth";
@@ -80,23 +85,15 @@ const deleteOrganization = async (
     : Result.ok();
 };
 
-type LeaveOrganizationOptions = {
-  organizationId: string;
-  /** Reads the membership from the server, past every cache. */
-  readMembership: () => Promise<"member" | "left">;
-};
+/** Reads the membership from the server, past every cache. */
+type ReadMembership = () => Promise<"member" | "left">;
 
 /** Leaving is the signed-in person's own decision, with no automation capability. */
-const leaveOrganization = async ({
-  organizationId,
-  readMembership,
-}: LeaveOrganizationOptions) =>
+const leaveOrganization = async (readMembership: ReadMembership) =>
   await invokeAppOnlyWrite(
     "organizations.leave",
     async (): Promise<Result<void, DangerZoneRefusal>> => {
-      const response = await api.organizations.leave.post({
-        expectedOrganizationId: organizationId,
-      });
+      const response = await api.organizations.leave.post();
       if (!response.error) {
         return Result.ok();
       }
@@ -151,6 +148,7 @@ export const OrganizationDangerZone = ({
     auditArchive.coversCurrentTrail &&
     auditArchive.downloaded;
   const requestAuditArchive = useMutation({
+    meta: { showsAhead: [] },
     onMutate: async () => {
       await queryClient.cancelQueries({
         queryKey: auditExportOptions.queryKey,
@@ -202,12 +200,12 @@ export const OrganizationDangerZone = ({
       mutation: "deleteOrganization",
       queryClient,
       scope: { type: "organization" },
-      mutationFn: async (action: "leave" | "delete") => {
+      mutationFn: async (action: OrganizationDeparture) => {
         setOutcome({ status: "active" });
         const result =
           action === "delete"
             ? await deleteOrganization(organizationId)
-            : await leaveOrganization({ organizationId, readMembership });
+            : await leaveOrganization(readMembership);
         if (Result.isError(result)) {
           // A refusal is an outcome the section shows, not a thrown failure.
           analytics.captureError(result.error.cause, {
@@ -217,7 +215,11 @@ export const OrganizationDangerZone = ({
               handlerId: "OrganizationDangerZone.refused:failure",
             },
           });
-          setOutcome({ status: "refused", code: result.error.code });
+          setOutcome(
+            notifyPageHeld(result.error.cause)
+              ? { status: "active" }
+              : { status: "refused", code: result.error.code },
+          );
           if (action === "leave") {
             setLeaveOpen(false);
           }
@@ -233,7 +235,7 @@ export const OrganizationDangerZone = ({
             ? t("admin.organizationLeft")
             : t("admin.organizationDeleted"),
         );
-        await onSuccess();
+        await onSuccess(action);
         return "completed" as const;
       },
     }),
@@ -245,18 +247,16 @@ export const OrganizationDangerZone = ({
           handlerId: "OrganizationDangerZone.mutation:failure",
         },
       });
-      notifyUserError(error, t("errors.actionFailed"));
     },
   });
-  const confirmLeave = async () => {
+  const confirmLeave = async (): Promise<DestructiveConfirmOutcome> => {
     await mutation.mutateAsync("leave");
+    return "done";
   };
   // The dialog awaits this and keeps itself open on a refusal it shows.
-  const confirmDelete = async (): Promise<
-    DestructiveConfirmOutcome | undefined
-  > => {
+  const confirmDelete = async (): Promise<DestructiveConfirmOutcome> => {
     const result = await mutation.mutateAsync("delete");
-    return result === "refused" ? "keep-open" : undefined;
+    return result === "refused" ? "keep-open" : "done";
   };
   const organizationMutationReason =
     mutation.variables === "leave"
@@ -289,7 +289,7 @@ export const OrganizationDangerZone = ({
           }
           description="admin.leaveDescription"
         />
-        {isOwner && <SettledQueryViewFeedback view={auditExportView} />}
+        {isOwner && <SettingsFeedbackRow view={auditExportView} />}
         {isOwner && auditExportView.type === "pending" && (
           <OrganizationAuditArchivePending />
         )}
@@ -318,18 +318,20 @@ export const OrganizationDangerZone = ({
                 {t("admin.deleteOrganization")}
               </Button>
             }
-            description="admin.deleteDescription"
+            description="admin.deleteConsequence"
           />
         )}
         {outcome.status === "refused" && (
-          <div role="alert" className="flex flex-col gap-2 text-sm">
-            <p>{refusalMessage}</p>
-            {outcome.code === SUBSCRIPTION_RENEWS_CODE && (
-              <Link className="underline" to="/settings/organization/usage">
-                {t("admin.planAndUsage")}
-              </Link>
-            )}
-          </div>
+          <SettingsPanel>
+            <div role="alert" className="flex flex-col gap-2 text-sm">
+              <p>{refusalMessage}</p>
+              {outcome.code === SUBSCRIPTION_RENEWS_CODE && (
+                <Link className="underline" to="/settings/organization/usage">
+                  {t("admin.planAndUsage")}
+                </Link>
+              )}
+            </div>
+          </SettingsPanel>
         )}
       </OrganizationDangerZoneSection>
       <DestructiveConfirmDialog
@@ -337,17 +339,15 @@ export const OrganizationDangerZone = ({
         confirmation={organizationName}
         confirmLabel={t("admin.leaveOrganization")}
         description={t("admin.leaveDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", {
           name: organizationName,
         })}
         loading={mutation.isPending && mutation.variables === "leave"}
         onConfirm={confirmLeave}
-        onOpenChange={(open) => {
-          if (!open && mutation.isPending && mutation.variables === "leave") {
-            return;
-          }
-          setLeaveOpen(open);
-        }}
+        onOpenChange={setLeaveOpen}
         open={leaveOpen}
         title={t("admin.leaveOrganization")}
       />
@@ -378,6 +378,9 @@ export const OrganizationDangerZone = ({
                 </span>
               )}
             </>
+          }
+          describeFailure={(error) =>
+            describeUserError(error, t("errors.actionFailed"))
           }
           inputLabel={t("admin.deleteTypeToConfirm", {
             name: organizationName,

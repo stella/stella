@@ -1,5 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 
+import { blockGaps, concernsWholeAct } from "@stll/legal-ast/text-gap";
+
 import { provisionAnchorLineage } from "@/api/lib/case-law/provision-anchor-lineage";
 import { corpusReadFailureIsPermanent } from "@/api/lib/legal-search/corpus-storage";
 import { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
@@ -111,6 +113,15 @@ export const actProvisionsReaderFor =
     const structure = read.value;
     switch (structure.type) {
       case "blocks":
+        // An act whose text as a whole is missing names no provision, and
+        // that says nothing about which ones it has.
+        if (
+          structure.blocks.some((block) =>
+            blockGaps(block).some(concernsWholeAct),
+          )
+        ) {
+          return Result.ok({ type: "unreadable" });
+        }
         return Result.ok({
           type: "provisions",
           anchors: new Set(

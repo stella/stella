@@ -54,6 +54,23 @@
     "attachment": "Príloha",
     "attachmentReading": "Príprava…",
     "attachmentUploading": "Nahrávam…",
+    "background": {
+      "running": "{count, plural, one {Na pozadí beží # úloha} few {Na pozadí bežia # úlohy} many {Na pozadí beží # úlohy} other {Na pozadí beží # úloh}}",
+      "stopFailed": "{count, plural, one {# úlohu na pozadí sa nepodarilo zastaviť} few {# úlohy na pozadí sa nepodarilo zastaviť} many {# úlohy na pozadí sa nepodarilo zastaviť} other {# úloh na pozadí sa nepodarilo zastaviť}}",
+      "stopping": "{count, plural, one {Zastavujem # úlohu na pozadí…} few {Zastavujem # úlohy na pozadí…} many {Zastavujem # úlohy na pozadí…} other {Zastavujem # úloh na pozadí…}}",
+      "undelivered": "Váš počítač sa odpojil skôr, než zastavenie potvrdil. {count, plural, one {Na pozadí tam možno stále beží # úloha.} few {Na pozadí tam možno stále bežia # úlohy.} many {Na pozadí tam možno stále beží # úlohy.} other {Na pozadí tam možno stále beží # úloh.}}"
+    },
+    "comments": {
+      "cannotOpenYet": "{names}: zatiaľ bez prístupu k tomuto chatu.",
+      "earlierVersion": "Komentáre k staršej verzii odpovede",
+      "mentionNotReader": "Označiť možno len toho, kto už tento chat môže otvoriť. Odstráňte meno a skúste to znova.",
+      "messageGone": "Táto správa už v chate nie je.",
+      "notSharedYet": "Zatiaľ nezdieľané",
+      "onlyPeople": "Vidia to iba ľudia.",
+      "reply": "Odpovedať",
+      "shareAndComment": "Zdieľať na čítanie a okomentovať",
+      "shareExplained": "Zdieľaním sa sprístupní celý chat, aj neskoršie správy. AI tu potom prestane používať vašu osobnú pamäť a konektory."
+    },
     "composerMenu": "Otvoriť ponuku príloh a nástrojov",
     "composerPlaceholder": "Opýtajte sa aplikácie stella",
     "dictate": "Diktovať",
@@ -127,14 +144,14 @@
     "elsewhereReview": "Skontrolujte navrhované zmeny v editore dokumentov. Potom sa sem vráťte a obnovte chat.",
     "elsewhereSecret": "Tento krok potrebuje kľúč. Z bezpečnostných dôvodov sa kľúče pridávajú v aplikácii stella na počítači, nie v mobilnej aplikácii.",
     "elsewhereUnreadable": "Aplikácii sa nepodarilo načítať ďalší krok. Obnovte chat alebo ho otvorte na webe.",
-    "emptyDescription": "Tu sa zobrazia nové konverzácie a nedávne vlákna.",
-    "emptyTitle": "Zatiaľ žiadne konverzácie",
+    "emptyDescription": "Pýtajte sa na svoje spisy a dokumenty a ku každej odpovedi sa neskôr vráťte.",
     "failure": {
       "aiDeadlineExceeded": "AI neodpovedala včas. Skúste to o chvíľu znova.",
       "aiOutputInvalid": "Odpoveď AI mala neočakávaný formát. Skúste to znova.",
       "aiOutputModerated": "Poskytovateľ AI výstup zablokoval. Preformulujte požiadavku alebo vyberte iný model.",
       "aiPromptBlocked": "Poskytovateľ AI túto požiadavku zablokoval. Preformulujte ju alebo vyberte iný model.",
       "aiUnknown": "Požiadavka AI zlyhala. Skúste to znova.",
+      "errorAccessEnded": "Váš prístup k spisu v tomto chate alebo k agentom na vašom počítači sa skončil, takže agent skončil. Ak ho stále potrebujete, obráťte sa na správcu.",
       "errorActionsUnchecked": "Programovací agent vo vašom počítači nemohol niektoré svoje kroky skontrolovať, takže neprebehli. Vyberte inú možnosť v ponuke Oprávnenia, aby sa vás na ne opýtal, a pošlite to znova.",
       "errorFailed": "Agent vo vašom počítači túto odpoveď ukončil bez uvedenia dôvodu. Skúste to znova.",
       "errorFolderUnavailable": "Priečinok prepojený s týmto chatom nie je vo vašom počítači dostupný. Skontrolujte ho v aplikácii stella desktop a potom to odošlite znova.",
@@ -146,7 +163,9 @@
       "errorRelinked": "stella desktop bol vo vašom počítači znova prepojený, takže sa táto odpoveď zastavila. Odošlite ju znova.",
       "errorRestoring": "Váš počítač ešte vracia zmeny súborov. Odošlite to znova o chvíľu.",
       "errorToolsUnavailable": "Programovací agent vo vašom počítači sa nemohol pripojiť k nástrojom aplikácie stella, takže táto odpoveď neprebehla. Overte, že sa váš počítač môže pripojiť k aplikácii stella, a skúste to znova.",
+      "errorTurnedOff": "Voľba „Agenti na vašom počítači“ bola vypnutá, takže agent skončil. Zapnite ju v nastaveniach a skúste to znova.",
       "errorUnavailable": "Váš počítač prestal túto odpoveď spracúvať. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
+      "errorUnlinked": "Váš počítač bol odpojený od aplikácie stella, takže agent na ňom skončil. Znova ho pripojte v aplikácii stella desktop a skúste to znova.",
       "refusalFolderNotApproved": "Najprv povoľte programovaciemu agentovi pracovať v priečinku prepojenom s týmto chatom.",
       "refusalHarnessUnavailable": "Programovací agent vo vašom počítači teraz túto požiadavku nemôže prevziať. Skontrolujte ho v aplikácii stella desktop.",
       "refusalModelUnavailable": "Programovací agent vo vašom počítači už tento model neponúka. Vyberte iný v ponuke Spustiť na.",
@@ -217,6 +236,7 @@
         "retrying": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova.",
         "retryingAttempt": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova ({attempt, number}. pokus z {maxAttempts, number}).",
         "signInEnding": "Programovací agent vo vašom počítači bude medzi {from} a {until} vyžadovať nové prihlásenie. Prihláste sa cez aplikáciu stella desktop ešte predtým.",
+        "silent": "Programovací agent vo vašom počítači už nejaký čas nič neposlal. Možno stále pracuje.",
         "skillsUnavailable": "Vaše zručnosti sa pre túto správu nepodarilo načítať, agent preto pracoval bez nich."
       },
       "output": {
@@ -245,6 +265,13 @@
         "withdrawn": "Už nie je potrebné: agent pokračoval bez tohto kroku."
       },
       "sessionNotResumed": "Programovací agent vo vašom počítači nemohol nadviazať tam, kde skončil, preto pokračoval podľa správ v tomto chate.",
+      "stateLimitUntil": "Limit vyčerpaný do {time}",
+      "stateNeedsLogin": "Vyžaduje prihlásenie",
+      "stateNotInstalled": "Nie je nainštalované",
+      "stateOffline": "Počítač je offline",
+      "stateOrganizationOff": "Vypnuté vašou organizáciou",
+      "stateUnavailable": "Momentálne nedostupné",
+      "stateUnsupported": "Táto verzia nie je podporovaná",
       "status": {
         "failed": "Zlyhalo",
         "interrupted": "Zastavené",
@@ -308,6 +335,7 @@
       "edit": "Upraviť",
       "held": {
         "computer-away": "Čaká sa na váš počítač: správy vo fronte sa odošlú, keď sa pripojí.",
+        "computer_away_expired": "Neodoslané: váš počítač sa do 3 dní nepripojil. Ak chcete správy odoslať, zvoľte Pokračovať v odosielaní.",
         "member": "Front je pozastavený.",
         "send-refused": "Front je pozastavený: prvú správu sa nepodarilo odoslať. Upravte ju alebo ju odstráňte a potom pokračujte.",
         "turn-failed": "Front je pozastavený: posledná odpoveď zlyhala. Pokračovaním odošlete ďalšiu správu.",
@@ -318,13 +346,14 @@
       "moveUp": "Posunúť nahor",
       "noLongerQueued": "Táto správa už vo fronte nie je.",
       "notSent": "Nepodarilo sa odoslať",
+      "notSentComputerAway": "Neodoslané: váš počítač sa do 3 dní nepripojil. Ak chcete správu odoslať, zvoľte Odoslať hneď.",
       "notice": "V poradí – odošle sa po dokončení aktuálnej odpovede",
       "pause": "Pozastaviť front",
       "prompt": "Odoslať, keď agent skončí",
       "remove": "Zrušiť správu v poradí",
       "replaceDescription": "Chat čaká na vašu odpoveď. Odoslaním tejto správy teraz zrušíte otázku alebo schválenie, na ktoré čaká.",
       "replaceTitle": "Odoslať túto správu hneď?",
-      "resume": "Obnoviť front",
+      "resume": "Pokračovať v odosielaní",
       "sendNow": "Odoslať hneď"
     },
     "reasoning": "Uvažovanie",
@@ -344,6 +373,14 @@
       "finished": "Dokončené",
       "needsYou": "Čaká na vás",
       "openHint": "Otvorí konverzáciu"
+    },
+    "runOn": {
+      "checkFailed": "Počítač sa nepodarilo skontrolovať",
+      "chipLabel": "Kde beží: {place}",
+      "cloud": "Cloud",
+      "localPlace": "Váš počítač, {harness}",
+      "startedInCloud": "Nový chat sa spustil v cloude, pretože {harness} na vašom počítači nie je k dispozícii ({state})",
+      "startedInCloudCheckFailed": "Nový chat sa spustil v cloude, pretože sa nepodarilo skontrolovať váš počítač"
     },
     "runsLoadFailed": "Nepodarilo sa zistiť, ktoré konverzácie na vás čakajú.",
     "scanDocument": "Naskenovať dokument",
@@ -376,7 +413,6 @@
       "coworkPlaceholder": "Napíšte sem správu",
       "description": "Vyberte, čo môže každý robiť: čítať chat, alebo v ňom spolupracovať a písať správy pod svojím menom. Meniť jeho nastavenia a zdieľať ho ďalej môžete len vy.",
       "everyoneInMatter": "Všetci v tomto spise",
-      "formerMember": "Bývalý člen",
       "leave": "Opustiť",
       "leaveDescription": "Tento chat už neuvidíte, kým vám ho niekto znova nezdieľa.",
       "leaveFailed": "Chat sa nepodarilo opustiť. Skúste to znova.",
@@ -467,6 +503,7 @@
       "compare_versions": "Porovnávanie verzií",
       "configure_template_fields": "Nastaviť polia vzoru",
       "connect_connector": "Žiadosť o pripojenie konektora",
+      "copy_documents_to_folder": "Kopírovanie pôvodných súborov",
       "counterparty_check": "Preverovanie protistrany",
       "create-document": "Príprava dokumentu",
       "create_matter_document": "Vytváranie dokumentu",
@@ -573,10 +610,13 @@
     "unread": "Neprečítané",
     "unsupportedFileType": "Nepodporovaný typ súboru",
     "untitled": "Konverzácia bez názvu",
-    "uploadFailed": "Spracovanie súboru zlyhalo"
+    "uploadFailed": "Spracovanie súboru zlyhalo",
+    "waitingForYou": "{count, plural, one {Na vás čaká # chat} few {Na vás čakajú # chaty} many {Na vás čaká # chatu} other {Na vás čaká # chatov}}"
   },
   "common": {
-    "previewTruncated": "Úplný text nie je v tomto náhľade k dispozícii."
+    "formerMember": "Bývalý člen",
+    "previewTruncated": "Úplný text nie je v tomto náhľade k dispozícii.",
+    "save": "Uložiť"
   },
   "devicePrivacy": {
     "appLock": "Zamykať biometriou alebo kódom",
@@ -594,6 +634,10 @@
       "dark": "Vzhľad: tmavý",
       "light": "Vzhľad: svetlý",
       "system": "Vzhľad: automaticky"
+    },
+    "comments": {
+      "gone": "Tento komentár už v dokumente nie je.",
+      "notTold": "Ľuďom označeným v komentári sa nepodarilo dať vedieť."
     },
     "details": "Podrobnosti",
     "edit": {
@@ -747,6 +791,14 @@
     },
     "unnamed": "Súbor bez názvu"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Čo mení nový rozsudok?",
+      "notice": "Aká dlhá je výpovedná lehota v nájomnej zmluve?",
+      "reply": "Priprav odpoveď advokátovi protistrany"
+    },
+    "example": "Ukážka"
+  },
   "header": {
     "search": "Hľadať"
   },
@@ -837,6 +889,16 @@
     "warmTitle": "Nechať mikrofón zapnutý"
   },
   "law": {
+    "country": {
+      "CZ": "Česko",
+      "EU": "Európska únia",
+      "HU": "Maďarsko",
+      "PL": "Poľsko",
+      "SK": "Slovensko"
+    },
+    "countryTitle": "Krajina",
+    "courtSentencesReadFailed": "Právne vety súdu sa nepodarilo načítať",
+    "emptyTitle": "Zatiaľ žiadne rozhodnutia",
     "headnote": "Právna veta",
     "loadFailed": "Judikatúru sa nepodarilo načítať.",
     "newest": "Najnovšie rozhodnutia",
@@ -844,6 +906,7 @@
     "noResultsHint": "Skúste menej slov alebo iné: výrazy, ktoré by použilo rozhodnutie, nie vetu, ktorou sa otázka kladie.",
     "openSource": "Otvoriť originál",
     "retry": "Skúsiť znova",
+    "searchPlaceholder": "Spisová značka, ECLI alebo slová, napr. 1Cdo/12/2020",
     "searchStopped": "Vyhľadávanie sa zastavilo skôr, než sa dokončilo, takže môžu existovať výsledky, ku ktorým sa nedostalo. Skúste užšie vyhľadávanie.",
     "share": "Zdieľať",
     "textLeftCorpus": "Toto rozhodnutie tu už nie je k dispozícii",
@@ -851,7 +914,13 @@
     "textReadFailed": "Text rozhodnutia sa nepodarilo načítať",
     "textUnavailable": "K tomuto rozhodnutiu nie je k dispozícii text",
     "textWithheld": "Podmienky zdroja nedovoľujú tento text tu zobraziť",
-    "title": "Judikatúra"
+    "title": "Právna databáza"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Keď sa zmení zákon citovaný v zručnosti, ktorú môžete upravovať, napíše návrh Claude Code alebo Codex na vašom počítači a využije vaše vlastné predplatné. Dostane pôvodné a nové znenie ustanovenia a dotknuté riadky zručnosti.",
+    "running": "Na vašom počítači vzniká návrh pri zmene zákona",
+    "stopped": "Zastavené do zajtra",
+    "title": "Písať na vašom počítači návrhy pri zmene zákona"
   },
   "link": {
     "cancel": "Zrušiť",
@@ -904,14 +973,18 @@
       "folder": "Priečinok",
       "task": "Úloha"
     },
+    "lastActive": "Naposledy aktívny {time}",
     "loadFailed": "Spis sa nepodarilo načítať.",
     "loadMore": "Načítať ďalšie",
     "loadMoreFailed": "Ďalšie položky sa nepodarilo načítať.",
     "newTask": "Nová úloha",
+    "noDocuments": "Zatiaľ žiadne dokumenty",
     "pauseTimer": "Pozastaviť časovač",
+    "recentDocuments": "Nedávne dokumenty",
     "resumeTimer": "Pokračovať v časovači",
     "retry": "Skúsiť znova",
     "scanDocument": "Naskenovať dokument",
+    "showAll": "Zobraziť všetko",
     "startTimer": "Spustiť časovač",
     "status": {
       "cancelled": "Zrušená",
@@ -998,16 +1071,15 @@
     "addPerson": "Pridať „{name}“ ako osobu",
     "archivedEmpty": "Žiadne archivované spisy.",
     "archivedMatters": "Archivované spisy",
+    "byClient": "Podľa klienta",
     "client": "Klient",
     "contactsFailed": "Kontakty sa nepodarilo načítať.",
     "create": "Vytvoriť",
     "createFailed": "Spis sa nepodarilo vytvoriť. Skúste to znova.",
     "duplicatesFailed": "Spisy s podobným názvom sa nepodarilo skontrolovať.",
-    "emptyDescription": "Tu sa zobrazia vaše nedávne spisy.",
-    "emptyTitle": "Zatiaľ žiadne spisy",
+    "emptyDescription": "Všetko k jednému prípadu klienta na jednom mieste: dokumenty, lehoty, čas aj faktúry.",
     "findClient": "Nájsť alebo pridať kontakt",
     "groupBy": "Zoskupiť podľa",
-    "groupClient": "Klient",
     "loadFailed": "Vaše spisy sa nepodarilo načítať.",
     "name": "Názov spisu",
     "newMatter": "Nový spis",
@@ -1026,12 +1098,38 @@
     "you": "Vy"
   },
   "more": {
-    "timers": "Časovače"
+    "timers": "Čas"
   },
   "network": {
     "offline": "Offline · zmeny sa zosynchronizujú po pripojení"
   },
   "notifications": {
+    "cannotOpen": "Túto položku už nie je možné otvoriť",
+    "empty": "Zatiaľ žiadne oznámenia",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi>: nový komentár v chate",
+      "chatShared": "<bdi>{actorName}</bdi>: zdieľanie chatu s vami",
+      "comment": "<bdi>{actorName}</bdi>: nový komentár k úlohe",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi>: odovzdaná položka pre vás",
+      "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
+      "mention": "<bdi>{actorName}</bdi>: zmienka o vás v komentári",
+      "reportExportFailed": "Export správy zlyhal",
+      "reportExportSucceeded": "Vaša správa je pripravená",
+      "requestAccepted": "<bdi>{actorName}</bdi>: vaša žiadosť bola prijatá",
+      "requestDeclined": "<bdi>{actorName}</bdi>: vaša žiadosť bola zamietnutá",
+      "requestReopened": "<bdi>{actorName}</bdi>: vaša žiadosť bola znovu otvorená",
+      "taskAssigned": "<bdi>{actorName}</bdi>: nová úloha pre vás"
+    },
+    "loadFailed": "Vaše oznámenia sa nepodarilo načítať.",
+    "markAllRead": "Označiť všetko ako prečítané",
+    "mute": {
+      "failed": "Zmena sa neuložila. Skúste to znova.",
+      "mute": "Stlmiť túto úlohu. Zmienky o vás vám budeme naďalej oznamovať.",
+      "muted": "Stlmené",
+      "unmute": "Stlmené. Zrušiť stlmenie tejto úlohy"
+    },
+    "newCount": "{count, plural, one {# nové} few {# nové} many {# nového} other {# nových}}",
     "preferences": {
       "channel": {
         "email": "E-mail",
@@ -1043,17 +1141,21 @@
           "description": "Keď vaša organizácia zverejní oznámenie.",
           "title": "Oznámenia organizácie"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Keď workflow čaká na vaše schválenie.",
-          "title": "Schvaľovanie"
+        "chatComment": {
+          "description": "Keď niekto pridá komentár vo vašom chate alebo pod váš komentár v zdieľanom chate.",
+          "title": "Komentáre v chatoch"
         },
-        "flowRunCompleted": {
-          "description": "Keď workflow, ktoré ste spustili, skončí.",
-          "title": "Dokončené workflow"
+        "chatShared": {
+          "description": "Keď s vami niekto menovite začne zdieľať chat.",
+          "title": "Chaty zdieľané s vami"
         },
-        "flowRunFailed": {
-          "description": "Keď workflow, ktoré ste spustili, zlyhá.",
-          "title": "Neúspešné workflow"
+        "comment": {
+          "description": "Keď niekto okomentuje vašu úlohu alebo úlohu, ktorú ste komentovali.",
+          "title": "Komentáre k úlohám"
+        },
+        "inboxItemPassedOn": {
+          "description": "Keď vám niekto odovzdá položku.",
+          "title": "Položky odovzdané vám"
         },
         "localRunLimitReset": {
           "description": "Keď agent na programovanie vo vašom počítači môže pokračovať v chate, na ktorý ste sa pýtali.",
@@ -1071,6 +1173,18 @@
           "description": "Keď je export reportu, ktorý ste spustili, pripravený.",
           "title": "Hotové exporty reportov"
         },
+        "requestAccepted": {
+          "description": "Keď niekto prijme vašu žiadosť.",
+          "title": "Prijaté žiadosti"
+        },
+        "requestDeclined": {
+          "description": "Keď niekto zamietne vašu žiadosť.",
+          "title": "Zamietnuté žiadosti"
+        },
+        "requestReopened": {
+          "description": "Keď niekto znovu otvorí vašu žiadosť.",
+          "title": "Znovu otvorené žiadosti"
+        },
         "taskAssigned": {
           "description": "Keď vám niekto pridelí úlohu.",
           "title": "Pridelené úlohy"
@@ -1082,7 +1196,8 @@
       "saveFailed": "Toto nastavenie sa nepodarilo uložiť. Skúste to znova.",
       "saveUnconfirmed": "Server neodpovedal, takže toto nastavenie možno nie je uložené. Načítajte znova a uvidíte, čo sa uložilo."
     },
-    "title": "Oznámenia"
+    "title": "Oznámenia",
+    "unreadLabel": "{count, plural, one {# neprečítané oznámenie} few {# neprečítané oznámenia} other {# neprečítaných oznámení} many {# neprečítaného oznámenia}}"
   },
   "palette": {
     "noResults": "Nič nezodpovedá „{query}“",
@@ -1152,7 +1267,6 @@
     "pdfFailed": "PDF sa nepodarilo vytvoriť. Skúste to znova.",
     "removePage": "Odobrať stranu {number}",
     "rotatePage": "Otočiť stranu {number}",
-    "save": "Uložiť",
     "saveTitle": "Uložiť do spisu",
     "share": "Zdieľať",
     "shareFailed": "PDF sa nepodarilo zdieľať. Skúste to znova.",
@@ -1185,6 +1299,8 @@
   },
   "settings": {
     "accountTitle": "Účet",
+    "betaLocalAgents": "Agenti na vašom počítači",
+    "betaRequiresFeatures": "Najprv zapnite {features}",
     "deleteAccount": "Odstrániť účet",
     "deleteAccountHint": "Otvorí váš účet na webe, kde ho môžete odstrániť aj so všetkým, čo je vaše.",
     "dictationBuiltInMicrophone": "Vždy používať mikrofón iPhonu",
@@ -1196,6 +1312,7 @@
     "dictationEnabled": "Diktovanie na tomto zariadení",
     "dictationEnabledHint": "Zobrazí tlačidlo mikrofónu v poli pre správu na tomto zariadení.",
     "dictationLearnedDelete": "Vymazať, čo sa stella naučila",
+    "dictationLearnedDeleteMessage": "Vymažú sa všetky opravy naučené z vašich úprav, aj tie, ktoré sa ešte len učia. Túto akciu nemožno vrátiť späť.",
     "dictationLearnedEmpty": "Zatiaľ žiadne naučené opravy.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Keď pravopis nadiktovaného slova alebo mena dvakrát opravíte rovnako, stella ho v ďalších diktátoch už napíše opravené. Synchronizuje sa s vašimi ďalšími zariadeniami; vidíte to len vy.",
@@ -1224,6 +1341,7 @@
     "dictationTranslateHint": "Upravený text sa napíše v tomto jazyku, nech diktujete v akomkoľvek jazyku.",
     "dictationTranslateOff": "Neprekladať",
     "lockScreenTitle": "Zamknutá obrazovka",
+    "manageProfile": "Spravovať profil na webe",
     "server": "Server",
     "signOut": "Odhlásiť sa",
     "signOutFailed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova.",
@@ -1250,24 +1368,31 @@
     "continueWithEmail": "Pokračovať e-mailom",
     "continueWithGoogle": "Pokračovať cez Google",
     "continueWithMicrosoft": "Pokračovať cez Microsoft",
-    "continueWithSso": "Jednotné prihlášenie (SSO)",
+    "continueWithSso": "Pokračovať cez SSO",
     "done": "Hotovo",
+    "email": "E-mail",
     "errors": {
       "address": "Zadajte adresu https, napríklad stella.example.com.",
       "denied": "Prihlásenie nebolo schválené.",
       "failed": "Prihlásenie sa nedokončilo. Skúste to znova.",
       "unreachable": "Na tejto adrese neodpovedal žiadny server stella."
     },
-    "headline": "Jasno v každom prípade.",
     "options": "Možnosti prihlásenia",
+    "reason": "Dokumenty si prečítate, naskenujete a na čokoľvek z nich sa opýtate.",
+    "scene": {
+      "matter": "Predĺženie nájmu Riverside",
+      "saved": "Uložené do spisu",
+      "scan": "Podpísaná nájomná zmluva",
+      "scanDetail": "Sken, 4 strany"
+    },
     "serverDescription": "Aplikácia sa prihlasuje do služby stella. Iný server zadajte, len ak vaša organizácia prevádzkuje vlastný.",
     "serverLabel": "Adresa servera",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Server",
     "sessionEnded": "Vaša relácia skončila. Prihláste sa znova.",
     "submit": "Prihlásiť sa",
-    "subtitle": "Dokumenty, judikatúra aj revízie pod kontrolou. S pomocou AI.",
     "terms": "Pokračovaním súhlasíte s našimi <terms>zmluvnými podmienkami</terms>.",
+    "title": "Vaše spisy vždy po ruke",
     "useStella": "Použiť stella"
   },
   "signedFile": {
@@ -1296,7 +1421,7 @@
   "tabs": {
     "chat": "Chat",
     "close": "Zavrieť",
-    "law": "Judikatúra",
+    "law": "Právna databáza",
     "matters": "Spisy",
     "more": "Ďalšie",
     "settings": "Nastavenia",
@@ -1309,6 +1434,21 @@
     "assignFailed": "Úlohu sa nepodarilo prideliť. Skúste to znova.",
     "assignedTo": "Riešiteľ",
     "cancel": "Zrušiť",
+    "comments": {
+      "add": "Pridať komentár…",
+      "cannotBeUndone": "Túto akciu nie je možné vrátiť.",
+      "comment": "Komentár",
+      "delete": "Vymazať komentár",
+      "deleteFailed": "Komentár sa neodstránil. Skúste to znova.",
+      "deleteTitle": "Vymazať tento komentár?",
+      "edit": "Upraviť komentár",
+      "edited": "Upravené",
+      "loadFailed": "Komentáre sa nenačítali.",
+      "noPerson": "Nikto s takým menom",
+      "peopleFailed": "Zoznam ľudí sa nenačítal.",
+      "saveFailed": "Komentár sa neuložil. Text tu zostal, skúste to znova.",
+      "title": "Komentáre"
+    },
     "delete": "Vymazať úlohu",
     "deleteMessage": "Naozaj chcete vymazať „{name}“? Túto akciu nie je možné vrátiť.",
     "deleteTitle": "Vymazať úlohu?",
@@ -1331,11 +1471,9 @@
     },
     "dueOn": "termín {day}",
     "dueTitle": "Termín",
-    "emptyDescription": "Tu sa zobrazia otvorené úlohy, ktoré vám boli pridelené.",
     "emptyFilteredDescription": "Úlohy zodpovedajúce tomuto filtru sa zobrazia tu.",
     "emptyFilteredTitle": "Žiadne úlohy",
     "emptyTitle": "Žiadne otvorené úlohy",
-    "filter": "Filter",
     "findMatter": "Nájsť spis",
     "linked": "Prepojené položky",
     "loadFailed": "Vaše úlohy sa nepodarilo načítať.",
@@ -1346,11 +1484,12 @@
     "markedDone": "Úloha dokončená",
     "matterTitle": "Spis",
     "mattersFailed": "Vaše spisy sa nepodarilo načítať.",
-    "membersFailed": "Členov spisu sa nepodarilo načítať.",
     "name": "Názov úlohy",
     "newTask": "Nová úloha",
+    "noAccess": "Bez prístupu",
     "nobody": "Nepriradené",
     "openMatter": "Otvoriť spis",
+    "overdueOn": "Po termíne od {day}",
     "pickDescription": "Vyberte úlohu zo zoznamu a zobrazí sa tu.",
     "pickTitle": "Vyberte úlohu",
     "priority": {
@@ -1388,17 +1527,18 @@
     "changeFailed": "Časovač sa nepodarilo zmeniť. Skúste to znova.",
     "description": "Na čom pracujete?",
     "discard": "Zahodiť",
+    "discardMessage": "Tým odstránite časovač aj zaznamenaný čas bez uloženia časového záznamu.",
+    "discardTitle": "Zahodiť tento časovač?",
     "emptyDescription": "Spustite časovač tlačidlom + a po dokončení ho uložte ako výkaz času.",
     "emptyTitle": "Žiadne časovače",
     "loadFailed": "Vaše časovače sa nepodarilo načítať.",
     "matterTitle": "Spis",
     "newTimer": "Nový časovač",
     "retry": "Skúsiť znova",
-    "save": "Uložiť",
     "start": "Spustiť",
     "startFailed": "Časovač sa nepodarilo spustiť. Skúste to znova.",
     "startTimer": "Spustiť časovač",
-    "title": "Časovače",
+    "title": "Čas",
     "unavailable": "Vaša organizácia nemá zapnuté vykazovanie času."
   },
   "updates": {

@@ -2,7 +2,6 @@ import { panic } from "better-result";
 import { and, eq, gt, inArray } from "drizzle-orm";
 
 import { compareCodeUnit } from "@stll/collation";
-import { isUuid } from "@stll/uuid-codec";
 
 import {
   entities,
@@ -25,8 +24,12 @@ import {
   brandPersistedUserId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
+import {
+  readStoredCursor,
+  rowIdCursor,
+} from "@/api/lib/scheduler/due-row-walk";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
-import { lockTaskAssignmentMembers } from "@/api/lib/tasks/assignment-membership";
+import { lockAssignablePeople } from "@/api/lib/tasks/assignment-membership";
 import { isWorkObligationEligible } from "@/api/lib/work-obligations/eligibility";
 import {
   legacyWorkObligationCreatedEvents,
@@ -105,7 +108,7 @@ const lockCandidateTaskAssignees = async ({
     liveUsersByWorkspace.set(
       workspaceId,
       // db-await-in-loop: member locks are taken one workspace at a time in sorted order, bounded by the page's workspaces.
-      await lockTaskAssignmentMembers({ tx, workspaceId, userIds }),
+      await lockAssignablePeople({ tx, workspaceId, userIds }),
     );
   }
   return {
@@ -118,19 +121,6 @@ const lockCandidateTaskAssignees = async ({
         .get(assignment.workspaceId)
         ?.has(assignment.userId) === true,
   };
-};
-
-const backfillCursor = (
-  payload: Record<string, unknown> | null,
-): SafeId<"entity"> | null => {
-  const cursor = payload?.["cursor"];
-  if (cursor === undefined || cursor === null) {
-    return null;
-  }
-  if (typeof cursor !== "string" || !isUuid(cursor)) {
-    return panic("Work-obligation backfill cursor must be a UUID");
-  }
-  return brandPersistedEntityId(cursor);
 };
 
 /**
@@ -149,7 +139,13 @@ export const backfillWorkObligations: SchedulerTask = async ({
   }
 
   signal.throwIfAborted();
-  const cursor = backfillCursor(job.payload);
+  const cursor = readStoredCursor(
+    { job, logger },
+    {
+      stored: job.payload?.["cursor"],
+      decode: rowIdCursor(brandPersistedEntityId),
+    },
+  );
   const leaseToken =
     job.lockedBy ??
     panic("Work-obligation backfill requires a scheduler lease");

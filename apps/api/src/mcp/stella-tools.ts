@@ -45,7 +45,6 @@ import {
 
 import { workspaces } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
-import { resolvedDecisionBodyOf } from "@/api/handlers/case-law/decisions/body-payload";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import {
   caseLawCompletenessReasonSentence,
@@ -81,6 +80,7 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
+import { resolvedDecisionBodyOf } from "@/api/lib/case-law/decision-body-payload";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import {
@@ -507,7 +507,7 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
         v.string(),
         v.maxLength(LIMITS.caseLawIdentifierMaxLength),
         v.description(
-          "Find all words (any inflection): paragraphs with same-edition neighbours, 1-based position, label, headingPath and deep link. otherEdition identifies a further edition. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full.",
+          "Find all words (any inflection): paragraphs with same-text neighbours, 1-based position, label, headingPath and deep link. otherEdition marks further source text. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full.",
         ),
       ),
     ),
@@ -528,7 +528,7 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
       v.pipe(
         v.array(v.picklist(DECISION_READ_INCLUDE)),
         v.description(
-          "Fields: details (court/date/ECLI/url/source_url), metadata (other publisher fields), textFields (published abstract/headnote/legalSentence/summary), source (publisher name), citations (summary), outline (single decision). Omit: all on page 1, none later or with query. []: text/identity only.",
+          "details (court/date/ECLI/url/source_url), metadata (other fields), textFields (abstract/headnote/legalSentence/summary; courtLegalSentences: not its text), source (publisher), citations (summary), outline (one decision). Omit: all on page 1, none later or with query. []: text/identity only.",
         ),
       ),
     ),
@@ -1043,19 +1043,18 @@ const handleListMattersTool: TypedMcpToolHandler<
     matters = found;
   }
 
-  // An empty page carries no tenant text to anonymize, so return the finished
-  // result directly (with the onboarding next step, if any). A non-empty page
-  // runs through the egress pipeline, which anonymizes each matter's name under
-  // its own workspace scope in anonymized mode. The matter id is its workspace
-  // id.
+  // An empty page has no text to anonymize, only the onboarding next step, if
+  // any. On any other page each matter's name anonymizes under its own
+  // workspace scope. The matter id is its workspace id.
   if (matters.length === 0) {
-    return toolDataResult(
-      projectionPayload(LIST_MATTERS_PROJECTION, {
+    return structuredEgressPlan({
+      payload: projectionPayload(LIST_MATTERS_PROJECTION, {
         matters,
         nextCursor: page.nextCursor,
         ...(await onboardingNextStep(context)),
       }),
-    );
+      textFields: [],
+    });
   }
 
   const payload = projectionPayload(LIST_MATTERS_PROJECTION, {
@@ -1167,8 +1166,8 @@ const readMatterDetail = async ({
       },
     ];
   });
-  // Workspace members are the users save_task can assign, so surface their ids
-  // and names here for discoverability. Bounded by readWorkspaceMembersHandler's
+  // The matter's team, the likeliest assignees for save_task, which also takes
+  // anyone else who can open the matter by ID or email. Bounded by readWorkspaceMembersHandler's
   // LIMITS.workspaceMembersCount cap.
   const memberCards = members.flatMap((member) =>
     member.user === null
@@ -2412,7 +2411,9 @@ const decisionTextPart = ({
   const { page } = position;
   const span = textPageSpan({ page, starts, text });
   if (span && editions && span.start > editions.primaryText.length) {
-    messages.push("This page starts in another edition of the same decision.");
+    messages.push(
+      "This page starts in further text of this decision from the source.",
+    );
   }
   if (span === null) {
     messages.push(
@@ -2437,6 +2438,27 @@ const publishedTextFields = (read: ReadCaseLawDecisionSuccess) =>
         ? [[key, field.text] as const]
         : [];
     }),
+  );
+
+/**
+ * The courts' own legal sentences about the decision, named with their
+ * source. Each record's source says whether a model may read it.
+ */
+const courtSentencesForModel = ({
+  courtLegalSentences = [],
+}: ReadCaseLawDecisionSuccess) =>
+  courtLegalSentences.flatMap(
+    ({ allowsDerivedAi, source, sentences, keywords }) =>
+      allowsDerivedAi
+        ? [
+            {
+              source: source.name,
+              ...(source.url === null ? {} : { source_url: source.url }),
+              sentences,
+              keywords,
+            },
+          ]
+        : [],
   );
 
 /** The optional fields `include` asked for, each only where it says something. */
@@ -2497,7 +2519,11 @@ const decisionStaticFields = ({
       );
     }
   }
+  const courtLegalSentences = includedFields.has("textFields")
+    ? courtSentencesForModel(read)
+    : [];
   return {
+    ...(courtLegalSentences.length === 0 ? {} : { courtLegalSentences }),
     ...(includedFields.has("details")
       ? { appealReviews: read.appealReviews }
       : {}),
@@ -2592,7 +2618,6 @@ const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
     resolved?.projection ??
     decisionBodyContent({
       ast,
-      caseNumberType: read.caseNumberType,
       fulltext: read.fulltext,
       textFields: read.textFields,
     });
@@ -3472,6 +3497,7 @@ const handleReadContactTool: TypedMcpToolHandler<
   // with how chat anonymizes contact fields.
   const payload = projectionPayload(READ_CONTACT_PROJECTION, {
     contactId: contact.id,
+    updatedAt: contact.updatedAt.toISOString(),
     type: contact.type,
     displayName: contact.displayName,
     firstName: contact.firstName,

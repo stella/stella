@@ -97,6 +97,8 @@ const fixture = (
     orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
     promptCachingEnabled: false,
     managedAIResidency: "eu",
+    desktopAIActions: "preferred",
+    lawSuggestions: "off",
   };
   context.modelAdmission = admitFixtureModelDispatch({
     userId: context.user.id,
@@ -822,7 +824,13 @@ describe("dictation operation request matrix", () => {
     if (result.isErr()) {
       throw result.error;
     }
-    expect(defaultTranscriptionModelId("eu")).toBe(MODEL);
+    // The fixture's deployment has no key that serves the preferred model.
+    expect(
+      defaultTranscriptionModelId(
+        "eu",
+        (modelId) => modelId !== "elevenlabs-direct/scribe-v3",
+      ),
+    ).toBe(MODEL);
     expect(f.requests.at(0)?.body).toMatchObject({ model: MODEL });
     expect(f.settlements.at(0)?.result).toEqual({
       modelId: MODEL,

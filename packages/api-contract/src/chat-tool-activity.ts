@@ -168,7 +168,7 @@ const BUILT_IN_CHAT_TOOL_DISPLAY = {
   },
   save_skill_package: { category: "mutation", label: "save_skill_package" },
   "search-chat-history": { category: "research", label: "search-chat-history" },
-  "search-memory": { category: "research", label: "search-memory" },
+  search_memory: { category: "research", label: "search-memory" },
   search_library: { category: "research", label: "search_library" },
   read_library_section: { category: "research", label: "read_section" },
   "search-past-chats": { category: "research", label: "search-past-chats" },
@@ -259,6 +259,8 @@ const RETIRED_CHAT_TOOL_DISPLAY = {
     category: "research",
     label: "search-across-matters",
   },
+  // `search_memory` under its earlier name.
+  "search-memory": { category: "research", label: "search-memory" },
 } as const satisfies Record<string, ChatToolDisplay>;
 
 /**
@@ -293,10 +295,23 @@ const HARNESS_CHAT_TOOL_DISPLAY = {
   local_browser: { category: "research", label: "use-browser" },
 } as const satisfies Record<string, ChatToolDisplay>;
 
+/**
+ * Tools stella desktop answers itself among a run's stella tools, stored
+ * under the name a tool outside the registry keeps (`mcpToolCallName` in
+ * `@stll/agent-engine`, whose tests hold the two names together).
+ */
+const DESKTOP_CHAT_TOOL_DISPLAY = {
+  mcp__stella__copy_documents_to_folder: {
+    category: "computation",
+    label: "copy_documents_to_folder",
+  },
+} as const satisfies Record<`mcp__${string}`, ChatToolDisplay>;
+
 const CHAT_TOOL_DISPLAY = {
   ...BUILT_IN_CHAT_TOOL_DISPLAY,
   ...RETIRED_CHAT_TOOL_DISPLAY,
   ...HARNESS_CHAT_TOOL_DISPLAY,
+  ...DESKTOP_CHAT_TOOL_DISPLAY,
 } as const;
 
 /** A step a coding agent on the member's computer took itself. */
@@ -305,7 +320,8 @@ export type HarnessChatToolName = keyof typeof HARNESS_CHAT_TOOL_DISPLAY;
 /** A tool no longer registered whose calls stored threads still carry. */
 export type RetiredChatToolName = keyof typeof RETIRED_CHAT_TOOL_DISPLAY;
 
-/** A tool name this module knows, current, retired or the local agent's. */
+/** A tool name this module knows, current, retired, the local agent's or the
+ *  desktop's. */
 export type KnownChatToolName = keyof typeof CHAT_TOOL_DISPLAY;
 
 /** The fallback for a tool no surface knows, an external one included. */
@@ -556,6 +572,7 @@ const RESEARCH_TOOL_READ_AREA = {
   "search-all-past-chats": "chats",
   "search-chat-history": "chats",
   "search-memory": null,
+  search_memory: null,
   search_library: "other",
   read_library_section: "other",
   "search-past-chats": "chats",

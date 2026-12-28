@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
 import { getColumnTable, getTableName, is, SQL } from "drizzle-orm";
-import { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import { getTableConfig, PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,7 @@ import {
 import * as agentAuthSchema from "@/api/db/agent-auth-schema";
 import * as authSchema from "@/api/db/auth-schema";
 import * as schema from "@/api/db/schema";
+import type { IsOfChat } from "@/api/lib/account-deletion-steps";
 import * as holdRules from "@/api/lib/workspaces/legal-holds/holds";
 import { readLegalHoldReads } from "@/api/tests/pglite-schema";
 
@@ -106,6 +107,93 @@ const PROTECTED_TABLES: ReadonlySet<string> = new Set([
   ...RETAINED_THROUGH_OTHERS,
 ]);
 
+const columnKey = (column: PgColumn): string =>
+  JSON.stringify([getTableName(getColumnTable(column)), column.name]);
+
+/**
+ * The tables whose every row is a chat or belongs to one, as `IsOfChat` says
+ * for the types: a column that is never null and holds a chat's id. The keys
+ * say which columns do, each leading to `chat_threads.id`, through another
+ * table's key or directly.
+ */
+const chatOwnedTables = (): string[] => {
+  const tables = Object.entries(schema).flatMap(([name, value]) =>
+    is(value, PgTable) ? [{ ...getTableConfig(value), name }] : [],
+  );
+  const links = tables
+    .flatMap(({ foreignKeys }) => foreignKeys)
+    .flatMap((key) => {
+      const { columns, foreignColumns } = key.reference();
+      return columns.map((column, index) => ({
+        from: columnKey(column),
+        to: columnKey(
+          foreignColumns.at(index) ?? panic("A key pairs its columns"),
+        ),
+      }));
+    });
+  const ofChat = new Set([columnKey(schema.chatThreads.id)]);
+  let known = 0;
+  while (known !== ofChat.size) {
+    known = ofChat.size;
+    for (const { from, to } of links) {
+      if (ofChat.has(to)) {
+        ofChat.add(from);
+      }
+    }
+  }
+  return tables.flatMap(({ columns, name }) =>
+    columns.some((column) => column.notNull && ofChat.has(columnKey(column)))
+      ? [name]
+      : [],
+  );
+};
+const CHAT_OWNED_TABLES: ReadonlySet<string> = new Set(chatOwnedTables());
+
+type SchemaTables = {
+  [
+    Name in keyof typeof schema as (typeof schema)[Name] extends PgTable
+      ? Name
+      : never
+  ]: (typeof schema)[Name];
+};
+type TableOfChat = {
+  [Name in keyof SchemaTables]: SchemaTables[Name] extends PgTable
+    ? IsOfChat<SchemaTables[Name]> extends true
+      ? Name
+      : never
+    : never;
+}[keyof SchemaTables];
+/** What `IsOfChat` answers: the compiler refuses a table too many or too few. */
+const CHAT_OWNED_BY_TYPE = {
+  chatCommandReceipts: true,
+  chatLimitReminders: true,
+  chatMessageRevisions: true,
+  chatMessageRewrites: true,
+  chatMessageSearchDocuments: true,
+  chatMessages: true,
+  chatQueueHolds: true,
+  chatQueuedMessages: true,
+  chatSecrets: true,
+  chatSubagentRuns: true,
+  chatThreadCompactions: true,
+  chatThreadNames: true,
+  chatThreadReaderStates: true,
+  chatThreadSearchDocuments: true,
+  chatThreadSearchPreviewPassages: true,
+  chatThreadShares: true,
+  chatThreads: true,
+  chatTurns: true,
+  fileChatThreads: true,
+  outboundActions: true,
+  templateChatThreads: true,
+  userFiles: true,
+} as const satisfies Record<TableOfChat, true>;
+/** Tables whose key leads to a chat although the column has no id type. */
+const CHAT_OWNED_BY_KEY_ALONE = [
+  "chatLocalRunStepContents",
+  "desktopRunnerFolderRestores",
+];
+
 /** The tables whose columns a rule reads from the statement it stands in. */
 const columnTables = (chunk: unknown): string[] => {
   if (is(chunk, SQL)) {
@@ -146,30 +234,134 @@ const DATABASE_HANDLE = /^(?:tx|db|trx|database|transaction)$|(?:Db|Tx)$/u;
 const STORAGE_DELETIONS = new Set([
   "deleteOrganizationFileWithSignal",
   "deleteOrganizationFilesWithSignal",
+  "deleteUnheldOrganizationFiles",
   "deleteS3Keys",
   "deleteS3Objects",
   "deleteS3ObjectWithSignal",
   "deleteCorpusS3ObjectOnce",
+  "deletePublishedUploadCopy",
   "deleteObject",
   "deleteObjects",
 ]);
-const HOLD_CHECKS = new Set([
-  "heldContactIds",
-  "requireNoHold",
-  "heldMatterIdsForAccount",
+/**
+ * The calls that delete an object without asking a hold. No exception of a
+ * module covers one: a matter's object goes through the checked owner
+ * (`delete-organization-file.ts`), and the modules that may not are below.
+ */
+const UNCHECKED_STORAGE_DELETIONS: ReadonlySet<string> = new Set([
+  "deleteS3ObjectWithSignal",
+  "deleteCorpusS3ObjectOnce",
+  "deletePublishedUploadCopy",
 ]);
+/** The name the census gives a delete on the storage client itself. */
+const STORAGE_CLIENT_DELETE = "storageClient";
+const deletesUnchecked = (name: string): boolean =>
+  UNCHECKED_STORAGE_DELETIONS.has(name) || name === STORAGE_CLIENT_DELETE;
+const UNCHECKED_STORAGE_EXCEPTIONS = new Map([
+  ["lib/s3.ts", "Defines the raw transport primitives."],
+  [
+    "lib/files/delete-organization-file.ts",
+    "The checked owner: it deletes only what the hold rule let go in the same transaction.",
+  ],
+  [
+    "lib/uploads/staged-object-deletion.ts",
+    "Deletes the staged copy of a finalized upload; a hold keeps the published document, which holds the same bytes.",
+  ],
+  [
+    "lib/email/inbound/ses.ts",
+    "Deletes a consumed inbound envelope from the mail bucket; the matter's copy has its own key.",
+  ],
+  [
+    "lib/health/readiness.ts",
+    "Deletes only the dedicated RAW_SOURCE_READINESS_KEY health probe object.",
+  ],
+  [
+    "lib/legal-search/corpus-address-holds.ts",
+    "Deletes public legal-corpus packs, which belong to no tenant matter.",
+  ],
+  [
+    "lib/legal-search/raw-source-storage.ts",
+    "Deletes public legal-corpus raw sources, which belong to no tenant matter.",
+  ],
+  [
+    "lib/legal-search/cz-isir-attachment-raw-sweep.ts",
+    "Deletes raw attachments of public proceedings, which belong to no tenant matter.",
+  ],
+  [
+    "handlers/case-law/ingestion/cz-isir-proceeding-removal.ts",
+    "Deletes raw sources of public proceedings, which belong to no tenant matter.",
+  ],
+]);
+/**
+ * An unchecked delete a module above exports for one caller. The exception
+ * covers that call only, no other unchecked delete of the caller.
+ */
+const UNCHECKED_STORAGE_CALLERS = new Map([
+  [
+    "deletePublishedUploadCopy",
+    {
+      path: "handlers/uploads/update.ts",
+      reason:
+        "Finalize deletes the staged copy once the document that holds the same bytes is published.",
+    },
+  ],
+]);
+const uncheckedExceptionCovers = (path: string, name: string): boolean => {
+  const caller = UNCHECKED_STORAGE_CALLERS.get(name);
+  return caller === undefined
+    ? UNCHECKED_STORAGE_EXCEPTIONS.has(path) && deletesUnchecked(name)
+    : caller.path === path;
+};
+const HOLD_CHECKS = new Set(["heldContactIds", "requireNoHold"]);
 /**
  * Checks a domain module makes for its own deletes: each takes the fence,
  * reads the `...Held` rule after it, and says what the delete must keep.
+ * Each takes the chat's row with the fence.
  */
 const DOMAIN_HOLD_CHECKS = new Map([
   ["chatRewriteKeepingOnTx", "/chat/thread-shares/rewrites"],
 ]);
 /** The calls that take the fence without checking a target. */
 const HOLD_FENCES = new Set([
+  "lockAccountHoldFences",
   "lockLegalHoldOrganization",
   "lockOrganizationForWholeOrganizationWork",
+  "shareDepartingOrganizationFence",
   "shareLegalHoldFences",
+]);
+/**
+ * The calls that hold a chat's row for the rest of the transaction, or stop
+ * unless the caller does. What a chat drew on is written under its row, so a
+ * deletion of the chat, or of what belongs to it, holds the row before it
+ * reads the hold: the check then covers all the chat ever held.
+ */
+const CHAT_ROW_LOCKS = new Set([
+  "lockChatThreadForHistoryRewrite",
+  "lockChatThreadForTurnOnTx",
+  "lockChatThreadWithLegalHoldFence",
+  "lockChatThreadsBeforeMatterOnTx",
+  "lockChatThreadsNoWaitOnTx",
+  "lockIdleChatThreadsOnTx",
+  "requireChatThreadRow",
+]);
+/** The deletes of what is a chat's that need no row, by module and function. */
+const CHAT_ROW_EXCEPTIONS = new Map([
+  [
+    "lib/member-assignment-offboarding.ts#clearMemberConnectorAuthorization",
+    "Deletes only the outbound actions that never left, which no hold retains, whatever their chat drew on.",
+  ],
+  [
+    "lib/organization-storage-teardown.ts#completeOrganizationDeletion",
+    "Any active hold of the organization refuses its deletion, whatever a chat in it drew on.",
+  ],
+  [
+    "lib/review-organization/reset-scope.ts#sweepReviewOrganization",
+    "Any active hold of the organization refuses its reset, whatever a chat in it drew on.",
+  ],
+  [
+    "scripts/seed-dev.ts#seed",
+    "Development fixture replacement operates only on disposable seeded data.",
+  ],
 ]);
 // Each entry names the concrete ownership boundary that permits this module's
 // deletions. The reverse census removes exceptions when their call sites vanish.
@@ -196,7 +388,7 @@ const EXCEPTIONS = new Map([
   ],
   [
     "lib/files/delete-organization-file.ts",
-    "Canonical file deletion owner performs its legal-hold check in the surrounding transaction callback.",
+    "The guarded organization-file deletion owner itself; its other entry points call the checked one.",
   ],
   [
     "lib/files/organization-file-usage.ts",
@@ -223,26 +415,6 @@ const EXCEPTIONS = new Map([
     "Internal library source objects are organization-wide reference books, not matter evidence subject to litigation holds.",
   ],
   [
-    "lib/account-deletion-steps.ts",
-    "The account deletion caller computes heldMatterIdsForAccount inside the same transaction and passes retained matter ids to selective erasure; held sources are excluded from row and storage cleanup.",
-  ],
-  [
-    "handlers/uploads/delete.ts",
-    "Deletes only tmpUploadKeys and legacyTmpUploadKey staging objects; persistent matter and entity copies have separate final keys.",
-  ],
-  [
-    "handlers/uploads/update.ts",
-    "Failed upload replacement deletes only tmpUploadKeys and legacyTmpUploadKey staging objects, before publication as persistent matter content.",
-  ],
-  [
-    "handlers/contacts/extract-procuracao.ts",
-    "Deletes the one-use extraction staging upload after extracted output is finalized; persistent matter content has separate final keys.",
-  ],
-  [
-    "lib/s3.ts",
-    "Raw transport primitive; tenant callers use the guarded organization-file deletion owner; corpus objects are public-law data.",
-  ],
-  [
     "lib/files/utils.ts",
     "Both batch deletion adapters delegate to the guarded organization-file deletion owner.",
   ],
@@ -257,18 +429,6 @@ const EXCEPTIONS = new Map([
   [
     "lib/legal-search/corpus-storage.ts",
     "Deletes public legal-corpus objects, which have no tenant matter or entity ownership.",
-  ],
-  [
-    "lib/legal-search/corpus-address-holds.ts",
-    "Deletes public legal-corpus packs, which have no tenant matter or entity ownership.",
-  ],
-  [
-    "lib/legal-search/raw-source-storage.ts",
-    "Deletes public legal-corpus raw sources, which have no tenant matter or entity ownership.",
-  ],
-  [
-    "lib/health/readiness.ts",
-    "Deletes only the dedicated RAW_SOURCE_READINESS_KEY health probe object.",
   ],
   [
     "lib/account-export/queue.ts",
@@ -287,6 +447,14 @@ const EXCEPTIONS = new Map([
     "Failed publication object cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
+    "handlers/entities/unsaved-copies/keep.ts",
+    "Failed copy storage delegates to deleteOrganizationFileWithSignal after the object writer releases its intent.",
+  ],
+  [
+    "lib/entities/unsaved-document-copies.ts",
+    "Both callers of endUnsavedCopy lock the organization's hold fence and requireNoHold on the document in that transaction before ending the exact copy.",
+  ],
+  [
     "handlers/entities/upload.ts",
     "Failed upload object cleanup delegates to the guarded organization-file deletion owner.",
   ],
@@ -296,7 +464,7 @@ const EXCEPTIONS = new Map([
   ],
   [
     "handlers/entities/finalize-desktop-edit-session.ts",
-    "Failed edit object cleanup delegates to the guarded organization-file deletion owner; local filesystem fallback removes unpublished temporary objects.",
+    "Edit object cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
     "handlers/entities/copy-utils.ts",
@@ -311,8 +479,8 @@ const EXCEPTIONS = new Map([
     "Failed collaboration snapshot cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
-    "lib/uploads/file-comparison/sweep.ts",
-    "Expired comparison staging object cleanup delegates to the guarded organization-file deletion owner.",
+    "lib/uploads/staged-object-deletion.ts",
+    "Staged object cleanup (comparisons, uploads and files to read contacts from) delegates to the guarded organization-file deletion owner.",
   ],
   [
     "lib/uploads/promote-tmp-object.ts",
@@ -360,7 +528,7 @@ const EXCEPTIONS = new Map([
   ],
   [
     "handlers/reports/report-export-queue.ts",
-    "Deletes a generated report export its writer left unpublished (exports/ keys), not the retained matter sources it was generated from; the key has no organization prefix, so no hold applies.",
+    "Unpublished report cleanup delegates to the guarded organization-file deletion owner, which knows an export as a copy no hold keeps.",
   ],
 ]);
 
@@ -390,11 +558,15 @@ const COMPUTED_TABLE_EXCEPTIONS = new Map([
 const CALLER_FENCED = new Map([
   [
     "lib/account-deletion-steps.ts",
-    "The account deletion takes every fence of the member's organizations in heldMatterIdsForAccount before its first step.",
+    "The account deletion takes every fence of the member's organizations in lockAccountHoldFences before its first step.",
   ],
   [
     "lib/auth-artifacts.ts",
-    "The member removal shares its organization's fence as its first statement; the account deletion takes every fence in heldMatterIdsForAccount.",
+    "The member removal shares its organization's fence before its first delete; the account deletion takes every fence in lockAccountHoldFences.",
+  ],
+  [
+    "lib/member-assignment-offboarding.ts",
+    "The member removal shares its organization's fence before its first delete.",
   ],
   [
     "lib/workspaces/legal-holds/matter-derived-records.ts",
@@ -402,8 +574,22 @@ const CALLER_FENCED = new Map([
   ],
 ]);
 
+/**
+ * The module's one function its hold-governed deletes run through, which
+ * checks what the caller fenced. A delete there outside it is uncovered.
+ */
+const DELETE_OWNERS = new Map([
+  ["lib/account-deletion-steps.ts", "holdGovernedRows"],
+]);
+
 type Deletion = {
   location: string;
+  /** The top-level function or constant the delete is in. */
+  within: string | undefined;
+  /** A delete of what is a chat's, whose row no call holds before the hold is read. */
+  unheldChat: boolean;
+  /** The calls the delete is, or is chained into, an argument of. */
+  passedTo: string[];
   guarded: boolean;
   /** Whether it excludes held rows, but no fence precedes it here. */
   unfenced: boolean;
@@ -422,6 +608,7 @@ const censusSource = (
   const imports = new Map<string, string>();
   const ownerChecks = new Set<string>();
   const fenceCalls = new Set<string>();
+  const chatRowCalls = new Set<string>();
   /** Each imported hold predicate, by its local name. */
   const heldPredicates = new Map<string, string>();
   for (const statement of topLevelImports(program)) {
@@ -433,6 +620,15 @@ const censusSource = (
         statement.source.value.endsWith(domainModule)
       ) {
         ownerChecks.add(local);
+        chatRowCalls.add(local);
+      }
+      if (
+        CHAT_ROW_LOCKS.has(imported) &&
+        /\/(?:db\/aggregate-lock|legal-holds\/holds)$/u.test(
+          statement.source.value,
+        )
+      ) {
+        chatRowCalls.add(local);
       }
       if (!statement.source.value.includes("/legal-holds/")) {
         continue;
@@ -480,6 +676,19 @@ const censusSource = (
         : undefined,
     );
   });
+  /** The names that hold the storage client: `const s3 = getS3()`. */
+  const storageClients = new Set<string>();
+  walk(program, (node) => {
+    if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.init?.type === "CallExpression" &&
+      node.init.callee.type === "Identifier" &&
+      (imports.get(node.init.callee.name) ?? node.init.callee.name) === "getS3"
+    ) {
+      storageClients.add(node.id.name);
+    }
+  });
   const canonicalName = (expression: Node): string | undefined => {
     const node =
       expression.type === "ChainExpression"
@@ -497,8 +706,24 @@ const censusSource = (
   };
   /** Where each transaction first checks a hold. */
   const checkedFrom = new Map<Node, number>();
+  /** Every place each transaction checks a hold. */
+  const checks = new Map<Node, number[]>();
+  /** Where each transaction first holds a chat's row. */
+  const chatRowsFrom = new Map<Node, number>();
   /** Where each transaction first takes a hold fence. */
   const fencedFrom = new Map<Node, number>();
+  /** Whether `node` is the `try` of `Result.tryPromise`, which runs in place. */
+  const runsInPlace = (node: Node): boolean => {
+    const property = parents.get(node);
+    const options = property && parents.get(property);
+    const call = options && parents.get(options);
+    return (
+      property?.type === "Property" &&
+      canonicalName(property.key) === "try" &&
+      call?.type === "CallExpression" &&
+      canonicalName(call.callee) === "tryPromise"
+    );
+  };
   const transactionOwner = (node: Node): Node => {
     let nearestFunction: Node | undefined;
     for (const current of ancestorsOf(node, parents)) {
@@ -509,7 +734,7 @@ const censusSource = (
       ) {
         return current;
       }
-      if (!isFunctionLike(current)) {
+      if (!isFunctionLike(current) || runsInPlace(current)) {
         continue;
       }
       nearestFunction ??= current;
@@ -540,6 +765,11 @@ const censusSource = (
     }
     if (ownerChecks.has(node.callee.name)) {
       startsFrom(checkedFrom, node);
+      const owner = transactionOwner(node);
+      checks.set(owner, [...(checks.get(owner) ?? []), node.start]);
+    }
+    if (chatRowCalls.has(node.callee.name)) {
+      startsFrom(chatRowsFrom, node);
     }
     if (fenceCalls.has(node.callee.name)) {
       startsFrom(fencedFrom, node);
@@ -638,6 +868,42 @@ const censusSource = (
     }
     return false;
   };
+  /** Up to the statement: a call in the same expression only. */
+  const receivingCalls = (node: Node): string[] => {
+    const calls: string[] = [];
+    const passed = new Set([node]);
+    for (const current of ancestorsOf(node, parents)) {
+      if (isFunctionLike(current)) {
+        break;
+      }
+      if (current.type === "CallExpression" && !passed.has(current.callee)) {
+        calls.push(canonicalName(current.callee) ?? COMPUTED_TABLE);
+      }
+      passed.add(current);
+    }
+    return calls;
+  };
+  /** Whether the chat's row is held before the last check ahead of `node`. */
+  const holdsChatRow = (node: Node): boolean => {
+    const owner = transactionOwner(node);
+    const lastCheck = checks.get(owner)?.findLast((at) => at < node.start);
+    const heldFrom = chatRowsFrom.get(owner);
+    // A domain's check takes the row itself, so the two may be one call.
+    return heldFrom !== undefined && heldFrom <= (lastCheck ?? node.start);
+  };
+  const topLevelName = (node: Node): string | undefined => {
+    let name: string | undefined;
+    for (const current of ancestorsOf(node, parents)) {
+      if (
+        (current.type === "VariableDeclarator" ||
+          current.type === "FunctionDeclaration") &&
+        current.id?.type === "Identifier"
+      ) {
+        name = current.id.name;
+      }
+    }
+    return name;
+  };
   const deletions: Deletion[] = [];
   const recordDeletion = ({
     node,
@@ -652,11 +918,23 @@ const censusSource = (
     const fenced = follows(fencedFrom, node);
     deletions.push({
       location: `${locate(node.start).line}:${name}`,
+      within: topLevelName(node),
+      unheldChat: CHAT_OWNED_TABLES.has(name) && !holdsChatRow(node),
+      passedTo: receivingCalls(node),
       guarded: checked || (excludesHeld && fenced),
       unfenced: !checked && excludesHeld && !fenced,
-      exemptible: !neverExempt(name),
+      exemptible: !neverExempt(name) && !deletesUnchecked(name),
     });
   };
+  // A raw delete handed on by name (`deleteObject = deleteS3ObjectWithSignal`)
+  // runs elsewhere, so its import is what the census records.
+  for (const statement of topLevelImports(program)) {
+    for (const { imported } of namedImports(statement)) {
+      if (UNCHECKED_STORAGE_DELETIONS.has(imported)) {
+        recordDeletion({ node: statement, name: imported });
+      }
+    }
+  }
   /** Record a row deletion, unless it names a table no hold concerns. */
   const recordRowDeletion = ({
     table,
@@ -738,10 +1016,16 @@ const censusSource = (
         name === "delete" &&
         callee.type === "MemberExpression" &&
         !callee.computed &&
-        callee.object.type === "CallExpression" &&
-        canonicalName(callee.object.callee) === "getS3";
+        ((callee.object.type === "CallExpression" &&
+          canonicalName(callee.object.callee) === "getS3") ||
+          (callee.object.type === "Identifier" &&
+            storageClients.has(callee.object.name)));
       if (storageDeletion || sdkDeletion || bunStorageDeletion) {
-        recordDeletion({ node, name });
+        recordDeletion({
+          node,
+          name:
+            sdkDeletion || bunStorageDeletion ? STORAGE_CLIENT_DELETE : name,
+        });
       } else if (
         name === "delete" &&
         argument !== undefined &&
@@ -838,20 +1122,42 @@ const mayDelete = (source: string): boolean =>
     (name) => source.includes(name),
   );
 
+/** The name in a deletion's `line:name` location. */
+const nameAt = (location: string): string =>
+  location.slice(location.indexOf(":") + 1);
+
 const uncoveredModule = (path: string, source: string): string[] => {
   const excepted = EXCEPTIONS.has(path);
   const computedExcepted = COMPUTED_TABLE_EXCEPTIONS.has(path);
   const callerFenced = CALLER_FENCED.has(path);
+  const owner = DELETE_OWNERS.get(path);
   return censusSource(source, path)
     .deletions.filter(
-      ({ exemptible, guarded, location, unfenced }) =>
-        !guarded &&
-        !(callerFenced && unfenced) &&
-        !(excepted && exemptible) &&
-        !(computedExcepted && location.endsWith(`:${COMPUTED_TABLE}`)),
+      ({ exemptible, guarded, location, passedTo, unfenced }) =>
+        (owner !== undefined && unfenced && !passedTo.includes(owner)) ||
+        (!guarded &&
+          !(callerFenced && unfenced) &&
+          !(excepted && exemptible) &&
+          !uncheckedExceptionCovers(path, nameAt(location)) &&
+          !(computedExcepted && location.endsWith(`:${COMPUTED_TABLE}`))),
     )
     .map(({ location }) => `${path}:${location}`);
 };
+
+/**
+ * The deletes of chats, and of what belongs to one, where nothing holds the
+ * chat's row before the hold is read. One that runs through its module's owner is held there (`holdGovernedRows`).
+ */
+const unheldChatDeletes = (path: string, source: string) =>
+  censusSource(source, path)
+    .deletions.filter(
+      ({ passedTo, unheldChat }) =>
+        unheldChat && !passedTo.includes(DELETE_OWNERS.get(path) ?? ""),
+    )
+    .map(({ location, within }) => ({
+      location: `${path}:${location}`,
+      owner: `${path}#${within ?? "module"}`,
+    }));
 
 // Test modules and isolated fixture helpers own disposable test databases;
 // production script modules remain in the census alongside application code.
@@ -929,6 +1235,39 @@ describe("legal hold deletion path census", () => {
     `,
       ),
     ).toEqual([]);
+  });
+
+  test.each([
+    'import { deleteS3ObjectWithSignal } from "@/api/lib/s3"; await deleteS3ObjectWithSignal(key, signal);',
+    'import { deleteS3ObjectWithSignal as erase } from "@/api/lib/s3"; const run = ({ remove = erase }) => remove(key);',
+    "await getS3().delete(key);",
+    "const s3 = getS3(); await s3.delete(key);",
+    "await client.send(new DeleteObjectCommand({ Bucket, Key }));",
+  ])(
+    "no module exception covers a storage delete that asks no hold: %s",
+    (statement) => {
+      const path = "handlers/uploads/update.ts";
+      const excepted = "lib/files/utils.ts";
+      expect(EXCEPTIONS.has(excepted)).toBe(true);
+      expect(uncoveredModule(path, statement).length).toBeGreaterThan(0);
+      expect(uncoveredModule(excepted, statement).length).toBeGreaterThan(0);
+      expect(
+        uncoveredModule("lib/uploads/staged-object-deletion.ts", statement),
+      ).toEqual([]);
+    },
+  );
+
+  test("only its one caller may delete the staged copy of a published upload", () => {
+    const source =
+      'import { deletePublishedUploadCopy } from "@/api/lib/uploads/staged-object-deletion"; await deletePublishedUploadCopy(key);';
+    expect(uncoveredModule("handlers/uploads/update.ts", source)).toEqual([]);
+    for (const path of [
+      "handlers/uploads/delete.ts",
+      "lib/files/utils.ts",
+      "lib/uploads/staged-object-deletion.ts",
+    ]) {
+      expect(uncoveredModule(path, source).length, path).toBeGreaterThan(0);
+    }
   });
 
   test("comments and unused imports cannot satisfy a hold check", () => {
@@ -1072,9 +1411,17 @@ describe("legal hold deletion path census", () => {
       aiMemoryHeld: "aiMemories",
       chatSubagentRunHeld: "chatSubagentRuns",
       chatThreadHeld: "chatThreads",
+      desktopEditHandoffHeld: "desktopEditHandoffs",
+      desktopEditSessionHeld: "desktopEditSessions",
+      fileChatThreadHeld: "fileChatThreads",
+      folioCollabRoomHeld: "folioCollabRooms",
       matterHeld: "workspaces",
+      outboundActionHeld: "outboundActions",
       pdfSigningSessionHeld: "pdfSigningSessions",
+      pendingUploadHeld: "pendingUploads",
       skillBlindTestHeld: "skillBlindTests",
+      unsavedCopyHeld: "unsavedDocumentCopies",
+      userFileHeld: "userFiles",
     });
   });
 
@@ -1083,9 +1430,10 @@ describe("legal hold deletion path census", () => {
       "await tx.execute(sql`DELETE FROM workspace_contacts WHERE id = " +
       "$" +
       "{id}`);";
-    expect(censusSource(source).deletions).toEqual([
+    expect(censusSource(source).deletions).toMatchObject([
       {
         location: "1:workspaceContacts",
+        passedTo: ["execute"],
         guarded: false,
         unfenced: false,
         exemptible: true,
@@ -1189,6 +1537,94 @@ describe("legal hold deletion path census", () => {
     }
   });
 
+  test("an account deletion step's delete goes through the module's one owner", () => {
+    const path = "lib/account-deletion-steps.ts";
+    const remove =
+      "tx.delete(aiMemories).where(not(aiMemoryHeld)).returning(columns)";
+    for (const [statement, uncovered] of [
+      [`holdGovernedRows(${remove}, options)`, []],
+      [`queueDeletedObjects(holdGovernedRows(${remove}, options), keys)`, []],
+      [remove, [`${path}:2:aiMemories`]],
+      [`queueDeletedObjects(${remove}, keys)`, [`${path}:2:aiMemories`]],
+    ] as const) {
+      expect(
+        uncoveredModule(
+          path,
+          `import { aiMemoryHeld } from "@/api/lib/workspaces/legal-holds/holds";\nawait ${statement};`,
+        ),
+        statement,
+      ).toEqual([...uncovered]);
+    }
+  });
+
+  test("a chat's delete holds its row before the hold is read", () => {
+    const path = "handlers/chat/fixture.ts";
+    const lock = "await lockChatThreadForTurnOnTx({ threadId, tx });";
+    const inPlace =
+      "await Result.tryPromise({ try: async () => await lockChatThreadsNoWaitOnTx({ threadIds, tx }) });";
+    const later = `const lockLater = async () => { ${lock} };`;
+    const check = "await requireNoHold({ tx, organizationId, target });";
+    const remove = "await tx.delete(chatThreads).where(where);";
+    for (const [body, held] of [
+      [`${lock} ${check} ${remove}`, true],
+      [`${inPlace} ${check} ${remove}`, true],
+      [`${check} ${lock} ${check} ${remove}`, true],
+      [`${lock} ${remove}`, true],
+      [`${check} ${remove}`, false],
+      [`${check} ${lock} ${remove}`, false],
+      [`${check} ${remove} ${lock}`, false],
+      [`${later} ${check} ${remove}`, false],
+    ] as const) {
+      expect(
+        unheldChatDeletes(
+          path,
+          `import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+           import { lockChatThreadForTurnOnTx, lockChatThreadsNoWaitOnTx } from "@/api/lib/db/aggregate-lock";
+           export const remove = async (tx) => { ${body} };`,
+        ).map(({ owner }) => owner),
+        body,
+      ).toEqual(held ? [] : [`${path}#remove`]);
+    }
+  });
+
+  test("the schema keys and the types name the same tables of a chat", () => {
+    expect([...CHAT_OWNED_TABLES].toSorted()).toEqual(
+      [
+        ...Object.keys(CHAT_OWNED_BY_TYPE),
+        ...CHAT_OWNED_BY_KEY_ALONE,
+      ].toSorted(),
+    );
+  });
+
+  test("a delete of what belongs to a chat holds the chat's row too", () => {
+    const path = "handlers/chat/fixture.ts";
+    const check = "await requireNoHold({ tx, organizationId, target });";
+    for (const table of ["userFiles", "chatSubagentRuns", "chatMessages"]) {
+      const remove = `await tx.delete(${table}).where(where);`;
+      for (const [body, held] of [
+        [`requireChatThreadRow(tx, threadId); ${check} ${remove}`, true],
+        [`await chatRewriteKeepingOnTx({ tx }); ${remove}`, true],
+        [
+          `await withSkipLockedBatch({ prepare: async (tx) => { await lockIdleChatThreadsOnTx({ threadIds, tx }); }, run: async (tx) => { ${remove} } });`,
+          true,
+        ],
+        [`${check} ${remove}`, false],
+        [`${check} requireChatThreadRow(tx, threadId); ${remove}`, false],
+      ] as const) {
+        expect(
+          unheldChatDeletes(
+            path,
+            `import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+             import { chatRewriteKeepingOnTx } from "@/api/handlers/chat/thread-shares/rewrites";
+             import { lockIdleChatThreadsOnTx, requireChatThreadRow } from "@/api/lib/db/aggregate-lock";
+             export const remove = async (tx) => { ${body} };`,
+          ).map(({ owner }) => owner),
+          `${table}: ${body}`,
+        ).toEqual(held ? [] : [`${path}#remove`]);
+      }
+    }
+  });
+
   test("a derived record's delete comes after the fence, in the same transaction", () => {
     const path = "lib/scheduler/tasks/fixture.ts";
     const remove = "await tx.delete(aiMemories).where(not(aiMemoryHeld));";
@@ -1226,8 +1662,11 @@ describe("legal hold deletion path census", () => {
   test("every production deletion module checks holds or names its guarded boundary", async () => {
     const uncovered: string[] = [];
     const exercisedExceptions = new Set<string>();
+    const uncheckedStorageModules = new Set<string>();
+    const uncheckedStorageCalls = new Set<string>();
     const computedTableModules = new Set<string>();
     const callerFencedModules = new Set<string>();
+    const unheldChats = new Set<string>();
     for (const [root, directory] of Object.entries(SOURCE_ROOTS)) {
       for await (const relativePath of new Glob("**/*.{ts,tsx}").scan({
         cwd: directory,
@@ -1243,8 +1682,20 @@ describe("legal hold deletion path census", () => {
           continue;
         }
         const census = censusSource(source, relativePath);
-        if (census.deletions.length > 0 && EXCEPTIONS.has(path)) {
+        if (
+          census.deletions.some(({ exemptible }) => exemptible) &&
+          EXCEPTIONS.has(path)
+        ) {
           exercisedExceptions.add(path);
+        }
+        for (const name of census.deletions.map(({ location }) =>
+          nameAt(location),
+        )) {
+          if (UNCHECKED_STORAGE_CALLERS.has(name)) {
+            uncheckedStorageCalls.add(name);
+          } else if (deletesUnchecked(name)) {
+            uncheckedStorageModules.add(path);
+          }
         }
         if (
           census.deletions.some(
@@ -1261,11 +1712,24 @@ describe("legal hold deletion path census", () => {
           callerFencedModules.add(path);
         }
         uncovered.push(...uncoveredModule(path, source));
+        for (const { location, owner } of unheldChatDeletes(path, source)) {
+          if (CHAT_ROW_EXCEPTIONS.has(owner)) {
+            unheldChats.add(owner);
+          } else {
+            uncovered.push(location);
+          }
+        }
       }
     }
     expect(uncovered, uncovered.join("\n")).toEqual([]);
     expect([...EXCEPTIONS.keys()].toSorted()).toEqual(
       [...exercisedExceptions].toSorted(),
+    );
+    expect([...UNCHECKED_STORAGE_EXCEPTIONS.keys()].toSorted()).toEqual(
+      [...uncheckedStorageModules].toSorted(),
+    );
+    expect([...UNCHECKED_STORAGE_CALLERS.keys()].toSorted()).toEqual(
+      [...uncheckedStorageCalls].toSorted(),
     );
     expect([...COMPUTED_TABLE_EXCEPTIONS.keys()].toSorted()).toEqual(
       [...computedTableModules].toSorted(),
@@ -1273,10 +1737,16 @@ describe("legal hold deletion path census", () => {
     expect([...CALLER_FENCED.keys()].toSorted()).toEqual(
       [...callerFencedModules].toSorted(),
     );
+    expect([...CHAT_ROW_EXCEPTIONS.keys()].toSorted()).toEqual(
+      [...unheldChats].toSorted(),
+    );
     for (const reason of [
       ...EXCEPTIONS.values(),
+      ...UNCHECKED_STORAGE_EXCEPTIONS.values(),
+      ...[...UNCHECKED_STORAGE_CALLERS.values()].map(({ reason: why }) => why),
       ...COMPUTED_TABLE_EXCEPTIONS.values(),
       ...CALLER_FENCED.values(),
+      ...CHAT_ROW_EXCEPTIONS.values(),
     ]) {
       expect(reason.trim().length).toBeGreaterThan(30);
     }

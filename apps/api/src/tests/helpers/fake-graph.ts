@@ -3,7 +3,7 @@
  * on `If-None-Match`, the item's content, a content write through an upload
  * session guarded by `If-Match`, and in a folder a read of a child by name
  * and a new file through an upload session that fails on a taken name.
- * Install its `fetch` with `withTestFetch`. Anything else it is sent fails
+ * Install its `fetch` with `withOutboundTestFetch`. Anything else it is sent fails
  * the test.
  */
 import { panic } from "better-result";
@@ -653,6 +653,16 @@ export const createFakeGraph = () => {
     /** The live file named `name` in the folder, if there is one. */
     child: (driveId: string, parentId: string, name: string) =>
       childOf(driveId, parentId, name),
+    /** Every live item in the folder, with its id. */
+    children: (driveId: string, parentId: string) =>
+      [...items].flatMap(([key, item]) => {
+        const [itemDriveId, itemId = ""] = key.split("\n");
+        return itemDriveId === driveId &&
+          item.parentId === parentId &&
+          item.state !== "deleted"
+          ? [{ itemId, item }]
+          : [];
+      }),
     /** Uploads committed so far. */
     writes: () => writes,
     /** The item as SharePoint holds it now. */

@@ -1,8 +1,10 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
+import { assertProperty } from "@stll/property-testing";
 
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
@@ -226,6 +228,77 @@ describe("ingestPdfPages paragraph and heading segmentation", () => {
       );
     }
   });
+});
+
+/** After these a space without width marks where a word may break. */
+const BREAK_CHARACTERS = new Set(["-", "/"]);
+
+/** Helvetica's space, in thousandths of an em. */
+const SPACE_WIDTH = 278;
+/** A break mark in a line that was stretched to its full width. */
+const STRETCHED_MARK_WIDTH = 40;
+
+/** The text of each line, read from one book with a line on every page. */
+const readPrintedLines = async (printed: readonly string[]) => {
+  const pdf = new PdfFixture();
+  for (const line of printed) {
+    pdf
+      .addPage({ width: 600, height: 800 })
+      .operators(`BT /Helvetica 12 Tf 50 640 Td [${line}] TJ ET`);
+  }
+  const bytes = new Uint8Array(pdf.bytes()).buffer;
+  const book = (
+    await ingestPdfBook(testScannedFile({ bytes, mimeType: PDF_MIME_TYPE }))
+  ).unwrap();
+  return book.sections.flatMap(({ blocks }) =>
+    blocks.map(({ plainText }) => plainText),
+  );
+};
+
+test("library PDF space is dropped only without width after a break character", async () => {
+  // `( ) 278` prints a space and steps back over it, as a publisher marks a
+  // place a word may break. Half a space is still a gap a reader sees, and
+  // after anything but a hyphen or a slash joined words are the worse error.
+  const word = fc.constantFrom("Meadow", "clouds", "12", "34", "stop");
+  const part = fc.record({
+    text: word,
+    mark: fc.constantFrom("", "/", "-", ".", ",", ";", ":", "\\247"),
+    width: fc.constantFrom(
+      0,
+      STRETCHED_MARK_WIDTH,
+      SPACE_WIDTH / 2,
+      SPACE_WIDTH,
+    ),
+  });
+  const line = fc.record({
+    parts: fc.array(part, { minLength: 1, maxLength: 5 }),
+    last: word,
+  });
+  await assertProperty(
+    "library PDF space is dropped only without width after a break character",
+    // A book is read in a process of its own, so a run reads many lines.
+    fc.asyncProperty(
+      fc.array(line, { minLength: 10, maxLength: 20 }),
+      async (lines) => {
+        const printed = lines.map(({ parts, last }) => {
+          const words = parts.map(
+            ({ text, mark, width }) =>
+              `(${text}${mark}) ( ) ${String(SPACE_WIDTH - width)}`,
+          );
+          return `(Open) 0 ( ) 0 ${words.join(" ")} (${last}.)`;
+        });
+        const read = lines.map(({ parts, last }) => {
+          const words = parts.map(
+            ({ text, mark, width }) =>
+              `${text}${mark === "\\247" ? "§" : mark}${BREAK_CHARACTERS.has(mark) && width <= STRETCHED_MARK_WIDTH ? "" : " "}`,
+          );
+          return `Open ${words.join("")}${last}.`;
+        });
+        expect(await readPrintedLines(printed)).toEqual(read);
+      },
+    ),
+    { numRuns: 10 },
+  );
 });
 
 test("uses printed numerals only for consecutive runs in the same margin", async () => {

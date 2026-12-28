@@ -24,6 +24,7 @@ import { Temporal } from "@stll/time";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
@@ -68,6 +69,7 @@ import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { withdrawLinkedDecisions } from "@/api/tests/helpers/withdraw-linked-decisions";
 
 registerSharedPublisherGate();
 
@@ -350,19 +352,19 @@ if (!databaseUrl || !runPostgresTests) {
         fulltext: null,
         documentUrl: "https://example.test/waiting.pdf",
       });
-      await insertDecision({
+      const parsed = await insertDecision({
         caseNumber: `done-${suffix}`,
         fulltext: "already parsed",
         documentUrl: "https://example.test/done.pdf",
       });
       // Marked unavailable by an earlier run: empty, not null.
-      await insertDecision({
+      const unavailable = await insertDecision({
         caseNumber: `unavailable-${suffix}`,
         fulltext: "",
         documentUrl: "https://example.test/gone.pdf",
       });
       // Nothing to fetch, so it can never leave the queue.
-      await insertDecision({
+      const noUrl = await insertDecision({
         caseNumber: `no-url-${suffix}`,
         fulltext: null,
         documentUrl: null,
@@ -371,12 +373,74 @@ if (!databaseUrl || !runPostgresTests) {
       const pending = await loadPendingDocuments({
         scopedDb,
         adapterKey: ADAPTER_KEYS.SK_COURTS,
-        limit: 100,
+        limit: QUEUE_READ_LIMIT,
       });
-      const ids = pending.map((row) => row.id);
+      const fixtures = [waiting, parsed, unavailable, noUrl];
+      expect(onlyThese(pending, fixtures)).toEqual([waiting]);
+    });
 
-      expect(ids).toContain(waiting);
-      expect(pending.filter((row) => created.includes(row.id))).toHaveLength(1);
+    test("withdrawal closes pending, claim and outstanding PDF stores on retired decisions", async () => {
+      const row = {
+        caseNumber: `withdraw-${suffix}`,
+        fulltext: null,
+        documentUrl: "https://example.test/withdraw.pdf",
+      };
+      const canonical = await insertDecision({ ...row, fulltext: "Rozsudok" });
+      const pending = await insertDecision(row);
+      const claimed = await insertDecision(row);
+      const decision = await claimFor(claimed);
+      const members = [pending, claimed];
+      const options = { scopedDb, sourceId, limit: QUEUE_READ_LIMIT };
+      const queue = async () =>
+        onlyThese(await loadRemainingDocuments(options), members);
+      expect(await queue()).toContain(pending);
+      await withdrawLinkedDecisions({ scopedDb, canonical, members });
+      const document = {
+        fulltext: "Rozsudok",
+        documentAst: parsedAst,
+        sections: [],
+      };
+      const stored = await storeBackfilledDocument({
+        decision,
+        scopedDb,
+        document,
+      });
+      const after = await queue();
+      const claim = await claimDocumentFetch(pending, scopedDb);
+      expect(stored.unwrap()).toBe("superseded");
+      expect(after).toEqual([]);
+      expect(claim.status).toBe("held");
+      const rowAfter = await db.query.caseLawDecisions.findFirst({
+        where: { id: { eq: claimed } },
+        columns: { fulltext: true, textWithdrawnAt: true },
+      });
+      expect(rowAfter).toEqual({
+        fulltext: null,
+        textWithdrawnAt: null,
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({ textWithdrawnAt: null })
+        .where(eq(caseLawDecisions.id, canonical));
+      await db
+        .delete(caseLawDecisionAliases)
+        .where(eq(caseLawDecisionAliases.canonicalDecisionId, canonical));
+      expect(await queue()).toContain(pending);
+      const resumed = await claimFor(pending);
+      const filled = await storeBackfilledDocument({
+        decision: resumed,
+        scopedDb,
+        document,
+      });
+      expect(filled.unwrap()).toBe("stored");
+      const restored = await db.query.caseLawDecisions.findFirst({
+        where: { id: { eq: pending } },
+        columns: { fulltext: true, retiredAt: true },
+      });
+      expect(restored).toEqual({
+        fulltext: document.fulltext,
+        retiredAt: null,
+      });
     });
 
     test("a stored document leaves the queue with text, AST and sections", async () => {
@@ -1376,7 +1440,9 @@ if (!databaseUrl || !runPostgresTests) {
           answer: () =>
             new Response(
               '<html><script src="/_Incapsula_Resource"></script></html>',
-              { headers: { "Content-Type": "text/html" } },
+              {
+                headers: { "Content-Type": "text/html" },
+              },
             ),
           holdMs: PUBLISHER_REFUSAL_BASE_HOLD_MS,
         },

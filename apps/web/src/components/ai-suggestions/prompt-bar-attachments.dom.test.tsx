@@ -5,7 +5,9 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
+import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
@@ -39,7 +41,18 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const DockedBar = ({ ref }: { ref: Ref<ChatEditorController> }) => {
+const PRESET = {
+  id: "summary",
+  label: "Summarize this document",
+  prompt: "Summarize this document.",
+};
+
+type DockedBarProps = {
+  ref: Ref<ChatEditorController>;
+  sendGate: ChatSendGate;
+};
+
+const DockedBar = ({ ref, sendGate }: DockedBarProps) => {
   const controller = useChatEditor({ threadRef });
   useImperativeHandle(ref, () => controller, [controller]);
   return (
@@ -50,13 +63,15 @@ const DockedBar = ({ ref }: { ref: Ref<ChatEditorController> }) => {
       layout="floating"
       models={null}
       onSubmit={async () => await Promise.resolve(CHAT_SEND_SENT)}
+      presets={[PRESET]}
+      sendGate={sendGate}
       pendingCount={0}
       status="idle"
     />
   );
 };
 
-const mount = async () => {
+const mount = async (sendGate: ChatSendGate = OPEN_CHAT_SEND_GATE) => {
   const ref = createRef<ChatEditorController>();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -68,7 +83,7 @@ const mount = async () => {
           <TooltipProvider>
             <ChatThreadTestRouter>
               <ChatEditorProvider>
-                <DockedBar ref={ref} />
+                <DockedBar ref={ref} sendGate={sendGate} />
               </ChatEditorProvider>
             </ChatThreadTestRouter>
           </TooltipProvider>
@@ -79,6 +94,33 @@ const mount = async () => {
   await waitFor(() => expect(ref.current?.editor?.isInitialized).toBe(true));
   return { ui, client };
 };
+
+const BLOCKED = "No model answers here.";
+
+test("the docked bar's Send waits for the chat's send gate and says why it is off", async () => {
+  const { ui, client } = await mount({
+    ...OPEN_CHAT_SEND_GATE,
+    availability: "unavailable",
+    blockReason: BLOCKED,
+  });
+  const send = ui.getByRole("button", { name: messages.chat.sendPrompt });
+  expect(send.getAttribute("aria-disabled")).toBe("true");
+  // A preset is a send too.
+  expect(ui.queryByRole("button", { name: PRESET.label })).toBeNull();
+  client.clear();
+});
+
+test("the docked bar's presets stay while it is read whether a turn can start", async () => {
+  const { ui, client } = await mount({
+    ...OPEN_CHAT_SEND_GATE,
+    availability: "pending",
+    blockReason: messages.common.loading,
+  });
+  const send = ui.getByRole("button", { name: messages.chat.sendPrompt });
+  expect(send.getAttribute("aria-disabled")).toBe("true");
+  expect(ui.getByRole("button", { name: PRESET.label })).toBeDefined();
+  client.clear();
+});
 
 test("the docked bar shows a draft attachment inside its box, above the text and outside its scroll region", async () => {
   const { ui, client } = await mount();

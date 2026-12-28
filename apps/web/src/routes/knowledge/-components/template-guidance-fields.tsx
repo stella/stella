@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { TEMPLATE_GUIDANCE_MAX_LENGTH } from "@stll/api-contract/limits";
@@ -18,10 +20,12 @@ import { useTextFieldSave } from "@/routes/knowledge/-components/use-text-field-
  *  switching templates resets the local drafts. */
 export const GuidanceFields = ({
   templateId,
+  version,
   whenToUse,
   whenNotToUse,
 }: {
   templateId: string;
+  version: { current: string };
   whenToUse: string | null;
   whenNotToUse: string | null;
 }) => {
@@ -35,6 +39,7 @@ export const GuidanceFields = ({
     persist: async (next) =>
       await updateTemplate({
         templateId,
+        version,
         patch: { whenToUse: next },
         meta: INLINE_FIELD_SAVE,
       }),
@@ -47,6 +52,7 @@ export const GuidanceFields = ({
     persist: async (next) =>
       await updateTemplate({
         templateId,
+        version,
         patch: { whenNotToUse: next },
         meta: INLINE_FIELD_SAVE,
       }),
@@ -91,13 +97,16 @@ const GuidanceNote = ({
   onBlur: () => void;
   placeholder: string;
 }) => {
+  const id = useId();
   const format = useFormatter();
   const overRecommended = value.length > GUIDANCE_RECOMMENDED_LENGTH;
   return (
     <div className="flex flex-col gap-1.5">
-      <Label className="text-sm">{label}</Label>
+      <Label className="text-sm" htmlFor={id}>
+        {label}
+      </Label>
       <Textarea
-        aria-label={label}
+        id={id}
         maxLength={TEMPLATE_GUIDANCE_MAX_LENGTH}
         onBlur={onBlur}
         onChange={(e) => onChange(e.target.value)}

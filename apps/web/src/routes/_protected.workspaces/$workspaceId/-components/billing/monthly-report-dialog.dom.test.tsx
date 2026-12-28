@@ -1,9 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { ok } from "node:assert";
+import { createFormatter } from "use-intl/core";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import type { InvoiceReport } from "@stll/api-contract/invoice-report";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -12,15 +14,21 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-1/invoices/invoice-1",
 });
 const originalFetch = globalThis.fetch;
-const { act, cleanup, render, fireEvent, screen, waitFor } =
+const { act, cleanup, render, fireEvent, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 
+const { formatCurrencyAmount } =
+  await import("@/components/billing/format-currency");
+const { MEDIUM_DATE, plainDateEpoch } =
+  await import("@/components/billing/format-plain-date");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { MonthlyReportDialog } = await import("./monthly-report-dialog");
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
@@ -35,7 +43,14 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-test("month navigation downloads the selected preview revision across matters", async () => {
+const failures = [
+  { title: "total mismatch", received: 8800 },
+  { title: "payment outside month", outsideMonth: true },
+  { title: "wrong month", priorMonth: true },
+  { title: "wrong basis", basis: "supply" as const },
+];
+
+async function checkReport(failure: (typeof failures)[number]) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -58,9 +73,17 @@ test("month navigation downloads the selected preview revision across matters", 
       }
       const month = url.searchParams.get("month") ?? "";
       months.push(month);
+      const drift = months.length === 3 ? failure : null;
+      const previousMonth = months.at(0) ?? month;
+      const payment = {
+        invoiceId: "2",
+        number: "2025-012",
+        paidOn: `${month}-03`,
+        reference: null,
+      };
       return Response.json({
-        month,
-        basis: "issue",
+        month: drift?.priorMonth ? previousMonth : month,
+        basis: drift?.basis ?? "issue",
         revision: month,
         groups: [
           {
@@ -71,8 +94,8 @@ test("month navigation downloads the selected preview revision across matters", 
             advances: 0,
             credits: 0,
             vat: 0,
-            received: 0,
-            refunded: 0,
+            received: drift?.received ?? 8700,
+            refunded: 1500,
             outstanding: 12_300,
             documents: [
               {
@@ -86,7 +109,28 @@ test("month navigation downloads the selected preview revision across matters", 
                 outstanding: 12_300,
               },
             ],
-            payments: [],
+            payments: [
+              {
+                ...payment,
+                id: "p1",
+                method: "card",
+                paidOn: drift?.outsideMonth
+                  ? `${previousMonth}-04`
+                  : `${month}-04`,
+                amount: 2400,
+              },
+              { ...payment, id: "p2", method: "bank_transfer", amount: 2000 },
+              { ...payment, id: "p3", method: "card", amount: 3100 },
+              { ...payment, id: "p5", method: "card", amount: 1200 },
+              {
+                ...payment,
+                id: "p4",
+                invoiceId: "3",
+                number: "CN-001",
+                method: "card",
+                amount: -1500,
+              },
+            ],
             vatBreakdown: [],
           },
         ],
@@ -114,7 +158,10 @@ test("month navigation downloads the selected preview revision across matters", 
                 wordEditShortcut: null,
               }}
             >
-              <MonthlyReportDialog onClose={() => undefined} />
+              <MonthlyReportDialog
+                grant={ownerGrant(BILLING_MATTER_READ_PERMISSION)}
+                onClose={() => undefined}
+              />
             </AuthenticatedUserProvider>
           </FormattingProvider>
         </IntlProvider>
@@ -131,6 +178,56 @@ test("month navigation downloads the selected preview revision across matters", 
     ok(selected);
     expect(months[0]).not.toBe(selected);
     await screen.findByText(`Černá & Suchý ${selected}`);
+    const labels = messages.billing.invoices.payments;
+    fireEvent.click(screen.getByText(`${labels.title} (5)`));
+    const received = await screen.findByRole("columnheader", {
+      name: messages.billing.accountant.received,
+    });
+    const table = received.closest("table");
+    ok(table);
+    const formatter = createFormatter({ locale: "en-GB", timeZone: "UTC" });
+    const date = (day: string) =>
+      formatter.dateTime(plainDateEpoch(`${selected}-${day}`), MEDIUM_DATE);
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(
+      rows.map((row) =>
+        within(row)
+          .getAllByRole("cell")
+          .map((cell) => cell.textContent),
+      ),
+    ).toEqual([
+      [
+        date("03"),
+        labels.methods.bank_transfer,
+        formatCurrencyAmount(2000, "CZK"),
+        formatCurrencyAmount(0, "CZK"),
+      ],
+      [
+        date("03"),
+        labels.methods.card,
+        formatCurrencyAmount(4300, "CZK"),
+        formatCurrencyAmount(1500, "CZK"),
+      ],
+      [
+        date("04"),
+        labels.methods.card,
+        formatCurrencyAmount(2400, "CZK"),
+        formatCurrencyAmount(0, "CZK"),
+      ],
+      [
+        messages.billing.total,
+        labels.methods.bank_transfer,
+        formatCurrencyAmount(2000, "CZK"),
+        formatCurrencyAmount(0, "CZK"),
+      ],
+      [
+        messages.billing.total,
+        labels.methods.card,
+        formatCurrencyAmount(6700, "CZK"),
+        formatCurrencyAmount(1500, "CZK"),
+      ],
+    ]);
+    await screen.findByText("CN-001");
     fireEvent.click(
       screen.getByRole("button", {
         name: messages.billing.accountant.download,
@@ -140,7 +237,34 @@ test("month navigation downloads the selected preview revision across matters", 
     expect(exports).toEqual([
       { month: selected, revision: selected, basis: "issue", format: "none" },
     ]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages.common.datePicker.previousMonth,
+      }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(messages.workspaces.views.exportFailed);
+    expect(
+      screen.queryByRole("button", {
+        name: messages.billing.accountant.download,
+      }),
+    ).toBeNull();
+    expect(screen.queryByText("CN-001")).toBeNull();
+    fireEvent.click(
+      within(alert).getByRole("button", { name: messages.common.retry }),
+    );
+    await screen.findByRole("button", {
+      name: messages.billing.accountant.download,
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(months.at(-1)).toBe(months.at(-2));
+    expect(exports).toHaveLength(1);
   } finally {
     click.mockRestore();
   }
-});
+}
+for (const failure of failures) {
+  test(`month navigation downloads the selected preview and retries after ${failure.title}`, async () => {
+    await checkReport(failure);
+  });
+}

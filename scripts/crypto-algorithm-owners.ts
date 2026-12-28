@@ -225,6 +225,20 @@ export const CRYPTO_ALGORITHM_OWNERS = {
     sites: ["public-key"],
     weakAlgorithms: [],
   },
+  "apps/web/e2e/helpers/desktop-signer.ts": {
+    reason: "awaiting-pq-library",
+    counterpart:
+      "Stella desktop device proof (DPoP, P-256), made by the browser tests",
+    sites: ["public-key"],
+    weakAlgorithms: [],
+  },
+  "apps/web/e2e/helpers/authenticator.ts": {
+    reason: "external-protocol",
+    counterpart:
+      "Authenticator app codes (RFC 6238 with HMAC-SHA-1), computed by the test",
+    sites: [],
+    weakAlgorithms: ["SHA-1"],
+  },
   "packages/invoicing/src/ksef/client.test.ts": {
     reason: "external-protocol",
     counterpart: "KSeF 2.0 API test double (AES-256-CBC invoice encryption)",

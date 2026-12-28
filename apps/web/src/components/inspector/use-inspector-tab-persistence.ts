@@ -1,8 +1,17 @@
+import { panic } from "better-result";
+
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 
-import { readPersistedInspectorPaneOpen } from "@/components/inspector/inspector-broadcast";
-import { initializeInspectorTabBroadcast } from "@/components/inspector/inspector-tabs-store";
+import {
+  inspectorScopeKey,
+  readPersistedInspectorPaneOpen,
+} from "@/components/inspector/inspector-broadcast";
+import {
+  initializeInspectorTabBroadcast,
+  useInspectorTabsStore,
+} from "@/components/inspector/inspector-tabs-store";
 import type { InspectorBroadcastScope } from "@/components/inspector/inspector-tabs-store";
+import type { PublicAudience } from "@/hooks/use-public-audience";
 import { useStorageOwner } from "@/lib/account/use-owner-scoped-state";
 
 /**
@@ -15,7 +24,9 @@ import { useStorageOwner } from "@/lib/account/use-owner-scoped-state";
  * the reader would start a fresh thread on every visit.
  *
  * A layout effect, so the restored tabs are in the store before any route
- * below seeds its own and before anything paints the previous scope.
+ * below seeds its own and before anything paints the previous scope. A page
+ * that is not below the shell's member, because it learns of them on its own,
+ * waits for `useInspectorSeedOwner` instead.
  */
 export const useInspectorTabPersistence = ({
   organizationId,
@@ -36,4 +47,40 @@ export const useInspectorTabPersistence = ({
     return false;
   }
   return readPersistedInspectorPaneOpen({ organizationId, userId });
+};
+
+const VISITOR_SEED_OWNER = "visitor";
+
+/**
+ * Whose inspector a public page may seed its own tabs into, or null while
+ * there is none to seed: the member's saved tabs are not restored yet, or the
+ * store is still another member's. The page learns of the member from the
+ * session, the shell attaches their saved state on its own time, and restoring
+ * replaces the store's tabs, so a page that seeded on the session alone would
+ * lose its tabs to a restore that came second.
+ *
+ * A new owner is a new inspector: seed again when the value changes.
+ */
+export const useInspectorSeedOwner = (
+  audience: PublicAudience,
+): string | null => {
+  const attachedScopeKey = useInspectorTabsStore(
+    (state) => state.attachedScopeKey,
+  );
+  switch (audience.type) {
+    case "visitor":
+      return attachedScopeKey === null ? VISITOR_SEED_OWNER : null;
+    case "member-loading":
+      return null;
+    case "member": {
+      const memberKey = inspectorScopeKey({
+        organizationId: audience.user.activeOrganizationId,
+        userId: audience.user.id,
+      });
+      return attachedScopeKey === memberKey ? memberKey : null;
+    }
+    default:
+      audience satisfies never;
+      return panic("Unhandled public audience");
+  }
 };

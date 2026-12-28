@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { EllipsisVerticalIcon } from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { stellaToast } from "@stll/ui/toast";
@@ -13,7 +14,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useDeleteContact } from "@/lib/contacts/mutations";
 import { contactsKeys } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 
 type ContactRowActionsProps = {
   contact: { id: string; displayName: string; clientMatterCount: number };
@@ -31,7 +32,7 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const deleteBlockedDescription = t("contacts.deleteContactBlockedByMatters");
 
-  const handleDelete = async () => {
+  const handleDelete = async (): Promise<DestructiveConfirmOutcome> => {
     await deleteContact.mutateAsync(
       { contactId: contact.id },
       {
@@ -47,11 +48,9 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
             type: "success",
           });
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
+    return "done";
   };
 
   const handleDeleteOpen = () => {
@@ -90,6 +89,9 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
         confirmLabel={t("common.delete")}
         confirmation={contact.displayName}
         description={t("contacts.deleteContactConfirmDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         loading={deleteContact.isPending}
         onConfirm={handleDelete}

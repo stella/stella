@@ -9,19 +9,20 @@ import type { SsoAccess } from "@/api/lib/db/sso-access";
 import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
 
 /**
- * How the caller proved who they are, which decides whether an
- * organization's single sign-on requirement is evaluated: a browser session
- * is held to it through the provider that created the session. Every other
- * credential (an app's access token, a machine key, work the server
- * started) is not evaluated against it yet. The two-factor requirement is
- * evaluated for every kind; the kind decides only what counts as single
- * sign-on: the live browser session itself; for an app's token, the session
- * that granted it (`app_grant`, its row live or expired, as when the token
- * was issued or refreshed); for any other credential, an identity the
- * account holds from the organization's provider. An app's token Claude
- * auto-connect obtained names the trusted issuer it came through
- * (`autoConnectIssuerId`), which stands in for two-factor while the
- * organization still trusts that issuer.
+ * How the caller proved who they are. A browser session is read together
+ * with its member, so a session that is no longer stored or live has none.
+ * The kind also decides whether an organization's single sign-on requirement
+ * is evaluated: a browser session is held to it through the provider that
+ * created the session. Every other credential (an app's access token, a
+ * machine key, work the server started) is not evaluated against it yet. The
+ * two-factor requirement is evaluated for every kind; the kind decides only
+ * what counts as single sign-on: the live browser session itself; for an
+ * app's token, the session that granted it (`app_grant`, its row live or
+ * expired, as when the token was issued or refreshed); for any other
+ * credential, an identity the account holds from the organization's
+ * provider. An app's token Claude auto-connect obtained names the trusted
+ * issuer it came through (`autoConnectIssuerId`), which stands in for
+ * two-factor while the organization still trusts that issuer.
  */
 export type MemberAuthentication =
   | { kind: "browser_session"; sessionId: string }

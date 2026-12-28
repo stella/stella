@@ -335,21 +335,21 @@ export const replaceLoader = ({
       planned,
   ): Promise<Part> => {
     const planned = await Promise.all(
-      [...corpus].map(async ([n, says]) =>
-        asTransformed(
+      [...corpus].map(
+        async ([n, says]) =>
           await planCourtListenerBulkDecision({
             sourceId,
             record: recordOf(n, says),
           }),
-        ),
       ),
     );
     expect(planned.map(({ type }) => type)).toEqual(
       planned.map(() => "admitted"),
     );
+    const transformed = planned.map((decision) => asTransformed(decision));
     const shards = Array.from(
-      { length: Math.ceil(planned.length / 3) },
-      (_, index) => planned.slice(index * 3, index * 3 + 3),
+      { length: Math.ceil(transformed.length / 3) },
+      (_, index) => transformed.slice(index * 3, index * 3 + 3),
     );
     return await writeTestPart({ shards, runId, claim: { runId } });
   };
@@ -368,6 +368,7 @@ export const replaceLoader = ({
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
+      leftOutSha256: null,
       sourceId,
       adapterKey: courtListenerImport.key,
       jurisdiction: courtListenerImport.country,

@@ -45,6 +45,8 @@ export const PARSER_FIXTURE_OWNERS = {
   "pl-uodo": ["parsePlUodoDecisionXml"],
   "pl-uokik": ["parsePlUokikDocument", "assemblePlUokikDecision"],
   "us-courtlistener": ["mapCourtListenerRecord"],
+  "sk-nss-index": ["buildSkNssIndexDecision"],
+  "sk-nss-sentences": ["buildSkNssSentences"],
 } as const satisfies Record<
   ProcessedFieldSourceKey,
   readonly [string, ...string[]]

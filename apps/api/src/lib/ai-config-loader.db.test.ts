@@ -47,6 +47,7 @@ import {
   AI_CONFIG_UNREADABLE_ERROR_CODE,
   AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
 } from "@/api/lib/ai-config-response";
+import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
@@ -174,6 +175,7 @@ const storeSettings = async ({
       aiConfigIv: encryptedConfig.iv,
       promptCachingEnabled,
       managedAIResidency,
+      lawSuggestionsEnabledAt: new Date("2026-01-01T00:00:00Z"),
       webSearchApiKeyEncrypted: search.ciphertext,
       webSearchApiKeyIv: search.iv,
       urlFetchApiKeyEncrypted: fetch.ciphertext,
@@ -426,6 +428,7 @@ describe("organization settings under the request scope", () => {
     expect(own.orgAIConfigStatus).toBe(ORG_AI_CONFIG_STATUS.ok);
     expect(own.promptCachingEnabled).toBe(false);
     expect(own.managedAIResidency).toBe("us");
+    expect(own.lawSuggestions).toBe("on");
     expect(
       await scope(
         async (tx) =>
@@ -438,6 +441,8 @@ describe("organization settings under the request scope", () => {
       orgAIConfig: null,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
       managedAIResidency: "eu",
+      desktopAIActions: "preferred",
+      lawSuggestions: "off",
       promptCachingEnabled: true,
     });
   });
@@ -521,14 +526,23 @@ test("a jurisdiction-only settings row keeps the default chat provider available
     orgAIConfig: null,
     orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
     managedAIResidency: "eu",
+    desktopAIActions: "preferred",
+    lawSuggestions: "off",
     promptCachingEnabled: true,
   });
   if (settings.orgAIConfigStatus !== ORG_AI_CONFIG_STATUS.ok) {
     panic("Seeded settings must be readable");
   }
+  // What the request has read answers for a member who has not turned agents on
+  // their computer on: the handler has no database to ask.
   const availability = await readAIAvailability.handler(
     createTestHandlerContext<Parameters<typeof readAIAvailability.handler>[0]>({
       ...settings,
+      featureAccessSnapshot: await resolveFeatureAccessSnapshot({
+        tx: testDb,
+        organizationId: seededOrgId,
+        userId: ids.userA1,
+      }),
       audit: NO_AUDIT,
       safeDb: NO_DB,
       scopedDb: NO_DB,
@@ -543,6 +557,7 @@ test("a jurisdiction-only settings row keeps the default chat provider available
     orgConfigured: false,
     unavailableReason: null,
     providerConfiguration: "allowed",
+    computer: { status: "feature_off" },
   });
 });
 
@@ -575,6 +590,8 @@ describe("absent and unreadable settings", () => {
       orgAIConfig: null,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       managedAIResidency: "eu",
+      desktopAIActions: "preferred",
+      lawSuggestions: "off",
       promptCachingEnabled: true,
     });
     expect(
@@ -612,6 +629,8 @@ describe("absent and unreadable settings", () => {
       orgAIConfig: null,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
       managedAIResidency: null,
+      desktopAIActions: null,
+      lawSuggestions: null,
       promptCachingEnabled: null,
     });
   });
@@ -657,6 +676,8 @@ describe("absent and unreadable settings", () => {
         orgAIConfig: null,
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
         managedAIResidency: null,
+        desktopAIActions: null,
+        lawSuggestions: null,
         promptCachingEnabled: null,
       });
       expect(

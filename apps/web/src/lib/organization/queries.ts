@@ -1,13 +1,12 @@
 import { queryOptions } from "@tanstack/react-query";
-import { panic } from "better-result";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { BETTER_AUTH_ORGANIZATION_OPTIONS } from "@stll/auth-model";
 
 import { api } from "@/lib/api";
-import { authClient } from "@/lib/auth-client";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
+import { visitCursorPages } from "@/lib/infinite-query";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { organizationQueryRoot } from "@/lib/resource-query-roots.logic";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -37,6 +36,7 @@ export const organizationListOptions = (userId: string) =>
     queryOptions({
       queryKey: organizationKeys.list(userId),
       queryFn: async () => {
+        const { authClient } = await import("@/lib/auth-client");
         const result = await authClient.organization.list();
 
         if (result.error) {
@@ -58,6 +58,7 @@ export const organizationOptions = (organizationId: string) =>
     queryOptions({
       queryKey: organizationKeys.byOrganization(organizationId),
       queryFn: async () => {
+        const { authClient } = await import("@/lib/auth-client");
         const result = await authClient.organization.getFullOrganization({
           query: {
             membersLimit: BETTER_AUTH_ORGANIZATION_OPTIONS.membershipLimit,
@@ -87,20 +88,19 @@ const groupPage = async (signal: AbortSignal, cursor?: string) =>
   );
 
 const listOrganizationGroups = async (signal: AbortSignal) => {
-  let page = await groupPage(signal);
   // A rename during pagination can move a group to a later page.
-  const groups = new Map(page.groups.map((group) => [group.id, group]));
-  const seen = new Set<string>();
-  while (page.nextCursor !== null) {
-    if (seen.has(page.nextCursor)) {
-      return panic("Organization group pagination did not advance");
-    }
-    seen.add(page.nextCursor);
-    page = await groupPage(signal, page.nextCursor);
-    for (const group of page.groups) {
-      groups.set(group.id, group);
-    }
-  }
+  const groups = new Map<
+    string,
+    Awaited<ReturnType<typeof groupPage>>["groups"][number]
+  >();
+  await visitCursorPages({
+    getPage: async (cursor) => await groupPage(signal, cursor),
+    visit: (page) => {
+      for (const group of page.groups) {
+        groups.set(group.id, group);
+      }
+    },
+  });
   return { groups: [...groups.values()] };
 };
 

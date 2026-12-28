@@ -1,9 +1,9 @@
 {
   "name": "save_task",
   "nameChars": 9,
-  "descriptionChars": 371,
-  "inputSchemaChars": 1859,
-  "totalChars": 2239,
-  "estimatedTokens": 902,
-  "modelVisibleTokens": 902
+  "descriptionChars": 185,
+  "inputSchemaChars": 2338,
+  "totalChars": 2532,
+  "estimatedTokens": 1039,
+  "modelVisibleTokens": 1039
 }

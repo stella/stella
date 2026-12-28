@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
@@ -13,6 +11,7 @@ import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CappedItems } from "@/components/capped-items";
 import { CitedDecisionLink } from "@/components/legal-reader/cited-decision-link";
 import {
   CITATION_TREATMENT_DOT,
@@ -79,9 +78,6 @@ export const DecisionCitationList = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const [expandedGroups, setExpandedGroups] = useState(
-    () => new Set<CitationTreatment>(),
-  );
   const {
     data,
     fetchNextPage,
@@ -112,60 +108,39 @@ export const DecisionCitationList = ({
           </Button>
         </div>
       )}
-      {groups.map((group) => {
-        const isGroupExpanded = expandedGroups.has(group.treatment);
-        const visibleItems =
-          isGroupExpanded || group.items.length <= GROUP_COLLAPSE_LIMIT
-            ? group.items
-            : group.items.slice(0, GROUP_COLLAPSE_LIMIT);
-        const hiddenCount = group.items.length - visibleItems.length;
-
-        return (
-          <div className="flex flex-col gap-1" key={group.treatment}>
-            <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium tabular-nums">
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "size-1.5 shrink-0 rounded-full",
-                  CITATION_TREATMENT_DOT[group.treatment],
-                )}
-              />
-              <span>
-                {t(CITATION_TREATMENT_LABEL[group.treatment])} ·{" "}
-                {format.number(group.items.length)}
-              </span>
-            </p>
-            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-              {visibleItems.map((item) => (
+      {groups.map((group) => (
+        <div className="flex flex-col gap-1" key={group.treatment}>
+          <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium tabular-nums">
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                CITATION_TREATMENT_DOT[group.treatment],
+              )}
+            />
+            <span>
+              {t(CITATION_TREATMENT_LABEL[group.treatment])} ·{" "}
+              {format.number(group.items.length)}
+            </span>
+          </p>
+          <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+            <CappedItems
+              items={group.items}
+              limit={GROUP_COLLAPSE_LIMIT}
+              placement="compact"
+            >
+              {(item) => (
                 <CitationRow
                   decision={decision}
                   direction={direction}
                   item={item}
                   key={item.id}
                 />
-              ))}
-            </ul>
-            {hiddenCount > 0 && (
-              <Button
-                className="w-fit"
-                onClick={() => {
-                  setExpandedGroups((prev) => {
-                    const next = new Set(prev);
-                    next.add(group.treatment);
-                    return next;
-                  });
-                }}
-                size="xs"
-                variant="ghost"
-              >
-                {t("common.showMoreCount", {
-                  count: format.number(hiddenCount),
-                })}
-              </Button>
-            )}
-          </div>
-        );
-      })}
+              )}
+            </CappedItems>
+          </ul>
+        </div>
+      ))}
       {hasNextPage && (
         <Button
           className="w-fit"

@@ -51,6 +51,7 @@ import {
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -59,7 +60,6 @@ import {
   connectSharepointMember,
   importSharepointDocument,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
@@ -169,7 +169,7 @@ const callAs = (
 
 const importFile = async (body: Record<string, unknown> = {}) => {
   graph.put(DRIVE_ID, ITEM_ID, TAGS);
-  const answer = await withTestFetch(
+  const answer = await withOutboundTestFetch(
     graph.fetch,
     async () =>
       await importSharepointFiles.handler(
@@ -224,7 +224,7 @@ const refusalOf = (answer: unknown) => {
 const confirmations = () =>
   events.filter(
     ({ metadata }) =>
-      metadata?.["operation"] === "sharepoint_access_warning_confirmed",
+      metadata?.operation === "sharepoint_access_warning_confirmed",
   );
 
 const storedMode = async (entityId: SafeId<"entity">) =>

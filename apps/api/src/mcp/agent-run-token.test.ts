@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   AGENT_RUN_DEFAULT_SCOPES,
+  agentRunScopes,
   buildAgentRunTokenClaims,
 } from "@/api/mcp/agent-run-token";
 
@@ -52,6 +53,14 @@ describe("buildAgentRunTokenClaims", () => {
     expect(scopeSet.has("stella:organization_create")).toBe(false);
     expect(scopeSet.has("stella:billing_write")).toBe(false);
     expect(scopeSet.has("stella:onboarding")).toBe(false);
+  });
+
+  test("only a run a chat started may save memories, and nothing else differs", () => {
+    const standalone = new Set<string>(agentRunScopes("standalone"));
+    expect(standalone.has("stella:memory_write")).toBe(false);
+    expect(
+      agentRunScopes("desktop_chat").filter((scope) => !standalone.has(scope)),
+    ).toEqual(["stella:memory_write"]);
   });
 
   test("a narrower scope list attenuates further", () => {

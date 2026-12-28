@@ -23,6 +23,7 @@ import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -355,44 +356,47 @@ test("approval updates only the entries it locked and checked, never one moved i
   createdEntryIds.push(movedId);
   const base = createSafeDb(db, [ids.wsA1, ids.wsA2], ids.orgA, ids.userAdmin);
   let moved = false;
-  const safeDb: typeof base = async (fn, retry) =>
-    await base(async (tx) => {
-      const moveIn = async () => {
-        if (moved) {
-          return;
-        }
-        moved = true;
-        await tx
-          .update(timeEntries)
-          .set({ workspaceId: ids.wsA2 })
-          .where(eq(timeEntries.id, movedId));
-      };
-      const watched = new Proxy(tx, {
-        get(target, property) {
-          const value: unknown = Reflect.get(target, property, target);
-          if (property === "execute") {
-            return async (query: Parameters<typeof tx.execute>[0]) => {
-              const statement =
-                typeof query === "string"
-                  ? query
-                  : new PgDialect().sqlToQuery(query.getSQL()).sql;
-              if (/^\s*UPDATE "time_entries"\s/u.test(statement)) {
-                await moveIn();
-              }
-              return await target.execute(query);
-            };
+  const safeDb = interceptSafeDb(
+    base,
+    (run) => async (fn, retry) =>
+      await run(async (tx) => {
+        const moveIn = async () => {
+          if (moved) {
+            return;
           }
-          if (property === "update" && typeof value === "function") {
-            return (table: unknown) =>
-              table === timeEntries
-                ? runningFirst(moveIn, Reflect.apply(value, target, [table]))
-                : (Reflect.apply(value, target, [table]) as unknown);
-          }
-          return isCallable(value) ? value.bind(target) : value;
-        },
-      });
-      return await fn(watched);
-    }, retry);
+          moved = true;
+          await tx
+            .update(timeEntries)
+            .set({ workspaceId: ids.wsA2 })
+            .where(eq(timeEntries.id, movedId));
+        };
+        const watched = new Proxy(tx, {
+          get(target, property) {
+            const value: unknown = Reflect.get(target, property, target);
+            if (property === "execute") {
+              return async (query: Parameters<typeof tx.execute>[0]) => {
+                const statement =
+                  typeof query === "string"
+                    ? query
+                    : new PgDialect().sqlToQuery(query.getSQL()).sql;
+                if (/^\s*UPDATE "time_entries"\s/u.test(statement)) {
+                  await moveIn();
+                }
+                return await target.execute(query);
+              };
+            }
+            if (property === "update" && typeof value === "function") {
+              return (table: unknown) =>
+                table === timeEntries
+                  ? runningFirst(moveIn, Reflect.apply(value, target, [table]))
+                  : (Reflect.apply(value, target, [table]) as unknown);
+            }
+            return isCallable(value) ? value.bind(target) : value;
+          },
+        });
+        return await fn(watched);
+      }, retry),
+  );
   const events: AuditEvent[] = [];
   const result = await batchUpdate.handler(
     asTestRaw<BatchContext>({

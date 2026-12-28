@@ -25,7 +25,9 @@ import type { ServingCorpusIndexTarget } from "@/api/lib/legal-search/corpus-ind
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import { resetFailureObservationsForTesting } from "@/api/lib/observability/failure-shadow";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
   installRecordingAnalytics,
@@ -442,13 +444,15 @@ test("a mixed research run sends only planned typed questions to its generative 
       actionType: "case_law",
       organizationId,
       userId: toSafeId<"user">("user-mixed-research"),
-      workspaceId: null,
+      workspaceId: noMatter("public_corpus"),
       serviceTier: "standard",
       safeDb: asTestRaw<SafeDb>(async () =>
         panic("A fake BYOK generator must not access the ledger"),
       ),
     },
     generation: (prompt) => ({
+      analytics: testModelAnalytics(),
+      completion: "case-law.research-answers",
       dataClass: "customer",
       task: "short-text",
       userId: toSafeId<"user">("user-mixed-research"),

@@ -43,6 +43,7 @@ export const isLegislationDocumentStatus = (
  * before the listing date. `in-force`: that wording still applies on the
  * date. `ended`: its window closed on or before the date and no later wording
  * opened, so the Work was repealed or expired; the corpus does not say which.
+ * A later version whose window is inconsistent leaves that open: `unknown`.
  *
  * A Work none of whose versions can apply is listed by its latest version
  * instead. `never-in-force`: the publisher states that every consolidation of

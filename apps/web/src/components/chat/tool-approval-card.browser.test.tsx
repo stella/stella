@@ -18,6 +18,7 @@ import {
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
@@ -163,7 +164,7 @@ const renderCard = (
 };
 
 const browserPart = (input: unknown, state: string, output?: unknown) => ({
-  approval: { id: "approval-1", needsApproval: true },
+  approval: { id: engineApprovalId("tool-call-1"), needsApproval: true },
   arguments: JSON.stringify(input),
   id: "tool-call-1",
   input,
@@ -222,7 +223,10 @@ const secretUseInput = {
   arguments: {},
 };
 const secretUsePart = () => ({
-  approval: { id: "approval-secret-use", needsApproval: true },
+  approval: {
+    id: engineApprovalId("tool-call-secret-use"),
+    needsApproval: true,
+  },
   arguments: JSON.stringify(secretUseInput),
   id: "tool-call-secret-use",
   input: secretUseInput,
@@ -384,7 +388,11 @@ describe("browser approval card", () => {
       renderCard(
         browserPart({ action: "open", url }, "approval-requested"),
         undefined,
-        { level: "ask", threadId: inThread, user: member },
+        {
+          level: "ask",
+          threadId: inThread,
+          user: member,
+        },
       );
     expect(openAt("https://example.com/other?q=1", threadId)).not.toContain(
       browserQuestion,
@@ -481,7 +489,9 @@ describe("always allowing a website", () => {
     const markup = renderCard(
       browserPart(clickNews, "approval-requested"),
       undefined,
-      { user: member },
+      {
+        user: member,
+      },
     );
     expect(markup).toContain(messages.chat.approval.allowOnce);
     expect(markup).toContain(alwaysAllowSite);
@@ -628,16 +638,19 @@ describe("always allowing a website", () => {
     const markup = renderCard(
       browserPart(clickNews, "complete", { status: "error" }),
       undefined,
-      { user: member },
+      {
+        user: member,
+      },
     );
     expect(markup).not.toContain(alwaysAllowSite);
   });
 });
 
 test("a snapshot-denied approval remains denied when its result settles as an error", () => {
+  const part = browserPart(readPage, "error", { denied: true });
   const html = renderCard({
-    ...browserPart(readPage, "error", { denied: true }),
-    approval: { id: "approval-1", needsApproval: true, approved: false },
+    ...part,
+    approval: { ...part.approval, approved: false },
   });
   expect(html).toContain(messages.chat.approval.denied);
   expect(html).not.toContain(browserQuestion);

@@ -36,7 +36,11 @@ import {
 import { FieldValueSelect } from "@/components/workspaces/field-value-select";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
 import { commitIntFieldDraft } from "@/components/workspaces/int-field-draft.logic";
-import { HighlightedText } from "@/components/workspaces/table/find-highlight";
+import {
+  HighlightedText,
+  useTableFindHighlight,
+} from "@/components/workspaces/table/find-highlight";
+import { tableFileStem } from "@/components/workspaces/table/table-file-name";
 import {
   isCurrentStorageOwner,
   storageOwner,
@@ -142,6 +146,7 @@ export const EditableField = ({
   return (
     <InlineEditor
       key={`${workspaceId}:${entityId}:${propertyId}`}
+      fieldId={fieldId}
       content={content}
       displayVariant={resolvedDisplayVariant}
       entityId={entityId}
@@ -162,6 +167,7 @@ export const EditableField = ({
 type InlineEditorOnManualSave = (() => void) | undefined;
 
 type InlineEditorProps = {
+  fieldId: string | undefined;
   workspaceId: string;
   entityId: string;
   entityKind: EntityKind;
@@ -192,17 +198,49 @@ class FieldWrite {
   /** The whole value the cell shows while the write is pending. */
   readonly content: EditableFieldContent | null;
   readonly request: FieldWriteRequest;
+  readonly expectedFieldId: string;
+  readonly previous: FieldWrite | undefined;
+  savedFieldId?: string;
+
+  get opened() {
+    return this.previous?.savedFieldId ?? this.expectedFieldId;
+  }
 
   constructor(
+    expectedFieldId: string,
+    previous: FieldWrite | undefined,
     content: EditableFieldContent | null,
     request: FieldWriteRequest = content,
   ) {
+    this.expectedFieldId = expectedFieldId;
+    this.previous =
+      previous?.expectedFieldId === expectedFieldId ? previous : undefined;
     this.content = content;
     this.request = request;
   }
 }
 
+const useFieldWrites = (mutationKey: string[]) => {
+  const writes = useObservedMutationState({
+    filters: { mutationKey },
+    select: ({ status, variables }) => {
+      if (!(variables instanceof FieldWrite)) {
+        return panic("Unexpected inline field write");
+      }
+      return isCurrentStorageOwner(variables.owner)
+        ? { status, write: variables }
+        : undefined;
+    },
+  }).filter((entry) => entry !== undefined);
+  const pending = writes.findLast(({ status }) => status === "pending")?.write;
+  // A later write supersedes a refused one.
+  const latest = writes.at(-1);
+  const refused = latest?.status === "error" ? latest.write : undefined;
+  return { pending, refused };
+};
+
 const InlineEditor = ({
+  fieldId = "empty",
   workspaceId,
   entityId,
   entityKind,
@@ -223,27 +261,15 @@ const InlineEditor = ({
   const mutationKey = [key];
   // A virtualized row may remount or the same field may open in a second
   // view. Compare the next edit with the latest submitted replacement.
-  const writes = useObservedMutationState({
-    filters: { mutationKey },
-    select: ({ status, variables }) => {
-      if (!(variables instanceof FieldWrite)) {
-        return panic("Unexpected inline field write");
-      }
-      return isCurrentStorageOwner(variables.owner)
-        ? { status, write: variables }
-        : undefined;
-    },
-  }).filter((entry) => entry !== undefined);
-  const pending = writes.findLast(({ status }) => status === "pending")?.write;
-  // A later write supersedes a refused one.
-  const latest = writes.at(-1);
-  const refused = latest?.status === "error" ? latest.write : undefined;
+  const { pending, refused } = useFieldWrites(mutationKey);
   const content = pending ? (pending.content ?? undefined) : stored;
+  const refusedFieldId = refused?.opened ?? "empty";
 
   const upsertField = useMutation({
     mutationKey,
     scope: { id: key },
-    mutationFn: async ({ owner, request }: FieldWrite) => {
+    mutationFn: async (write: FieldWrite) => {
+      const { owner, request, opened: expectedFieldId } = write;
       if (!isCurrentStorageOwner(owner)) {
         return;
       }
@@ -253,8 +279,15 @@ const InlineEditor = ({
           propertyId: toSafeId<"property">(propertyId),
           entityId: toSafeId<"entity">(entityId),
           content: request,
+          expectedFieldId:
+            expectedFieldId === "empty"
+              ? "empty"
+              : toSafeId<"field">(expectedFieldId),
         });
-      unwrapApiResponse(response);
+      const saved = unwrapApiResponse(response);
+      if (saved.fieldId !== undefined) {
+        write.savedFieldId = saved.fieldId ?? "empty";
+      }
     },
     onSettled: async (_data, _error, write) => {
       if (
@@ -301,8 +334,9 @@ const InlineEditor = ({
   const save = (
     newContent: EditableFieldContent | null,
     request?: FieldWriteRequest,
+    opened = fieldId,
   ) => {
-    upsertField.mutate(new FieldWrite(newContent, request));
+    upsertField.mutate(new FieldWrite(opened, pending, newContent, request));
   };
 
   const discardRefused = () => {
@@ -321,9 +355,11 @@ const InlineEditor = ({
         displayVariant={displayVariant}
         loadValue={async () => {
           if (pending) {
-            return pending.content?.type === "text"
-              ? pending.content.value
-              : "";
+            return {
+              value:
+                pending.content?.type === "text" ? pending.content.value : "",
+              opened: pending.expectedFieldId,
+            };
           }
           const entity = await queryClient.query(
             entityOptions(workspaceId, entityId),
@@ -331,13 +367,19 @@ const InlineEditor = ({
           const field = entity.fields.find(
             (candidate) => candidate.propertyId === propertyId,
           );
-          return field?.content.type === "text" ? field.content.value : "";
+          return {
+            value: field?.content.type === "text" ? field.content.value : "",
+            opened: field?.id ?? "empty",
+          };
         }}
         onLoadError={(error) => {
           notifyUserError(error, t("errors.actionFailed"));
         }}
         onDiscardRefused={discardRefused}
-        onSave={(value) => save({ type: "text", version: 1, value })}
+        onSave={(value, opened) =>
+          save({ type: "text", version: 1, value }, undefined, opened)
+        }
+        refusedFieldId={refusedFieldId}
         property={property}
         refusedDraft={
           refused?.content?.type === "text" ? refused.content.value : null
@@ -367,12 +409,17 @@ const InlineEditor = ({
         currency={content?.type === "int" ? content.currency : null}
         displayVariant={displayVariant}
         onDiscardRefused={discardRefused}
-        onSave={(value, currency) =>
+        property={property}
+        fieldId={fieldId}
+        refusedFieldId={refusedFieldId}
+        onSave={(value, currency, opened) =>
           // An int has no empty value, so a cleared cell sends null content.
           save(
             value === null
               ? null
               : { type: "int", version: 1, value, currency },
+            undefined,
+            opened,
           )
         }
         refusedDraft={refused ? intDraft(refused.content) : null}
@@ -454,7 +501,7 @@ type InlineSelectEditorProps = (
 
 const InlineSelectEditor = (props: InlineSelectEditorProps) => {
   const { property, content, displayVariant, stopPropagation } = props;
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<InlineSelectEditorProps | null>(null);
 
   if (!editing) {
     const isEmpty =
@@ -469,7 +516,7 @@ const InlineSelectEditor = (props: InlineSelectEditorProps) => {
           if (stopPropagation) {
             event.stopPropagation();
           }
-          setEditing(true);
+          setEditing(props);
         }}
         onKeyDown={(event) => {
           if (stopPropagation) {
@@ -495,15 +542,16 @@ const InlineSelectEditor = (props: InlineSelectEditorProps) => {
 
   const onOpenChange = (open: boolean) => {
     if (!open) {
-      setEditing(false);
+      setEditing(null);
     }
   };
 
-  if (props.type === "single-select") {
+  if (editing.type === "single-select") {
     const select = (
       <FieldValueSelect
         defaultOpen
-        onChange={props.onChange}
+        label={property.name}
+        onChange={editing.onChange}
         onOpenChange={onOpenChange}
         options={props.options}
         type="single-select"
@@ -521,7 +569,10 @@ const InlineSelectEditor = (props: InlineSelectEditorProps) => {
   const select = (
     <FieldValueSelect
       defaultOpen
-      onChange={props.onChange}
+      label={property.name}
+      onChange={
+        props.type === "multi-select" ? props.onChange : editing.onChange
+      }
       onOpenChange={onOpenChange}
       options={props.options}
       type="multi-select"
@@ -553,7 +604,7 @@ const InlineDateEditor = ({
   showDateIcon: boolean;
   stopPropagation: boolean;
 }) => {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<{ save: typeof onSave } | null>(null);
 
   if (!editing) {
     return (
@@ -563,7 +614,7 @@ const InlineDateEditor = ({
           if (stopPropagation) {
             event.stopPropagation();
           }
-          setEditing(true);
+          setEditing({ save: onSave });
         }}
         onKeyDown={(event) => {
           if (stopPropagation) {
@@ -585,18 +636,19 @@ const InlineDateEditor = ({
 
   const picker = (
     <DatePickerPopover
+      day="organization"
       defaultOpen
       onOpenChange={(open) => {
         if (!open) {
-          setEditing(false);
+          setEditing(null);
         }
       }}
       onChange={(newValue) => {
         // Skip no-op saves to avoid unnecessary API calls and AI workflow re-runs
         if (newValue !== value) {
-          onSave(newValue);
+          editing.save(newValue);
         }
-        setEditing(false);
+        setEditing(null);
       }}
       showIcon={showDateIcon}
       value={value}
@@ -619,6 +671,7 @@ type TextEditorState =
       status: "editing";
       draft: string;
       /** The value the draft started from; `null` when a save was refused. */
+      opened: string;
       originalValue: string | null;
     };
 
@@ -626,6 +679,7 @@ const InlineTextEditor = ({
   value,
   displayVariant,
   loadValue,
+  refusedFieldId,
   onDiscardRefused,
   onLoadError,
   onSave,
@@ -637,10 +691,11 @@ const InlineTextEditor = ({
   /** What the last save sent when it was refused; the editor stays open on it. */
   refusedDraft: string | null;
   onDiscardRefused: () => void;
-  loadValue: () => Promise<string>;
+  loadValue: () => Promise<{ value: string; opened: string }>;
+  refusedFieldId: string;
   onLoadError: (error: unknown) => void;
   displayVariant: FieldValueVariant;
-  onSave: (value: string) => void;
+  onSave: (value: string, opened: string) => void;
   property: WorkspaceProperty;
   stopPropagation: boolean;
 }) => {
@@ -648,7 +703,12 @@ const InlineTextEditor = ({
   const [local, setState] = useState<TextEditorState>({ status: "display" });
   const state: TextEditorState =
     local.status === "display" && refusedDraft !== null
-      ? { status: "editing", draft: refusedDraft, originalValue: null }
+      ? {
+          status: "editing",
+          draft: refusedDraft,
+          opened: refusedFieldId,
+          originalValue: null,
+        }
       : local;
 
   if (state.status !== "editing") {
@@ -686,8 +746,9 @@ const InlineTextEditor = ({
                 ? { status: "display" }
                 : {
                     status: "editing",
-                    draft: result.value,
-                    originalValue: result.value,
+                    draft: result.value.value,
+                    opened: result.value.opened,
+                    originalValue: result.value.value,
                   };
             });
           };
@@ -717,6 +778,7 @@ const InlineTextEditor = ({
 
   return (
     <Textarea
+      aria-label={property.name}
       // A reopened draft must not take focus from the cell being edited now.
       autoFocus={local.status === "editing"}
       className="min-w-0"
@@ -728,7 +790,7 @@ const InlineTextEditor = ({
           state.draft !== state.originalValue &&
           trimmed !== state.originalValue
         ) {
-          onSave(trimmed);
+          onSave(trimmed, state.opened);
         }
         setState({ status: "display" });
       }}
@@ -737,6 +799,7 @@ const InlineTextEditor = ({
           status: "editing",
           draft: e.target.value,
           originalValue: state.originalValue,
+          opened: state.opened,
         })
       }
       onClick={(event) => {
@@ -767,7 +830,7 @@ const InlineTextEditor = ({
 
 type IntEditorState =
   | { status: "display" }
-  | { status: "editing"; draft: string; invalid: boolean };
+  | { status: "editing"; draft: string; invalid: boolean; opened: string };
 
 /** The draft that stands for an int cell's content; an empty cell is blank. */
 const intDraft = (content: EditableFieldContent | null) => {
@@ -778,14 +841,18 @@ const intDraft = (content: EditableFieldContent | null) => {
 };
 
 const InlineIntEditor = ({
+  fieldId,
+  refusedFieldId,
   value,
   currency,
   displayVariant,
   onDiscardRefused,
   onSave,
+  property,
   refusedDraft,
   stopPropagation,
 }: {
+  property: WorkspaceProperty;
   /** What the last save sent when it was refused; the editor stays open on it. */
   refusedDraft: string | null;
   onDiscardRefused: () => void;
@@ -794,14 +861,25 @@ const InlineIntEditor = ({
   currency: string | null;
   displayVariant: FieldValueVariant;
   /** `null` clears the cell. */
-  onSave: (value: number | null, currency: string | null) => void;
+  fieldId: string;
+  refusedFieldId: string;
+  onSave: (
+    value: number | null,
+    currency: string | null,
+    opened: string,
+  ) => void;
   stopPropagation: boolean;
 }) => {
   const t = useTranslations();
   const [local, setState] = useState<IntEditorState>({ status: "display" });
   const state: IntEditorState =
     local.status === "display" && refusedDraft !== null
-      ? { status: "editing", draft: refusedDraft, invalid: false }
+      ? {
+          status: "editing",
+          draft: refusedDraft,
+          invalid: false,
+          opened: refusedFieldId,
+        }
       : local;
 
   if (state.status === "display") {
@@ -815,6 +893,7 @@ const InlineIntEditor = ({
           setState({
             status: "editing",
             draft: value === null ? "" : String(value),
+            opened: fieldId,
             invalid: false,
           });
         }}
@@ -846,7 +925,7 @@ const InlineIntEditor = ({
       return;
     }
     if (result.kind === "save") {
-      onSave(result.value, currency);
+      onSave(result.value, currency, state.opened);
     } else {
       onDiscardRefused();
     }
@@ -856,6 +935,7 @@ const InlineIntEditor = ({
   return (
     <span className="flex min-w-0 flex-col gap-1">
       <Input
+        aria-label={property.name}
         aria-invalid={state.invalid}
         // A reopened draft must not take focus from the cell being edited now.
         autoFocus={local.status === "editing"}
@@ -864,7 +944,7 @@ const InlineIntEditor = ({
         inputMode="numeric"
         onBlur={commit}
         onChange={(e) =>
-          setState({ status: "editing", draft: e.target.value, invalid: false })
+          setState({ ...state, draft: e.target.value, invalid: false })
         }
         onClick={(event) => {
           if (stopPropagation) {
@@ -987,6 +1067,7 @@ const TableFileField = ({
       content={content.fileName}
       render={
         <Button
+          aria-label={content.fileName}
           className="max-w-full min-w-0"
           onClick={() =>
             openFile(
@@ -1004,7 +1085,7 @@ const TableFileField = ({
         />
       }
     >
-      <span className="bg-muted grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-1 rounded-sm px-1 py-0.5">
+      <span className="hover:bg-muted grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-1.5 rounded-sm px-1 py-0.5">
         <DocumentIcon
           className="size-3.5 shrink-0"
           fileName={content.fileName}
@@ -1013,14 +1094,55 @@ const TableFileField = ({
         />
         {/* The name, not the icon, sets the chip's baseline, so a wrapped
           row lines the name up with its neighbours' first lines. */}
-        <TruncatedText
-          className="self-baseline text-start"
-          hint={false}
-          render={<BidiText as="span" />}
-        >
-          <HighlightedText columnId={propertyId} text={content.fileName} />
-        </TruncatedText>
+        <TableFileName fileName={content.fileName} propertyId={propertyId} />
       </span>
     </Tooltip>
+  );
+};
+
+/** The end of a name that always shows: "…_2018", "…le_4". */
+const FILE_NAME_END_LENGTH = 5;
+const fileNameGraphemes = new Intl.Segmenter(undefined, {
+  granularity: "grapheme",
+});
+
+type TableFileNameProps = { fileName: string; propertyId: string };
+
+/**
+ * A name cut in the middle. Files of one matter tend to start alike and differ
+ * at the end, so an ellipsis at the end hides what tells them apart. The type
+ * is left to the icon. Copying still yields the whole name.
+ */
+const TableFileName = ({ fileName, propertyId }: TableFileNameProps) => {
+  const highlight = useTableFindHighlight();
+  if (highlight?.columnIds.has(propertyId)) {
+    return (
+      <BidiText as="span" className="min-w-0 self-baseline text-start">
+        <TruncatedText hint={false}>
+          <HighlightedText columnId={propertyId} text={fileName} />
+        </TruncatedText>
+      </BidiText>
+    );
+  }
+  const name = tableFileStem(fileName);
+  const extension = fileName.slice(name.length);
+  const cut =
+    Array.from(fileNameGraphemes.segment(name)).at(-FILE_NAME_END_LENGTH)
+      ?.index ?? 0;
+  return (
+    <BidiText
+      as="span"
+      className="flex min-w-0 self-baseline text-start"
+      // A cell that wraps its content joins the two parts again.
+      data-file-name=""
+    >
+      <TruncatedText hint={false}>
+        <HighlightedText columnId={propertyId} text={name.slice(0, cut)} />
+      </TruncatedText>
+      <span className="shrink-0 whitespace-pre">
+        <HighlightedText columnId={propertyId} text={name.slice(cut)} />
+        <span className="sr-only">{extension}</span>
+      </span>
+    </BidiText>
   );
 };

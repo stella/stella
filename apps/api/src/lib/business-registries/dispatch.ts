@@ -128,6 +128,8 @@ import {
   PrhRequestError,
   type PrhSearchResult,
   PrhValidationError,
+  readRegistrationHistory,
+  type RegistrationHistory,
   searchByName as searchPrhByName,
 } from "@stll/business-registries/prh";
 import {
@@ -135,11 +137,13 @@ import {
   lookupBySiren,
   lookupBySiret,
   normalizeSiren,
+  readRegistrationChanges,
   RechercheEntreprisesAPIError,
   type RechercheEntreprisesCompany,
   RechercheEntreprisesRequestError,
   type RechercheEntreprisesSearchResult,
   RechercheEntreprisesValidationError,
+  type RegistrationChangesSection,
   searchByName as searchRechercheEntreprisesByName,
 } from "@stll/business-registries/recherche-entreprises";
 import {
@@ -308,8 +312,16 @@ type BusinessRegistryHitDetails =
   | { registry: "krs"; entity: KrsEntity; full?: KrsFullDetails }
   | { registry: "orsr"; detail: "standard"; company: OrsrCompany }
   | ({ registry: "orsr"; detail: "full" } & OrsrFullRecord)
-  | { registry: "prh"; company: PrhCompany }
-  | { registry: "recherche-entreprises"; company: RechercheEntreprisesCompany }
+  | {
+      registry: "prh";
+      company: PrhCompany;
+      full?: { registrationHistory: RegistrationHistory };
+    }
+  | {
+      registry: "recherche-entreprises";
+      company: RechercheEntreprisesCompany;
+      full?: { registrationChanges: RegistrationChangesSection };
+    }
   | { registry: "rpo"; entity: RpoEntity; nbsLicences?: NbsLicenceSection }
   | { registry: "vies"; validation: ViesValidation };
 
@@ -2249,7 +2261,10 @@ const KRS_HANDLER: RegistryHandler<"krs"> = {
 // PRH (Finland)
 // ---------------------------------------------------------------------------
 
-const prhCompanyToHit = (company: PrhCompany): BusinessRegistryHit => {
+const prhCompanyToHit = (
+  company: PrhCompany,
+  registrationHistory?: RegistrationHistory,
+): BusinessRegistryHit => {
   // PRH separates the legal street address (type 1) from the postal
   // address (type 2). Entities that only file a postal address (PO
   // boxes, agent-held mail) leave streetAddress null. Fall back to
@@ -2276,7 +2291,11 @@ const prhCompanyToHit = (company: PrhCompany): BusinessRegistryHit => {
     // Surface trade-register membership, status, business line, etc.
     // — the unified chat tool needs more than name+address to answer
     // questions about Finnish entities.
-    details: { registry: "prh", company },
+    details: {
+      registry: "prh",
+      company,
+      ...(registrationHistory && { full: { registrationHistory } }),
+    },
   };
 };
 
@@ -2406,7 +2425,15 @@ const PRH_HANDLER: RegistryHandler<"prh"> = {
   isCanonicalId: (input) => /^\d{7}-\d$/u.test(normalizeBusinessId(input)),
   lookup: async (input, options) => {
     const company = await lookupByBusinessId(input, options);
-    return company ? prhCompanyToHit(company) : null;
+    if (!company) {
+      return null;
+    }
+    return prhCompanyToHit(
+      company,
+      options.detail === "full"
+        ? await readRegistrationHistory(company, options)
+        : undefined,
+    );
   },
   search: async (input, options) => {
     const results = await searchPrhByName(input, options);
@@ -2465,6 +2492,7 @@ const VIES_HANDLER: RegistryHandler<"vies"> = {
 // office (siège) for SIREN lookups.
 const rechercheEntreprisesCompanyToHit = (
   company: RechercheEntreprisesCompany,
+  registrationChanges?: RegistrationChangesSection,
 ): BusinessRegistryHit => {
   const source = company.matchedEstablishment ?? company.headOffice;
   return {
@@ -2487,7 +2515,11 @@ const rechercheEntreprisesCompanyToHit = (
     // Carry directors, head office, matched establishment, etc. — the
     // unified chat tool needs more than name+address to answer
     // questions about French entities.
-    details: { registry: "recherche-entreprises", company },
+    details: {
+      registry: "recherche-entreprises",
+      company,
+      ...(registrationChanges && { full: { registrationChanges } }),
+    },
   };
 };
 
@@ -2554,7 +2586,15 @@ const RECHERCHE_ENTREPRISES_HANDLER: RegistryHandler<"recherche-entreprises"> =
         normalized.length === 14
           ? await lookupBySiret(normalized, options)
           : await lookupBySiren(normalized, options);
-      return company ? rechercheEntreprisesCompanyToHit(company) : null;
+      if (!company) {
+        return null;
+      }
+      return rechercheEntreprisesCompanyToHit(
+        company,
+        options.detail === "full"
+          ? await readRegistrationChanges(company.siren, options)
+          : undefined,
+      );
     },
     search: async (input, options) => {
       const results = await searchRechercheEntreprisesByName(input, options);

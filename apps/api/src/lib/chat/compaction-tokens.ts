@@ -8,6 +8,8 @@
  */
 
 import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
+import { withoutPartLedgers } from "@/api/lib/chat/step-ledger-provider-copy";
+import { headOf } from "@/api/lib/chat/text-head";
 
 export const MESSAGE_OVERHEAD_TOKENS = 12;
 export const FILE_PART_ESTIMATED_TOKENS = 8000;
@@ -130,19 +132,23 @@ export const truncateForCompaction = (
     return value;
   }
 
-  return `${value.slice(0, maxChars)}\n[truncated ${value.length - maxChars} chars]`;
+  return `${headOf(value, maxChars)}\n[truncated ${value.length - maxChars} chars]`;
 };
 
 export const renderTaggedValue = (tag: string, value: string): string =>
   `<${tag}>\n${value}\n</${tag}>`;
 
-export const safeStringify = (value: unknown): string => {
+/**
+ * A message part as a summarizer reads it and as a budget weighs it: the JSON
+ * the model gets, so without the step ledgers no provider request carries.
+ */
+export const stringifyForModel = (value: unknown): string => {
   if (typeof value === "string") {
     return value;
   }
 
   try {
-    const serialized: unknown = JSON.stringify(value);
+    const serialized: unknown = JSON.stringify(value, withoutPartLedgers);
     return typeof serialized === "string" ? serialized : "[unserializable]";
   } catch {
     return "[unserializable]";

@@ -99,12 +99,13 @@ import { emitCaseLawResearchCellsMetric } from "@/api/lib/observability/request-
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import {
   decodeSystemOneAnswers,
   planSystemOneAnswers,
 } from "@/api/lib/workflow/decisions/answer-questions";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
-import type { DecisionGenerationOptions } from "@/api/lib/workflow/decisions/decide";
+import type { CloudOnlyDecisionGeneration } from "@/api/lib/workflow/decisions/decide";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 
 const ANSWER_TIMEOUT_MS = 120_000;
@@ -427,12 +428,13 @@ const answerDecision = async (
       safeDb,
       serviceTier: "standard",
       userId: input.userId,
-      workspaceId: null,
+      workspaceId: noMatter("public_corpus"),
     },
   } as const satisfies Parameters<typeof createTanStackAIAnalyticsCallbacks>[0];
 
   const tier = await answerWithSystemOne({
     generation: (prompt, questionCount) => ({
+      completion: "case-law.research-answers",
       userId: input.admission.userId,
       dataClass: "customer",
       task: "short-text",
@@ -470,7 +472,7 @@ const answerDecision = async (
       safeDb,
       serviceTier: "standard",
       userId: input.userId,
-      workspaceId: null,
+      workspaceId: noMatter("public_corpus"),
     },
   });
   const settled = tier.outcomes;
@@ -976,7 +978,7 @@ type SystemOnePassOptions = {
   generation: (
     prompt: string,
     questionCount: number,
-  ) => Extract<DecisionGenerationOptions, { dataClass: "customer" }>;
+  ) => CloudOnlyDecisionGeneration;
   caseLawDb: CaseLawPublicReadDb;
   decisionModel: DecisionModel | null | undefined;
   usageMetering: AIUsageMetering;

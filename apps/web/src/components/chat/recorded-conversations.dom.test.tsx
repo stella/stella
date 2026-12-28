@@ -16,6 +16,10 @@ import * as v from "valibot";
 
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  CHAT_CLOUD_RUN_TARGET,
+  CHAT_RUN_TARGET_SOURCE,
+} from "@stll/api-contract/chat-run-target";
+import {
   CHAT_TOOL_GRANT_SCOPES,
   externalMcpConnectorSlugOf,
 } from "@stll/api-contract/chat-tool-grants";
@@ -238,8 +242,11 @@ const createRecordedServer = (
       // Every settled request writes the thread, which moves its revision.
       threadRevision: `revision-${String(revision)}`,
       activeSkill: null,
+      access: { type: "owner", sharing: "private" },
       threadExists: page.messages.length > 0,
       usedAnonymization: false,
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+      runTargetSource: CHAT_RUN_TARGET_SOURCE.chat,
       webSearchAvailable: false,
       webSearchEnabled: false,
     });
@@ -1236,20 +1243,12 @@ const replay = async (
       continue;
     }
     answeredLocally.length = 0;
-    // The one documented difference (TEXT_BEFORE_TOOL_CARDS in the api
-    // harness): after an interrupt the live page shows a turn's text ahead of
-    // its tool calls, so its steps can fold differently until a reload. Step
-    // lists are checked where the stored order shows: in the second tab.
-    const { stepLists: _liveStepLists, ...liveCards } = shown;
-    const { stepLists: _storedStepLists, ...storedCards } = stored;
-    expect(liveCards, cards).toEqual(storedCards);
+    expect(shown, cards).toEqual(stored);
     const reloaded = await readReload(recording);
     expect(reloaded, cards).toEqual(stored);
-    const { stepLists: _reloadedStepLists, ...reloadedCards } = reloaded;
-    expect(
-      reloadedCards,
-      finding(RENDER_ORACLE.reloadMatchesLive, where),
-    ).toEqual(liveCards);
+    expect(reloaded, finding(RENDER_ORACLE.reloadMatchesLive, where)).toEqual(
+      shown,
+    );
   }
   for (const outcome of await Promise.all(pendingActions)) {
     expect(outcome, scenario).toEqual(Result.ok(undefined));

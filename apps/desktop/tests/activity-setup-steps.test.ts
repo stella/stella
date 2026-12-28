@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import { ACTIVITY_DETAILS_ACCESS } from "../src/activity/activity-types";
-import { aiDraftsChoice } from "../src/activity/billing-draft-logic";
-import type { AiDraftsChoice } from "../src/activity/billing-draft-logic";
-import type { BillingDraftSettings } from "../src/activity/billing-draft-settings";
-import type { DraftConsentStatus } from "../src/activity/billing-draft-transport";
 import {
   ACTIVITY_SETUP_SCREENS,
   activitySetupScreens,
@@ -22,83 +18,27 @@ const move = (
   direction: "back" | "continue",
 ) => moveFrom({ direction, order: ACTIVITY_SETUP_SCREENS, screen, screens });
 
-const ready = (
-  settings: Partial<Extract<BillingDraftSettings, { type: "ready" }>>,
-): BillingDraftSettings => ({
-  consent: "revoked",
-  mode: "plain",
-  policy: "account",
-  preference: null,
-  type: "ready",
-  ...settings,
-});
-
 describe("the screens of the Activity step", () => {
-  test("come in the order overview, details, calls, AI drafts", () => {
-    expect(
-      activitySetupScreens({ aiDrafts: "offered", detailsAccess: "ready" }),
-    ).toEqual([...ACTIVITY_SETUP_SCREENS]);
+  test("come in the order overview, details", () => {
+    expect(activitySetupScreens("ready")).toEqual([...ACTIVITY_SETUP_SCREENS]);
   });
 
-  test("always start with the overview and end with calls or AI drafts", () => {
+  test("always start with the overview", () => {
     for (const detailsAccess of ACTIVITY_DETAILS_ACCESS) {
-      for (const aiDrafts of ["offered", "notOffered"] as const) {
-        const screens = activitySetupScreens({ aiDrafts, detailsAccess });
-        expect(screens.at(0)).toBe("recording");
-        expect(screens).toContain("calls");
-        expect(screens.at(-1)).toBe(
-          aiDrafts === "offered" ? "aiDrafts" : "calls",
-        );
-      }
+      expect(activitySetupScreens(detailsAccess).at(0)).toBe("recording");
     }
   });
 
   test("leave out details where this computer cannot read them or policy keeps them off", () => {
     for (const detailsAccess of ["unavailable", "managed"] as const) {
-      expect(
-        activitySetupScreens({ aiDrafts: "notOffered", detailsAccess }),
-      ).toEqual(["recording", "calls"]);
+      expect(activitySetupScreens(detailsAccess)).toEqual(["recording"]);
     }
     for (const detailsAccess of [
       "disabled",
       "ready",
       "accessibilityRequired",
     ] as const) {
-      expect(
-        activitySetupScreens({ aiDrafts: "notOffered", detailsAccess }),
-      ).toContain("details");
-    }
-  });
-});
-
-describe("the AI drafts screen", () => {
-  test("is offered where the firm lets the account draft", () => {
-    expect(aiDraftsChoice(ready({ mode: "plain" }))).toBe("offered");
-    expect(aiDraftsChoice(ready({ mode: "off" }))).toBe("notOffered");
-  });
-
-  test("stays while consent exists, so it can be withdrawn", () => {
-    const withDraftingOff = {
-      granted: "offered",
-      "pending-withdrawal": "offered",
-      "withdrawal-unconfirmed": "offered",
-      revoked: "notOffered",
-      "pending-grant": "notOffered",
-      "grant-refused": "notOffered",
-      unavailable: "notOffered",
-    } as const satisfies Record<DraftConsentStatus, AiDraftsChoice>;
-    const isStatus = (key: string): key is DraftConsentStatus =>
-      key in withDraftingOff;
-    for (const consent of Object.keys(withDraftingOff).filter(isStatus)) {
-      expect(aiDraftsChoice(ready({ consent, mode: "off" }))).toBe(
-        withDraftingOff[consent],
-      );
-    }
-  });
-
-  test("is not offered before or without the account's settings", () => {
-    for (const type of ["loading", "unavailable", "failed"] as const) {
-      expect(aiDraftsChoice({ type })).toBe("notOffered");
+      expect(activitySetupScreens(detailsAccess)).toContain("details");
     }
   });
 });
@@ -156,10 +96,7 @@ describe("the details screen's permissions", () => {
 });
 
 describe("moving between the screens", () => {
-  const all = activitySetupScreens({
-    aiDrafts: "offered",
-    detailsAccess: "ready",
-  });
+  const all = activitySetupScreens("ready");
 
   test("Continue walks the screens in order, then leaves the step", () => {
     const visited: ActivitySetupScreen[] = [];
@@ -180,19 +117,16 @@ describe("moving between the screens", () => {
     expect(move(all, "recording", "back")).toEqual({ type: "leaveBack" });
   });
 
-  test("AI drafts that stop applying while shown hand over to calls", () => {
-    const withoutDrafts = activitySetupScreens({
-      aiDrafts: "notOffered",
-      detailsAccess: "ready",
-    });
+  test("details that stop applying while shown hand over to the overview", () => {
+    const withoutDetails = activitySetupScreens("managed");
     expect(
       shownScreen({
         order: ACTIVITY_SETUP_SCREENS,
-        screen: "aiDrafts",
-        screens: withoutDrafts,
+        screen: "details",
+        screens: withoutDetails,
       }),
-    ).toBe("calls");
-    expect(move(withoutDrafts, "aiDrafts", "continue")).toEqual({
+    ).toBe("recording");
+    expect(move(withoutDetails, "details", "continue")).toEqual({
       type: "leaveForward",
     });
   });

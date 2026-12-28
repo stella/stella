@@ -21,19 +21,29 @@ import {
   paragraphsToHtml,
 } from "@stll/transcript/cleanup";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   useExternalSyncEffect,
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
 import { formatFileSize } from "@stll/ui/file-size";
+import { Heading } from "@stll/ui/heading";
 import {
+  CircleHelpIcon,
   DictateIcon,
+  FileAudioIcon,
   InfoIcon,
   TriangleAlertIcon,
   Undo2Icon,
-  WavesIcon,
 } from "@stll/ui/icons";
+import {
+  Popover,
+  PopoverDescription,
+  PopoverPopup,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
@@ -41,7 +51,6 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "../dictation/dot-scope.logic";
 import { DotScope } from "../dictation/DotScope";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DictationAccess } from "../shared/dictation-access";
 import { detectDesktopPlatform } from "../shared/shortcut-keys";
@@ -66,6 +75,15 @@ import type {
   SavedFolder,
   SaveProgress,
 } from "./matter-folder-save";
+import { createStartDesk, keptFile } from "./start-desk";
+import type {
+  ReadyFile,
+  StartDesk,
+  StartDeskEvent,
+  StartDeskState,
+  StartNotice,
+  StartReadiness,
+} from "./start-desk";
 import {
   createHistoryWriter,
   forgetWriters,
@@ -84,7 +102,6 @@ import type {
   PutRequest,
 } from "./transcribe-history";
 import {
-  afterRefusedStart,
   formatTimestamp,
   isFileChoice,
   isFinished,
@@ -103,7 +120,6 @@ import {
   wholeMinutes,
 } from "./transcribe-logic";
 import type {
-  FileChoice,
   Finished,
   Paragraph,
   PieceText,
@@ -144,8 +160,6 @@ import {
 import { useTranscriptSaveOptions } from "./use-transcript-save-options";
 
 const MAC = detectDesktopPlatform(navigator.userAgent) === "mac";
-
-type ReadyFile = Extract<FileChoice, { status: "ready" }>;
 
 type Session = {
   job: number;
@@ -208,12 +222,24 @@ type Saving =
   | { status: "saved"; folder: SavedFolder }
   | { status: "failed" };
 
+/** What the user has open: a past transcript, or the current transcription.
+ *  Whether that is the session or the start view follows from the session, so
+ *  the start view never stands in front of one still open. */
+type Opened = Extract<Selected, { kind: "past" }> | { kind: "current" };
+
+const shownOf = (opened: Opened, session: Session | null): Selected => {
+  if (opened.kind === "past") {
+    return opened;
+  }
+  return session === null ? { kind: "new" } : { kind: "session" };
+};
+
 /** The Transcribe window: transcripts kept on this computer beside a new
  *  transcription. Choose a file, read its text as it is transcribed, copy,
  *  save or revise it, and open any past one again. */
 const TranscribeApp = () => {
   const t = useTranslations("transcribe");
-  const [selected, setSelected] = useState<Selected>({ kind: "new" });
+  const [opened, setOpened] = useState<Opened>({ kind: "current" });
   // Every transcript's writer, kept while its view is closed: a change on
   // its way still lands, and none is dropped on switching.
   const [writers] = useState<HistoryWriters>(() => new Map());
@@ -224,12 +250,12 @@ const TranscribeApp = () => {
   const [destination, setDestination] =
     useState<TranscribeDestination>("local");
   const [matter, setMatter] = useState<DesktopMatter | null>(null);
-  const [refused, setRefused] = useState<RefusedFile | null>(null);
-  const [startFailed, setStartFailed] = useState(false);
-  // A file that waits for the user to start it with stella AI, once the
-  // model it goes to, and any warning about it, is shown again.
-  const [kept, setKept] = useState<ReadyFile | null>(null);
-  const startFile = useRef<((file: ReadyFile) => Promise<void>) | null>(null);
+  const [desk] = useState(createStartDesk);
+  const { live: liveStart, notice } = useSyncExternalStore(
+    desk.subscribe,
+    desk.getSnapshot,
+  );
+  const startKept = useRef<(() => void) | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   // What the next chosen file starts with, read by the event handler
   // without resubscribing; written where the choices change.
@@ -272,49 +298,26 @@ const TranscribeApp = () => {
     setSession(null);
     clearProgress();
     setSessionKept(null);
+    desk.send({ type: "sessionEnded" });
     void invoke("transcribe_clear_file").catch(() => undefined);
   };
   const show = (next: Selected) => {
+    if (next.kind === "past") {
+      setOpened(next);
+      return;
+    }
     // A new transcription starts once the last one has ended.
     if (next.kind === "new" && session !== null) {
       endSession();
     }
-    setSelected(next);
+    setOpened({ kind: "current" });
   };
-  // The session view without a session is the start view.
-  const shown: Selected =
-    selected.kind === "session" && session === null
-      ? { kind: "new" }
-      : selected;
+  const shown = shownOf(opened, session);
   const { go, ...held } = useGuardedSwitch({ writers, shown, show });
 
   useExternalSyncEffect(() => {
-    let starting = false;
-    // A file announced while another start is on its way; native code
-    // starts only the one it holds, so the newest is tried next.
-    let waiting: ReadyFile | null = null;
     const start = async (file: ReadyFile) => {
-      if (starting) {
-        waiting = file;
-        return;
-      }
       const chosen = { ...options.current };
-      setRefused(null);
-      setKept(null);
-      const usable = usableFor(chosen);
-      // A file for stella AI before its model is shown waits for the user.
-      const awaitsModel =
-        !usable &&
-        chosen.destination === "cloud" &&
-        chosen.snapshot?.cloudAccess === "available";
-      setStartFailed(!usable && !awaitsModel);
-      if (awaitsModel) {
-        setKept(file);
-      }
-      if (!usable) {
-        return;
-      }
-      starting = true;
       const result = await Result.tryPromise(async () =>
         invoke<Started>("transcribe_start", {
           request: {
@@ -328,27 +331,20 @@ const TranscribeApp = () => {
           },
         }),
       );
-      starting = false;
-      const next = waiting;
-      waiting = null;
       if (Result.isError(result)) {
-        setStartFailed(true);
         // The model or its account may have changed since the window read
         // it: read it again, so its warning shows before a file is started.
         if (chosen.destination === "cloud") {
           reloadModel();
         }
-        const { startNow, keep } = afterRefusedStart({
+        send({
+          type: "startFailed",
           destination: chosen.destination,
-          refused: file,
-          waiting: next,
+          readiness: readinessOf(options.current),
         });
-        setKept(keep);
-        if (startNow !== null) {
-          void start(startNow);
-        }
         return;
       }
+      send({ type: "startSucceeded" });
       const { job } = result.value;
       const writer = newTranscriptWriter(({ id }) => {
         setSessionKept({ job, id });
@@ -369,31 +365,38 @@ const TranscribeApp = () => {
       // changes to the transcript shown are kept or let go.
       void go({ kind: "session" });
     };
-    startFile.current = start;
+    const send = (event: StartDeskEvent) => {
+      const file = desk.send(event);
+      if (file !== null) {
+        void start(file);
+      }
+    };
+    startKept.current = () => {
+      send({ type: "keptFileAsked", readiness: readinessOf(options.current) });
+    };
     const stopFile = subscribeDesktopEvent<unknown>({
       event: TRANSCRIBE_FILE_EVENT,
       handler: ({ payload }) => {
-        if (!isFileChoice(payload)) {
-          return;
+        if (isFileChoice(payload)) {
+          send({
+            type: "fileAnnounced",
+            choice: payload,
+            readiness: readinessOf(options.current),
+          });
         }
-        if (payload.status === "refused") {
-          setStartFailed(false);
-          setRefused(payload);
-          return;
-        }
-        void start(payload);
       },
       onError: onSubscriptionError,
     });
     return () => {
-      startFile.current = null;
+      startKept.current = null;
       stopFile();
     };
-  }, [go, reloadList, reloadModel, writers]);
+  }, [desk, go, reloadList, reloadModel, writers]);
 
   const hasRunningSession =
     session !== null && !finished.some((entry) => entry.job === session.job);
-  const { startLive, startingLive, liveFailed } = useLiveRecordingStart({
+  const { startLive } = useLiveRecordingStart({
+    desk,
     options,
     writers,
     autoStartLive: snapshot?.autoStartLive === true,
@@ -402,8 +405,7 @@ const TranscribeApp = () => {
     reloadModel,
     reloadList,
     onStarted: (nextSession) => {
-      setStartFailed(false);
-      setRefused(null);
+      desk.send({ type: "liveStarted" });
       setSession(nextSession);
       void go({ kind: "session" });
     },
@@ -424,9 +426,9 @@ const TranscribeApp = () => {
     forgetWriters(writers, (_key, state) => state.kept?.id === item.id);
     if (item.id === keptId) {
       endSession();
-      setSelected({ kind: "new" });
-    } else if (selected.kind === "past" && selected.id === item.id) {
-      setSelected({ kind: "new" });
+      setOpened({ kind: "current" });
+    } else if (opened.kind === "past" && opened.id === item.id) {
+      setOpened({ kind: "current" });
     }
     setDeleting(null);
     reloadList();
@@ -435,11 +437,11 @@ const TranscribeApp = () => {
   const startContent = (
     <TranscribeStartContent
       destination={destination}
-      kept={kept}
-      liveFailed={liveFailed}
+      liveStart={liveStart}
       loadFailed={loadFailed}
       matter={matter}
       model={model}
+      notice={notice}
       onDestinationChange={chooseDestination}
       onMatterChange={chooseMatter}
       onRetryLoad={() => {
@@ -447,16 +449,13 @@ const TranscribeApp = () => {
         loadSnapshot();
       }}
       onRetryModel={reloadModel}
-      onStartKept={(file) => {
-        void startFile.current?.(file);
+      onStartKept={() => {
+        startKept.current?.();
       }}
       onStartLive={() => {
         void startLive();
       }}
-      refused={refused}
       snapshot={snapshot}
-      startFailed={startFailed}
-      startingLive={startingLive}
     />
   );
   const showsSession = shown.kind === "session";
@@ -488,10 +487,10 @@ const TranscribeApp = () => {
         />
       }
     >
-      {selected.kind === "past" ? (
-        <PastTranscript id={selected.id} key={selected.id} writers={writers} />
+      {shown.kind === "past" ? (
+        <PastTranscript id={shown.id} key={shown.id} writers={writers} />
       ) : null}
-      {selected.kind === "past" || showsSession ? null : startContent}
+      {shown.kind === "new" ? startContent : null}
       {session === null ? null : (
         // Kept while another transcript is shown, so its transcription and
         // cleanup run on.
@@ -571,6 +570,7 @@ const useTranscribeSnapshot = ({
 };
 
 type LiveRecordingStartArgs = {
+  desk: StartDesk;
   options: { current: StartOptions };
   writers: HistoryWriters;
   autoStartLive: boolean;
@@ -582,6 +582,7 @@ type LiveRecordingStartArgs = {
 };
 
 const useLiveRecordingStart = ({
+  desk,
   options,
   writers,
   autoStartLive,
@@ -592,18 +593,15 @@ const useLiveRecordingStart = ({
   onKept,
 }: LiveRecordingStartArgs) => {
   const t = useTranslations("transcribe");
-  const [startingLive, setStartingLive] = useState(false);
-  const [liveFailed, setLiveFailed] = useState(false);
   const autoStartHandled = useRef(false);
   const pendingTrayLive = useRef(false);
 
   const startLive = useLatestCallback(async () => {
     const chosen = options.current;
-    if (!usableFor(chosen) || startingLive) {
+    if (!usableFor(chosen) || desk.getSnapshot().live === "starting") {
       return;
     }
-    setStartingLive(true);
-    setLiveFailed(false);
+    desk.send({ type: "liveAsked" });
     const result = await Result.tryPromise(async () =>
       invoke<Started>("transcribe_start_live", {
         request: {
@@ -616,9 +614,8 @@ const useLiveRecordingStart = ({
         },
       }),
     );
-    setStartingLive(false);
     if (Result.isError(result)) {
-      setLiveFailed(true);
+      desk.send({ type: "liveFailed" });
       if (chosen.destination === "cloud") {
         reloadModel();
       }
@@ -691,7 +688,7 @@ const useLiveRecordingStart = ({
     };
   }, [autoStartLive, canAutoStart, startLive]);
 
-  return { startLive, startingLive, liveFailed };
+  return { startLive };
 };
 
 const TranscribeStartContent = ({
@@ -704,13 +701,10 @@ const TranscribeStartContent = ({
   onMatterChange,
   model,
   onRetryModel,
-  kept,
+  notice,
   onStartKept,
   onStartLive,
-  startingLive,
-  liveFailed,
-  refused,
-  startFailed,
+  liveStart,
 }: {
   snapshot: TranscribeSnapshot | null;
   loadFailed: boolean;
@@ -721,13 +715,10 @@ const TranscribeStartContent = ({
   onMatterChange: (matter: DesktopMatter | null) => void;
   model: ModelState;
   onRetryModel: () => void;
-  kept: ReadyFile | null;
-  onStartKept: (file: ReadyFile) => void;
+  notice: StartNotice;
+  onStartKept: () => void;
   onStartLive: () => void;
-  startingLive: boolean;
-  liveFailed: boolean;
-  refused: RefusedFile | null;
-  startFailed: boolean;
+  liveStart: StartDeskState["live"];
 }) => {
   if (snapshot === null) {
     return loadFailed ? <LoadFailed onRetry={onRetryLoad} /> : null;
@@ -735,24 +726,19 @@ const TranscribeStartContent = ({
   return (
     <ChooseScreen
       destination={destination}
-      kept={kept}
-      liveFailed={liveFailed}
+      liveStart={liveStart}
       matter={matter}
       model={model}
+      notice={notice}
       onDestinationChange={onDestinationChange}
       onMatterChange={onMatterChange}
       onRetryModel={onRetryModel}
       onStartKept={onStartKept}
       onStartLive={onStartLive}
-      refused={refused}
       snapshot={snapshot}
-      startFailed={startFailed}
-      startingLive={startingLive}
     />
   );
 };
-
-type RefusedFile = Extract<FileChoice, { status: "refused" }>;
 
 /** The stella AI model, as far as the window has read it. */
 type ModelState =
@@ -781,6 +767,17 @@ const usableFor = ({
   (destination === "local"
     ? snapshot.localReady
     : snapshot.cloudAccess === "available" && model.status === "ready");
+
+/** A file for stella AI before its model is shown waits for the user. */
+const readinessOf = (options: StartOptions): StartReadiness => {
+  if (usableFor(options)) {
+    return "usable";
+  }
+  return options.destination === "cloud" &&
+    options.snapshot?.cloudAccess === "available"
+    ? "awaitsModel"
+    : "unusable";
+};
 
 const report = (
   code:
@@ -895,7 +892,9 @@ const WindowBar = () => {
           : "flex h-11 shrink-0 items-center border-b px-4"
       }
     >
-      <h1 className="text-sm font-semibold">{t("title")}</h1>
+      <Heading level={1} variant="label">
+        {t("title")}
+      </Heading>
     </header>
   );
 };
@@ -951,7 +950,7 @@ const RecordingTile = ({ size }: { size: "large" | "small" }) => (
         : "bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg"
     }
   >
-    <WavesIcon className={size === "large" ? "size-5" : "size-4"} />
+    <FileAudioIcon className={size === "large" ? "size-5" : "size-4"} />
   </div>
 );
 
@@ -970,13 +969,10 @@ const ChooseScreen = ({
   onMatterChange,
   model,
   onRetryModel,
-  kept,
+  notice,
   onStartKept,
   onStartLive,
-  startingLive,
-  liveFailed,
-  refused,
-  startFailed,
+  liveStart,
 }: {
   snapshot: TranscribeSnapshot;
   destination: TranscribeDestination;
@@ -985,13 +981,10 @@ const ChooseScreen = ({
   onMatterChange: (matter: DesktopMatter | null) => void;
   model: ModelState;
   onRetryModel: () => void;
-  kept: ReadyFile | null;
-  onStartKept: (file: ReadyFile) => void;
+  notice: StartNotice;
+  onStartKept: () => void;
   onStartLive: () => void;
-  startingLive: boolean;
-  liveFailed: boolean;
-  refused: RefusedFile | null;
-  startFailed: boolean;
+  liveStart: StartDeskState["live"];
 }) => {
   const t = useTranslations("transcribe");
   const [dragging, setDragging] = useState(false);
@@ -1021,6 +1014,8 @@ const ChooseScreen = ({
     };
   });
   const usable = usableFor({ snapshot, destination, model });
+  const kept = keptFile(notice);
+  const startingLive = liveStart === "starting";
   const destinationDisabledReason = (() => {
     if (usable) {
       return undefined;
@@ -1082,20 +1077,19 @@ const ChooseScreen = ({
           />
         ) : null}
         <RecordingTile size="large" />
-        <p className="text-base font-semibold text-balance">
+        <p className="text-3xl font-light tracking-tight text-balance">
           {dragging ? t("drop.release") : t("drop.title")}
         </p>
-        <p className="text-muted-foreground max-w-md text-xs text-pretty">
+        <p className="text-muted-foreground max-w-md text-sm text-pretty">
           {t("drop.description")}
         </p>
-        <div className="relative z-10 flex items-center gap-2">
+        <div className="relative z-10 mt-2 flex items-center gap-2">
           <Button
             disabled={!usable || choosing || startingLive}
             disabledReason={chooseDisabledReason}
             onClick={() => {
               void choose();
             }}
-            size="sm"
           >
             {t("drop.choose")}
           </Button>
@@ -1105,17 +1099,33 @@ const ChooseScreen = ({
               startingLive ? t("live.starting") : destinationDisabledReason
             }
             onClick={onStartLive}
-            size="sm"
             variant="outline"
           >
-            <DictateIcon aria-hidden="true" className="size-3.5" />
+            <DictateIcon aria-hidden="true" />
             {t("drop.record")}
           </Button>
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  aria-label={t("drop.formatsLabel")}
+                  size="icon"
+                  tooltip={t("drop.formatsLabel")}
+                  variant="muted"
+                />
+              }
+            >
+              <CircleHelpIcon aria-hidden="true" />
+            </PopoverTrigger>
+            <PopoverPopup align="center" className="w-72">
+              <PopoverTitle>{t("drop.formatsLabel")}</PopoverTitle>
+              <PopoverDescription>
+                {MAC ? t("drop.formatsMac") : t("drop.formats")}
+              </PopoverDescription>
+            </PopoverPopup>
+          </Popover>
         </div>
-        <p className="text-muted-foreground max-w-md text-xs text-pretty">
-          {MAC ? t("drop.formatsMac") : t("drop.formats")}
-        </p>
-        {liveFailed ? (
+        {liveStart === "failed" ? (
           <p
             className="text-destructive max-w-md text-xs text-pretty"
             role="alert"
@@ -1123,14 +1133,16 @@ const ChooseScreen = ({
             {t("live.failed")}
           </p>
         ) : null}
-        {refused === null ? null : (
+        {notice.type === "refused" ? (
           <p
             className="text-destructive max-w-md text-xs text-pretty"
             role="alert"
           >
-            {t(REFUSED_MESSAGES[refused.reason], { name: refused.name })}
+            {t(REFUSED_MESSAGES[notice.file.reason], {
+              name: notice.file.name,
+            })}
           </p>
-        )}
+        ) : null}
         {kept === null ? null : (
           <div className="flex max-w-md flex-col items-center gap-2">
             <p className="text-foreground-strong-muted text-xs text-pretty">
@@ -1140,9 +1152,7 @@ const ChooseScreen = ({
               className="relative z-10"
               disabled={!usable}
               disabledReason={destinationDisabledReason}
-              onClick={() => {
-                onStartKept(kept);
-              }}
+              onClick={onStartKept}
               size="sm"
               variant="outline"
             >
@@ -1150,7 +1160,7 @@ const ChooseScreen = ({
             </Button>
           </div>
         )}
-        {startFailed || chooseFailed ? (
+        {notice.type === "failed" || chooseFailed ? (
           <p className="text-destructive max-w-md text-xs" role="alert">
             {t("failure.start")}
           </p>
@@ -1219,7 +1229,13 @@ const DestinationNote = ({
 }) => {
   const t = useTranslations("transcribe");
   const dictationT = useTranslations("dictation.destination");
-  if (destination === "local" && !localReady) {
+  if (
+    destination === "local" &&
+    !localReady &&
+    (cloudAccess !== "available" ||
+      model.status !== "ready" ||
+      !model.model.provider?.trim())
+  ) {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
         {cloudAccess === "available"
@@ -1228,7 +1244,7 @@ const DestinationNote = ({
       </p>
     );
   }
-  if (destination === "local") {
+  if (destination === "local" && localReady) {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
         {cloudAccess === "managed"
@@ -1260,8 +1276,18 @@ const DestinationNote = ({
   return (
     <>
       <p className="text-muted-foreground text-xs text-pretty">
-        {t("destination.cloudDescriptionModel", { model: displayName })}
+        {provider?.trim()
+          ? t("destination.cloudDescriptionProvider", {
+              model: displayName,
+              provider,
+            })
+          : t("destination.cloudDescriptionModel", { model: displayName })}
       </p>
+      {!localReady ? (
+        <p className="text-muted-foreground text-xs text-pretty">
+          {t("destination.localMissing")}
+        </p>
+      ) : null}
       {retainsData ? (
         <p className="text-destructive-foreground mt-1 flex gap-1.5 text-xs text-pretty">
           <TriangleAlertIcon
@@ -1557,7 +1583,7 @@ const TranscriptLoading = () => (
         <Skeleton className="h-2.5 w-40 rounded-full" />
       </div>
     </div>
-    <div className="grid min-h-0 flex-1 grid-cols-2">
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       {(["raw", "cleaned"] as const).map((pane) => (
         <div
           className="flex flex-col gap-3 border-e px-7 pt-16 last:border-e-0"
@@ -1728,6 +1754,35 @@ const saveToMatterFolder = async (
   );
 };
 
+type RestyleConfirmProps = {
+  onClose: () => void;
+  onConfirm: () => void;
+};
+
+const RestyleConfirm = ({ onClose, onConfirm }: RestyleConfirmProps) => {
+  const t = useTranslations("transcribe");
+  const tClipboardSettings = useTranslations("clipboardSettings");
+  return (
+    <DestructiveConfirm
+      cancelLabel={t("history.cancel")}
+      confirmLabel={t("cleaned.discardEdits")}
+      description={t("cleaned.restyleConfirmation")}
+      describeFailure={() => tClipboardSettings("errorSave")}
+      onConfirm={async () => {
+        onConfirm();
+        return await Promise.resolve("done" as const);
+      }}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+      open
+      title={t("cleaned.discardEdits")}
+    />
+  );
+};
+
 /** One transcript: the text beside its cleaned-up version, each with
  *  Copy and Save as, Save to matter, and the status row. */
 const TranscriptView = ({
@@ -1886,9 +1941,14 @@ const TranscriptView = ({
           className="flex min-h-0 flex-col border-e"
         >
           <div className="flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
-            <h2 className="flex-1 text-sm font-semibold" id={rawTitleId}>
+            <Heading
+              className="flex-1"
+              level={2}
+              variant="label"
+              id={rawTitleId}
+            >
               {t("result.transcriptTitle")}
-            </h2>
+            </Heading>
             <PaneActions
               copyFormat={copyFormat}
               disabledReason={reasons.raw}
@@ -1911,7 +1971,7 @@ const TranscriptView = ({
                   <span className="text-muted-foreground w-12 shrink-0 pt-px text-xs tabular-nums">
                     {formatTimestamp(paragraph.startMs)}
                   </span>
-                  <p className="max-w-xl text-sm leading-relaxed text-pretty">
+                  <p className="text-foreground-strong-muted max-w-xl text-sm leading-relaxed text-pretty">
                     {paragraph.text}
                   </p>
                 </div>
@@ -1930,12 +1990,14 @@ const TranscriptView = ({
         >
           <div className="@container flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
-              <h2
-                className="shrink-0 text-sm font-semibold whitespace-nowrap"
+              <Heading
+                className="shrink-0 whitespace-nowrap"
+                level={2}
+                variant="label"
                 id={cleanedTitleId}
               >
                 {t("cleaned.title")}
-              </h2>
+              </Heading>
               <TruncatedText
                 aria-live="polite"
                 className="text-muted-foreground text-xs"
@@ -2001,16 +2063,12 @@ const TranscriptView = ({
         </section>
       </div>
       {restyle === null ? null : (
-        <ConfirmDialog
-          confirmLabel={t("cleaned.discardEdits")}
-          description={t("cleaned.restyleConfirmation")}
+        <RestyleConfirm
           onClose={() => setRestyle(null)}
           onConfirm={() => {
             editing.discard();
             cleanup.setForm?.(restyle);
-            setRestyle(null);
           }}
-          title={t("cleaned.discardEdits")}
         />
       )}
       <StatusRow

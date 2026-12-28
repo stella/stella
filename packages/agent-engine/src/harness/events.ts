@@ -10,6 +10,11 @@ import * as v from "valibot";
 
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
 import type { ChatLocalRunToolNamedBy } from "@stll/api-contract/chat-local-run-request";
+import {
+  spelledOutName,
+  spelledOutText,
+  spelledOutValue,
+} from "@stll/api-contract/chat-local-run-shown-text";
 import { chatLocalRunApprovalMessage } from "@stll/api-contract/chat-local-run-tool";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import {
@@ -27,7 +32,6 @@ import type {
   AskedAction,
   TouchedPath,
 } from "./approval-paths";
-import { spelledOutName, spelledOutText, spelledOutValue } from "./shown-text";
 import type { HarnessStepOutput } from "./step-output";
 
 type DesktopRunnerApprovalDecision =
@@ -77,7 +81,8 @@ export const harnessBoundary = (nativeId: string): HarnessBoundary | null => {
  * process ran or as it exited: the runner protocol's reasons, which the
  * API keeps with the run so the chat's next turn starts fresh and says why.
  * `session_not_saved`: the harness could not save the session's latest
- * turns, so resuming it would lose them.
+ * turns, so resuming it would lose them, or what it saved is refused by the
+ * provider, so resuming it would fail again.
  */
 export type HarnessSessionLoss = DesktopRunnerSessionLossReason;
 
@@ -142,6 +147,12 @@ export type HarnessToolCall = {
   id: string;
   name: string;
   input: unknown;
+  /**
+   * Set where the stella server serves the call, whatever its name: decided
+   * by the server the harness named (`mcpToolCall`), so it holds for a tool
+   * this build does not know. Absent for a connector's tool and a native step.
+   */
+  servedBy?: "stella";
   /**
    * What the harness asked of a native tool whose record leaves it out, such
    * as the file a read opened. It stays in this process: only the skill filter
@@ -285,6 +296,11 @@ export type HarnessFailure =
    * the provider, unlike a usage limit, which is the member's own allowance.
    */
   | { type: "model_at_capacity"; message: string }
+  /**
+   * The member's plan does not run the model: waiting does not change that,
+   * choosing another model does.
+   */
+  | { type: "model_unavailable"; message: string }
   | { type: "provider_error"; message: string; code: string }
   | {
       type: "harness_exited";
@@ -343,6 +359,9 @@ export type HarnessFailure =
  *   be started, so the agent works without it.
  * - `sign_in_ending`: the harness's sign-in ends soon, at some instant from
  *   `from` to `until` (ISO 8601); the member signs in again before then.
+ * - `silent`: nothing came from the harness for a while though no tool runs
+ *   and nothing waits on the member; `over` once it is heard again. Said by
+ *   the turn's lifecycle, never by an adapter.
  */
 export type HarnessNotice =
   | { kind: "retrying"; attempt: number | null; maxAttempts: number | null }
@@ -354,7 +373,8 @@ export type HarnessNotice =
       kind: "capability_unavailable";
       capability: ChatLocalRunNoticeCapability;
     }
-  | { kind: "sign_in_ending"; from: string; until: string };
+  | { kind: "sign_in_ending"; from: string; until: string }
+  | { kind: "silent"; status: "silent" | "over" };
 
 export type HarnessEvent =
   | {
@@ -427,6 +447,7 @@ export const HARNESS_FAILURE_OUTCOME = {
   auth_required: "needs_login",
   usage_limit: "limit_reached",
   model_at_capacity: "failed",
+  model_unavailable: "failed",
   provider_error: "failed",
   harness_exited: "failed",
   protocol_violation: "failed",

@@ -6,17 +6,13 @@ import {
 } from "@stll/api-contract";
 import type { ZipEntry } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/bun";
-import {
-  isKnownBinaryResourcePath,
-  normalizeResourcePath,
-  validateSkillPackage,
-} from "@stll/skills";
+import { normalizeResourcePath, validateSkillPackage } from "@stll/skills";
 import type { SkillInvocation, SkillPackageDiagnostic } from "@stll/skills";
 import {
   hashSkillEntrypoint,
-  isIgnoredSkillPackagePath,
   SKILL_PACKAGE_LIMITS,
   SKILL_PACKAGE_RESOURCE_PATH_PATTERN,
+  skillPathExclusion,
 } from "@stll/skills/format";
 import {
   isZipArchiveBytes,
@@ -567,23 +563,28 @@ const classifyPackageFilePath = ({
   if (relativePath === SKILL_PACKAGE_MANIFEST_PATH) {
     return { type: "manifest" };
   }
-  // Finder and archiver metadata is no part of any skill, and the reserved
-  // folder holds only the manifest: both dropped unreported.
-  if (isIgnoredSkillPackagePath(relativePath)) {
-    return { type: "ignored" };
+  // Any folder and file is part of the skill (Agent Skills spec) unless the
+  // rule its writers follow too leaves it out.
+  const exclusion = skillPathExclusion(relativePath);
+  switch (exclusion) {
+    case null:
+      return { type: "resource" };
+    // Finder and archiver metadata is no part of any skill, and the reserved
+    // folder holds only the manifest: both dropped unreported.
+    case "os_metadata":
+    case "reserved_folder":
+      return { type: "ignored" };
+    case "binary_extension":
+      return keepBinaries
+        ? { type: "binary" }
+        : {
+            type: "skipped",
+            reason: SKIPPED_SKILL_FILE_REASON.UNSUPPORTED_EXTENSION,
+          };
+    default:
+      exclusion satisfies never;
+      return panic("Unknown exclusion of a skill path");
   }
-  // Any folder and file is part of the skill (Agent Skills spec); a file
-  // whose extension says it is binary is left out before it is read.
-  if (isKnownBinaryResourcePath(relativePath)) {
-    if (keepBinaries) {
-      return { type: "binary" };
-    }
-    return {
-      type: "skipped",
-      reason: SKIPPED_SKILL_FILE_REASON.UNSUPPORTED_EXTENSION,
-    };
-  }
-  return { type: "resource" };
 };
 
 export const SKILL_ARCHIVE_OPTIONS = {

@@ -37,15 +37,15 @@ export const CHAT_ORACLE = {
    *  a client. */
   wireResultsStored: "chat.wire.results-stored",
   /** A messages snapshot carries every message the thread's page serves,
-   *  other than one the response writes, exactly as the page serves it. */
+   *  other than the turn's own answer, exactly as the page serves it. */
   wireSnapshotServed: "chat.wire.snapshot-served",
   /** (a) The live view holds each message id once. */
   liveMessageIdsUnique: "chat.live.message-ids-unique",
   /** (b) Every interaction the stored thread offers is on screen and
    *  answerable in the live view. */
   liveInteractionsActionable: "chat.live.interactions-actionable",
-  /** (c) The live view equals the reload view, under the one documented
-   *  normalization. */
+  /** (c) The live view equals the reload view, its parts in the same
+   *  order. */
   liveEqualsReload: "chat.live.equals-reload",
   /** (d) Every tool call and result appears exactly once, live and reloaded. */
   liveToolPartsOnce: "chat.live.tool-parts-once",
@@ -62,6 +62,9 @@ export const CHAT_ORACLE = {
   clientNoErrors: "chat.client.no-errors",
   /** Every scripted model run was requested, and no request went unscripted. */
   providerScriptsConsumed: "chat.provider.scripts-consumed",
+  /** The tools a model request offers are the ones its turn can store a call
+   *  of (`ChatTurnOffer.callable`), no more and no fewer. */
+  providerOfferStorable: "chat.provider.offer-storable",
   /** Every request handed to a provider answers each tool call exactly once,
    *  right after the message making it, with no result for a call it does
    *  not hold; each signed thinking block stays, once and in order, first on
@@ -72,6 +75,10 @@ export const CHAT_ORACLE = {
    *  one before it: its tools, system prompt and messages, in cache order
    *  (`chat-prompt-prefix.ts`), so the provider's prompt cache holds. */
   providerPrefixStable: "chat.provider.prefix-stable",
+  /** Every scripted call of a turn asks the model the thread had chosen when
+   *  the turn started, or the organization's default. A replayed provider
+   *  records no models, so nothing is checked there. */
+  providerModelChosen: "chat.provider.model-chosen",
   /** Once a turn is over, every later model call of the thread is handed
    *  each of its tool results in the same text: a request
    *  reads the earlier turns as stored, as the next one will. */
@@ -81,6 +88,9 @@ export const CHAT_ORACLE = {
   ledgerPending: "chat.ledger.pending",
   /** Every tool call the model made is on screen and reloads, exactly once. */
   ledgerCallsPresent: "chat.ledger.calls-present",
+  /** The thread stores the settings the page wrote and those its accepted
+   *  requests carried, and none of a refused request's. */
+  ledgerSettingsStored: "chat.ledger.settings-stored",
   /** An approved call runs once; a denied or unanswered one never runs. */
   ledgerEffectsAuthorized: "chat.ledger.effects-authorized",
   // A settled turn against what its run showed (`chat-turn-outcome.ts`).

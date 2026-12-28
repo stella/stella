@@ -4,6 +4,7 @@ import {
   decisionAiUseSchema,
   decisionBodySourceSchema,
 } from "@stll/api-contract/case-law-body-source";
+import { courtSentenceRecordsSchema } from "@stll/api-contract/case-law-court-sentences";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import { DECISION_FACT_METADATA_KEYS } from "@stll/api-contract/case-law-decision-facts";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
@@ -34,10 +35,10 @@ import {
   DOCUMENT_WINDOW_KIND,
   type DocumentWindowKind,
   documentWindowSchema,
-  SERVER_RENDER_DOCUMENT_WINDOW,
   WHOLE_DOCUMENT_WINDOW,
   windowDocumentText,
 } from "@stll/legal-ast/document-window";
+import { SERVER_RENDER_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window-budget";
 
 import type { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import { safePublicHandlerResponseSchemasWithStatusText } from "@/api/lib/api-handlers";
@@ -311,6 +312,7 @@ const readableDecisionResponseSchema = v.object({
     legalSentence: textFieldSchema,
     summary: textFieldSchema,
   }),
+  courtLegalSentences: v.exactOptional(courtSentenceRecordsSchema),
   createdAt: boundedString(32),
   updatedAt: boundedString(32),
   source: v.object({

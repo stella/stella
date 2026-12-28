@@ -5,7 +5,7 @@
  */
 import { panic, Result } from "better-result";
 
-import { escapeCSV } from "@/api/lib/csv";
+import { escapeCSV } from "@stll/spreadsheet/csv";
 
 import { EvalUsageError } from "./harness";
 import type { EvalFile } from "./harness";

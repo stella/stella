@@ -60,6 +60,10 @@ import {
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import {
+  courtPdfFailure,
+  unsettledCourtPdf,
+} from "@stll/case-law-parsers/court-pdf-text";
 import { parsePlSnDecisionPdf } from "@stll/case-law-parsers/pl-sn";
 // parser-output-unchanged: error output projection only; parsed decision fields are unchanged.
 // parser-output-unchanged: imports the document AST from its package owner
@@ -813,7 +817,12 @@ const documentUrlOf = (id: string): string =>
   proxyUrl(PROXY_TASK.DOCUMENT, { id });
 
 type PlSnBuildResult =
-  | { type: "built"; decision: IngestionResult }
+  | {
+      type: "built";
+      decision: IngestionResult;
+      /** Why the file needs a person, where its pages do not settle its text. */
+      unsettled: string | undefined;
+    }
   /** No id and no docket to key on; nothing can store this item. */
   | { type: "unkeyable" }
   /** The proxy served no document for the id the listing states. */
@@ -891,13 +900,13 @@ export const assemblePlSnDecision = async ({
               documentUrl: documentUrlOf(id),
               documentId: id,
             }),
-          catch: errorTag,
+          catch: courtPdfFailure,
         });
   if (parsed !== null && Result.isError(parsed)) {
     logDocumentParseFailure({
       adapterKey: ADAPTER_KEYS.PL_SN,
       caseNumber,
-      error: parsed.error,
+      error: errorTag(parsed.error),
     });
   }
   const document = parsed !== null && Result.isOk(parsed) ? parsed.value : null;
@@ -931,6 +940,10 @@ export const assemblePlSnDecision = async ({
       decisionType,
       decisionForm,
       documentId: id,
+      // Marks the row for a person: its file is stored and was not read.
+      ...(parsed !== null && Result.isError(parsed)
+        ? { documentStatus: "unreadable" }
+        : {}),
       chambers: record.izby_sn,
       handlingUnit: record.jednostka_obslugujaca_sprawe,
       panelType: record.rodzaj_skladu_orzekajacego,
@@ -958,7 +971,14 @@ export const assemblePlSnDecision = async ({
 
   return documentBytes === undefined
     ? { type: "detail-unavailable", decision }
-    : { type: "built", decision };
+    : {
+        type: "built",
+        decision,
+        unsettled:
+          parsed !== null && Result.isError(parsed)
+            ? unsettledCourtPdf(parsed.error)
+            : undefined,
+      };
 };
 
 type FetchPlSnDecisionOptions = {
@@ -1068,13 +1088,27 @@ const reparsePlSnStoredRaw = async (
         : decodePlSnDocument(documentPayload),
     rawParts: parts,
   });
-  return built.type === "unkeyable"
-    ? {
+  switch (built.type) {
+    case "unkeyable":
+      return {
         type: "rejected",
         rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
         detail: "the stored listing row states no id or docket",
-      }
-    : { type: "parsed", result: built.decision };
+      };
+    case "detail-unavailable":
+      return { type: "parsed", result: built.decision };
+    case "built":
+      return built.unsettled === undefined
+        ? { type: "parsed", result: built.decision }
+        : {
+            type: "rejected",
+            rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+            detail: built.unsettled,
+          };
+    default:
+      built satisfies never;
+      return panic("Unhandled pl-sn build result");
+  }
 };
 
 // ── Source-field inventory ───────────────────────────────

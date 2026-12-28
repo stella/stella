@@ -36,6 +36,7 @@ import {
   type HarnessToolCall,
   type HarnessUsage,
 } from "../events";
+import type { HarnessRequestProgress } from "../harness-process";
 import type { StellaTools } from "../stella-tools";
 import { SubagentConversation } from "../step-output";
 import {
@@ -603,6 +604,33 @@ type PromptUsage = NonNullable<
   v.InferOutput<typeof AcpPromptResponseSchema>["usage"]
 >;
 
+/** Status traffic and live notices cannot keep a stalled replay alive. */
+const isHistory = (update: AcpSessionUpdate) => {
+  switch (update.sessionUpdate) {
+    case "agent_message_chunk":
+    case "agent_thought_chunk":
+    case "user_message_chunk":
+    case "session_message_chunk":
+    case "compaction_summary_chunk":
+      return Boolean(acpBlockText(update.content));
+    case "tool_call":
+    case "tool_call_update":
+    case "plan":
+    case "subagent_update":
+    case "session_message":
+    case "compaction_update":
+      return true;
+    case "usage_update":
+    case "token_usage":
+    case "current_mode_update":
+    case "notice":
+      return false;
+    default:
+      update satisfies never;
+      return panic("Unknown ACP session update.");
+  }
+};
+
 /**
  * One ACP turn: a `session/prompt` and the `session/update` notifications
  * of its session, as harness events. The prompt's answer ends the turn; the
@@ -613,7 +641,10 @@ export class AcpTurnSession {
   private readonly options: AcpTurnOptions;
   private sessionId: string | null = null;
   /** While a session loads, every update replays history: not this turn's. */
-  private replaying: string | null = null;
+  private replaying: {
+    sessionId: string;
+    progress: HarnessRequestProgress;
+  } | null = null;
   /** Calls by `callKey`: each session's call ids are its own. */
   private readonly calls = new Map<string, TrackedCall>();
   private readonly stepIds = new TurnStepIds();
@@ -623,7 +654,6 @@ export class AcpTurnSession {
   private readonly permissions = new Map<string, PendingPermission>();
   private nextPermission = 1;
   private stellaTools: StellaTools = { all: null, reads: new Set() };
-  private message: { id: string; text: string } | null = null;
   private messageCount = 0;
   private thought = "";
   private planCount = 0;
@@ -729,7 +759,8 @@ export class AcpTurnSession {
 
   /** Updates for `sessionId` are replayed history until `loaded`. */
   loading(sessionId: string) {
-    this.replaying = sessionId;
+    this.replaying = { sessionId, progress: { refresh: null } };
+    return this.replaying.progress;
   }
 
   loaded() {
@@ -918,14 +949,22 @@ export class AcpTurnSession {
     const known = v.safeParse(AcpSessionUpdateSchema, update);
     if (this.replaying !== null) {
       if (known.success) {
-        this.replayed(this.replaying, sessionId, known.output);
+        if (sessionId === this.replaying.sessionId && isHistory(known.output)) {
+          this.replaying.progress.refresh?.();
+        }
+        this.replayed(this.replaying.sessionId, sessionId, known.output);
       }
       return;
     }
     // Updates of a session neither the turn's nor announced to it are not
     // this turn's.
     const child = this.sessionOf(sessionId);
-    if (child === undefined || !known.success) {
+    if (child === undefined) {
+      return;
+    }
+    // Not every update becomes an event: a thought is told once it ends.
+    this.lifecycle.heard();
+    if (!known.success) {
       return;
     }
     if (child === null) {
@@ -972,17 +1011,9 @@ export class AcpTurnSession {
         }
         this.reachedModel = true;
         this.flushThought();
-        if (this.message === null) {
-          this.messageCount += 1;
-          this.message = {
-            id: `${this.sessionId ?? "acp"}:message:${String(this.messageCount)}`,
-            text: "",
-          };
-        }
-        this.message.text += text;
         this.emit({
           type: "text.delta",
-          messageId: this.message.id,
+          messageId: this.lifecycle.openMessage ?? this.nextMessageId(),
           delta: text,
         });
         this.maybeSettleBackground(false);
@@ -992,8 +1023,11 @@ export class AcpTurnSession {
         const text = acpBlockText(update.content);
         if (text !== null) {
           this.reachedModel = true;
-          this.flushMessage();
           this.thought += text;
+          // A thought without a word is not shown, so it ends nothing.
+          if (this.lifecycle.openMessage !== null && text.trim() !== "") {
+            this.lifecycle.endMessage();
+          }
         }
         return;
       }
@@ -1137,7 +1171,7 @@ export class AcpTurnSession {
     update: SubagentUpdate,
     { held }: { held: boolean },
   ): ChildSession | null {
-    const own = this.sessionId ?? this.replaying;
+    const own = this.sessionId ?? this.replaying?.sessionId;
     if (update.sessionId === own || update.sessionId === outer) {
       return null;
     }
@@ -1401,15 +1435,9 @@ export class AcpTurnSession {
     });
   }
 
-  private flushMessage() {
-    if (this.message !== null) {
-      this.emit({
-        type: "text.completed",
-        messageId: this.message.id,
-        text: this.message.text,
-      });
-      this.message = null;
-    }
+  private nextMessageId() {
+    this.messageCount += 1;
+    return `${this.sessionId ?? "acp"}:message:${String(this.messageCount)}`;
   }
 
   private flushThought() {
@@ -1426,7 +1454,7 @@ export class AcpTurnSession {
   }
 
   private flushText() {
-    this.flushMessage();
+    this.lifecycle.endMessage();
     this.flushThought();
   }
 

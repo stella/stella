@@ -9,6 +9,8 @@ import {
   TransactionRollbackError,
 } from "drizzle-orm";
 
+import { openClaimCutoff } from "@stll/api-contract/legislation-expression";
+import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
 import { canonicalizePublicCountry } from "@stll/api-contract/public-country-capability";
 import { pushEach } from "@stll/collections";
 import {
@@ -20,6 +22,7 @@ import {
   shownDecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   caseLawDecisions,
@@ -79,6 +82,7 @@ import {
   groupCaseLawIdentifiersByDecision,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import { readCaseLawCourtSentences } from "@/api/lib/legal-search/corpus-index-projection-court-sentences";
 import type {
   CaseLawProjectionInput,
   CorpusIndexProjectionDescriptor,
@@ -113,7 +117,6 @@ import {
   corpusIndexProjectionNamedCopyTrailsTwoChanges,
   corpusIndexProjectionRevisionCopyIsIntact,
   corpusIndexProjectionRevisionIsRestorable,
-  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import {
@@ -227,6 +230,7 @@ export type CaseLawProjectionCanonicalInput = {
   decisionDate: string | null;
   ecli: string | null;
   metadata: Record<string, unknown> | null;
+  courtSentences: readonly string[];
   provisionKeys: readonly string[];
   rankingSignals: CaseLawRankingSignals;
   vacatedFrom: string | null;
@@ -278,6 +282,7 @@ export const caseLawProjectionInputFromCanonical = ({
   decisionDate,
   ecli,
   metadata,
+  courtSentences,
   provisionKeys,
   rankingSignals,
   vacatedFrom,
@@ -308,6 +313,7 @@ export const caseLawProjectionInputFromCanonical = ({
   decisionDate,
   ecli,
   metadata,
+  courtSentences,
   provisionKeys,
   rankingSignals,
 });
@@ -375,6 +381,7 @@ export const LEGISLATION_PROJECTION_CANONICAL_COLUMNS = {
   contentHash: legislationDocuments.contentHash,
   title: legislationDocuments.title,
   status: legislationDocuments.status,
+  claimCutoff: legislationDocuments.claimCutoff,
   effectiveDate: legislationDocuments.effectiveDate,
   versionValidFrom: legislationDocuments.versionValidFrom,
   versionValidTo: legislationDocuments.versionValidTo,
@@ -456,13 +463,24 @@ const legislationProjectionErasureGate = ({
 
 /** The legislation half of `caseLawProjectionRow`. */
 export const legislationProjectionRow = (
-  canonical: LegislationProjectionCanonicalInput,
+  canonical: LegislationProjectionCanonicalInput & {
+    claimCutoff: string | null;
+  },
 ) =>
   corpusProjectionRow<LegislationV2ProjectionInput>({
     family: "legislation",
     jurisdiction: canonical.jurisdiction,
     gate: () => legislationProjectionErasureGate(canonical),
-    input: () => legislationProjectionInputFromCanonical(canonical),
+    input: () =>
+      legislationProjectionInputFromCanonical({
+        ...canonical,
+        // A window status can become unknown without a new index write.
+        status:
+          openClaimCutoff(canonical) !== null &&
+          isLegislationWindowStatus(canonical.status)
+            ? "unknown"
+            : canonical.status,
+      }),
   });
 
 const lockCaseLawProjectionSource = async (
@@ -643,6 +661,11 @@ const lockCaseLawProjectionInput = async (
       { id: row.documentId, jurisdiction: row.jurisdiction },
     ])
   ).get(String(row.documentId));
+  const courtSentences = (
+    await readCaseLawCourtSentences(tx, [
+      { id: row.documentId, jurisdiction: row.jurisdiction },
+    ])
+  ).get(String(row.documentId));
   const vacatedFrom =
     (await readCaseLawJurisdictionVacatedTx(tx, [row.jurisdiction])).get(
       row.jurisdiction,
@@ -656,6 +679,9 @@ const lockCaseLawProjectionInput = async (
       {
         ...row,
         identifiers,
+        courtSentences:
+          courtSentences ??
+          panic(`Court sentences were not loaded for ${row.documentId}`),
         provisionKeys:
           provisionKeys ??
           panic(`Provision keys were not loaded for ${row.documentId}`),
@@ -3113,6 +3139,13 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
       jurisdiction,
     })),
   );
+  const courtSentences = await readCaseLawCourtSentences(
+    tx,
+    rows.map(({ documentId, jurisdiction }) => ({
+      id: documentId,
+      jurisdiction,
+    })),
+  );
   const vacated = await readCaseLawJurisdictionVacatedTx(
     tx,
     rows.map(({ jurisdiction }) => jurisdiction),
@@ -3136,6 +3169,9 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
           identifiers:
             byDecision.get(row.documentId) ??
             panic("Projection repair identifiers missing"),
+          courtSentences:
+            courtSentences.get(row.documentId) ??
+            panic("Projection repair court sentences missing"),
           provisionKeys:
             provisionKeys.get(row.documentId) ??
             panic("Projection repair provision keys missing"),
@@ -3293,6 +3329,13 @@ const lockCaseLawProjectionInputsTx = async (
       jurisdiction,
     })),
   );
+  const courtSentences = await readCaseLawCourtSentences(
+    tx,
+    rows.map(({ documentId, jurisdiction }) => ({
+      id: documentId,
+      jurisdiction,
+    })),
+  );
   const vacated = await readCaseLawJurisdictionVacatedTx(
     tx,
     rows.map(({ jurisdiction }) => jurisdiction),
@@ -3307,6 +3350,9 @@ const lockCaseLawProjectionInputsTx = async (
         identifiers:
           identifiers.get(row.documentId) ??
           panic(`Identifiers were not loaded for ${row.documentId}`),
+        courtSentences:
+          courtSentences.get(row.documentId) ??
+          panic(`Court sentences were not loaded for ${row.documentId}`),
         provisionKeys:
           provisionKeys.get(row.documentId) ??
           panic(`Provision keys were not loaded for ${row.documentId}`),

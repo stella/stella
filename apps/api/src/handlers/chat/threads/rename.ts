@@ -4,13 +4,15 @@ import * as v from "valibot";
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import { writeThreadSettings } from "@/api/handlers/chat/threads/write-settings";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import {
+  flushChatThreadSearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 
 const config = {
   effect: "write",
@@ -94,18 +96,13 @@ const renameThread = createSafeRootHandler(
       );
     }
 
-    // Re-index so global search finds the thread by its new title. Fire-and-
-    // forget after the rename commits: indexing must never block or fail the
-    // rename. Mirrors generate-thread-title.ts and send-message.ts.
-    detached(
-      async () =>
-        upsertChatThreadSearchDocument(params.threadId).catch(
-          createErrorCapture(
-            handlerErrorContext("renameThread.upsertChatThreadSearchDocument"),
-          ),
-        ),
-      "thread-rename.index-thread",
-    );
+    // Acceleration only: the rename committed its search mark, and the
+    // standing drain repairs whatever a lost flush leaves behind.
+    flushSearchRepairsAfterCommit({
+      flush: flushChatThreadSearchRepairs,
+      ids: [params.threadId],
+      context: handlerErrorContext("renameThread.flushChatThreadSearchRepairs"),
+    });
 
     return Result.ok({ title });
   },

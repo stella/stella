@@ -52,6 +52,10 @@ import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outb
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
+import {
+  courtPdfFailure,
+  unsettledCourtPdf,
+} from "@stll/case-law-parsers/court-pdf-text";
 import { createParagraphLineReader } from "@stll/case-law-parsers/document-footnotes";
 import {
   assemblePdfParagraphs,
@@ -1253,7 +1257,12 @@ type CzUohsDocumentFailure =
 
 type CzUohsFileRead =
   | { type: "read"; text: CzUohsText; headersRead: boolean }
-  | { type: "failed"; failure: CzUohsDocumentFailure };
+  | {
+      type: "failed";
+      failure: CzUohsDocumentFailure;
+      /** Why the file needs a person, where its pages do not settle its text. */
+      unsettled?: string | undefined;
+    };
 
 /** One stored file read by the reader for its format. */
 const readCzUohsFile = async ({
@@ -1269,12 +1278,14 @@ const readCzUohsFile = async ({
 }): Promise<CzUohsFileRead> => {
   const extracted = await Result.tryPromise({
     try: async () => await readCzUohsDocumentText(bytes, format),
-    catch: String,
+    catch: courtPdfFailure,
   });
   if (Result.isError(extracted)) {
+    const reason = String(extracted.error);
     return {
       type: "failed",
-      failure: { index, type: "parse-failed", reason: extracted.error, url },
+      failure: { index, type: "parse-failed", reason, url },
+      unsettled: unsettledCourtPdf(extracted.error),
     };
   }
   const document = extracted.value;
@@ -1321,12 +1332,35 @@ type AssembleCzUohsDecisionOptions = {
  */
 type CzUohsUnread = { type: "unread"; cause: ReadUnavailableCause };
 
-type CzUohsAssembly = Result<IngestionResult, CzUohsUnread>;
+type CzUohsAssembled = {
+  decision: IngestionResult;
+  /** Why a file needs a person, where its pages do not settle its text. */
+  unsettled: string | undefined;
+};
+
+/**
+ * Why the summary is absent: not yet read, listed with no file, or read and
+ * not parsed.
+ */
+const textAbsenceOf = (
+  { dokument }: CzUohsRecord,
+  { type }: CzUohsDocumentRead,
+): TextAbsenceReason => {
+  if (type === "listing") {
+    return TEXT_ABSENCE_REASON.MISSING_TEXT;
+  }
+  // A record that lists no file has none that failed.
+  return dokument.length === 0
+    ? TEXT_ABSENCE_REASON.NOT_PUBLISHED
+    : TEXT_ABSENCE_REASON.PARSE_FAILED;
+};
 
 const assembleCzUohsDecision = async ({
   record,
   read,
-}: AssembleCzUohsDecisionOptions): Promise<CzUohsAssembly> => {
+}: AssembleCzUohsDecisionOptions): Promise<
+  Result<CzUohsAssembled, CzUohsUnread>
+> => {
   const collection = czUohsCollectionOf(record);
   const primaryDocumentUrl = record.dokument.at(0)?.url;
   const rawObjectEntries: [
@@ -1339,6 +1373,7 @@ const assembleCzUohsDecision = async ({
   // The document the decision text is read from, with the URL it came from.
   let canonical:
     (CzUohsText & { url: string; headersRead: boolean }) | undefined;
+  let unsettled: string | undefined;
   const documentInput = read.type === "listing" ? undefined : read;
   const listedDocuments = documentInput === undefined ? [] : record.dokument;
   for (const [index, document] of listedDocuments.entries()) {
@@ -1403,9 +1438,11 @@ const assembleCzUohsDecision = async ({
     });
     if (file.type === "failed") {
       documentFailures.push(file.failure);
-    } else {
+      unsettled ??= file.unsettled;
+    } else if (unsettled === undefined) {
       // The first successfully parsed document in publisher order is the
-      // canonical decision text; every document is still retained below.
+      // canonical decision text; every document is still retained below. No
+      // document stands in for an earlier one that waits for a person.
       canonical ??= {
         ...file.text,
         url: documentUrl,
@@ -1431,14 +1468,6 @@ const assembleCzUohsDecision = async ({
   // A link to the document points at the file the text was read from; the
   // first listed file only when none of them yielded text.
   const decisionDocumentUrl = canonical?.url ?? primaryDocumentUrl;
-  // Why the summary is absent: not yet read, listed with no file, or read
-  // and not parsed.
-  let textAbsence: TextAbsenceReason = TEXT_ABSENCE_REASON.PARSE_FAILED;
-  if (read.type === "listing") {
-    textAbsence = TEXT_ABSENCE_REASON.MISSING_TEXT;
-  } else if (documentFailures.length === 0 && record.dokument.length === 0) {
-    textAbsence = TEXT_ABSENCE_REASON.NOT_PUBLISHED;
-  }
   // What the decision prints about itself is read from its own text.
   const ownText = canonical?.body;
   const identifiers = czUohsDecisionIdentifiers(record, ownText);
@@ -1461,7 +1490,7 @@ const assembleCzUohsDecision = async ({
     ...(decisionDocumentUrl === undefined
       ? {}
       : { documentUrl: decisionDocumentUrl }),
-    textFields: absentDecisionTextFields(textAbsence),
+    textFields: absentDecisionTextFields(textAbsenceOf(record, read)),
     metadata: checkedDecisionMetadata({
       subject: record.věc,
       referenceNumber: record.číslo_jednací,
@@ -1514,17 +1543,19 @@ const assembleCzUohsDecision = async ({
     ...(Object.keys(sourceRawObjects).length === 0 ? {} : { sourceRawObjects }),
     sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   });
-  return Result.ok(decision);
+  return Result.ok({ decision, unsettled });
 };
 
 export const buildCzUohsDecision = async (
   record: CzUohsRecord,
   signal?: AbortSignal,
-): Promise<CzUohsAssembly> =>
-  await assembleCzUohsDecision({
+): Promise<Result<IngestionResult, CzUohsUnread>> => {
+  const assembled = await assembleCzUohsDecision({
     record,
     read: { type: "publisher", signal },
   });
+  return assembled.map(({ decision }) => decision);
+};
 
 /** The row the record's listing alone describes, for an unread record. */
 const czUohsListingRow = async (
@@ -1537,7 +1568,7 @@ const czUohsListingRow = async (
   if (Result.isError(assembled)) {
     return panic("A ÚOHS listing row reads no document");
   }
-  const decision = assembled.value;
+  const { decision } = assembled.value;
   return decision.isListingOnly === true &&
     decision.sourceDocumentId !== undefined
     ? {
@@ -1621,7 +1652,14 @@ const reparseCzUohsStoredRaw = async (
   if (Result.isError(assembled)) {
     return panic("A stored ÚOHS document is always read");
   }
-  const result = assembled.value;
+  const { decision: result, unsettled } = assembled.value;
+  if (unsettled !== undefined) {
+    return {
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+      detail: unsettled,
+    };
+  }
   // The row is the publisher document (its IRI), which the envelope proved
   // above; a file number an earlier release spelled otherwise (a lowercased
   // lookup key) is that row's older spelling, never another decision.
@@ -1937,7 +1975,7 @@ export const czUohsAdapter = defineSourceAdapter({
         read: { type: "publisher", signal, observeRequest },
       });
       if (Result.isOk(assembled)) {
-        decisions.push(assembled.value);
+        decisions.push(assembled.value.decision);
       } else {
         unreadItems.push({
           listing: await czUohsListingRow(record),

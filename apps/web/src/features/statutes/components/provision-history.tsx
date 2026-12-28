@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import {
   parseDocumentAst,
@@ -29,15 +30,10 @@ import type { ProvisionHistoryItem } from "@/features/statutes/queries/provision
 import { provisionHistoryOptions } from "@/features/statutes/queries/provision-history";
 import { statuteOptions } from "@/features/statutes/queries/statutes";
 import { ineligibleExpressionLabelKey } from "@/features/statutes/statute-expression";
-import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
-import {
-  EM_DASH,
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const HISTORY_ROW_CLASS =
@@ -62,7 +58,7 @@ export const ProvisionHistory = ({
   documentId,
 }: ProvisionHistoryProps) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const { validityRange, wordingSince } = useStatuteWindowFormat();
   const { anchor: historyAnchor, statute } = useProvisionHistoryAnchor({
     anchorId,
     documentId,
@@ -125,25 +121,20 @@ export const ProvisionHistory = ({
   // says it may reach further back.
   const versionLabel = (
     version: ProvisionHistoryItem,
+    newest = version,
     startKnown = true,
   ): string => {
     const ineligibleLabel = ineligibleExpressionLabelKey(version);
-    const date =
-      formatValidityDate(version.versionValidFrom, format) ?? EM_DASH;
-    if (ineligibleLabel === null) {
-      return startKnown
-        ? t("statutes.inForceSince", { date })
-        : t("statutes.inForceSinceAtLeast", { date });
-    }
-    return t("statutes.ineligibleVersion", {
-      label: t(ineligibleLabel),
-      range: formatValidityRange({
-        format,
-        openEnded: t("statutes.openEnded"),
-        validFrom: version.versionValidFrom,
-        validTo: version.versionValidTo,
-      }),
-    });
+    const wording = {
+      validFrom: version.versionValidFrom,
+      end: legislationWindowEnd(newest),
+    };
+    return ineligibleLabel === null
+      ? wordingSince(wording, startKnown)
+      : t("statutes.ineligibleVersion", {
+          label: t(ineligibleLabel),
+          range: validityRange(wording),
+        });
   };
 
   return (
@@ -169,7 +160,11 @@ export const ProvisionHistory = ({
             if (version === undefined) {
               return null;
             }
-            const label = versionLabel(version, isRunStartKnown(group.start));
+            const label = versionLabel(
+              version,
+              group.members.at(0),
+              isRunStartKnown(group.start),
+            );
             const onScreen = group.members.some(
               (member) => member.documentId === documentId,
             );

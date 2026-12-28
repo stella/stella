@@ -37,6 +37,7 @@ import {
   type HarnessFailure,
   type HarnessQuestion,
   harnessSessionId,
+  type HarnessSessionLoss,
   type HarnessToolCall,
   type HarnessUsage,
 } from "../events";
@@ -61,6 +62,7 @@ import {
   isCapacityFailure,
   isPlanUsageLimit,
   mergeRateLimits,
+  sessionLossOf,
 } from "./errors";
 import {
   codexItemHandling,
@@ -96,6 +98,7 @@ import {
   isCodexNotificationMethod,
   isCodexServerRequestMethod,
   METHOD_NOT_FOUND,
+  summaryAnswer,
   TurnStartResponseSchema,
   TurnSteerResponseSchema,
 } from "./protocol";
@@ -469,6 +472,8 @@ export class CodexTurnSession {
    * whatever else ends the turn meanwhile reports this failure.
    */
   private failing: HarnessFailure | null = null;
+  /** Why no later turn can resume the thread, once the turn's failure said so. */
+  private lost: HarnessSessionLoss | null = null;
   private readonly early: EarlyMessage[] = [];
   private readonly toolCalls = new Map<string, HarnessToolCall>();
   /**
@@ -497,8 +502,6 @@ export class CodexTurnSession {
    * display text, which is not read.
    */
   private reconnects = 0;
-  /** Messages whose text streamed in part and whose item has not completed. */
-  private readonly openMessages = new Set<string>();
 
   private readonly lifecycle: HarnessTurnLifecycle<AppServerClient>;
   private readonly workspaceDir: string;
@@ -620,13 +623,16 @@ export class CodexTurnSession {
   }
 
   turn(): HarnessTurn {
-    return this.lifecycle.turn({
-      respond: (response) => this.respond(response),
-      steer: (input) => {
-        this.steer(input);
-      },
-      interrupt: async () => this.interrupt(),
-    });
+    return {
+      ...this.lifecycle.turn({
+        respond: (response) => this.respond(response),
+        steer: (input) => {
+          this.steer(input);
+        },
+        interrupt: async () => this.interrupt(),
+      }),
+      sessionLost: () => this.lost,
+    };
   }
 
   /**
@@ -640,20 +646,26 @@ export class CodexTurnSession {
       this.lifecycle.settleInput(inputId, "rejected");
       return;
     }
-    // Settled as the answer is read: what the server writes after it,
-    // the turn's end included, comes after the message joined the turn.
+    // The server only queues the message: the turn may write on before it
+    // reads it (`readMessage`), or end without. An input it never read is
+    // settled `rejected` with the turn, so the member's message is kept.
+    // Every release stella starts takes the id and gives it back
+    // (`harness-compatibility.json`; Codex 0.164.0 on).
     const steered = client.request(
       "turn/steer",
       {
         threadId,
         expectedTurnId: turnId,
+        clientUserMessageId: inputId,
         input: [{ type: "text", text, text_elements: [] }],
       },
       (answer) => {
-        const taken =
+        const queued =
           Result.isOk(answer) &&
           v.safeParse(TurnSteerResponseSchema, answer.value).success;
-        this.lifecycle.settleInput(inputId, taken ? "accepted" : "rejected");
+        if (!queued) {
+          this.lifecycle.settleInput(inputId, "rejected");
+        }
       },
     );
     this.detached(steered, "codex-turn.steer");
@@ -713,7 +725,6 @@ export class CodexTurnSession {
       case "item/agentMessage/delta": {
         const parsed = this.parse(CODEX_NOTIFICATIONS[method], params, method);
         if (parsed !== null && parsed.turnId === this.turnId) {
-          this.openMessages.add(parsed.itemId);
           this.emit({
             type: "text.delta",
             messageId: parsed.itemId,
@@ -826,12 +837,25 @@ export class CodexTurnSession {
       (typeof CODEX_NOTIFICATIONS)["turn/completed"]
     > | null,
   ) {
-    if (parsed === null || parsed.turn.id !== this.turnId) {
+    if (
+      parsed === null ||
+      parsed.threadId !== this.threadId ||
+      parsed.turn.id !== this.turnId
+    ) {
       return;
     }
     const { turn } = parsed;
     switch (turn.status) {
-      case "completed":
+      case "completed": {
+        const answer = summaryAnswer(turn.items ?? []);
+        if (answer !== undefined) {
+          this.emit({
+            type: "text.completed",
+            messageId: answer.id,
+            text: answer.text,
+          });
+        }
+        this.refusePending();
         // The thread holds every earlier continuation of this turn before
         // this one, so the turn's end is this native turn's id.
         this.emit({
@@ -840,6 +864,7 @@ export class CodexTurnSession {
           boundary: harnessBoundary(turn.id),
         });
         return;
+      }
       case "interrupted":
         this.emit({ type: "turn.interrupted" });
         return;
@@ -860,12 +885,32 @@ export class CodexTurnSession {
     }
   }
 
+  /**
+   * A subagent may go on after the turn, and nobody answers for it then: what
+   * it still asks for is refused, so it does not wait on an answer for ever.
+   * The turn's end closes each request in the chat.
+   */
+  private refusePending() {
+    for (const { jsonRpcId } of this.pending.values()) {
+      this.refuse(jsonRpcId);
+    }
+  }
+
+  private refuse(id: CodexRequestId) {
+    this.client?.respondError(
+      id,
+      METHOD_NOT_FOUND,
+      "The turn ended before this was answered.",
+    );
+  }
+
   private failWith(error: CodexTurnError | null) {
     const failure = classifyTurnFailure({
       error,
       rateLimits: this.rateLimits,
       now: Temporal.Now.instant(),
     });
+    this.lost = sessionLossOf(failure);
     const client = this.client;
     // Each turn starts a new process, so a limit the turn hits before Codex
     // sends its rate limits has no reset time yet: read them.
@@ -911,13 +956,16 @@ export class CodexTurnSession {
    * after them. A message that streamed in part is the exception (Codex keeps
    * no partial item, so the continuation would write it again), so such a
    * turn fails instead.
+   *
+   * Codex reads the messages still waiting into the thread before it reports
+   * a turn's end, so one unread by now is not part of the continuation.
    */
   private retryAtCapacity(error: CodexTurnError | null): boolean {
     const { maxAttempts, baseDelayMs, maxDelayMs } = this.capacityRetry;
     if (
       !isCapacityFailure(error) ||
       this.lifecycle.interrupting ||
-      this.openMessages.size > 0 ||
+      this.lifecycle.openMessage !== null ||
       this.capacityRetries >= maxAttempts
     ) {
       return false;
@@ -929,6 +977,7 @@ export class CodexTurnSession {
     );
     this.turnId = null;
     this.lastError = null;
+    this.lifecycle.rejectInputs();
     this.emit({
       type: "notice",
       notice: {
@@ -1032,6 +1081,9 @@ export class CodexTurnSession {
       return;
     }
     if (method === "item/started") {
+      if (item.type === "userMessage") {
+        this.readMessage(item.clientId ?? null);
+      }
       if (isToolItem(item)) {
         const toolCall = toolCallForItem(item, this.stellaServer);
         this.toolCalls.set(toolCall.id, toolCall);
@@ -1042,8 +1094,9 @@ export class CodexTurnSession {
       return;
     }
     switch (item.type) {
+      case "userMessage":
+        return;
       case "agentMessage":
-        this.openMessages.delete(item.id);
         this.emit({
           type: "text.completed",
           messageId: item.id,
@@ -1078,6 +1131,18 @@ export class CodexTurnSession {
       default:
         item satisfies never;
         panic("Unhandled Codex item");
+    }
+  }
+
+  /**
+   * The turn read a member's message: the one it started with, or one it was
+   * steered with, under its input id. Codex leaves the reply it was writing
+   * where it stands and never completes that item, so it ends here.
+   */
+  private readMessage(inputId: string | null) {
+    this.lifecycle.endMessage();
+    if (inputId !== null) {
+      this.lifecycle.settleInput(inputId, "accepted");
     }
   }
 
@@ -1452,6 +1517,11 @@ export class CodexTurnSession {
     method: CodexServerRequestMethod,
     params: unknown,
   ) {
+    if (this.lifecycle.ended) {
+      // Read in one go with the turn's end, before the process moved on.
+      this.refuse(id);
+      return;
+    }
     switch (method) {
       case "item/commandExecution/requestApproval":
       case "item/fileChange/requestApproval":

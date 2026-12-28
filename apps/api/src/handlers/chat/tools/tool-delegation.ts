@@ -189,11 +189,6 @@ export const NATIVE_CHAT_TOOL_DELEGATIONS = {
     type: "waiver",
     reason: "Reads a visible skill resource; read audit uses its own owner.",
   },
-  remember: {
-    type: "waiver",
-    reason:
-      "The memories create handler is internal to assistant chat, absent from the capability catalog; persistExplicitMemory owns persistence.",
-  },
   read_site_notes: {
     type: "waiver",
     reason:
@@ -213,19 +208,6 @@ export const NATIVE_CHAT_TOOL_DELEGATIONS = {
   "search-chat-history": {
     type: "waiver",
     reason: "Searches authorized chat messages without modifying them.",
-  },
-  search_library: {
-    type: "capability",
-    delegatesTo: "library.editions.search",
-  },
-  read_library_section: {
-    type: "capability",
-    delegatesTo: "library.editions.sections.get",
-  },
-  "search-memory": {
-    type: "waiver",
-    reason:
-      "Searches authorized memories within the chat's scope without modifying them.",
   },
   "search-past-chats": {
     type: "waiver",

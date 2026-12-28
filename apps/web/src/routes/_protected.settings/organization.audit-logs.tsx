@@ -2,10 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
-import { pageTitle } from "@/lib/page-title";
 import { routeLoadMode } from "@/lib/query-view.logic";
 import { prefetchRouteQuery } from "@/lib/react-query";
-import { routePresentation } from "@/routes/-route-presentation";
+import {
+  settingsPageTitle,
+  settingsPresentation,
+} from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 
 import {
   AUDIT_LOG_PAGE_LIMIT,
@@ -19,11 +21,7 @@ export const Route = createFileRoute(
   "/_protected/settings/organization/audit-logs",
 )({
   staticData: {
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "settings.organization.auditLogs",
-      to: "/settings/organization/audit-logs",
-    }),
+    presentation: settingsPresentation("/settings/organization/audit-logs"),
   },
   loader: async ({ cause, context }) => {
     const options = auditLogOptions({
@@ -64,7 +62,7 @@ export const Route = createFileRoute(
     }
   },
   head: () => ({
-    meta: [{ title: pageTitle("settings.organization.auditLogs") }],
+    meta: [{ title: settingsPageTitle("/settings/organization/audit-logs") }],
   }),
   component: AuditLogsPage,
   pendingComponent: AuditLogsPending,

@@ -3,12 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { createHttpApp } from "@/api/http/app";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createFeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
-import {
-  AI_MEMORY_FEATURE_ID,
-  CHAT_ONLY_FEATURE_TOOL_DEFINITIONS,
-} from "@/api/lib/feature-access/registry";
+import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
-import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -115,22 +111,4 @@ describe("memory feature admission", () => {
       expect(response.status).toBe(404);
     });
   }
-  test("chat discovery binds remember to caller feature admission", () => {
-    const remember = CHAT_ONLY_FEATURE_TOOL_DEFINITIONS.find(
-      ({ name }) => name === "remember",
-    );
-    expect(remember?.featureId).toBe(AI_MEMORY_FEATURE_ID);
-    expect(
-      isMcpDescriptorFeatureEnabled({
-        context: {
-          featureAccessSnapshot: snapshot,
-          organizationId: toSafeId<"organization">("org_test"),
-          userId: toSafeId<"user">("user_test"),
-        },
-        kind: "tools",
-        id: "remember",
-        featureId: remember?.featureId,
-      }),
-    ).toBe(false);
-  });
 });

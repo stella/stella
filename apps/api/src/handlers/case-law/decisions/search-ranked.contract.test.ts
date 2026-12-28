@@ -313,6 +313,7 @@ describe.skipIf(!runEngineTests)(
             redacted: false,
             listingOnly: false,
             retired: false,
+            courtSentences: [],
             provisionKeys: [],
             rankingSignals:
               signals.get(entry.id) ?? panic("No signals for a fixture"),
@@ -954,6 +955,7 @@ describe.skipIf(!runEngineTests)(
             // The keys the projection's loader wrote from the stored links,
             // capped where they are.
             provisionKeys: keysOf(entry),
+            courtSentences: [],
             rankingSignals:
               signals.get(entry.id) ?? panic("No signals for a fixture"),
             vacatedFrom: null,

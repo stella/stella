@@ -59,6 +59,7 @@ if (Result.isError(result)) {
     decided: null,
     labels: {
       headnote: "Headnote",
+      courtSentencesReadFailed: "Sentences unreadable",
       openSource: "Source",
       textUnavailable: "Body unavailable",
     },

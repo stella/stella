@@ -54,6 +54,24 @@ test("accepts text the card wraps or an element cuts off", async ({ page }) => {
   expect(await findEscapedText(page)).toEqual([]);
 });
 
+test("looks past an element without a box to the card around it", async ({
+  page,
+}) => {
+  const wrapped = (css: string) =>
+    `<div class="card"><div style="display: contents; overflow: hidden; border-bottom: 1px solid #000"><span style="${css}">${LONG}</span></div></div>`;
+  await page.setContent(`
+    ${STYLE}
+    <div style="border: 1px solid #000">
+      <div style="display: contents; border-bottom: 1px solid #000">Short</div>
+    </div>
+    ${wrapped("")}
+  `);
+  expect(await findEscapedText(page)).toEqual([]);
+
+  await page.setContent(STYLE + wrapped("white-space: nowrap"));
+  expect(await findEscapedText(page)).toHaveLength(1);
+});
+
 test("checks only inside the scope it is given", async ({ page }) => {
   await page.setContent(`
     ${STYLE}

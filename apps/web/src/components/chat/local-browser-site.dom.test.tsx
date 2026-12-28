@@ -112,6 +112,7 @@ const AnsweringChat = ({
   const answerInto = (taken: string[]) => async (id: string) => {
     taken.push(id);
     await answers.send({
+      attempt: "first",
       content: id,
       deliver: async () => await Promise.resolve("sent"),
       questionId: id,

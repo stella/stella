@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { pushEach } from "@stll/collections";
 
 import { forgetDocxDocuments } from "@/components/docx/docx-document-cache";
+import { requestDocxEditorLeave } from "@/components/docx/docx-editor-host-store";
 import {
   CASE_DECISION_PLACEMENT,
   CASE_DECISION_VIEW,
@@ -15,6 +16,7 @@ import {
   normalizeInspectorGroupAssignments,
 } from "@/components/inspector/inspector-groups.logic";
 import {
+  BUILT_IN_SKILL_ORIGIN,
   INSPECTOR_FOCUS_INTENT,
   INSPECTOR_PANE_INTENT,
 } from "@/components/inspector/inspector-store-types";
@@ -32,6 +34,10 @@ import type {
   TaskTab,
 } from "@/components/inspector/inspector-store-types";
 import { mainDecisionReaderStore } from "@/components/inspector/main-decision-reader";
+import {
+  hasMarkdownDraft,
+  requestMarkdownDraftLeave,
+} from "@/components/inspector/markdown-drafts";
 import { getInspectorView } from "@/components/inspector/view-registry";
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
 import {
@@ -56,6 +62,10 @@ export const buildSkillResourceTabId = ({
 export const isGenericInspectorTab = (
   tab: InspectorTab,
 ): tab is Extract<InspectorTab, { type: "view" }> => tab.type === "view";
+
+export const isWindowLocalTab = (tab: InspectorTab): boolean =>
+  isGenericInspectorTab(tab) ||
+  (tab.type === "chat" && tab.ownerRouteId !== undefined);
 
 // A view tab with an owner route belongs to that page: it closes when the
 // route leaves the match set and is never persisted.
@@ -213,11 +223,13 @@ const upsertFileTab = (
   tab: Omit<FileTab, "type">,
   { renderIdPolicy }: UpsertFileTabOptions,
 ): UpsertFileTabResult => {
-  const matchIndex = state.tabs.findIndex(
-    (candidate) =>
-      candidate.type === "pdf" &&
-      (candidate.entityId === tab.entityId || candidate.id === tab.id),
-  );
+  // Another version of the file takes over its tab, unless that tab holds
+  // unsaved text: then the version opens beside it.
+  const isReplaced = (candidate: InspectorTab) =>
+    candidate.type === "pdf" &&
+    (candidate.id === tab.id ||
+      (candidate.entityId === tab.entityId && !hasMarkdownDraft(candidate.id)));
+  const matchIndex = state.tabs.findIndex(isReplaced);
   if (matchIndex === -1) {
     return {
       tabs: [...state.tabs, { type: "pdf", renderId: createUuid(), ...tab }],
@@ -249,6 +261,10 @@ const upsertFileTab = (
     entityId: tab.entityId,
     workspaceId: tab.workspaceId,
     justificationFieldId: tab.justificationFieldId,
+    // A repeat press names the same answer and keeps the editor mounted.
+    justificationRequestSeq: tab.justificationFieldId
+      ? (existing.justificationRequestSeq ?? 0) + 1
+      : existing.justificationRequestSeq,
     propertyId: tab.propertyId,
     metadataLane: tab.metadataLane,
     facet: tab.facet ?? existing.facet,
@@ -274,10 +290,7 @@ const upsertFileTab = (
     }
     if (index === matchIndex) {
       tabs.push(updated);
-    } else if (!(
-      candidate.type === "pdf" &&
-      (candidate.entityId === tab.entityId || candidate.id === tab.id)
-    )) {
+    } else if (!isReplaced(candidate)) {
       tabs.push(candidate);
     }
   }
@@ -393,9 +406,46 @@ const openTabs = (
   });
 };
 
+// Only an explicit field replacement continues a pending close. Opening
+// another file of the same entity must never inherit it.
+const fileReplacements = new WeakMap<FileTab, FileTab>();
+
+/**
+ * Whether the tab a leave asked about is still the one to close. A renamed
+ * file is a new object under the same id; a view answers for its payload.
+ */
+const isSameTab = (
+  asked: InspectorTab | undefined,
+  current: InspectorTab | undefined,
+): boolean =>
+  asked === current ||
+  (asked !== undefined &&
+    asked.type !== "view" &&
+    asked.type === current?.type &&
+    asked.id === current.id);
+
 type RequestInspectorLeavesOptions = {
   tabs: readonly InspectorTab[];
   proceed: () => void;
+};
+
+/** Goes on once nothing the tab shows would be lost with it. */
+const requestTabLeave = (tab: InspectorTab, proceed: () => void) => {
+  requestMarkdownDraftLeave({
+    tabId: tab.id,
+    proceed:
+      tab.type === "pdf"
+        ? () =>
+            requestDocxEditorLeave({
+              document: {
+                workspaceId: tab.workspaceId,
+                entityId: tab.entityId,
+                fileFieldId: tab.id,
+              },
+              proceed,
+            })
+        : proceed,
+  });
 };
 
 const requestInspectorLeaves = ({
@@ -419,7 +469,7 @@ const requestInspectorLeaves = ({
     });
     return;
   }
-  next();
+  requestTabLeave(tab, next);
 };
 
 export const createInspectorTabsSlice = (
@@ -436,6 +486,7 @@ export const createInspectorTabsSlice = (
   flashSeq: 0,
   minimized: false,
   reviveSuggestion: null,
+  attachedScopeKey: null,
 
   createGroup: ({ name, color }) => {
     const id = `custom:${createUuid()}`;
@@ -552,10 +603,16 @@ export const createInspectorTabsSlice = (
       const { tabs, groupAssignments, previousId } = upsertFileTab(state, tab, {
         renderIdPolicy: FILE_TAB_RENDER_ID_POLICY.always,
       });
-      // Focus follows only a fresh tab or the tab that was already focused;
-      // an entity-driven refresh must not steal focus from another tab.
+      // Focus follows a fresh tab, or a focused tab of the same file; an
+      // entity-driven refresh must not steal focus from another file.
+      const isFileFocused = state.tabs.some(
+        (open) =>
+          open.id === state.activeId &&
+          open.type === "pdf" &&
+          open.entityId === tab.entityId,
+      );
       const activated =
-        previousId === null || state.activeId === previousId
+        previousId === null || state.activeId === previousId || isFileFocused
           ? activateInspectorTab(
               {
                 tabs,
@@ -804,14 +861,17 @@ export const createInspectorTabsSlice = (
       } else if (existing?.type === "skill-resource") {
         const sourceChanged =
           existing.skillId !== source.skillId ||
-          existing.origin !== source.origin;
+          existing.origin !== source.origin ||
+          (existing.origin !== BUILT_IN_SKILL_ORIGIN &&
+            source.origin !== BUILT_IN_SKILL_ORIGIN &&
+            existing.state !== source.state);
         const updated = {
           ...fields,
           ...source,
-          updatedAt:
+          copyVersion:
             sourceChanged || refreshContent
-              ? source.updatedAt
-              : existing.updatedAt,
+              ? source.copyVersion
+              : existing.copyVersion,
           editorGeneration: sourceChanged
             ? undefined
             : existing.editorGeneration,
@@ -842,7 +902,7 @@ export const createInspectorTabsSlice = (
       };
     }),
 
-  updateSkillResourceTabContent: (tabId, content, updatedAt, replacement) =>
+  updateSkillResourceTabContent: (tabId, content, copyVersion, replacement) =>
     set((state) => {
       const index = state.tabs.findIndex((candidate) => candidate.id === tabId);
       const tab = index === -1 ? undefined : state.tabs[index];
@@ -858,7 +918,7 @@ export const createInspectorTabsSlice = (
           ? (tab.editorGeneration ?? 0) + 1
           : tab.editorGeneration,
         content,
-        updatedAt,
+        copyVersion,
       };
       return {
         tabs: state.tabs.map((candidate, candidateIndex) =>
@@ -886,6 +946,7 @@ export const createInspectorTabsSlice = (
             activeLegalKey: args.activeLegalKey,
             activeSkill: args.activeSkill,
             started: args.started,
+            ownerRouteId: args.ownerRouteId,
           },
         ];
       } else if (existing.type === "chat") {
@@ -1150,7 +1211,7 @@ export const createInspectorTabsSlice = (
       const removed = new Set<string>();
       const tabs = state.tabs.filter((tab) => {
         if (
-          !isGenericInspectorTab(tab) ||
+          (tab.type !== "view" && tab.type !== "chat") ||
           tab.ownerRouteId === undefined ||
           routeIds.has(tab.ownerRouteId)
         ) {
@@ -1182,7 +1243,20 @@ export const createInspectorTabsSlice = (
         ? getInspectorView(existing.viewType)
         : undefined;
     const proceed = () => {
-      if (get().tabs.find((tab) => tab.id === id) !== existing) {
+      if (existing?.type === "pdf") {
+        const replacement = fileReplacements.get(existing);
+        if (replacement && get().tabs.includes(replacement)) {
+          // A new editor may already have work of its own.
+          get().closeTab(replacement.id, options);
+          return;
+        }
+      }
+      if (
+        !isSameTab(
+          existing,
+          get().tabs.find((tab) => tab.id === id),
+        )
+      ) {
         return;
       }
       registration?.onClose?.(id);
@@ -1251,7 +1325,11 @@ export const createInspectorTabsSlice = (
       });
       return;
     }
-    proceed();
+    if (existing === undefined) {
+      proceed();
+      return;
+    }
+    requestTabLeave(existing, proceed);
   },
 
   closeOthers: (id) => {
@@ -1265,7 +1343,9 @@ export const createInspectorTabsSlice = (
         const currentClosingTabs = get().tabs.filter((tab) => tab.id !== id);
         if (
           currentClosingTabs.length !== closingTabs.length ||
-          currentClosingTabs.some((tab, index) => tab !== closingTabs[index])
+          currentClosingTabs.some(
+            (tab, index) => !isSameTab(closingTabs[index], tab),
+          )
         ) {
           get().closeOthers(id);
           return;
@@ -1355,7 +1435,9 @@ export const createInspectorTabsSlice = (
         const currentClosingTabs = get().tabs;
         if (
           currentClosingTabs.length !== closingTabs.length ||
-          currentClosingTabs.some((tab, index) => tab !== closingTabs[index])
+          currentClosingTabs.some(
+            (tab, index) => !isSameTab(closingTabs[index], tab),
+          )
         ) {
           get().closeAll();
           return;
@@ -1405,6 +1487,9 @@ export const createInspectorTabsSlice = (
       const next =
         typeof replacement === "string" ? { id: replacement } : replacement;
       const idChanged = tab.id !== next.id;
+      if (idChanged && hasMarkdownDraft(oldFieldId)) {
+        return state;
+      }
       if (idChanged) {
         // A new version supersedes the document behind both ids: the old field
         // will never be read again, and the new one must not be served the
@@ -1433,6 +1518,9 @@ export const createInspectorTabsSlice = (
           next.pdfFileId !== undefined ? next.pdfFileId : tab.pdfFileId,
         propertyId: next.propertyId ?? tab.propertyId,
       });
+      if (idChanged && updated.propertyId === tab.propertyId) {
+        fileReplacements.set(tab, updated);
+      }
       const tabs: InspectorTab[] = [];
       for (const candidate of state.tabs) {
         if (candidate === tab) {
@@ -1564,28 +1652,84 @@ export const createInspectorTabsSlice = (
     })),
 });
 
+type ClosableTabsState = Pick<
+  InspectorTabsStore,
+  "activeId" | "groupAssignments" | "reviveSuggestion" | "tabs"
+>;
+
+/** The matter a tab shows something of; `null` for a tab outside matters. */
+const inspectorTabMatterId = (tab: InspectorTab): string | null => {
+  switch (tab.type) {
+    case "pdf":
+    case "task":
+    case "matter":
+    case "chat":
+      return tab.workspaceId ?? null;
+    case "external":
+    case "skill-resource":
+    case "view":
+      return null;
+    default: {
+      tab satisfies never;
+      return panic("Unhandled inspector tab");
+    }
+  }
+};
+
+/** The matters the tabs show something of, a closed tab on offer included. */
+export const inspectorTabMatterIds = ({
+  reviveSuggestion,
+  tabs,
+}: Pick<InspectorTabsState, "reviveSuggestion" | "tabs">): string[] => {
+  const kept = reviveSuggestion === null ? tabs : [...tabs, reviveSuggestion];
+  return [
+    ...new Set(
+      kept.map(inspectorTabMatterId).filter((matterId) => matterId !== null),
+    ),
+  ];
+};
+
 export const closeTabsForDeletedEntities = (
-  state: Pick<InspectorTabsStore, "activeId" | "reviveSuggestion" | "tabs"> &
-    Pick<InspectorTabsStore, "groupAssignments">,
+  state: ClosableTabsState,
   entityIds: readonly string[],
 ) => {
-  const deletedEntityIds = new Set(entityIds);
-  const isDeletedEntityTab = (tab: InspectorTab) =>
-    (tab.type === "pdf" && deletedEntityIds.has(tab.entityId)) ||
-    (tab.type === "task" && deletedEntityIds.has(tab.id));
+  const deleted = new Set(entityIds);
+  return closeTabsWhere(
+    state,
+    (tab) =>
+      (tab.type === "pdf" &&
+        deleted.has(tab.entityId) &&
+        !hasMarkdownDraft(tab.id)) ||
+      (tab.type === "task" && deleted.has(tab.id)),
+  );
+};
+
+/**
+ * Closes a tab with unsaved text too: the text is the whole document, and the
+ * member can no longer open its matter.
+ */
+export const closeTabsForMatters = (
+  state: ClosableTabsState,
+  workspaceIds: readonly string[],
+) => {
+  const ended = new Set<string | null>(workspaceIds);
+  return closeTabsWhere(state, (tab) => ended.has(inspectorTabMatterId(tab)));
+};
+
+const closeTabsWhere = (
+  state: ClosableTabsState,
+  isClosing: (tab: InspectorTab) => boolean,
+) => {
   const activeIndex = state.tabs.findIndex((tab) => tab.id === state.activeId);
   const activeTab = state.tabs[activeIndex];
   const activeId =
-    activeTab !== undefined && isDeletedEntityTab(activeTab)
-      ? (state.tabs
-          .slice(activeIndex + 1)
-          .find((tab) => !isDeletedEntityTab(tab))?.id ??
-        state.tabs
-          .slice(0, activeIndex)
-          .findLast((tab) => !isDeletedEntityTab(tab))?.id ??
+    activeTab !== undefined && isClosing(activeTab)
+      ? (state.tabs.slice(activeIndex + 1).find((tab) => !isClosing(tab))?.id ??
+        state.tabs.slice(0, activeIndex).findLast((tab) => !isClosing(tab))
+          ?.id ??
         null)
       : state.activeId;
-  const tabs = state.tabs.filter((tab) => !isDeletedEntityTab(tab));
+  const tabs = state.tabs.filter((tab) => !isClosing(tab));
   const remainingIds = new Set(tabs.map((tab) => tab.id));
   const groupAssignments = Object.fromEntries(
     Object.entries(state.groupAssignments).filter(([tabId]) =>
@@ -1593,8 +1737,7 @@ export const closeTabsForDeletedEntities = (
     ),
   );
   const reviveSuggestion =
-    state.reviveSuggestion !== null &&
-    isDeletedEntityTab(state.reviveSuggestion)
+    state.reviveSuggestion !== null && isClosing(state.reviveSuggestion)
       ? null
       : state.reviveSuggestion;
 
@@ -1611,6 +1754,16 @@ type SharedInspectorTabsState = Pick<
   | "tabs"
 >;
 
+/** The tabs with unsaved text that another tab list would leave out. */
+export const unsavedTabsMissingFrom = (
+  tabs: readonly InspectorTab[],
+  nextTabs: readonly InspectorTab[],
+): InspectorTab[] =>
+  tabs.filter(
+    (tab) =>
+      hasMarkdownDraft(tab.id) && !nextTabs.some((next) => next.id === tab.id),
+  );
+
 /** Merge cross-window tabs without overwriting state owned by this window. */
 export const reconcileSharedInspectorTabs = (
   state: SharedInspectorTabsState,
@@ -1618,7 +1771,19 @@ export const reconcileSharedInspectorTabs = (
   groups: InspectorTabsStore["groups"] = state.groups,
   groupAssignments: InspectorTabsStore["groupAssignments"] = state.groupAssignments,
 ): SharedInspectorTabsState => {
-  const localViewTabs = state.tabs.filter(isGenericInspectorTab);
+  // Once another window opens the same conversation independently, it
+  // belongs to the shared tabs even after this window leaves its page.
+  const sharedChatIds = new Set(
+    sharedTabs.flatMap((tab) => (tab.type === "chat" ? [tab.id] : [])),
+  );
+  const localTabs = [
+    ...state.tabs.filter(
+      (tab) =>
+        isWindowLocalTab(tab) &&
+        (tab.type !== "chat" || !sharedChatIds.has(tab.id)),
+    ),
+    ...unsavedTabsMissingFrom(state.tabs, sharedTabs),
+  ];
   // A file tab's lane follows the route of the window it lives in, so the
   // sender's lane never applies here.
   const localMetadataLanes = new Map(
@@ -1626,21 +1791,36 @@ export const reconcileSharedInspectorTabs = (
       tab.type === "pdf" ? [[tab.id, tab.metadataLane] as const] : [],
     ),
   );
-  const tabs: InspectorTab[] = sharedTabs.map((tab) => {
-    if (tab.type !== "pdf") {
-      return tab;
-    }
-    const { metadataLane: _metadataLane, ...shared } = tab;
-    const metadataLane = localMetadataLanes.get(tab.id);
-    return metadataLane === undefined ? shared : { ...shared, metadataLane };
-  });
-  pushEach(tabs, localViewTabs);
-  const localViewIds = new Set(localViewTabs.map((tab) => tab.id));
+  // Moving a thread into the pane can omit its skill. As in openChat, an
+  // omitted skill does not clear the one already known for this thread.
+  const knownSkills = new Map(
+    state.tabs.flatMap((tab) =>
+      tab.type === "chat" && tab.activeSkill !== undefined
+        ? [[tab.id, tab.activeSkill] as const]
+        : [],
+    ),
+  );
+  const localTabIds = new Set(localTabs.map((tab) => tab.id));
+  const tabs: InspectorTab[] = sharedTabs
+    .filter((tab) => !localTabIds.has(tab.id))
+    .map((tab) => {
+      if (tab.type === "chat" && tab.activeSkill === undefined) {
+        const activeSkill = knownSkills.get(tab.id);
+        return activeSkill === undefined ? tab : { ...tab, activeSkill };
+      }
+      if (tab.type !== "pdf") {
+        return tab;
+      }
+      const { metadataLane: _metadataLane, ...shared } = tab;
+      const metadataLane = localMetadataLanes.get(tab.id);
+      return metadataLane === undefined ? shared : { ...shared, metadataLane };
+    });
+  pushEach(tabs, localTabs);
   const mergedGroupAssignments = {
     ...groupAssignments,
     ...Object.fromEntries(
       Object.entries(state.groupAssignments).filter(([tabId]) =>
-        localViewIds.has(tabId),
+        localTabIds.has(tabId),
       ),
     ),
   };

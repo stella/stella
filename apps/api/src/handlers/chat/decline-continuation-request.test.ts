@@ -9,6 +9,8 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
+
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
@@ -69,7 +71,11 @@ const thinking = (id: string) => {
 
 const declinedCallPart = {
   metadata: { itemId: "fc_1" },
-  approval: { approved: false, id: "approval_call-1", needsApproval: true },
+  approval: {
+    approved: false,
+    id: engineApprovalId("call-1"),
+    needsApproval: true,
+  },
   arguments: '{"name":"X"}',
   id: "call-1",
   input: { name: "X" },

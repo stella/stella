@@ -1,74 +1,66 @@
-import { panic } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { and, eq } from "drizzle-orm";
 
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 
 import { member as organizationMember, user } from "@/api/db/auth-schema";
 import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
-import { fanOutCrossUserNotifications } from "@/api/lib/notifications/notifications";
+import {
+  defineOwedWork,
+  type OwedWorkPayload,
+  oweWork,
+  startOwedWork,
+} from "@/api/lib/idempotency/owed-work";
+import { fanOutNotifications } from "@/api/lib/notifications/notifications";
 import type { NewNotification } from "@/api/lib/notifications/notifications";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import type { WrittenTaskAssignment } from "@/api/lib/tasks/assignment-membership";
+import {
+  standingTaskAssignees,
+  type WrittenTaskAssignment,
+} from "@/api/lib/tasks/assignment-membership";
+
+/** The news one write owes the people it made assignees. */
+export type OwedTaskAssigned = {
+  organizationId: SafeId<"organization">;
+  payload: OwedWorkPayload<"task_assigned">;
+};
+
+type OweTaskAssignedOptions = {
+  actorUserId: SafeId<"user">;
+  workspaceId: SafeId<"workspace">;
+  written: readonly WrittenTaskAssignment[];
+};
 
 /**
- * Files "you were assigned a task" rows addressed to other people. Injected so
- * a handler can be exercised without a database behind the cross-user write.
- */
-export type FileTaskAssignedNotifications = (
-  rows: readonly NewNotification[],
-) => void;
-
-/**
- * Build the "you were assigned a task" rows for the assignments one write
- * changed, inside that write's transaction.
+ * Records the "you were assigned a task" news of the assignments one write
+ * changed, inside that write's transaction; null when it has none.
  *
  * Only the `assignee` role is announced, and never to the actor: assigning
- * yourself is not news. Every recipient was locked and checked as a member of
- * this matter and its organization by `writeTaskAssignments` in the same
- * transaction, so the row cannot reach somebody who cannot open the task.
- *
- * The idempotency key names the assignment row and this write's transaction.
- * A repeat of the same assignment changes no row, so `written` holds nothing
- * and nothing is filed; each move into the assignee role is its own write, so
- * assignee, then reviewer, then assignee again is announced twice, as is
- * removing someone and assigning them again.
+ * yourself is not news. A repeat of the same assignment changes no row, so
+ * `written` holds nothing; each move into the assignee role is its own write,
+ * so assignee, then reviewer, then assignee again is announced twice.
  */
-export const taskAssignedNotifications = async (
+export const oweTaskAssigned = async (
   tx: Transaction,
-  {
-    actorUserId,
-    workspaceId,
-    written,
-  }: {
-    actorUserId: SafeId<"user">;
-    workspaceId: SafeId<"workspace">;
-    written: readonly WrittenTaskAssignment[];
-  },
-): Promise<NewNotification[]> => {
-  const recipients = written.filter(
-    (assignment) =>
-      assignment.role === TASK_ASSIGNEE_ROLE.ASSIGNEE &&
-      assignment.userId !== actorUserId,
-  );
-  if (recipients.length === 0) {
-    return [];
+  { actorUserId, workspaceId, written }: OweTaskAssignedOptions,
+): Promise<OwedTaskAssigned | null> => {
+  const assignmentIds = written
+    .filter(
+      (assignment) =>
+        assignment.role === TASK_ASSIGNEE_ROLE.ASSIGNEE &&
+        assignment.userId !== actorUserId,
+    )
+    .map(({ id }) => id);
+  if (assignmentIds.length === 0) {
+    return null;
   }
-
-  // The organization comes from the matter row, not the request, and the
-  // actor's name through their membership of that same organization. The
-  // actor just wrote to this matter, so a miss is a broken invariant. The
-  // 64-bit transaction id never repeats, so it tells one write from another.
-  const actorRows = await tx
-    .select({
-      actorName: user.name,
-      organizationId: workspaces.organizationId,
-      writeId: sql<string>`pg_current_xact_id()::text`,
-    })
+  // The organization comes from the matter row, not the request. The actor
+  // just wrote to this matter, so a miss is a broken invariant.
+  const [matter] = await tx
+    .select({ organizationId: workspaces.organizationId })
     .from(workspaces)
     .innerJoin(
       organizationMember,
@@ -77,40 +69,79 @@ export const taskAssignedNotifications = async (
         eq(organizationMember.userId, actorUserId),
       ),
     )
-    .innerJoin(user, eq(user.id, organizationMember.userId))
     .where(eq(workspaces.id, workspaceId))
     .limit(1);
-  const actor =
-    actorRows.at(0) ?? panic("the assigning user's membership row is missing");
-
-  return recipients.map((assignment): NewNotification => ({
-    kind: NOTIFICATION_KIND.TASK_ASSIGNED,
-    metadata: { actorName: actor.actorName },
-    entityType: "task",
-    entityId: assignment.entityId,
-    workspaceId,
-    organizationId: actor.organizationId,
-    userId: brandPersistedUserId(assignment.userId),
-    idempotencyKey: `task_assigned:${assignment.entityId}:${assignment.userId}:${assignment.id}:${actor.writeId}`,
-  }));
+  const organizationId =
+    matter?.organizationId ??
+    panic("the assigning user's membership row is missing");
+  const writeId = Bun.randomUUIDv7();
+  const payload = { writeId, actorUserId, workspaceId, assignmentIds };
+  await oweWork(tx, {
+    kind: "task_assigned",
+    sourceId: writeId,
+    organizationId,
+    payload,
+  });
+  return { organizationId, payload };
 };
 
 /**
- * Fan the rows out once the assignment has committed. Detached rather than
- * awaited: the assignment is already durable, and the person assigning must
- * not see it fail over a colleague's badge. A rejection still reaches error
- * capture rather than being swallowed.
+ * The notifications the news still calls for: an assignment taken back since,
+ * or a person who left the matter, needs none.
  */
-export const fileTaskAssignedNotifications: FileTaskAssignedNotifications = (
-  rows,
-) => {
-  if (rows.length === 0) {
-    return;
-  }
-  afterCommit(() => {
-    detached(
-      async () => fanOutCrossUserNotifications(rows),
-      "notifications.task-assigned",
-    );
+export const taskAssignedNotifications = async (
+  db: Pick<Transaction, "select">,
+  owed: OwedTaskAssigned,
+): Promise<NewNotification[]> => {
+  const { actorUserId, assignmentIds, workspaceId, writeId } = owed.payload;
+  const assignments = await standingTaskAssignees(db, {
+    organizationId: owed.organizationId,
+    workspaceId,
+    assignmentIds,
   });
+  if (assignments.length === 0) {
+    return [];
+  }
+  const [actor] = await db
+    .select({ name: user.name })
+    .from(user)
+    .innerJoin(
+      organizationMember,
+      and(
+        eq(organizationMember.userId, user.id),
+        eq(organizationMember.organizationId, owed.organizationId),
+      ),
+    )
+    .where(eq(user.id, actorUserId))
+    .limit(1);
+  if (actor === undefined) {
+    // The news names who assigned, so one who left announces nothing.
+    return [];
+  }
+  return assignments.map((assignment): NewNotification => ({
+    kind: NOTIFICATION_KIND.TASK_ASSIGNED,
+    metadata: { actorName: actor.name },
+    entityType: "task",
+    entityId: assignment.entityId,
+    workspaceId,
+    organizationId: owed.organizationId,
+    userId: brandPersistedUserId(assignment.userId),
+    idempotencyKey: `task_assigned:${assignment.entityId}:${assignment.userId}:${assignment.id}:${writeId}`,
+  }));
+};
+
+/** Tells the people a write made assignees, once each. */
+export const taskAssignedWork = defineOwedWork(
+  "task_assigned",
+  async (owed, db) => {
+    await fanOutNotifications(await taskAssignedNotifications(db, owed), db);
+    return Result.ok();
+  },
+);
+
+/** Starts the recorded news once its assignments have committed. */
+export const startTaskAssigned = (owed: OwedTaskAssigned | null): void => {
+  if (owed !== null) {
+    startOwedWork(taskAssignedWork, { sourceId: owed.payload.writeId });
+  }
 };

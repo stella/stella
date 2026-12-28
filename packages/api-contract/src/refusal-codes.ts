@@ -4,12 +4,17 @@ import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
 
 import type { ActionAdmissionCode } from "./action-admission";
 import type {
+  SKILL_DRAFT_CONFLICT_CODE,
   SKILL_EXPORT_TOO_LARGE_CODE,
   SKILL_FROM_CHAT_REFUSAL_CODE,
+  SKILL_NAME_TAKEN_CODE,
+  SKILL_NOT_PUBLISHED_CODE,
+  SKILL_NOTHING_TO_PUBLISH_CODE,
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
   SKILL_PROPOSAL_NOT_FOUND_CODE,
   SKILL_PROPOSAL_SELF_REVIEW_CODE,
+  SKILL_PROPOSAL_TAKE_OVER_REFUSAL_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
   SkillProposalReviewRefusal,
@@ -70,6 +75,7 @@ import type {
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
   CHAT_THREAD_NOT_FOUND_ERROR_CODE,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
+  ChatAnswerAgainErrorCode,
   ChatInputRefusalCode,
   ChatMessageEditErrorCode,
   CLAUSE_DIRECTIVES_INVALID_CODE,
@@ -78,9 +84,9 @@ import type {
   DOCUMENT_TOO_LARGE_ERROR_CODE,
   DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE,
   ENCRYPTED_CONTENT_ERROR_CODE,
-  FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
+  MATTER_DELETION_BUSY_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   OrganizationLeaveRefusalCode,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
@@ -102,10 +108,16 @@ import type { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislati
 import type {
   LIBRARY_COLLECTION_CYCLE_CODE,
   LIBRARY_COLLECTION_DEPTH_EXCEEDED_CODE,
+  LIBRARY_COLLECTION_LIMIT_REACHED_CODE,
   LIBRARY_COLLECTION_NOT_FOUND_CODE,
+  LIBRARY_EDITION_BEING_READ_CODE,
+  LIBRARY_EDITION_CHANGED_CODE,
+  LIBRARY_EDITION_FILES_INCOMPLETE_CODE,
   LIBRARY_EDITION_NOT_FOUND_CODE,
+  LIBRARY_EDITION_WITHOUT_TEXT_CODE,
   LIBRARY_SECTION_NOT_FOUND_CODE,
   LIBRARY_SOURCE_EMPTY_CODE,
+  LIBRARY_TITLE_PAGE_UNREADABLE_CODE,
   LIBRARY_UNSUPPORTED_FORMAT_CODE,
   LIBRARY_WORK_NOT_FOUND_CODE,
 } from "./library";
@@ -120,6 +132,8 @@ import type { ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE } from "./organization-
 import type { ORGANIZATION_GROUP_ERROR } from "./organization-groups";
 import type { LETTERHEAD_NOT_APPLIED_CODE } from "./organization-letterhead";
 import type { OUTBOUND_ACTION_REFUSAL_CODE } from "./outbound-action-codes";
+import type { EMAIL_SKILL_REFUSAL_CODE } from "./outlook-ai-codes";
+import type { PAGE_MEMBER_CHANGED_CODE } from "./page-member";
 import type { PROFESSIONAL_USE_REQUIRED_CODE } from "./professional-use";
 import type {
   AI_MONEY_COLUMN_UNAVAILABLE_CODE,
@@ -136,6 +150,10 @@ import type { RecordingTranscriptionRunErrorCode } from "./recording-transcripti
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   ChatLocalRunRefusal,
+  MEMBER_ACCESS_LOST_CODE,
+  MEMBER_AI_REFUSAL_CODE,
+  REQUEST_OUT_OF_TIME_CODE,
+  TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "./refusal-constants";
 import type { SellerLogoRefusalCode } from "./seller-logo";
@@ -180,6 +198,7 @@ export type DomainApiRefusalCode =
   | ChatLocalRunAwaitedStepRefusal
   | ChatLocalRunRefusal
   | ChatLocalRunSteerRefusal
+  | ChatAnswerAgainErrorCode
   | ChatMessageEditErrorCode
   | ChatQueueErrorCode
   | ChatSendQueuesInsteadCode
@@ -210,10 +229,14 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof CHAT_QUEUE_SEND_REFUSAL>
   | ValueOf<typeof CONFLICT_CHECK_REFUSAL_CODE>
   | ValueOf<typeof DESKTOP_BILLING_DRAFT_REFUSAL_CODE>
+  | ValueOf<typeof EMAIL_SKILL_REFUSAL_CODE>
   | ValueOf<typeof FEATURE_ENROLMENT_REFUSAL_CODE>
   | ValueOf<typeof HOSTED_CHECKOUT_REFUSAL_CODE>
   | ValueOf<typeof LEGAL_HOLD_ERROR_CODE>
   | ValueOf<typeof MATTER_CONTACT_CAPACITY_CODE>
+  | ValueOf<typeof MEMBER_ACCESS_LOST_CODE>
+  | typeof REQUEST_OUT_OF_TIME_CODE
+  | ValueOf<typeof MEMBER_AI_REFUSAL_CODE>
   | ValueOf<typeof MEMBER_BILLING_ACCESS_REFUSAL_CODE>
   | ValueOf<typeof ORGANIZATION_GROUP_ERROR>
   | ValueOf<typeof ORGANIZATION_DATA_BOX_REFUSAL_CODE>
@@ -222,6 +245,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof SKILL_FROM_CHAT_REFUSAL_CODE>
   | ValueOf<typeof SKILL_PACKAGE_REFUSAL_CODE>
   | SkillProposalReviewRefusal
+  | ValueOf<typeof SKILL_PROPOSAL_TAKE_OVER_REFUSAL_CODE>
   | ValueOf<typeof SKILL_RESOURCE_REFUSAL_CODE>
   | typeof AI_CLIENT_ACCESS_NOT_ALLOWED_CODE
   | typeof AI_MONEY_COLUMN_UNAVAILABLE_CODE
@@ -252,17 +276,22 @@ export type DomainApiRefusalCode =
   | typeof DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE
   | typeof ENCRYPTED_CONTENT_ERROR_CODE
   | typeof FILE_PROPERTY_TYPE_IMMUTABLE_CODE
-  | typeof FLOW_REVIEW_STEP_CHANGED_CODE
   | typeof FOLIO_COLLAB_SEED_PREPARING_CODE
   | typeof IDEMPOTENCY_IN_PROGRESS_CODE
   | typeof IDEMPOTENCY_KEY_REUSED_CODE
   | typeof LEGAL_HOLD_ACTIVE
   | typeof LIBRARY_COLLECTION_CYCLE_CODE
   | typeof LIBRARY_COLLECTION_DEPTH_EXCEEDED_CODE
+  | typeof LIBRARY_COLLECTION_LIMIT_REACHED_CODE
   | typeof LIBRARY_COLLECTION_NOT_FOUND_CODE
+  | typeof LIBRARY_EDITION_BEING_READ_CODE
+  | typeof LIBRARY_EDITION_CHANGED_CODE
+  | typeof LIBRARY_EDITION_FILES_INCOMPLETE_CODE
   | typeof LIBRARY_EDITION_NOT_FOUND_CODE
+  | typeof LIBRARY_EDITION_WITHOUT_TEXT_CODE
   | typeof LIBRARY_SECTION_NOT_FOUND_CODE
   | typeof LIBRARY_SOURCE_EMPTY_CODE
+  | typeof LIBRARY_TITLE_PAGE_UNREADABLE_CODE
   | typeof LIBRARY_UNSUPPORTED_FORMAT_CODE
   | typeof LIBRARY_WORK_NOT_FOUND_CODE
   | typeof LEGAL_HOLD_REASON_ISSUE_CODE
@@ -271,22 +300,29 @@ export type DomainApiRefusalCode =
   | typeof MATTER_REFERENCE_RETIRED_CODE
   | typeof MATTER_STEWARD_HANDOVER_REQUIRED_CODE
   | typeof MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE
+  | typeof MATTER_DELETION_BUSY_CODE
   | typeof MEMBER_REMOVAL_BUSY_CODE
   | OrganizationLeaveRefusalCode
   | typeof ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE
   | typeof PREVIEW_UNAVAILABLE_ERROR_CODE
+  | typeof PAGE_MEMBER_CHANGED_CODE
   | typeof PROFESSIONAL_USE_REQUIRED_CODE
   | typeof PUBLIC_COUNTRY_UNAVAILABLE_CODE
   | typeof READER_ANSWER_ANCHOR_MISMATCH_CODE
   | typeof SAVED_SEARCH_NOT_FOUND_ERROR_CODE
   | typeof SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE
+  | typeof SKILL_DRAFT_CONFLICT_CODE
   | typeof SKILL_EXPORT_TOO_LARGE_CODE
+  | typeof SKILL_NAME_TAKEN_CODE
+  | typeof SKILL_NOT_PUBLISHED_CODE
+  | typeof SKILL_NOTHING_TO_PUBLISH_CODE
   | typeof SKILL_PACKAGE_SKILL_NOT_FOUND_CODE
   | typeof SKILL_PROPOSAL_NOT_FOUND_CODE
   | typeof SKILL_PROPOSAL_SELF_REVIEW_CODE
   | typeof SKILL_SOURCE_UNREACHABLE_CODE
   | typeof SSO_SIGN_IN_REQUIRED_CODE
   | typeof STATUTE_LIST_SORT_NEEDS_YEAR_CODE
+  | typeof TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE
   | typeof TIME_ENTRY_RATE_REQUIRED_CODE
   | typeof TIME_ENTRY_REPORT_TOO_LARGE_CODE
   | typeof TWO_FACTOR_SETUP_REQUIRED_CODE;
@@ -329,9 +365,8 @@ export type StructuralApiRefusalCode =
   | "ai_config_provider_invalid"
   | "ai_config_provider_unavailable"
   | "ai_config_provider_validation_failed"
-  | "ai_config_stored_unreadable"
-  | "ai_member_assignment_required"
   | "already_reviewed"
+  | "annotation_request_id_used"
   | "anonymization_term_conflict"
   | "anonymization_term_limit_reached"
   | "attachment_required"
@@ -355,11 +390,18 @@ export type StructuralApiRefusalCode =
   | "clause_not_found"
   | "clause_variant_not_found"
   | "client_not_found"
+  | "chat_comment_mention_not_reader"
+  | "chat_message_not_found"
   | "claim_review_actions_exhausted"
   | "claim_set_aside"
+  | "comment_mention_document_closed"
+  | "comment_mention_invalid"
+  | "comment_mention_no_access"
+  | "comment_not_found"
   | "company_not_found"
   | "contact_export_too_large"
   | "conflict"
+  | "consult_local_target_conflict"
   | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "credit_note_released_work"
@@ -385,6 +427,7 @@ export type StructuralApiRefusalCode =
   | "dictation_vocabulary_full"
   | "document_encrypted"
   | "document_format_unsupported"
+  | "document_mask_over_limit"
   | "domain_already_exists"
   | "domain_not_found"
   | "domain_verified_elsewhere"
@@ -398,10 +441,16 @@ export type StructuralApiRefusalCode =
   | "entity_limit_reached"
   | "entity_not_found"
   | "entity_read_only"
+  | "entity_transfer_drops_task_links"
+  | "entity_transfer_folder_holds_list_items"
+  | "entity_transfer_list_item"
   | "entity_transfer_source_changed"
   | "entity_transfer_source_in_use"
   | "entity_transfer_source_limit"
   | "entity_transfer_source_referenced"
+  | "entity_transfer_source_unsaved_copy"
+  | "entity_transfer_unavailable"
+  | "entity_transfer_unsaved_text"
   | "entry_adjustment_forbidden"
   | "fact_detail_required"
   | "fact_extraction_enqueue_failed"
@@ -427,6 +476,13 @@ export type StructuralApiRefusalCode =
   | "forbidden"
   | "future_date_worked"
   | "hosted_usage_not_configured"
+  | "inbox_day_not_ahead"
+  | "inbox_item_needs_decision"
+  | "inbox_item_not_found"
+  | "inbox_item_not_passable"
+  | "inbox_pass_on_to_self"
+  | "inbox_person_cannot_finish"
+  | "inbox_person_without_access"
   | "internal_error"
   | "internal_server_error"
   | "invalid_config"
@@ -439,6 +495,7 @@ export type StructuralApiRefusalCode =
   | "invalid_idempotency_key"
   | "invalid_internal_timer"
   | "invalid_language"
+  | "invalid_recipe_definition"
   | "invalid_time_locked_month"
   | "invalid_time_minimum_unit"
   | "invalid_time_zone"
@@ -468,6 +525,7 @@ export type StructuralApiRefusalCode =
   | "invoice_removal_blocked"
   | "invoice_removal_changed"
   | "invoice_removal_reason_required"
+  | "invoice_replacement_live"
   | "invoice_report_archive_too_large"
   | "invoice_report_import_unsupported"
   | "invoice_seller_unavailable"
@@ -475,6 +533,7 @@ export type StructuralApiRefusalCode =
   | "invoice_send_outcome_unknown"
   | "invoice_send_state_changed"
   | "invoice_total_changed"
+  | "invoice_transition_unavailable"
   | "last_provider_while_required"
   | "legal_source_document_too_large"
   | "legal_source_entity_limit_reached"
@@ -482,12 +541,16 @@ export type StructuralApiRefusalCode =
   | "legal_source_structural_repair_required"
   | "list_column_limit_reached"
   | "list_column_overflow"
+  | "list_item_date_needs_list"
+  | "list_item_date_type_unsupported"
+  | "list_item_two_dates"
   | "list_not_found"
   | "list_or_document_not_found"
   | "list_too_many_facts"
   | "matter_cannot_store_documents"
   | "max_tokens"
   | "mcp_authorization_approval_required"
+  | "mcp_connection_not_found"
   | "mcp_oauth_binding_invalid"
   | "mcp_oauth_client_auth_unsupported"
   | "mcp_oauth_client_metadata_rejected"
@@ -498,6 +561,7 @@ export type StructuralApiRefusalCode =
   | "mcp_oauth_redirect_uri_refused"
   | "mcp_oauth_registration_refused"
   | "mcp_oauth_registration_unusable"
+  | "member_limit_reached"
   | "memory_already_everywhere"
   | "memory_content_changed"
   | "memory_not_in_use"
@@ -563,6 +627,7 @@ export type StructuralApiRefusalCode =
   | "previous_version_not_found"
   | "professional_use_statement_outdated"
   | "properties_limit_reached"
+  | "provider_already_exists"
   | "provider_error"
   | "provider_key_rejected"
   | "provider_not_found"
@@ -592,6 +657,7 @@ export type StructuralApiRefusalCode =
   | "same_version"
   | "scim_operation_failed"
   | "scim_token_limit_reached"
+  | "scim_token_not_active"
   | "scim_token_not_found"
   | "search_history_country_clear_pending"
   | "search_history_country_unclassifiable"
@@ -599,6 +665,10 @@ export type StructuralApiRefusalCode =
   | "seat_limit_reached"
   | "seller_profile_not_found"
   | "service_unavailable"
+  | "signal_already_decided"
+  | "signal_became_work"
+  | "signal_deadline_date_fixed"
+  | "signal_due_date_not_applicable"
   | "skill_install_failed"
   | "skill_name_conflict"
   | "skill_proposal_comments_required"
@@ -608,13 +678,17 @@ export type StructuralApiRefusalCode =
   | "source_changed"
   | "source_version_not_found"
   | "sso_domain_dns_failed"
+  | "sso_domain_limit_reached"
   | "sso_members_not_signed_in"
   | "sso_oidc_fetch_failed"
   | "sso_oidc_invalid_document"
   | "sso_oidc_invalid_url"
   | "sso_oidc_issuer_mismatch"
   | "sso_oidc_unsupported_issuer"
+  | "sso_provider_in_use_while_required"
+  | "sso_provider_limit_reached"
   | "sso_provider_required"
+  | "sso_request_provider_removed"
   | "sso_saml_metadata_fetch_failed"
   | "sso_saml_metadata_invalid_document"
   | "sso_saml_metadata_invalid_url"
@@ -622,6 +696,7 @@ export type StructuralApiRefusalCode =
   | "style_set_cleanup_pending"
   | "style_set_not_found"
   | "target_file_not_found"
+  | "task_not_found"
   | "template_clause_link_not_found"
   | "template_lookup_format_not_found"
   | "template_not_found"
@@ -652,6 +727,11 @@ export type StructuralApiRefusalCode =
   | "transcription_model_unavailable"
   | "transcription_vocabulary_unsupported"
   | "tree_parent_cycle"
+  | "unsaved_copy_changed"
+  | "unsaved_copy_id_in_use"
+  | "unsaved_copy_invalid"
+  | "unsaved_copy_limit_reached"
+  | "unsaved_copy_not_found"
   | "unsupported_format"
   | "upload_matter_entity_limit_reached"
   | "upload_not_found"
@@ -663,6 +743,9 @@ export type StructuralApiRefusalCode =
   | "vat_rate_missing"
   | "verification_decision_model_unavailable"
   | "verification_not_found"
+  | "workflow_already_running"
+  | "workflow_service_tier_unavailable"
+  | "workflow_waiting_list_full"
   | "workspace_not_active";
 
 /**

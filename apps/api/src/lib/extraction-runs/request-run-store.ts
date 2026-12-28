@@ -18,4 +18,5 @@ export const requestExtractionRunStore = {
   fail: ownerRunStore.fail,
   skip: ownerRunStore.skip,
   start: ownerRunStore.start,
+  waitingStarts: { keep: ownerRunStore.waitingStarts.keep },
 } satisfies ExtractionRunStartStore;

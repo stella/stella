@@ -4,6 +4,18 @@ import { APIError } from "@/lib/errors/api";
 
 import { importFailureMessage } from "./import-failure";
 
+test.each([
+  [
+    "library_edition_files_incomplete",
+    "internalLibrary.importEditionFilesIncomplete",
+  ],
+  ["library_edition_changed", "internalLibrary.importEditionChanged"],
+] as const)("a file refused with %s has its own words", (code, message) => {
+  expect(
+    importFailureMessage(new APIError({ status: 409, code, message: "No" })),
+  ).toBe(message);
+});
+
 test("only a refusal before saving says that nothing was saved", () => {
   expect(
     importFailureMessage(

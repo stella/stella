@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import type { WorkspaceActivity } from "@/components/app-sidebar.logic";
 import {
-  getMatterBillingLinks,
-  MATTER_BILLING_LINK_KINDS,
+  getMatterPageLinks,
+  MATTER_PAGE_LINK_KINDS,
   matterActivityIsKnownEmpty,
   matterActivityItemVisible,
   resolveAutomaticExpandedMatterId,
@@ -167,9 +167,9 @@ describe("sidebar matter context", () => {
   });
 });
 
-describe("sidebar matter billing links", () => {
-  const TIMESHEETS = { kind: MATTER_BILLING_LINK_KINDS.timesheets };
-  const INVOICES = { kind: MATTER_BILLING_LINK_KINDS.invoices };
+describe("sidebar matter page links", () => {
+  const TIMESHEETS = { kind: MATTER_PAGE_LINK_KINDS.timesheets };
+  const INVOICES = { kind: MATTER_PAGE_LINK_KINDS.invoices };
   const cases = [
     [false, false, false, []],
     [false, false, true, []],
@@ -190,23 +190,27 @@ describe("sidebar matter billing links", () => {
       expected,
     ) => {
       expect(
-        getMatterBillingLinks({
+        getMatterPageLinks({
           canReadInvoices,
           canReadTimeEntries,
+          legalListsEnabled: false,
           timeBillingPreviewEnabled,
         }),
       ).toEqual([...expected]);
     },
   );
 
-  test("the preview flag hides every billing link", () => {
-    expect(
-      getMatterBillingLinks({
+  test("Lists leads and does not depend on time and billing", () => {
+    const LISTS = { kind: MATTER_PAGE_LINK_KINDS.lists };
+    const links = (timeBillingPreviewEnabled: boolean) =>
+      getMatterPageLinks({
         canReadInvoices: true,
         canReadTimeEntries: true,
-        timeBillingPreviewEnabled: false,
-      }),
-    ).toEqual([]);
+        legalListsEnabled: true,
+        timeBillingPreviewEnabled,
+      });
+    expect(links(false)).toEqual([LISTS]);
+    expect(links(true)).toEqual([LISTS, TIMESHEETS, INVOICES]);
   });
 });
 

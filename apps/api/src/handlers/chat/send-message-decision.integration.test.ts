@@ -28,7 +28,10 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -66,7 +69,7 @@ const loadExternalMcpToolsForTest = async () => {
       closeClients: close,
       sourceTools: {},
     }),
-    tools: {},
+    tools: asTestConnectorTools({}),
   };
 };
 
@@ -74,7 +77,8 @@ const sendMessage = createSendMessage({
   caseLawDb: asyncCaseLawDb,
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: async () => undefined,
+  announceCommentsChange: () => undefined,
+  flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: loadExternalMcpToolsForTest,
   loadWebSearchProviders: async () => ({
     urlFetcher: null,

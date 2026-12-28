@@ -19,7 +19,6 @@ import type {
   RequeueableQueue,
 } from "@/api/lib/bullmq-requeue";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
-import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { errorTag } from "@/api/lib/errors/utils";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { logger } from "@/api/lib/observability/logger";
@@ -30,7 +29,6 @@ import {
 } from "@/api/lib/queue-reconcile-scan";
 import type { ReconcileScanResult } from "@/api/lib/queue-reconcile-scan";
 import { createBullMqConnection } from "@/api/lib/redis-client";
-import { getS3 } from "@/api/lib/s3";
 import { brandPersistedStyleSetId } from "@/api/lib/safe-id-boundaries";
 import { STYLE_SET_DOWNLOAD_TTL_SECONDS } from "@/api/lib/style-sets";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -227,6 +225,7 @@ export const reconcilePendingStyleSetPackageCleanups = async ({
   };
 
   const readPage = async (cursor: PendingCleanupRow | null) =>
+    // due-rows: each page of the run starts behind the last one
     await db
       .select({
         cleanupS3Key: styleSets.cleanupS3Key,
@@ -318,16 +317,8 @@ export const reconcilePendingStyleSetPackageCleanups = async ({
 };
 
 /** Erase one package object. The caller has established that no row names it. */
-export const eraseStyleSetPackage = async (s3Key: string) => {
-  if (isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
-    return await deleteOrganizationFileWithSignal(
-      s3Key,
-      AbortSignal.timeout(10_000),
-    );
-  }
-  await getS3().delete(s3Key);
-  return Result.ok(undefined);
-};
+export const eraseStyleSetPackage = async (s3Key: string) =>
+  await deleteOrganizationFileWithSignal(s3Key, AbortSignal.timeout(10_000));
 
 /**
  * Delete a package object unless a style set still serves it.

@@ -69,6 +69,11 @@ const FIXTURE_COVERAGE: Readonly<
   "pl-uodo": RECORDED,
   "pl-uokik": RECORDED,
   "sk-courts": RECORDED,
+  "sk-nss-index": RECORDED,
+  "sk-nss-sentences": {
+    type: "unrecorded",
+    reason: "its records hold no document",
+  },
   "sk-us": RECORDED,
   "uk-fcl": RECORDED,
   "us-courtlistener": RECORDED,

@@ -42,6 +42,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
     "Account-owned export ledger: an organization audit archive belongs to the requesting account and keeps no reference to the organization.",
   organization_settings:
     "Keep operator settings. The sweep clears document designs and uploaded stationery separately.",
+  agent_skill_law_call_days:
+    "Daily spending limit: a reset must not hand out the day's model calls again.",
   sso_provider: "Sign-in configuration set by operators, not reviewer content.",
   organization_sso_policy:
     "Sign-in policy set by operators, not reviewer content.",
@@ -75,6 +77,12 @@ export const REVIEW_RESET_KEPT_TABLES = {
     "SCIM directory provisioning state managed by @better-auth/scim, not reviewer content.",
   organization_sso_pending_member:
     "Pending SSO membership approval queue managed by operators, not reviewer content.",
+  agent_skill_law_member_settings:
+    "Whether the account's computer writes law suggestions, not reviewer content.",
+  chat_run_on_user_choices:
+    "Where the account last ran its chats, not reviewer content.",
+  citation_style_user_choices:
+    "The account's own citation style, not reviewer content.",
   billing_draft_user_settings:
     "Per-user billing draft consent and preferences, not reviewer content.",
   conflict_checks:
@@ -100,6 +108,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
   organization_professional_use_acceptances:
     "The organization's professional-use acceptance; written once, never reviewer content.",
   model_run_budgets: "Usage ledger: model run caps.",
+  owed_work:
+    "Work queue: each row leaves when its work is done, which finds the reset content gone.",
   organization_file_objects:
     "Storage accounting, settled by the cleanup workers as objects are erased.",
   organization_file_usage:
@@ -128,6 +138,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
   feedback_reports: "Product feedback the operators read.",
   legal_holds:
     "Audited preservation records: an active hold refuses the reset, and a released hold goes with its matter or item.",
+  account_deletion_remainders:
+    "Work list of deleted accounts whose retained content the scheduler finishes after a release; identifiers only.",
   matter_deletion_remainders:
     "Work list of deleted matters whose retained records the scheduler finishes after a release; identifiers only.",
   chat_content_v3_backfill_receipts:
@@ -147,8 +159,10 @@ export const REVIEW_RESET_KEPT_TABLES = {
 export const REVIEW_RESET_CLEARED_TABLES = [
   "agent_skill_grants",
   "agent_skill_comments",
+  "agent_skill_draft_files",
   "agent_skill_proposals",
   "agent_skill_resources",
+  "agent_skill_drafts",
   "agent_skill_revisions",
   "skill_blind_tests", // Its texts are its author's private record.
   "skill_builds", // Its sources and checks are its author's private record.
@@ -214,6 +228,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "entity_views",
   "extracted_content",
   "extraction_runs",
+  "waiting_extraction_starts",
   "file_chat_threads",
   "file_comparison_uploads",
   "flow_definitions",
@@ -296,10 +311,16 @@ export const REVIEW_RESET_CLEARED_TABLES = [
 export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_RESET_CLEARED_TABLES)[number][])[] =
   [
     // Include all-skills grants, which have no individual skill to cascade from.
-    ["agent_skill_grants", "agent_skill_comments"],
-    // A skill's earlier versions and the records of building it: neither
-    // references the other, and both go before the skills they point at.
-    ["agent_skill_revisions", "skill_blind_tests", "skill_builds"],
+    ["agent_skill_grants", "agent_skill_comments", "agent_skill_draft_files"],
+    // A skill's unpublished text, its earlier versions and the records of
+    // building it: none references another, and all go before the skills they
+    // point at.
+    [
+      "agent_skill_drafts",
+      "agent_skill_revisions",
+      "skill_blind_tests",
+      "skill_builds",
+    ],
     // Clear both independent anonymization lists in one owner statement.
     ["anonymization_allowlist_entries", "anonymization_blacklist_entries"],
     ["clipboard_pin_envelopes", "dictation_learned_fixes"],
@@ -310,6 +331,8 @@ export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_R
       "document_review_parties",
       "document_review_reference_passages",
     ],
+    // Table runs and the starts waiting for one: neither references the other.
+    ["extraction_runs", "waiting_extraction_starts"],
     // A desktop's presence and its runner rows: device bookkeeping the owner
     // removes directly, with the runs' commands and events by cascade.
     [

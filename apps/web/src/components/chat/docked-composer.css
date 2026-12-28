@@ -2,3 +2,10 @@
 [data-slot="docked-chat-controls"] {
   --muted-foreground: var(--foreground-label);
 }
+
+/* A transcript scrolls under the composer docked on its pane. Reserve the
+ * height the composer publishes there, a notice above its bar included, and
+ * never less than the bar alone takes. */
+[data-slot="conversation-content"][data-docked-composer-clearance] {
+  padding-block-end: max(8rem, var(--document-panel-bottom-inset, 0px));
+}

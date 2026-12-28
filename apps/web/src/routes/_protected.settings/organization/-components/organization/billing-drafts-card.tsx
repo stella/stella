@@ -12,10 +12,10 @@ import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import { Field, FieldLabel } from "@stll/ui/field";
-import { List, ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
+import { ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
 import { SearchField } from "@stll/ui/search-field";
+import { SettingsPanel, SettingsRow, settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
 import { BlockingFields } from "@/components/blocking-form";
@@ -23,26 +23,35 @@ import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import type { SearchQuery } from "@/components/collection-empty.logic";
 import { ContactPicker } from "@/components/contact-picker";
+import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
+import { useSkillText } from "@/components/inspector/skill-history/use-skill-text";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { hasOpenSkillTabs } from "@/components/skill-publishing/sync-skill-tabs";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation, useResourceQuery } from "@/lib/workspace-realtime";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
+import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 
 import {
+  BILLING_DRAFTS_ROW_ID,
   BillingDraftsCardFrame,
   BillingDraftsControlsPending,
+  BillingDraftsSwitchFrame,
 } from "./billing-drafts-card.pending";
+import { BillingSkillPublishOffer } from "./billing-skill-publish-offer";
 import {
   useBillingDraftSession,
   useBillingDraftSnapshot,
@@ -50,6 +59,9 @@ import {
 
 /** Placeholder knowledge files while the list loads. */
 const KNOWLEDGE_FILE_ROWS_PENDING = [0, 1, 2] as const;
+
+/** Names the electronic billing row (`settingsRowIds`). */
+const BILLING_LEDES_ROW_ID = "ai-billing-drafts-ledes";
 
 const billingDraftKeys = {
   all: () => ["billing-draft-configuration"] as const,
@@ -76,7 +88,7 @@ type KnowledgeSave = {
   skillId: KnowledgeFile["skillId"];
   path: string;
   content: string;
-  expectedUpdatedAt: string;
+  expectedCopyVersion: string;
 };
 
 const useBillingDraftsQueries = ({
@@ -98,7 +110,12 @@ const useBillingDraftsQueries = ({
 }) => {
   const config = useResourceQuery({
     resourceReads: {
-      resources: [RESOURCE_TYPE.ORGANIZATION],
+      // Publishing a skill makes its chosen files count.
+      resources: [
+        RESOURCE_TYPE.ORGANIZATION,
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      ],
       scope: {
         type: "organization",
         organizationId: activeOrganizationId,
@@ -185,15 +202,67 @@ const useBillingDraftsQueries = ({
   return { config, files, editor };
 };
 
+type DraftClient = {
+  id: NonNullable<BillingConfigurationUpdate["clientId"]>;
+  displayName: string;
+};
+
+type DraftOwnerChoiceProps = {
+  client: DraftClient | null;
+  onChange: (client: DraftClient | null) => void;
+};
+
+/** The firm's own guideline files, or those of one client. */
+const DraftOwnerChoice = ({ client, onChange }: DraftOwnerChoiceProps) => {
+  const t = useTranslations();
+  const firm = t("settings.organization.billingDrafts.firm");
+  return (
+    <SettingsRow
+      control="fill"
+      title={t("settings.organization.billingDrafts.files")}
+    >
+      <div className="w-56 max-w-full">
+        <ContactPicker
+          aria-label={t("settings.organization.billingDrafts.files")}
+          choice={{
+            chosen: client?.displayName ?? firm,
+            standing: { label: firm, onSelect: () => onChange(null) },
+          }}
+          onSelect={(contact) =>
+            onChange({
+              id: toSafeId<"contact">(contact.id),
+              displayName: contact.displayName,
+            })
+          }
+        />
+      </div>
+    </SettingsRow>
+  );
+};
+
+/** The way to the skills whose published files are the guideline files. */
+const OpenSkillsLink = () => {
+  const t = useTranslations("settings.organization.billingDrafts");
+  return (
+    <Button
+      render={<Link search={{ kind: "skill" }} to="/knowledge/tools" />}
+      size="sm"
+      variant="ghost"
+    >
+      {t("openSkills")}
+    </Button>
+  );
+};
+
 export const BillingDraftsCard = () => {
   const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
-  const [client, setClient] = useState<{
-    id: NonNullable<BillingConfigurationUpdate["clientId"]>;
-    displayName: string;
-  } | null>(null);
+  const [client, setClient] = useState<DraftClient | null>(null);
+  const [savedSkillId, setSavedSkillId] = useState<
+    KnowledgeFile["skillId"] | null
+  >(null);
   const [search, setSearch] = useState("");
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const query = toSearchQuery(search);
@@ -212,6 +281,8 @@ export const BillingDraftsCard = () => {
     editingId: editing?.id,
     editingRevision,
   });
+  // Names the opening of the editor it is about, so the next one starts clean.
+  const [unsavedRevision, setUnsavedRevision] = useState<number | null>(null);
   const saveBillingDrafts = resourceMutation({
     mutation: "updateBillingDraftSettings",
     queryClient,
@@ -242,8 +313,15 @@ export const BillingDraftsCard = () => {
     saveOrder: SETTINGS_SAVE_ORDER.billingDrafts,
     errorToast: { title: t("errors.actionFailed") },
   });
+  // The search stays while it narrows the list, so it can be cleared.
+  const hasFilesToSearch =
+    (files.data?.items.length ?? 0) > 0 ||
+    search.length > 0 ||
+    cursor !== undefined;
   const card = (controls: ReactNode) => (
-    <BillingDraftsCardFrame>
+    <BillingDraftsCardFrame
+      action={hasFilesToSearch ? <OpenSkillsLink /> : undefined}
+    >
       {controls}
       {editing && editor.data && (
         <BillingKnowledgeEditor
@@ -252,22 +330,64 @@ export const BillingDraftsCard = () => {
           initial={editor.data}
           file={editing}
           onClose={() => setEditing(null)}
+          onUnsaved={(isUnsaved) =>
+            setUnsavedRevision(isUnsaved ? editingRevision : null)
+          }
+          onSaved={() => {
+            detached(
+              queryClient.invalidateQueries({
+                queryKey: knowledgeKeys.skills.all(activeOrganizationId),
+              }),
+              "billing-drafts-card.invalidate-skill",
+            );
+            setSavedSkillId(editing.skillId);
+            setEditing(null);
+          }}
+        />
+      )}
+      {savedSkillId !== null && !editing && (
+        <BillingSkillPublishOffer
+          hasUnsavedText={false}
+          key={savedSkillId}
+          onClose={() => setSavedSkillId(null)}
+          skillId={savedSkillId}
         />
       )}
     </BillingDraftsCardFrame>
   );
   if (config.isError) {
-    return card(<QueryViewFeedback view={queryView(config)} />);
+    return card(<SettingsFeedbackRow view={queryView(config)} />);
   }
   if (!config.data) {
     return card(<BillingDraftsControlsPending />);
   }
   const updating = mutation.isPending || config.isFetching;
-  const attachedIds = config.data.files
-    .filter((file) => file.clientId === (client?.id ?? null))
-    .map((file) => file.fileId);
+  const isInScope = (file: { clientId: string | null }) =>
+    file.clientId === (client?.id ?? null);
+  const waitingFiles = config.data.unpublishedFiles.filter(isInScope);
+  const attachedIds = [
+    ...config.data.files.filter(isInScope),
+    ...waitingFiles,
+  ].map((file) => file.fileId);
+  const toggleFile = (id: KnowledgeFile["id"], attach: boolean) => {
+    let resourceIds = attachedIds.filter((attached) => attached !== id);
+    if (attach) {
+      resourceIds = client ? [...attachedIds, id] : [id];
+    }
+    mutation.mutate({
+      ...(client ? { clientId: client.id } : {}),
+      resourceIds,
+    });
+  };
+  const editFile = (file: KnowledgeFile) => {
+    if (!editor.data && editing?.id !== file.id) {
+      setEditing(file);
+    }
+  };
 
   const nextCursor = files.data?.nextCursor;
+  const switchIds = settingsRowIds(BILLING_DRAFTS_ROW_ID);
+  const ledesIds = settingsRowIds(BILLING_LEDES_ROW_ID);
   const disabledReason = canEdit
     ? t("common.saving")
     : t("errors.api.forbidden");
@@ -276,49 +396,32 @@ export const BillingDraftsCard = () => {
     <>
       {(files.isError || editor.isError) &&
         (files.isError ? (
-          <QueryViewFeedback view={queryView(files)} />
+          <SettingsFeedbackRow view={queryView(files)} />
         ) : (
-          <QueryViewFeedback view={queryView(editor)} />
+          <SettingsFeedbackRow view={queryView(editor)} />
         ))}
-      <Field layout="inline">
+      <BillingDraftsSwitchFrame>
         <Switch
+          aria-describedby={switchIds.description}
+          aria-labelledby={switchIds.label}
           checked={config.data.mode === "enabled"}
           disabled={!canEdit || updating}
           disabledReason={disabledReason}
+          id={switchIds.control}
           onCheckedChange={(enabled) =>
             mutation.mutate({ mode: enabled ? "enabled" : "disabled" })
           }
         />
-        <FieldLabel>
-          {t("settings.organization.billingDrafts.title")}
-        </FieldLabel>
-      </Field>
-      <div className="flex items-center gap-2">
-        <Button
-          aria-pressed={client === null}
-          type="button"
-          variant={client === null ? "secondary" : "outline"}
-          onClick={() => setClient(null)}
-        >
-          {t("settings.organization.billingDrafts.firm")}
-        </Button>
-        <ContactPicker
-          onSelect={(contact) =>
-            setClient({
-              id: toSafeId<"contact">(contact.id),
-              displayName: contact.displayName,
-            })
-          }
-        />
-        {client && (
-          <span className="text-sm">
-            <BidiText>{client.displayName}</BidiText>
-          </span>
-        )}
-      </div>
+      </BillingDraftsSwitchFrame>
+      <DraftOwnerChoice client={client} onChange={setClient} />
       {client && (
-        <Field layout="inline">
+        <SettingsRow
+          id={BILLING_LEDES_ROW_ID}
+          interaction="label"
+          title={t("settings.organization.billingDrafts.ledes")}
+        >
           <Switch
+            aria-labelledby={ledesIds.label}
             checked={config.data.timeBillingFormat === "ledes"}
             onCheckedChange={(enabled) =>
               mutation.mutate({
@@ -328,95 +431,118 @@ export const BillingDraftsCard = () => {
             }
             disabled={!canEdit || updating}
             disabledReason={disabledReason}
+            id={ledesIds.control}
           />
-          <FieldLabel>
-            {t("settings.organization.billingDrafts.ledes")}
-          </FieldLabel>
-        </Field>
+        </SettingsRow>
       )}
-      <Link to="/knowledge/tools" className="text-sm underline">
-        {t("navigation.knowledge")}
-      </Link>
-      <SearchField
-        ref={searchFieldRef}
-        value={search}
-        onValueChange={(value) => {
-          setSearch(value);
-          setCursor(undefined);
-        }}
-        clearLabel={t("common.reset")}
-        placeholder={t("common.search")}
-      />
-      <List>
-        {files.isPending &&
-          KNOWLEDGE_FILE_ROWS_PENDING.map((index) => (
-            <ListItemSkeleton index={index} key={index} />
-          ))}
-        {files.data?.items.map((file) => (
+      {waitingFiles.map((waiting) => {
+        const file = {
+          id: waiting.fileId,
+          path: waiting.fileName,
+          skillId: waiting.skillId,
+          skillName: waiting.skillName,
+        };
+        return (
           <BillingKnowledgeFileRow
             key={file.id}
-            attached={attachedIds.includes(file.id)}
+            attached
             canEdit={canEdit}
             file={file}
             mutationPending={updating}
             editingPath={editor.data && editing?.path}
-            onEdit={() => {
-              if (editor.data || editing?.id === file.id) {
-                return;
-              }
-              setEditing(file);
-            }}
-            onToggle={(attach) => {
-              let resourceIds = attachedIds.filter((id) => id !== file.id);
-              if (attach) {
-                resourceIds = client ? [...attachedIds, file.id] : [file.id];
-              }
-              mutation.mutate({
-                ...(client ? { clientId: client.id } : {}),
-                resourceIds,
-              });
-            }}
+            onEdit={() => editFile(file)}
+            onToggle={(attach) => toggleFile(file.id, attach)}
           />
+        );
+      })}
+      {[...new Set(waitingFiles.map(({ skillId }) => skillId))].map(
+        (skillId) => (
+          <BillingSkillPublishOffer
+            hasUnsavedText={
+              editing?.skillId === skillId &&
+              unsavedRevision === editingRevision
+            }
+            key={skillId}
+            skillId={skillId}
+          />
+        ),
+      )}
+      {hasFilesToSearch && (
+        <SettingsPanel>
+          <SearchField
+            aria-label={t("common.search")}
+            ref={searchFieldRef}
+            value={search}
+            onValueChange={(value) => {
+              setSearch(value);
+              setCursor(undefined);
+            }}
+            clearLabel={t("common.reset")}
+            placeholder={t("common.search")}
+          />
+        </SettingsPanel>
+      )}
+      {files.isPending &&
+        KNOWLEDGE_FILE_ROWS_PENDING.map((index) => (
+          <ListItemSkeleton index={index} key={index} />
         ))}
-        {!files.isPending &&
-          !files.isError &&
-          files.data.items.length === 0 && (
-            <CollectionEmpty
-              filters={null}
-              layout="list"
-              noRecords={t("workspaces.filesystem.noFilesYet")}
-              search={{
-                query,
-                onClear: () => {
-                  setSearch("");
-                  setCursor(undefined);
-                },
-                field: searchFieldRef,
-              }}
-            />
-          )}
-      </List>
+      {files.data?.items.map((file) => (
+        <BillingKnowledgeFileRow
+          key={file.id}
+          attached={attachedIds.includes(file.id)}
+          canEdit={canEdit}
+          file={file}
+          mutationPending={updating}
+          editingPath={editor.data && editing?.path}
+          onEdit={() => editFile(file)}
+          onToggle={(attach) => toggleFile(file.id, attach)}
+        />
+      ))}
+      {!files.isPending && !files.isError && files.data.items.length === 0 && (
+        <CollectionEmpty
+          filters={null}
+          layout="list"
+          noRecords={
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <span>{t("settings.organization.billingDrafts.filesEmpty")}</span>
+              <span className="ms-auto">
+                <OpenSkillsLink />
+              </span>
+            </div>
+          }
+          search={{
+            query,
+            onClear: () => {
+              setSearch("");
+              setCursor(undefined);
+            },
+            field: searchFieldRef,
+          }}
+        />
+      )}
       {(cursor !== undefined || nextCursor) && (
-        <div className="flex items-center gap-2">
-          {cursor !== undefined && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setCursor(undefined)}
-            >
-              {t("common.reset")}
-            </Button>
-          )}
-          {nextCursor && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setCursor(nextCursor)}
-            >
-              {t("common.next")}
-            </Button>
-          )}
-        </div>
+        <SettingsPanel>
+          <div className="flex items-center gap-2">
+            {cursor !== undefined && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCursor(undefined)}
+              >
+                {t("common.reset")}
+              </Button>
+            )}
+            {nextCursor && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCursor(nextCursor)}
+              >
+                {t("common.next")}
+              </Button>
+            )}
+          </div>
+        </SettingsPanel>
       )}
     </>,
   );
@@ -482,9 +608,12 @@ const BillingKnowledgeFileRow = ({
 
 type BillingKnowledgeEditorProps = {
   canEdit: boolean;
-  initial: { path: string; content: string; updatedAt: string };
+  initial: { path: string; content: string; copyVersion: string };
   file: KnowledgeFile;
   onClose: () => void;
+  onSaved: () => void;
+  /** Told whether the text differs from the file that was opened. */
+  onUnsaved: (isUnsaved: boolean) => void;
 };
 
 const BillingKnowledgeEditor = ({
@@ -492,24 +621,52 @@ const BillingKnowledgeEditor = ({
   initial,
   file,
   onClose,
+  onSaved,
+  onUnsaved,
 }: BillingKnowledgeEditorProps) => {
   const snapshot = useBillingDraftSnapshot(initial);
   const [content, setContent] = useState(snapshot.content);
+  const blocker = useUnsavedWork({
+    guard: "confirm-navigation",
+    isDirty: content !== snapshot.content,
+    surface: "skill-editor",
+  });
   const editorHandle = useRef<MarkdownHybridEditorHandle>(null);
   const t = useTranslations();
   const flight = useSingleFlight();
   const [editorRevision, setEditorRevision] = useState(0);
   const queryClient = useQueryClient();
+  const { owner } = useSkillText(file.skillId);
+  const readAgain = useReadSkillAgain(file.skillId);
   const saveFile = resourceMutation({
     mutation: "updateSkillResource",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async ({ skillId, ...body }: KnowledgeSave) =>
-      await invokeCapability("skills.resources.update", async (request) =>
-        unwrapApiResponse(
-          await api.skills({ skillId }).resources.patch(body, request),
-        ),
-      ),
+    mutationFn: async ({
+      expectedCopyVersion: base,
+      skillId,
+      ...update
+    }: KnowledgeSave) => {
+      // Text of the skill typed elsewhere in this window goes first. This
+      // editor has not shown it, so its own save starts from what it opened
+      // and is refused when anything was written since.
+      await owner.settle();
+      const saved = await owner.write(
+        async (expectedCopyVersion) =>
+          await invokeCapability("skills.resources.update", async (request) =>
+            unwrapApiResponse(
+              await api
+                .skills({ skillId })
+                .resources.patch({ ...update, expectedCopyVersion }, request),
+            ),
+          ),
+        { base, exact: true, replaced: [update.path] },
+      );
+      if (hasOpenSkillTabs(skillId)) {
+        await readAgain();
+      }
+      return saved;
+    },
   });
   const save = useSettingsMutation({
     exceptionScope: {
@@ -519,12 +676,18 @@ const BillingKnowledgeEditor = ({
     mutationFn: saveFile,
     saveOrder: SETTINGS_SAVE_ORDER.billingDrafts,
     errorToast: { title: t("errors.actionFailed") },
-    onSuccess: onClose,
+    onSuccess: onSaved,
     onError: () => setEditorRevision((revision) => revision + 1),
   });
-  const close = () => {
-    if (!flight.isPending()) {
+  const [leaving, setLeaving] = useState<"no" | "asked">("no");
+  const cancel = () => {
+    if (flight.isPending()) {
+      return;
+    }
+    if (content === snapshot.content) {
       onClose();
+    } else {
+      setLeaving("asked");
     }
   };
   const submit = () => {
@@ -540,7 +703,7 @@ const BillingKnowledgeEditor = ({
             skillId: file.skillId,
             path: snapshot.path,
             content: source,
-            expectedUpdatedAt: snapshot.updatedAt,
+            expectedCopyVersion: snapshot.copyVersion,
           },
           { onSettled },
         );
@@ -549,43 +712,64 @@ const BillingKnowledgeEditor = ({
     );
   };
   return (
-    <BlockingFields pending={flight.pending}>
-      <div className="flex flex-col gap-3 rounded-md border p-3">
-        <div className="flex items-center justify-between gap-2">
+    <SettingsPanel>
+      <BlockingFields pending={flight.pending}>
+        <UnsavedWorkDialog
+          blocker={
+            leaving === "asked"
+              ? {
+                  status: "blocked",
+                  proceed: onClose,
+                  reset: () => setLeaving("no"),
+                }
+              : blocker
+          }
+        />
+        <div className="flex flex-col gap-3">
           <span className="text-sm font-medium">
             <BidiText>{snapshot.path}</BidiText>
           </span>
-          <Button type="button" variant="ghost" size="sm" onClick={close}>
-            {t("common.close")}
-          </Button>
+          <p className="text-muted-foreground text-xs">
+            {t("knowledge.agentSkills.publishing.billingSaveNote")}{" "}
+            <Link
+              className="underline"
+              params={{ skillId: file.skillId }}
+              to="/knowledge/tools/skills/$skillId"
+            >
+              {t("inbox.lawChange.openSkill")}
+            </Link>
+          </p>
+          <MarkdownHybridEditor
+            ref={editorHandle}
+            key={editorRevision}
+            markdown={content}
+            onMarkdownChange={(next) => {
+              setContent(next);
+              onUnsaved(next !== snapshot.content);
+            }}
+            changeEmission="immediate"
+            readOnly={!canEdit || flight.pending}
+            allowsImageSource={isSafeMarkdownPreviewImageSrc}
+            label={t("markdownEditor.rawLabel")}
+            onOpenLink={openIsolatedWindow}
+          />
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={cancel}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              disabled={!canEdit || flight.pending}
+              disabledReason={
+                canEdit ? t("common.saving") : t("errors.api.forbidden")
+              }
+              onClick={submit}
+            >
+              {t("common.save")}
+            </Button>
+          </div>
         </div>
-        <MarkdownHybridEditor
-          ref={editorHandle}
-          key={editorRevision}
-          markdown={content}
-          onMarkdownChange={setContent}
-          changeEmission="immediate"
-          readOnly={!canEdit || flight.pending}
-          allowsImageSource={isSafeMarkdownPreviewImageSrc}
-          label={t("markdownEditor.rawLabel")}
-          onOpenLink={openIsolatedWindow}
-        />
-        <div className="flex items-center justify-end gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={close}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="button"
-            disabled={!canEdit || flight.pending}
-            disabledReason={
-              canEdit ? t("common.saving") : t("errors.api.forbidden")
-            }
-            onClick={submit}
-          >
-            {t("common.save")}
-          </Button>
-        </div>
-      </div>
-    </BlockingFields>
+      </BlockingFields>
+    </SettingsPanel>
   );
 };

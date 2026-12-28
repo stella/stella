@@ -35,6 +35,7 @@ import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { FIELD_TRIGGER_CLASS_NAME } from "@stll/ui/field-trigger";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import {
   CaseLawIcon,
   ChevronRightIcon,
@@ -979,12 +980,16 @@ const PanelResults = ({
         </Tabs>
       ) : (
         <>
-          <h2 className="flex items-center gap-2 text-sm font-medium">
+          <Heading
+            className="flex items-center gap-2"
+            level={2}
+            variant="label"
+          >
             <BidiText>{view.groups.at(0)?.label ?? t("decisions")}</BidiText>
             <span className="text-muted-foreground tabular-nums">
               {format.number(view.rows.length)}
             </span>
-          </h2>
+          </Heading>
           <PanelList rows={view.rows} bridge={bridge} onOpen={onOpen} />
         </>
       )}
@@ -1358,9 +1363,9 @@ export const CaseLawApp = ({ bridge }: { bridge: CaseLawBridge }) => {
               <div className="bg-muted flex size-8 items-center justify-center rounded-lg">
                 <CaseLawIcon className="size-4" />
               </div>
-              <h1 className="text-base font-semibold tracking-tight">
+              <Heading level={1} variant="section">
                 {messages.title}
-              </h1>
+              </Heading>
             </header>
             <ResultContent bridge={bridge} onOpen={onOpen} />
           </main>

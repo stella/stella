@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  fileFieldSyncKey,
   resolveFileFieldPropertyId,
   shouldReplaceFileFieldAfterSync,
 } from "@/components/inspector/inspector-panel.logic";
@@ -79,4 +80,18 @@ describe("shouldReplaceFileFieldAfterSync", () => {
       }),
     ).toBe(false);
   });
+});
+
+test("two open versions of one file follow it under their own keys", () => {
+  const first = {
+    id: "field-1",
+    entityId: "entity",
+    propertyId: "property",
+    workspaceId: "matter",
+  };
+  const second = { ...first, id: "field-2" };
+  expect(fileFieldSyncKey(second, [])).toBe(fileFieldSyncKey(first, []));
+  expect(fileFieldSyncKey(second, [first])).not.toBe(
+    fileFieldSyncKey(first, []),
+  );
 });

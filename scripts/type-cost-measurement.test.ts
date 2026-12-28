@@ -41,10 +41,9 @@ test("measurement selects existing individual programs and refuses unknown or du
       writeFileSync(path.join(root, "packages/leaf", file), "{}");
     }
     const select = (targets: string) =>
-      Bun.spawnSync(
-        ["python3", "scripts/type-cost-projects.py", "--root", root],
-        { env: { ...process.env, TYPE_COST_PROJECTS: targets } },
-      );
+      Bun.spawnSync(["bun", "scripts/type-cost-projects.ts", "--root", root], {
+        env: { ...process.env, TYPE_COST_PROJECTS: targets },
+      });
     const result = select("");
     expect(result.exitCode).toBe(0);
     const matrix = v.parse(
@@ -131,11 +130,4 @@ test("compiler measurements only dispatch manually and serialize individual trac
   expect(runs).toContain('/usr/bin/time -v -o "$output/rss.txt"');
   expect(runs).toContain('exit "$status"');
   expect(runs).not.toMatch(/\$\{\{\s*(?:inputs|matrix)\./u);
-  const extensionPreparation = workflow.jobs.prepare.steps.filter(({ run }) =>
-    run?.includes("wxt prepare"),
-  );
-  expect(extensionPreparation).toHaveLength(1);
-  for (const step of extensionPreparation) {
-    expect(step["working-directory"]).toBe("apps/extension");
-  }
 });

@@ -29,14 +29,15 @@ const { toSafeId } = await import("@/lib/safe-id");
 const {
   getWorkspaceRealtimeQueryActions,
   getWorkspaceReconnectQueryActions,
+  resourceMutation,
   WORKSPACE_REALTIME_QUERY_ACTION,
 } = await import("@/lib/workspace-realtime");
 const { applyWorkspaceRealtimeQueryActions, createWorkspaceQueryActionBatch } =
   await import("@/lib/workspace-sse");
 const { useRenameEntity, useMoveEntity } =
   await import("@/lib/workspaces/mutations/entities");
-const { invalidateDeletedEntityQueries } =
-  await import("@/lib/workspaces/mutations/entities.logic");
+const { correspondenceKeys, CORRESPONDENCE_PAGE_SIZE } =
+  await import("@/lib/workspaces/queries/correspondence");
 const entityQueries = await import("@/lib/workspaces/queries/entities");
 const { entitiesKeys } =
   await import("@/lib/workspaces/queries/entities.logic");
@@ -105,10 +106,6 @@ const EVENT_CASES = {
   [REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED]: {
     type: REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED,
     resourceType: RESOURCE_TYPE.ENTITY,
-  },
-  [REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE]: {
-    type: REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE,
-    data: { runId: "run", status: "running", currentStepIndex: 0, steps: [] },
   },
   [REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW]: {
     type: REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW,
@@ -259,6 +256,11 @@ const measureBurst = async ({ event, rowCount, mode }: MeasureBurstOptions) => {
     hashKey(entitiesKeys.detail(WORKSPACE_ID, ENTITY_ID)),
     entitiesKeys.detail(WORKSPACE_ID, ENTITY_ID),
   );
+  const inbox = correspondenceKeys.infinite(
+    WORKSPACE_ID,
+    CORRESPONDENCE_PAGE_SIZE,
+  );
+  keys.set(hashKey(inbox), inbox);
   const subscriptions = [...keys.values()].map((key) =>
     observe(client, key, rowCount),
   );
@@ -396,14 +398,19 @@ const renameThroughHook = async ({
 };
 
 // The cache consequences of the delete and rename mutations: delete through
-// the function its hook calls, rename through the rename hook itself.
+// the contract its hook declares, rename through the rename hook itself.
 const entityMutationCases = {
   delete: async (options: EntityMutationOptions) =>
-    await invalidateDeletedEntityQueries({
+    await resourceMutation({
+      mutation: "deleteEntities",
       queryClient: options.queryClient,
-      workspaceId: options.workspaceId,
-      entityIds: [options.entityId],
-    }),
+      mutationFn: async (_variables: { workspaceId: string }) => ({
+        changedEntities: {
+          type: "named" as const,
+          entityIds: [options.entityId],
+        },
+      }),
+    })({ workspaceId: options.workspaceId }),
   rename: renameThroughHook,
 };
 

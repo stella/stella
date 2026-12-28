@@ -37,10 +37,16 @@ export type SchedulerTaskContext = {
  * A task's failed run. The runner grades and fingerprints this failure with
  * its cause chain, so the cause is always an error that names what failed:
  * a bare value (ids, counts, a settled record) would grade as unclassified.
+ *
+ * A failure drops the continuation the task asked for: the job waits for its
+ * schedule. With `nextRun: "continuation"` the continuation counts, for items
+ * that failed on their own and hold up none of the rest. A statement timeout
+ * backs off either way.
  */
 export class SchedulerTaskFailure extends TaggedError("SchedulerTaskFailure")<{
   message: string;
   cause: Error;
+  nextRun?: "continuation";
 }> {}
 
 /**
@@ -62,8 +68,18 @@ export class SchedulerItemsFailed extends TaggedError("SchedulerItemsFailed")<{
 
 /** Why a task did not do its work on a tick it was due for. */
 export type SchedulerTaskDeclineReason =
+  /** The account the work runs as was deleted. */
+  | "ActorMissing"
   /** The member the work runs as must first set up two-factor authentication. */
-  "ActorTwoFactorSetupRequired";
+  | "ActorTwoFactorSetupRequired"
+  /** The member the work runs as may not do it in this matter. */
+  | "ActorUnauthorized"
+  /** The work already ran as often as one day allows. */
+  | "DailyLimitReached"
+  /** The matter the work belongs to is missing or takes no changes. */
+  | "MatterUnavailable"
+  /** The work could not start; the error was reported where it happened. */
+  | "StartFailed";
 
 /**
  * A task's answer for a due tick it could not carry out for a reason the

@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/search/process-extraction.ts",
+    "from": "31bbd98c5f73b097e86671c25021ae03dd3e50aa979258e0372c80b37c966840",
+    "to": "9641d0304b7564b05f1af93b1152c13570b38e2dafa782c0d0bda7264f4703f0",
+    "reason": "The native extraction statement also stores the open citation state of the new text. Its lock order and transaction scope are unchanged."
+  }
+]

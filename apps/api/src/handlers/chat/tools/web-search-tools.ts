@@ -5,6 +5,7 @@ import { Temporal } from "@stll/time";
 
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { headOf } from "@/api/lib/chat/text-head";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { searchWeb } from "@/api/lib/web-search/search";
 import type { WebSearchRequestObserver } from "@/api/lib/web-search/search";
@@ -60,6 +61,15 @@ const allowUrl = (allowlist: FetchUrlAllowlist, url: string): void => {
   const key = fetchUrlKey(url);
   if (key !== null) {
     allowlist.add(key);
+  }
+};
+
+const allowSearchResults = (
+  allowlist: FetchUrlAllowlist,
+  results: WebSearchOutput["results"],
+): void => {
+  for (const { url } of results) {
+    allowUrl(allowlist, url);
   }
 };
 
@@ -194,8 +204,8 @@ const createWebSearchTool = (
         // provider's own ordering is the only thing that matters.
         for (const [index, result] of results.entries()) {
           result.id = `${context.toolCallId}-${index}`;
-          allowUrl(fetchableUrls, result.url);
         }
+        allowSearchResults(fetchableUrls, results);
         const output: WebSearchOutput = {
           query,
           jurisdiction: normalizedJurisdiction,
@@ -209,7 +219,7 @@ const createWebSearchTool = (
       } catch (error) {
         throw new ChatToolError({
           kind: "transient",
-          message: `Web search failed for query "${query.slice(0, 80)}".`,
+          message: `Web search failed for query "${headOf(query, 80)}".`,
           cause: error,
         });
       }
@@ -262,7 +272,7 @@ const createFetchUrlTool = (
     } catch (error) {
       throw new ChatToolError({
         kind: "transient",
-        message: `Failed to fetch ${url.slice(0, 120)}.`,
+        message: `Failed to fetch ${headOf(url, 120)}.`,
         cause: error,
       });
     }
@@ -278,17 +288,27 @@ export const createWebSearchTools = ({
   webSearchProvider,
   urlFetcher,
   latestUserMessageUrls = [],
+  storedSearches = [],
   observeWebSearch = () => undefined,
 }: {
   webSearchProvider: WebSearchProvider;
   urlFetcher: UrlFetcher | null;
   /** URLs the user wrote in the turn's latest message; readable as offered. */
   latestUserMessageUrls?: readonly string[] | undefined;
+  /**
+   * What `web_search` returned in earlier requests of this turn: one that
+   * waited for the member goes on in another request, and its searches count
+   * there as they did before.
+   */
+  storedSearches?: readonly WebSearchOutput[] | undefined;
   observeWebSearch?: WebSearchRequestObserver | undefined;
 }): WebSearchToolSet => {
   const fetchableUrls: FetchUrlAllowlist = new Set();
   for (const url of latestUserMessageUrls) {
     allowUrl(fetchableUrls, url);
+  }
+  for (const { results } of storedSearches) {
+    allowSearchResults(fetchableUrls, results);
   }
   const tools: WebSearchToolSet = {
     [WEB_SEARCH_TOOL_NAME]: createWebSearchTool(

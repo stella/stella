@@ -1,0 +1,18 @@
+{
+  "id": "no-hand-drawn-voice",
+  "rules": ["no-hand-drawn-voice/no-hand-drawn-voice"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-hand-drawn-voice/no-hand-drawn-voice",
+    "apps/desktop/src"
+  ]
+}

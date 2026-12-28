@@ -3,7 +3,10 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
+import "@stll/decision-reader/reader.css";
+import { ExternalLinkIcon } from "@stll/ui/icons";
 
+import { useFormatter } from "@/i18n/formatting-context";
 import { guidanceDocumentOptions } from "@/lib/legal/guidance-queries";
 
 import { GuidanceReaderShell } from "./-guidance-reader.pending";
@@ -23,6 +26,7 @@ const paragraphsOf = (text: string) => {
 };
 
 export function GuidanceReaderPage() {
+  const format = useFormatter();
   const t = useTranslations();
   const guidanceId = routeApi.useParams({
     select: (params) => params.guidanceId,
@@ -31,43 +35,67 @@ export function GuidanceReaderPage() {
     guidanceDocumentOptions(guidanceId),
   );
   const publisherUrl = guidance.publisherUrl;
+  const kind = guidance.sourceKind ?? guidance.kind;
   return (
     <GuidanceReaderShell
+      title={guidance.title}
       header={
         <>
+          {publisherUrl === null ? (
+            <bdi className="font-medium">{guidance.issuer.name}</bdi>
+          ) : (
+            <a
+              className="inline-flex w-fit items-center gap-2 font-medium"
+              href={sanitizeHref(publisherUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${t("guidance.openAtPublisher")} · ${guidance.issuer.name}`}
+            >
+              <bdi>{guidance.issuer.name}</bdi>
+              <ExternalLinkIcon className="size-4 shrink-0" />
+            </a>
+          )}
           <p className="text-muted-foreground text-sm">
-            {[guidance.issuer.name, guidance.sourceKind ?? guidance.kind]
-              .filter((part) => part !== "")
-              .join(" · ")}
+            <bdi>
+              {[
+                kind.charAt(0).toUpperCase() + kind.slice(1),
+                guidance.reference,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            </bdi>
+            {guidance.issuedOn !== null && (
+              <>
+                {" "}
+                ·{" "}
+                <time dateTime={guidance.issuedOn}>
+                  {format.dateTime(new Date(guidance.issuedOn), {
+                    dateStyle: "long",
+                    timeZone: "UTC",
+                  })}
+                </time>
+              </>
+            )}
           </p>
-          <h1 className="text-xl font-semibold text-balance">
-            {guidance.title}
-          </h1>
-          {guidance.reference !== null && (
-            <p className="text-muted-foreground text-sm">
-              {guidance.reference}
-            </p>
-          )}
-          {guidance.issuedOn !== null && (
-            <p className="text-muted-foreground text-sm">
-              <time dateTime={guidance.issuedOn}>{guidance.issuedOn}</time>
-            </p>
-          )}
         </>
       }
       body={
         guidance.text === null ? (
-          <p className="text-muted-foreground text-sm">
+          <p className="text-muted-foreground font-sans text-sm">
             {t("guidance.textUnavailable")}
           </p>
         ) : (
-          <div className="flex flex-col gap-3 text-sm leading-relaxed">
+          <>
             {paragraphsOf(guidance.text).map((paragraph) => (
-              <p key={paragraph.offset} className="whitespace-pre-line">
+              <p
+                dir="auto"
+                key={paragraph.offset}
+                className="whitespace-pre-line"
+              >
                 {paragraph.text}
               </p>
             ))}
-          </div>
+          </>
         )
       }
       footer={
@@ -80,16 +108,6 @@ export function GuidanceReaderPage() {
           {guidance.attribution.conditions.map((condition) => (
             <p key={condition}>{condition}</p>
           ))}
-          {publisherUrl !== null && (
-            <a
-              className="underline"
-              href={sanitizeHref(publisherUrl)}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              {t("guidance.openAtPublisher")}
-            </a>
-          )}
         </>
       }
     />

@@ -3,14 +3,17 @@ import { lazy, Suspense, useState } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-import { SettingsRow, SettingsSection } from "@stll/ui/settings";
+import { LinkRow } from "@stll/ui/rows";
 
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import type { RateOwner } from "@/lib/workspaces/queries/rate-owner";
+import {
+  RATE_ROWS,
+  RateCardSectionShell,
+} from "@/routes/_protected.settings/organization/-components/organization/rate-card-section.pending";
 
 const RateManagementDialog = lazy(async () => {
   const module = await import("@/components/billing/rate-management-dialog");
@@ -30,17 +33,8 @@ type OpenEditor = "none" | "rate-cards" | "team-codes";
  */
 export const RateCardSection = () => {
   const preview = useTimeBillingPreviewEnabled();
-  // Reading a card or the team's codes shows money, like a matter's rates.
-  const canManageRateCards = usePermissions({
-    billing: ["read"],
-    rate: ["read", "create"],
-  });
-  const canManageTeamCodes = usePermissions({
-    billing: ["read"],
-    rate: ["read"],
-    billingCode: ["create"],
-    organizationSettings: ["update"],
-  });
+  const canManageRateCards = usePermissions(RATE_ROWS.rateCards.permissions);
+  const canManageTeamCodes = usePermissions(RATE_ROWS.teamCodes.permissions);
   const user = useAuthenticatedUser();
   if (!preview || (!canManageRateCards && !canManageTeamCodes)) {
     return null;
@@ -76,27 +70,27 @@ const RateCardSectionBody = ({
     }
   };
   return (
-    <SettingsSection
-      description={t("billing.rates.rateCardSectionDescription")}
-      title={t("billing.rates.rateCard")}
-    >
+    <RateCardSectionShell>
+      {/* The cards load when the editor opens, so the settings page reads
+          nothing for a section most visits never open. */}
       {canManageRateCards && (
-        <TeamRateCardsRow onManage={() => setOpen("rate-cards")} />
+        <LinkRow
+          description={t(RATE_ROWS.rateCards.description)}
+          onOpen={() => setOpen("rate-cards")}
+          title={t(RATE_ROWS.rateCards.title)}
+        />
       )}
       {canManageTeamCodes && (
-        <SettingsRow
-          description={t("billing.codes.teamCodesDescription")}
-          title={t("billing.codes.teamCodes")}
-        >
-          <Button onClick={() => setOpen("team-codes")} variant="outline">
-            {t("billing.codes.manageCodes")}
-          </Button>
-        </SettingsRow>
+        <LinkRow
+          description={t(RATE_ROWS.teamCodes.description)}
+          onOpen={() => setOpen("team-codes")}
+          title={t(RATE_ROWS.teamCodes.title)}
+        />
       )}
       <Suspense fallback={null}>
         <OpenRateCardEditor onOpenChange={close} open={open} owner={team} />
       </Suspense>
-    </SettingsSection>
+    </RateCardSectionShell>
   );
 };
 
@@ -124,20 +118,4 @@ const OpenRateCardEditor = ({
       open satisfies never;
       return panic("Unknown rate card editor");
   }
-};
-
-// The cards load when the editor opens, so the settings page reads nothing
-// for a section most visits never open.
-const TeamRateCardsRow = ({ onManage }: { onManage: () => void }) => {
-  const t = useTranslations();
-  return (
-    <SettingsRow
-      description={t("billing.rates.onlyDefaultCardApplies")}
-      title={t("billing.rates.rateCards")}
-    >
-      <Button onClick={onManage} variant="outline">
-        {t("billing.rates.manageRateCards")}
-      </Button>
-    </SettingsRow>
-  );
 };

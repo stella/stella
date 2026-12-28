@@ -24,6 +24,11 @@ const makeDocx = async (paragraphs: string[]): Promise<ScannedFile> => {
   return testDocxFile(await zip.generate({ compression: "store" }));
 };
 
+const MALFORMED_MARKUP = {
+  _tag: "XmlResourceLimitError",
+  message: "XML resource preflight could not safely scan malformed markup",
+};
+
 describe("prepareTemplateFromDocument", () => {
   test("rewrites suggested literals as markers that carry their configuration", async () => {
     const file = await makeDocx([
@@ -107,7 +112,7 @@ describe("prepareTemplateFromDocument", () => {
         },
       }),
     );
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toMatchObject(MALFORMED_MARKUP);
     expect(suggestCalls).toBe(0);
   });
 
@@ -137,7 +142,7 @@ describe("prepareTemplateFromDocument", () => {
       }),
     );
 
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toMatchObject(MALFORMED_MARKUP);
     expect(suggestCalls).toBe(0);
   });
 

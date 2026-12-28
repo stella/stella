@@ -125,7 +125,7 @@ type FactExtractionJobData = {
   userId: string;
 };
 
-type EnqueueFactExtractionRunArgs = {
+export type EnqueueFactExtractionRunArgs = {
   runId: SafeId<"legalListGenerationRun">;
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
@@ -237,7 +237,8 @@ type ResolveRunAccessArgs = {
 /**
  * The requester's access as it stands now, for a run that is still
  * unfinished (and still running, when asked). A run whose requester is gone
- * is unavailable.
+ * is unavailable; a run that is not there is missing, which says nothing
+ * about anyone's access.
  */
 const resolveFactExtractionRunAccess = async ({
   tx,
@@ -263,8 +264,10 @@ const resolveFactExtractionRunAccess = async ({
       )
       .limit(1)
   ).at(0);
+  if (persisted === undefined) {
+    return { status: "missing" } as const;
+  }
   if (
-    persisted === undefined ||
     (persisted.status !== "queued" && persisted.status !== "running") ||
     (requesterId !== undefined && persisted.requestedBy !== requesterId) ||
     (expectedStatus !== undefined && persisted.status !== expectedStatus)
@@ -323,7 +326,10 @@ export const reconcileStuckFactExtractionRuns = async (
           run,
           grants,
         });
-        if (access.status === "available" && !stale) {
+        if (
+          access.status === "missing" ||
+          (access.status === "available" && !stale)
+        ) {
           return false;
         }
         return await failGenerationRun({
@@ -401,7 +407,7 @@ export const reconcileQueuedFactExtractionRuns = async ({
             }
             return decision;
           });
-          if (access.status === "unavailable" || row.requestedBy === null) {
+          if (access.status !== "available" || row.requestedBy === null) {
             if (row.requestedBy === null) {
               unattributed += 1;
             }
@@ -499,6 +505,9 @@ const setRunFailed = async ({
       requesterId: actor.userId,
       grants,
     });
+    if (access.status === "missing") {
+      return;
+    }
     await failGenerationRun({
       tx,
       run: actorRun(actor),
@@ -768,7 +777,7 @@ const executeRun = async ({
       : { generateObjectForTask: execution.generateObjectForTask }),
     refreshAccessProof: async () => {
       const decision = await resolveRunningAccess();
-      return decision.status === "unavailable" ? null : decision.proof;
+      return decision.status === "available" ? decision.proof : null;
     },
     organizationId: actor.organizationId,
     workspaceId: actor.workspaceId,
@@ -819,6 +828,9 @@ const executeRun = async ({
       expectedStatus: "running",
       grants,
     });
+    if (access.status === "missing") {
+      return;
+    }
     if (access.status === "unavailable") {
       await failGenerationRun({
         tx,
@@ -861,6 +873,15 @@ export const processFactExtractionRun = async ({
       requesterId: actor.userId,
       grants,
     });
+    if (access.status === "missing") {
+      // Nothing is known about the requester's access, so nothing is stored.
+      // The sweep of queued runs hands a run that appears later back.
+      logger.warn("list_fact_extraction_run.missing", {
+        runId: actor.runId,
+        workspaceId: actor.workspaceId,
+      });
+      return null;
+    }
     if (access.status === "unavailable") {
       await failGenerationRun({
         tx,

@@ -1,3 +1,5 @@
+// parser-output-unchanged: the court index sources are new; existing adapters read only their own keys, so their parsed output is unchanged.
+// parser-output-unchanged: [case-law-citations] The court index sources add no citation patterns; existing keys keep theirs.
 // parser-output-unchanged: [case-law-citations] Italian source registration adds no citation patterns or changes to existing court and docket keys.
 // parser-output-unchanged: [case-law-citations] RIS archive dates and census checks affect listing traversal only. Citation extraction uses the same decision text and identifiers.
 // parser-output-unchanged: archive bounds and census exceptions determine which rows are listed, not how their contents are read.
@@ -1393,6 +1395,25 @@ export const ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS: readonly AdapterKey[] =
     )
     .map(({ key }) => key);
 
+/**
+ * What the court's decision index and the legal sentences read from it share.
+ * They are two sources because a decision's text and the court's sentences on
+ * it can be withdrawn apart.
+ */
+const SK_NSS_INDEX_PUBLICATION = {
+  documentStage: "inline",
+  publisher: "Najvyšší správny súd Slovenskej republiky",
+  publicHomeUrl: "https://www.nssud.sk",
+  ...ADAPTER_JURISDICTIONS.SVK,
+  ecliCourtCodes: SK_ECLI_COURTS,
+  languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+  referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
+  placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
+  // An operator loads a finished walk of the index.
+  schedule: ADAPTER_SCHEDULE.ON_REQUEST,
+  publisherTotal: NO_PUBLISHER_TOTAL,
+} as const;
+
 /** Imported snapshots carry their own completeness bounds; they have no crawl date range. */
 export const IMPORT_SOURCE_MANIFESTS = {
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: {
@@ -1412,6 +1433,20 @@ export const IMPORT_SOURCE_MANIFESTS = {
     schedule: ADAPTER_SCHEDULE.ON_REQUEST,
     // An import of bulk records: no total is polled.
     publisherTotal: NO_PUBLISHER_TOTAL,
+  },
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: {
+    key: IMPORT_SOURCE_KEYS.SK_NSS_INDEX,
+    name: "Slovak Supreme Administrative Court (decision index)",
+    ...SK_NSS_INDEX_PUBLICATION,
+    // The index is keyed by the complete ECLI, its counter included.
+    statedEcliIdentity: STATED_ECLI_IDENTITY.DECISION,
+  },
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: {
+    key: IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES,
+    name: "Slovak Supreme Administrative Court (legal sentences)",
+    ...SK_NSS_INDEX_PUBLICATION,
+    // Its records attach to decisions, so it has no row of its own to re-key.
+    statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
   },
 } as const satisfies {
   readonly [TKey in ImportSourceKey]: Omit<
@@ -1500,6 +1535,8 @@ export const SOURCE_APP_READER_TEXT = {
   [ADAPTER_KEYS.CZ_ISIR]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.BR_TST]: APP_READER_TEXT.FULL,
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: APP_READER_TEXT.FULL,
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: APP_READER_TEXT.FULL,
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: APP_READER_TEXT.FULL,
   ...FIXTURE_SOURCE_APP_READER_TEXT,
 } as const satisfies Record<
   AdapterKey | ImportSourceKey | FixtureSourceKey,

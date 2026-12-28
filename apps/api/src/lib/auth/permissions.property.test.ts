@@ -50,6 +50,9 @@ const RESOURCE_ARBS = {
   clause: fc
     .subarray([...statements.clause], { minLength: 1 })
     .map((v): PermissionInput => ({ clause: v })),
+  comment: fc
+    .subarray([...statements.comment], { minLength: 1 })
+    .map((v): PermissionInput => ({ comment: v })),
   entity: fc
     .subarray([...statements.entity], { minLength: 1 })
     .map((v): PermissionInput => ({ entity: v })),
@@ -68,9 +71,6 @@ const RESOURCE_ARBS = {
   playbook: fc
     .subarray([...statements.playbook], { minLength: 1 })
     .map((v): PermissionInput => ({ playbook: v })),
-  flow: fc
-    .subarray([...statements.flow], { minLength: 1 })
-    .map((v): PermissionInput => ({ flow: v })),
   signal: fc
     .subarray([...statements.signal], { minLength: 1 })
     .map((v): PermissionInput => ({ signal: v })),

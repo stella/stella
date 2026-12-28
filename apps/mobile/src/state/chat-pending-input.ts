@@ -43,7 +43,7 @@ import { createQuestionDrafts } from "@stll/api-contract/chat-question-drafts";
 import {
   answerRunTarget,
   type ChatCloudRunTarget,
-  chatCloudRunTargetSchema,
+  chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
 import {
   REQUEST_SECRET_TOOL_NAME,
@@ -61,6 +61,7 @@ import {
   isChatToolCoveredByGrantOn,
   isGrantableChatTool,
 } from "@stll/api-contract/chat-tool-grants";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import type { SendRefusal } from "@/state/chat-attachments";
 import { storedToolInput } from "@/state/chat-tool-input";
@@ -305,10 +306,13 @@ const bindPendingCalls = (
 export const pendingInputOf = ({
   message,
   runTarget,
+  turnApprovals = null,
 }: {
   readonly message: StoredMessageView | undefined;
   /** The thread's run target as the server stores it. */
   readonly runTarget: unknown;
+  /** The level the waiting turn runs at, when the server says it. */
+  readonly turnApprovals?: DesktopRunnerApprovalMode | null;
 }): PendingInput | null => {
   if (message?.role !== "assistant") {
     return null;
@@ -369,7 +373,7 @@ export const pendingInputOf = ({
         type: "steps",
         messageId: message.id,
         parentRunId: resumeSnapshot?.resumeState.runId ?? null,
-        runTarget: resumedRunTarget(runTarget),
+        runTarget: resumedRunTarget(runTarget, turnApprovals),
         approvals,
         asks,
         documents,
@@ -430,13 +434,20 @@ function clientStepOf(interruptId: string, call: StoredToolCall): ClientStep {
 
 /**
  * Where an answer resumes a turn of a thread that runs on `runTarget`: on
- * stella's own models, whatever target the thread takes next. The phone does
+ * stella's own models, whatever target the thread takes next, and never above
+ * `turnApprovals`, the level the turn runs at. The phone does
  * not read the organization's ceiling, and has none of the browser steps a
  * higher level is for.
  */
-const resumedRunTarget = (runTarget: unknown): ChatCloudRunTarget => {
-  const own = v.safeParse(chatCloudRunTargetSchema, runTarget);
-  return answerRunTarget({ turn: own.success ? own.output : undefined });
+const resumedRunTarget = (
+  runTarget: unknown,
+  turnApprovals: DesktopRunnerApprovalMode | null,
+): ChatCloudRunTarget => {
+  const thread = v.safeParse(chatRunTargetSchema, runTarget);
+  return answerRunTarget({
+    turn: thread.success ? thread.output : undefined,
+    lastSent: turnApprovals ?? undefined,
+  });
 };
 
 /**

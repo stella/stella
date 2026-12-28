@@ -42,7 +42,8 @@ use super::state::RunnerState;
 use crate::device_proof::DeviceKey;
 use crate::harness_release::{ManagedHarness, pinned_version};
 use crate::harness_sidecar::{
-  ReconnectBackoff, SidecarLaunch, SidecarSettings, SkillFolderRef,
+  ORPHAN_GRACE, ReconnectBackoff, SHUTDOWN_GRACE, Shutdown, SidecarLaunch,
+  SidecarSettings, SkillFolderRef,
 };
 use crate::http_client::{DesktopHttpClient, HttpClientOptions};
 use crate::local_linked_folders::LinkedFolderRefusal;
@@ -435,7 +436,8 @@ async fn serve(settings: Settings) -> Result<(), String> {
         api_origin: String::new(),
         hello_timeout: Duration::from_secs(10),
         start_timeout: Duration::from_secs(30),
-        shutdown_grace: Duration::from_secs(10),
+        shutdown_grace: SHUTDOWN_GRACE,
+        orphan_grace: ORPHAN_GRACE,
         backoff: ReconnectBackoff::DEFAULT,
         // Each chat's runs keep their cache beside its folder; there is no
         // shared cache from an older layout to remove.
@@ -520,7 +522,7 @@ async fn serve(settings: Settings) -> Result<(), String> {
         match relinked {
           Ok(relinked) => linked = Arc::new(relinked),
           Err(error) => {
-            host.stop_holders().await;
+            end_agents(&host).await;
             return Err(error);
           }
         }
@@ -528,8 +530,14 @@ async fn serve(settings: Settings) -> Result<(), String> {
     }
   }
   tracing::info!(target: LOG_TARGET, "stopping the runs and the holder");
-  host.stop_holders().await;
+  end_agents(&host).await;
   Ok(())
+}
+
+async fn end_agents(host: &SidecarHarnessHost) {
+  if host.end().await == Shutdown::Unconfirmed {
+    tracing::error!(target: LOG_TARGET, "a harness holder could not be ended");
+  }
 }
 
 /// Runs the stand-in computer until SIGTERM; its exit code.

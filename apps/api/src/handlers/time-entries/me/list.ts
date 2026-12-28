@@ -43,6 +43,7 @@ const myTimeEntryColumns = {
   workspaceName: workspaces.name,
   workspaceReference: workspaces.reference,
   dateWorked: timeEntries.dateWorked,
+  timezoneId: timeEntries.timezoneId,
   durationMinutes: timeEntries.durationMinutes,
   billedMinutes: timeEntries.billedMinutes,
   narrative: timeEntries.narrative,
@@ -53,6 +54,7 @@ const myTimeEntryColumns = {
   source: timeEntries.source,
   timerStartedAt: timeEntries.timerStartedAt,
   returnComment: timeEntries.returnComment,
+  updatedAt: timeEntries.updatedAt,
 };
 
 type MyTimeEntrySourceRow = typeof timeEntries.$inferSelect & {
@@ -66,6 +68,7 @@ const toMyTimeEntryItem = (
   const common = {
     id: row.id,
     dateWorked: row.dateWorked,
+    timezoneId: row.timezoneId,
     durationMinutes: row.durationMinutes,
     billedMinutes: row.billedMinutes,
     narrative: row.narrative,
@@ -76,6 +79,7 @@ const toMyTimeEntryItem = (
     source: row.source,
     timerStartedAt: row.timerStartedAt?.toISOString() ?? null,
     returnComment: row.returnComment,
+    updatedAt: row.updatedAt?.toISOString() ?? null,
   };
   switch (row.activityGroup) {
     case TIME_ENTRY_ACTIVITY_GROUP.CLIENT:
@@ -118,7 +122,6 @@ const UNPROJECTED_MY_TIME_ENTRY_COLUMNS = [
   "userId",
   // The day view does not display work item, rate, or billing code details.
   "workItemId",
-  "timezoneId",
   "rateAtEntry",
   "currency",
   "invoiceNarrative",
@@ -128,10 +131,9 @@ const UNPROJECTED_MY_TIME_ENTRY_COLUMNS = [
   "invoiceId",
   "invoiceAttachment",
   "splitGroupId",
-  // Timer stop and audit timestamps are not used by the day view.
+  // Timer stop and creation timestamps are not used by the day view.
   "timerStoppedAt",
   "createdAt",
-  "updatedAt",
   // Approval metadata is exposed by the approval queue.
   "approverUserId",
   "approvedByUserId",

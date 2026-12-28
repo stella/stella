@@ -12,11 +12,18 @@ import {
   USER_EVENT_READS,
 } from "@stll/api-contract";
 import type { UserEventRead, UserRealtimeEvent } from "@stll/api-contract";
+import { readerAccessOf } from "@stll/api-contract/chat-thread-seat";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { activeChatRunsOptions } from "@/features/chat/active-runs";
 import { chatKeys } from "@/features/chat/chat-query-contract";
+import { evictChatThreadServerQueries } from "@/features/chat/chat-runtime-registry";
+import { readCachedChatThread } from "@/features/chat/queries";
+import {
+  lawSuggestionComputerOptions,
+  lawSuggestionComputerRefresh,
+} from "@/features/law-suggestions/law-suggestion-computer-query";
 import {
   captureSessionQueryOwner,
   isObservedSessionQueryOwner,
@@ -24,7 +31,11 @@ import {
 import { useObservedSessionQueryOwner } from "@/lib/account/use-observed-session-query-owner";
 import { apiUrl } from "@/lib/api-url";
 import { sessionOptions } from "@/lib/auth-query-options";
-import { firstNotificationsPageRefresh } from "@/lib/notifications/notification-queries";
+import type { ChatThreadId } from "@/lib/chat-thread-ref";
+import {
+  firstNotificationsPageRefresh,
+  taskMuteStatesRefresh,
+} from "@/lib/notifications/notification-queries";
 import { organizationEventQueryKeys } from "@/lib/organization/realtime.logic";
 import { organizationResourceQueryActions } from "@/lib/workspace-realtime";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
@@ -38,6 +49,9 @@ type UserEventRefresh = {
   queryKey: QueryKey;
   prepare?: () => void;
 } & ResourceRefreshContext;
+
+/** Why a query is refreshed: its event came, or some may have been missed. */
+type RefreshCause = "event" | "reopen";
 
 const USER_SSE_EVENT_SOURCE_INIT = {
   withCredentials: true,
@@ -269,8 +283,11 @@ export const useUserEventRefreshes = ({
 }): void => {
   const queryClient = useQueryClient();
 
-  const notifications = (): UserEventRefresh =>
-    firstNotificationsPageRefresh({ organizationId, queryClient, userId });
+  // A mute, set on any device, shows in the bell and on the open task.
+  const notifications = (): UserEventRefresh[] => [
+    firstNotificationsPageRefresh({ organizationId, queryClient, userId }),
+    taskMuteStatesRefresh({ organizationId, userId }),
+  ];
   const activeChatRuns = (): UserEventRefresh => ({
     queryKey: activeChatRunsOptions({
       activeOrganizationId: organizationId,
@@ -282,15 +299,74 @@ export const useUserEventRefreshes = ({
     queryKey: chatKeys.groupedThreadLists(organizationId, userId),
   });
 
+  // Shared chats the reader has cached: an active (open) thread that still
+  // exists re-reads so a revoked share leaves the screen and device cache
+  // immediately; an already-ended thread is not refetched again; an inactive
+  // shared thread drops all server-fetched cache entries for that thread so
+  // reopening re-reads the server, without treating it as ended (drafts,
+  // attachments, and consult state stay intact until the server confirms
+  // sharing ended).
+  const sharedChatThreads = (): UserEventRefresh[] => {
+    const activeSharedRefreshes: UserEventRefresh[] = [];
+    const activeThreadIds = new Set<ChatThreadId>();
+    const inactiveThreadIds = new Set<ChatThreadId>();
+    const queryCache = queryClient.getQueryCache();
+    for (const query of queryCache.findAll({
+      queryKey: chatKeys.threads(organizationId),
+    })) {
+      const entry = readCachedChatThread(query, organizationId);
+      if (entry === null || readerAccessOf(entry.data.access) === null) {
+        continue;
+      }
+      if (!entry.data.threadExists) {
+        continue;
+      }
+      if (query.getObserversCount() > 0) {
+        activeSharedRefreshes.push({ queryKey: query.queryKey });
+        activeThreadIds.add(entry.threadRef.threadId);
+      } else {
+        inactiveThreadIds.add(entry.threadRef.threadId);
+      }
+    }
+    for (const threadId of inactiveThreadIds) {
+      if (activeThreadIds.has(threadId)) {
+        continue;
+      }
+      evictChatThreadServerQueries({
+        activeOrganizationId: organizationId,
+        keepObservedEndedMainQuery: false,
+        queryClient,
+        threadId,
+      });
+    }
+    return activeSharedRefreshes;
+  };
+
   // Each open chat that ran on a computer reads its own count again.
   const backgroundTasks = (): UserEventRefresh => ({
     queryKey: chatKeys.backgroundTaskCounts(organizationId, userId),
+  });
+
+  // Each open chat reads what people said beside it again.
+  const chatComments = (): UserEventRefresh => ({
+    queryKey: chatKeys.commentLists(organizationId, userId),
   });
 
   // Each open chat reads its own queue again.
   const chatQueues = (): UserEventRefresh => ({
     queryKey: chatKeys.queues(organizationId, userId),
   });
+
+  // Its own event reads the state on every page. A reopened stream only reads
+  // it again where the page follows a suggestion: AI availability, read again
+  // then too, says whether another began.
+  const lawSuggestionComputer = (cause: RefreshCause): UserEventRefresh =>
+    cause === "event"
+      ? lawSuggestionComputerRefresh({ organizationId, queryClient, userId })
+      : {
+          queryKey: lawSuggestionComputerOptions({ organizationId, userId })
+            .queryKey,
+        };
 
   // The timers reader declares its resource, so the refresh names the query.
   const timers = (owner: ResourceQueryOwner): UserEventRefresh[] =>
@@ -304,26 +380,33 @@ export const useUserEventRefreshes = ({
   const refreshes = {
     [USER_EVENT_READ.ACTIVE_CHAT_RUNS]: () => [activeChatRuns()],
     [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => [backgroundTasks()],
+    [USER_EVENT_READ.CHAT_COMMENTS]: () => [chatComments()],
     [USER_EVENT_READ.CHAT_QUEUES]: () => [chatQueues()],
-    [USER_EVENT_READ.CHAT_THREADS]: () => [chatThreadLists()],
-    [USER_EVENT_READ.NOTIFICATIONS]: () => [notifications()],
+    [USER_EVENT_READ.CHAT_THREADS]: () => [
+      chatThreadLists(),
+      ...sharedChatThreads(),
+    ],
+    [USER_EVENT_READ.LAW_SUGGESTION_COMPUTER]: (_owner, cause) => [
+      lawSuggestionComputer(cause),
+    ],
+    [USER_EVENT_READ.NOTIFICATIONS]: notifications,
     [USER_EVENT_READ.TIMERS]: timers,
   } satisfies Record<
     UserEventRead,
-    (owner: ResourceQueryOwner) => UserEventRefresh[]
+    (owner: ResourceQueryOwner, cause: RefreshCause) => UserEventRefresh[]
   >;
 
   useUserEventsSSE(
     { organizationId, userId },
     {
       onEvent: ({ type }, owner) =>
-        USER_EVENT_READS[type].flatMap((read) => refreshes[read](owner)),
+        USER_EVENT_READS[type].flatMap((read) =>
+          refreshes[read](owner, "event"),
+        ),
       onResync: (owner) => [
-        notifications(),
-        activeChatRuns(),
-        chatThreadLists(),
-        backgroundTasks(),
-        chatQueues(),
+        ...Object.values(refreshes).flatMap((refresh) =>
+          refresh(owner, "reopen"),
+        ),
         ...organizationResourceQueryActions({
           queryClient,
           organizationId,

@@ -1,49 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
 
 import { UI_LOCALES } from "@stll/locales";
 
+import { CATALOGS } from "./catalog-messages";
+
 // The desktop ships exactly the locales the web app ships, with the same keys
-// in every catalogue. Reading the directory (rather than a list repeated here)
-// is what makes a forgotten file or a stray one fail.
-const LANGS_DIR = path.join(import.meta.dir, "../src/i18n/langs");
-
-const shippedLocales = readdirSync(LANGS_DIR)
-  .filter((file) => file.endsWith(".json"))
-  .map((file) => file.slice(0, -".json".length));
-
-type MessageTree = { readonly [key: string]: string | MessageTree };
-
-const isMessageTree = (value: unknown): value is MessageTree =>
-  typeof value === "object" && value !== null;
-
-const flatten = (
-  value: unknown,
-  prefix: string,
-  out: Record<string, string>,
-): void => {
-  if (typeof value === "string") {
-    out[prefix] = value;
-    return;
-  }
-  if (!isMessageTree(value)) {
-    return;
-  }
-  for (const [key, child] of Object.entries(value)) {
-    flatten(child, prefix ? `${prefix}.${key}` : key, out);
-  }
-};
+// in every catalogue.
+const shippedLocales = [...CATALOGS.keys()];
 
 /** Message paths mapped to their text, e.g. `tray.settings`. */
-const readCatalogue = (locale: string): Record<string, string> => {
-  const parsed: unknown = JSON.parse(
-    readFileSync(path.join(LANGS_DIR, `${locale}.json`), "utf-8"),
-  );
-  const messages: Record<string, string> = {};
-  flatten(parsed, "", messages);
-  return messages;
-};
+const readCatalogue = (locale: string): Record<string, string> =>
+  Object.fromEntries(CATALOGS.get(locale) ?? []);
 
 // A `{name}` argument the source carries must survive translation. The pattern
 // skips `{count, plural, …}` (a comma follows that name), so only real

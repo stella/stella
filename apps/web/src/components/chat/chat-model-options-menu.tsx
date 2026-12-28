@@ -15,6 +15,10 @@ import {
   RECOMMENDED_CHAT_MODELS,
 } from "@stll/ai-catalog";
 import {
+  type ChatCloudStart,
+  chatLocalHarnessOptionsFor,
+} from "@stll/api-contract/chat-local-run-state";
+import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatLocalRunHarness,
   type ChatLocalRunTarget,
@@ -59,8 +63,6 @@ import {
   useHarnessHint,
 } from "@/components/chat/chat-run-target-menu";
 import {
-  type ChatCloudStart,
-  chatLocalHarnessOptionsFor,
   localRunMaxApprovals,
   localRunTargetFor,
   sameRunTarget,
@@ -80,14 +82,25 @@ import type { ChatModelBenchmarkOption } from "@/features/chat/queries";
 import { useFormatter } from "@/i18n/formatting-context";
 import { type QueryView, queryView } from "@/lib/query-view.logic";
 
+/** What the composer knows of the choice its thread stores. */
+export type StoredChoiceState =
+  | { type: "loading" }
+  | { type: "ready" }
+  /** Its read failed; `view` reads it again. */
+  | {
+      type: "failed";
+      view: Extract<QueryView<unknown, Error>, { type: "error" }>;
+    };
+
 export type ComposerModelsMenuProps = {
   activeOrganizationId: string;
   threadRef: ChatThreadRef;
   /**
-   * `loading` until the stored choice is known; the menu is disabled until
-   * then, so no pick composes on a choice not yet read.
+   * The model menu is disabled until this is `ready`, so no pick composes on
+   * a choice not read. Where turns run can be picked after a failed read: the
+   * first send carries it.
    */
-  state: "loading" | "ready";
+  state: StoredChoiceState;
   /** Current per-thread override ("provider::modelId"), or null when the
    *  thread uses the org default. */
   selectedModel: string | null;
@@ -122,19 +135,23 @@ export type ChatRunOn =
        */
       startedInCloud: ChatCloudStart | null;
     }
+  /** Not read yet, or not readable: no place is shown, and one can be picked. */
+  | { type: "unread"; select: (target: ChatRunTarget) => void }
   | { type: "cloud_only" };
 
 export const CHAT_RUN_ON_CLOUD_ONLY = {
   type: "cloud_only",
 } as const satisfies ChatRunOn;
 
-/** The target a composer's next turn runs on. */
-export const chatRunOnTarget = (runOn: ChatRunOn): ChatRunTarget => {
+/** The target a composer's next turn runs on; `null` while it is not read. */
+export const chatRunOnTarget = (runOn: ChatRunOn): ChatRunTarget | null => {
   switch (runOn.type) {
     case "choice":
       return runOn.selected;
     case "cloud_only":
       return CHAT_CLOUD_RUN_TARGET;
+    case "unread":
+      return null;
     default:
       runOn satisfies never;
       return panic("Unknown Run on choice");

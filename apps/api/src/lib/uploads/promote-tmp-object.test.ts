@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
@@ -8,6 +8,8 @@ import type { SafeDb } from "@/api/db/safe-db";
 import {
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
+  entities,
+  entityVersions,
   pendingUploads,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
@@ -179,17 +181,36 @@ test.each([
             },
           });
         }
+        const current = await testDb.query.entities.findFirst({
+          where: { id: { eq: ids.entityA1 } },
+          columns: { currentVersionId: true },
+        });
         return yield* finalizeEntityVersion({
           ...domainArgs,
           scanned: scanned.value,
           fileBuffer: bytes.buffer,
-          purposeData: { type: purpose, entityId: ids.entityA1 },
+          purposeData: {
+            type: purpose,
+            entityId: ids.entityA1,
+            expectedCurrentVersionId:
+              current?.currentVersionId ?? panic("Missing current version"),
+          },
         });
       });
       if (Result.isError(result)) {
         throw result.error;
       }
       expect(result.value.finalizedResult.type).toBe(purpose);
+      // Background correspondence filing reads the current version's author.
+      const current = await testDb
+        .select({ author: entityVersions.createdBy })
+        .from(entities)
+        .innerJoin(
+          entityVersions,
+          eq(entityVersions.id, entities.currentVersionId),
+        )
+        .where(eq(entities.id, result.value.finalizedResult.entityId));
+      expect(current).toEqual([{ author: ids.userA1 }]);
       expect(finalKey).toBeDefined();
       if (!finalKey) {
         throw new TypeError("Promotion must allocate a final key");

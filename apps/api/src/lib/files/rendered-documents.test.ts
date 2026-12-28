@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { splitPng } from "@stll/pdf-engine/image-fixture";
+
 import { contentMatchesConvertibleMime } from "@/api/lib/files/conversion-content";
 import { checkConversionInput } from "@/api/lib/files/conversion-input";
 import { ebookToHtml } from "@/api/lib/files/epub-document";
@@ -10,7 +12,6 @@ import {
   packageOf,
   webArchiveFile,
 } from "@/api/tests/helpers/converted-document-fixtures";
-import { splitPng } from "@/api/tests/helpers/image-fixtures";
 
 const PNG = splitPng(4, 4);
 const PNG_DATA_URI = `data:image/png;base64,${Buffer.from(PNG).toString("base64")}`;

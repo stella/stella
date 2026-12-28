@@ -7,6 +7,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { AskUserAnswer } from "@stll/api-contract/chat-ask-user";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type {
   AskUserInput,
   AskUserOutput,
@@ -17,15 +18,17 @@ import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
 const { act, useSyncExternalStore } = await import("react");
-const { cleanup, fireEvent, render, screen, within } =
+const { cleanup, fireEvent, render, within } =
   await import("@testing-library/react");
+// Each registration gets a new document, even in a repeated test run.
+const screen = within(document.body);
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { AskUserCard } = await import("@/components/chat/ask-user-card");
 const { createShownQuestionAnswers } =
   await import("@/components/chat/chat-question-answers.test-fixtures");
-const { askUserCardDrafts } =
+const { askUserCardDrafts, createQuestionPicks } =
   await import("@/features/chat/chat-question-drafts");
 
 afterEach(async () => {
@@ -77,10 +80,16 @@ const mountCard = (
   deliver: (
     progress: (status: "sending" | "held") => void,
   ) => Promise<ChatAnswerDelivery> = async () => await Promise.resolve("sent"),
+  initialDrafts?: ComponentProps<typeof AskUserCard>["initialDrafts"],
 ) => {
   const answers = createShownQuestionAnswers();
-  const send = async (questionId: string, output: AskUserOutput) =>
+  const send = async (
+    attempt: "first" | "again",
+    questionId: string,
+    output: AskUserOutput,
+  ) =>
     await answers.send({
+      attempt,
       content: JSON.stringify(output),
       deliver,
       questionId,
@@ -96,14 +105,15 @@ const mountCard = (
     return (
       <AskUserCard
         {...props}
+        initialDrafts={initialDrafts}
         answer={given.get(props.part.id)}
         onEditAndRerun={async (id, output) => {
           rerun.push(output);
-          return await send(id, output);
+          return await send("again", id, output);
         }}
         onSubmit={async (id, output) => {
           submitted.push(output);
-          return await send(id, output);
+          return await send("first", id, output);
         }}
         onUnsentWords={(words) => {
           kept.push(words);
@@ -136,13 +146,30 @@ const mountCard = (
 
 const button = (name: string) => screen.getByRole("button", { name });
 const submitButton = () => button(messages.chat.askUser.submit);
-const isDisabled = (element: HTMLElement) =>
-  element.hasAttribute("disabled") ||
-  element.getAttribute("aria-disabled") === "true";
 const selectedCount = (count: number) =>
   count === 1 ? "1 selected" : `${String(count)} selected`;
 
 describe("ask-user card multiple choice", () => {
+  test("returning to the card keeps the latest choices after a deselection", async () => {
+    const picks = createQuestionPicks({
+      0: {
+        picked: ["Lease A", "Lease B"],
+        pickedBy: "user",
+        text: "",
+        ownWords: false,
+      },
+    });
+    const part = pendingPart([documents]);
+    const { comeBack } = mountCard(part, undefined, picks);
+    expect(askUserCardDrafts.read(part.id)?.[0]?.picked).toEqual([
+      "Lease A",
+      "Lease B",
+    ]);
+    fireEvent.click(button("Lease B"));
+    await comeBack(part);
+    expect(askUserCardDrafts.read(part.id)?.[0]?.picked).toEqual(["Lease A"]);
+  });
+
   test("toggles options, selects all and clears", () => {
     mountCard(pendingPart(input.questions));
     expect(
@@ -161,22 +188,24 @@ describe("ask-user card multiple choice", () => {
     for (const option of documents.options) {
       expect(button(option).getAttribute("aria-pressed")).toBe("true");
     }
-    expect(isDisabled(button(messages.common.selectAll))).toBe(true);
+    expect(isDisabledControl(button(messages.common.selectAll))).toBe(true);
 
     fireEvent.click(button(messages.common.clearSelection));
     for (const option of documents.options) {
       expect(button(option).getAttribute("aria-pressed")).toBe("false");
     }
-    expect(isDisabled(button(messages.common.clearSelection))).toBe(true);
+    expect(isDisabledControl(button(messages.common.clearSelection))).toBe(
+      true,
+    );
   });
 
   test("sends only once every question is answered, with the ticked options", () => {
     const { submitted } = mountCard(pendingPart(input.questions));
-    expect(isDisabled(submitButton())).toBe(true);
+    expect(isDisabledControl(submitButton())).toBe(true);
     fireEvent.click(button("NDA C"));
-    expect(isDisabled(submitButton())).toBe(true);
+    expect(isDisabledControl(submitButton())).toBe(true);
     fireEvent.click(button("Tenant"));
-    expect(isDisabled(submitButton())).toBe(false);
+    expect(isDisabledControl(submitButton())).toBe(false);
     fireEvent.click(button("Lease A"));
     fireEvent.click(submitButton());
 
@@ -205,9 +234,9 @@ describe("ask-user card multiple choice", () => {
     const { submitted } = mountCard(
       pendingPart([{ question: "Anything else?", reason: "Scope." }]),
     );
-    expect(isDisabled(submitButton())).toBe(true);
+    expect(isDisabledControl(submitButton())).toBe(true);
     fireEvent.change(screen.getByRole("textbox"), { target: { value: " " } });
-    expect(isDisabled(submitButton())).toBe(true);
+    expect(isDisabledControl(submitButton())).toBe(true);
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "No" },
     });
@@ -293,7 +322,7 @@ describe("ask-user card multiple choice", () => {
     expect(ownWords.getAttribute("value")).toBe("Every lease");
     expect(button("Landlord").getAttribute("aria-pressed")).toBe("false");
     expect(button("Tenant").getAttribute("aria-pressed")).toBe("false");
-    expect(isDisabled(button(messages.chat.askUser.rerun))).toBe(true);
+    expect(isDisabledControl(button(messages.chat.askUser.rerun))).toBe(true);
     fireEvent.click(button("Landlord"));
     fireEvent.click(button(messages.chat.askUser.rerun));
     expect(rerun).toEqual([
@@ -555,6 +584,35 @@ describe("words left in an ask-user card that closed", () => {
     typeInSecondQuestion();
     await close(view);
     expect(kept).toEqual([KEPT]);
+  });
+
+  test("of a refused re-run stay in the card, over the restored answer", async () => {
+    const refused = Promise.withResolvers<ChatAnswerDelivery>();
+    const { kept, rerun, show } = mountCard(
+      answeredPart(stored),
+      async () => await refused.promise,
+    );
+    fireEvent.click(button(messages.chat.askUser.edit));
+    typeInSecondQuestion();
+    const rerunFromHere = async () => {
+      await act(async () => {
+        fireEvent.click(button(messages.chat.askUser.rerun));
+      });
+    };
+    await rerunFromHere();
+    // The page rewinds to the question, then shows the stored answer again
+    // before the card is told.
+    await show(pendingPart(input.questions));
+    await show(answeredPart(stored));
+    await act(async () => {
+      refused.resolve("not_sent");
+      await refused.promise;
+    });
+    expect(kept).toEqual([]);
+    expect(screen.getByDisplayValue("Both, jointly")).not.toBeNull();
+    await rerunFromHere();
+    expect(rerun).toHaveLength(2);
+    expect(rerun.at(1)).toEqual(rerun.at(0));
   });
 
   test("of a cancelled edit are given up", async () => {

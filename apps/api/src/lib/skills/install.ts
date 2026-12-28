@@ -2,7 +2,9 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/bun";
+import { isSkillIcon } from "@stll/ui/skill-icon";
 
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   AGENT_SKILL_COMMAND_PATTERN,
@@ -30,8 +32,10 @@ import {
   storeSkillResourceOriginals,
 } from "@/api/lib/agent-skills/resource-originals";
 import type { SkillResourceOriginalFile } from "@/api/lib/agent-skills/resource-originals";
+import type { SkillUse } from "@/api/lib/agent-skills/skill-publication";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockSkillCapacity,
@@ -74,9 +78,8 @@ type InstallSkillProps = InstallSkillSource & {
    * the caller (`authorizeSkillBinding`). Absent installs an unbound skill.
    */
   binding?: SkillBinding;
-  // Install as a draft (hidden until the user finishes). Defaults to true so
-  // existing upload/import callers keep installing enabled skills.
-  enabled?: boolean;
+  /** How the skill enters use: each caller says whether an author made it. */
+  use: SkillUse;
   memberRole: AuthorizedMemberRole;
   /**
    * What a slug the scope already holds does. `copy` installs the skill
@@ -86,10 +89,11 @@ type InstallSkillProps = InstallSkillSource & {
    * loses it to a name.
    */
   onSlugTaken?: "copy" | "refuse";
+  /** Runs last in the install's transaction; an error rolls the install back. */
   onInstalled?: (
     tx: Transaction,
     skill: { id: SafeId<"agentSkill"> },
-  ) => Promise<void>;
+  ) => Promise<Result<void, HandlerError>>;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
   scope: AgentSkillScope;
@@ -161,7 +165,6 @@ type InstallSkillTransactionResult =
   | { id: SafeId<"agentSkill">; type: "installed" }
   | { id: SafeId<"agentSkill">; type: "unchanged" }
   | { type: "conflict" }
-  | { type: "insert-failed" }
   | SkillCapacityRefusal;
 
 type PreflightSkillInstallProps = {
@@ -324,7 +327,6 @@ export const installSkill = async (props: InstallSkillProps) => {
   const {
     binaryFiles = [],
     binding = UNBOUND,
-    enabled = true,
     memberRole,
     onInstalled,
     onSlugTaken = "refuse",
@@ -335,6 +337,7 @@ export const installSkill = async (props: InstallSkillProps) => {
     scope,
     session,
     slug: requestedSlug,
+    use,
     user,
     writeObject,
   } = props;
@@ -383,196 +386,214 @@ export const installSkill = async (props: InstallSkillProps) => {
     return Result.err(stored.error);
   }
 
-  const insertResult = await safeDb(
-    async (tx) =>
-      await withAggregateSavepoint(
-        tx,
-        async (innerTx): Promise<InstallSkillTransactionResult> => {
-          const existingSkill = async () => {
-            if (urlReplayIdentity === undefined) {
-              return undefined;
-            }
-            const rows = await innerTx
-              .select({
-                id: agentSkills.id,
-                origin: agentSkills.origin,
-                sourceUrl: agentSkills.sourceUrl,
-              })
-              .from(agentSkills)
-              .where(
-                and(
-                  eq(agentSkills.organizationId, session.activeOrganizationId),
-                  eq(agentSkills.scope, scope),
-                  eq(agentSkills.slug, slug ?? parsed.name),
-                  scope === "private"
-                    ? eq(agentSkills.userId, user.id)
-                    : undefined,
-                ),
-              )
-              .limit(1)
-              .for("update");
-            return rows.at(0);
-          };
-          const unchangedSkill = async () => {
-            const existing = await existingSkill();
-            if (!existing || urlReplayIdentity === undefined) {
-              return undefined;
-            }
-            // The stored content_hash may predate the current formula, so the
-            // comparison hashes what the row and its resources hold now.
-            return isUnchangedUrlSkill({
-              existing: {
-                ...existing,
-                contentHash: await skillContentHashAfter(innerTx, {
-                  skillId: existing.id,
-                }),
-              },
-              origin,
-              parsed: { contentHash, sourceUrl: parsed.sourceUrl },
-              replayIdentity: urlReplayIdentity,
+  const insertResult = await resultTx(safeDb, async (tx) => {
+    const outcome = await withAggregateSavepoint(
+      tx,
+      async (
+        innerTx,
+      ): Promise<
+        InstallSkillTransactionResult | { type: "refused"; error: HandlerError }
+      > => {
+        const existingSkill = async () => {
+          if (urlReplayIdentity === undefined) {
+            return undefined;
+          }
+          const rows = await innerTx
+            .select({
+              id: agentSkills.id,
+              origin: agentSkills.origin,
+              sourceUrl: agentSkills.sourceUrl,
             })
-              ? existing
-              : undefined;
-          };
-          const unchangedBeforeInsert = await unchangedSkill();
-          if (unchangedBeforeInsert) {
-            return { id: unchangedBeforeInsert.id, type: "unchanged" };
-          }
-
-          const refusal = await checkSkillCapacityForInsert(innerTx, {
-            scope,
-            session,
-            user,
-          });
-          // A concurrent URL install may have consumed the last slot and
-          // supplied this exact skill. Replaying it needs no further slot.
-          const unchangedAfterLock = await unchangedSkill();
-          if (unchangedAfterLock) {
-            return { id: unchangedAfterLock.id, type: "unchanged" };
-          }
-
-          if (refusal) {
-            return refusal;
-          }
-
-          const scopeRows = and(
-            eq(agentSkills.organizationId, session.activeOrganizationId),
-            eq(agentSkills.scope, scope),
-            scope === "private" ? eq(agentSkills.userId, user.id) : undefined,
-          );
-          const storedSlug = await freeSlug({
-            onSlugTaken,
-            scopeRows,
-            slug: slug ?? parsed.name,
-            tx: innerTx,
-          });
-          if (storedSlug === null) {
-            return { type: "conflict" };
-          }
-          const command = importedCommand(parsed.identity?.command);
-          // A command another skill of the scope holds stays with that
-          // skill; the import keeps everything else.
-          const commandTaken =
-            command !== null &&
-            (await innerTx.$count(
-              agentSkills,
-              and(scopeRows, eq(agentSkills.command, command)),
-            )) > 0;
-
-          const insert = innerTx.insert(agentSkills).values({
-            organizationId: session.activeOrganizationId,
-            userId: user.id,
-            scope,
-            origin,
-            slug: storedSlug,
-            name,
-            command: commandTaken ? null : command,
-            description: parsed.description,
-            version: parsed.version,
-            license: parsed.license,
-            compatibility: parsed.compatibility,
-            metadata: parsed.metadata,
-            sourceUrl: parsed.sourceUrl,
-            contentHash,
-            body: parsed.body,
-            enabled,
-            invocation: parsed.invocation,
-            ...binding,
-            updatedBy: user.id,
-          });
-          const rows = urlReplayIdentity
-            ? await insert
-                .onConflictDoNothing()
-                .returning({ id: agentSkills.id })
-            : await insert.returning({ id: agentSkills.id });
-
-          const row = rows.at(0);
-          if (!row) {
-            if (urlReplayIdentity) {
-              const unchangedAfterConflict = await unchangedSkill();
-              return unchangedAfterConflict
-                ? { id: unchangedAfterConflict.id, type: "unchanged" }
-                : { type: "conflict" };
-            }
-            return { type: "insert-failed" };
-          }
-
-          await rewriteSkillCitations(innerTx, {
-            organizationId: session.activeOrganizationId,
-            skillId: row.id,
-            prepared,
-            operation: "create",
-          });
-          await publishSkillResourceOriginals(innerTx, stored.value);
-          const resourceRows = [
-            ...parsed.resources.map(({ content, path, sizeBytes }) => ({
-              content,
-              path,
-              sizeBytes,
-            })),
-            ...binaryRows.map(({ content, path, sizeBytes }) => ({
-              content,
-              path,
-              sizeBytes,
-              ...originalColumns(
-                stored.value.originals.get(path) ??
-                  panic("Every binary file was stored before its row"),
+            .from(agentSkills)
+            .where(
+              and(
+                eq(agentSkills.organizationId, session.activeOrganizationId),
+                eq(agentSkills.scope, scope),
+                eq(agentSkills.slug, slug ?? parsed.name),
+                scope === "private"
+                  ? eq(agentSkills.userId, user.id)
+                  : undefined,
               ),
-            })),
-          ];
-          if (resourceRows.length > 0) {
-            await innerTx.insert(agentSkillResources).values(
-              resourceRows.map((resource) => ({
-                organizationId: session.activeOrganizationId,
-                skillId: row.id,
-                ...resource,
-              })),
-            );
+            )
+            .limit(1)
+            .for("update");
+          return rows.at(0);
+        };
+        const unchangedSkill = async () => {
+          const existing = await existingSkill();
+          if (!existing || urlReplayIdentity === undefined) {
+            return undefined;
           }
+          // The stored content_hash may predate the current formula, so the
+          // comparison hashes what the row and its resources hold now.
+          return isUnchangedUrlSkill({
+            existing: {
+              ...existing,
+              contentHash: await skillContentHashAfter(innerTx, {
+                skillId: existing.id,
+              }),
+            },
+            origin,
+            parsed: { contentHash, sourceUrl: parsed.sourceUrl },
+            replayIdentity: urlReplayIdentity,
+          })
+            ? existing
+            : undefined;
+        };
+        const unchangedBeforeInsert = await unchangedSkill();
+        if (unchangedBeforeInsert) {
+          return { id: unchangedBeforeInsert.id, type: "unchanged" };
+        }
 
-          await recordAuditEvent(innerTx, {
-            action: AUDIT_ACTION.CREATE,
-            resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-            resourceId: row.id,
-            changes: {
-              created: {
-                old: null,
-                new: {
-                  contentHash,
-                  origin,
-                  resourceCount: parsed.resources.length + binaryRows.length,
-                  scope,
-                  slug: storedSlug,
-                },
+        const refusal = await checkSkillCapacityForInsert(innerTx, {
+          scope,
+          session,
+          user,
+        });
+        // A concurrent URL install may have consumed the last slot and
+        // supplied this exact skill. Replaying it needs no further slot.
+        const unchangedAfterLock = await unchangedSkill();
+        if (unchangedAfterLock) {
+          return { id: unchangedAfterLock.id, type: "unchanged" };
+        }
+
+        if (refusal) {
+          return refusal;
+        }
+
+        const scopeRows = and(
+          eq(agentSkills.organizationId, session.activeOrganizationId),
+          eq(agentSkills.scope, scope),
+          scope === "private" ? eq(agentSkills.userId, user.id) : undefined,
+        );
+        const storedSlug = await freeSlug({
+          onSlugTaken,
+          scopeRows,
+          slug: slug ?? parsed.name,
+          tx: innerTx,
+        });
+        if (storedSlug === null) {
+          return { type: "conflict" };
+        }
+        const command = importedCommand(parsed.identity?.command);
+        // A command another skill of the scope holds stays with that
+        // skill; the import keeps everything else.
+        const commandTaken =
+          command !== null &&
+          (await innerTx.$count(
+            agentSkills,
+            and(scopeRows, eq(agentSkills.command, command)),
+          )) > 0;
+
+        // Read nothing back from the insert: the default grants that let
+        // the author see the skill are written after its row.
+        const id = createSafeId<"agentSkill">();
+        const newSkill = {
+          id,
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+          scope,
+          origin,
+          slug: storedSlug,
+          name,
+          icon: isSkillIcon(parsed.identity?.icon)
+            ? parsed.identity.icon
+            : null,
+          command: commandTaken ? null : command,
+          description: parsed.description,
+          version: parsed.version,
+          license: parsed.license,
+          compatibility: parsed.compatibility,
+          metadata: parsed.metadata,
+          sourceUrl: parsed.sourceUrl,
+          contentHash,
+          body: parsed.body,
+          ...use,
+          invocation: parsed.invocation,
+          ...binding,
+          updatedBy: user.id,
+        };
+        if (urlReplayIdentity) {
+          await innerTx
+            .insert(agentSkills)
+            .values(newSkill)
+            .onConflictDoNothing();
+          const inserted = await innerTx.$count(
+            agentSkills,
+            eq(agentSkills.id, id),
+          );
+          if (inserted === 0) {
+            const unchangedAfterConflict = await unchangedSkill();
+            return unchangedAfterConflict
+              ? { id: unchangedAfterConflict.id, type: "unchanged" }
+              : { type: "conflict" };
+          }
+        } else {
+          await innerTx.insert(agentSkills).values(newSkill);
+        }
+
+        await rewriteSkillCitations(innerTx, {
+          organizationId: session.activeOrganizationId,
+          skillId: id,
+          prepared,
+          operation: "create",
+        });
+        await publishSkillResourceOriginals(innerTx, stored.value);
+        const resourceRows = [
+          ...parsed.resources.map(({ content, path, sizeBytes }) => ({
+            content,
+            path,
+            sizeBytes,
+          })),
+          ...binaryRows.map(({ content, path, sizeBytes }) => ({
+            content,
+            path,
+            sizeBytes,
+            ...originalColumns(
+              stored.value.originals.get(path) ??
+                panic("Every binary file was stored before its row"),
+            ),
+          })),
+        ];
+        if (resourceRows.length > 0) {
+          await innerTx.insert(agentSkillResources).values(
+            resourceRows.map((resource) => ({
+              organizationId: session.activeOrganizationId,
+              skillId: id,
+              ...resource,
+            })),
+          );
+        }
+
+        await recordAuditEvent(innerTx, {
+          action: AUDIT_ACTION.CREATE,
+          resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+          resourceId: id,
+          changes: {
+            created: {
+              old: null,
+              new: {
+                contentHash,
+                origin,
+                resourceCount: parsed.resources.length + binaryRows.length,
+                scope,
+                slug: storedSlug,
               },
             },
-          });
-          await onInstalled?.(innerTx, { id: row.id });
+          },
+        });
+        const finished = await onInstalled?.(innerTx, { id });
+        if (finished?.isErr()) {
+          return { type: "refused", error: finished.error };
+        }
 
-          return { id: row.id, type: "installed" };
-        },
-      ),
-  );
+        return { id, type: "installed" };
+      },
+    );
+    return outcome.type === "refused"
+      ? Result.err(outcome.error)
+      : Result.ok(outcome);
+  });
 
   if (Result.isError(insertResult) || insertResult.value.type !== "installed") {
     // No row names the originals: recovery erases them.
@@ -580,6 +601,9 @@ export const installSkill = async (props: InstallSkillProps) => {
   }
 
   if (Result.isError(insertResult)) {
+    if (HandlerError.is(insertResult.error)) {
+      return Result.err(insertResult.error);
+    }
     if (
       DatabaseError.is(insertResult.error) &&
       insertResult.error.code === PG_ERROR.UNIQUE_VIOLATION
@@ -618,16 +642,6 @@ export const installSkill = async (props: InstallSkillProps) => {
         code: SKILL_INSTALL_ERROR_CODE.TEAM_LIMIT_REACHED,
         status: 400,
         message: "Team skill limit reached for this organization",
-      }),
-    );
-  }
-
-  if (insertResult.value.type === "insert-failed") {
-    return Result.err(
-      new HandlerError({
-        code: SKILL_INSTALL_ERROR_CODE.INSTALL_FAILED,
-        status: 500,
-        message: "Failed to install skill",
       }),
     );
   }

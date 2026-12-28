@@ -217,7 +217,8 @@ type InstallSearchScoreEngineOptions = {
   /**
    * Count decisions by the planted words a query names instead of the whole
    * fixture, so few decisions hold every word of a two-word query and the
-   * per-word counts are read, as they are on a short real page.
+   * per-word counts are read, as they are on a short real page. A page's
+   * words are answered the same way: a decision holds its own topic's.
    */
   countByTopic?: boolean;
   /** Told of each call's wait for a slot, in the calling search's context. */
@@ -283,9 +284,23 @@ export const installSearchScoreEngine = ({
   const aggregationsFor = (query: string, aggs: Record<string, unknown>) => {
     const aggregations = requestWorkAggregations(Object.keys(aggs));
     const decisions = decisionsIn(query);
-    return decisions !== undefined && "decisions" in aggregations
-      ? { ...aggregations, decisions }
-      : aggregations;
+    return {
+      ...aggregations,
+      ...(decisions !== undefined && "decisions" in aggregations
+        ? { decisions }
+        : {}),
+      ...(countByTopic && "term_coverage" in aggregations
+        ? {
+            term_coverage: {
+              buckets: answersTo(query).flatMap(({ id }) =>
+                query.includes(id) ? [{ key: id, doc_count: 1 }] : [],
+              ),
+              sum_other_doc_count: 0,
+              doc_count_error_upper_bound: 0,
+            },
+          }
+        : {}),
+    };
   };
   const calls: SearchScoreEngineCall[] = [];
   const chains = createEngineChains();

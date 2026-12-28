@@ -55,7 +55,6 @@ const MANUAL_CHAT_TOOL_GRANT_POLICY = {
   normattiva_get_act: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   normattiva_list_act_types: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   normattiva_search_legislation: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
-  remember: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   reply_comment: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   resolve_comment: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   // A large package is saved over many calls; a grant spares a prompt per

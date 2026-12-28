@@ -26,6 +26,22 @@ const PNG_BYTES = Buffer.from(
 );
 
 describe("parseOutlookMsg", () => {
+  test("uploaded MSG properties share one stream budget", () => {
+    const subject = utf16Property("Draft");
+    const sender = utf16Property("Sender");
+    const bytes = toArrayBuffer(
+      buildCompoundFile([
+        rootProperty("0037", "001f", subject),
+        rootProperty("0c1a", "001f", sender),
+      ]),
+    );
+    const size = subject.byteLength + sender.byteLength;
+    expect(parseOutlookMsg(bytes, size).subject).toBe("Draft");
+    expect(() => parseOutlookMsg(bytes, size - 1)).toThrow(
+      "stream byte budget",
+    );
+  });
+
   test("rejects unsupported CFB sector sizes before reading chains", () => {
     const file = new Uint8Array(SECTOR_SIZE);
     const view = new DataView(file.buffer);

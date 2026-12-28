@@ -1,5 +1,32 @@
 # @stll/business-registries
 
+## 0.19.1
+
+### Patch Changes
+
+- [#12765](https://github.com/stella/stella/pull/12765) [`7985119`](https://github.com/stella/stella/commit/79851199ce78fc108e1f8fab83bd869ca3d47603) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the identifier validation dependency.
+
+- [#12750](https://github.com/stella/stella/pull/12750) [`624d8ec`](https://github.com/stella/stella/commit/624d8ec97a96b2523273c578ca0522a7741de4d0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the fuzzy matching, time and identifier validation dependencies.
+- Updated dependencies [[`624d8ec`](https://github.com/stella/stella/commit/624d8ec97a96b2523273c578ca0522a7741de4d0)]:
+  - @stll/agent-input@0.8.1
+
+## 0.19.0
+
+### Minor Changes
+
+- [#12426](https://github.com/stella/stella/pull/12426) [`feda794`](https://github.com/stella/stella/commit/feda794b57f7dc6b53a9c9fe2d01d754e00b1167) Thanks [@emmanuelboniface](https://github.com/emmanuelboniface)! - Add BODACC registration-change notices to the French company lookup.
+
+### Patch Changes
+
+- Updated dependencies [[`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f), [`8ec8b7f`](https://github.com/stella/stella/commit/8ec8b7f690746ec373417b7343ab5b60201afcbc)]:
+  - @stll/agent-input@0.8.0
+
+## 0.18.0
+
+### Minor Changes
+
+- [#12309](https://github.com/stella/stella/pull/12309) [`e5eac44`](https://github.com/stella/stella/commit/e5eac44ff7480c60ca363429946621ffaa353be8) Thanks [@carlomarmo](https://github.com/carlomarmo)! - Add dated Finnish Trade Register notices to the PRH client and check that an exact Business ID lookup returns the requested company.
+
 ## 0.17.5
 
 ### Patch Changes

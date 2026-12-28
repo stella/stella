@@ -34,9 +34,14 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import {
+  DestructiveConfirm,
+  DestructiveConfirmDialog,
+} from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { ExternalLinkIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -65,12 +70,12 @@ import { SSO_PROTOCOL_NAMES } from "@/features/sso/sso-providers";
 import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { SsoDomains } from "./sso-domains";
 import { parseSeatLimitInput, scimBaseUrl } from "./sso-setup.logic";
-import { CopyValueField, ssoAuthOrigin } from "./sso-shared";
+import { CopyValueField, ssoAuthOrigin, SsoListTruncated } from "./sso-shared";
 
 type Refresh = () => Promise<void>;
 
@@ -154,8 +159,11 @@ const TechnicalDetails = ({
 const SsoConnections = ({
   onChanged,
   providers,
+  providersTruncated,
 }: {
   providers: readonly OrganizationSsoProviderSummary[];
+  /** The organization has more providers than `providers` holds. */
+  providersTruncated: boolean;
   onChanged: Refresh;
 }) => {
   const t = useTranslations();
@@ -182,16 +190,15 @@ const SsoConnections = ({
         type: "success",
       });
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
   });
 
-  const confirmDeleteProvider = async () => {
-    if (pendingDelete !== null) {
-      await deleteProviderMutation.mutateAsync(pendingDelete.providerId);
-    }
-  };
+  const confirmDeleteProvider =
+    async (): Promise<DestructiveConfirmOutcome> => {
+      if (pendingDelete !== null) {
+        await deleteProviderMutation.mutateAsync(pendingDelete.providerId);
+      }
+      return "done";
+    };
 
   return (
     <SettingsSection
@@ -274,18 +281,26 @@ const SsoConnections = ({
           </SettingsRow>
         );
       })}
+      {providersTruncated && (
+        <SettingsPanel>
+          <SsoListTruncated shown={providers.length} />
+        </SettingsPanel>
+      )}
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={pendingDeleteLabel}
         confirmLabel={t("common.delete")}
         description={pendingDeleteLabel}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", {
           name: pendingDeleteLabel,
         })}
         loading={deleteProviderMutation.isPending}
         onConfirm={confirmDeleteProvider}
         onOpenChange={(open) => {
-          if (!open && !deleteProviderMutation.isPending) {
+          if (!open) {
             setPendingDelete(null);
           }
         }}
@@ -505,6 +520,8 @@ type NewPeopleProps = {
   seatLimit: number | null;
   activeSeatCount: number;
   pendingMembers: readonly OrganizationSsoPendingMemberSummary[];
+  /** More people wait than `pendingMembers` holds. */
+  pendingMembersTruncated: boolean;
   onChanged: Refresh;
 };
 
@@ -513,6 +530,7 @@ const SsoNewPeople = ({
   activeSeatCount,
   onChanged,
   pendingMembers,
+  pendingMembersTruncated,
   provisioningMode,
   seatLimit,
 }: NewPeopleProps) => {
@@ -644,11 +662,11 @@ const SsoNewPeople = ({
       </SettingsPanel>
       {pendingMembers.length > 0 && (
         <SettingsPanel inset="flush">
-          <h3 className="text-foreground px-4 pt-3 text-sm font-medium">
+          <Heading className="mx-4 mt-3" level={3} variant="label">
             {t("settings.organization.sso.active.pendingTitle", {
-              count: String(pendingMembers.length),
+              count: `${format.number(pendingMembers.length)}${pendingMembersTruncated ? "+" : ""}`,
             })}
-          </h3>
+          </Heading>
         </SettingsPanel>
       )}
       {pendingMembers.map((pending) => (
@@ -698,6 +716,11 @@ const SsoNewPeople = ({
           </Button>
         </SettingsRow>
       ))}
+      {pendingMembersTruncated && (
+        <SettingsPanel>
+          <SsoListTruncated shown={pendingMembers.length} />
+        </SettingsPanel>
+      )}
     </SettingsSection>
   );
 };
@@ -764,9 +787,6 @@ const SsoScim = ({
         type: "success",
       });
       await onChanged();
-    },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
     },
   });
 
@@ -849,16 +869,39 @@ const SsoScim = ({
             }
           >
             {token.status === "active" && (
-              <Button
-                disabled={revokeTokenMutation.isPending}
-                disabledReason={t("common.loading")}
-                onClick={() => revokeTokenMutation.mutate(token.id)}
-                size="sm"
-                type="button"
-                variant="muted-destructive"
-              >
-                {t("settings.organization.sso.active.scimRevokeToken")}
-              </Button>
+              <DestructiveConfirm
+                cancelLabel={t("common.cancel")}
+                confirmLabel={t(
+                  "settings.organization.sso.active.scimRevokeTokenNamed",
+                )}
+                description={t(
+                  "settings.organization.sso.active.scimRevokeTokenConsequence",
+                )}
+                describeFailure={(error) =>
+                  describeUserError(error, t("errors.actionFailed"))
+                }
+                onConfirm={async () => {
+                  await revokeTokenMutation.mutateAsync(token.id);
+                  return "done";
+                }}
+                title={t(
+                  "settings.organization.sso.active.scimRevokeTokenTitle",
+                  {
+                    token: token.id,
+                  },
+                )}
+                trigger={
+                  <Button
+                    disabled={revokeTokenMutation.isPending}
+                    disabledReason={t("common.loading")}
+                    size="sm"
+                    type="button"
+                    variant="muted-destructive"
+                  >
+                    {t("settings.organization.sso.active.scimRevokeToken")}
+                  </Button>
+                }
+              />
             )}
           </SettingsRow>
         ))}
@@ -874,9 +917,14 @@ type SsoActiveProps = {
 /** The page once a provider is connected: connections and access rules. */
 export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
   const t = useTranslations();
+  const truncated = new Set(settings.truncatedLists);
   return (
     <>
-      <SsoConnections onChanged={onChanged} providers={settings.providers} />
+      <SsoConnections
+        onChanged={onChanged}
+        providers={settings.providers}
+        providersTruncated={truncated.has("providers")}
+      />
       <SsoSignInMode
         membersWithoutSsoCount={settings.membersWithoutSsoCount}
         onChanged={onChanged}
@@ -886,12 +934,14 @@ export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
         activeSeatCount={settings.activeSeatCount}
         onChanged={onChanged}
         pendingMembers={settings.pendingMembers}
+        pendingMembersTruncated={truncated.has("pendingMembers")}
         provisioningMode={settings.provisioningMode}
         seatLimit={settings.seatLimit}
       />
       <SsoScim onChanged={onChanged} tokens={settings.scimTokens} />
       <SsoDomains
         domains={settings.domains}
+        domainsTruncated={truncated.has("domains")}
         header={{
           title: t("settings.organization.sso.domains.title"),
           description: t("settings.organization.sso.domains.description"),

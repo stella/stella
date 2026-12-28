@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 /**
  * A library item records the person who last changed it, and each library
  * list returns that person as a member of the listing organization: a person
@@ -12,6 +12,7 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import { user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  agentSkillDrafts,
   agentSkills,
   clauses,
   playbookDefinitions,
@@ -213,7 +214,11 @@ describe("a person's change records them as the last editor", () => {
         safeDb: safeDbFor(ids.orgA, ids.userA2),
         organizationId: ids.orgA,
         clauseId,
-        body: { title: "Notices and service" },
+        body: {
+          title: "Notices and service",
+          expectedUpdatedAt:
+            before?.updatedAt.toISOString() ?? panic("Missing clause"),
+        },
         editorId: ids.userA2,
         recordAuditEvent: async () => undefined,
       }),
@@ -231,7 +236,12 @@ describe("a person's change records them as the last editor", () => {
     await updateTemplate.handler(
       contextFor(updateTemplate.handler, ids.userA2, {
         params: { templateId },
-        body: { name: "Engagement letter (2026)" },
+        body: {
+          name: "Engagement letter (2026)",
+          expectedUpdatedAt:
+            (await editorOf(templates, templateId))?.updatedAt.toISOString() ??
+            panic("Missing template"),
+        },
       }),
     );
     expect((await editorOf(templates, templateId))?.updatedBy).toBe(ids.userA2);
@@ -252,12 +262,19 @@ describe("a person's change records them as the last editor", () => {
       contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           description: "Edited by its owner",
         },
       }),
     );
-    expect((await editorOf(agentSkills, skillId))?.updatedBy).toBe(ids.userA1);
+    // An unpublished change names its editor on the draft; the list keeps
+    // showing who last changed what everybody gets.
+    expect((await editorOf(agentSkills, skillId))?.updatedBy).toBe(ids.userA2);
+    const [draft] = await testDb
+      .select({ textUpdatedBy: agentSkillDrafts.textUpdatedBy })
+      .from(agentSkillDrafts)
+      .where(eq(agentSkillDrafts.skillId, skillId));
+    expect(draft?.textUpdatedBy).toBe(ids.userA1);
   });
 });
 
@@ -308,7 +325,7 @@ describe("library timestamps and editor attribution", () => {
       contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           enabled: false,
           invocation: "manual",
         },
@@ -333,7 +350,7 @@ describe("library timestamps and editor attribution", () => {
       contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           enabled: true,
           description: "Edited by its owner",
         },

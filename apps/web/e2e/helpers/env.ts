@@ -10,6 +10,14 @@ export const e2eEnv = {
   get stormWatch() {
     return process.env["STELLA_STORM_WATCH"];
   },
+  /** Where the merge leaves the verdict that scripts/core-journeys.ts reports. */
+  get coreVerdictFile() {
+    return process.env["CORE_VERDICT_FILE"];
+  },
+  /** Its counterpart for chats on the member's computer. */
+  get localRunVerdictFile() {
+    return process.env["LOCAL_RUN_VERDICT_FILE"];
+  },
   get seedEnvironment() {
     return { ...process.env, NODE_ENV: "development", STELLA_LOCAL_DEV: "1" };
   },

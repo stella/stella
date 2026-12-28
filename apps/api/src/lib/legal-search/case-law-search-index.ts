@@ -4,7 +4,6 @@ import type { SQL } from "drizzle-orm";
 import { union } from "drizzle-orm/pg-core";
 
 import { mapWithConcurrency } from "@stll/concurrency";
-import type { DecisionSection } from "@stll/legal-ast/document-types";
 
 import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -30,7 +29,14 @@ import {
   setCorpusBackfillStatementTimeout,
   withDedicatedCorpusBackfillDb,
 } from "@/api/lib/legal-search/backfill-statement-timeout";
+import {
+  caseLawSearchableText,
+  caseLawSearchTitle,
+  sectionsToPlainText,
+} from "@/api/lib/legal-search/case-law-searchable-text";
+import { maintainsPgFtsProjection } from "@/api/lib/legal-search/pg-fts-projection";
 import { writeProjectionWithinTsvectorCeiling } from "@/api/lib/legal-search/tsvector-bounds";
+import type { LegalSearchEngine } from "@/api/lib/legal-search/types";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import {
@@ -58,7 +64,7 @@ const matchingSearchBackfillSourceVersion = sql`${caseLawSearchBackfillFailures.
 // A marker is only authoritative for the source version that failed. The
 // decision PK probe excludes cooling and parked work without walking the
 // failure table ahead of the created-at candidate index.
-const eligibleSearchBackfillDecision = sql`NOT EXISTS (
+const eligibleSearchBackfillDecision = sql`${publishedCaseLawDecisions.textWithdrawnAt} IS NULL AND NOT EXISTS (
   SELECT 1 FROM ${caseLawSearchBackfillFailures}
   WHERE ${caseLawSearchBackfillFailures.decisionId} = ${publishedCaseLawDecisions.id}
     AND ${matchingSearchBackfillSourceVersion}
@@ -91,6 +97,34 @@ const transientSearchBackfillError = (error: unknown): boolean =>
     PG_ERROR.DEADLOCK_DETECTED,
     PG_ERROR.SERIALIZATION_FAILURE,
   ].some((code) => isPgError(error, code));
+
+const settleBackfillError = async (
+  scopedDb: ScopedDb,
+  { decisionId, sourceUpdatedAt, error }: SearchBackfillFailure,
+) => {
+  if (isPgError(error, PG_ERROR.CASE_LAW_MARKED_DECISION)) {
+    return;
+  }
+  const retry = await recordSearchBackfillFailure(scopedDb, {
+    decisionId,
+    sourceUpdatedAt,
+    error,
+  });
+  captureError(
+    error,
+    handlerErrorContext("legalsearch.indexRow.indexed_error", {
+      decisionId,
+      step: "backfillSearchIndex",
+    }),
+  );
+  logger.error("case_law.search_index.backfill_failed", {
+    decisionId,
+    retry: retry.type,
+    ...("attempts" in retry ? { attempts: retry.attempts } : {}),
+    ...errorSystemFields(error),
+    ...pgErrorFields(error),
+  });
+};
 
 export const recordSearchBackfillFailure = async (
   scopedDb: ScopedDb,
@@ -139,6 +173,7 @@ export const recordSearchBackfillFailure = async (
             sql`${caseLawDecisions.updatedAt} = ${sourceUpdatedAt}::timestamptz`,
             redistributableCaseLawSource,
             publishedCaseLawDecisionFor(caseLawDecisions),
+            sql`${caseLawDecisions.textWithdrawnAt} IS NULL`,
           ),
         )
         .limit(1)
@@ -240,9 +275,15 @@ type ProjectionWriteScope =
   | { type: "shared"; scopedDb: ScopedDb }
   | { type: "dedicated"; scopedDb: ScopedDb };
 
-const sectionsToPlainText = (
-  sections: readonly DecisionSection[] | null,
-): string => sections?.map((s) => s.text).join(" ") ?? "";
+type CaseLawSearchIndexDependencies = {
+  resolveConfig: typeof resolveLocalFtsConfig;
+  /** The search provider, `LEGAL_SEARCH_PROVIDER` when absent. */
+  provider?: LegalSearchEngine;
+};
+
+const DEFAULT_DEPENDENCIES: CaseLawSearchIndexDependencies = {
+  resolveConfig: resolveLocalFtsConfig,
+};
 
 /**
  * Upsert a decision into the `case_law_search_documents` table,
@@ -251,13 +292,22 @@ const sectionsToPlainText = (
  *
  * Mirrors the pattern from `lib/search/index-entity.ts` but
  * operates on the global (no tenant column) search table.
+ *
+ * Under a provider that does not search the table this writes nothing; the
+ * removals below stay unconditional, so a copy can always be erased.
  */
 export const indexDecision = async (
   decisionId: SafeId<"caseLawDecision">,
   scopedDb: ScopedDb,
-  resolveConfig: typeof resolveLocalFtsConfig = resolveLocalFtsConfig,
+  {
+    provider,
+    resolveConfig,
+  }: CaseLawSearchIndexDependencies = DEFAULT_DEPENDENCIES,
   writeScope?: ProjectionWriteScope,
 ): Promise<Result<void, unknown>> => {
+  if (!maintainsPgFtsProjection(provider)) {
+    return Result.ok(undefined);
+  }
   const projectionWriteScope =
     writeScope ??
     ({ type: "shared", scopedDb } as const satisfies ProjectionWriteScope);
@@ -286,6 +336,7 @@ export const indexDecision = async (
       .where(
         and(
           eq(publishedCaseLawDecisions.id, decisionId),
+          sql`${publishedCaseLawDecisions.textWithdrawnAt} IS NULL`,
           redistributableCaseLawSource,
         ),
       )
@@ -300,7 +351,7 @@ export const indexDecision = async (
     return Result.ok(undefined);
   }
 
-  const title = `${decision.caseNumber} — ${decision.court}`;
+  const title = caseLawSearchTitle(decision);
   const bodyText =
     decision.fulltext ??
     // SAFETY: sections is typed as unknown in Drizzle's JSONB
@@ -308,15 +359,7 @@ export const indexDecision = async (
     // by the ingestion pipeline (segmenter.ts).
     sectionsToPlainText(decision.sections);
 
-  const searchableText = [
-    decision.caseNumber,
-    decision.ecli,
-    ...decision.identifiers,
-    decision.court,
-    bodyText,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const searchableText = caseLawSearchableText({ ...decision, text: bodyText });
 
   const fts = await resolveConfig(decision.language);
 
@@ -345,6 +388,7 @@ export const indexDecision = async (
           and(
             eq(caseLawDecisions.id, decision.id),
             publishedCaseLawDecisionFor(caseLawDecisions),
+            sql`${caseLawDecisions.textWithdrawnAt} IS NULL`,
           ),
         )
         .limit(1);
@@ -413,6 +457,12 @@ export const indexDecision = async (
     writeProjection,
   );
   if (Result.isError(projection)) {
+    if (
+      projectionWriteScope.type === "shared" &&
+      isPgError(projection.error, PG_ERROR.CASE_LAW_MARKED_DECISION)
+    ) {
+      return Result.ok(undefined);
+    }
     return Result.err(projection.error);
   }
   if (projection.value.bounded) {
@@ -446,9 +496,12 @@ type SearchIndexBackfillResult = {
 export const backfillSearchIndex = async (
   scopedDb: ScopedDb,
   batchSize: number,
-  resolveConfig: typeof resolveLocalFtsConfig = resolveLocalFtsConfig,
+  dependencies: CaseLawSearchIndexDependencies = DEFAULT_DEPENDENCIES,
   withProjectionDb: typeof withDedicatedCorpusBackfillDb = withDedicatedCorpusBackfillDb,
 ): Promise<SearchIndexBackfillResult> => {
+  if (!maintainsPgFtsProjection(dependencies.provider)) {
+    return { found: 0, indexed: 0, parked: { type: "parked", count: 0 } };
+  }
   // Find decisions that need (re)indexing. ASC order clears the backlog in
   // insertion order; the failure marker lets later rows pass a cooling or
   // parked decision.
@@ -582,7 +635,7 @@ export const backfillSearchIndex = async (
         try: async () =>
           await withProjectionDb(
             async (dedicatedDb) =>
-              await indexDecision(decisionId, scopedDb, resolveConfig, {
+              await indexDecision(decisionId, scopedDb, dependencies, {
                 type: "dedicated",
                 scopedDb: dedicatedDb,
               }),
@@ -593,24 +646,10 @@ export const backfillSearchIndex = async (
     if (Result.isOk(indexed)) {
       return 1;
     }
-    const retry = await recordSearchBackfillFailure(scopedDb, {
+    await settleBackfillError(scopedDb, {
       decisionId,
       sourceUpdatedAt: row.sourceUpdatedAt,
       error: indexed.error,
-    });
-    captureError(
-      indexed.error,
-      handlerErrorContext("legalsearch.indexRow.indexed_error", {
-        decisionId: row.id,
-        step: "backfillSearchIndex",
-      }),
-    );
-    logger.error("case_law.search_index.backfill_failed", {
-      decisionId: row.id,
-      retry: retry.type,
-      ...("attempts" in retry ? { attempts: retry.attempts } : {}),
-      ...errorSystemFields(indexed.error),
-      ...pgErrorFields(indexed.error),
     });
     return 0;
   };

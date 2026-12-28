@@ -17,6 +17,7 @@ import {
   DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES,
   DESKTOP_RUNNER_HARNESS_CAPABILITIES,
   DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
+  DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH,
   DESKTOP_RUNNER_MODEL_INPUT_LIMITS,
   DESKTOP_RUNNER_REASONING_EFFORTS,
   DESKTOP_RUNNER_RUN_OUTCOMES,
@@ -73,6 +74,10 @@ import {
  *   for its next turn: on every change, 0 once they end or the next turn
  *   takes the process, and again to each new connection. Not numbered; the
  *   latest count per run is what holds.
+ * - `background.stop` ends the harness process a finished run's completed
+ *   turn kept, and all the work in it. Its answer is the run's next
+ *   `background.tasks` of 0, sent once the process is gone, or at once when
+ *   none is kept for the run. Asking again while it ends changes nothing.
  * - `run.session_lost` says that the harness process a finished run's
  *   completed turn kept could not save that run's session, which it said
  *   only as it exited, after the run's `run.finished`. Not numbered; the
@@ -125,6 +130,7 @@ export const SIDECAR_HOST_MESSAGE = {
   harnessProcessGranted: "harness.process_granted",
   folderRestore: "folder.restore",
   folderDiff: "folder.diff",
+  backgroundStop: "background.stop",
   dictationWarm: "dictation.warm",
   dictationCool: "dictation.cool",
   dictationCleanUp: "dictation.clean_up",
@@ -222,6 +228,13 @@ export type SidecarHolderMode = (typeof SIDECAR_HOLDER_MODES)[number];
  * folder.
  */
 export const SIDECAR_CHECKPOINT_STORE_SUFFIX = ".checkpoints";
+
+/**
+ * A file still arriving is written beside the run's folder under this prefix
+ * and a UUID, and moved in once whole. The app removes one left by a sidecar
+ * that ended meanwhile.
+ */
+export const SIDECAR_STAGED_FILE_PREFIX = ".incoming-";
 
 /** Runs one `hello` may resume or list. */
 export const SIDECAR_MAX_HELD_RUNS = 1000;
@@ -421,7 +434,10 @@ export const sidecarHostMessageSchema = v.variant("type", [
     model: modelIdSchema,
     /** The effort the turn asks the model for; `null` leaves it to the harness. */
     reasoningEffort: v.nullable(v.picklist(DESKTOP_RUNNER_REASONING_EFFORTS)),
-    instructions: v.pipe(v.string(), v.maxLength(65_536)),
+    instructions: v.pipe(
+      v.string(),
+      v.maxLength(DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH),
+    ),
     messages: v.pipe(
       v.array(modelMessageSchema),
       v.minLength(1),
@@ -502,7 +518,10 @@ export const sidecarHostMessageSchema = v.variant("type", [
     ...harnessLaunchEntries,
     model: modelIdSchema,
     reasoningEffort: v.nullable(v.picklist(DESKTOP_RUNNER_REASONING_EFFORTS)),
-    instructions: v.pipe(v.string(), v.maxLength(65_536)),
+    instructions: v.pipe(
+      v.string(),
+      v.maxLength(DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH),
+    ),
     messages: v.pipe(
       v.array(modelMessageSchema),
       v.minLength(1),
@@ -614,6 +633,11 @@ export const sidecarHostMessageSchema = v.variant("type", [
     type: v.literal(SIDECAR_HOST_MESSAGE.folderDiff),
     requestId: requestIdSchema,
     workspaceDir: absolutePathSchema,
+    runId: runIdSchema,
+  }),
+  /** End what the run's completed turn left running in the background. */
+  v.object({
+    type: v.literal(SIDECAR_HOST_MESSAGE.backgroundStop),
     runId: runIdSchema,
   }),
   /**

@@ -26,7 +26,7 @@ test.each(["case-law-source-backfill.ts", "replay-case-law-source.ts"])(
   async (script) => {
     const source = await Bun.file(new URL(script, import.meta.url)).text();
     expect(source).toMatch(
-      /\breadStoredRaw:\s*createStoredRawCliReader\(readAdmittedCaseLawPayload\)/u,
+      /\breadStoredRaw:\s*createStoredRawCliReader\(readAdmittedCaseLawPayload[,)]/u,
     );
   },
 );
@@ -74,6 +74,7 @@ test("the CLI accepts the same payload as a plain object and bounds it as a pack
     );
     const readTombstones = async () => await Promise.resolve(new Set<string>());
     const read = createStoredRawCliReader(readAdmittedCaseLawPayload, {
+      reads: "paged",
       maxPackedBytes,
       readTombstones,
     });
@@ -92,6 +93,7 @@ test("the CLI accepts the same payload as a plain object and bounds it as a pack
         StoredRawBudgetError.is(boundedObject.error.cause),
     ).toBe(true);
     const readWithRoom = createStoredRawCliReader(readAdmittedCaseLawPayload, {
+      reads: "paged",
       maxPackedBytes: envelope.byteLength,
       readTombstones,
     });

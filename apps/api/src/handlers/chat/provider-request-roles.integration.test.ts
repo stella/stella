@@ -15,7 +15,7 @@ import type { SkillBlindTestPoint } from "@stll/api-contract/skill-blind-test";
 import { repoRelativePath } from "@stll/portable-path";
 import { createTestState } from "@stll/test-state";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -68,10 +68,12 @@ import {
 } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
 import {
   createTestHandlerContext,
-  NO_DB,
+  createTestOrgAISettingsGetter,
 } from "@/api/tests/helpers/handler-context";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import {
   testModelAdmission,
   testOrganizationStateDb,
@@ -178,6 +180,11 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+const scopedDbOf = () =>
+  driverScopedDb(
+    createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
+  );
+
 const safeDbOf = (): SafeDb =>
   asTestRaw<SafeDb>(
     createSafeDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
@@ -195,9 +202,7 @@ const boundaryOf = (run: TaskRun) =>
   createChatThirdPartyBoundary({
     anonymizationScopeId: Bun.randomUUIDv7(),
     organizationId: ids.orgA,
-    scopedDb: driverScopedDb(
-      createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
-    ),
+    scopedDb: scopedDbOf(),
     sendMode: run.sendMode,
     threadRestorations: [],
   });
@@ -209,12 +214,10 @@ const handlerContext = (
     body?: unknown;
     params?: unknown;
     query?: unknown;
-    /** For a builder that anonymizes through the organization's catalogs. */
-    scopedDb?: ScopedDb;
   },
 ) =>
   createTestHandlerContext({
-    scopedDb: NO_DB,
+    scopedDb: scopedDbOf(),
     audit: auditRecorderDouble(),
     ...fields,
     memberRole: sessionMemberRole("owner"),
@@ -336,15 +339,18 @@ const TASK_REQUESTS = {
       const user = first ?? panic("The transcript opens with a user message");
       const assistant = second ?? panic("The transcript answers it");
       await generateThreadTitle({
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         initialTitle: "New chat",
         messages: [user, assistant],
         organizationId: ids.orgA,
-        orgAIConfig: run.orgAIConfig,
-        managedAIResidency: "eu" as const,
-        promptCachingEnabled: run.caching,
         recordAuditEvent: noAudit,
         safeDb: safeDbOf(),
+        sideModels: cloudSideModelsOf(
+          await createTestOrgAISettingsGetter({
+            orgAIConfig: run.orgAIConfig,
+            promptCachingEnabled: run.caching,
+          })(),
+        ),
         organizationStateDb: testOrganizationStateDb,
         threadId,
         threadWorkspaceId: null,
@@ -389,11 +395,14 @@ const TASK_REQUESTS = {
     settings: { caching: true, sendMode: false },
     run: async (run) => {
       await generateThreadRecapText({
+        safeDb: safeDbOf(),
         completion: cloudOnlyCompletionDeps(),
         messages: chatMessagesOf(TRANSCRIPT),
         organizationId: ids.orgA,
         admission: testModelAdmission(ids.orgA),
         orgAIConfig: run.orgAIConfig,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: "raw",
         managedAIResidency: "eu" as const,
         promptCachingEnabled: run.caching,
         threadId: await seedThread(),
@@ -427,6 +436,7 @@ const TASK_REQUESTS = {
     settings: { caching: false, sendMode: true },
     run: async (run) => {
       await compactChatMessagesForModel({
+        aiAnalytics: testModelAnalytics(),
         abortSignal: AbortSignal.timeout(TASK_REQUEST_TIMEOUT_MS),
         boundary: boundaryOf(run),
         messages: chatMessagesOf(TRANSCRIPT),
@@ -446,6 +456,7 @@ const TASK_REQUESTS = {
     settings: { caching: false, sendMode: false },
     run: async (run) => {
       await compactModelMessagesForModel({
+        aiAnalytics: testModelAnalytics(),
         abortSignal: AbortSignal.timeout(TASK_REQUEST_TIMEOUT_MS),
         messages: TRANSCRIPT.map((content, index): ModelMessage => ({
           content,
@@ -586,14 +597,6 @@ const TASK_REQUESTS = {
         asTestRaw<Parameters<typeof draftSkillFromChat.handler>[0]>(
           handlerContext(run, {
             body: { threadId: await seedThread() },
-            scopedDb: driverScopedDb(
-              createScopedDb(
-                testDb,
-                [ids.wsA1, ids.wsA2],
-                ids.orgA,
-                ids.userA1,
-              ),
-            ),
           }),
         ),
       );
@@ -774,15 +777,14 @@ const OUTSIDE_THE_CHAT_SURFACE: Readonly<Record<string, string>> = {
   "handlers/case-law/decisions/search-expand.ts": "case-law search",
   "handlers/case-law/decisions/search-refine.ts": "case-law search",
   "handlers/clauses/rewrite.ts": "clause library",
-  "handlers/contacts/extract-procuracao.ts": "contacts",
   "handlers/document-reviews/reference-positions.ts": "document review",
-  "handlers/entities/placements/suggest.ts": "entity placement",
   "handlers/playbooks/derive-ask.ts": "playbooks",
   "handlers/search/ai.ts": "search",
-  "handlers/templates/prefill.ts": "templates",
   "handlers/time-entries/polish-narrative.ts": "time entries",
   "lib/agent-skills/law-proposal-draft.ts": "scheduled skill proposals",
   "lib/ai-change-summary.ts": "document change summaries",
+  "lib/ai-execution/customer-completion.ts":
+    "structured customer answers, for the actions its callers name",
   "lib/case-law/research-answer-runner.ts": "case-law research",
   "lib/document-review/parties.ts": "document review",
   "lib/document-translation/ai.ts": "document translation",

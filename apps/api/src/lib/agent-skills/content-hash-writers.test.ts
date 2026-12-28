@@ -1,45 +1,70 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
-// Every module that writes a skill row or a skill resource must derive the
-// stored content hash from the content-hash module; content-hash.db.test.ts
-// proves each such path leaves the hash equal to a fresh computation.
+// Everybody runs what these tables hold, so few modules may write them: an
+// edit goes through writeSkillFolder, which keeps a published skill's changes
+// in its draft. A module that writes content also derives the stored content
+// hash from its owner; content-hash.db.test.ts proves the hash stays fresh.
 const SRC_ROOT = path.join(import.meta.dir, "../..");
 const SKILL_CONTENT_WRITE =
-  /\.(?:insert|update)\(agentSkills\)|\.(?:insert|update|delete)\(agentSkillResources\)/u;
+  /\.(?:insert|update)\(\s*agentSkills\s*\)|\.(?:insert|update|delete)\(\s*agentSkillResources\s*\)|INSERT INTO (?:public\.)?agent_skill(?:s|_resources)\b/u;
 const CONTENT_HASH_IMPORT =
   /from "(?:@\/api\/lib\/agent-skills\/content-hash|\.\/content-hash)"/u;
 
-const skillContentWriters = async (): Promise<string[]> => {
-  const writers: string[] = [];
+type Writer = { content: "hashed" | "none"; why: string };
+
+const WRITERS: Readonly<Record<string, Writer>> = {
+  "handlers/skills/create.ts": {
+    content: "hashed",
+    why: "A new skill, which starts unpublished.",
+  },
+  "handlers/skills/update.ts": {
+    content: "none",
+    why: "On, off and invocation: settings of the skill, not its content.",
+  },
+  "lib/agent-skills/default-skills.ts": {
+    content: "hashed",
+    why: "Starter skills of a new member.",
+  },
+  "lib/agent-skills/publish-proposal.ts": {
+    content: "hashed",
+    why: "An accepted proposal goes live at once.",
+  },
+  "lib/agent-skills/skill-folder-write.ts": {
+    content: "hashed",
+    why: "Publishes a draft and edits a skill nobody has published.",
+  },
+  "lib/skills/install.ts": {
+    content: "hashed",
+    why: "A new skill from a package.",
+  },
+};
+
+const skillContentWriters = async () => {
+  const writers = new Map<string, string>();
   for await (const file of new Bun.Glob("**/*.ts").scan(SRC_ROOT)) {
     if (file.endsWith(".test.ts") || file.startsWith("tests/")) {
       continue;
     }
     const source = await Bun.file(path.join(SRC_ROOT, file)).text();
     if (SKILL_CONTENT_WRITE.test(source)) {
-      writers.push(file);
+      writers.set(file, source);
     }
   }
-  return writers.toSorted();
+  return writers;
 };
 
-describe("skill content hash writers", () => {
-  test("every module that writes skill content imports the content hash owner", async () => {
+describe("skill content writers", () => {
+  test("only the listed modules write what everybody runs", async () => {
     const writers = await skillContentWriters();
-    const source = async (file: string) =>
-      await Bun.file(path.join(SRC_ROOT, file)).text();
-
-    expect(writers).toContain("handlers/skills/update.ts");
-    const missing: string[] = [];
-    for (const file of writers) {
-      if (
-        file !== "lib/agent-skills/content-hash.ts" &&
-        !CONTENT_HASH_IMPORT.test(await source(file))
-      ) {
-        missing.push(file);
-      }
-    }
-    expect(missing).toEqual([]);
+    expect([...writers.keys()].toSorted()).toEqual(
+      Object.keys(WRITERS).toSorted(),
+    );
+    const unhashed = [...writers].flatMap(([file, source]) =>
+      WRITERS[file]?.content === "hashed" && !CONTENT_HASH_IMPORT.test(source)
+        ? [file]
+        : [],
+    );
+    expect(unhashed).toEqual([]);
   });
 });

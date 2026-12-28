@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
 import {
-  getDocumentMarkScrollTop,
   getPDFPageScrollTop,
+  getTargetScrollTop,
   isPDFSearchMatchScrollRequest,
 } from "@/lib/pdf/pdf-page-scroll.logic";
 
@@ -17,12 +17,13 @@ describe("PDF document mark navigation", () => {
   it("centres the complete passage above the composer at the active zoom", () => {
     for (const scale of [0.75, 1, 2]) {
       for (const obscuredBlockEnd of [0, 160]) {
-        const scrollTop = getDocumentMarkScrollTop({
+        const scrollTop = getTargetScrollTop({
           pageTop,
-          boxes,
+          target: { kind: "documentMark", boxes },
           containerHeight,
           obscuredBlockEnd,
           viewport: {
+            scale,
             convertToViewportPoint: (x, y) => [x * scale, (1000 - y) * scale],
           },
         });
@@ -38,14 +39,52 @@ describe("PDF document mark navigation", () => {
 
   it("keeps the first line readable when the passage exceeds the uncovered height", () => {
     expect(
-      getDocumentMarkScrollTop({
+      getTargetScrollTop({
         pageTop,
-        boxes,
+        target: { kind: "documentMark", boxes },
         containerHeight: 200,
         obscuredBlockEnd: 160,
-        viewport: { convertToViewportPoint: (x, y) => [x, 1000 - y] },
+        viewport: { scale: 1, convertToViewportPoint: (x, y) => [x, 1000 - y] },
       }),
     ).toBe(pageTop + 900);
+  });
+});
+
+describe("a place on the displayed page", () => {
+  it("shows the same place as a mark on the same words, at every zoom", () => {
+    const pageHeight = 1000;
+    for (const scale of [0.5, 1, 2]) {
+      const shared = {
+        pageTop: 3200,
+        containerHeight: 600,
+        obscuredBlockEnd: 160,
+        viewport: {
+          scale,
+          convertToViewportPoint: (x: number, y: number) => [
+            x * scale,
+            (pageHeight - y) * scale,
+          ],
+        },
+      };
+      // A PDF counts from the bottom of the page, the display from its top.
+      expect(
+        getTargetScrollTop({
+          ...shared,
+          target: {
+            kind: "displayedBox",
+            box: { left: 72, top: 217, width: 300, height: 10 },
+          },
+        }),
+      ).toBe(
+        getTargetScrollTop({
+          ...shared,
+          target: {
+            kind: "documentMark",
+            boxes: [{ x: 72, y: 773, width: 300, height: 10 }],
+          },
+        }),
+      );
+    }
   });
 });
 

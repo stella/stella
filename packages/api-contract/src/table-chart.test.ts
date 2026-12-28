@@ -8,9 +8,11 @@ import {
   TABLE_CHART_LIMITS,
   tableChartPlanSchema,
   tableChartRequestSchema,
+  tableChartTableSchema,
 } from "./table-chart";
 import type { TableChartPlan } from "./table-chart";
 
+const threadId = "00000000-0000-4000-8000-000000000001";
 const table = {
   headers: ["Category", "Value"],
   rows: [
@@ -18,6 +20,7 @@ const table = {
     ["B", "18"],
   ],
 };
+const request = { threadId, ...table };
 const plan = {
   kind: "bar",
   columns: [
@@ -35,25 +38,28 @@ const validPlan = (): TableChartPlan => ({
 });
 
 describe("table chart contract", () => {
-  test("requires rectangular bounded tables", () => {
-    expect(v.safeParse(tableChartRequestSchema, table).success).toBe(true);
+  test("requires rectangular bounded tables and a chat thread id on requests", () => {
+    expect(v.safeParse(tableChartTableSchema, table).success).toBe(true);
+    expect(v.safeParse(tableChartRequestSchema, request).success).toBe(true);
+    expect(v.safeParse(tableChartRequestSchema, table).success).toBe(false);
     for (const input of [
-      { ...table, rows: [["A"]] },
-      { ...table, rows: [] },
-      { ...table, headers: ["A"] },
+      { ...request, threadId: "not-a-uuid" },
+      { ...request, rows: [["A"]] },
+      { ...request, rows: [] },
+      { ...request, headers: ["A"] },
       {
-        ...table,
+        ...request,
         rows: Array.from({ length: TABLE_CHART_LIMITS.rows + 1 }, () => [
           "A",
           "1",
         ]),
       },
       {
-        ...table,
+        ...request,
         rows: [["A", "1".repeat(TABLE_CHART_LIMITS.cellCharacters + 1)]],
       },
       {
-        ...table,
+        ...request,
         rows: Array.from({ length: 30 }, () => [
           "A".repeat(1000),
           "1".repeat(1000),
@@ -66,6 +72,7 @@ describe("table chart contract", () => {
 
   test("bounds multilingual headers and serialized table bytes", () => {
     const oversizedHeaders = {
+      threadId,
       headers: Array.from({ length: TABLE_CHART_LIMITS.columns }, () =>
         "漢".repeat(2000),
       ),

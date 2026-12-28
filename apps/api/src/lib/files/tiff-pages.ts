@@ -16,9 +16,8 @@ import { panic, Result, TaggedError } from "better-result";
 import * as UTIF from "utif2";
 
 import { declareFingerprintFields } from "@stll/errors";
-
-import type { ImageOrientation } from "@/api/lib/files/image-header";
-import type { ImagePage } from "@/api/lib/files/image-pdf";
+import type { ImageOrientation } from "@stll/pdf-engine/image-header";
+import type { ImagePage } from "@stll/pdf-engine/image-pdf";
 
 const NEW_SUBFILE_TYPE_TAG = "t254";
 /** Bit 0 of NewSubfileType: a reduced-resolution copy of another page. */

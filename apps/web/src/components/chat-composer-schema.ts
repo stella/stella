@@ -8,6 +8,7 @@ import { ChatComposerPaste } from "@/components/chat-composer-paste";
 import type { ChatComposerPasteOptions } from "@/components/chat-composer-paste";
 import { ChatMention } from "@/components/chat-mention-extension";
 import { PastedText } from "@/components/chat-pasted-text-extension";
+import { ChatShiftEnter } from "@/components/chat-shift-enter-extension";
 import { createPromptEditorDocument } from "@/components/prompt-editor.logic";
 
 /**
@@ -39,6 +40,7 @@ export const createChatComposerSchemaExtensions = (
       };
     },
   }),
+  ChatShiftEnter,
   ChatMention.configure({ deleteTriggerWithBackspace: true }),
   PastedText,
   ChatComposerPaste.configure(paste),

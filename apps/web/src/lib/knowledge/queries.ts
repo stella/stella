@@ -1,7 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
+import { RESOURCE_TYPE, type SkillState } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -13,6 +14,7 @@ import {
   unwrapApiResponse,
 } from "@/lib/errors/api";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
+import { visitCursorPages } from "@/lib/infinite-query";
 import { memberKnowledgeKeys } from "@/lib/knowledge/knowledge-cache";
 import {
   chatSkillAvailabilityKey,
@@ -30,7 +32,6 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 // ── Key factory ─────────────────────────────────────
 
 const SKILLS_PAGE_SIZE = 100;
-const PLAYBOOKS_PAGE_SIZE = 50;
 const TEMPLATES_PAGE_SIZE = 50;
 
 type SkillsPageKey = {
@@ -43,10 +44,6 @@ type PlaybooksPageKey = {
 
 type TemplatesPageKey = {
   categoryId: string | null;
-  limit: number;
-};
-
-type FlowsPageKey = {
   limit: number;
 };
 
@@ -134,6 +131,28 @@ export const knowledgeKeys = {
       ...knowledgeKeys.skills.user(organizationId, userId),
       skillId,
       "citation-check",
+    ],
+    // Under `detail`, so whatever refreshes the skill refreshes both.
+    published: (organizationId: string, userId: string, skillId: string) => [
+      ...knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      "published",
+    ],
+    review: (organizationId: string, userId: string, skillId: string) => [
+      ...knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      "review",
+    ],
+    /** A text under review, named by its version: nothing refreshes it. */
+    reviewedFile: (
+      organizationId: string,
+      userId: string,
+      skillId: string,
+      file: { key: string; version: string },
+    ) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      skillId,
+      "reviewed-files",
+      file.key,
+      file.version,
     ],
     monitor: (
       organizationId: string,
@@ -281,6 +300,11 @@ export const knowledgeKeys = {
   },
   clauses: {
     all: (organizationId: string) => ["clauses", organizationId],
+    /** Every clause, read page after page. */
+    whole: (organizationId: string) => [
+      ...knowledgeKeys.clauses.all(organizationId),
+      "whole",
+    ],
     list: (
       organizationId: string,
       { categoryId, search, limit }: ClausesListKey,
@@ -351,19 +375,6 @@ export const knowledgeKeys = {
   playbookStarters: {
     all: (organizationId: string) =>
       memberKnowledgeKey(organizationId, "playbook-starters"),
-  },
-  flows: {
-    all: (organizationId: string) => ["flows", organizationId],
-    list: (organizationId: string, { limit }: FlowsPageKey) => [
-      ...knowledgeKeys.flows.all(organizationId),
-      "list",
-      { limit },
-    ],
-    detail: (organizationId: string, flowId: string) => [
-      ...knowledgeKeys.flows.all(organizationId),
-      flowId,
-      "detail",
-    ],
   },
   mcp: {
     root: mcpQueryRoot(),
@@ -800,6 +811,41 @@ export const clausesOptions = (
     },
   );
 
+const CLAUSE_READ_PAGE_LIMIT = 200;
+
+/** Every clause of the organization, for a picker that searches in the browser. */
+export const allClausesOptions = (organizationId: string) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.clauses.whole(organizationId),
+      queryFn: async ({ signal }) => {
+        const readPage = async (cursor: string | undefined) =>
+          unwrapApiResponse(
+            await api.clauses.get({
+              query: {
+                limit: CLAUSE_READ_PAGE_LIMIT,
+                ...(cursor !== undefined && { cursor }),
+              },
+              fetch: { signal },
+            }),
+          );
+        const items: Awaited<ReturnType<typeof readPage>>["items"] = [];
+        await visitCursorPages({
+          getPage: readPage,
+          visit: (page) => {
+            pushEach(items, page.items);
+          },
+        });
+        return { items };
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CLAUSE],
+      scope: { type: "organization", organizationId },
+    },
+  );
+
 /** How many clauses one page of the clauses page's list holds. */
 const CLAUSE_LIST_PAGE_LIMIT = 50;
 
@@ -876,46 +922,75 @@ export const clauseDetailOptions = (organizationId: string, clauseId: string) =>
 // ── Playbook queries ────────────────────────────────
 
 // The org playbook cap equals the API's max page size, so one request returns
-// every playbook; pickers that launch a playbook (review facet, files-table run
-// menu) need them all selectable rather than the first default page.
-export const PLAYBOOK_PICKER_LIMIT = 100;
+// every playbook unless a deployment serves smaller pages.
+const PLAYBOOKS_LIMIT = 100;
 const RECENT_PLAYBOOKS_LIMIT = 4;
 
-export const playbooksOptions = (
-  organizationId: string,
-  limit: number = PLAYBOOKS_PAGE_SIZE,
-) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbooks.list(organizationId, { limit }),
-    queryFn: async ({ signal }) => {
-      const response = await api.playbooks.get({
-        query: { limit },
-        fetch: { signal },
-      });
+const readPlaybooksPage = async (signal: AbortSignal, cursor?: string) =>
+  unwrapApiResponse(
+    await api.playbooks.get({
+      query: {
+        limit: PLAYBOOKS_LIMIT,
+        ...(cursor === undefined ? {} : { cursor }),
+      },
+      fetch: { signal },
+    }),
+  );
 
-      return unwrapApiResponse(response);
+type PlaybookItems = Awaited<ReturnType<typeof readPlaybooksPage>>["items"];
+
+const readPlaybooks = async (
+  signal: AbortSignal,
+  cursor?: string,
+): Promise<PlaybookItems> => {
+  const { items, nextCursor } = await readPlaybooksPage(signal, cursor);
+  return nextCursor === null
+    ? items
+    : [...items, ...(await readPlaybooks(signal, nextCursor))];
+};
+
+export const playbooksOptions = (organizationId: string) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.playbooks.list(organizationId, {
+        limit: PLAYBOOKS_LIMIT,
+      }),
+      // Every playbook: the page searches them all, and the pickers that launch
+      // one (review facet, files-table run menu) offer them all.
+      queryFn: async ({ signal }) => ({ items: await readPlaybooks(signal) }),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      // The list names who changed each playbook last.
+      resources: [RESOURCE_TYPE.PLAYBOOK, RESOURCE_TYPE.USER],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 export const recentPlaybooksOptions = (
   organizationId: string,
   userId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbooks.recent(organizationId, userId, {
-      limit: RECENT_PLAYBOOKS_LIMIT,
-    }),
-    queryFn: async ({ signal }) => {
-      const response = await api.playbooks.recent.get({
-        query: { limit: RECENT_PLAYBOOKS_LIMIT },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.playbooks.recent(organizationId, userId, {
+        limit: RECENT_PLAYBOOKS_LIMIT,
+      }),
+      queryFn: async ({ signal }) => {
+        const response = await api.playbooks.recent.get({
+          query: { limit: RECENT_PLAYBOOKS_LIMIT },
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.PLAYBOOK],
+      scope: { type: "organization", organizationId, userId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Org-owned document-type taxonomy, used to scope a playbook to a document type
 // in the editor. Root-scoped API (keyed off the active org); keyed by org so a
@@ -941,15 +1016,20 @@ export const documentTypesOptions = (organizationId: string) =>
 // their org in one click. Minimal metadata only — the gallery does not need
 // the full position bodies.
 export const playbookStartersOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbookStarters.all(organizationId),
-    queryFn: async ({ signal }) => {
-      const response = await api.playbooks.starters.get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.playbookStarters.all(organizationId),
+      queryFn: async ({ signal }) => {
+        const response = await api.playbooks.starters.get({
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
-    },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    { type: "independent" },
+  );
 
 export const playbookDetailOptions = (
   organizationId: string,
@@ -983,62 +1063,23 @@ export const playbookVersionsOptions = (
   organizationId: string,
   playbookId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbooks.versions(organizationId, playbookId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .playbooks({ playbookId: toSafeId<"playbookDefinition">(playbookId) })
-        .versions.get({ fetch: { signal } });
-
-      return unwrapApiResponse(response);
-    },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
-
-// ── Flow (Workflows) queries ────────────────────────
-
-// The org flow cap equals the API's max page size, so a single request can
-// return every enabled flow; the workspace run launcher needs them all
-// selectable rather than the first default page.
-export const FLOW_PICKER_LIMIT = 100;
-
-const FLOWS_PAGE_SIZE = 50;
-
-export const flowsOptions = (
-  organizationId: string,
-  limit: number = FLOWS_PAGE_SIZE,
-) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: knowledgeKeys.flows.list(organizationId, { limit }),
+      queryKey: knowledgeKeys.playbooks.versions(organizationId, playbookId),
       queryFn: async ({ signal }) => {
-        const response = await api.flows.get({
-          query: { limit },
-          fetch: { signal },
-        });
+        const response = await api
+          .playbooks({ playbookId: toSafeId<"playbookDefinition">(playbookId) })
+          .versions.get({ fetch: { signal } });
 
         return unwrapApiResponse(response);
       },
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
     {
-      resources: [RESOURCE_TYPE.FLOW_DEFINITION],
+      resources: [RESOURCE_TYPE.PLAYBOOK, RESOURCE_TYPE.PLAYBOOK_VERSION],
       scope: { type: "organization", organizationId },
     },
   );
-
-export const flowDetailOptions = (organizationId: string, flowId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.flows.detail(organizationId, flowId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .flows({ flowId: toSafeId<"flowDefinition">(flowId) })
-        .get({ fetch: { signal } });
-
-      return unwrapApiResponse(response);
-    },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
 
 // ── Skills queries ───────────────────────────────────
 
@@ -1113,24 +1154,59 @@ export const chatUnavailableSkillsOptions = (
     },
   );
 
+/**
+ * One skill with its files. `draft` is the skill as its editors see it: with
+ * the unpublished changes, or as published when there are none. Read through
+ * `useSkillView` where it matters which of the two a person is shown.
+ */
 export const skillDetailOptions = (
   organizationId: string,
   userId: string,
   skillId: string,
+  state: SkillState = "draft",
 ) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      queryKey:
+        state === "draft"
+          ? knowledgeKeys.skills.detail(organizationId, userId, skillId)
+          : knowledgeKeys.skills.published(organizationId, userId, skillId),
       queryFn: async ({ signal }) => {
         const response = await api
           .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-          .get({ fetch: { signal } });
+          .get({ query: { state }, fetch: { signal } });
         return unwrapApiResponse(response);
       },
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
     {
       // The detail carries the skill and its files.
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      ],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
+
+/** What publishing a skill would change, without the texts of its files. */
+export const skillReviewOptions = (
+  organizationId: string,
+  userId: string,
+  skillId: string,
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.review(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .draft.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
       resources: [
         RESOURCE_TYPE.AGENT_SKILL,
         RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
@@ -1178,16 +1254,25 @@ export const skillRevisionsOptions = (
   userId: string,
   skillId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.revisions(organizationId, userId, skillId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .revisions.get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.revisions(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .revisions.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_REVISION,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // One recorded revision in full. `revisionId` is null while the history menu
 // has no selection, which disables the query instead of fetching.
@@ -1197,26 +1282,35 @@ export const skillRevisionOptions = (
   skillId: string,
   revisionId: string | null,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.revision(
-      organizationId,
-      userId,
-      skillId,
-      revisionId,
-    ),
-    queryFn: async ({ signal }) => {
-      if (revisionId === null) {
-        panic("skill revision: query ran without a selected revision");
-      }
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .revisions({ revisionId: toSafeId<"agentSkillRevision">(revisionId) })
-        .get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.revision(
+        organizationId,
+        userId,
+        skillId,
+        revisionId,
+      ),
+      queryFn: async ({ signal }) => {
+        if (revisionId === null) {
+          panic("skill revision: query ran without a selected revision");
+        }
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .revisions({ revisionId: toSafeId<"agentSkillRevision">(revisionId) })
+          .get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      enabled: revisionId !== null,
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_REVISION,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    enabled: revisionId !== null,
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Every proposal raised against the skill, newest first and without bodies.
 // Unfiltered: the toolbar counts the open ones and renders the decided ones
@@ -1226,16 +1320,25 @@ export const skillProposalsOptions = (
   userId: string,
   skillId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.proposals(organizationId, userId, skillId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .proposals.get({ query: {}, fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.proposals(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .proposals.get({ query: {}, fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // One proposal with its body and the body of the revision it branched from.
 // `proposalId` is null while no proposal is open, which disables the query.
@@ -1245,28 +1348,37 @@ export const skillProposalOptions = (
   skillId: string,
   proposalId: string | null,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.proposal(
-      organizationId,
-      userId,
-      skillId,
-      proposalId,
-    ),
-    queryFn: async ({ signal }) => {
-      if (proposalId === null) {
-        panic("skill proposal: query ran without an open proposal");
-      }
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .proposals({
-          proposalId: toSafeId<"agentSkillProposal">(proposalId),
-        })
-        .get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.proposal(
+        organizationId,
+        userId,
+        skillId,
+        proposalId,
+      ),
+      queryFn: async ({ signal }) => {
+        if (proposalId === null) {
+          panic("skill proposal: query ran without an open proposal");
+        }
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .proposals({
+            proposalId: toSafeId<"agentSkillProposal">(proposalId),
+          })
+          .get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      enabled: proposalId !== null,
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    enabled: proposalId !== null,
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Every comment anchored to the skill, across its revisions and proposals.
 // No staleTime: the review view is opened to act on comments, so each mount
@@ -1276,15 +1388,34 @@ export const skillCommentsOptions = (
   userId: string,
   skillId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.comments(organizationId, userId, skillId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .comments.get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.comments(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const readPage = async (cursor: string | undefined) =>
+          unwrapApiResponse(
+            await api
+              .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+              .comments.get({
+                query: cursor === undefined ? {} : { cursor },
+                fetch: { signal },
+              }),
+          );
+        const items: Awaited<ReturnType<typeof readPage>>["items"] = [];
+        await visitCursorPages({
+          getPage: readPage,
+          visit: (page) => {
+            pushEach(items, page.items);
+          },
+        });
+        return { items };
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.AGENT_SKILL_COMMENT],
+      scope: { type: "organization", organizationId, userId },
     },
-  });
+  );
 
 // ── MCP queries ─────────────────────────────────────
 

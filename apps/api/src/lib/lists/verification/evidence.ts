@@ -241,6 +241,14 @@ export const readHeldFactIds = async ({
           .select({ factEntityId: legalListItems.entityId })
           .from(legalListItems)
           .innerJoin(
+            entities,
+            and(
+              eq(entities.id, legalListItems.entityId),
+              eq(entities.workspaceId, legalListItems.workspaceId),
+              eq(entities.listItemType, LIST_ITEM_TYPE.FACT),
+            ),
+          )
+          .innerJoin(
             legalListFactDetails,
             eq(legalListFactDetails.itemEntityId, legalListItems.entityId),
           )

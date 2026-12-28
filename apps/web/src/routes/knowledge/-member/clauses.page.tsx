@@ -1,9 +1,16 @@
 import { useState } from "react";
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { useDebouncedCallback } from "@stll/ui/effects";
+
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import {
   QueryViewFeedback,
   SettledQueryViewFeedback,
@@ -42,6 +49,8 @@ type View = { kind: "list" } | { kind: "detail"; clauseId: string };
 
 const clausesRouteApi = getRouteApi("/knowledge/clauses");
 
+const SEARCH_DEBOUNCE_MS = 300;
+
 function RouteComponent() {
   const t = useTranslations();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
@@ -57,7 +66,12 @@ function RouteComponent() {
       : { kind: "detail", clauseId: linkedClause };
   const createOpen = linkedClause === "new";
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [typedSearch, setTypedSearch] = useState("");
+  const [searchQuery, setSearchQuery] = useState(() => toSearchQuery(""));
+  const applySearch = useDebouncedCallback(
+    (typed: string) => setSearchQuery(toSearchQuery(typed)),
+    SEARCH_DEBOUNCE_MS,
+  );
 
   const categoriesDataQuery = useQuery(
     clauseCategoriesOptions(activeOrganizationId),
@@ -76,6 +90,8 @@ function RouteComponent() {
       search: searchQuery,
     }),
     enabled: view.kind === "list",
+    // A new search or category answers under the page it was asked from.
+    placeholderData: keepPreviousData,
   });
   const clausesView = queryView(clausesQuery);
 
@@ -96,9 +112,6 @@ function RouteComponent() {
       navigate({ replace: true, search: {} }),
       "knowledge-clauses.clear-link",
     );
-    if (searchQuery) {
-      setSearchQuery("");
-    }
   };
 
   // ── Render ─────────────────────────────────────────
@@ -167,7 +180,20 @@ function RouteComponent() {
             "knowledge-clauses.new-clause",
           );
         }}
-        onSearch={setSearchQuery}
+        refreshing={clausesQuery.isPlaceholderData}
+        search={{
+          typed: typedSearch,
+          query: searchQuery,
+          onType: (typed) => {
+            setTypedSearch(typed);
+            applySearch(typed);
+          },
+          onClear: () => {
+            applySearch.cancel();
+            setTypedSearch("");
+            setSearchQuery(toSearchQuery(""));
+          },
+        }}
         selectedCategoryId={selectedCategory}
       />
 

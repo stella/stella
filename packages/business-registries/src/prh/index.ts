@@ -1,4 +1,9 @@
-export { lookupByBusinessId, searchByName } from "./client.js";
+export type { RegistrationHistory } from "../fi/registration-history.js";
+export {
+  lookupByBusinessId,
+  readRegistrationHistory,
+  searchByName,
+} from "./client.js";
 export type { SearchOptions } from "./client.js";
 export {
   PrhAPIError,

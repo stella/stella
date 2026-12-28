@@ -92,6 +92,13 @@ const app = createHttpApp({
           responseMediaType: "text/event-stream",
         }),
       },
+      "/stream-or-accepted": {
+        GET: definition(() => status(202, { queued: true, internal: "x" }), {
+          effect: "read",
+          response: { 202: v.object({ queued: v.literal(true) }) },
+          responseMediaType: "text/event-stream",
+        }),
+      },
       "/misdeclared": {
         GET: definition(() => new Response("wrong media"), {
           effect: "read",
@@ -152,6 +159,13 @@ describe("routing", () => {
     expect(await plain.text()).toBe("pong");
     expect(plain.headers.get("content-type")).toBe("text/plain;charset=utf-8");
     expect(await slashed.text()).toBe("pong");
+  });
+
+  test("sends a declared status as JSON beside the route's stream", async () => {
+    const response = await server.fetch("http://localhost/stream-or-accepted");
+    expect(response.status).toBe(202);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(await response.json()).toEqual({ queued: true });
   });
 
   test("decodes path params and keeps repeated query keys", async () => {

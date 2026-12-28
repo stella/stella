@@ -41,6 +41,7 @@ import {
   type CorpusProjectionCanonicalInvalid,
   groupCaseLawIdentifiersByDecision,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
+import { readCaseLawCourtSentences } from "@/api/lib/legal-search/corpus-index-projection-court-sentences";
 import {
   buildCorpusIndexProjectionDesiredStateValues,
   CANONICAL_PROJECTION_EPOCH_KEEPS_FRESHNESS,
@@ -771,6 +772,66 @@ const idOrderDateWalkGate = (
       }
     : {};
 
+type CaseLawSeedRow = {
+  documentId: SafeId<"caseLawDecision">;
+  jurisdiction: string;
+};
+
+type ReadCaseLawSeedRelationsOptions = {
+  rows: readonly CaseLawSeedRow[];
+  entityIds: Parameters<typeof lockCaseLawProjectionRepairIdentifiers>[1];
+};
+
+/**
+ * What a page's decisions are projected with beside their own rows, read once
+ * for the page. A decision a read does not answer for is a lost state.
+ */
+const readCaseLawSeedRelations = async (
+  tx: Transaction,
+  { rows, entityIds }: ReadCaseLawSeedRelationsOptions,
+) => {
+  const { identifiersByDecision, invalid: anomalies } =
+    groupCaseLawIdentifiersByDecision(
+      entityIds,
+      await lockCaseLawProjectionRepairIdentifiers(tx, entityIds),
+    );
+  const vacatedByJurisdiction = await readCaseLawJurisdictionVacatedTx(
+    tx,
+    rows.map(({ jurisdiction }) => jurisdiction),
+  );
+  const decisions = rows.map(({ documentId, jurisdiction }) => ({
+    id: documentId,
+    jurisdiction,
+  }));
+  const provisionKeysByDecision = await readCaseLawProvisionKeys(tx, decisions);
+  const courtSentencesByDecision = await readCaseLawCourtSentences(
+    tx,
+    decisions,
+  );
+  const rankingSignalsByDecision = await readCaseLawRankingSignals(
+    tx,
+    rows.map(({ documentId }) => documentId),
+  );
+  const relatedOf = ({ documentId, jurisdiction }: CaseLawSeedRow) => {
+    const lost = (state: string) =>
+      panic(
+        `Corpus projection bootstrap lost ${state} for decision ${documentId}`,
+      );
+    return {
+      identifiers:
+        identifiersByDecision.get(documentId) ?? lost("identifier state"),
+      vacatedFrom: vacatedByJurisdiction.get(jurisdiction) ?? null,
+      courtSentences:
+        courtSentencesByDecision.get(documentId) ?? lost("court sentences"),
+      provisionKeys:
+        provisionKeysByDecision.get(documentId) ?? lost("provision keys"),
+      rankingSignals:
+        rankingSignalsByDecision.get(documentId) ?? lost("ranking signals"),
+    };
+  };
+  return { anomalies, relatedOf };
+};
+
 const bootstrapCaseLaw = async ({
   tx,
   generation,
@@ -889,26 +950,10 @@ const bootstrapCaseLaw = async ({
       manifest,
       descriptorOf,
     }) => {
-      const { identifiersByDecision, invalid: anomalies } =
-        groupCaseLawIdentifiersByDecision(
-          entityIds,
-          await lockCaseLawProjectionRepairIdentifiers(tx, entityIds),
-        );
-      const vacatedByJurisdiction = await readCaseLawJurisdictionVacatedTx(
-        tx,
-        rows.map(({ jurisdiction }) => jurisdiction),
-      );
-      const provisionKeysByDecision = await readCaseLawProvisionKeys(
-        tx,
-        rows.map(({ documentId, jurisdiction }) => ({
-          id: documentId,
-          jurisdiction,
-        })),
-      );
-      const rankingSignalsByDecision = await readCaseLawRankingSignals(
-        tx,
-        rows.map(({ documentId }) => documentId),
-      );
+      const { anomalies, relatedOf } = await readCaseLawSeedRelations(tx, {
+        rows,
+        entityIds,
+      });
       const invalid = new Map<string, CorpusProjectionCanonicalInvalid>();
       const values = rows.map((row) => {
         // Through the canonical builder, not a second inline literal: the
@@ -929,27 +974,12 @@ const bootstrapCaseLaw = async ({
               retiredAt: row.retiredAt,
               caseNumber: row.caseNumber,
               caseNumberType: row.caseNumberType,
-              identifiers:
-                identifiersByDecision.get(row.documentId) ??
-                panic(
-                  `Corpus projection bootstrap lost identifier state for decision ${row.documentId}`,
-                ),
               court: row.court,
               courtId: row.courtId,
               decisionDate: row.decisionDate,
               ecli: row.ecli,
               metadata: row.metadata,
-              vacatedFrom: vacatedByJurisdiction.get(row.jurisdiction) ?? null,
-              provisionKeys:
-                provisionKeysByDecision.get(row.documentId) ??
-                panic(
-                  `Corpus projection bootstrap lost provision keys for decision ${row.documentId}`,
-                ),
-              rankingSignals:
-                rankingSignalsByDecision.get(row.documentId) ??
-                panic(
-                  `Corpus projection bootstrap lost ranking signals for decision ${row.documentId}`,
-                ),
+              ...relatedOf(row),
               sourceDescriptor: descriptorOf(row.sourceId),
             },
             anomalies.get(row.documentId),

@@ -43,6 +43,7 @@ import { VIEWER_OVERLAY_BAR_TOP_CLEARANCE } from "@/components/inspector/viewer-
 import { ZoomControls } from "@/components/inspector/zoom-controls";
 import type { ZoomDirection } from "@/components/inspector/zoom-controls";
 import { DocumentMarkPageLayer } from "@/components/pdf/annotations/document-marks-layer";
+import { HiddenTextPageLayer } from "@/components/pdf/hidden-text/hidden-text-page-layer";
 import { PageAnonymization } from "@/components/pdf/page-anonymization";
 import { PageCitation } from "@/components/pdf/page-citation";
 import { PdfSelectionActions } from "@/components/pdf/pdf-selection-actions";
@@ -63,6 +64,7 @@ import { detached } from "@/lib/detached";
 import { findDocumentSearchResult } from "@/lib/document-search";
 import type { DocumentSearchResult } from "@/lib/document-search";
 import { isPreviewUnavailableError } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { fileOptions } from "@/lib/files/queries";
 import {
   PDF_COLOR_MODES,
@@ -333,6 +335,7 @@ const PeekPdfViewerContent = ({
       file={file}
       fileFieldId={fieldId}
       fileName={file.fileName}
+      underOverlayBar={underOverlayBar}
       workspaceId={workspaceId}
     >
       {viewport}
@@ -566,6 +569,7 @@ const PeekDocxViewer = ({
   searchText: SearchTextQuery | undefined;
   workspaceId: string;
 }) => {
+  const t = useTranslations();
   const analytics = useAnalytics();
   const editorRef = useRef<DocxEditorRef>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -719,6 +723,7 @@ const PeekDocxViewer = ({
                 handlerId: "PeekDocxViewer.print:failure",
               },
             });
+            notifyUserError(error, t("errors.printFailed"));
           }),
         "peek-pdf-viewer.fetch-print-pdf",
       );
@@ -730,7 +735,7 @@ const PeekDocxViewer = ({
         printActions.delete(fieldId);
       }
     };
-  }, [analytics, fieldId, printActionsRef, workspaceId]);
+  }, [analytics, fieldId, printActionsRef, t, workspaceId]);
 
   return (
     <div ref={composedContainerRef} className="h-full overflow-auto">
@@ -809,6 +814,7 @@ const PeekPageOverlays = ({
         scale={page.viewport.scale}
       />
       <DocumentMarkPageLayer pageId={pageId} />
+      <HiddenTextPageLayer pageId={pageId} />
     </>
   );
 };

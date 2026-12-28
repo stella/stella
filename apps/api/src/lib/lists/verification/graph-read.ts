@@ -18,8 +18,11 @@ import { panic } from "better-result";
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
+
 import { anyOf } from "@/api/db/predicates";
 import {
+  entities,
   legalListClaims,
   legalListItems,
   legalLists,
@@ -591,6 +594,14 @@ const readListedBeyond = async ({
   const rows = await tx
     .select({ factEntityId: legalListItems.entityId })
     .from(legalListItems)
+    .innerJoin(
+      entities,
+      and(
+        eq(entities.id, legalListItems.entityId),
+        eq(entities.workspaceId, legalListItems.workspaceId),
+        eq(entities.listItemType, LIST_ITEM_TYPE.FACT),
+      ),
+    )
     .where(
       and(
         eq(legalListItems.workspaceId, workspaceId),

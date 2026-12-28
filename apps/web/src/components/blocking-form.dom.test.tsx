@@ -62,6 +62,30 @@ test("one submit owns the fields until settlement, including two submits before 
   expect(attempts).toBe(2);
 });
 
+test("a form keeps to the shared flight it is given", async () => {
+  let attempts = 0;
+  render(
+    <BlockingForm
+      aria-label={title}
+      layout="stack"
+      onSubmit={async () => {
+        attempts += 1;
+        await Promise.resolve();
+      }}
+      sharedFlight={{ pending: true, run: async () => undefined }}
+    >
+      <Input aria-label="Name" />
+    </BlockingForm>,
+  );
+  const form = screen.getByRole("form");
+  expect(form.getAttribute("aria-busy")).toBe("true");
+  await act(async () => {
+    fireEvent.submit(form);
+    await Promise.resolve();
+  });
+  expect(attempts).toBe(0);
+});
+
 test("settlement leaves focus on a different control", async () => {
   const write = Promise.withResolvers<undefined>();
   render(

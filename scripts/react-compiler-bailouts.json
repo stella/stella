@@ -58,12 +58,6 @@
     "memos": 0,
     "reasons": ["(BuildHIR::lowerExpression) Handle Import expressions"]
   },
-  "apps/web/src/components/inspector/chat-tab-panel.tsx::ChatTabPanel": {
-    "memos": 3,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/components/inspector/versions-facet.tsx::VersionsFacet": {
     "memos": 1,
     "reasons": ["Cannot access refs during render"]
@@ -88,6 +82,10 @@
     "memos": 6,
     "reasons": ["Use of incompatible library"]
   },
+  "apps/web/src/components/skill-changes/virtual-review-rows.tsx::ReviewRows": {
+    "memos": 0,
+    "reasons": ["Use of incompatible library"]
+  },
   "apps/web/src/components/templates/template-form.tsx::TemplateForm": {
     "memos": 12,
     "reasons": [
@@ -95,14 +93,9 @@
       "Cannot access refs during render"
     ]
   },
-  "apps/web/src/components/workspaces/hooks/use-create-b-boxes.ts::useCreateBBoxes": {
-    "memos": 1,
-    "reasons": ["Cannot access refs during render"]
-  },
-  "apps/web/src/components/workspaces/row-actions.tsx::RowActions": {
+  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx::RowActions": {
     "memos": 0,
     "reasons": [
-      "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
       "`try`/`finally` without `catch` is not supported by React Compiler"
     ]
   },
@@ -123,7 +116,7 @@
     "reasons": ["Support non-trivial for..of inits"]
   },
   "apps/web/src/features/chat/hooks/use-chat-session.ts::useChatSession": {
-    "memos": 64,
+    "memos": 62,
     "reasons": [
       "(BuildHIR::lowerExpression) Handle Import expressions",
       "Cannot access refs during render"
@@ -175,12 +168,6 @@
     "memos": 2,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/personal-timesheet-day.tsx::PersonalTimesheetDay": {
-    "memos": 1,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.tsx::FilesystemView": {
     "memos": 18,
     "reasons": ["Use of incompatible library"]
@@ -189,22 +176,10 @@
     "memos": 0,
     "reasons": ["Use of incompatible library"]
   },
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/property-popover.tsx::PropertyPopover": {
-    "memos": 0,
-    "reasons": [
-      "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause"
-    ]
-  },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.tsx::SelectionActions": {
     "memos": 0,
     "reasons": [
       "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
-  "apps/web/src/routes/_protected.workspaces/-components/pdf-viewer-controls.tsx::PdfViewerControls": {
-    "memos": 0,
-    "reasons": [
-      "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause"
     ]
   },
   "apps/web/src/routes/auth/-organization.page.tsx::OrganizationList": {
@@ -221,17 +196,13 @@
     "memos": 4,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/routes/knowledge/-components/template-studio.tsx::TemplateStudioPage": {
+  "apps/web/src/routes/knowledge/-components/template-studio.tsx::TemplateStudioSurface": {
     "memos": 7,
     "reasons": [
       "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause"
     ]
   },
   "packages/ui/src/components/combobox.tsx::ComboboxChips": {
-    "memos": 0,
-    "reasons": ["Cannot access refs during render"]
-  },
-  "packages/ui/src/components/hex-color-picker.tsx::InteractiveArea": {
     "memos": 0,
     "reasons": ["Cannot access refs during render"]
   },

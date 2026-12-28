@@ -25,8 +25,9 @@ import {
   type TaskTab,
 } from "@/components/inspector/inspector-store-types";
 import {
-  isGenericInspectorTab,
+  isWindowLocalTab,
   reconcileSharedInspectorTabs,
+  unsavedTabsMissingFrom,
 } from "@/components/inspector/inspector-tabs-slice";
 import {
   getInspectorPersistenceReference,
@@ -59,6 +60,12 @@ export type InspectorBroadcastScope = {
   userId: string;
   organizationId: string;
 };
+
+/** The one name of a member's inspector: a user inside an organization. */
+export const inspectorScopeKey = ({
+  organizationId,
+  userId,
+}: InspectorBroadcastScope): string => `${organizationId}:${userId}`;
 
 type InspectorTabsRequestMessage = {
   type: "inspector-tabs:request";
@@ -258,6 +265,7 @@ export const startNewPageLoadForTest = (): void => {
     pageLoad.settleTimer = null;
   }
   pageLoad = createPageLoad();
+  failedPersistenceScope = null;
 };
 
 /* oxlint-disable unicorn/require-post-message-target-origin -- BroadcastChannel.postMessage does not accept targetOrigin. */
@@ -471,7 +479,7 @@ const isInspectorSkillResourceTab = (
     typeof label === "string" &&
     typeof value["skillName"] === "string" &&
     isOptionalString(value["skillDisplayName"]) &&
-    isOptionalString(value["updatedAt"]) &&
+    isOptionalString(value["copyVersion"]) &&
     parseSkillResourceSource(value["skillId"], value["origin"]) !== undefined &&
     (target === undefined || target === "body" || target === "resource") &&
     typeof value["resourcePath"] === "string" &&
@@ -580,8 +588,8 @@ const toPersistedInspectorTab = (tab: InspectorTab): InspectorTab | null => {
   // document finds its conversation on the server when it opens.
   if (
     tab.type === "chat" &&
-    tab.activeLegalKey !== undefined &&
-    tab.started !== true
+    (tab.ownerRouteId !== undefined ||
+      (tab.activeLegalKey !== undefined && tab.started !== true))
   ) {
     return null;
   }
@@ -690,7 +698,7 @@ const writePersistedInspectorState = (
       tabIds.has(tabId),
     ),
   );
-  const storageKey = `${scope.organizationId}:${scope.userId}`;
+  const storageKey = inspectorScopeKey(scope);
   const writeResult = writePersistedState(inspectorStateEntry, scope, {
     tabs,
     groups: state.groups,
@@ -716,11 +724,13 @@ const writePersistedInspectorState = (
   );
 };
 
+/** Attaches the store to a member's saved state until the returned cleanup. */
 const subscribeInspectorPersistence = (
   store: StoreApi<InspectorTabsStore>,
   scope: InspectorBroadcastScope,
 ) => {
   const owner = storageOwner();
+  const scopeKey = inspectorScopeKey(scope);
   const unsubscribeState = store.subscribe((state, previousState) => {
     if (!isCurrentStorageOwner(owner)) {
       return;
@@ -743,9 +753,14 @@ const subscribeInspectorPersistence = (
       writePersistedMinimized(scope, state.minimized);
     }
   });
+  // Last, so whoever waits for the attachment has what they write saved.
+  store.setState({ attachedScopeKey: scopeKey });
   return () => {
     unsubscribeState();
     unsubscribeMinimized();
+    if (store.getState().attachedScopeKey === scopeKey) {
+      store.setState({ attachedScopeKey: null });
+    }
   };
 };
 
@@ -767,7 +782,7 @@ export const createInspectorBroadcastSession = (
       return;
     }
     const state = store.getState();
-    const tabs = state.tabs.filter((tab) => !isGenericInspectorTab(tab));
+    const tabs = state.tabs.filter((tab) => !isWindowLocalTab(tab));
     if (
       recipientId !== undefined &&
       tabs.length === 0 &&
@@ -864,7 +879,7 @@ export const createInspectorBroadcastSession = (
     senderId: clientId,
   });
 
-  const scopeKey = `${scope.organizationId}:${scope.userId}`;
+  const scopeKey = inspectorScopeKey(scope);
   const dispose = () => {
     unsubscribe();
     unsubscribePersistence();
@@ -889,11 +904,39 @@ export const createInspectorBroadcastSession = (
   };
 };
 
+type RestorePersistedTabsOptions = {
+  /** The saved set has no tab to put in place of the ones on screen. */
+  keepsTabsOnScreen: boolean;
+  persisted: PersistedInspectorState;
+  /** The tabs on screen belong to another member or organization. */
+  switchingScope: boolean;
+};
+
+/** Puts a member's saved tab set into the store. */
+const restorePersistedTabs = (
+  store: StoreApi<InspectorTabsStore>,
+  { keepsTabsOnScreen, persisted, switchingScope }: RestorePersistedTabsOptions,
+) => {
+  const saved = persisted.tabs.map(normalizeInspectorBroadcastTab);
+  const ownTabs = switchingScope ? [] : store.getState().tabs;
+  const tabs = [...saved, ...unsavedTabsMissingFrom(ownTabs, saved)];
+  adoptRestoredLegalDocumentChatThreads(legalDocumentChatThreadsIn(tabs));
+  store.setState({
+    ...(keepsTabsOnScreen
+      ? {}
+      : { tabs, activeId: persisted.activeId ?? tabs.at(0)?.id ?? null }),
+    groups: persisted.groups,
+    groupAssignments: persisted.groupAssignments,
+    collapsedGroupIds: persisted.collapsedGroupIds,
+    reviveSuggestion: null,
+  });
+};
+
 const initializeInspectorScope = (
   store: StoreApi<InspectorTabsStore>,
   scope: InspectorBroadcastScope,
 ) => {
-  const scopeKey = `${scope.organizationId}:${scope.userId}`;
+  const scopeKey = inspectorScopeKey(scope);
   const previousScopeKey = pageLoad.scopeOwnership.get(store);
   const switchingScope =
     previousScopeKey !== undefined && previousScopeKey !== scopeKey;
@@ -911,42 +954,47 @@ const initializeInspectorScope = (
   const hasLiveScope =
     previousScopeKey === scopeKey && store.getState().tabs.length > 0;
   const recovering = isInspectorRestorePending(scope) && !hasLiveScope;
-  const minimized = persistedMinimized || recovering;
-  if (store.getState().minimized !== minimized) {
+  // A session another shell still holds has restored this scope already.
+  const alreadyRestored = inspectorBroadcastSession?.scopeKey === scopeKey;
+  const persisted = alreadyRestored ? null : readPersistedInspectorState(scope);
+  // A store no member owned yet may already show the page's own tabs. With no
+  // saved tab to put in their place they stay, and so does the pane: folded by
+  // the page that opened them, or opened by the reader since.
+  const onScreen = store.getState();
+  const keepsTabsOnScreen =
+    previousScopeKey === undefined &&
+    onScreen.tabs.length > 0 &&
+    (persisted === null || persisted.tabs.length === 0);
+  const minimized = keepsTabsOnScreen
+    ? onScreen.minimized
+    : persistedMinimized || recovering;
+  if (onScreen.minimized !== minimized) {
     store.setState({ minimized });
   }
-  if (inspectorBroadcastSession?.scopeKey !== scopeKey) {
-    const persisted = readPersistedInspectorState(scope);
+  if (keepsTabsOnScreen && persistedMinimized !== minimized) {
+    writePersistedMinimized(scope, minimized);
+  }
+  if (!alreadyRestored) {
     // Nothing to restore: a flag left by an earlier start has nothing to
     // guard any more.
     if (persisted === null && recovering) {
       writeRestorePending(scope, false);
     }
     if (persisted !== null) {
-      const tabs = persisted.tabs.map(normalizeInspectorBroadcastTab);
+      const tabCount = persisted.tabs.length;
       if (recovering) {
-        getAnalytics().captureInspectorRestoreRecovered({
-          tabCount: tabs.length,
-        });
+        getAnalytics().captureInspectorRestoreRecovered({ tabCount });
       }
-      if (!minimized && tabs.length > 0) {
+      if (!minimized && tabCount > 0) {
         writeRestorePending(scope, true);
         clearRestorePendingWhenSettled(scope);
       } else if (recovering) {
         writeRestorePending(scope, false);
       }
-      adoptRestoredLegalDocumentChatThreads(legalDocumentChatThreadsIn(tabs));
-      store.setState({
-        tabs,
-        groups: persisted.groups,
-        groupAssignments: persisted.groupAssignments,
-        collapsedGroupIds: persisted.collapsedGroupIds,
-        activeId:
-          persisted.activeId !== null &&
-          tabs.some((tab) => tab.id === persisted.activeId)
-            ? persisted.activeId
-            : (tabs.at(0)?.id ?? null),
-        reviveSuggestion: null,
+      restorePersistedTabs(store, {
+        keepsTabsOnScreen,
+        persisted,
+        switchingScope,
       });
     } else if (switchingScope) {
       store.setState({

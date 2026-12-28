@@ -342,7 +342,8 @@
       "apps/collab/src/**",
       "apps/web/src/**",
       "packages/*/src/**",
-      "scripts/**"
+      "scripts/**",
+      ".oxlint-plugins/**"
     ],
     "Document identity ownership": [
       "apps/web/src/**",
@@ -368,6 +369,7 @@
     "Schema introspection invariants": [
       ".gitmodules",
       "@stll/api",
+      "apps/web/src/lib/errors/generic-failure-texts.ts",
       "scripts/**",
       ".oxlint-plugins/**",
       "@stll/api-contract",
@@ -423,6 +425,8 @@
       "apps/api/src/**",
       "apps/web/src/**",
       "apps/web/e2e/**",
+      "apps/mobile/src/**",
+      "packages/api-contract/src/**",
       "scripts/**"
     ],
     "Transfer timeout and fixed read guard": [
@@ -530,7 +534,9 @@
       "scripts/publish-manifest*.ts",
       "scripts/publish-packages.ts"
     ],
-    "Test journey checks": [
+    "Test scheduled read journeys": [
+      "scripts/bounded-child.ts",
+      "scripts/test-time-limits.ts",
       "scripts/check-journeys*",
       "scripts/check-desktop-release-policy.sh",
       "scripts/check-published-versions*",
@@ -789,7 +795,10 @@
     ],
     "Test environment tooling": ["**"],
     "Test retry script": ["scripts/**"],
-    "Test CI failure digest": ["scripts/**"],
+    "Test CI failure digest": [
+      "scripts/**",
+      "packages/concurrency/src/schedule-timeout.ts"
+    ],
     "Test base image pull script": [
       "scripts/**",
       "**/Dockerfile",
@@ -821,6 +830,7 @@
       "@stll/case-law-parsers"
     ],
     "Test dead-columns reference matching": [
+      "packages/ui/src/skill-icon.ts",
       "@stll/api",
       "scripts/**",
       "@stll/api-contract",
@@ -854,6 +864,7 @@
       "@stll/collections"
     ],
     "Test projection-totality classification": [
+      "packages/ui/src/skill-icon.ts",
       "@stll/api",
       "@stll/agent-input",
       "@stll/ai-catalog",
@@ -933,9 +944,15 @@
     "Web raw JSON API census self-test": [
       "@stll/web",
       "@stll/collections",
-      "scripts/**"
+      "scripts/**",
+      ".oxlint-plugins/**"
     ],
-    "Web raw JSON API census": ["@stll/web", "@stll/collections", "scripts/**"],
+    "Web raw JSON API census": [
+      "@stll/web",
+      "@stll/collections",
+      "scripts/**",
+      ".oxlint-plugins/**"
+    ],
     "Test subject reachability census": ["**"],
     "Workflow evidence": ["**"],
     "Deployment feature guard": ["**"],
@@ -954,6 +971,7 @@
       "@stll/chat-limits",
       "@stll/citations",
       "@stll/collab",
+      "@stll/concurrency",
       "@stll/conditions",
       "@stll/country-codes",
       "@stll/decision-reader",

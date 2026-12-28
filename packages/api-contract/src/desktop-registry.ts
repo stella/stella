@@ -6,8 +6,14 @@ import type {
   BusinessRegistrySearchCapabilities,
   BusinessRegistrySlug,
 } from "./business-registries";
-import desktopAccountPolicy from "./desktop-account-policy.json";
+import desktopAccountPolicy from "./desktop-account-policy.json" with { type: "json" };
 
+/**
+ * What the API and the desktop app agree on; the app compiles the same file in.
+ * `credentialRefusedMessage` is the whole body of the 401 that refuses the
+ * credential itself, which has no code: the app ends its link and its agents on
+ * these words, and installed apps hold them, so they stay as they are.
+ */
 export const DESKTOP_ACCOUNT_POLICY = desktopAccountPolicy;
 
 /**

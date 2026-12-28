@@ -9,9 +9,9 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
-import type { SafeDb } from "@/api/db/safe-db";
 import { CHAT_TITLE_SOURCE, chatMessages, chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -21,6 +21,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -59,7 +60,7 @@ const orgAIConfig = {
 
 let testDb: TestDatabase;
 let ids: TestIds;
-let safeDb: SafeDb;
+let safeDb: SnapshotSafeDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
 beforeAll(async () => {
@@ -238,16 +239,19 @@ describe("suggest thread title", () => {
     // The thread switches after the handler's first read: an anonymized turn
     // is stored before the message window loads.
     let reads = 0;
-    const switchingSafeDb: SafeDb = async (run, retry) => {
-      reads += 1;
-      if (reads === 2) {
-        await testDb
-          .update(chatThreads)
-          .set({ usedAnonymization: true })
-          .where(eq(chatThreads.id, threadId));
-      }
-      return await safeDb(run, retry);
-    };
+    const switchingSafeDb = interceptSafeDb(
+      safeDb,
+      (run) => async (fn, retry) => {
+        reads += 1;
+        if (reads === 2) {
+          await testDb
+            .update(chatThreads)
+            .set({ usedAnonymization: true })
+            .where(eq(chatThreads.id, threadId));
+        }
+        return await run(fn, retry);
+      },
+    );
 
     generateTextMock.mockClear();
     const result = await suggestThreadTitle.handler({

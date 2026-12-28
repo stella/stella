@@ -25,6 +25,7 @@ import {
   timeEntries,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import deleteExpense from "@/api/handlers/expenses/delete";
 import updateExpense from "@/api/handlers/expenses/update";
 import createInvoice from "@/api/handlers/invoices/create";
@@ -63,10 +64,7 @@ import {
 } from "@/api/tests/helpers/issuing-seller";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import {
-  driverScopedDb,
-  testTransaction,
-} from "@/api/tests/helpers/test-transaction";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -589,8 +587,8 @@ describe("invoice lines", () => {
       const exportContext = {
         organizationId: ids.orgA,
         workspaceId: ids.wsA1,
-        scopedDb: driverScopedDb(
-          createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+        safeDb: asTestRaw<SnapshotSafeDb>(
+          createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
         ),
         query: {
           workItemId: ids.entityA1,
@@ -598,7 +596,7 @@ describe("invoice lines", () => {
           dateTo: dateWorked,
         },
       };
-      const csv = await exportCsvHandler(exportContext);
+      const csv = (await exportCsvHandler(exportContext)).unwrap().body;
       const courtesy = csv
         .split("\n")
         .filter((row) => row.includes("Courtesy work"));
@@ -607,12 +605,12 @@ describe("invoice lines", () => {
         true,
       );
       const pdf = new TextDecoder().decode(
-        await exportPdfHandler(exportContext),
+        (await exportPdfHandler(exportContext)).unwrap().body,
       );
       expect(pdf).toContain("Rate: USD 200.00/hr  Amount: USD 0.00");
       expect(pdf).toContain("Total Amount: USD 200.00");
       const ledes = await exportLedesHandler(exportContext);
-      const ledesText = ledes.unwrap();
+      const ledesText = ledes.unwrap().body;
       expect(ledesText).not.toContain("Courtesy work");
       expect(ledesText).toContain("|200.00|");
       expect(ledesText).toContain("Drafted the response");
@@ -1240,11 +1238,13 @@ describe("invoice lines", () => {
           id: invoiceId,
         });
         const refinalized = await readContent();
-        expect(refinalized.invoice).toMatchObject({
-          ...before.invoice,
-          status: INVOICE_STATUS.FINALIZED,
-          updatedAt: expect.any(Date),
-        });
+        expect(refinalized.invoice).toEqual(
+          expect.objectContaining({
+            ...before.invoice,
+            status: INVOICE_STATUS.FINALIZED,
+            updatedAt: expect.any(Date),
+          }),
+        );
         expect(refinalized.lines).toEqual(before.lines);
         expect(refinalized.time).toEqual(before.time);
         expect(refinalized.expenses).toEqual(before.expenses);
@@ -1289,11 +1289,13 @@ describe("invoice lines", () => {
     const after = await testDb.query.invoices.findFirst({
       where: { id: { eq: legacy.invoiceId } },
     });
-    expect(after).toMatchObject({
-      ...before,
-      status: INVOICE_STATUS.FINALIZED,
-      updatedAt: expect.any(Date),
-    });
+    expect(after).toEqual(
+      expect.objectContaining({
+        ...before,
+        status: INVOICE_STATUS.FINALIZED,
+        updatedAt: expect.any(Date),
+      }),
+    );
   });
 
   test("releasing an invoice's expenses changes only the expenses still on it", async () => {
@@ -1331,7 +1333,6 @@ describe("invoice lines", () => {
           await releaseInvoiceExpenses(testTransaction(tx), {
             invoiceId,
             selection: { type: "invoice" },
-            now: new Date("2026-12-08T09:00:00Z"),
             recordAuditEvent: async (_tx, recorded) => {
               events.push(...(Array.isArray(recorded) ? recorded : [recorded]));
             },

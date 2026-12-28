@@ -9,7 +9,10 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
-import { correspondenceKeys } from "@/lib/workspaces/queries/correspondence";
+import {
+  correspondenceAddressOptions,
+  correspondenceKeys,
+} from "@/lib/workspaces/queries/correspondence";
 
 type UpdateCorrespondenceVars = {
   workspaceId: string;
@@ -83,18 +86,26 @@ export const useRotateCorrespondenceAddress = () => {
       workspaceId,
     }: {
       workspaceId: string;
-    }): Promise<void> => {
+      /** The confirmation that replaces an address shows its own failure. */
+      errorOwner: "toast" | "dialog";
+    }) => {
       const response = await api
         .workspaces({ workspaceId })
         .correspondence.address.post();
-      unwrapApiResponse(response);
+      return unwrapApiResponse(response);
     },
-    onSuccess: async (_result, { workspaceId }) => {
+    onSuccess: async ({ address }, { workspaceId }) => {
+      // The page must know the new address even when it cannot be read back:
+      // asking for one again would end it.
+      queryClient.setQueryData(
+        correspondenceAddressOptions(workspaceId).queryKey,
+        { address, setupHint: null },
+      );
       await queryClient.invalidateQueries({
         queryKey: correspondenceKeys.address(workspaceId),
       });
     },
-    onError: (error) => {
+    onError: (error, { errorOwner }) => {
       analytics.captureError(error, {
         fingerprintKey: "useRotateCorrespondenceAddress:failure",
         scope: {
@@ -102,7 +113,9 @@ export const useRotateCorrespondenceAddress = () => {
           handlerId: "useRotateCorrespondenceAddress:failure",
         },
       });
-      notifyUserError(error, t("errors.actionFailed"));
+      if (errorOwner === "toast") {
+        notifyUserError(error, t("errors.actionFailed"));
+      }
     },
   });
 };
@@ -110,7 +123,6 @@ export const useRotateCorrespondenceAddress = () => {
 export const useRevokeCorrespondenceAddress = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const t = useTranslations();
 
   return useMutation({
     mutationFn: async ({
@@ -124,6 +136,10 @@ export const useRevokeCorrespondenceAddress = () => {
       unwrapApiResponse(response);
     },
     onSuccess: async (_result, { workspaceId }) => {
+      queryClient.setQueryData(
+        correspondenceAddressOptions(workspaceId).queryKey,
+        { address: null, setupHint: null },
+      );
       await queryClient.invalidateQueries({
         queryKey: correspondenceKeys.address(workspaceId),
       });
@@ -136,7 +152,6 @@ export const useRevokeCorrespondenceAddress = () => {
           handlerId: "useRevokeCorrespondenceAddress:failure",
         },
       });
-      notifyUserError(error, t("errors.actionFailed"));
     },
   });
 };

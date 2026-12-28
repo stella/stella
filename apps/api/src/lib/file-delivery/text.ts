@@ -7,8 +7,8 @@ import type {
   ExtractionWorkerError,
   SubprocessError,
 } from "@/api/lib/errors/tagged-errors";
-import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
 import { readUntrustedFile } from "@/api/lib/files/read-untrusted-file";
+import { readShownPdfTextLines } from "@/api/lib/files/visible-pdf";
 import { zipNameCodePageFor } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
@@ -162,7 +162,7 @@ export const extractFileDeliveryText = async ({
           > =>
             mimeType === PDF_MIME_TYPE
               ? (
-                  await readPdfTextLines(
+                  await readShownPdfTextLines(
                     new Uint8Array(file.bytes),
                     LIMITS.extractionTimeoutMs,
                     workerOptions,

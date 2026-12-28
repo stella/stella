@@ -1,13 +1,14 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { IMAGE_PIXELS_MAX } from "@stll/pdf-engine/image-header";
+
 import {
   generateImageThumbnail,
   IMAGE_SOURCE_TOO_LARGE_CODE,
   isThumbnailableMimeType,
   shouldGenerateImageThumbnail,
 } from "@/api/lib/files/image-derivative";
-import { LIMITS } from "@/api/lib/limits";
 
 describe("image thumbnail eligibility", () => {
   test("accepts only supported unencrypted image formats", () => {
@@ -123,9 +124,7 @@ describe("generateImageThumbnail", () => {
   });
 
   test("refuses a source declaring more pixels than the decode budget", async () => {
-    const edge = Math.ceil(
-      Math.sqrt(LIMITS.imageDerivativeSourcePixelsMax) + 1000,
-    );
+    const edge = Math.ceil(Math.sqrt(IMAGE_PIXELS_MAX) + 1000);
     const result = await generateImageThumbnail(declaredSizePng(edge));
 
     expect(Result.isError(result)).toBe(true);

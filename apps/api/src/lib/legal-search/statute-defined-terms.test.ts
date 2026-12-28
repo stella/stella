@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Block } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER, OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { DEFINED_TERM_GENERIC_PROVISIONS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
@@ -242,4 +244,90 @@ describe("statuteTermFields", () => {
       { term: "zmluva o dielo", definedIn: "paragraf-1.odsek-1" },
     ]);
   });
+});
+
+test("a term that lacks some of its words is not named", () => {
+  const blocks: Block[] = [
+    heading("par_1", 3, "§ 1"),
+    {
+      anchorId: "par_1-odst_1",
+      id: "par_1-odst_1",
+      type: "paragraph",
+      inlines: [
+        { type: "text", text: "Poplatek podle " },
+        textGapInline({ kind: "picture" }),
+        {
+          type: "text",
+          text: " (dále jen „poplatek“) a sazba (dále jen „sazba ",
+        },
+        textGapInline({ kind: "picture" }),
+        { type: "text", text: "“)." },
+      ],
+      plainText: `Poplatek podle ${OBJECT_SIGN} (dále jen „poplatek“) a sazba (dále jen „sazba ${OBJECT_SIGN}“).`,
+    },
+  ];
+
+  expect(read(blocks, "par_1").definesTerms?.map(({ term }) => term)).toEqual([
+    "poplatek",
+  ]);
+});
+
+test("a lettered term is not named by the words before a gap", () => {
+  const blocks: Block[] = [
+    heading("par_1", 3, "§ 1"),
+    paragraph("par_1-odst_1", "Pro účely tohoto zákona se rozumí"),
+    {
+      anchorId: "par_1-pism_a",
+      id: "par_1-pism_a",
+      type: "paragraph",
+      inlines: [
+        { type: "text", text: "a) obchodním " },
+        textGapInline({ kind: "picture" }),
+        { type: "text", text: " zařízením provozovna," },
+      ],
+      plainText: `a) obchodním ${OBJECT_SIGN} zařízením provozovna,`,
+    },
+    paragraph("par_1-pism_b", "b) obchodním závodem soubor věcí."),
+  ];
+
+  expect(read(blocks, "par_1").definesTerms?.map(({ term }) => term)).toEqual([
+    "obchodním závodem",
+  ]);
+});
+
+test("a term holding a non-gap sign (image inline or literal sign) stays named", () => {
+  const blocks: Block[] = [
+    heading("par_1", 3, "§ 1"),
+    {
+      anchorId: "par_1-odst_1",
+      id: "par_1-odst_1",
+      type: "paragraph",
+      inlines: [
+        { type: "text", text: "Sazba (dále jen „sazba " },
+        IMAGE_PLACEHOLDER,
+        { type: "text", text: "“) a cena (dále jen „cena " },
+        { type: "text", text: OBJECT_SIGN },
+        { type: "text", text: "“)." },
+      ],
+      plainText: `Sazba (dále jen „sazba ${OBJECT_SIGN}“) a cena (dále jen „cena ${OBJECT_SIGN}“).`,
+    },
+    paragraph("par_1-odst_2", "Pro účely tohoto zákona se rozumí"),
+    {
+      anchorId: "par_1-pism_a",
+      id: "par_1-pism_a",
+      type: "paragraph",
+      inlines: [
+        { type: "text", text: "a) obchodním " },
+        IMAGE_PLACEHOLDER,
+        { type: "text", text: " zařízením provozovna," },
+      ],
+      plainText: `a) obchodním ${OBJECT_SIGN} zařízením provozovna,`,
+    },
+  ];
+
+  expect(read(blocks, "par_1").definesTerms?.map(({ term }) => term)).toEqual([
+    `sazba ${OBJECT_SIGN}`,
+    `cena ${OBJECT_SIGN}`,
+    "obchodním",
+  ]);
 });

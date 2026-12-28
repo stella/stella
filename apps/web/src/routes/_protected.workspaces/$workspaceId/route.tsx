@@ -17,6 +17,7 @@ import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { MatterIcon } from "@stll/ui/matter-icon";
 
 import { RouteDocumentTitle } from "@/components/route-document-title";
@@ -29,7 +30,6 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { loadRouteResource } from "@/lib/errors/route-resource";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { pageTitle, pageTitleLiteral } from "@/lib/page-title";
 import { queryView } from "@/lib/query-view.logic";
 import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
@@ -45,13 +45,14 @@ import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { workflowOptions } from "@/lib/workspaces/queries/workspace";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
+import { useMatterPage } from "@/lib/workspaces/use-matter-access";
 import {
   type CurrentWorkspaceDocument,
   getCurrentWorkspaceDocument,
 } from "@/lib/workspaces/use-workspace-view-params";
 import { LeafPendingView } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
-import { MatterUploadAction } from "@/routes/_protected.workspaces/$workspaceId/-components/matter-upload-action";
+import { MatterHeaderActions } from "@/routes/_protected.workspaces/$workspaceId/-components/matter-header-actions";
 import { ReportExportTracker } from "@/routes/_protected.workspaces/$workspaceId/-components/view/report-export-tracker";
 import { WorkspaceDropZone } from "@/routes/_protected.workspaces/$workspaceId/-components/workspace-drop-zone";
 import { loadWorkspaceRouteQueries } from "@/routes/_protected.workspaces/$workspaceId/-route-loader.logic";
@@ -194,6 +195,7 @@ function RouteComponent() {
     select: (params) => params.workspaceId,
   });
   const { data: workspace } = useSuspenseQuery(workspaceOptions(workspaceId));
+  useMatterPage(workspaceId);
   if (matterRouteView(workspace.status) === "archived-read-only") {
     return <ArchivedMatterView workspaceId={workspaceId} />;
   }
@@ -208,10 +210,12 @@ const ArchivedMatterView = ({ workspaceId }: { workspaceId: string }) => {
   const unarchive = useUnarchiveWorkspace();
   return (
     <div className="flex flex-col gap-4 p-6">
-      <h1 className="flex items-center gap-2 text-xl font-semibold">
+      <div className="flex items-center gap-2">
         <MatterIcon className="size-5 shrink-0" matter={workspace} />
-        <BidiText>{workspace.name}</BidiText>
-      </h1>
+        <Heading level={1} variant="title">
+          <BidiText>{workspace.name}</BidiText>
+        </Heading>
+      </div>
       <p className="text-muted-foreground text-sm">
         {t("workspaces.archivedReadOnly")}
       </p>
@@ -224,16 +228,7 @@ const ArchivedMatterView = ({ workspaceId }: { workspaceId: string }) => {
           className="self-start"
           disabled={unarchive.isPending}
           disabledReason={t("common.restoring")}
-          onClick={() =>
-            unarchive.mutate(
-              { workspaceId: workspace.id },
-              {
-                onError: (error) => {
-                  notifyUserError(error, t("errors.actionFailed"));
-                },
-              },
-            )
-          }
+          onClick={() => unarchive.mutate({ workspaceId: workspace.id })}
         >
           {t("workspaces.unarchiveMatter")}
         </Button>
@@ -261,8 +256,6 @@ function ActiveMatterRoute() {
       case REALTIME_EVENT_TYPE.RESOURCE_DELETED:
       case REALTIME_EVENT_TYPE.RESOURCES_CHANGED:
       case REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED:
-        return;
-      case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
         return;
       case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
         break;
@@ -327,6 +320,10 @@ function ActiveMatterRoute() {
     from: "/_protected/workspaces/$workspaceId/timesheets",
     shouldThrow: false,
   });
+  const expensesMatch = useMatch({
+    from: "/_protected/workspaces/$workspaceId/expenses",
+    shouldThrow: false,
+  });
   const invoicesMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId/invoices",
     shouldThrow: false,
@@ -338,13 +335,13 @@ function ActiveMatterRoute() {
   // The right-side inspector pane (file viewers + chat tabs) is
   // mounted at the protected layout level (`_protected.tsx`) so
   // its mount survives matter→matter switches without flinching.
-  // Timesheets, invoices, and a correspondence message bypass the
+  // Timesheets, expenses, invoices, and a correspondence message bypass the
   // WorkspaceDropZone (they have their own layouts), but the inspector
   // pane is still available everywhere inside a workspace. The matter's
   // correspondence list is a view, so it sits in the drop zone like the
   // other views.
   const content =
-    timesheetsMatch || invoicesMatch || correspondenceMatch ? (
+    timesheetsMatch || expensesMatch || invoicesMatch || correspondenceMatch ? (
       <Outlet />
     ) : (
       <WorkspaceDropZone workspaceId={workspaceId}>
@@ -362,7 +359,18 @@ function ActiveMatterRoute() {
         previewClearTimers={previewClearTimers}
       />
       <ReportExportTracker workspaceId={workspaceId} />
-      <MatterUploadAction workspaceId={workspaceId} />
+      <MatterHeaderActions
+        matter={
+          liveWorkspace && {
+            id: workspaceId,
+            name: liveWorkspace.name,
+            color: liveWorkspace.color,
+            client: liveWorkspace.client,
+            isArchived: liveWorkspace.status === WORKSPACE_STATUS.archived,
+          }
+        }
+        workspaceId={workspaceId}
+      />
       {/* Outlives the empty matter's first-use screen. */}
       <SharepointFirstUseImportDialog
         key={`sharepoint-import-${workspaceId}`}

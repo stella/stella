@@ -1,6 +1,7 @@
 // parser-output-unchanged: The court page-number grammar is unchanged. Wider numbers require the book-only layout reader.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: the page-break list item test moved unchanged into the printed-label grammar.
+// parser-output-unchanged: only adds isPageDocketHeader, which only the Slovak court PDF parser calls.
 /**
  * Page furniture of Czech court decisions, and the sentences page breaks cut.
  *
@@ -67,6 +68,33 @@ const PAGE_NUMBER_LINE_RE = new RegExp(String.raw`^\s*${PAGE_NUMBER}\s*$`, "u");
 /** Whether a whole line is a running header. */
 export const isRunningHeaderLine = (text: string): boolean =>
   RUNNING_HEADER_LINE_RE.test(text);
+
+type PageDocketHeaderOptions = {
+  readonly text: string;
+  /** The page the line opens, counted from 1. */
+  readonly pageNumber: number;
+  readonly docket: string;
+};
+
+/**
+ * Whether the first line of a page is the header a Slovak court prints from
+ * the second page on: the page's own number, then the decision's own docket
+ * (`3 1Test/1/2026`), and nothing else. Both have to be this page's and this
+ * decision's: any other number or docket is text the page opens with.
+ */
+export const isPageDocketHeader = ({
+  text,
+  pageNumber,
+  docket,
+}: PageDocketHeaderOptions): boolean => {
+  const [printedNumber, ...printedDocket] = text.trim().split(/\s+/u);
+  return (
+    pageNumber >= 2 &&
+    printedNumber === String(pageNumber) &&
+    printedDocket.length > 0 &&
+    printedDocket.join("") === docket.replaceAll(/\s+/gu, "")
+  );
+};
 
 /**
  * Whether a whole line is a bare page number. Only a source that sets every

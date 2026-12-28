@@ -17,10 +17,13 @@ import { SITEMAP_RANGE_ROWS_CEILING } from "@/api/lib/case-law/sitemap-shard-bud
 import {
   decodeSitemapShardBody,
   encodeSitemapShardBody,
+  servableSitemapShardFileFormats,
   SITEMAP_SHARD_FILE_FORMAT,
   sitemapShardChangePendingSql,
-  sitemapShardFileFreshSql,
+  sitemapShardFileFormat,
+  sitemapShardFileMatchesSql,
 } from "@/api/lib/case-law/sitemap-shard-file";
+import type { SitemapShardBuilds } from "@/api/lib/case-law/sitemap-shard-file";
 import { renderSitemapShardBody } from "@/api/lib/case-law/sitemap-shard-render";
 import type {
   SitemapShardState,
@@ -65,7 +68,12 @@ export const SITEMAP_SHARD_FILE_DEFERRED_LIMIT = 64;
 const SITEMAP_SHARD_FILE_ORPHAN_DELETE_LIMIT = 512;
 
 /** Why a shard is rendered, in the order the renderer takes them. */
-const SITEMAP_SHARD_FILE_RENDER_REASONS = ["missing", "stale", "aged"] as const;
+const SITEMAP_SHARD_FILE_RENDER_REASONS = [
+  "missing",
+  "stale",
+  "outdated",
+  "aged",
+] as const;
 
 const shard = alias(caseLawSitemapShards, "shard");
 const file = alias(caseLawSitemapShardFiles, "file");
@@ -144,32 +152,44 @@ const shardState = sql`${shard.country} AS country, ${shard.year} AS year,
 
 /**
  * The next shards to render, at most `limit`: first listed shards with no
- * file, newest last modification first; then files rendered for another state
- * of their shard (range, count, last modification or format); then the oldest
- * files past `renderedBefore`. Shards in `deferred` come after all of those.
- * Each comes with the row version it was read at. A month with a logged
- * change waits for its recount.
+ * file, newest last modification first; then files that may not be served,
+ * rendered for another state of their shard (range, count or last
+ * modification) or by a build that is not known to answer alike; then the
+ * files an earlier of `builds` stored, which are served meanwhile; then the
+ * oldest files past `renderedBefore`. Shards in `deferred` come after all of
+ * those. Each comes with the row version it was read at. A month with a
+ * logged change waits for its recount.
  *
- * A shard with no file is served by reading its decisions, so the order only
- * decides which shards stop doing that first. A month a write logs is
+ * A shard with no servable file is served by reading its decisions, so the
+ * order only decides which shards stop doing that first. A month a write logs is
  * recounted with its files deleted, and most such writes raise the month's
  * last modification, so these come before the cold backlog of a first fill.
  * Each pass reads the whole shard snapshot (one row per listed shard, a few
  * thousand) with one primary-key probe of the files and of the change log
  * per row, so the top-N sort by last modification needs no index of its own.
  * It locks nothing. Exported for the plan contract.
+ *
+ * A pass asks only what its file was rendered for: `renderableShard` has
+ * already left out every shard with a pending change, so the two together are
+ * what the shard read asks (`sitemapShardFileServableSql`), and the change log
+ * is probed once per row.
  */
 export const sitemapShardFileCandidatesSql = ({
+  builds,
   deferred,
   limit,
   renderedBefore,
   skipped,
 }: {
+  builds: SitemapShardBuilds;
   deferred: readonly string[];
   limit: number;
   renderedBefore: Date;
   skipped: readonly string[];
-}): SQL => sql`
+}): SQL => {
+  const servableFormats = servableSitemapShardFileFormats(builds);
+  const currentFormat = sitemapShardFileFormat(builds.renderSourceSha256);
+  return sql`
   WITH missing AS MATERIALIZED (
     SELECT 'missing' AS reason, NULL::timestamptz AS rendered_at,
       ${deferredShard(deferred)} AS deferred, ${shardState}
@@ -184,8 +204,18 @@ export const sitemapShardFileCandidatesSql = ({
     FROM ${shardFrom}
     INNER JOIN ${fileFrom} ON ${sameShard}
     WHERE ${renderableShard(skipped)}
-      AND NOT ${sitemapShardFileFreshSql(file, shard)}
+      AND NOT ${sitemapShardFileMatchesSql(file, shard, servableFormats)}
     ORDER BY deferred, ${shard.country}, ${shard.year}, ${shard.month}, ${shard.bucket}
+    LIMIT ${limit}
+  ), outdated AS MATERIALIZED (
+    SELECT 'outdated' AS reason, ${file.renderedAt} AS rendered_at,
+      ${deferredShard(deferred)} AS deferred, ${shardState}
+    FROM ${shardFrom}
+    INNER JOIN ${fileFrom} ON ${sameShard}
+    WHERE ${renderableShard(skipped)}
+      AND ${sitemapShardFileMatchesSql(file, shard, servableFormats)}
+      AND ${file.bodyFormat} <> ${currentFormat}
+    ORDER BY deferred, ${file.renderedAt}, ${shard.country}, ${shard.year}, ${shard.month}, ${shard.bucket}
     LIMIT ${limit}
   ), aged AS MATERIALIZED (
     SELECT 'aged' AS reason, ${file.renderedAt} AS rendered_at,
@@ -193,7 +223,7 @@ export const sitemapShardFileCandidatesSql = ({
     FROM ${shardFrom}
     INNER JOIN ${fileFrom} ON ${sameShard}
     WHERE ${renderableShard(skipped)}
-      AND ${sitemapShardFileFreshSql(file, shard)}
+      AND ${sitemapShardFileMatchesSql(file, shard, [currentFormat])}
       AND ${file.renderedAt} < ${renderedBefore.toISOString()}::timestamptz
     ORDER BY deferred, ${file.renderedAt}, ${shard.country}, ${shard.year}, ${shard.month}, ${shard.bucket}
     LIMIT ${limit}
@@ -202,16 +232,18 @@ export const sitemapShardFileCandidatesSql = ({
   FROM (
     SELECT * FROM missing
     UNION ALL SELECT * FROM stale
+    UNION ALL SELECT * FROM outdated
     UNION ALL SELECT * FROM aged
   ) AS candidate
   ORDER BY
     candidate.deferred,
-    CASE candidate.reason WHEN 'missing' THEN 0 WHEN 'stale' THEN 1 ELSE 2 END,
+    CASE candidate.reason WHEN 'missing' THEN 0 WHEN 'stale' THEN 1 WHEN 'outdated' THEN 2 ELSE 3 END,
     candidate.rendered_at NULLS FIRST,
     candidate.last_modified_order DESC,
     candidate.country, candidate.year, candidate.month, candidate.bucket
   LIMIT ${limit}
 `;
+};
 
 /**
  * Delete at most `limit` files no public listed shard names: its row was
@@ -324,11 +356,13 @@ export type SitemapShardFilePlan = {
 export const planCaseLawSitemapShardFileRenders = async (
   tx: RenderTransaction,
   {
+    builds,
     deferred,
     limit,
     now,
     skipped,
   }: {
+    builds: SitemapShardBuilds;
     deferred: readonly string[];
     limit: number;
     now: Date;
@@ -352,6 +386,7 @@ export const planCaseLawSitemapShardFileRenders = async (
   const candidates = executedRows(
     await tx.execute(
       sitemapShardFileCandidatesSql({
+        builds,
         deferred,
         limit,
         renderedBefore: new Date(now.getTime() - SITEMAP_SHARD_FILE_MAX_AGE_MS),
@@ -467,7 +502,7 @@ export const readSitemapShardFileBody = async (
  * Store `body` for `candidate` in one statement, only while its shard row is
  * still the version the plan read and its month has no change logged since:
  * otherwise nothing is written and the shard is planned again later. The
- * stored state is the row's own, so the file is fresh for exactly that row.
+ * stored state is the row's own, so the file is current for exactly that row.
  * The row is taken with `caseLawSitemapShardRenderLock` for this statement
  * only: a recount, removal or fold writing it is never waited for, and waits
  * for no more than this statement's commit before deleting the file.

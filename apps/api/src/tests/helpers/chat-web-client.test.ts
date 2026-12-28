@@ -1,13 +1,16 @@
 import type { ToolCallState, UIMessage } from "@tanstack/ai-client";
 import { describe, expect, test } from "bun:test";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { nextMacrotask } from "@stll/concurrency/event-loop";
+import { TimeoutError } from "@stll/concurrency/with-timeout";
 
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { APPROVAL_TOOL_NAME } from "@/api/tests/helpers/chat-approval-harness";
 import {
   cardsOf,
   createWebChatClient,
+  idleFailure,
   loadWebChat,
 } from "@/api/tests/helpers/chat-web-client";
 import { installTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -43,6 +46,7 @@ test("an idle page waits for server completion and releases its subscription on 
   // The stub goes back whatever happens, opening the page included.
   try {
     const client = await createWebChatClient({
+      explainBusy: async () => await Promise.resolve(null),
       inFlight: () => requests,
       subscribeInFlight: (listener) => {
         listeners.add(listener);
@@ -76,6 +80,49 @@ test("an idle page waits for server completion and releases its subscription on 
   expect(listeners.size).toBe(0);
 });
 
+describe("what a wait for an idle page fails with", () => {
+  const ranOut = new TimeoutError({
+    label: "The web chat runtime settling",
+    message: "The web chat runtime settling exceeded 20000ms",
+  });
+
+  test("names the reason the page stayed busy", async () => {
+    const failure = await idleFailure({
+      error: ranOut,
+      explainBusy: async () => await Promise.resolve("Turn 7 is running"),
+    });
+    expect(failure).toEqual(
+      expect.objectContaining({
+        message: `${ranOut.message}. Turn 7 is running`,
+        cause: ranOut,
+      }),
+    );
+  });
+
+  test("keeps the time-out when there is no reason or it cannot be read", async () => {
+    for (const explainBusy of [
+      async () => await Promise.resolve(null),
+      async () => await Promise.reject(new TypeError("The read failed")),
+    ]) {
+      expect(await idleFailure({ error: ranOut, explainBusy })).toBe(ranOut);
+    }
+  });
+
+  test("never explains another failure as a busy page", async () => {
+    const other = new TypeError("The page broke");
+    let asked = false;
+    const failure = await idleFailure({
+      error: other,
+      explainBusy: async () => {
+        asked = true;
+        return await Promise.resolve("Turn 7 is running");
+      },
+    });
+    expect(failure).toBe(other);
+    expect(asked).toBe(false);
+  });
+});
+
 const assistant = (part: UIMessage["parts"][number]): UIMessage[] => [
   { id: "message-1", parts: [part], role: "assistant" },
 ];
@@ -97,7 +144,9 @@ const toolCall = ({
   state,
   type: "tool-call",
   ...(input === undefined ? {} : { input }),
-  ...(approval ? { approval: { id: "approval-1", needsApproval: true } } : {}),
+  ...(approval
+    ? { approval: { id: engineApprovalId("call-1"), needsApproval: true } }
+    : {}),
 });
 
 describe("the live view's cards", () => {

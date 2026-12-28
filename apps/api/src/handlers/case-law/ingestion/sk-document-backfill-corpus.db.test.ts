@@ -811,11 +811,13 @@ if (!databaseUrl || !runPostgresTests) {
           where: { id: { eq: id } },
           columns: { redactedAt: true, fulltext: true, contentHash: true },
         }),
-      ).toMatchObject({
-        redactedAt,
-        fulltext: null,
-        contentHash: null,
-      });
+      ).toEqual(
+        expect.objectContaining({
+          redactedAt,
+          fulltext: null,
+          contentHash: null,
+        }),
+      );
       expect(
         await db
           .select({ id: caseLawSearchDocuments.decisionId })

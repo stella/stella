@@ -18,6 +18,7 @@ import { Fragment, startTransition, useRef } from "react";
 
 import { panic } from "better-result";
 
+import type { ExternalChatEditorContext as ActiveExternal } from "@stll/api-contract/chat-external";
 import {
   setAISuggestionsMeta,
   setFocusedSuggestionMeta,
@@ -30,7 +31,6 @@ import {
   type CreateDocumentDraftPersistence,
   getCreateDocumentDraftPersistence,
 } from "@/components/chat/create-document-draft-runtime";
-import type { DocxComments } from "@/components/docx/app-docx-editor";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
 import { AIAvailabilityProvider } from "@/components/require-ai-key";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
@@ -59,16 +59,6 @@ type ActiveFile = {
   editable?: boolean | undefined;
   fileFieldId?: string | undefined;
   fileName: string;
-};
-
-type ActiveExternal = {
-  connectorSlug?: string | undefined;
-  provider?: string | undefined;
-  snippet?: string | undefined;
-  sourceToolName?: string | undefined;
-  text?: string | undefined;
-  title: string;
-  url: string;
 };
 
 type ActiveDocumentDraft = {
@@ -123,13 +113,6 @@ export type FileViewerWithAIProps = {
   className?: string | undefined;
   /** Live Folio editor ref used by the overlay's DOCX edit tool. */
   docxEditorRef?: RefObject<DocxEditorRef | null> | undefined;
-  /**
-   * The host's controlled `DocxEditor` `comments` state and its setter,
-   * forwarded to the overlay's folio-agents comment tools (read/add/reply/
-   * resolve). Omit on viewers that do not wire the comment round-trip.
-   */
-  docxComments?: DocxComments | undefined;
-  onDocxCommentsChange?: ((comments: DocxComments) => void) | undefined;
   /** Whether the current DOCX session may accept AI edit operations. */
   docxEditable?: boolean | undefined;
   /**
@@ -276,8 +259,6 @@ export const FileChatOverlayHost = ({
   docxEditable,
   docxEditSafety,
   docxEditorRef,
-  docxComments,
-  onDocxCommentsChange,
   onChatThreadIdChange,
   onActiveDraftChatBound,
   presets,
@@ -358,11 +339,9 @@ export const FileChatOverlayHost = ({
           activeLegal={activeLegal}
           chatThreadId={chatThreadId}
           draftPersistence={draftPersistence}
-          docxComments={docxComments}
           docxEditable={docxEditable}
           docxEditSafety={docxEditSafety}
           docxEditorRef={docxEditorRef}
-          onDocxCommentsChange={onDocxCommentsChange}
           onActiveDraftChatBound={onActiveDraftChatBound}
           onNewThread={handleNewThread}
           presets={presets}

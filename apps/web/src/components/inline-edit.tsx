@@ -1,5 +1,3 @@
-import { useTranslations } from "use-intl";
-
 import { InlineRenameInput } from "@stll/ui/inline-rename";
 import { cn } from "@stll/ui/utils";
 
@@ -20,9 +18,9 @@ type InlineEditProps = {
   action?: React.ReactNode | undefined;
   /**
    * Accessible name for the field, naming what is being renamed
-   * ("Document name"). Defaults to the bare "Rename" verb.
+   * ("Document name").
    */
-  inputAriaLabel?: string | undefined;
+  inputAriaLabel: string;
   /** Longest value the field accepts; typing and pasting stop there. */
   maxLength?: number | undefined;
   placeholder?: string | undefined;
@@ -46,41 +44,37 @@ export const InlineEdit = ({
   placeholder,
   className,
   inputClassName,
-}: InlineEditProps) => {
-  const t = useTranslations();
-
-  return (
-    <span
-      className={cn(
-        "inline-flex max-w-full min-w-0 items-center gap-1",
-        className,
-      )}
-      onBlur={(event) => {
-        const nextTarget = event.relatedTarget;
-        if (
-          nextTarget instanceof Node &&
-          event.currentTarget.contains(nextTarget)
-        ) {
-          return;
-        }
-        onCommit();
+}: InlineEditProps) => (
+  <span
+    className={cn(
+      "inline-flex max-w-full min-w-0 items-center gap-1",
+      className,
+    )}
+    onBlur={(event) => {
+      const nextTarget = event.relatedTarget;
+      if (
+        nextTarget instanceof Node &&
+        event.currentTarget.contains(nextTarget)
+      ) {
+        return;
+      }
+      onCommit();
+    }}
+  >
+    <InlineRenameInput
+      aria-label={inputAriaLabel}
+      className={inputClassName}
+      maxLength={maxLength}
+      onBlur={() => {
+        // The group commits when focus leaves its action buttons too.
       }}
-    >
-      <InlineRenameInput
-        aria-label={inputAriaLabel ?? t("common.rename")}
-        className={inputClassName}
-        maxLength={maxLength}
-        onBlur={() => {
-          // The group commits when focus leaves its action buttons too.
-        }}
-        onCancel={onCancel}
-        onCommit={onCommit}
-        onValueChange={onChange}
-        placeholder={placeholder}
-        value={value}
-      />
-      {suffix}
-      {action}
-    </span>
-  );
-};
+      onCancel={onCancel}
+      onCommit={onCommit}
+      onValueChange={onChange}
+      placeholder={placeholder}
+      value={value}
+    />
+    {suffix}
+    {action}
+  </span>
+);

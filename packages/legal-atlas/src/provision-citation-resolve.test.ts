@@ -9,6 +9,7 @@ import { ADMITTED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import {
   anchorProvisionCitation,
   resolveProvisionCitation,
+  sharedActNameSince,
 } from "./provision-citation-resolve";
 import {
   nominativeTitle,
@@ -790,3 +791,36 @@ test.each([
     ).toMatchObject({ status: "resolved", work: { collection } });
   },
 );
+
+describe("sharedActNameSince", () => {
+  const since = (
+    text: string,
+    citedOn: string,
+    jurisdiction: "CZE" | "SVK" = "CZE",
+  ) =>
+    sharedActNameSince({
+      text,
+      profile: ADMITTED_PROVISION_PROFILES[jurisdiction],
+      citedOn,
+    });
+
+  test("a name taken over means its act from the day of the change", () => {
+    expect(since("zákoníku práce", "2025-01-01")).toBe("2007-01-01");
+    expect(since("o. z.", "2025-01-01")).toBe("2014-01-01");
+    expect(since("zákoníku práce", "2025-01-01", "SVK")).toBeNull();
+    expect(since("Zákonníka práce", "2025-01-01", "SVK")).toBe("2002-04-01");
+  });
+
+  test("the newer act's own day counts where it came later", () => {
+    expect(since("stavebního zákona", "2025-01-01")).toBe("2024-07-01");
+  });
+
+  test("a name no act bore before is not shared", () => {
+    expect(since("NOZ", "2025-01-01")).toBeNull();
+    // Courts keep this one for the act of 1964; books are read apart.
+    expect(since("obč. zák.", "2025-01-01")).toBe("1964-04-01");
+    expect(since("InfZ", "2025-01-01")).toBeNull();
+    // Before the change the name still means the first of its bearers.
+    expect(since("zákoníku práce", "2005-01-01")).toBeNull();
+  });
+});

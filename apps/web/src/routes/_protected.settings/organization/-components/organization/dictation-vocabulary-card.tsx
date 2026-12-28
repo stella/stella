@@ -16,6 +16,7 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useDebouncedCallback } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { DownloadIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
@@ -42,7 +43,7 @@ import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { downloadFile } from "@/lib/utils";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -101,12 +102,15 @@ export const DictationVocabularyCard = () => {
     mutationFn: resourceMutation<
       "deleteDictationVocabulary",
       { deleted: number; failure: DictationBatchFailure },
-      readonly DictationVocabularyTerm["id"][]
+      {
+        ids: readonly DictationVocabularyTerm["id"][];
+        errorOwner: "toast" | "dialog";
+      }
     >({
       mutation: "deleteDictationVocabulary",
       queryClient,
       scope: { type: "organization" },
-      mutationFn: deleteDictationTerms,
+      mutationFn: async ({ ids }) => await deleteDictationTerms(ids),
     }),
     onSuccess: ({ deleted, failure }) => {
       setSelected(new Set());
@@ -122,11 +126,16 @@ export const DictationVocabularyCard = () => {
         notifyUserError(failure.error, t("errors.actionFailed"));
       }
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
+    onError: (error, { errorOwner }) => {
+      if (errorOwner === "toast") {
+        notifyUserError(error, t("errors.actionFailed"));
+      }
     },
   });
-  const removeSelected = async () => await remove.mutateAsync([...selected]);
+  const removeSelected = async (): Promise<DestructiveConfirmOutcome> => {
+    await remove.mutateAsync({ ids: [...selected], errorOwner: "dialog" });
+    return "done";
+  };
   const [exporting, setExporting] = useState(false);
   const download = async () => {
     setExporting(true);
@@ -210,15 +219,22 @@ export const DictationVocabularyCard = () => {
       </ListGroupHeader>
       <AddWordForm canEdit={canEdit} full={max !== undefined && total >= max} />
       <div className="flex flex-wrap items-center gap-2">
-        <SearchField
-          ref={searchFieldRef}
-          aria-label={t("settings.organization.dictation.searchPlaceholder")}
-          clearLabel={t("common.clearSearch")}
-          groupClassName="min-w-0 flex-1"
-          onValueChange={changeSearch}
-          placeholder={t("settings.organization.dictation.searchPlaceholder")}
-          value={search}
-        />
+        {/* Only a list known to hold no word has nothing to search. While a
+            read is under way the field stays, and keeps the keyboard. */}
+        {(firstPage === undefined ||
+          total > 0 ||
+          search !== "" ||
+          serverSearch.length > 0) && (
+          <SearchField
+            ref={searchFieldRef}
+            aria-label={t("settings.organization.dictation.searchPlaceholder")}
+            clearLabel={t("common.clearSearch")}
+            groupClassName="min-w-0 flex-1"
+            onValueChange={changeSearch}
+            placeholder={t("settings.organization.dictation.searchPlaceholder")}
+            value={search}
+          />
+        )}
         {selected.size > 0 && (
           <Button
             disabled={!canEdit}
@@ -249,7 +265,7 @@ export const DictationVocabularyCard = () => {
       <List aria-busy={list.isFetching}>
         {(() => {
           const removingIds = remove.isPending
-            ? new Set(remove.variables)
+            ? new Set(remove.variables.ids)
             : null;
           return words.map((word) => (
             <ListItem key={word.id}>
@@ -277,7 +293,7 @@ export const DictationVocabularyCard = () => {
                   disabledReason={t("errors.api.forbidden")}
                   loading={removingIds !== null && removingIds.has(word.id)}
                   onClick={() => {
-                    remove.mutate([word.id]);
+                    remove.mutate({ ids: [word.id], errorOwner: "toast" });
                   }}
                   size="icon-sm"
                   tooltip={t("settings.organization.dictation.deleteWord", {
@@ -335,6 +351,9 @@ export const DictationVocabularyCard = () => {
         description={t(
           "settings.organization.dictation.deleteSelectedDescription",
         )}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("settings.organization.dictation.deleteSelectedInput", {
           number: String(selected.size),
         })}
@@ -391,8 +410,7 @@ const AddWordForm = ({
     },
   });
   const problem = wordProblem(reading.type);
-  const addDisabled =
-    !canEdit || draft.trim().length === 0 || problem !== null || full;
+  const addDisabled = !canEdit || problem !== null || full;
   const resolveAddDisabledReason = () => {
     if (!canEdit) {
       return t("errors.api.forbidden");
@@ -400,10 +418,7 @@ const AddWordForm = ({
     if (full) {
       return t("settings.organization.dictation.full");
     }
-    if (problem !== null) {
-      return t(problem);
-    }
-    return t("common.enterTerm");
+    return problem === null ? undefined : t(problem);
   };
 
   return (
@@ -443,15 +458,16 @@ const AddWordForm = ({
             </p>
           )}
         </div>
-        <Button
-          disabled={addDisabled}
-          disabledReason={resolveAddDisabledReason()}
-          loading={add.isPending}
-          size="sm"
-          type="submit"
-        >
-          {t("common.add")}
-        </Button>
+        {(draft.trim() !== "" || add.isPending) && (
+          <Button
+            disabled={addDisabled}
+            disabledReason={resolveAddDisabledReason()}
+            loading={add.isPending}
+            type="submit"
+          >
+            {t("common.add")}
+          </Button>
+        )}
       </div>
     </Form>
   );

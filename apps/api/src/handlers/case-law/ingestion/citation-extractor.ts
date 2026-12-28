@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] Only matter text opts into occurrence spans before decision-level deduplication.
+// parser-output-unchanged: [case-law-reviews] The decision section path retains its original patterns and aggregation.
 // parser-output-unchanged: [case-law-citations] Appending identifiers individually preserves their order before normalization.
 // parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
 // parser-output-unchanged: [case-law-reviews] Review extraction reads the same primary sections.
@@ -2444,10 +2446,61 @@ const citationSection = ({
   return { index, text, printed, offsets: { starts, ends } };
 };
 
+type PrintedDecisionCitation = {
+  start: number;
+  end: number;
+  citation: ExtractedCitation;
+};
+
+type ScanOptions = {
+  patterns?: readonly RegExp[];
+  occurrences?: PrintedDecisionCitation[];
+};
+
+const matchesDocketGrammar = (
+  pattern: RegExp,
+  caseNumber: string | undefined,
+) => {
+  // A bare letter run under a court's label is also how a ministry
+  // writes a file number, so the docket grammar decides whether this
+  // capture is a case number at all.
+  if (
+    CZE_GATED_PATTERNS.has(pattern) &&
+    (caseNumber === undefined ||
+      DECISION_DOCKET_GRAMMARS.CZE.parse(caseNumber) === null)
+  ) {
+    return false;
+  }
+  if (
+    pattern === PL_NSA_WSA_DOTTED_PATTERN &&
+    (caseNumber === undefined ||
+      polishAdministrativeDocketOf(foldPolishDottedRegister(caseNumber)) ===
+        null)
+  ) {
+    return false;
+  }
+  return true;
+};
+
+const printedSpan = (
+  section: ReturnType<typeof citationSection>,
+  matchStart: number,
+  matchEnd: number,
+  citationText: string,
+) => {
+  const from = section.offsets?.starts[matchStart] ?? matchStart;
+  const to = section.offsets?.ends[matchEnd] ?? matchEnd;
+  const span = section.printed.slice(from, to);
+  return {
+    printedCitation: section.offsets === undefined ? citationText : span.trim(),
+    start: from + span.length - span.trimStart().length,
+  };
+};
+
 const citationsOf = (
   sections: { index: number; text: string }[],
   language: string | undefined,
-  patterns: readonly RegExp[] = CITATION_PATTERNS,
+  { patterns = CITATION_PATTERNS, occurrences }: ScanOptions = {},
 ): ExtractedCitation[] => {
   const byKey = new Map<string, ExtractedCitation>();
   const positions = new Map<string, CitationPosition>();
@@ -2486,23 +2539,7 @@ const citationsOf = (
         });
         const { citationText, caseNumber, matchEnd } = projected;
         kioRunEnd = projected.kioRunEnd;
-        // A bare letter run under a court's label is also how a ministry
-        // writes a file number, so the docket grammar decides whether this
-        // capture is a case number at all.
-        if (
-          CZE_GATED_PATTERNS.has(pattern) &&
-          (caseNumber === undefined ||
-            DECISION_DOCKET_GRAMMARS.CZE.parse(caseNumber) === null)
-        ) {
-          continue;
-        }
-        if (
-          pattern === PL_NSA_WSA_DOTTED_PATTERN &&
-          (caseNumber === undefined ||
-            polishAdministrativeDocketOf(
-              foldPolishDottedRegister(caseNumber),
-            ) === null)
-        ) {
+        if (!matchesDocketGrammar(pattern, caseNumber)) {
           continue;
         }
         const cueGate = CUE_GATED_PATTERN_BY_PATTERN.get(pattern);
@@ -2568,15 +2605,27 @@ const citationsOf = (
           end: matchEnd,
         };
 
-        const printedCitation =
-          section.offsets === undefined
-            ? citationText
-            : section.printed
-                .slice(
-                  section.offsets.starts[match.index],
-                  section.offsets.ends[matchEnd],
-                )
-                .trim();
+        const { printedCitation, start } = printedSpan(
+          section,
+          match.index,
+          matchEnd,
+          citationText,
+        );
+        if (occurrences !== undefined) {
+          occurrences.push({
+            start,
+            end: start + printedCitation.length,
+            citation: {
+              citationText: printedCitation,
+              sectionIndex: null,
+              citedDecisionTypeHint,
+              identifierType,
+              identifierValue: caseNumber ?? printedCitation,
+              ...observed,
+            },
+          });
+          continue;
+        }
         const existing = byKey.get(dedupKey);
         if (!existing) {
           byKey.set(dedupKey, {
@@ -2632,10 +2681,63 @@ const citationsOf = (
     }
   }
 
+  if (occurrences !== undefined) {
+    return [];
+  }
   mergeCollectionCitations({ byKey, positions, sectionText });
   applyCjeuCitationGroups({ byKey, sections, language });
 
   return [...byKey.values()];
+};
+
+/** Preserve repeated mentions and their own hints before the graph folds them by identity. */
+export const locateDecisionCitations = (
+  text: string,
+): PrintedDecisionCitation[] => {
+  const section = citationSection({ index: 0, text });
+  const occurrences: PrintedDecisionCitation[] = [];
+  citationsOf([{ index: 0, text }], undefined, { occurrences });
+  // A pin applies to this printing only. The same docket elsewhere in the
+  // document can name a different opinion. Do not invent spans inside ranges.
+  const atStart = new Map(
+    occurrences.map((occurrence) => [occurrence.start, occurrence]),
+  );
+  for (const { members, ecli } of readCjeuCitationGroups(
+    section.text,
+    undefined,
+  ).groups) {
+    for (const { role, caseNumber, span } of members) {
+      if (role !== "printed") {
+        continue;
+      }
+      const { printedCitation, start } = printedSpan(
+        section,
+        span.start,
+        span.end,
+        span.text,
+      );
+      const end = start + printedCitation.length;
+      let occurrence = atStart.get(start);
+      if (occurrence === undefined) {
+        occurrence = {
+          start,
+          end,
+          citation: {
+            ...cjeuMemberCitation({ section, caseNumber, span }),
+            citationText: printedCitation,
+            sectionIndex: null,
+          },
+        };
+        occurrences.push(occurrence);
+        atStart.set(start, occurrence);
+      }
+      if (ecli !== null) {
+        occurrence.citation.identifierType = DECISION_IDENTIFIER_TYPES.ECLI;
+        occurrence.citation.identifierValue = ecli.text;
+      }
+    }
+  }
+  return occurrences;
 };
 
 /** These identities use whole decision sections for the cue and ECLI pin. */
@@ -2646,11 +2748,9 @@ export const extractContextualCitationIdentities = (
   if (!readsUsReporterCitations(country)) {
     return extractCitations([...sections], { language });
   }
-  return citationsOf(
-    [...sections],
-    language,
-    CROSS_JURISDICTION_TYPED_PATTERNS,
-  ).filter(
+  return citationsOf([...sections], language, {
+    patterns: CROSS_JURISDICTION_TYPED_PATTERNS,
+  }).filter(
     ({ identifierType }) =>
       identifierType !== DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   );

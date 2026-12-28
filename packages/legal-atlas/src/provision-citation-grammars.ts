@@ -117,6 +117,21 @@ export type LocatedGazetteCitation = {
   start: number;
 };
 
+/** One provision of a list, where it is printed: `5` of `§ 3 a 5`. */
+export type LocatedListedProvision = {
+  start: number;
+  end: number;
+  anchor: string;
+  reference: ProvisionReference;
+};
+
+/** A list of provisions and the act whose gazette number closes it. */
+export type LocatedNumberedProvisions = {
+  act: LocatedGazetteCitation;
+  /** In printed order; a range is its two printed ends. */
+  provisions: readonly LocatedListedProvision[];
+};
+
 type GazetteWork = {
   number: string;
   year: string;
@@ -216,8 +231,21 @@ type ProvisionCitationGrammarSpec<TJurisdiction extends CaseLawJurisdiction> = {
    * the last provision and is recorded, never anchored.
    */
   sentence?: SentenceSpec;
+  /**
+   * What a list closed by a gazette number is printed with (`§ 3 a 5 zákona
+   * č. 1/2000 Sb.`). A grammar without it reads no such lists.
+   */
+  numberedList?: NumberedListSpec;
   unit: ProvisionUnit;
 };
+
+type NumberedListSpec = Pick<
+  JurisdictionProfile,
+  | "actLeadIns"
+  | "andFollowingMarkers"
+  | "enumerationConnectors"
+  | "rangeConnectors"
+>;
 
 type SentenceSpec = {
   terms: readonly string[];
@@ -237,6 +265,12 @@ export type SupportedProvisionCitationGrammar<
   jurisdiction: TJurisdiction;
   locateAbbreviatedProvisions: (text: string) => LocatedProvisionCitation[];
   locateGazetteCitations: (text: string) => LocatedGazetteCitation[];
+  /**
+   * Every list of provisions directly before an act's gazette number, each
+   * provision with its own place: `§ 3 odst. 2 a 3 zákona č. 1/2000 Sb.`
+   * names subsections 2 and 3 of § 3. A single provision is a list of one.
+   */
+  locateNumberedProvisions: (text: string) => LocatedNumberedProvisions[];
   parseReference: (raw: string) => ProvisionReference | null;
   /**
    * The provisions a citation's own words name, from its first designator,
@@ -553,6 +587,58 @@ type ChainSpan = {
   depth: number;
 };
 
+type NumberedListMatchers = {
+  /** What joins two provisions; the `range` group says it is a range. */
+  joint: RegExp;
+  /** `a násl.` after the last provision. */
+  andFollowing: RegExp;
+  /** The noun that introduces the act's number, if one is printed. */
+  actLeadIn: RegExp;
+  gazette: RegExp;
+};
+
+const compileNumberedList = (
+  {
+    actLeadIns,
+    andFollowingMarkers,
+    enumerationConnectors,
+    rangeConnectors,
+  }: NumberedListSpec,
+  gazetteSource: string,
+): NumberedListMatchers => {
+  const wordEnd = String.raw`(?![\p{L}\p{N}])`;
+  const anyWord = (words: readonly string[]) =>
+    words.length === 0
+      ? "(?!)"
+      : words
+          .toSorted((left, right) => right.length - left.length)
+          .map((word) => `${spacedSpellingSource(word)}${wordEnd}`)
+          .join("|");
+  return {
+    joint: sticky(
+      `\\s*(?:(?<range>[${DASHES}]|${anyWord(rangeConnectors)})|,|${anyWord(enumerationConnectors)})\\s*`,
+    ),
+    andFollowing: sticky(`\\s+(?:${anyWord(andFollowingMarkers)})`),
+    actLeadIn: sticky(`\\s+(?:(?:${anyWord(actLeadIns)})\\s*)?`),
+    gazette: sticky(gazetteSource),
+  };
+};
+
+/** The number of `12` and of `12a`; null for a letter. */
+const leadingNumber = (value: string | null | undefined): number | null =>
+  parseIntegerToken(/^\d+/u.exec(value ?? "")?.at(0)).unwrapOr(null);
+
+/** Whether a range runs down (`§ 312 do 15`), so its end is no provision. */
+const isDescending = (
+  from: ChainElement,
+  to: ChainElement,
+  level: number,
+): boolean => {
+  const start = leadingNumber(from.values[level]);
+  const end = leadingNumber(to.values[level]);
+  return start !== null && end !== null && end < start;
+};
+
 const deepestNamed = (values: readonly (string | null)[]): number => {
   for (let index = values.length - 1; index >= 0; index -= 1) {
     if (values[index] !== null) {
@@ -580,6 +666,7 @@ export const createProvisionCitationGrammar = <
   gazette,
   jurisdiction,
   levels,
+  numberedList,
   sentence,
   unit,
 }: ProvisionCitationGrammarSpec<TJurisdiction>): SupportedProvisionCitationGrammar<TJurisdiction> & {
@@ -1095,6 +1182,10 @@ export const createProvisionCitationGrammar = <
   const gazettePattern = new RegExp(gazette.source, "giu");
   const sentenceAfter =
     sentence === undefined ? null : compileSentence(sentence);
+  const numberedListMatchers =
+    numberedList === undefined
+      ? null
+      : compileNumberedList(numberedList, gazette.source);
 
   const resolveAbbreviation = (printed: string): StatuteAbbreviation | null => {
     const normalized = normalizeUnicode(printed, "NFC");
@@ -1519,6 +1610,128 @@ export const createProvisionCitationGrammar = <
     return null;
   };
 
+  const gazetteCitationOf = (
+    match: RegExpExecArray,
+  ): LocatedGazetteCitation | null => {
+    const number = match.groups?.["number"];
+    const year = match.groups?.["year"];
+    return number === undefined || year === undefined
+      ? null
+      : {
+          eli: gazette.eli({
+            number,
+            year,
+            collection: match.groups?.["collection"],
+          }),
+          end: match.index + match[0].length,
+          jurisdiction,
+          start: match.index,
+        };
+  };
+
+  /**
+   * The elements of a list as an act's number closes it: also joined by
+   * `nebo` or as a range, past a sentence (`§ 3 odst. 1 věta první a § 5`).
+   */
+  const readListedElements = (
+    text: string,
+    index: number,
+    joint: RegExp,
+  ): ChainElement[] => {
+    const [first] = parseElement(text, index, 0, []) ?? [];
+    if (first === undefined) {
+      return [];
+    }
+    const elements = [first];
+    let previous = first;
+    for (;;) {
+      const named = sentenceAfter?.(text, previous.end) ?? null;
+      const joined = matchAt(joint, text, named?.end ?? previous.end);
+      if (joined === null) {
+        return elements;
+      }
+      const start = joined.index + joined[0].length;
+      const next = parseNext(text, start, previous);
+      const [element] = next?.elements ?? [];
+      if (next === null || element === undefined) {
+        return elements;
+      }
+      const isRange = joined.groups?.["range"] !== undefined;
+      const marker = compiledLevels[next.from]?.marker;
+      const isBare =
+        marker === undefined || matchAt(marker, text, start) === null;
+      if (
+        (isRange && isDescending(previous, element, next.from)) ||
+        // After `věta 2` a bare number may count sentences.
+        (named !== null && isBare)
+      ) {
+        return elements;
+      }
+      // `§ 6 odst. 1, písm. b)` is one provision: the comma leads deeper.
+      const isDeeper =
+        joined[0].trim() === "," &&
+        named === null &&
+        next.from > deepestNamed(previous.values);
+      if (isDeeper) {
+        elements.pop();
+      }
+      previous = isDeeper ? { ...element, start: previous.start } : element;
+      elements.push(previous);
+    }
+  };
+
+  type NumberedListReading = {
+    list: LocatedNumberedProvisions | null;
+    /** Past what was read; a list read from inside it closes the same way. */
+    end: number;
+  };
+
+  const readNumberedList = (
+    text: string,
+    index: number,
+    { joint, andFollowing, actLeadIn, gazette: number }: NumberedListMatchers,
+  ): NumberedListReading | null => {
+    const elements = readListedElements(text, index, joint);
+    const last = elements.at(-1);
+    if (last === undefined) {
+      return null;
+    }
+    const named = sentenceAfter?.(text, last.end) ?? null;
+    const following = matchAt(andFollowing, text, named?.end ?? last.end);
+    const end =
+      following === null
+        ? (named?.end ?? last.end)
+        : following.index + following[0].length;
+    const leadIn = matchAt(actLeadIn, text, end);
+    const printed =
+      leadIn === null
+        ? null
+        : matchAt(number, text, leadIn.index + leadIn[0].length);
+    const act = printed === null ? null : gazetteCitationOf(printed);
+    if (act === null) {
+      return { list: null, end };
+    }
+    const provisions: LocatedListedProvision[] = [];
+    for (const element of elements) {
+      const path = referenceOf(compiledLevels, element.values, unit);
+      if (path === null) {
+        return { list: null, end };
+      }
+      const reference = {
+        ...path,
+        sentence: sentenceAfter?.(text, element.end)?.sentence ?? null,
+        openEnded: element === last && following !== null,
+      };
+      provisions.push({
+        start: element.start,
+        end: element.end,
+        anchor: anchor(reference),
+        reference,
+      });
+    }
+    return { list: { act, provisions }, end: act.end };
+  };
+
   const gazetteInput = new RegExp(`^(?:${gazette.source})$`, "iu");
   return {
     normalizeReference: (reference) => {
@@ -1658,23 +1871,34 @@ export const createProvisionCitationGrammar = <
     locateGazetteCitations: (text) => {
       const citations: LocatedGazetteCitation[] = [];
       for (const match of text.matchAll(gazettePattern)) {
-        const number = match.groups?.["number"];
-        const year = match.groups?.["year"];
-        if (number === undefined || year === undefined) {
-          continue;
+        const citation = gazetteCitationOf(match);
+        if (citation !== null) {
+          citations.push(citation);
         }
-        citations.push({
-          eli: gazette.eli({
-            number,
-            year,
-            collection: match.groups?.["collection"],
-          }),
-          end: match.index + match[0].length,
-          jurisdiction,
-          start: match.index,
-        });
       }
       return citations;
+    },
+    locateNumberedProvisions: (text) => {
+      if (numberedListMatchers === null) {
+        return [];
+      }
+      const lists: LocatedNumberedProvisions[] = [];
+      head.lastIndex = 0;
+      for (
+        let opener = head.exec(text);
+        opener !== null;
+        opener = head.exec(text)
+      ) {
+        const read = readNumberedList(text, opener.index, numberedListMatchers);
+        if (read === null) {
+          continue;
+        }
+        head.lastIndex = read.end;
+        if (read.list !== null) {
+          lists.push(read.list);
+        }
+      }
+      return lists;
     },
     status: "supported",
     target: "hosted",
@@ -1703,16 +1927,29 @@ const spacedSpellingSource = (spelling: string): string => {
     .join("");
 };
 
-/** A date-free reader links only aliases that never name another act. */
+/**
+ * A date-free reader links only aliases that never name another act.
+ * When `citedOn` is supplied, only aliases active on that day are considered
+ * so a recodified abbreviation (such as Czech `OZ`) resolves to the act in
+ * force on `citedOn`.
+ */
 const profileAbbreviations = (
   profile: JurisdictionProfile,
   eliForWork: (work: WorkIdentifier) => string,
+  citedOn?: string,
 ) => {
   const bySpelling = new Map<
     string,
     { spelling: string; works: Map<string, string>; units: Set<SectionUnit> }
   >();
   for (const entry of profile.aliases) {
+    if (
+      citedOn !== undefined &&
+      ((entry.citedFrom !== undefined && citedOn < entry.citedFrom) ||
+        (entry.citedUntil !== undefined && citedOn >= entry.citedUntil))
+    ) {
+      continue;
+    }
     for (const spelling of entry.spellings) {
       const key = spelling.toLowerCase().replace(/\.\s+/gu, ".");
       let group = bySpelling.get(key);
@@ -1746,6 +1983,9 @@ const profileAbbreviations = (
   });
 };
 
+const czechWorkEli = ({ number, year }: WorkIdentifier) =>
+  `https://www.e-sbirka.cz/eli/cz/sb/${String(year)}/${String(number)}`;
+
 const slovakWorkEli = ({ number, year }: GazetteWork) =>
   `https://www.slov-lex.sk/eli/sk/zz/${year}/${String(parseIntegerToken(number, { sign: "unsigned" }).unwrap("Gazette numbers contain only bounded decimal digits"))}`;
 
@@ -1777,12 +2017,117 @@ const profileSentence = (
   ),
 });
 
+const CZE_PROVISION_GRAMMAR_BASE = {
+  anchors: E_SBIRKA_ANCHORS,
+  connectors: [",", String.raw`a(?=\s)`, String.raw`ve\s+spojení\s+s(?=\s)`],
+  gazette: {
+    eli: ({ number, year }) =>
+      `https://www.e-sbirka.cz/eli/cz/sb/${year}/${String(Number(number))}`,
+    identifier: ({ number, year }) =>
+      formatWorkIdentifier({
+        number: Number(number),
+        year: Number(year),
+        collection: CZ_STATUTE_COLLECTION.canonical,
+      }),
+    // Reporters (`Sb. NSS`, `Sb. rozh.`) and the treaty collection
+    // (`Sb. m. s.`) share the gazette's suffix and are not statutes.
+    source: String.raw`(?<![\p{L}\p{N}])(?:č\.\s*)?(?<number>(?=\d{0,4}[1-9])\d{1,5})\/(?<year>[1-9]\d{3})\s+(?:${CZ_STATUTE_COLLECTION.spellings
+      .toSorted((left, right) => right.length - left.length)
+      .map((spelling) => regExpEscape(spelling))
+      .join(
+        "|",
+      )})(?![\p{L}\p{N}])(?!\.?\s*(?:m\.\s*s\.|${CZE_CASE_LAW_REPORTER_SUFFIX_SOURCE}))`,
+  },
+  jurisdiction: "CZE",
+  levels: [
+    {
+      key: "section",
+      marker: "§§?",
+      value: String.raw`\d{1,4}[a-zA-Z]?`,
+    },
+    {
+      key: "subsection",
+      marker: String.raw`odst\.`,
+      value: String.raw`\d+[a-zA-Z]?`,
+    },
+    {
+      key: "letter",
+      marker: String.raw`p(?:í|i\u0301)sm\.`,
+      value: String.raw`(?<value>[a-zA-Z])[)/]?`,
+    },
+    {
+      key: "point",
+      marker: String.raw`bod(?![\p{L}])`,
+      value: String.raw`\d+`,
+    },
+  ],
+  numberedList: CZ_PROFILE,
+  sentence: profileSentence(CZ_PROFILE),
+  unit: "section",
+} satisfies Omit<ProvisionCitationGrammarSpec<"CZE">, "abbreviations">;
+
+const SVK_PROVISION_GRAMMAR_BASE = {
+  anchors: SK_PROFILE.anchor,
+  connectors: [
+    ",",
+    ...SK_PROFILE.enumerationConnectors.map(
+      (word) => `${regExpEscape(word)}(?=\\s)`,
+    ),
+    String.raw`v\s+spojení\s+s(?=\s)`,
+  ],
+  gazette: {
+    eli: slovakWorkEli,
+    identifier: ({ number, year, collection }) =>
+      formatWorkIdentifier({
+        number: parseIntegerToken(number, { sign: "unsigned" }).unwrap(
+          "Gazette numbers contain only bounded decimal digits",
+        ),
+        year: parseIntegerToken(year, { sign: "unsigned" }).unwrap(
+          "Gazette years contain four decimal digits",
+        ),
+        collection: slovakCollection(collection),
+      }),
+    source: String.raw`(?<![\p{L}\p{N}])(?:č\.\s*)?(?<number>(?=\d{0,4}[1-9])\d{1,5})\/(?<year>[1-9]\d{3})\s+(?<collection>${SK_PROFILE.collections
+      .flatMap(({ spellings }) => spellings)
+      .toSorted((left, right) => right.length - left.length)
+      .map(spacedSpellingSource)
+      .join("|")})(?![\p{L}\p{N}/]|\.+[\p{L}\p{N}/])`,
+  },
+  jurisdiction: SK_PROFILE.jurisdiction,
+  levels: [
+    {
+      key: "section",
+      marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.section)}){1,2}`,
+      value: String.raw`\d{1,4}[a-zA-Z]?`,
+    },
+    {
+      key: "subsection",
+      marker: regExpEscape(SK_PROFILE.citationTerms.subsection),
+      value: String.raw`\d+[a-zA-Z]?`,
+    },
+    {
+      key: "letter",
+      marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.letter)}|${regExpEscape(normalizeUnicode(SK_PROFILE.citationTerms.letter, "NFD"))})`,
+      value: String.raw`(?<value>[a-zA-Z])[)/]?`,
+    },
+    {
+      key: "point",
+      marker: `${regExpEscape(SK_PROFILE.citationTerms.point)}(?![\\p{L}])`,
+      value: String.raw`\d+`,
+    },
+  ],
+  numberedList: SK_PROFILE,
+  sentence: profileSentence(SK_PROFILE),
+  unit: "section",
+} satisfies Omit<ProvisionCitationGrammarSpec<"SVK">, "abbreviations">;
+
 export const PROVISION_CITATION_GRAMMARS = {
   AUT: unsupported("AUT"),
   BRA: unsupported("BRA"),
   ESP: unsupported("ESP"),
   COE: unsupported("COE"),
   CZE: createProvisionCitationGrammar({
+    ...CZE_PROVISION_GRAMMAR_BASE,
     abbreviations: [
       {
         canonicalAbbreviation: "s. ř. s.",
@@ -1790,51 +2135,6 @@ export const PROVISION_CITATION_GRAMMARS = {
         patternSource: String.raw`s\s*\.?\s*ř\s*\.?\s*s\s*\.?(?![\p{L}\p{N}])`,
       },
     ],
-    anchors: E_SBIRKA_ANCHORS,
-    connectors: [",", String.raw`a(?=\s)`, String.raw`ve\s+spojení\s+s(?=\s)`],
-    gazette: {
-      eli: ({ number, year }) =>
-        `https://www.e-sbirka.cz/eli/cz/sb/${year}/${String(Number(number))}`,
-      identifier: ({ number, year }) =>
-        formatWorkIdentifier({
-          number: Number(number),
-          year: Number(year),
-          collection: CZ_STATUTE_COLLECTION.canonical,
-        }),
-      // Reporters (`Sb. NSS`, `Sb. rozh.`) and the treaty collection
-      // (`Sb. m. s.`) share the gazette's suffix and are not statutes.
-      source: String.raw`(?<![\p{L}\p{N}])(?:č\.\s*)?(?<number>(?=\d{0,4}[1-9])\d{1,5})\/(?<year>[1-9]\d{3})\s+(?:${CZ_STATUTE_COLLECTION.spellings
-        .toSorted((left, right) => right.length - left.length)
-        .map((spelling) => regExpEscape(spelling))
-        .join(
-          "|",
-        )})(?![\p{L}\p{N}])(?!\.?\s*(?:m\.\s*s\.|${CZE_CASE_LAW_REPORTER_SUFFIX_SOURCE}))`,
-    },
-    jurisdiction: "CZE",
-    levels: [
-      {
-        key: "section",
-        marker: "§§?",
-        value: String.raw`\d{1,4}[a-zA-Z]?`,
-      },
-      {
-        key: "subsection",
-        marker: String.raw`odst\.`,
-        value: String.raw`\d+[a-zA-Z]?`,
-      },
-      {
-        key: "letter",
-        marker: String.raw`p(?:í|i\u0301)sm\.`,
-        value: String.raw`(?<value>[a-zA-Z])[)/]?`,
-      },
-      {
-        key: "point",
-        marker: String.raw`bod(?![\p{L}])`,
-        value: String.raw`\d+`,
-      },
-    ],
-    sentence: profileSentence(CZ_PROFILE),
-    unit: "section",
   }),
   EU: {
     jurisdiction: "EU",
@@ -1851,6 +2151,7 @@ export const PROVISION_CITATION_GRAMMARS = {
     readLabelProvisions: (text: string) =>
       locateEuProvisionCitations(text).map(({ reference }) => reference),
     locateGazetteCitations: () => [],
+    locateNumberedProvisions: () => [],
     gazette: {
       parse: (raw: string) => {
         const work = parseEuWorkIdentifier(raw);
@@ -1876,60 +2177,10 @@ export const PROVISION_CITATION_GRAMMARS = {
   ITA: unsupported("ITA"),
   POL: unsupported("POL"),
   SVK: createProvisionCitationGrammar({
+    ...SVK_PROVISION_GRAMMAR_BASE,
     abbreviations: profileAbbreviations(SK_PROFILE, ({ number, year }) =>
       slovakWorkEli({ number: String(number), year: String(year) }),
     ),
-    anchors: SK_PROFILE.anchor,
-    connectors: [
-      ",",
-      ...SK_PROFILE.enumerationConnectors.map(
-        (word) => `${regExpEscape(word)}(?=\\s)`,
-      ),
-      String.raw`v\s+spojení\s+s(?=\s)`,
-    ],
-    gazette: {
-      eli: slovakWorkEli,
-      identifier: ({ number, year, collection }) =>
-        formatWorkIdentifier({
-          number: parseIntegerToken(number, { sign: "unsigned" }).unwrap(
-            "Gazette numbers contain only bounded decimal digits",
-          ),
-          year: parseIntegerToken(year, { sign: "unsigned" }).unwrap(
-            "Gazette years contain four decimal digits",
-          ),
-          collection: slovakCollection(collection),
-        }),
-      source: String.raw`(?<![\p{L}\p{N}])(?:č\.\s*)?(?<number>(?=\d{0,4}[1-9])\d{1,5})\/(?<year>[1-9]\d{3})\s+(?<collection>${SK_PROFILE.collections
-        .flatMap(({ spellings }) => spellings)
-        .toSorted((left, right) => right.length - left.length)
-        .map(spacedSpellingSource)
-        .join("|")})(?![\p{L}\p{N}/]|\.+[\p{L}\p{N}/])`,
-    },
-    jurisdiction: SK_PROFILE.jurisdiction,
-    levels: [
-      {
-        key: "section",
-        marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.section)}){1,2}`,
-        value: String.raw`\d{1,4}[a-zA-Z]?`,
-      },
-      {
-        key: "subsection",
-        marker: regExpEscape(SK_PROFILE.citationTerms.subsection),
-        value: String.raw`\d+[a-zA-Z]?`,
-      },
-      {
-        key: "letter",
-        marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.letter)}|${regExpEscape(normalizeUnicode(SK_PROFILE.citationTerms.letter, "NFD"))})`,
-        value: String.raw`(?<value>[a-zA-Z])[)/]?`,
-      },
-      {
-        key: "point",
-        marker: `${regExpEscape(SK_PROFILE.citationTerms.point)}(?![\\p{L}])`,
-        value: String.raw`\d+`,
-      },
-    ],
-    sentence: profileSentence(SK_PROFILE),
-    unit: "section",
   }),
   USA: {
     jurisdiction: "USA",
@@ -1950,6 +2201,7 @@ export const PROVISION_CITATION_GRAMMARS = {
     // work-level reading would only repeat the provision: the provision
     // carries the work's ELI.
     locateGazetteCitations: () => [],
+    locateNumberedProvisions: () => [],
     gazette: {
       parse: (raw: string) => {
         if (raw.startsWith("[")) {
@@ -2007,6 +2259,67 @@ export const locateGazetteCitations = (
   text: string,
 ): LocatedGazetteCitation[] =>
   SUPPORTED_GRAMMARS.flatMap((grammar) => grammar.locateGazetteCitations(text));
+
+/** The provisions printed directly before a gazette number, in any grammar. */
+export const locateNumberedProvisions = (
+  text: string,
+): LocatedNumberedProvisions[] =>
+  SUPPORTED_GRAMMARS.flatMap((grammar) =>
+    grammar.locateNumberedProvisions(text),
+  );
+
+type DatedAbbreviatedJurisdiction = "CZE" | "SVK";
+
+const DATED_ABBREVIATED_GRAMMAR_CACHE_MAX = 16;
+const datedAbbreviatedGrammarCache = new Map<
+  string,
+  (text: string) => LocatedProvisionCitation[]
+>();
+
+const buildDatedAbbreviatedLocator = (
+  jurisdiction: DatedAbbreviatedJurisdiction,
+  citedOn: string,
+): ((text: string) => LocatedProvisionCitation[]) => {
+  if (jurisdiction === "CZE") {
+    return createProvisionCitationGrammar({
+      ...CZE_PROVISION_GRAMMAR_BASE,
+      abbreviations: profileAbbreviations(CZ_PROFILE, czechWorkEli, citedOn),
+    }).locateAbbreviatedProvisions;
+  }
+  return createProvisionCitationGrammar({
+    ...SVK_PROVISION_GRAMMAR_BASE,
+    abbreviations: profileAbbreviations(
+      SK_PROFILE,
+      ({ number, year }) =>
+        slovakWorkEli({ number: String(number), year: String(year) }),
+      citedOn,
+    ),
+  }).locateAbbreviatedProvisions;
+};
+
+/**
+ * Locate abbreviated statutory provisions using the admitted profile's full
+ * alias table active on `citedOn` (e.g. `OZ`, `ZP`, `o. s. ř.`, `s. ř. s.`).
+ * Leaves `PROVISION_CITATION_GRAMMARS` unchanged for corpus decision parsing.
+ */
+export const locateDatedAbbreviatedProvisions = (
+  jurisdiction: DatedAbbreviatedJurisdiction,
+  text: string,
+  citedOn: string,
+): LocatedProvisionCitation[] => {
+  const key = `${jurisdiction}:${citedOn}`;
+  let locate = datedAbbreviatedGrammarCache.get(key);
+  if (locate === undefined) {
+    if (
+      datedAbbreviatedGrammarCache.size >= DATED_ABBREVIATED_GRAMMAR_CACHE_MAX
+    ) {
+      datedAbbreviatedGrammarCache.clear();
+    }
+    locate = buildDatedAbbreviatedLocator(jurisdiction, citedOn);
+    datedAbbreviatedGrammarCache.set(key, locate);
+  }
+  return locate(text);
+};
 
 /**
  * How a jurisdiction's provision references read back to a lawyer: the

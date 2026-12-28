@@ -634,3 +634,52 @@ test.each([
     ).toMatchObject([{ source, evidenceSpan: { start, end } }]);
   },
 );
+
+describe("a list closed by a gazette number", () => {
+  test.each([
+    ["§ 3 a 5 zákona č. 1/2000 Sb.", ["par_3", "par_5"]],
+    [
+      "§ 3 odst. 2 a 3, § 5 vyhl. č. 1/2000 Sb.",
+      ["par_3-odst_2", "par_3-odst_3", "par_5"],
+    ],
+    // A range is its two printed ends.
+    ["§ 3 až 5 zákona č. 1/2000 Sb.", ["par_3", "par_5"]],
+    [
+      "§ 3 písm. a) nebo b) zákona č. 1/2000 Sb.",
+      ["par_3-pism_a", "par_3-pism_b"],
+    ],
+    // A comma may lead to a deeper level of the same provision.
+    [
+      "§ 6 odst. 1, písm. b/ a c/ zákona č. 1/2000 Sb.",
+      ["par_6-odst_1-pism_b", "par_6-odst_1-pism_c"],
+    ],
+    [
+      "§ 3 odst. 1 věta první a § 5 zákona č. 1/2000 Sb.",
+      ["par_3-odst_1", "par_5"],
+    ],
+    // `5` may be another sentence.
+    ["§ 3 odst. 1 věta 2 a 5 zákona č. 1/2000 Sb.", []],
+    // What runs down is no range, and `ve spojení s` joins two acts' provisions.
+    ["§ 12 do 5 zákona č. 1/2000 Sb.", []],
+    ["§ 3 ve spojení s § 5 zákona č. 1/2000 Sb.", ["par_5"]],
+    ["§ 3 a § 5, zákon č. 1/2000 Sb.", []],
+    ["§ 3 a § 5 a zákon č. 1/2000 Sb.", []],
+  ])("%s", (text, expected) => {
+    expect(
+      czech
+        .locateNumberedProvisions(text)
+        .flatMap(({ provisions }) => provisions.map(({ anchor }) => anchor)),
+    ).toEqual(expected);
+  });
+
+  test("the last provision keeps the sentence and the open end printed after it", () => {
+    const last = (text: string) =>
+      czech.locateNumberedProvisions(text).at(0)?.provisions.at(-1)?.reference;
+    expect(last("§ 3 a § 5 věta druhá zákona č. 1/2000 Sb.")?.sentence).toBe(
+      "2",
+    );
+    expect(last("§ 3 a § 5 a násl. zákona č. 1/2000 Sb.")?.openEnded).toBe(
+      true,
+    );
+  });
+});

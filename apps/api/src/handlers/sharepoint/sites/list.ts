@@ -60,9 +60,9 @@ const listSharepointSitesHandler = createSafeRootHandler(
         safeDb,
         recordAuditEvent,
         signal: request.signal,
-        call: async (accessToken) =>
+        call: async (graphAccess) =>
           await listSharepointSites({
-            accessToken,
+            graphAccess,
             search: query.search ?? null,
             cursor: query.cursor ?? null,
           }),

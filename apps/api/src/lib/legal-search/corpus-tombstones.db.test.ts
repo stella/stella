@@ -17,10 +17,14 @@ import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import type { PackedCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
   CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS,
+  tombstoneAnswer,
+} from "@/api/lib/legal-search/corpus-tombstone-answer";
+import {
   corpusTombstoneReaderForTx,
   prefetchCorpusTombstones,
   primedCorpusTombstoneReader,
 } from "@/api/lib/legal-search/corpus-tombstones";
+import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -109,7 +113,7 @@ test("the reader role may read the denial and may not write one", async () => {
 
   // Refusing to serve is a read; recording the refusal is not something the
   // serving role may do.
-  expect(refusal).not.toBeNull();
+  expect(getPgErrorCode(refusal)).toBe(PG_ERROR.INSUFFICIENT_PRIVILEGE);
 });
 
 test("a hydration asks once for every address it is about to read", async () => {
@@ -188,7 +192,7 @@ test.each(["older", "newer"] as const)(
     setSystemTime(startedAt);
     const reader = primedCorpusTombstoneReader({
       locations: [live],
-      denied: new Set(),
+      denied: tombstoneAnswer([], startedAt.getTime()),
       read: async (locations) => {
         asked.push([...locations]);
         const request = locations.includes(live) ? "older" : "newer";
@@ -220,7 +224,7 @@ test("a refresh that outlives the reuse window cannot prime the next read", asyn
   let reads = 0;
   const reader = primedCorpusTombstoneReader({
     locations: [address],
-    denied: new Set(),
+    denied: tombstoneAnswer([], startedAt.getTime()),
     read: async () => {
       reads += 1;
       return reads === 1 ? await slow.promise : new Set([address]);
@@ -247,7 +251,7 @@ test("a mixed read retains its primed denials while looking up another member", 
   let reads = 0;
   const reader = primedCorpusTombstoneReader({
     locations: [refused],
-    denied: new Set([refused]),
+    denied: tombstoneAnswer([refused], startedAt.getTime()),
     read: async () => {
       reads += 1;
       return reads === 1 ? await slow.promise : new Set<string>();

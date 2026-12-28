@@ -8,6 +8,7 @@ import { cn } from "@stll/ui/utils";
 
 import { CopyControl } from "@/components/copy-control";
 import { env } from "@/env";
+import { useFormatter } from "@/i18n/formatting-context";
 import { browserAuthBaseUrl } from "@/lib/api-url";
 import { SsoOrganizationLinePending } from "@/routes/_protected.settings/-organization.sso.pending";
 
@@ -18,9 +19,6 @@ import { SsoOrganizationLinePending } from "@/routes/_protected.settings/-organi
  * provider, Set up SCIM, Test sign-in, Remove, Approve) at `sm`; a value's
  * Copy at `xs`; a link inside running text at `inline`.
  */
-
-/** The query the SSO settings page reads and every mutation refreshes. */
-export const SSO_SETTINGS_QUERY_KEY = ["org-sso-settings"] as const;
 
 /** The origin Better Auth answers on in this deployment. */
 export const ssoAuthOrigin = (): string => browserAuthBaseUrl();
@@ -93,6 +91,19 @@ export const CopyValueField = ({ label, note, value }: CopyValueFieldProps) => (
     </div>
   </div>
 );
+
+/** Under a settings list that has more entries than the page shows. */
+export const SsoListTruncated = ({ shown }: { shown: number }) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  return (
+    <p className="text-muted-foreground text-sm">
+      {t("common.listTruncated", {
+        count: format.number(shown),
+      })}
+    </p>
+  );
+};
 
 type WizardStepProps = {
   /** The step's content: its guide, fields and values. */

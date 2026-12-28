@@ -140,6 +140,9 @@ export const CAPABILITY_CACHE_EXCLUSIONS = [
   "!apps/api/src/**/*.test.tsx",
   "!packages/*/src/**/*.test.ts",
   "!packages/*/src/**/*.test.tsx",
+  // The CLI runtime is derived from the same catalog and never feeds it. A
+  // tree without a repository of its own has no ignore rules to skip it.
+  ...CI_GENERATED_OUTPUTS.cliRuntime.map((file) => `!${file}` as const),
 ] as const;
 
 // Everything the in-memory catalog's handler graph can read keys the cache.
@@ -152,7 +155,7 @@ export const CAPABILITY_RUNTIME_INPUTS = [
   "packages/api-contract/assets/**",
   "packages/pdf-engine/generated/**",
   "packages/pdf-engine/editor/generated/**",
-  "packages/pdf-engine/lines.ts",
+  "packages/pdf-engine/*.ts",
   "packages/catalogue/entries/**",
   "packages/skills/blueprints/**",
   "packages/skills/skills/**",

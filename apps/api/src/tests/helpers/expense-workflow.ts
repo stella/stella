@@ -1,6 +1,12 @@
 import { and, eq } from "drizzle-orm";
 
-import { BILLING_STATUS, entities, expenses } from "@/api/db/schema";
+import {
+  auditLogs,
+  BILLING_STATUS,
+  entities,
+  expenses,
+  workspaces,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import {
@@ -13,6 +19,7 @@ const seedExpenses = async ({
   organizationId,
   workspaceId,
   userId,
+  memberId,
   scopedRead,
   readEvents,
   context,
@@ -78,7 +85,56 @@ const seedExpenses = async ({
         events: await readEvents(tx),
       };
     });
-  return { context, read, expenseId, neighborId, userId, draft };
+  /** What the history says changed on an expense, which may be gone by now. */
+  const recordedChanges = async (id: typeof expenseId) =>
+    await scopedRead(
+      async (tx) =>
+        await tx
+          .select({ changes: auditLogs.changes })
+          .from(auditLogs)
+          .where(eq(auditLogs.resourceId, id)),
+    );
+  /** `updatedAt` as the list gives it to whoever reads the expense now. */
+  const versionOf = async (id: typeof expenseId) => {
+    const [row] = await db
+      .select({ updatedAt: expenses.updatedAt })
+      .from(expenses)
+      .where(eq(expenses.id, id));
+    return row?.updatedAt?.toISOString() ?? null;
+  };
+  const makeMemberLead = async () => {
+    await db
+      .update(workspaces)
+      .set({ leadUserId: memberId })
+      .where(eq(workspaces.id, workspaceId));
+  };
+  const approve = async (id: typeof expenseId) => {
+    await db
+      .update(expenses)
+      .set({ status: BILLING_STATUS.APPROVED })
+      .where(eq(expenses.id, id));
+  };
+  const recordAsMember = async () => {
+    const id = createSafeId<"expense">();
+    await db
+      .insert(expenses)
+      .values({ ...draft, id, userId: memberId, workspaceId, organizationId });
+    return id;
+  };
+  return {
+    context,
+    read,
+    recordAsMember,
+    expenseId,
+    neighborId,
+    userId,
+    memberId,
+    draft,
+    makeMemberLead,
+    approve,
+    recordedChanges,
+    versionOf,
+  };
 };
 
 export const withExpenseWorkflow = async (

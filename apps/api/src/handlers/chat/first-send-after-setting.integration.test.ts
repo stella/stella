@@ -28,8 +28,12 @@ import {
   createTestHandlerContext,
   createTestOrgAISettingsGetter,
 } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -80,7 +84,8 @@ const streamChatMock = createChatStreamMock();
 const sendMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: async () => undefined,
+  announceCommentsChange: () => undefined,
+  flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: async () => {
     const close = async () => undefined;
     return {
@@ -90,7 +95,7 @@ const sendMessage = createSendMessage({
         closeClients: close,
         sourceTools: {},
       }),
-      tools: {},
+      tools: asTestConnectorTools({}),
     };
   },
   loadWebSearchProviders: async () => ({
@@ -223,7 +228,7 @@ const send = async ({
     ...(activeSkill === undefined ? {} : { activeSkill }),
     contextMatterIds,
     message,
-    runId: `run-${message.id}`,
+    runId: webChatRunId(),
     sendMode: CHAT_SEND_MODE.rawOverride,
     threadId,
   };

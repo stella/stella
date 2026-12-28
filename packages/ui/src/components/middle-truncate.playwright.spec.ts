@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import fc from "fast-check";
 
 const fixturePath = "/src/components/fixtures/middle-truncate.fixture.html";
 
@@ -14,7 +15,9 @@ const openFixture = async (page: Page, query = "") => {
     });
   });
   await page.goto(`${fixturePath}${query}`, { waitUntil: "domcontentloaded" });
-  await expect(page.locator("[data-slot=middle-truncate]")).toBeVisible();
+  await expect(
+    page.locator("[data-slot=middle-truncate]").first(),
+  ).toBeVisible();
 };
 
 const setFrameWidth = async (page: Page, width: number) =>
@@ -118,17 +121,19 @@ for (const rtl of [false, true]) {
 
 /**
  * How far the tail's trailing end (the extension) sits inside the root's
- * clip; negative when the root cuts it off.
+ * clip, negative when the root cuts it off, and whether the text alone would
+ * fill more than the root.
  */
 const measureTailEnd = async (page: Page) =>
   await page.locator("[data-slot=middle-truncate]").evaluate((root) => {
-    const tail = root.children[1];
-    if (!(tail instanceof HTMLElement)) {
+    const tailText =
+      root.lastElementChild?.firstElementChild?.firstElementChild;
+    if (!(tailText instanceof HTMLElement)) {
       return null;
     }
-    const rtl = getComputedStyle(root).direction === "rtl";
+    const rtl = getComputedStyle(tailText).direction === "rtl";
     const rootBox = root.getBoundingClientRect();
-    const tailBox = tail.getBoundingClientRect();
+    const tailBox = tailText.getBoundingClientRect();
     return {
       inside: rtl ? tailBox.left - rootBox.left : rootBox.right - tailBox.right,
       tailWider: tailBox.width > rootBox.width,
@@ -163,4 +168,149 @@ test("keeps the full value as the text and accessible name", async ({
   const cut = await measureCut(page);
   expect(cut?.overflowing).toBe(true);
   expect(cut?.text).toBe("Smlouva o dílo – revize klienta.docx");
+});
+
+const latinWord = fc.constantFrom(
+  "Agreement",
+  "revize",
+  "v3",
+  "2026",
+  "Příloha",
+  "a",
+  "klienta👩‍⚖️",
+);
+const arabicWord = fc.constantFrom("عقد", "العميل", "النهائي", "مراجعة");
+const separator = fc.constantFrom(" ", "_", "-", " – ");
+const extension = fc.constantFrom(".docx", ".pdf", ".tar.gz", "");
+
+const nameOf = (word: fc.Arbitrary<string>) =>
+  fc
+    .tuple(
+      word,
+      fc.array(fc.tuple(separator, word), { maxLength: 6 }),
+      extension,
+    )
+    .map(
+      ([first, rest, end]) =>
+        `${first}${rest.map((part) => part.join("")).join("")}${end}`,
+    );
+
+const NAMES = [
+  "Share_Acquisition_Agreement.pdf",
+  "عقد-klienta-final.docx",
+  "عقد الخدمات 20261223",
+  ...fc.sample(
+    fc.oneof(
+      nameOf(latinWord),
+      nameOf(arabicWord),
+      nameOf(fc.oneof(latinWord, arabicWord)),
+    ),
+    { seed: 20_261_223, numRuns: 80 },
+  ),
+].filter((name, index, all) => all.indexOf(name) === index);
+
+/**
+ * What each name breaks at the widths its frames have now: the ellipsis shows
+ * exactly when the name does not fit, inside the box, and the name's last
+ * character is never cut.
+ */
+const brokenNames = async (page: Page) =>
+  await page.locator("[data-slot=middle-truncate]").evaluateAll((roots) =>
+    roots.flatMap((root) => {
+      const texts: Text[] = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        if (walker.currentNode instanceof Text) {
+          texts.push(walker.currentNode);
+        }
+      }
+      const frame = root.parentElement;
+      const last = texts.at(-1);
+      const tail = root.lastElementChild;
+      const clip = tail?.firstElementChild;
+      if (last === undefined || frame === null || !tail || !clip) {
+        return [`${root.textContent}: not measurable`];
+      }
+      const range = document.createRange();
+      let fullWidth = 0;
+      for (const text of texts) {
+        range.selectNodeContents(text);
+        fullWidth += range.getBoundingClientRect().width;
+      }
+      const box = root.getBoundingClientRect();
+      const overflow = fullWidth - frame.getBoundingClientRect().width;
+      const describe = (fault: string) =>
+        `${root.textContent} at ${String(frame.clientWidth)}px: ${fault}`;
+      const faults: string[] = [];
+
+      // The ellipsis opens the tail, on the side the tail starts at.
+      const { content } = getComputedStyle(tail, "::before");
+      const hasEllipsis = content.includes("…");
+      const tailBox = tail.getBoundingClientRect();
+      const clipBox = clip.getBoundingClientRect();
+      const [from, to] =
+        getComputedStyle(tail).direction === "rtl"
+          ? [clipBox.right, tailBox.right]
+          : [tailBox.left, clipBox.left];
+      if (overflow > 1) {
+        if (!hasEllipsis || to - from < 1) {
+          faults.push(describe("cut without an ellipsis"));
+        }
+        if (from < box.left - 1 || to > box.right + 1) {
+          faults.push(describe("the ellipsis is outside the box"));
+        }
+      } else if (overflow < 0 && hasEllipsis) {
+        faults.push(describe("an ellipsis on a whole name"));
+      }
+
+      const graphemes = Array.from(
+        new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
+          last.data,
+        ),
+      );
+      range.setStart(last, graphemes.at(-1)?.index ?? 0);
+      range.setEnd(last, last.length);
+      const end = range.getBoundingClientRect();
+      if (
+        end.left < Math.max(box.left, clipBox.left) - 1 ||
+        end.right > Math.min(box.right, clipBox.right) + 1
+      ) {
+        faults.push(describe("the end is cut"));
+      }
+
+      const [first] = texts;
+      if (first !== undefined && first !== last) {
+        range.selectNodeContents(first);
+        const head = range.getBoundingClientRect();
+        range.selectNodeContents(last);
+        if (Math.abs(head.bottom - range.getBoundingClientRect().bottom) > 1) {
+          faults.push(describe("the parts stand on different lines"));
+        }
+      }
+      return faults;
+    }),
+  );
+
+test("a cut name always shows its ellipsis and its end", async ({ page }) => {
+  const query = new URLSearchParams(NAMES.map((name) => ["name", name]));
+  await openFixture(page, `?${query.toString()}`);
+  await expect(page.locator("[data-slot=middle-truncate]")).toHaveCount(
+    NAMES.length,
+  );
+  for (const width of [420, 260, 200, 160, 130, 112, 96, 80, 64, 52, 40]) {
+    await page.getByTestId("frame").evaluateAll(async (frames, inlineSize) => {
+      for (const frame of frames) {
+        if (frame instanceof HTMLElement) {
+          frame.style.inlineSize = `${String(inlineSize)}px`;
+        }
+      }
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      });
+    }, width);
+    await expect.poll(async () => await brokenNames(page)).toEqual([]);
+  }
+  await expect(page.locator("html")).not.toHaveAttribute("data-test-error");
 });

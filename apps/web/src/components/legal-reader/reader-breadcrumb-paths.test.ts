@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 
 import { headingPathsByAnchor } from "@stll/legal-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER, OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { readerBreadcrumbPaths } from "./reader-breadcrumb-paths";
 
@@ -85,4 +87,70 @@ test("reader breadcrumb binds repeated sibling titles to their own jump anchors"
     "root",
     "second",
   ]);
+});
+
+test("reader breadcrumb marks only known gaps with an ellipsis and preserves other signs", () => {
+  const sample: readonly Block[] = [
+    {
+      id: "h-gap",
+      anchorId: "h-gap",
+      type: "heading",
+      level: 1,
+      plainText: `Part I ${OBJECT_SIGN}`,
+      inlines: [
+        { type: "text", text: "Part I " },
+        textGapInline({ kind: "table" }),
+      ],
+    },
+    {
+      id: "h-img",
+      anchorId: "h-img",
+      type: "heading",
+      level: 2,
+      plainText: `§ 1 ${OBJECT_SIGN}`,
+      inlines: [{ type: "text", text: "§ 1 " }, IMAGE_PLACEHOLDER],
+    },
+    {
+      id: "p-1",
+      anchorId: "p-1",
+      type: "paragraph",
+      plainText: "Body",
+      inlines: [{ type: "text", text: "Body" }],
+    },
+  ];
+  const { headings, paths } = readerBreadcrumbPaths(sample);
+  expect(headings.map(({ title }) => title)).toEqual([
+    "Part I […]",
+    `§ 1 ${OBJECT_SIGN}`,
+  ]);
+  expect(paths.get("p-1")?.map(({ title }) => title)).toEqual([
+    "Part I […]",
+    `§ 1 ${OBJECT_SIGN}`,
+  ]);
+});
+
+test("a passage keeps the heading above it when a later heading shares its anchor", () => {
+  const part = (title: string): Block => ({
+    id: title,
+    anchorId: "part",
+    type: "heading",
+    level: 1,
+    plainText: title,
+    inlines: [{ type: "text", text: title }],
+  });
+  const body = (anchorId: string): Block => ({
+    id: anchorId,
+    anchorId,
+    type: "paragraph",
+    plainText: "Body",
+    inlines: [{ type: "text", text: "Body" }],
+  });
+  const { paths } = readerBreadcrumbPaths([
+    part("Part I"),
+    body("p-1"),
+    part("Part II"),
+    body("p-2"),
+  ]);
+  expect(paths.get("p-1")).toEqual([{ anchorId: "part", title: "Part I" }]);
+  expect(paths.get("p-2")).toEqual([{ anchorId: "part", title: "Part II" }]);
 });

@@ -46,14 +46,13 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import type { ViewLayoutType } from "@/lib/api-contract";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { isCapabilityActionVisible } from "@/lib/organization/feature-access/action-capabilities.logic";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
 import {
   CapabilityAction,
   useActionCapabilities,
 } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
-import { createUuid } from "@/lib/uuid";
 import { useCreateView } from "@/lib/workspaces/mutations/views";
 import type { WorkspaceViewTemplate } from "@/lib/workspaces/queries/view-templates";
 import { viewTemplatesOptions } from "@/lib/workspaces/queries/view-templates";
@@ -97,7 +96,9 @@ export const TemplatePickerDialog = ({
     select: (ctx) => ctx.user.id,
   });
   const canDeleteTemplate = usePermissions({ view: ["delete"] });
-  const verificationCapabilities = useActionCapabilities("verification");
+  const verificationCapabilities = useActionCapabilities({
+    capability: "verification",
+  });
   const [previewLayout, setPreviewLayout] = useState<ViewLayoutType | null>(
     null,
   );
@@ -140,7 +141,6 @@ export const TemplatePickerDialog = ({
     );
     createView.mutate(
       {
-        id: createUuid(),
         name: template.name,
         layout: template.layout,
         templateProperties: template.templateProperties,
@@ -154,9 +154,6 @@ export const TemplatePickerDialog = ({
             detached(startWorkflow(), "template-picker-dialog.start-workflow");
           }
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToCreateView"));
-        },
       },
     );
   };
@@ -164,7 +161,6 @@ export const TemplatePickerDialog = ({
   const createAvt = (settled: () => void) => {
     createView.mutate(
       {
-        id: createUuid(),
         name: t("workspaces.views.layouts.avt"),
         layout: EMPTY_AVT_LAYOUT,
       },
@@ -173,9 +169,6 @@ export const TemplatePickerDialog = ({
         onSuccess: (view) => {
           onCreated(view.id);
           onOpenChange(false);
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToCreateView"));
         },
       },
     );
@@ -200,9 +193,6 @@ export const TemplatePickerDialog = ({
             title: t("workspaces.views.templates.deleted"),
             type: "success",
           });
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToDeleteTemplate"));
         },
       },
     );
@@ -352,11 +342,11 @@ const TemplateRow = ({
   onPreview,
 }: TemplateRowProps) => {
   const t = useTranslations();
-  const capability = template.templateProperties.some(
+  const action: ActionDescriptor = template.templateProperties.some(
     (property) => property.createIfMissing && property.tool.type === "ai-model",
   )
-    ? "ai"
-    : null;
+    ? { capability: "ai", actionKind: "workflow.start" }
+    : { capability: null };
   const Icon = layoutIcons[template.layoutType];
 
   return (
@@ -367,7 +357,7 @@ const TemplateRow = ({
       onMouseEnter={onPreview}
     >
       <Icon className="text-muted-foreground size-4 shrink-0" />
-      <CapabilityAction action={{ capability }} surface="control">
+      <CapabilityAction action={action} surface="control">
         {(capabilityProps) => (
           <Button
             className="flex min-w-0 flex-1"
@@ -388,7 +378,7 @@ const TemplateRow = ({
           pending={isPending}
         />
       )}
-      <CapabilityAction action={{ capability }} surface="control">
+      <CapabilityAction action={action} surface="control">
         {(capabilityProps) => (
           <Button
             disabled={isPending}

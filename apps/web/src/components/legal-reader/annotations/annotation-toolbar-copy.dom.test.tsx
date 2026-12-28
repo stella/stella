@@ -137,7 +137,7 @@ test("native copy confirms only for a selection inside the reader", async () => 
   await act(async () => {
     document.dispatchEvent(new Event("copy", { bubbles: true }));
   });
-  expect(view.getByRole("button", { name: "Copied" })).toBeTruthy();
+  expect(view.getAllByText("Copied").length).toBeGreaterThan(0);
 
   await act(async () => cleanup());
   const outsideView = await mountToolbar();
@@ -153,7 +153,7 @@ test("native copy confirms only for a selection inside the reader", async () => 
   await act(async () => {
     document.dispatchEvent(new Event("copy", { bubbles: true }));
   });
-  expect(outsideView.queryByRole("button", { name: "Copied" })).toBeNull();
+  expect(outsideView.queryByText("Copied")).toBeNull();
 
   // Back on the reader's words, the bar carries no confirmation over.
   const inside = outsideView.getByText(SELECTED_TEXT).firstChild;
@@ -166,7 +166,7 @@ test("native copy confirms only for a selection inside the reader", async () => 
   await act(async () => document.dispatchEvent(new Event("selectionchange")));
 
   expect(await outsideView.findByRole("button", { name: "Copy" })).toBeTruthy();
-  expect(outsideView.queryByRole("button", { name: "Copied" })).toBeNull();
+  expect(outsideView.queryByText("Copied")).toBeNull();
 });
 
 test("a new selection clears a native copy's confirmation", async () => {
@@ -174,11 +174,11 @@ test("a new selection clears a native copy's confirmation", async () => {
   await act(async () => {
     document.dispatchEvent(new Event("copy", { bubbles: true }));
   });
-  expect(view.getByRole("button", { name: "Copied" })).toBeTruthy();
+  expect(view.getAllByText("Copied").length).toBeGreaterThan(0);
 
   await act(async () => document.dispatchEvent(new Event("selectionchange")));
 
-  expect(view.queryByRole("button", { name: "Copied" })).toBeNull();
+  expect(view.queryByText("Copied")).toBeNull();
 });
 
 test("a copy format confirms in place without a success toast", async () => {
@@ -189,10 +189,10 @@ test("a copy format confirms in place without a success toast", async () => {
   const toast = spyOn(stellaToast, "add");
   const view = await mountToolbar();
 
-  fireEvent.click(view.getByRole("button", { name: "Copy" }));
+  fireEvent.click(view.getByRole("button", { name: "Copy formats" }));
   fireEvent.click(view.getByRole("button", { name: "Text only" }));
 
-  await view.findByRole("button", { name: "Copied" });
+  await view.findAllByText("Copied");
   expect(toast).not.toHaveBeenCalled();
   toast.mockRestore();
 });
@@ -205,11 +205,11 @@ test("a failed copy reports the error without confirming", async () => {
   const toast = spyOn(stellaToast, "add").mockReturnValue("error-toast");
   const view = await mountToolbar();
 
-  fireEvent.click(view.getByRole("button", { name: "Copy" }));
+  fireEvent.click(view.getByRole("button", { name: "Copy formats" }));
   fireEvent.click(view.getByRole("button", { name: "Text only" }));
 
   await waitFor(() => expect(toast).toHaveBeenCalled());
-  expect(view.queryByRole("button", { name: "Copied" })).toBeNull();
+  expect(view.queryByText("Copied")).toBeNull();
   toast.mockRestore();
 });
 
@@ -220,12 +220,13 @@ test("picking a copy format returns focus to the copy trigger", async () => {
   });
   const view = await mountToolbar();
 
-  fireEvent.click(view.getByRole("button", { name: "Copy" }));
+  fireEvent.click(view.getByRole("button", { name: "Copy formats" }));
   const option = view.getByRole("button", { name: "Text only" });
   option.focus();
   fireEvent.click(option);
 
-  const trigger = await view.findByRole("button", { name: "Copied" });
+  await view.findAllByText("Copied");
+  const trigger = view.getByRole("button", { name: "Copy" });
   expect(document.activeElement).toBe(trigger);
 });
 
@@ -237,7 +238,7 @@ test("a copy that settles after the selection changed does not confirm", async (
   });
   const view = await mountToolbar();
 
-  fireEvent.click(view.getByRole("button", { name: "Copy" }));
+  fireEvent.click(view.getByRole("button", { name: "Copy formats" }));
   fireEvent.click(view.getByRole("button", { name: "Text only" }));
   await act(async () => document.dispatchEvent(new Event("selectionchange")));
   await act(async () => {
@@ -245,7 +246,7 @@ test("a copy that settles after the selection changed does not confirm", async (
     await pending.promise;
   });
 
-  expect(view.queryByRole("button", { name: "Copied" })).toBeNull();
+  expect(view.queryByText("Copied")).toBeNull();
   expect(view.getByRole("button", { name: "Copy" })).toBeTruthy();
 });
 
@@ -256,10 +257,62 @@ test("a new selection clears the previous copy's confirmation", async () => {
   });
   const view = await mountToolbar();
 
-  fireEvent.click(view.getByRole("button", { name: "Copy" }));
+  fireEvent.click(view.getByRole("button", { name: "Copy formats" }));
   fireEvent.click(view.getByRole("button", { name: "Text only" }));
-  await view.findByRole("button", { name: "Copied" });
+  await view.findAllByText("Copied");
   await act(async () => document.dispatchEvent(new Event("selectionchange")));
 
-  expect(view.queryByRole("button", { name: "Copied" })).toBeNull();
+  expect(view.queryByText("Copied")).toBeNull();
+});
+
+const recordCopies = () => {
+  const copied: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      write: async (items: ClipboardItem[]) => {
+        for (const item of items) {
+          copied.push(await (await item.getType("text/plain")).text());
+        }
+      },
+      writeText: async (text: string) => {
+        copied.push(text);
+      },
+    },
+  });
+  return copied;
+};
+
+test("Copy copies the quotation with its citation and keeps the selection", async () => {
+  const copied = recordCopies();
+  const view = await mountToolbar();
+  const selected = document.getSelection()?.toString();
+
+  fireEvent.click(view.getByRole("button", { name: "Copy" }));
+
+  await view.findAllByText("Copied");
+  // The word on the button stays, so nothing beside it moves.
+  expect(view.getByRole("button", { name: "Copy" }).textContent).toContain(
+    "Copy",
+  );
+  expect(copied).toHaveLength(1);
+  expect(copied.at(0)).toStartWith("„");
+  expect(copied.at(0)?.length).toBeGreaterThan((selected?.length ?? 0) + 2);
+  expect(document.getSelection()?.toString()).toBe(selected);
+  expect(view.queryByRole("button", { name: "Text only" })).toBeNull();
+});
+
+test("the chevron opens the formats and copies nothing", async () => {
+  const copied = recordCopies();
+  const view = await mountToolbar();
+  const chevron = view.getByRole("button", { name: "Copy formats" });
+  expect(chevron.getAttribute("aria-expanded")).toBe("false");
+
+  fireEvent.click(chevron);
+
+  expect(chevron.getAttribute("aria-expanded")).toBe("true");
+  expect(view.getByRole("button", { name: "Text only" })).toBeTruthy();
+  fireEvent.click(chevron);
+  expect(view.queryByRole("button", { name: "Text only" })).toBeNull();
+  expect(copied).toEqual([]);
 });

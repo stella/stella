@@ -1,7 +1,12 @@
 import { panic } from "better-result";
 import { eq } from "drizzle-orm";
 
-import { parsePlainDate, Temporal } from "@stll/time";
+import {
+  timeEntryDateLimits,
+  timeEntryDateRefusal,
+  timePeriodRefusal,
+} from "@stll/api-contract/time-entry-date";
+import type { TimeEntryDateRefusal } from "@stll/api-contract/time-entry-date";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
@@ -13,6 +18,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { orderTimePolicyBeforeTimers } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 export const DEFAULT_TIME_POLICY = {
@@ -29,35 +35,38 @@ export type TimePolicy = {
   timeNarrativeRequired: boolean;
 };
 
+/** The settings a time policy is read from. */
+export const TIME_POLICY_COLUMNS = {
+  timeMinimumUnitMinutes: true,
+  timeEditWindowDays: true,
+  timeLockedThroughMonth: true,
+  timeNarrativeRequired: true,
+} as const;
+
+const readTimePolicyOnTx = async (
+  tx: Pick<Transaction, "query">,
+  organizationId: SafeId<"organization">,
+): Promise<TimePolicy> =>
+  toTimePolicy(
+    await tx.query.organizationSettings.findFirst({
+      where: { organizationId: { eq: organizationId } },
+      columns: TIME_POLICY_COLUMNS,
+    }),
+  );
+
 export const readTimePolicy = async ({
   safeDb,
   organizationId,
 }: {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
-}) => {
-  const row = await safeDb((tx) =>
-    tx.query.organizationSettings.findFirst({
-      where: { organizationId: { eq: organizationId } },
-      columns: {
-        timeMinimumUnitMinutes: true,
-        timeEditWindowDays: true,
-        timeLockedThroughMonth: true,
-        timeNarrativeRequired: true,
-      },
-    }),
-  );
-  return row.map(toTimePolicy);
-};
+}) => await safeDb(async (tx) => await readTimePolicyOnTx(tx, organizationId));
 
 type TimePolicySettings = Pick<
   typeof organizationSettings.$inferSelect,
-  | "timeMinimumUnitMinutes"
-  | "timeEditWindowDays"
-  | "timeLockedThroughMonth"
-  | "timeNarrativeRequired"
+  keyof typeof TIME_POLICY_COLUMNS
 >;
-const toTimePolicy = (settings: TimePolicySettings | undefined) => ({
+export const toTimePolicy = (settings: TimePolicySettings | undefined) => ({
   timeMinimumUnitMinutes:
     settings?.timeMinimumUnitMinutes ??
     DEFAULT_TIME_POLICY.timeMinimumUnitMinutes,
@@ -69,11 +78,15 @@ const toTimePolicy = (settings: TimePolicySettings | undefined) => ({
     DEFAULT_TIME_POLICY.timeNarrativeRequired,
 });
 
-/** Keep approval decisions serialized with concurrent month-closing updates. */
+/**
+ * Keep approval decisions serialized with concurrent month-closing updates.
+ * Before the timers of any member of the organization.
+ */
 export const lockTimePolicy = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
 ) => {
+  orderTimePolicyBeforeTimers(tx, organizationId);
   // Materialize the optional defaults so a concurrent first update has a row to lock.
   await tx
     .insert(organizationSettings)
@@ -96,50 +109,40 @@ export const lockTimePolicy = async (
   return toTimePolicy(settings);
 };
 
-const getTimeEntryDateValidationError = ({
-  dateWorked,
-  today,
-  editWindowDays,
-}: {
-  dateWorked: string;
-  today: string;
-  editWindowDays: number | null;
-}): HandlerError<400> | null => {
-  const workedDate = parsePlainDate(dateWorked);
-  if (workedDate === null) {
-    return new HandlerError({
-      status: 400,
-      code: "invalid_date_worked",
-      message: "Date worked must be a valid calendar date",
-      hint: "Use a calendar date in YYYY-MM-DD format.",
-    });
+const timeEntryDateError = (refusal: TimeEntryDateRefusal) => {
+  switch (refusal.type) {
+    case "period_locked":
+      return new HandlerError({
+        status: 400,
+        code: "time_period_locked",
+        message: "The time period is locked",
+        hint: "Ask an organization administrator to move the locked-through month back.",
+      });
+    case "invalid_date":
+      return new HandlerError({
+        status: 400,
+        code: "invalid_date_worked",
+        message: "Date worked must be a valid calendar date",
+        hint: "Use a calendar date in YYYY-MM-DD format.",
+      });
+    case "future_date":
+      return new HandlerError({
+        status: 400,
+        code: "future_date_worked",
+        message: "Date worked cannot be in the future",
+        hint: "Choose today or an earlier date.",
+      });
+    case "outside_edit_window":
+      return new HandlerError({
+        status: 400,
+        code: "outside_edit_window",
+        message: `Date worked is outside the ${refusal.windowDays}-day edit window`,
+        hint: "Ask a time approver to make this change, or choose a newer date.",
+      });
+    default:
+      refusal satisfies never;
+      return panic("Unhandled time entry date refusal");
   }
-  const todayDate =
-    parsePlainDate(today) ??
-    panic("Current date must be a normalized ISO calendar date");
-
-  if (Temporal.PlainDate.compare(workedDate, todayDate) > 0) {
-    return new HandlerError({
-      status: 400,
-      code: "future_date_worked",
-      message: "Date worked cannot be in the future",
-      hint: "Choose today or an earlier date.",
-    });
-  }
-
-  if (
-    editWindowDays !== null &&
-    todayDate.since(workedDate).days > editWindowDays
-  ) {
-    return new HandlerError({
-      status: 400,
-      code: "outside_edit_window",
-      message: `Date worked is outside the ${editWindowDays}-day edit window`,
-      hint: "Ask a time approver to make this change, or choose a newer date.",
-    });
-  }
-
-  return null;
 };
 
 export const getTimePolicyViolation = ({
@@ -155,17 +158,13 @@ export const getTimePolicyViolation = ({
   canApprove: boolean;
   narrative?: string | undefined;
 }): HandlerError<400> | null => {
-  const lockError = getTimePeriodLockError(policy, dateWorked);
-  if (lockError) {
-    return lockError;
-  }
-  const dateError = getTimeEntryDateValidationError({
+  const dateRefusal = timeEntryDateRefusal({
     dateWorked,
     today,
-    editWindowDays: canApprove ? null : policy.timeEditWindowDays,
+    limits: timeEntryDateLimits({ policy, canApprove }),
   });
-  if (dateError) {
-    return dateError;
+  if (dateRefusal) {
+    return timeEntryDateError(dateRefusal);
   }
   if (
     policy.timeNarrativeRequired &&
@@ -185,13 +184,7 @@ export const getTimePolicyViolation = ({
 export const getTimePeriodLockError = (
   policy: TimePolicy,
   dateWorked: string,
-): HandlerError<400> | null =>
-  policy.timeLockedThroughMonth !== null &&
-  dateWorked <= policy.timeLockedThroughMonth
-    ? new HandlerError({
-        status: 400,
-        code: "time_period_locked",
-        message: "The time period is locked",
-        hint: "Ask an organization administrator to move the locked-through month back.",
-      })
-    : null;
+): HandlerError<400> | null => {
+  const locked = timePeriodRefusal(dateWorked, policy.timeLockedThroughMonth);
+  return locked === null ? null : timeEntryDateError(locked);
+};

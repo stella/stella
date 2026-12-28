@@ -6,7 +6,7 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import type { Transaction } from "@/api/db/root";
-import type { SafeDb } from "@/api/db/safe-db";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { entities, workspaces } from "@/api/db/schema";
 import {
   collectFileCopySources,
@@ -21,17 +21,26 @@ import {
   folderSubtreeWhere,
   getFolderSubtree,
   isEntityCopyStored,
+  type MovedSavedText,
   remapFileIds,
   rollbackS3Copies,
+  selectTransferableEntries,
   snapshotOfCurrentVersion,
+  validateCopyTarget,
   validateMoveSourceReadLimits,
 } from "@/api/handlers/entities/copy-utils";
-import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { canRecoverDrafts } from "@/api/handlers/entities/recovery-drafts/eligible";
 import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+  readRetainedRecoveryDrafts,
+  recoveryDraftFileSources,
+} from "@/api/handlers/entities/recovery-drafts/transfer";
+import { refuseDroppedTaskLinks } from "@/api/handlers/entities/task-links-refusal";
+import {
+  recoveryDraftWithoutColumn,
+  refuseUnsavedText,
+} from "@/api/handlers/entities/unsaved-text-refusal";
+import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { captureError } from "@/api/lib/analytics/capture";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -39,12 +48,14 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
-import { handoffCommittedDocumentProcessingRuns } from "@/api/lib/document-processing-handoff";
+import { handoffDocumentProcessingRunsAfterCommit } from "@/api/lib/document-processing-handoff";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
+import { readUnsavedText } from "@/api/lib/entities/unsaved-text";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  startFileDerivativeAfterCommit,
 } from "@/api/lib/file-derivative-queue";
 import { commitFileCopy } from "@/api/lib/files/commit-file-copy";
 import {
@@ -59,18 +70,24 @@ import {
   filterUnreferencedFieldFileRefs,
 } from "@/api/lib/files/field-file-refs";
 import { deleteS3Objects } from "@/api/lib/files/utils";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
+import { readSavedFolioCollabRoomsOfDocuments } from "@/api/lib/folio-collab-rooms";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { DOCUMENT_TYPE_CLASSIFIER_ROLE } from "@/api/lib/properties/create-schema";
 import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
-import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
 import {
   requestNativeExtractionRuns,
   SEARCH_INDEX_OWNER,
 } from "@/api/lib/search/process-extraction";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
+import {
+  enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-queue";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -82,6 +99,9 @@ const copyToWorkspaceBodySchema = v.object({
   deleteSource: v.boolean(),
   sourceFieldId: v.optional(resourceIdSchema("field")),
   targetEntityId: v.optional(resourceIdSchema("entity", { usage: "creation" })),
+  confirmedTaskLinks: v.optional(
+    v.pipe(v.number(), v.integer(), v.minValue(0)),
+  ),
 });
 
 type CopyToWorkspaceBody = v.InferOutput<typeof copyToWorkspaceBodySchema>;
@@ -92,6 +112,7 @@ type CopyToWorkspaceHandlerProps = {
   sourceWorkspaceId: SafeId<"workspace">;
   targetWorkspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
+  mayRecoverDrafts: boolean;
   /** Recorder bound to sourceWorkspaceId — for delete events on move. */
   recordSourceAuditEvent: AuditRecorder;
   /** Recorder bound to targetWorkspaceId — for create events on copy. */
@@ -107,7 +128,7 @@ export type CopyToWorkspaceDependencies = CopyEntitiesDependencies & {
   enqueueImageThumbnailOrMarkFailed: typeof enqueueImageThumbnailOrMarkFailed;
   enqueuePdfDerivativeOrMarkFailed: typeof enqueuePdfDerivativeOrMarkFailed;
   flushEntitySearchRepairs: typeof flushEntitySearchRepairs;
-  syncWorkspaceSearchActivity: typeof syncWorkspaceSearchActivity;
+  flushWorkspaceSearchRepairs: typeof flushWorkspaceSearchRepairs;
 };
 
 const defaultCopyToWorkspaceDependencies = {
@@ -116,9 +137,10 @@ const defaultCopyToWorkspaceDependencies = {
   enqueueEntitySearchRepairs,
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  enqueueWorkspaceSearchRepairs,
   flushEntitySearchRepairs,
+  flushWorkspaceSearchRepairs,
   requestNativeExtractionRuns,
-  syncWorkspaceSearchActivity,
 } satisfies CopyToWorkspaceDependencies;
 
 /**
@@ -455,12 +477,172 @@ const findCopyReplay = async ({
     };
   });
 
+type CheckMoveSourceOptions = Pick<
+  CopyToWorkspaceHandlerProps,
+  "safeDb" | "organizationId" | "userId" | "sourceWorkspaceId"
+> & { sourceEntities: EntitySnapshot[] };
+
+/**
+ * Whether the documents may move, asked before any file is copied, and what is
+ * stored beside their versions. The move asks again under its locks.
+ */
+const checkMoveSource = async ({
+  safeDb,
+  organizationId,
+  userId,
+  sourceWorkspaceId,
+  sourceEntities,
+}: CheckMoveSourceOptions): Promise<
+  Result<Omit<MovedSavedText, "files">, SafeDbError | HandlerError>
+> => {
+  const entityIds = sourceEntities.map(({ id }) => id);
+  // A shared edit's stored state is compared with its version outside the
+  // transaction; the move's own locks then hold it to what was read here.
+  const savedRooms = await readSavedFolioCollabRoomsOfDocuments({
+    safeDb,
+    organizationId,
+    workspaceId: sourceWorkspaceId,
+    entityIds,
+  });
+  if (Result.isError(savedRooms)) {
+    return Result.err(savedRooms.error);
+  }
+  const checked = await safeDb(async (tx) => {
+    const documents = { tx, workspaceId: sourceWorkspaceId, entityIds };
+    const removal = await validateEntityRemovalState({
+      ...documents,
+      operation: "move",
+      now: new Date(),
+    });
+    if (Result.isError(removal)) {
+      return Result.err(removal.error);
+    }
+    const unsaved = await readUnsavedText({
+      ...documents,
+      organizationId,
+      userId,
+      savedRooms: savedRooms.value,
+    });
+    if (unsaved !== null) {
+      return Result.err(refuseUnsavedText(unsaved, sourceWorkspaceId));
+    }
+    const limits = await validateMoveSourceReadLimits({
+      tx,
+      sourceWorkspaceId,
+      sourceSnapshot: sourceEntities,
+    });
+    return Result.isError(limits)
+      ? Result.err(limits.error)
+      : Result.ok(await readRetainedRecoveryDrafts(documents));
+  });
+  if (Result.isError(checked)) {
+    return Result.err(checked.error);
+  }
+  return Result.isError(checked.value)
+    ? Result.err(checked.value.error)
+    : Result.ok({
+        savedRooms: savedRooms.value,
+        recoveryDrafts: checked.value.value,
+      });
+};
+
+type RefuseColumnlessDraftOptions = Pick<MovedSavedText, "recoveryDrafts"> & {
+  propertyIdMap: ReadonlyMap<SafeId<"property">, SafeId<"property">>;
+  sourceEntities: EntitySnapshot[];
+  mayRecoverDrafts: boolean;
+};
+
+/** The refusal of a draft whose column the target matter does not have. */
+const refuseColumnlessDraft = ({
+  recoveryDrafts,
+  propertyIdMap,
+  sourceEntities,
+  mayRecoverDrafts,
+}: RefuseColumnlessDraftOptions): HandlerError | null => {
+  const draft = recoveryDrafts.find(
+    ({ propertyId }) => !propertyIdMap.has(propertyId),
+  );
+  if (draft === undefined) {
+    return null;
+  }
+  const { entityId, columnName } = draft;
+  return recoveryDraftWithoutColumn({
+    entityId,
+    documentName:
+      sourceEntities.find(({ id }) => id === entityId)?.name ??
+      panic("A draft's document is not part of the move"),
+    columnName,
+    mayRecoverDrafts,
+  });
+};
+
+type RefuseBeforeCopyingOptions = RefuseColumnlessDraftOptions &
+  Pick<
+    CopyToWorkspaceHandlerProps,
+    "safeDb" | "organizationId" | "sourceWorkspaceId" | "targetWorkspaceId"
+  > & {
+    targetParentId: SafeId<"entity"> | null;
+    transfer: EntityTransfer;
+    confirmedTaskLinks: number | undefined;
+  };
+
+/** What still keeps the documents from moving once their columns are mapped. */
+const refuseBeforeCopying = async ({
+  safeDb,
+  organizationId,
+  sourceWorkspaceId,
+  targetWorkspaceId,
+  targetParentId,
+  transfer,
+  confirmedTaskLinks,
+  ...drafts
+}: RefuseBeforeCopyingOptions): Promise<
+  Result<HandlerError | null, SafeDbError>
+> => {
+  if (transfer.type === "copy") {
+    return Result.ok(null);
+  }
+  const columnless = refuseColumnlessDraft(drafts);
+  if (columnless !== null) {
+    return Result.ok(columnless);
+  }
+  const entityIds = drafts.sourceEntities.map(({ id }) => id);
+  return await safeDb(async (tx) => {
+    const hold = await requireNoHold({
+      tx,
+      organizationId,
+      target: { type: "entities", entityIds },
+    });
+    if (hold.isErr()) {
+      return legalHoldRefusal(hold.error);
+    }
+    const target = await validateCopyTarget({
+      tx,
+      copyCount: drafts.sourceEntities.length,
+      sourceWorkspaceId,
+      targetParentId,
+      targetWorkspaceId,
+    });
+    if (Result.isError(target)) {
+      return target.error;
+    }
+    // Asked last, so nobody confirms a move that is refused anyway.
+    return await refuseDroppedTaskLinks({
+      tx,
+      workspaceId: sourceWorkspaceId,
+      entityIds,
+      confirmedTaskLinks,
+    });
+  });
+};
+
 const copyToWorkspaceHandler = async function* ({
   safeDb,
   organizationId,
   sourceWorkspaceId,
   targetWorkspaceId,
   userId,
+  mayRecoverDrafts,
   recordSourceAuditEvent,
   recordTargetAuditEvent,
   body: {
@@ -469,6 +651,7 @@ const copyToWorkspaceHandler = async function* ({
     deleteSource,
     sourceFieldId,
     targetEntityId,
+    confirmedTaskLinks,
   },
   dependencies,
 }: CopyToWorkspaceHandlerProps) {
@@ -555,6 +738,12 @@ const copyToWorkspaceHandler = async function* ({
     sourceEntities = subtree;
   }
 
+  sourceEntities = yield* selectTransferableEntries({
+    sourceEntities,
+    sourceEntityId,
+    transfer,
+  });
+
   if (
     targetEntityId !== undefined &&
     sourceFieldId !== undefined &&
@@ -570,35 +759,26 @@ const copyToWorkspaceHandler = async function* ({
     );
   }
 
-  if (transfer.type === "move") {
-    const preflight = yield* Result.await(
-      safeDb(async (tx) => {
-        const removal = await validateEntityRemovalState({
-          tx,
-          workspaceId: sourceWorkspaceId,
-          entityIds: sourceEntities.map(({ id }) => id),
-          operation: "move",
-          now: new Date(),
-        });
-        if (Result.isError(removal)) {
-          return removal;
-        }
-        return await validateMoveSourceReadLimits({
-          tx,
-          sourceWorkspaceId,
-          sourceSnapshot: sourceEntities,
-        });
-      }),
-    );
-    if (Result.isError(preflight)) {
-      return preflight;
-    }
-  }
+  const savedText =
+    transfer.type === "move"
+      ? yield* Result.await(
+          checkMoveSource({
+            safeDb,
+            organizationId,
+            userId,
+            sourceWorkspaceId,
+            sourceEntities,
+          }),
+        )
+      : { savedRooms: [], recoveryDrafts: [] };
 
   // Build property map before copying S3 objects. Fields whose
   // properties do not exist in the target workspace are dropped, so
   // their files must not be copied either.
-  const requiredPropertyIds = collectPropertyIds(sourceEntities);
+  const { recoveryDrafts } = savedText;
+  const requiredPropertyIds = collectPropertyIds(sourceEntities).union(
+    new Set(recoveryDrafts.map(({ propertyId }) => propertyId)),
+  );
   let propertyIdMap = new Map<SafeId<"property">, SafeId<"property">>();
 
   if (requiredPropertyIds.size > 0) {
@@ -639,6 +819,25 @@ const copyToWorkspaceHandler = async function* ({
       properties.sourceProperties,
       properties.targetProperties,
     );
+  }
+
+  const refusal = yield* Result.await(
+    refuseBeforeCopying({
+      safeDb,
+      organizationId,
+      sourceWorkspaceId,
+      targetWorkspaceId,
+      targetParentId,
+      transfer,
+      confirmedTaskLinks,
+      recoveryDrafts,
+      propertyIdMap,
+      sourceEntities,
+      mayRecoverDrafts,
+    }),
+  );
+  if (refusal !== null) {
+    return Result.err(refusal);
   }
 
   const propertyRemappedEntities = remapPropertyIds(
@@ -690,7 +889,14 @@ const copyToWorkspaceHandler = async function* ({
   // S3 copy phase: copy all files before DB transaction
   const copiedS3Keys: string[] = [];
   const fileMappings = await dependencies.copyFileObjects({
-    sources: fileCopySources,
+    sources: [
+      ...fileCopySources,
+      ...recoveryDraftFileSources({
+        recoveryDrafts,
+        organizationId,
+        workspaceId: sourceWorkspaceId,
+      }),
+    ],
     organizationId,
     targetWorkspaceId,
     copiedS3Keys,
@@ -733,7 +939,12 @@ const copyToWorkspaceHandler = async function* ({
           organizationId,
           tx,
           workspaceIds: [targetWorkspaceId],
-          workspaceMode: "update",
+          ...(deleteSource
+            ? {
+                sourceWorkspaceIds: [sourceWorkspaceId],
+                workspaceMode: "no key update",
+              }
+            : { workspaceMode: "update" }),
         }),
       );
       if (deleteSource) {
@@ -759,7 +970,13 @@ const copyToWorkspaceHandler = async function* ({
         sourceWorkspaceId,
         propertyIds: propertyIdMap,
         transfer: deleteSource
-          ? { type: "move", sourceWorkspaceId, sourceSnapshot: sourceEntities }
+          ? {
+              type: "move",
+              sourceWorkspaceId,
+              sourceSnapshot: sourceEntities,
+              savedText: { ...savedText, files: fileMappings.value },
+              confirmedTaskLinks,
+            }
           : { type: "copy" },
         fieldMapping:
           sourceFieldId === undefined
@@ -833,6 +1050,11 @@ const copyToWorkspaceHandler = async function* ({
 
   const txResult = copied.value;
 
+  flushSearchRepairsAfterCommit({
+    flush: dependencies.flushWorkspaceSearchRepairs,
+    ids: txResult.markedWorkspaceIds,
+    context: handlerErrorContext("entityCopy.flushMatterSearch"),
+  });
   if (deleteSource) {
     await cleanupMovedSourceFiles({
       safeDb,
@@ -845,114 +1067,43 @@ const copyToWorkspaceHandler = async function* ({
 
   // Acceleration only: the marks are already committed, and the standing
   // drain repairs whatever a lost flush leaves behind.
-  afterCommit(() => {
-    detached(
-      async () =>
-        dependencies
-          .flushEntitySearchRepairs([
-            ...txResult.entityIdsBySearchIndexOwner[
-              SEARCH_INDEX_OWNER.searchMark
-            ],
-            ...txResult.entityIdsBySearchIndexOwner[
-              SEARCH_INDEX_OWNER.durableExtraction
-            ],
-          ])
-          .catch(
-            createErrorCapture(handlerErrorContext("entityCopy.flushSearch")),
-          ),
-      "entities-copy.flush-entity-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: dependencies.flushEntitySearchRepairs,
+    ids: [
+      ...txResult.entityIdsBySearchIndexOwner[SEARCH_INDEX_OWNER.searchMark],
+      ...txResult.entityIdsBySearchIndexOwner[
+        SEARCH_INDEX_OWNER.durableExtraction
+      ],
+    ],
+    context: handlerErrorContext("entityCopy.flushSearch"),
   });
 
-  // Acceleration only: each run already committed with its copied source.
-  detached(
-    async () =>
-      handoffCommittedDocumentProcessingRuns({
-        enqueue: dependencies.enqueueDocumentProcessingRun,
-        runIds: txResult.nativeExtractionRunIds,
-      }).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "copyToWorkspaceHandler.handoffCommittedDocumentProcessingRuns",
-          ),
-        ),
-      ),
-    "entities-copy.handoff-committed-document-processing-runs",
-  );
+  handoffDocumentProcessingRunsAfterCommit({
+    enqueue: dependencies.enqueueDocumentProcessingRun,
+    runIds: txResult.nativeExtractionRunIds,
+    context: handlerErrorContext(
+      "copyToWorkspaceHandler.handoffCommittedDocumentProcessingRuns",
+    ),
+  });
 
-  // Enqueue PDF derivative generation for copied file fields
   for (const fileField of txResult.fileFields) {
-    afterCommit(() => {
-      detached(
-        async () =>
-          dependencies
-            .enqueuePdfDerivativeOrMarkFailed({
-              entityId: fileField.entityId,
-              fieldId: fileField.fieldId,
-              mimeType: fileField.mimeType,
-              encrypted: fileField.encrypted,
-              organizationId,
-              userId,
-              workspaceId: targetWorkspaceId,
-            })
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("entityCopy.enqueuePdfDerivative"),
-              ),
-            ),
-        "entities-copy.enqueue-pdf-derivative-or-mark-failed",
-      );
+    const file = {
+      ...fileField,
+      organizationId,
+      userId,
+      workspaceId: targetWorkspaceId,
+    };
+    startFileDerivativeAfterCommit({
+      enqueue: dependencies.enqueuePdfDerivativeOrMarkFailed,
+      file,
+      context: handlerErrorContext("entityCopy.enqueuePdfDerivative"),
     });
-    afterCommit(() => {
-      detached(
-        async () =>
-          dependencies
-            .enqueueImageThumbnailOrMarkFailed({
-              entityId: fileField.entityId,
-              fieldId: fileField.fieldId,
-              mimeType: fileField.mimeType,
-              encrypted: fileField.encrypted,
-              organizationId,
-              userId,
-              workspaceId: targetWorkspaceId,
-            })
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("entityCopy.enqueueThumbnail"),
-              ),
-            ),
-        "entities-copy.enqueue-image-thumbnail-or-mark-failed",
-      );
+    startFileDerivativeAfterCommit({
+      enqueue: dependencies.enqueueImageThumbnailOrMarkFailed,
+      file,
+      context: handlerErrorContext("entityCopy.enqueueThumbnail"),
     });
   }
-
-  // Sync search indexes
-  afterCommit(() => {
-    detached(
-      async () =>
-        dependencies
-          .syncWorkspaceSearchActivity(targetWorkspaceId)
-          .catch(
-            createErrorCapture(
-              handlerErrorContext("entityCopy.syncTargetSearch"),
-            ),
-          ),
-      "entities-copy.sync-workspace-search-activity",
-    );
-    if (deleteSource) {
-      detached(
-        async () =>
-          dependencies
-            .syncWorkspaceSearchActivity(sourceWorkspaceId)
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("entityCopy.syncSourceSearch"),
-              ),
-            ),
-        "entities-copy.sync-workspace-search-activity",
-      );
-    }
-  });
 
   // The source workspace event comes from the `realtime` config. This explicit
   // event reaches clients connected to the distinct target workspace.
@@ -980,7 +1131,11 @@ const config = {
     "carries the existing one across, so every printed reference keeps " +
     "resolving. Fields whose property has no counterpart in the target matter " +
     "are dropped rather than remapped, so a move can lose column values; " +
-    "read-only entities are refused. Send your own targetEntityId with a copy " +
+    "read-only entities are refused, and so is a move while an edit holds " +
+    "text that is in no version: nothing moves, and the answer names the " +
+    "document. A move also removes the links between its items and tasks: it " +
+    "is refused with their number until you repeat it with that number as " +
+    "confirmedTaskLinks. Send your own targetEntityId with a copy " +
     "to repeat it safely: a repeat returns the first copy.",
   permissions: { entity: ["create", "delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -1002,6 +1157,7 @@ export const createCopyToWorkspace = (
       safeDb,
       session,
       user,
+      memberRole,
       body,
       workspaceId: sourceWorkspaceId,
       getWorkspaceAccess,
@@ -1029,6 +1185,7 @@ export const createCopyToWorkspace = (
         return Result.err(
           new HandlerError({
             status: 404,
+            code: "not_found",
             message: "Target workspace not found",
           }),
         );
@@ -1040,6 +1197,7 @@ export const createCopyToWorkspace = (
         sourceWorkspaceId,
         targetWorkspaceId,
         userId: user.id,
+        mayRecoverDrafts: canRecoverDrafts(memberRole),
         // ctx.workspaceId === sourceWorkspaceId (validated path param),
         // so the default-bound recorder writes to the source workspace.
         recordSourceAuditEvent: recordAuditEvent,

@@ -15,8 +15,8 @@ afterEach(() => cleanup());
 afterAll(async () => await unregisterDomEnvironment());
 
 test("billing pins the first loaded text and timestamp until the file changes", () => {
-  const initial = { content: "First", updatedAt: "t1" };
-  const next = { content: "Second", updatedAt: "t2" };
+  const initial = { content: "First", copyVersion: "copy-1" };
+  const next = { content: "Second", copyVersion: "copy-2" };
   const hook = renderHook(
     (data: typeof initial) => useBillingDraftSnapshot(data),
     { initialProps: initial },

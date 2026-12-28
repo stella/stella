@@ -4,12 +4,14 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   PLAYBOOK_RUN_START_OUTCOME,
+  playbookRunStartError,
   playbookRunStartOutcome,
 } from "@/api/lib/document-review/playbook-run-start";
 import {
   startWorkflow,
   WORKFLOW_START_STATUSES,
 } from "@/api/lib/workflow-queue";
+import { testExtractionStartAuthority } from "@/api/tests/helpers/extraction-start-authority";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
@@ -28,6 +30,8 @@ describe("classifying a playbook run's workflow start", () => {
       ["already-running", PLAYBOOK_RUN_START_OUTCOME.DEFERRED],
       ["skipped", PLAYBOOK_RUN_START_OUTCOME.DEFERRED],
       ["failed", PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED],
+      ["refused", PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED],
+      ["waiting-list-full", PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED],
     ] as const;
 
     expect([...WORKFLOW_START_STATUSES]).toEqual(
@@ -41,6 +45,15 @@ describe("classifying a playbook run's workflow start", () => {
     ).toEqual(expectedOutcomes.map(([status, outcome]) => [status, outcome]));
   });
 
+  test("a full waiting list is a refusal with its reason, a failure is not", () => {
+    expect(playbookRunStartError("waiting-list-full")).toMatchObject({
+      status: 409,
+      code: "workflow_waiting_list_full",
+    });
+    expect(playbookRunStartError("failed")).toMatchObject({ status: 500 });
+    expect(playbookRunStartError("already-running")).toBeNull();
+  });
+
   test("an enqueue boundary failure is reported in band and cleans up the attempted jobs", async () => {
     const entityId = toSafeId<"entity">("01931f4a-0000-7000-8000-000000000104");
     const claimed: string[] = [];
@@ -48,6 +61,7 @@ describe("classifying a playbook run's workflow start", () => {
     const removed: string[] = [];
     const cleared: string[] = [];
     const failedRuns: string[] = [];
+    const begun: string[] = [];
     const transaction = transactionDouble({
       query: {
         properties: {
@@ -79,12 +93,15 @@ describe("classifying a playbook run's workflow start", () => {
           where: async () => [{ id: entityId, kind: "document" }],
         }),
       }),
+      $count: async () => 1,
     });
     const scopedDb: ScopedDb = async (read) => await read(transaction);
     const result = await startWorkflow({
-      workspaceId: WORKSPACE_ID,
-      organizationId: ORGANIZATION_ID,
-      userId: USER_ID,
+      authority: await testExtractionStartAuthority({
+        organizationId: ORGANIZATION_ID,
+        userId: USER_ID,
+        workspaceId: WORKSPACE_ID,
+      }),
       entityIds: [entityId],
       scopedDb,
       runStateStore: asTestRaw<
@@ -97,16 +114,22 @@ describe("classifying a playbook run's workflow start", () => {
         setRequestId: async () => undefined,
         extendPlanningLease: async () => undefined,
         initializeCompletion: async () => undefined,
-        clear: async (workspaceId: string) => {
+        endRun: async ({ workspaceId }: { workspaceId: string }) => {
           cleared.push(workspaceId);
+          return true;
         },
       }),
       extractionRunStore: {
-        create: async () => undefined,
-        start: async () => undefined,
+        create: async () => "planning",
+        start: async () => {
+          begun.push("begun");
+        },
         skip: async () => undefined,
         fail: async ({ id }) => {
           failedRuns.push(id);
+        },
+        waitingStarts: {
+          keep: async () => await Promise.resolve("kept"),
         },
       },
       kickoff: async ({ run }) =>
@@ -140,5 +163,7 @@ describe("classifying a playbook run's workflow start", () => {
     expect(removed).toEqual(enqueued);
     expect(cleared).toEqual([WORKSPACE_ID]);
     expect(failedRuns).toEqual(claimed);
+    // Not every job got into the queue, so a new run may follow.
+    expect(begun).toEqual([]);
   });
 });

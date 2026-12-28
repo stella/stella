@@ -459,7 +459,7 @@ const systemPromptParams = (
       }
     : {};
 
-const capabilities = (
+export const capabilities = (
   agent: AcpInitializeResponse,
   definition: AcpAgentDefinition,
 ): HarnessCapability[] => [
@@ -889,15 +889,16 @@ const openSession = async ({
       ),
     });
   }
-  if (method === "session/load") {
-    session.loading(sessionId);
-  }
-  const reopened = await client.request(method, {
-    sessionId,
-    cwd: input.workspaceDir,
-    mcpServers: mcpServers(agent, options, input),
-    ...systemPromptParams(agent, input),
-  });
+  const reopened = await client.request(
+    method,
+    {
+      sessionId,
+      cwd: input.workspaceDir,
+      mcpServers: mcpServers(agent, options, input),
+      ...systemPromptParams(agent, input),
+    },
+    method === "session/load" ? session.loading(sessionId) : undefined,
+  );
   session.loaded();
   if (Result.isError(reopened)) {
     if (reopened.error.reason !== "rejected") {

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import { pickVersionAt } from "@stll/api-contract/statute-version";
 import type { AISuggestionPreset } from "@stll/folio-react";
@@ -63,6 +64,7 @@ import {
 } from "@/features/statutes/statute-page-search";
 import {
   resolveStatuteDisplayStatus,
+  resolveStatuteTemporalStatus,
   STATUTE_STATUS_LABEL_KEYS,
 } from "@/features/statutes/statute-status";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -71,11 +73,9 @@ import { detached } from "@/lib/detached";
 import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { provisionInText } from "@/lib/statutes/provision-link";
-import {
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import { ProvisionSection } from "./provision-section";
@@ -104,7 +104,17 @@ export const ProvisionInspectorView = ({
   useQueryViewError(versionsView, "ProvisionInspectorView:query");
   const versions =
     versionsView.type === "items" ? versionsView.items : undefined;
-  const availableVersions = optionalArray(versions);
+  // Status describes today. A request past the stated limit cannot use
+  // today's badge, even when it selects the same consolidation.
+  const availableVersions = optionalArray(versions).map((version) => {
+    if (version.status !== "current" || payload.wording.type !== "on_day") {
+      return version;
+    }
+    const end = legislationWindowEnd(version);
+    return end.type === "stated-until" && payload.wording.day >= end.on
+      ? { ...version, status: "unknown" as const }
+      : version;
+  });
   // The opener's seed stands only until the list arrives: an opener with no
   // reason to read the work's versions carries one.
   const versionCount =
@@ -112,7 +122,7 @@ export const ProvisionInspectorView = ({
   const today = Temporal.Now.plainDateISO(Temporal.Now.timeZoneId()).toString();
   const currentVersion = pickVersionAt(
     availableVersions.filter((version) => {
-      const displayStatus = resolveStatuteDisplayStatus({
+      const displayStatus = resolveStatuteTemporalStatus({
         status: version.status,
         validFrom: version.versionValidFrom,
         today,
@@ -174,6 +184,7 @@ export const ProvisionInspectorView = ({
   // The list owns retry. Ask can start without passages until that read succeeds.
   const summarizePreset = useProvisionSummaryPreset({
     passages: optionalArray(citations.leadingQuery.data),
+    selectedVersion,
     payload,
   });
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -284,7 +295,14 @@ export const ProvisionInspectorView = ({
             >
               {appliedInDecision && selectedVersion !== undefined && (
                 <ProvisionVersionContext
-                  currentVersionId={currentVersion?.id}
+                  currentVersionId={
+                    currentVersion !== null &&
+                    legislationWindowEnd(currentVersion).type ===
+                      "stated-until" &&
+                    currentVersion.status !== "current"
+                      ? undefined
+                      : currentVersion?.id
+                  }
                   decisionContext={payload.decisionContext}
                   documentId={payload.documentId}
                   expression={selectedVersion}
@@ -447,12 +465,14 @@ const ProvisionVersionBar = ({
   versions: readonly PublicStatuteVersion[];
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const { validityRange } = useStatuteWindowFormat();
   if (selectedVersion === undefined) {
     return <span className="min-w-0 flex-1" />;
   }
   const ineligibleLabel = ineligibleExpressionLabelKey(selectedVersion);
+  const end = legislationWindowEnd(selectedVersion);
   const displayStatus = resolveStatuteDisplayStatus({
+    end,
     status: selectedVersion.status,
     validFrom: selectedVersion.versionValidFrom,
   });
@@ -462,11 +482,9 @@ const ProvisionVersionBar = ({
   } else if (displayStatus !== null) {
     statusLabel = t(STATUTE_STATUS_LABEL_KEYS[displayStatus]);
   }
-  const range = formatValidityRange({
-    format,
-    openEnded: t("statutes.openEnded"),
+  const range = validityRange({
     validFrom: selectedVersion.versionValidFrom,
-    validTo: selectedVersion.versionValidTo,
+    end,
   });
 
   return (
@@ -482,6 +500,7 @@ const ProvisionVersionBar = ({
         }
       >
         <StatuteStatusDot
+          end={end}
           expression={selectedVersion}
           status={selectedVersion.status}
           validFrom={selectedVersion.versionValidFrom}
@@ -514,15 +533,21 @@ const ProvisionVersionBar = ({
  * prompt names the provision, which is what those tools look it up by.
  */
 const useProvisionSummaryPreset = ({
+  selectedVersion,
   passages,
   payload,
 }: {
+  selectedVersion: PublicStatuteVersion | undefined;
   passages: readonly CitingDecisionRow[];
   payload: ProvisionViewPayload;
 }): AISuggestionPreset => {
   const t = useTranslations();
   const format = useFormatter();
-  const validFrom = formatValidityDate(payload.versionValidFrom, format);
+  const validFrom =
+    selectedVersion !== undefined &&
+    legislationWindowEnd(selectedVersion).type === "stated-until"
+      ? null
+      : formatValidityDate(payload.versionValidFrom, format);
   const subject =
     validFrom === null
       ? t("statutes.provisionPromptSubjectUndated", {

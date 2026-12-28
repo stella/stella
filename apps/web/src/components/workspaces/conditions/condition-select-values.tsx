@@ -69,6 +69,7 @@ export const SingleSelectValue = ({
       value={value}
     >
       <SelectTrigger
+        aria-label={field.label}
         className={cn("h-7 min-h-0 w-auto min-w-28", className)}
         size="sm"
       >
@@ -135,6 +136,7 @@ export const MultiSelectValue = ({
       value={value}
     >
       <SelectTrigger
+        aria-label={field.label}
         className={cn("h-7 min-h-0 w-auto min-w-28", className)}
         size="sm"
       >

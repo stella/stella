@@ -1,8 +1,18 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setImmediate } from "node:timers/promises";
 
+import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
+import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
 import { GENERATORS } from "./generated-files";
 import {
   collectFastPreflightDiff,
@@ -10,6 +20,8 @@ import {
   formatFastPreflightPlan,
   parseNameStatusZ,
   planFastPreflightSteps,
+  planShellFormat,
+  readCiShfmtVersion,
   runFastPreflightSteps,
   uncheckedFamilies,
 } from "./verify-fast";
@@ -36,7 +48,13 @@ test("planFastPreflightSteps runs type-aware oxlint only on changed .ts/.tsx fil
     "origin/main",
     { missingFiles: new Set(["scripts/gone.ts"]) },
   );
-  expect(ids(steps)).toEqual(["bun-lint-type-aware"]);
+  expect(ids(steps)).toEqual([
+    "bun-lint-type-aware",
+    "result-consumption-rest",
+    "transfer-read-guard",
+    "ui-usage-ledger",
+    "ratchet-changed-files",
+  ]);
   expect(steps[0]?.command).toEqual([
     "bun",
     "scripts/lint.ts",
@@ -51,14 +69,16 @@ test("planFastPreflightSteps plans dedupe + lint:ws for bun.lock or any package.
   expect(ids(planFastPreflightSteps(["bun.lock"], "origin/main"))).toEqual([
     "dedupe-check",
     "lint-ws",
+    "tailwind-sources",
   ]);
   expect(ids(planFastPreflightSteps(["package.json"], "origin/main"))).toEqual([
     "dedupe-check",
     "lint-ws",
+    "tailwind-sources",
   ]);
   expect(
     ids(planFastPreflightSteps(["apps/web/package.json"], "origin/main")),
-  ).toEqual(["dedupe-check", "lint-ws"]);
+  ).toEqual(["dedupe-check", "lint-ws", "tailwind-sources"]);
 });
 
 test("planFastPreflightSteps plans api memory batches for api test topology or test-peak-rss.json", () => {
@@ -67,7 +87,13 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
   ).toEqual(["api-memory-batches"]);
   expect(
     ids(planFastPreflightSteps(["apps/api/src/foo.test.ts"], "origin/main")),
-  ).toEqual(["bun-lint-type-aware", "property-ids", "api-memory-batches"]);
+  ).toEqual([
+    "bun-lint-type-aware",
+    "property-ids",
+    "api-memory-batches",
+    "projection-totality",
+    "ratchet-changed-files",
+  ]);
   // Plain modification (not add/delete/rename) skips memory batches when context is provided.
   expect(
     ids(
@@ -75,14 +101,25 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
         apiTestTopologyChanged: false,
       }),
     ),
-  ).toEqual(["bun-lint-type-aware", "property-ids"]);
+  ).toEqual([
+    "bun-lint-type-aware",
+    "property-ids",
+    "projection-totality",
+    "ratchet-changed-files",
+  ]);
   expect(
     ids(
       planFastPreflightSteps(["apps/api/src/foo.test.ts"], "origin/main", {
         apiTestTopologyChanged: true,
       }),
     ),
-  ).toEqual(["bun-lint-type-aware", "property-ids", "api-memory-batches"]);
+  ).toEqual([
+    "bun-lint-type-aware",
+    "property-ids",
+    "api-memory-batches",
+    "projection-totality",
+    "ratchet-changed-files",
+  ]);
 });
 
 test("planFastPreflightSteps passes every changed, existing test file to the property id check", () => {
@@ -150,6 +187,301 @@ test("planFastPreflightSteps plans ci-checks guards for .github/ci-checks/** and
   }
 });
 
+test("planFastPreflightSteps plans the check of each catalog a change can break", () => {
+  const planned = (file: string) =>
+    ids(planFastPreflightSteps([file], "origin/main")).filter((id) =>
+      id.startsWith("i18n-"),
+    );
+  expect(planned("apps/web/src/i18n/langs/es.json")).toEqual(["i18n-web"]);
+  expect(planned("apps/mobile/src/i18n/langs/en.json")).toEqual([
+    "i18n-mobile",
+  ]);
+  expect(planned("apps/web/src/i18n/glossary.json")).toEqual([
+    "i18n-web",
+    "i18n-landing",
+    "i18n-desktop",
+    "i18n-mobile",
+    "i18n-outlook",
+    "i18n-transactional",
+  ]);
+  // A use removed in a source can only leave a key unused: CI looks for that.
+  expect(planned("apps/web/src/app.tsx")).toEqual([]);
+  expect(planned("apps/api/src/server.ts")).toEqual([]);
+});
+
+test("planFastPreflightSteps holds a file of the lint backlog at its count", () => {
+  const listed = Object.keys(
+    designLintBacklog["eslint/max-lines-per-function"],
+  ).at(0);
+  expect(listed).toBeDefined();
+  for (const file of [listed ?? "", "lint/design/oxlint.config.ts"]) {
+    expect(ids(planFastPreflightSteps([file], "origin/main"))).toContain(
+      "design-lint-baseline",
+    );
+  }
+  expect(
+    ids(planFastPreflightSteps(["apps/api/src/not-listed.ts"], "origin/main")),
+  ).not.toContain("design-lint-baseline");
+});
+
+test("planFastPreflightSteps runs the source ledgers for the files they count", () => {
+  const plan = (file: string) => planFastPreflightSteps([file], "abc1234");
+  expect(ids(plan("apps/web/src/view.tsx"))).toEqual([
+    "bun-lint-type-aware",
+    "transfer-read-guard",
+    "ui-usage-ledger",
+    "ratchet-changed-files",
+  ]);
+  const transfer = (files: string[]) =>
+    planFastPreflightSteps(files, "abc1234").find(
+      ({ id }) => id === "transfer-read-guard",
+    )?.command;
+  expect(transfer(["apps/web/src/view.tsx", "apps/api/src/server.ts"])).toEqual(
+    [
+      "bun",
+      "scripts/transfer-read-guard.ts",
+      "--files",
+      "apps/api/src/server.ts",
+      "apps/web/src/view.tsx",
+    ],
+  );
+  // A changed rule or budget reaches every file.
+  expect(
+    transfer([
+      "apps/web/src/view.tsx",
+      "scripts/transfer-read-guard-baseline.json",
+    ]),
+  ).toEqual(["bun", "scripts/transfer-read-guard.ts"]);
+  // The ledger counts every workspace that uses the design system, the API too.
+  expect(ids(plan("apps/api/src/server.ts"))).toEqual([
+    "bun-lint-type-aware",
+    "result-consumption-api",
+    "transfer-read-guard",
+    "ui-usage-ledger",
+    "projection-totality",
+    "ratchet-changed-files",
+  ]);
+  expect(ids(plan("packages/errors/src/index.ts"))).not.toContain(
+    "ui-usage-ledger",
+  );
+  expect(
+    plan("apps/web/src/view.tsx").find(({ id }) => id === "ui-usage-ledger")
+      ?.command,
+  ).toEqual([
+    "bun",
+    "test",
+    "./.oxlint-plugins/__tests__/ui-usage-ledger.test.ts",
+  ]);
+  expect(plan("apps/api/src/server.ts").at(-1)).toEqual({
+    id: "ratchet-changed-files",
+    name: "ratchet check (changed files)",
+    command: ["bun", "scripts/ratchet.ts", "--check", "--changed"],
+    env: { RATCHET_BASE_REF: "abc1234" },
+    unseen: "metrics that read the whole tree",
+  });
+  expect(ids(plan("apps/api/src/server.test.ts"))).not.toContain(
+    "transfer-read-guard",
+  );
+  expect(ids(plan("docs/guide.md"))).toEqual([]);
+  // The full ratchet covers the changed files too.
+  expect(ids(plan("packages/errors/package.json"))).not.toContain(
+    "ratchet-changed-files",
+  );
+});
+
+test("planFastPreflightSteps scans result consumption in the legs that own a changed source file", () => {
+  const plan = (files: string[], missingFiles = new Set<string>()) =>
+    planFastPreflightSteps(files, "abc1234", { missingFiles }).filter(
+      ({ id }) => id.startsWith("result-consumption"),
+    );
+  expect(plan(["apps/api/src/server.ts"])).toEqual([
+    {
+      id: "result-consumption-api",
+      name: "Result consumption (api, changed files)",
+      command: [
+        "bun",
+        "packages/scripts/src/result-consumption.ts",
+        "--without-importers",
+        "--base",
+        "abc1234",
+        "--leg",
+        "api",
+      ],
+      unseen: "unchanged callers of a function that now returns a Result",
+    },
+  ]);
+  expect(
+    ids(
+      plan([
+        "packages/errors/src/index.ts",
+        "apps/web/src/App.tsx",
+        "apps/api/src/server.ts",
+      ]),
+    ),
+  ).toEqual(["result-consumption-api", "result-consumption-rest"]);
+  expect(plan(["docs/guide.md", "apps/api/package.json"])).toEqual([]);
+  expect(plan(["apps/api/src/server.test.ts"])).toEqual([]);
+  expect(
+    plan(["apps/api/src/gone.ts"], new Set(["apps/api/src/gone.ts"])),
+  ).toEqual([]);
+});
+
+test("a changed web source file names the scan that only CI runs", () => {
+  const unseen = (file: string) =>
+    planFastPreflightSteps([file], "abc1234").find(
+      ({ id }) => id === "bun-lint-type-aware",
+    )?.unseen;
+  expect(unseen("apps/web/src/App.tsx")).toBe(
+    "Result consumption in the web leg",
+  );
+  expect(unseen("apps/web/src/App.test.tsx")).toBeUndefined();
+  expect(unseen("apps/api/src/server.ts")).toBeUndefined();
+  expect(
+    planFastPreflightSteps(["apps/web/src/App.tsx"], "abc1234").filter(
+      ({ id }) => id.startsWith("result-consumption"),
+    ),
+  ).toEqual([]);
+});
+
+test("a run names each gap of its short checks once, pass or fail", async () => {
+  const step = (id: string, unseen?: string) => ({
+    id,
+    name: id,
+    command: ["true"],
+    ...(unseen === undefined ? {} : { unseen }),
+  });
+  const steps = [step("a", "callers"), step("b", "callers"), step("c")];
+  const gap = "verify --fast: not seen here, only in CI: callers";
+  expect(
+    formatFastPreflightPlan(steps, []).filter((line) => line === gap),
+  ).toHaveLength(1);
+  for (const exitCode of [0, 1]) {
+    const lines: string[] = [];
+    await runFastPreflightSteps({
+      steps,
+      unchecked: [],
+      concurrency: 2,
+      run: async (planned) =>
+        await Promise.resolve({
+          step: planned,
+          exitCode,
+          elapsedMs: 1,
+          stdout: "",
+          stderr: "",
+        }),
+      io: {
+        log: (line) => {
+          lines.push(line);
+        },
+        error: () => undefined,
+        writeStdout: () => undefined,
+        writeStderr: () => undefined,
+      },
+    });
+    expect(lines.filter((line) => line === gap)).toHaveLength(1);
+  }
+});
+
+const REPO_ROOT = path.join(import.meta.dir, "..");
+
+const shellFormat = (changedFiles: string[], local: string | null) =>
+  planShellFormat({
+    changedFiles,
+    missingFiles: new Set(["scripts/gone.sh"]),
+    readCiVersion: () => "3.15.0",
+    readLocalVersion: () => local,
+  });
+
+test("changed shell files are formatted as in CI, with the release CI installs", () => {
+  const { steps, gaps } = shellFormat(
+    [
+      "scripts/a.sh",
+      "scripts/gone.sh",
+      "apps/api/docker/collab",
+      "scripts/a.ts",
+      "docs/shell.md",
+    ],
+    "3.15.0",
+  );
+  expect(steps.map(({ command }) => command)).toEqual([
+    [
+      "shfmt",
+      "-i",
+      "2",
+      "-ci",
+      "-d",
+      "./scripts/a.sh",
+      "./apps/api/docker/collab",
+    ],
+  ]);
+  expect(gaps).toEqual([]);
+  expect(formatFastPreflightPlan(steps, []).at(-1)).toBe(
+    "verify --fast: not seen here, only in CI: ShellCheck of the shell files",
+  );
+});
+
+test("a run without CI's shfmt release names the gap and gives no verdict", async () => {
+  for (const [local, found] of [
+    [null, "none is installed"],
+    ["3.14.1", "found 3.14.1"],
+  ] as const) {
+    const { steps, gaps } = shellFormat(["scripts/a.sh"], local);
+    const line = `verify --fast: not seen here, only in CI: lint and format of 1 shell file(s): this needs shfmt 3.15.0, ${found}`;
+    expect(steps).toEqual([]);
+    expect(formatFastPreflightPlan(steps, [], gaps)).toEqual([line]);
+    const lines: string[] = [];
+    const collect = (text: string) => {
+      lines.push(text);
+    };
+    expect(
+      await runFastPreflightSteps({
+        steps,
+        unchecked: [],
+        gaps,
+        run: async () => await Promise.reject(new Error("nothing to run")),
+        concurrency: 1,
+        io: {
+          log: collect,
+          error: collect,
+          writeStdout: collect,
+          writeStderr: collect,
+        },
+      }),
+    ).toBe(0);
+    expect(lines).toEqual([line]);
+  }
+});
+
+test("without a changed shell file nobody asks for shfmt", () => {
+  const unexpected = () => {
+    throw new Error("asked");
+  };
+  expect(
+    planShellFormat({
+      changedFiles: ["scripts/a.ts", "scripts/gone.sh"],
+      missingFiles: new Set(["scripts/gone.sh"]),
+      readCiVersion: unexpected,
+      readLocalVersion: unexpected,
+    }),
+  ).toEqual({ steps: [], gaps: [] });
+});
+
+test("the shell format step runs what CI runs", () => {
+  const script = readFileSync(
+    path.join(REPO_ROOT, "scripts/ci/check-sources.sh"),
+    "utf-8",
+  );
+  const [step] = shellFormat(["scripts/a.sh"], "3.15.0").steps;
+  if (step === undefined) {
+    panic("a changed shell file plans no format step");
+  }
+  expect(script).toContain(
+    `${step.command.slice(0, -1).join(" ")} "\${shell_files[@]}"`,
+  );
+  expect(script).toContain("*.sh | apps/api/docker/collab) shell_files+=");
+  expect(readCiShfmtVersion(REPO_ROOT)).toMatch(/^\d+\.\d+\.\d+$/u);
+});
+
 test("planFastPreflightSteps plans design-lint-baseline check", () => {
   expect(
     ids(
@@ -169,6 +501,7 @@ test("planFastPreflightSteps plans instruction-references for agent docs or move
   ]) {
     expect(ids(planFastPreflightSteps([file], "origin/main"))).toEqual([
       "instruction-references",
+      "instruction-enforcement",
     ]);
   }
   expect(
@@ -178,7 +511,12 @@ test("planFastPreflightSteps plans instruction-references for agent docs or move
         deletedOrRenamedFiles: new Set(["apps/web/src/old.ts"]),
       }),
     ),
-  ).toEqual(["instruction-references"]);
+  ).toEqual([
+    "transfer-read-guard",
+    "ui-usage-ledger",
+    "instruction-references",
+    "ratchet-changed-files",
+  ]);
   // Plain modified src file does not trigger instruction-references.
   expect(
     ids(
@@ -187,7 +525,7 @@ test("planFastPreflightSteps plans instruction-references for agent docs or move
         deletedOrRenamedFiles: new Set(),
       }),
     ),
-  ).toEqual(["bun-lint-type-aware"]);
+  ).not.toContain("instruction-references");
 });
 
 test("planFastPreflightSteps plans module-ownership check", () => {
@@ -201,6 +539,121 @@ test("planFastPreflightSteps plans module-ownership check", () => {
   }
 });
 
+const guardCases = [
+  {
+    id: "instruction-enforcement",
+    files: [
+      ".ai/local-skills/conventions-ux/SKILL.md",
+      "scripts/instruction-enforcement-ledger.json",
+      "AGENTS.md",
+    ],
+    command: [
+      "bun",
+      "--preload",
+      "./scripts/offline-network-preload.ts",
+      "scripts/check-instruction-enforcement.ts",
+      "--check",
+    ],
+  },
+  {
+    id: "chat-mutation-targets",
+    files: [
+      "apps/api/src/handlers/chat/chat-schema.ts",
+      "apps/api/scripts/chat-mutation-matrix.json",
+      "apps/web/src/features/chat/chat-runtime.ts",
+      "apps/api/src/handlers/chat/tools/tool-schema.test.ts",
+    ],
+    command: ["bun", "apps/api/scripts/chat-mutation-matrix.ts", "--check"],
+  },
+  {
+    id: "ci-event-policy",
+    files: [
+      ".github/workflows/mobile-share-journey.yml",
+      ".github/ci-event-policy.json",
+      ".github/actions/setup/action.yml",
+    ],
+    command: ["bun", "scripts/check-ci-event-policy.ts"],
+  },
+  {
+    id: "tailwind-sources",
+    files: [
+      "apps/mobile/package.json",
+      "apps/mobile/global.css",
+      "bun.lock",
+      "packages/chat/src/view.tsx",
+    ],
+    command: ["bun", "run", "check:tailwind-sources"],
+  },
+  {
+    id: "projection-totality",
+    files: [
+      "apps/api/src/handlers/entities/citations/list.ts",
+      "apps/api/src/lib/smoke-session/journey-prerequisites.ts",
+      "scripts/projection-totality.allowlist.json",
+    ],
+    command: ["bun", "run", "check:projection-totality"],
+  },
+];
+test.each(guardCases)(
+  "fast guards select $id once and skip unrelated paths",
+  ({ id, files, command }) => {
+    const commands = (paths: string[]) =>
+      planFastPreflightSteps(paths, "origin/main")
+        .filter((step) => step.id === id)
+        .map((step) => step.command);
+    for (const file of files) {
+      expect(commands([file])).toEqual([command]);
+    }
+    expect(commands(files)).toEqual([command]);
+    expect(commands(["apps/web/src/routes/help.tsx"])).toEqual([]);
+  },
+);
+
+test("projection totality reports missing generated inputs once and still runs", async () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "verify-projection-"));
+  const steps = planFastPreflightSteps(
+    ["apps/api/src/server.ts"],
+    "origin/main",
+  ).filter((step) => step.id === "projection-totality");
+  const hint =
+    "verify --fast: generated files are missing, so projection totality sees fewer imports here; run bun run generate";
+  const check = async () => {
+    const logs: string[] = [];
+    const ran: string[] = [];
+    const status = await runFastPreflightSteps({
+      repo,
+      steps,
+      unchecked: [],
+      concurrency: 1,
+      run: async (step) => {
+        ran.push(step.id);
+        return { step, exitCode: 0, elapsedMs: 1, stdout: "", stderr: "" };
+      },
+      io: {
+        log: (line) => {
+          logs.push(line);
+        },
+        error: panic,
+        writeStdout: panic,
+        writeStderr: panic,
+      },
+    });
+    expect(status).toBe(0);
+    expect(ran).toEqual(["projection-totality"]);
+    return logs.filter((line) => line.includes("bun run generate"));
+  };
+  try {
+    expect(await check()).toEqual([hint]);
+    for (const file of CI_GENERATED_OUTPUTS.capabilityRuntime) {
+      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+      writeFileSync(path.join(repo, file), "");
+    }
+    expect(await check()).toEqual([]);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test("workflow evidence compares product and test changes with the selected base", () => {
   for (const file of [
     "apps/api/src/handlers/tasks/create.ts",
@@ -208,6 +661,11 @@ test("workflow evidence compares product and test changes with the selected base
     "docs/capability-coverage.md",
     "apps/api/src/tests/workflows/tasks.create.test.ts",
     "apps/web/e2e/core/workflows.ts",
+    "apps/web/e2e/core/areas/matters.ts",
+    "apps/web/e2e/core/exceptions/money-gaps.json",
+    "apps/web/src/routes/_protected.time.tsx",
+    "apps/api/src/bullmq-queue-hosts.ts",
+    "scripts/journey-coverage.ts",
     "packages/scripts/src/chat-matrix-scenarios.ts",
     "apps/api/scripts/draft-mutation-matrix.json",
     "scripts/workflow-evidence.ts",
@@ -226,6 +684,50 @@ test("workflow evidence compares product and test changes with the selected base
   );
 });
 
+const checkReaderOrder = async (reader: string) => {
+  const planned = planFastPreflightSteps(
+    ["apps/api/src/handlers/chat/send.ts"],
+    "origin/main",
+  );
+  const order = planned.map(({ id }) => id);
+  expect(order).toContain(reader);
+  expect(order.indexOf(reader)).toBeLessThan(
+    order.indexOf("mcp-surface-compat"),
+  );
+  for (const concurrency of [1, 2, planned.length]) {
+    const events: string[] = [];
+    await runFastPreflightSteps({
+      steps: planned,
+      unchecked: [],
+      concurrency,
+      run: async (step) => {
+        events.push(`start ${step.id}`);
+        if (step.id === reader) {
+          // Every other step that may start has started by then.
+          await setImmediate();
+        }
+        events.push(`end ${step.id}`);
+        return { step, exitCode: 0, elapsedMs: 1, stdout: "", stderr: "" };
+      },
+      io: {
+        log: () => undefined,
+        error: () => undefined,
+        writeStdout: () => undefined,
+        writeStderr: () => undefined,
+      },
+    });
+    expect(events).toHaveLength(planned.length * 2);
+    expect(events.indexOf(`end ${reader}`)).toBeLessThan(
+      events.indexOf("start mcp-surface-compat"),
+    );
+  }
+};
+
+test.each(["result-consumption-api", "projection-totality"])(
+  "the MCP surface check waits for %s to finish reading sources",
+  checkReaderOrder,
+);
+
 test("the MCP surface check runs when a tool, a capability or a contract schema changes", () => {
   for (const file of [
     "apps/api/src/mcp/tools/case-law.ts",
@@ -241,6 +743,11 @@ test("the MCP surface check runs when a tool, a capability or a contract schema 
       id: "mcp-surface-compat",
       name: "MCP surface compatibility with the last release",
       command: ["bun", "run", "check:mcp-surface-compat"],
+      after: [
+        "result-consumption-api",
+        "result-consumption-rest",
+        "projection-totality",
+      ],
     });
   }
   for (const file of [
@@ -359,11 +866,58 @@ test("runFastPreflightSteps runs with bounded concurrency and reports failures c
 
   expect(status).toBe(1);
   expect(peak).toBeLessThanOrEqual(2);
-  expect(logs.some((line) => line.includes("completed 4 steps in"))).toBe(true);
+  expect(logs.some((line) => line.includes("completed 6 steps in"))).toBe(true);
   expect(errors.some((line) => line.includes("1 check failed:"))).toBe(true);
   expect(errors.some((line) => line.includes("bun run lint:ws"))).toBe(true);
   expect(stdout).toEqual(["workspace mismatch\n"]);
   expect(stderr).toEqual([]);
+});
+
+test("the last stdout line lists complete failed step IDs in plan order", async () => {
+  const summary = async (stepIds: string[]) => {
+    const logs: string[] = [];
+    await runFastPreflightSteps({
+      steps: stepIds.map((id) => ({ id, name: "check", command: ["bun"] })),
+      unchecked: ["other"],
+      concurrency: 2,
+      run: async (step) => {
+        if (step.id === stepIds[0]) {
+          await setImmediate();
+        }
+        return {
+          step,
+          exitCode: step.id === "ok" ? 0 : 1,
+          elapsedMs: 1,
+          stdout: "",
+          stderr: "",
+        };
+      },
+      io: {
+        log: (line) => {
+          logs.push(line);
+        },
+        error: () => undefined,
+        writeStdout: () => undefined,
+        writeStderr: () => undefined,
+      },
+    });
+    const lines = logs.filter((line) =>
+      line.startsWith("verify --fast: failed-steps="),
+    );
+    if (lines.length > 0) {
+      expect(lines).toEqual(logs.slice(-1));
+    }
+    return lines;
+  };
+  expect(
+    await summary(["mcp-surface-compat", "bad/id", "ok", "lint-ws"]),
+  ).toEqual(["verify --fast: failed-steps=mcp-surface-compat,lint-ws"]);
+  const long = "a".repeat(198);
+  expect(await summary([long, "b", "c"])).toEqual([
+    `verify --fast: failed-steps=${long},b`,
+  ]);
+  expect(await summary(["ok"])).toEqual([]);
+  expect(await summary(["x".repeat(201)])).toEqual([]);
 });
 
 test("a family counts as checked only when a planned step runs its check", () => {
@@ -384,7 +938,7 @@ test("a family counts as checked only when a planned step runs its check", () =>
   ).toEqual(["module-ownership", "online-migration-entries"]);
 });
 
-test("the last line names the affected generated families a fast run did not check", async () => {
+test("unchecked families close a fast run before any failed-step summary", async () => {
   const unchecked = ["cli-registry", "online-migration-entries"];
   const notice =
     "verify --fast: not checked here: cli-registry, online-migration-entries: run bun run verify";
@@ -414,7 +968,14 @@ test("the last line names the affected generated families a fast run did not che
         },
       });
       expect(status).toBe(exitCode);
-      expect(lines.at(-1)).toBe(notice);
+      if (exitCode === 0) {
+        expect(lines.at(-1)).toBe(notice);
+      } else {
+        expect(lines.slice(-2)).toEqual([
+          notice,
+          `verify --fast: failed-steps=${steps.map((step) => step.id).join(",")}`,
+        ]);
+      }
       expect(lines.join("\n")).not.toContain("no checks needed");
     }
     expect(formatFastPreflightPlan(steps, unchecked).at(-1)).toBe(notice);
@@ -466,13 +1027,18 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
     );
     expect(ids(steps)).toEqual([
       "bun-lint-type-aware",
+      "result-consumption-rest",
       "dedupe-check",
       "lint-ws",
+      "tailwind-sources",
     ]);
     expect(formatFastPreflightPlan(steps, [])).toEqual([
       "fast: bun lint --type-aware --type-check (1 file) — bun scripts/lint.ts --files --no-error-on-unmatched-pattern new-file.ts",
+      `fast: Result consumption (rest, changed files) — bun packages/scripts/src/result-consumption.ts --without-importers --base ${dirtyDiff.base} --leg rest`,
       "fast: bun dedupe --check — bun --no-env-file dedupe --check",
       "fast: bun run lint:ws — bun run lint:ws",
+      "fast: Tailwind sources — bun run check:tailwind-sources",
+      "verify --fast: not seen here, only in CI: unchanged callers of a function that now returns a Result",
     ]);
   } finally {
     rmSync(tempRepo, { recursive: true, force: true });

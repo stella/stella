@@ -4,6 +4,7 @@ import fc from "fast-check";
 import * as v from "valibot";
 
 import { MCP_CHAT_TOOL_GRANT_POLICIES } from "@stll/api-contract";
+import { DOCX_REVIEW_OPERATIONS_KEY } from "@stll/api-contract/chat-docx-suggestions";
 import {
   CHAT_TOOL_GRANT_POLICY_KIND,
   getChatToolGrantPolicy,
@@ -39,11 +40,14 @@ import {
   getDynamicMcpToolOutputContract,
 } from "@/api/mcp/gateway/dynamic-tool-policy";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
+import { AGENT_RUN_SURFACE } from "@/api/mcp/gateway/mode-policy";
 import { MCP_CASING_RULE, MCP_INSTRUCTIONS } from "@/api/mcp/instructions";
 import {
   ANONYMIZED_MCP_TOOL_DEFINITIONS,
   DEFAULT_MCP_TOOL_DEFINITIONS,
   DEFAULT_MCP_TOOL_SETS,
+  getServedMcpToolDefinition,
+  getStaticMcpToolDefinition,
   getStaticMcpToolOutputContract,
   listStaticMcpToolDefinitions,
 } from "@/api/mcp/static-tool-definitions";
@@ -351,6 +355,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "reason": "public regulator guidance corpus",
       },
       {
+        "kind": "all",
+        "name": "read_library_section",
+      },
+      {
         "kind": "open-read",
         "name": "read_provision_history",
         "reason": "public legislation corpus",
@@ -416,6 +424,14 @@ test("every read tool permission declaration stays visible in review", () => {
         "kind": "open-read",
         "name": "search_legislation",
         "reason": "public legislation corpus",
+      },
+      {
+        "kind": "all",
+        "name": "search_library",
+      },
+      {
+        "kind": "all",
+        "name": "search_memory",
       },
       {
         "kind": "open-read",
@@ -964,6 +980,31 @@ describe("projected chat write approvals", () => {
     }
   });
 
+  test("a tool the member approves call by call asks each time, wherever stella can ask", () => {
+    const approved = DEFAULT_MCP_TOOL_DEFINITIONS.filter(
+      ({ memberApproval }: McpToolDefinition) => memberApproval !== undefined,
+    );
+    expect(approved.map(({ name }) => name).toSorted()).toEqual([
+      "remember",
+      "suggest_changes",
+    ]);
+    for (const { name } of approved) {
+      expect(getChatToolGrantPolicy(name), name).toBe(
+        CHAT_TOOL_GRANT_POLICY_KIND.approveOnce,
+      );
+      expect(
+        getServedMcpToolDefinition(name, {
+          mode: AGENT_RUN_SURFACE,
+          session: { sessionCredentialType: "agent_run" },
+        }),
+        name,
+      ).toBeDefined();
+      for (const mode of MCP_MODES) {
+        expect(getStaticMcpToolDefinition(name, mode), name).toBeUndefined();
+      }
+    }
+  });
+
   test("no confirmation-gated or account-control tool is covered by a stored grant", () => {
     const freshApprovalTools = defaultTools.filter(
       (tool) =>
@@ -1084,11 +1125,36 @@ describe("MCP registry annotation coherence", () => {
  */
 const CAMEL_CASE_INPUT_PROPERTY_DEBT: string[] = [];
 
+/**
+ * The document editor's own operations, in the one schema the cloud chat's
+ * model and the editor's parser read. Only a run on the member's computer is
+ * served the tool, and what it sends reaches the editor as it stands.
+ */
+const EDITOR_OPERATIONS_TOOL = "suggest_changes";
+
+/** The tool's input as stella names it: all but what is below `operations`. */
+const withoutEditorOperations = ({
+  properties,
+  ...schema
+}: McpToolDefinition["inputSchema"]) => {
+  expect(properties).toHaveProperty(DOCX_REVIEW_OPERATIONS_KEY);
+  return {
+    ...schema,
+    properties: { ...properties, [DOCX_REVIEW_OPERATIONS_KEY]: {} },
+  };
+};
+
 describe("MCP registry input naming", () => {
   test("input property names are snake_case at every depth", () => {
     const issues: string[] = [];
     for (const tool of defaultTools) {
-      collectNonSnakeCaseProperties(tool.inputSchema, tool.name, issues);
+      collectNonSnakeCaseProperties(
+        tool.name === EDITOR_OPERATIONS_TOOL
+          ? withoutEditorOperations(tool.inputSchema)
+          : tool.inputSchema,
+        tool.name,
+        issues,
+      );
     }
     expect([...new Set(issues)].toSorted()).toEqual(
       CAMEL_CASE_INPUT_PROPERTY_DEBT,

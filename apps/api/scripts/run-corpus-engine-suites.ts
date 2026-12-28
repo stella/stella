@@ -12,6 +12,7 @@ import {
   QUICKWIT_V09_RUNTIME,
   QUICKWIT_V093_RUNTIME,
 } from "../src/lib/legal-search/corpus-index-engine-version";
+import { apiTestNetwork } from "../src/tests/test-network-policy";
 import { buildApiTestCommand } from "./api-test-command";
 import {
   dockerContainerName,
@@ -213,6 +214,12 @@ export const CORPUS_ENGINE_TEST_SUITES = [
   },
   {
     file: "src/handlers/case-law/decisions/search-ranked.contract.test.ts",
+    seconds: 16,
+    kind: TEST_BATCH_KIND.heavyDb,
+    metastore: CORPUS_ENGINE_METASTORE.file,
+  },
+  {
+    file: "src/handlers/case-law/decisions/search-diacritics.contract.test.ts",
     seconds: 16,
     kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.file,
@@ -526,9 +533,15 @@ const loopbackBinding = (binding: string, what: string) => {
   return binding;
 };
 
+/** In CI, images are pre-pulled; locally a developer run may pull. */
+export const corpusDockerPullPolicy = (
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+): "never" | "missing" => (environment["CI"] === "true" ? "never" : "missing");
+
 type StartCorpusMetastoreOptions = {
   apiRoot: string;
   metastoreImage: string;
+  pullPolicy: "never" | "missing";
   signal: AbortSignal;
   suite: CorpusEngineSuite;
   run: (options: CommandOptions) => Promise<string>;
@@ -552,6 +565,7 @@ type EngineTestEnvironment = {
 const startCorpusMetastore = async ({
   apiRoot,
   metastoreImage,
+  pullPolicy,
   signal,
   suite,
   run,
@@ -584,6 +598,8 @@ const startCorpusMetastore = async ({
       await command([
         "docker",
         "run",
+        "--pull",
+        pullPolicy,
         "--detach",
         "--name",
         dockerContainerName(engine.metastoreContainerName),
@@ -639,12 +655,15 @@ const startCorpusMetastore = async ({
 const corpusEngineNodeCommand = (
   { containerName, engine }: CorpusEngineSuite,
   image: string,
+  pullPolicy: "never" | "missing",
 ): string[] => {
   switch (engine.type) {
     case CORPUS_ENGINE_METASTORE.file:
       return [
         "docker",
         "run",
+        "--pull",
+        pullPolicy,
         "--detach",
         "--name",
         dockerContainerName(containerName),
@@ -661,6 +680,8 @@ const corpusEngineNodeCommand = (
         ? [
             "docker",
             "run",
+            "--pull",
+            pullPolicy,
             "--detach",
             "--name",
             dockerContainerName(containerName),
@@ -676,6 +697,8 @@ const corpusEngineNodeCommand = (
         : [
             "docker",
             "run",
+            "--pull",
+            pullPolicy,
             "--detach",
             "--name",
             dockerContainerName(containerName),
@@ -732,6 +755,7 @@ type ExecuteCorpusSuiteOptions = {
   images: Record<CorpusEngineBuild, string>;
   /** Postgres image for a suite whose engine keeps its metastore there. */
   metastoreImage: string;
+  pullPolicy?: "never" | "missing";
   signal: AbortSignal;
   suite: CorpusEngineSuite;
   run?: (options: CommandOptions) => Promise<string>;
@@ -741,6 +765,7 @@ type RunCorpusSuiteStageOptions = {
   apiRoot: string;
   build: CorpusEngineBuild;
   image: string;
+  pullPolicy: "never" | "missing";
   stage: number;
   signal: AbortSignal;
   suite: CorpusEngineSuite;
@@ -779,6 +804,7 @@ const runCorpusSuiteStage = async ({
   apiRoot,
   build,
   image,
+  pullPolicy,
   stage,
   signal,
   suite,
@@ -788,7 +814,7 @@ const runCorpusSuiteStage = async ({
 }: RunCorpusSuiteStageOptions): Promise<void> => {
   const command = async (args: string[]) =>
     await run({ command: args, cwd: apiRoot, signal });
-  await command(corpusEngineNodeCommand(suite, image));
+  await command(corpusEngineNodeCommand(suite, image, pullPolicy));
   const binding = loopbackBinding(
     await command(["docker", "port", suite.containerName, "7280/tcp"]),
     "corpus engine",
@@ -812,6 +838,7 @@ const runCorpusSuiteStage = async ({
     command: buildApiTestCommand({
       bunExecutable: process.execPath,
       bunRuntimeArguments: [],
+      network: apiTestNetwork(corpusRunner.network),
       testArguments: [
         "--preload",
         API_TEST_PRELOADS.environment,
@@ -863,6 +890,7 @@ export const executeCorpusSuite = async ({
   apiRoot,
   images,
   metastoreImage,
+  pullPolicy = corpusDockerPullPolicy(),
   signal,
   suite,
   run = runCommand,
@@ -876,6 +904,7 @@ export const executeCorpusSuite = async ({
     const engineEnvironment = await startCorpusMetastore({
       apiRoot,
       metastoreImage,
+      pullPolicy,
       signal,
       suite,
       run,
@@ -885,7 +914,9 @@ export const executeCorpusSuite = async ({
       [CORPUS_ENGINE_GATE]: corpusRunner.gateValue,
       STELLA_RUN_POSTGRES_TESTS: undefined,
       ...engineEnvironment,
-      PGLITE_TEST_SNAPSHOT: undefined,
+      // Mirrors PGLITE_FULL_BUILD in src/tests/pglite-direct-snapshot.ts: each
+      // suite builds its own schema and shares no snapshot.
+      PGLITE_TEST_SNAPSHOT: "full-build",
       TMPDIR: temporaryDir,
     };
     for (const [stage, build] of suite.stages.entries()) {
@@ -894,6 +925,7 @@ export const executeCorpusSuite = async ({
         apiRoot,
         build,
         image: images[build],
+        pullPolicy,
         stage,
         signal,
         suite,

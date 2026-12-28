@@ -14,7 +14,7 @@ import {
   processServerChatStream,
   toChatMessage,
 } from "@/api/handlers/chat/stream-chat";
-import type { StreamChatFinishEvent } from "@/api/handlers/chat/stream-chat";
+import type { StreamedTurnEnd } from "@/api/handlers/chat/stream-chat";
 import { createChatMessageIdMapper } from "@/api/handlers/chat/stream-message-identity";
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -461,7 +461,7 @@ describe("a replayed provider through the chat pipeline", () => {
         completionTokensDetails: { reasoningTokens: 1 },
         providerUsageDetails: { message: sentinel },
       };
-      const events: StreamChatFinishEvent[] = [];
+      const events: StreamedTurnEnd[] = [];
       const output: StreamChunk[] = [];
       let responseMessage: ChatMessage | null = null;
       const processor = new StreamProcessor({

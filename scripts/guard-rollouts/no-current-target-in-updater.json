@@ -1,0 +1,19 @@
+{
+  "id": "no-current-target-in-updater",
+  "rules": ["no-current-target-in-updater/no-current-target-in-updater"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-current-target-in-updater/no-current-target-in-updater",
+    "apps",
+    "packages"
+  ]
+}

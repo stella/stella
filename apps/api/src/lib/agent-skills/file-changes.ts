@@ -15,6 +15,7 @@ import {
   SKILL_PACKAGE_LIMITS,
 } from "@stll/skills/format";
 
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
   createMovedLinkFilter,
   type MovedText,
@@ -23,23 +24,7 @@ import {
   RESOURCE_PATH_MAX_CHARS,
   RESOURCE_PATH_PATTERN,
 } from "@/api/lib/agent-skills/resource-path";
-import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
-
-const REWRITE_TIMEOUT_MS = 60_000;
-// All turns share the allowance, leaving 15s before the HTTP idle timeout.
-export const createRewriteDeadline = (now = () => performance.now()) => {
-  const deadline = now() + REWRITE_TIMEOUT_MS;
-  return (): Result<number, HandlerError> => {
-    const remaining = Math.floor(deadline - now());
-    return remaining > 0
-      ? Result.ok(remaining)
-      : Result.err(
-          new ModelDeadlineExceededError({ deadlineMs: REWRITE_TIMEOUT_MS }),
-        );
-  };
-};
 
 const pathSchema = v.pipe(
   v.string(),
@@ -94,7 +79,7 @@ export const reviewedChangesSchema = v.pipe(
       path: pathSchema,
       to: v.nullable(pathSchema),
       content: v.nullable(textSchema),
-      expectedUpdatedAt: expectedUpdatedAtSchema,
+      expectedCopyVersion: expectedCopyVersionSchema,
     }),
   ),
   v.minLength(1),
@@ -332,11 +317,11 @@ const createRelinker = (context: {
 export const moveSkillFiles = async ({
   files,
   moves,
-  expectedUpdatedAt,
+  expectedCopyVersion,
 }: {
   files: readonly FileSnapshot[];
   moves: ReadonlyMap<string, string>;
-  expectedUpdatedAt: string;
+  expectedCopyVersion: string;
 }): Promise<Result<FileChange[], HandlerError>> => {
   const changes = new Map<string, FileChange>();
   for (const file of files) {
@@ -346,7 +331,7 @@ export const moveSkillFiles = async ({
         path: file.path,
         to,
         content: file.content,
-        expectedUpdatedAt,
+        expectedCopyVersion,
       });
     }
   }
@@ -355,7 +340,7 @@ export const moveSkillFiles = async ({
     changes,
     moved: moves,
     paths: new Set(files.map((file) => file.path)),
-    expectedUpdatedAt,
+    expectedCopyVersion,
   });
   return linked.map(() => [...changes.values()]);
 };
@@ -382,7 +367,7 @@ export const isSkillFileTree = (paths: readonly string[]) => {
 const previewSkillChanges = async (
   files: readonly FileSnapshot[],
   operations: readonly Operation[],
-  expectedUpdatedAt: string,
+  expectedCopyVersion: string,
 ): Promise<Result<FileChange[], HandlerError>> => {
   const byPath = new Map(files.map((file) => [file.path, file]));
   const paths = new Set(byPath.keys());
@@ -420,7 +405,7 @@ const previewSkillChanges = async (
       path,
       to: type === "delete" ? null : target,
       content,
-      expectedUpdatedAt,
+      expectedCopyVersion,
     });
   }
   for (const target of moved.values()) {
@@ -438,7 +423,7 @@ const previewSkillChanges = async (
     changes,
     moved,
     paths,
-    expectedUpdatedAt,
+    expectedCopyVersion,
   });
   if (Result.isError(linked)) {
     return Result.err(linked.error);
@@ -457,12 +442,12 @@ export const requestSkillChanges = async ({
   instruction,
   generate,
   onRead,
-  updatedAt,
+  copyVersion,
 }: {
   files: FileSnapshot[];
   path: string;
   instruction: string;
-  updatedAt: string;
+  copyVersion: string;
   onRead?: (path: string) => void;
   generate: (prompt: string) => Promise<Result<{ text: string }, HandlerError>>;
 }) => {
@@ -513,7 +498,11 @@ ${JSON.stringify({ instruction, openFile: path, tree: files.map((file) => file.p
       ) {
         return Result.err(invalidChanges());
       }
-      return await previewSkillChanges(files, parsed.output.changes, updatedAt);
+      return await previewSkillChanges(
+        files,
+        parsed.output.changes,
+        copyVersion,
+      );
     }
     for (const requested of parsed.output.readFiles) {
       const text = available.get(requested);
@@ -535,13 +524,13 @@ const appendLinkedChanges = async ({
   changes,
   moved,
   paths,
-  expectedUpdatedAt,
+  expectedCopyVersion,
 }: {
   files: readonly FileSnapshot[];
   changes: Map<string, FileChange>;
   moved: ReadonlyMap<string, string>;
   paths: ReadonlySet<string>;
-  expectedUpdatedAt: string;
+  expectedCopyVersion: string;
 }): Promise<Result<void, HandlerError>> => {
   const relink = createRelinker({ moved, paths });
   for (const change of changes.values()) {
@@ -583,7 +572,7 @@ const appendLinkedChanges = async ({
         path: file.path,
         to,
         content,
-        expectedUpdatedAt,
+        expectedCopyVersion,
       });
     } else {
       changes.delete(file.path);

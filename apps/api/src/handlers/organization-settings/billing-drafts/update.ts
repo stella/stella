@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, isNull, like } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, or } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -49,7 +49,7 @@ const CONFIGURATION_FAILURES = {
   invalid_files: {
     status: 400,
     message:
-      "Billing guidelines must be team knowledge files in this organization",
+      "Billing guidelines must be files of published team skills in this organization",
   },
   stale: {
     status: 409,
@@ -58,12 +58,15 @@ const CONFIGURATION_FAILURES = {
 } as const;
 
 type ResourceValidationOptions = {
+  /** Already chosen in this scope: these stay, published or not. */
+  boundIds: SafeId<"agentSkillResource">[];
   tx: Transaction;
   organizationId: SafeId<"organization">;
   resourceIds: SafeId<"agentSkillResource">[];
 };
 
 const validateBillingResources = async ({
+  boundIds,
   tx,
   organizationId,
   resourceIds,
@@ -81,6 +84,10 @@ const validateBillingResources = async ({
           eq(agentSkillResources.organizationId, organizationId),
           eq(agentSkills.organizationId, organizationId),
           eq(agentSkills.scope, "team"),
+          or(
+            eq(agentSkills.publication, "published"),
+            inArray(agentSkillResources.id, boundIds),
+          ),
           inArray(agentSkills.origin, EDITABLE_AGENT_SKILL_ORIGINS),
           like(agentSkillResources.path, "references/%"),
           inArray(agentSkillResources.id, resourceIds),
@@ -249,10 +256,16 @@ const updateBillingDraftConfiguration = createSafeRootHandler(
           id: { organizationId },
           tx,
         });
+        const oldFiles = await loadBillingFileBindings({
+          tx,
+          organizationId,
+          ...(body.clientId === undefined ? {} : { clientId: body.clientId }),
+        });
         if (
           body.resourceIds !== undefined &&
           !(await validateBillingResources({
             tx,
+            boundIds: oldFiles.map(({ resourceId }) => resourceId),
             organizationId,
             resourceIds: body.resourceIds,
           }))
@@ -293,11 +306,6 @@ const updateBillingDraftConfiguration = createSafeRootHandler(
         }
         // Enabling needs no guideline file: until a firm file is bound,
         // consenting members draft plain descriptions.
-        const oldFiles = await loadBillingFileBindings({
-          tx,
-          organizationId,
-          ...(body.clientId === undefined ? {} : { clientId: body.clientId }),
-        });
         if (
           enforceWritePrecondition({
             type: "updatedAt",

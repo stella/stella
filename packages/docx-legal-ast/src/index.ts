@@ -586,6 +586,7 @@ const inlineHasBoldText = (
       }
       case "line-break":
       case "page-anchor":
+      case "gap":
         break;
       default:
         node satisfies never;

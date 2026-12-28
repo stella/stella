@@ -6,7 +6,6 @@
  * datestamp-only, no time component).
  */
 
-import type { TaskStatus } from "@stll/api-contract";
 import {
   CALENDAR_METADATA_DATE,
   CALENDAR_TASK_DATE,
@@ -207,14 +206,6 @@ export const isTaskDateProperty = (id: string) =>
  * 2024-01-07 is a Sunday (day-of-week 0); offsetting by the first
  * weekday yields labels starting from that day.
  */
-export const TASK_STATUS_DOT_COLORS = {
-  open: "var(--option-gray)",
-  in_progress: "var(--option-blue)",
-  in_review: "var(--option-amber)",
-  done: "var(--option-emerald)",
-  cancelled: "var(--option-red)",
-} as const satisfies Record<TaskStatus, string>;
-
 export const getWeekdayLabels = (
   locale: string,
   format: "short" | "narrow" = "short",

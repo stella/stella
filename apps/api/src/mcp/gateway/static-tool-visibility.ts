@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { BoundedLruCache } from "@stll/collation";
 
+import { SUGGEST_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import {
   hasLawReadScope,
   LAW_READ_SCOPE,
@@ -15,7 +16,7 @@ import {
   isMcpDescriptorFeatureEnabled,
   projectMcpFeatureInput,
 } from "@/api/mcp/feature-access";
-import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import { listServedMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
 import type { McpToolDefinition, ToolScope } from "@/api/mcp/tool-types";
@@ -31,8 +32,8 @@ import {
  * confirmation. Discriminator tools stay listed: their other actions run
  * without it, and dispatch refuses only the confirmation-gated ones.
  */
-const isStaticToolAvailableToConfirmation = (
-  context: McpRequestResources,
+export const isStaticToolAvailableToConfirmation = (
+  context: Pick<McpRequestResources, "toolConfirmation">,
   definition: McpToolDefinition,
 ): boolean => {
   if (context.toolConfirmation !== TOOL_CONFIRMATION.unavailable) {
@@ -204,7 +205,10 @@ export const listOfferedStaticMcpToolDefinitions = ({
   /** The reachable registries; absent leaves the registry tool un-narrowed. */
   enabledRegistrySlugs?: readonly BusinessRegistrySlug[] | undefined;
 }): readonly McpToolDefinition[] => {
-  const staticDefinitions = listStaticMcpToolDefinitions(mode)
+  const staticDefinitions = listServedMcpToolDefinitions({
+    mode,
+    session: context,
+  })
     .map((definition) => projectMcpFeatureInput(context, definition))
     .filter(
       (definition) =>
@@ -225,6 +229,18 @@ export const listOfferedStaticMcpToolDefinitions = ({
     : staticDefinitions;
 };
 
+/** The tool that changes a run's open document is offered to a run with one. */
+const withoutUnboundDocumentTool = async (
+  { runDocumentCalls }: McpRequestResources,
+  offered: readonly McpToolDefinition[],
+): Promise<readonly McpToolDefinition[]> =>
+  !offered.some(({ name }) => name === SUGGEST_CHANGES_TOOL_NAME) ||
+  ((await runDocumentCalls?.readDocument())?.unwrap(
+    "The run's open document could not be read",
+  ) ?? null) !== null
+    ? offered
+    : offered.filter(({ name }) => name !== SUGGEST_CHANGES_TOOL_NAME);
+
 /**
  * {@link listOfferedStaticMcpToolDefinitions} for a live session: the
  * organization's reachable registries are loaded (settings read and credential
@@ -234,7 +250,10 @@ export const listOfferedStaticMcpToolDefinitions = ({
 export const loadOfferedStaticMcpToolDefinitions = async (
   options: OfferedStaticMcpToolOptions,
 ): Promise<readonly McpToolDefinition[]> => {
-  const offered = listOfferedStaticMcpToolDefinitions(options);
+  const offered = await withoutUnboundDocumentTool(
+    options.context,
+    listOfferedStaticMcpToolDefinitions(options),
+  );
   if (
     options.mode !== "default" ||
     !offered.some(

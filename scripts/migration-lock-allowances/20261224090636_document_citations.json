@@ -1,0 +1,6 @@
+{
+  "add-column": "Two instant metadata-only column adds on extracted_content, one DEFAULT 'not_indexed' NOT NULL and one nullable (PostgreSQL 11+, no table rewrite), bounded by a 1s lock_timeout and 5s statement_timeout.",
+  "add-foreign-key": "The new document_citations table is empty, so there are no rows to validate. SHARE ROW EXCLUSIVE locks on workspaces, entities and entity_versions last until commit. A 1s lock_timeout limits each wait and a 5s statement_timeout bounds each statement.",
+  "row-level-security": "Row security is enabled and forced on the new document_citations table before the first write, with a 1s lock_timeout.",
+  "create-policy": "The policies change only catalog entries for the new, empty document_citations table. The migration sets a 1s lock_timeout."
+}

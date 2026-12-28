@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
 
@@ -25,6 +26,8 @@ const { viewTemplatesOptions } =
   await import("@/lib/workspaces/queries/view-templates");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { useComposerSubmit } =
   await import("@/components/billing/invoice-composer");
 const { TemplatePickerDialog } =
@@ -105,6 +108,8 @@ const createClient = () => {
     matterNumberPadding: 3,
     matterNumberingEnabled: true,
     notificationDetailsHidden: false,
+    citationStyle: null,
+    myCitationStyle: null,
     practiceJurisdictions: [],
     promptCachingEnabled: true,
     aiInstructions: "",
@@ -167,7 +172,12 @@ const ComposerSubmitButton = ({
 }: {
   onDone: Parameters<typeof useComposerSubmit>[0]["onDone"];
 }) => {
-  const submit = useComposerSubmit({ workspaceId, onDone });
+  const submit = useComposerSubmit({
+    grant: ownerGrant(BILLING_MATTER_READ_PERMISSION),
+    workspaceId,
+    onDone,
+    onSettled: () => undefined,
+  });
   return (
     <button
       type="button"
@@ -209,7 +219,7 @@ for (const finalizationLost of [false, true]) {
         }
         return Response.json({
           id: invoiceId,
-          status: "issued",
+          status: "finalized",
           invoiceNumber: "2026/1",
           totalAmount: 100,
           currency: "EUR",
@@ -218,11 +228,11 @@ for (const finalizationLost of [false, true]) {
       },
       { preconnect: originalFetch.preconnect },
     );
-    const completed: boolean[] = [];
+    const completed: string[] = [];
     const view = await renderProtected(
       <ComposerSubmitButton
         onDone={(invoice) => {
-          completed.push(invoice.issued);
+          completed.push(invoice.status);
         }}
       />,
     );
@@ -231,26 +241,20 @@ for (const finalizationLost of [false, true]) {
         name: messages.billing.invoiceComposer.issueInvoice,
       }),
     );
-    await waitFor(() => expect(completed).toEqual([!finalizationLost]));
-    expect(requests.map(({ method }) => method)).toEqual(
-      !finalizationLost ? ["PUT", "POST", "GET"] : ["PUT", "POST"],
-    );
-    expect(requests.map((request) => new URL(request.url).pathname)).toEqual(
-      !finalizationLost
-        ? [
-            `/v1/invoices/${workspaceId}`,
-            `/v1/invoices/${workspaceId}/${invoiceId}/transition`,
-            `/v1/invoices/${workspaceId}/${invoiceId}`,
-          ]
-        : [
-            `/v1/invoices/${workspaceId}`,
-            `/v1/invoices/${workspaceId}/${invoiceId}/transition`,
-          ],
-    );
+    await waitFor(() => expect(completed).toEqual(["issued"]));
+    expect(
+      requests.map(
+        (request) => `${request.method} ${new URL(request.url).pathname}`,
+      ),
+    ).toEqual([
+      `PUT /v1/invoices/${workspaceId}`,
+      `POST /v1/invoices/${workspaceId}/${invoiceId}/transition`,
+      `GET /v1/invoices/${workspaceId}/${invoiceId}`,
+    ]);
     // The draft create replays on a retry; finalize and read do not.
     expect(
       requests.map((request) => request.headers.has("Idempotency-Key")),
-    ).toEqual(!finalizationLost ? [true, false, false] : [true, false]);
+    ).toEqual([true, false, false]);
     expect(await requests.at(1)?.json()).toEqual({ action: "finalize" });
   });
 }
@@ -280,7 +284,7 @@ const installViewBoundary = () => {
   return requests;
 };
 
-test("the real template picker creates its fresh view without a replay key", async () => {
+test("the real template picker creates its view under the key that names it", async () => {
   const requests = installViewBoundary();
   const created: string[] = [];
   const view = await renderProtected(
@@ -302,7 +306,8 @@ test("the real template picker creates its fresh view without a replay key", asy
   expect(new URL(requests.at(0)?.url ?? "").pathname).toBe(
     `/v1/views/${workspaceId}`,
   );
-  expect(requests.at(0)?.headers.get("Idempotency-Key")).toBeNull();
+  // A repeated request names the same view.
+  expect(requests.at(0)?.headers.get("Idempotency-Key")).toBe(created.at(0));
   expect(await requests.at(0)?.json()).toMatchObject({
     id: created.at(0),
     name: template.name,
@@ -310,7 +315,7 @@ test("the real template picker creates its fresh view without a replay key", asy
   });
 });
 
-test("the real view switcher creates the selected layout and stores an empty name without a replay key", async () => {
+test("the real view switcher creates the selected layout and stores an empty name under the key that names it", async () => {
   const requests = installViewBoundary();
   const created: string[] = [];
   const view = await renderProtected(
@@ -339,7 +344,8 @@ test("the real view switcher creates the selected layout and stores an empty nam
   expect(new URL(requests.at(0)?.url ?? "").pathname).toBe(
     `/v1/views/${workspaceId}`,
   );
-  expect(requests.at(0)?.headers.get("Idempotency-Key")).toBeNull();
+  // A repeated request names the same view.
+  expect(requests.at(0)?.headers.get("Idempotency-Key")).toBe(created.at(0));
   expect(await requests.at(0)?.json()).toMatchObject({
     id: created.at(0),
     name: "",

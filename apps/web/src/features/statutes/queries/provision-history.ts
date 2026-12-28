@@ -67,7 +67,14 @@ const readProvisionHistoryPage = async ({
       fetch: { signal },
     });
 
-  return unwrapPublicLawResponse(response, "readPublicProvisionHistory");
+  const data = unwrapPublicLawResponse(response, "readPublicProvisionHistory");
+  return {
+    ...data,
+    items: data.items.map((item) => ({
+      ...item,
+      claimCutoff: item.claimCutoff ?? null,
+    })),
+  };
 };
 
 export type ProvisionHistoryItem = Awaited<
@@ -76,19 +83,22 @@ export type ProvisionHistoryItem = Awaited<
 
 /** One provision's wording per consolidation of its Work, newest first. */
 export const provisionHistoryOptions = (key: ProvisionHistoryKey) =>
-  infiniteQueryOptions({
-    queryKey: provisionHistoryKeys.byAnchor(key),
-    queryFn: async ({ pageParam, signal }) =>
-      await readProvisionHistoryPage({
-        cursor: pageParam,
-        key,
-        limit: PAGE_SIZE,
-        signal,
-      }),
-    initialPageParam: nullableStringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: provisionHistoryKeys.byAnchor(key),
+      queryFn: async ({ pageParam, signal }) =>
+        await readProvisionHistoryPage({
+          cursor: pageParam,
+          key,
+          limit: PAGE_SIZE,
+          signal,
+        }),
+      initialPageParam: nullableStringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /**
  * The history read to its end, or to the walk's bound: `complete` says

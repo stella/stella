@@ -2,9 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import {
   chatThreadTitleOptions,
-  groupedChatThreadsOptions,
   invalidateChatThreadLists,
 } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -56,6 +56,12 @@ export const useRenameChatThread = (threadRef: ChatThreadRef) => {
           },
         );
       return unwrapApiResponse(response);
+    },
+    meta: {
+      showsAhead: [
+        { queryKey: groupedKey, exact: true },
+        { queryKey: titleKey, exact: true },
+      ],
     },
     onMutate: async (nextTitle) => {
       await queryClient.cancelQueries({ queryKey: groupedKey });

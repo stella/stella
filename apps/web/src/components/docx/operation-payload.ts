@@ -18,6 +18,7 @@ import type {
 import {
   folioOperationBlockId,
   folioOperationComment,
+  previewFromOperation,
 } from "@/components/ai-suggestions/review-suggestion-builder";
 
 /**
@@ -111,7 +112,6 @@ const readUnverifiedEdit = (payload: unknown) => {
   if (!operation) {
     return null;
   }
-  const text = "text" in operation ? operation.text : "";
   return {
     pendingOperation: null,
     unverified: {
@@ -120,11 +120,7 @@ const readUnverifiedEdit = (payload: unknown) => {
       comment: folioOperationComment(operation)?.text,
       summary: describeOperationSummary(operation),
       // Do not attribute any current paragraph text to the old proposal.
-      preview: {
-        type: "unverified",
-        before: operation.type === "replaceInBlock" ? operation.find : "",
-        after: "replace" in operation ? operation.replace : text,
-      } satisfies ReviewSuggestionPreview,
+      preview: previewFromOperation(operation),
     },
   };
 };

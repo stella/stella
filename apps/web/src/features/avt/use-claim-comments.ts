@@ -81,6 +81,7 @@ export const useClaimComments = ({
     commentRoutes()({ annotationId: toSafeId<"legalReaderAnnotation">(id) });
 
   const { create, remove, update } = useOptimisticAnnotationMutations({
+    deleteErrorOwner: "caller",
     handlerId: "claim-comments",
     create: async ({
       body,

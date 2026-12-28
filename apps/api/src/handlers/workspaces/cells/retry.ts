@@ -9,6 +9,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { isWorkflowRunning, startWorkflow } from "@/api/lib/workflow-queue";
+import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 
 const config = {
   effect: "write",
@@ -33,7 +34,15 @@ const config = {
 
 const cellRetry = createSafeHandler(
   config,
-  async function* ({ workspaceId, session, user, scopedDb, safeDb, body }) {
+  async function* ({
+    workspaceId,
+    session,
+    user,
+    scopedDb,
+    safeDb,
+    body,
+    getOrgAISettings,
+  }) {
     const { entityId, propertyId } = body;
 
     const preflight = yield* Result.await(
@@ -125,6 +134,18 @@ const cellRetry = createSafeHandler(
       );
     }
 
+    const authorized = await authorizeExtractionStart({
+      db: scopedDb,
+      getOrgAISettings,
+      organizationId: session.activeOrganizationId,
+      serviceTier: "standard",
+      userId: user.id,
+      workspaceId,
+    });
+    if (Result.isError(authorized)) {
+      return Result.err(authorized.error.answer);
+    }
+
     // Reject upfront when a workspace-wide workflow is already
     // running. Catches the common case without mutating the cell so
     // the user can retry once the workflow finishes. (A startWorkflow
@@ -133,7 +154,8 @@ const cellRetry = createSafeHandler(
       return Result.err(
         new HandlerError({
           status: 409,
-          message: "A workflow is already running in this workspace",
+          code: "workflow_already_running",
+          message: "A workflow is already running in this matter",
         }),
       );
     }
@@ -142,14 +164,13 @@ const cellRetry = createSafeHandler(
       Result.tryPromise({
         try: async () =>
           await startWorkflow({
-            workspaceId,
-            organizationId: session.activeOrganizationId,
-            userId: user.id,
+            authority: authorized.value,
             scopedDb,
             entityIds: [entityId],
             propertyIds: [propertyId],
-            serviceTier: "standard",
             extractionRunStore: requestExtractionRunStore,
+            // Answered 409 below, so it must not run later as well.
+            whenBusy: "refuse",
           }),
         catch: (cause) =>
           new HandlerError({
@@ -160,11 +181,16 @@ const cellRetry = createSafeHandler(
       }),
     );
 
-    if (result.status === "already-running") {
+    if (
+      result.status === "already-running" ||
+      result.status === "refused" ||
+      result.status === "waiting-list-full"
+    ) {
       return Result.err(
         new HandlerError({
           status: 409,
-          message: "A workflow is already running in this workspace",
+          code: "workflow_already_running",
+          message: "A workflow is already running in this matter",
         }),
       );
     }

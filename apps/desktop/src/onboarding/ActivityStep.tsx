@@ -1,6 +1,5 @@
 import { useTranslations } from "use-intl";
 
-import { useBillingDraftSettings } from "../activity/billing-draft-settings";
 import { ActivitySetupFlow } from "./ActivitySetupFlow";
 import type { StepProps } from "./step-props";
 import { StepFooter } from "./StepFooter";
@@ -16,11 +15,9 @@ export const ActivityStep = ({ onBack, onContinue, snapshot }: StepProps) => {
   const t = useTranslations("onboarding");
   const activityT = useTranslations("activity");
   const controls = useActivitySetup();
-  const drafts = useBillingDraftSettings(true);
   return (
     <ActivitySetupFlow
       controls={controls}
-      drafts={drafts}
       finishLabel={t("continue")}
       label={activityT("title")}
       onLeaveBack={onBack}
@@ -34,7 +31,6 @@ export const ActivityStep = ({ onBack, onContinue, snapshot }: StepProps) => {
           primary={actions.primary}
           screens={actions.screens}
           secondary={actions.secondary}
-          snapshot={snapshot}
         />
       )}
       skipLabel={t("skip")}

@@ -12,6 +12,7 @@ import type {
 } from "@/components/inspector/inspector-store-types";
 import {
   closeTabsForDeletedEntities,
+  closeTabsForMatters,
   createInspectorTabsSlice,
 } from "@/components/inspector/inspector-tabs-slice";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -98,6 +99,44 @@ describe("closing deleted inspector entities", () => {
       ).toBe(true);
       expect(state.tabs).toBe(tabs);
     }
+  });
+
+  test("closes every kind of tab of an ended matter and no other", () => {
+    const ofMatter = (workspaceId: string): InspectorTab[] => [
+      { ...makeTaskTab(`task-${workspaceId}`), workspaceId },
+      {
+        type: "matter",
+        id: `matter:${workspaceId}`,
+        label: workspaceId,
+        workspaceId,
+      },
+      {
+        type: "chat",
+        id: toChatThreadId(`chat-${workspaceId}`),
+        label: workspaceId,
+        workspaceId,
+        contextMatterIds: [],
+      },
+    ];
+    const kept = ofMatter("workspace-2");
+    const ended = [...tabs, ...ofMatter("workspace-1")];
+
+    expect(
+      closeTabsForMatters(
+        {
+          tabs: [...ended, ...kept],
+          activeId: "field-1",
+          groupAssignments: { "field-1": null },
+          reviveSuggestion: tabs.at(0) ?? null,
+        },
+        ["workspace-1"],
+      ),
+    ).toEqual({
+      tabs: kept,
+      activeId: kept.at(0)?.id ?? null,
+      groupAssignments: {},
+      reviveSuggestion: null,
+    });
   });
 });
 

@@ -15,11 +15,7 @@ import {
 } from "@stll/errors";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import type {
-  UsageActionType,
-  UsageEventLane,
-  UsageServiceTier,
-} from "@/api/db/schema";
+import type { UsageActionType, UsageServiceTier } from "@/api/db/schema";
 import {
   type ModelLookup,
   modelLookupLabel,
@@ -40,6 +36,7 @@ import {
   finishReasonOf,
   type TanStackTextFinishReason,
 } from "@/api/lib/chat/tanstack-chat-runtime";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { sanitizeHandoffDiagnosticText } from "@/api/lib/errors/handoff-diagnostics";
 import {
   deadlineCutOf,
@@ -75,13 +72,23 @@ import {
   resolveEffectiveServiceTierForProvider,
 } from "@/api/lib/tanstack-ai-models";
 import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
+import { recordDesktopUsage } from "@/api/lib/usage/desktop-usage";
 import { incrementLaneCounter } from "@/api/lib/usage/lane-budget";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
 import {
   normalizeProviderPromptTokens,
   providerUsageFromTokens,
 } from "@/api/lib/usage/unit-model";
+import {
+  type noMatter,
+  type UsageLane,
+  usageSettlement,
+} from "@/api/lib/usage/usage-attribution";
 import { recordUsageEvent } from "@/api/lib/usage/usage-ledger";
+import {
+  adapterTokenCounts,
+  type UsageModelCall,
+} from "@/api/lib/usage/usage-model-call";
 
 import { getServerAnalytics } from "./client";
 import {
@@ -211,12 +218,12 @@ export type TanStackAIUsageMetering = {
    * Budget this turn settles against, decided at routing time.
    * Omitted = the org pool (every caller before lane routing landed).
    */
-  lane?: UsageEventLane;
+  lane?: UsageLane;
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
   serviceTier: UsageServiceTier;
   userId: SafeId<"user">;
-  workspaceId: SafeId<"workspace"> | null;
+  workspaceId: SafeId<"workspace"> | ReturnType<typeof noMatter>;
 };
 
 export type AIUsageMetering = TanStackAIUsageMetering;
@@ -320,6 +327,8 @@ export type ChatRunAnalytics = Pick<
 
 /** One answer a member's computer produced for an AI action. */
 export type DesktopGeneration = {
+  usage?: TokenUsage | undefined;
+  runId: string;
   harness: string;
   model: string;
   latencyMs: number;
@@ -481,23 +490,28 @@ const withRunErrorDetail = (error: unknown, detail: unknown): unknown => {
 };
 
 const recordTanStackConsumption = async ({
+  answeredModelId,
   cacheReadTokens,
   cacheWriteTokens,
   completionTokens,
   config,
-  usageCallIndex,
+  repeatedSlot,
   modelInfo,
-  runId,
+  reportedTokens,
+  usageId,
   serviceTier,
   uncachedInputTokens,
 }: {
+  answeredModelId: string | undefined;
   cacheReadTokens: number;
   cacheWriteTokens: number;
   completionTokens: number;
   config: TanStackAIAnalyticsProps;
-  usageCallIndex: number;
+  repeatedSlot: boolean;
   modelInfo: ResolvedTanStackTextModelInfo;
-  runId: string;
+  /** What the provider reported; the other counts are normalized to price. */
+  reportedTokens: UsageModelCall["tokens"];
+  usageId: string;
   serviceTier: UsageServiceTier;
   uncachedInputTokens: number;
 }): Promise<void> => {
@@ -526,22 +540,33 @@ const recordTanStackConsumption = async ({
       ? usage
       : { unitsConsumed: 0, rawUsageMicroUnits: null };
 
-  const lane = metering.lane ?? "pool";
+  const settlement = usageSettlement(
+    unitsConsumed,
+    repeatedSlot ? "uncounted" : metering.lane,
+  );
+  const { lane } = settlement;
   const result = await metering.safeDb(async (tx) => {
     const recorded = await recordUsageEvent({
       tx,
       actionType: metering.actionType,
-      unitsConsumed: lane === "pool" ? unitsConsumed : 0,
+      unitsConsumed: settlement.unitsConsumed,
       isByok: modelInfo.keySource === "byok",
       lane,
       modelTask: modelLookupLabel(analyticsModelLookup(config)),
+      modelCall: {
+        provider: modelInfo.provider,
+        requestedModelId: modelInfo.modelId,
+        answeredModelId,
+        tokens: reportedTokens,
+      },
       organizationId: metering.organizationId,
       rawUsageMicroUnits,
       serviceTier: effectiveServiceTier,
-      idempotencyKey: `${config.traceId}:${runId}:${usageCallIndex}`,
+      idempotencyKey: `generation:${usageId}`,
       traceId: config.traceId,
       userId: metering.userId,
-      workspaceId: metering.workspaceId,
+      workspaceId:
+        typeof metering.workspaceId === "string" ? metering.workspaceId : null,
     });
     // Allowance/fallback consumption settles against the user's lane
     // counter in the SAME transaction as the event, so a crash between
@@ -583,6 +608,9 @@ const recordTanStackConsumption = async ({
  * root: both report into one family, so the failure is recorded once.
  */
 type CallbacksFamily = {
+  /** The old plan key was the run and its usage index within this trace.
+   * Keep that boundary in memory, never the caller's run id in the ledger. */
+  readonly billedSlots: Map<string, number>;
   readonly analytics: ServerAnalytics;
   readonly requests: FamilyRequests;
 };
@@ -1241,6 +1269,11 @@ const createFamilyMember = (
   // sent nothing: it is recorded once, and named by that request from here,
   // so a second report of it, or of an error wrapping it, records nothing.
   const captureCaughtError = (error: unknown) => {
+    // Nothing could run the action, so no model was asked: the state of the
+    // member's computer is no failed request.
+    if (error instanceof ActionUnavailableError) {
+      return;
+    }
     if (providerRequestOf(error) !== undefined) {
       return;
     }
@@ -1260,7 +1293,9 @@ const createFamilyMember = (
   const recordUnsentFailure = (error: unknown, startedAt: number) => {
     captureRequestFailed(
       describeFailure({ error, run: undefined, startedAt }),
-      { failure_origin: "outside_run" },
+      {
+        failure_origin: "outside_run",
+      },
     );
   };
 
@@ -1441,11 +1476,17 @@ const createFamilyMember = (
   // the process down with it. Metering and observability are isolated so
   // an analytics fault cannot drop a billable usage event. A bug loses
   // that one event and reports it; it never loses the server.
-  const meterUsage = (
-    ctx: ChatMiddlewareContext,
-    usage: TokenUsage,
-    source: UsageSource,
-  ): void => {
+  const meterUsage = ({
+    answeredModelId,
+    ctx,
+    source,
+    usage,
+  }: {
+    answeredModelId: string | undefined;
+    ctx: ChatMiddlewareContext;
+    source: UsageSource;
+    usage: TokenUsage;
+  }): void => {
     const resolvedModelInfo = resolveAnalyticsModelInfo();
     if (!resolvedModelInfo) {
       return;
@@ -1517,14 +1558,27 @@ const createFamilyMember = (
               cacheWriteTokens:
                 usage.promptTokensDetails?.cacheWriteTokens ?? 0,
             });
+          const charged = family.billedSlots.get(ctx.runId) ?? 0;
+          const repeatedSlot = usageCallIndex < charged;
+          if (!repeatedSlot) {
+            family.billedSlots.set(ctx.runId, usageCallIndex + 1);
+          }
           return {
+            answeredModelId,
             cacheReadTokens,
             cacheWriteTokens,
             completionTokens: usage.completionTokens,
             config,
-            usageCallIndex,
+            repeatedSlot,
             modelInfo: resolvedModelInfo,
-            runId: ctx.runId,
+            reportedTokens: adapterTokenCounts({
+              input: usage.promptTokens,
+              output: usage.completionTokens,
+              cacheRead: usage.promptTokensDetails?.cachedTokens,
+              cacheWrite: usage.promptTokensDetails?.cacheWriteTokens,
+              reasoning: usage.completionTokensDetails?.reasoningTokens,
+            }),
+            usageId: Bun.randomUUIDv7(),
             serviceTier: usageServiceTierFromModelOptions({
               fallback: metering.serviceTier,
               modelOptions: ctx.modelOptions,
@@ -1598,10 +1652,22 @@ const createFamilyMember = (
   };
 
   const captureDesktopGeneration = ({
+    usage,
+    runId,
     harness,
     model,
     latencyMs,
   }: DesktopGeneration) => {
+    if (config.usageMetering) {
+      recordDesktopUsage({
+        metering: config.usageMetering,
+        usage,
+        modelTask: modelLookupLabel(analyticsModelLookup(config)),
+        model,
+        runId,
+        traceId: config.traceId,
+      });
+    }
     // The same privacy contract as a cloud generation: model, latency and
     // trace only, never the prompt or the answer. No cost: the member's own
     // subscription served it.
@@ -1835,7 +1901,12 @@ const createFamilyMember = (
           send.outcome = { type: "finished", usage };
         },
         onUsage: (ctx, usage) => {
-          meterUsage(ctx, usage, usageSourceOf(ctx, sendRun(ctx)));
+          meterUsage({
+            answeredModelId: attempt.answeredModelId(),
+            ctx,
+            source: usageSourceOf(ctx, sendRun(ctx)),
+            usage,
+          });
         },
       };
     },
@@ -1849,13 +1920,17 @@ const createFamilyMember = (
  */
 export const createTanStackAIAnalyticsCallbacks = ({
   analytics = getServerAnalytics(),
+  usageMetering,
   ...config
-}: TanStackAIAnalyticsProps): TanStackAIFeatureAnalytics =>
+}: Omit<TanStackAIAnalyticsProps, "usageMetering"> & {
+  usageMetering: TanStackAIUsageMetering | "no_member" | "no_organization";
+}): TanStackAIFeatureAnalytics =>
   createFamilyMember(
     {
       analytics,
+      billedSlots: new Map(),
       requests: { startedAt: new WeakMap() },
     },
-    config,
+    typeof usageMetering === "string" ? config : { ...config, usageMetering },
     undefined,
   );

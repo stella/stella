@@ -850,11 +850,15 @@ export const runJob = async ({
             raceError = outcome.error.cause;
             failureSummary = outcome.error.message;
             raceRejected = true;
+            if (outcome.error.nextRun !== "continuation") {
+              continuationAt = undefined;
+            }
           }
         }
       } catch (error: unknown) {
         raceError = error;
         raceRejected = true;
+        continuationAt = undefined;
       } finally {
         if (timeoutTimer) {
           clearTimeout(timeoutTimer);
@@ -916,6 +920,7 @@ export const runJob = async ({
 
 type ResolveRunOutcomeOptions = {
   aborted: boolean;
+  /** The continuation the task asked for; undefined after a failure that drops it. */
   continuationAt: Date | undefined;
   /** The task declined the tick; recorded as skipped, scheduled on. */
   declined: SchedulerTaskDeclineReason | undefined;
@@ -1080,6 +1085,7 @@ const resolveRunOutcome = async ({
   await finishRunFailure({
     db,
     error: raceError,
+    continuationAt,
     job,
     leaseToken,
     release,
@@ -1309,11 +1315,14 @@ export const finishRunSkipped = async ({
 
 type FinishRunFailureOptions = FinishRunOptions & {
   error: unknown;
+  /** When the job runs next after a failure that keeps its continuation. */
+  continuationAt?: Date | undefined;
   /** The build that would park the job; the running commit when omitted. */
   release?: string;
 };
 
 export const finishRunFailure = async ({
+  continuationAt,
   db,
   error,
   job,
@@ -1329,6 +1338,7 @@ export const finishRunFailure = async ({
     statementTimeout: isPgStatementTimeout(error),
     job,
     finishedAt,
+    continuationAt,
     release,
   });
 

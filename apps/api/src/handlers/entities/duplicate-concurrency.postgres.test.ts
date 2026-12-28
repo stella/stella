@@ -38,7 +38,10 @@ import {
   retirePublishedCopyIntentsInTransaction,
 } from "@/api/lib/files/copy-organization-files";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import {
+  enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-queue";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestClientScope } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -196,7 +199,9 @@ const duplicate = async ({
   const endpoint = createDuplicateEntity({
     enqueueDocumentProcessingRun: async () => undefined,
     enqueueEntitySearchRepairs,
+    enqueueWorkspaceSearchRepairs,
     fileUsageDb: fileUsage.db,
+    flushWorkspaceSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
     flushEntitySearchRepairs: async () => ({
       failed: 0,
       repaired: 0,

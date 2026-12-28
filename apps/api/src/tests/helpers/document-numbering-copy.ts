@@ -22,10 +22,12 @@ const copy = createCopyToWorkspace({
   enqueueEntitySearchRepairs: async () => await Promise.resolve(),
   enqueueImageThumbnailOrMarkFailed: async () => await Promise.resolve(),
   enqueuePdfDerivativeOrMarkFailed: async () => await Promise.resolve(),
+  enqueueWorkspaceSearchRepairs: async () => await Promise.resolve(),
   flushEntitySearchRepairs: async () =>
     await Promise.resolve({ failed: 0, repaired: 0 }),
+  flushWorkspaceSearchRepairs: async () =>
+    await Promise.resolve({ failed: 0, repaired: 0 }),
   requestNativeExtractionRuns: async () => await Promise.resolve([]),
-  syncWorkspaceSearchActivity: async () => await Promise.resolve(),
 });
 
 type RunNumberingCopyOptions = {

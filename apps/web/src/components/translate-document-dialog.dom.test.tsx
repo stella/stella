@@ -1,9 +1,15 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { containedHandler } from "@stll/ui/use-contained-handler";
 
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { WebRoutes } from "@/generated/api-routes.gen";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
@@ -11,8 +17,8 @@ const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(async () => Response.json(null), {
   preconnect: () => undefined,
 });
-const { useState } = await import("react");
-const { QueryClient, QueryClientProvider } =
+const { useRef, useState } = await import("react");
+const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { act, cleanup, fireEvent, render, screen, waitFor } =
@@ -20,7 +26,8 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
-const { TranslateDocumentDialog } = await import("./translate-document-dialog");
+const { TranslateDocumentDialog } =
+  await import("../routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog");
 const { ActionCapabilitiesProvider } =
   await import("@/lib/organization/feature-access/capability-actions");
 const { resolveActionCapabilities } =
@@ -247,7 +254,9 @@ const testTranslationOutput = (
     | "replace"
     | "running-version"
     | "lost-reply"
-    | "reopen",
+    | "reopen"
+    | "opener-completed"
+    | "opener-completed-closed",
   engine: TranslationStart["engine"] = "ai",
 ) =>
   test(`${engine} ${output} translation settles on its source after ${transition}`, async () => {
@@ -286,7 +295,11 @@ const testTranslationOutput = (
           return Response.json({
             run: {
               id: "run-1",
-              status: "completed",
+              status:
+                transition === "opener-completed-closed" &&
+                runReads.length === 1
+                  ? "translating"
+                  : "completed",
               errorCode: null,
               output,
               engine,
@@ -314,8 +327,12 @@ const testTranslationOutput = (
       defaultOptions: { queries: { retry: false, refetchInterval: false } },
     });
     clients.push(client);
+    const hasOpener =
+      transition === "opener-completed" ||
+      transition === "opener-completed-closed";
     const Page = () => {
       const [open, setOpen] = useState(true);
+      const opener = useRef<HTMLButtonElement>(null);
       const [entityId, setEntityId] = useState("entity");
       const [version, setVersion] = useState("version");
       return (
@@ -335,17 +352,39 @@ const testTranslationOutput = (
           <button type="button" onClick={() => setVersion("next")}>
             {messages.common.refresh}
           </button>
-          <TranslateDocumentDialog
-            workspaceId="matter"
-            viewId="view"
-            entityId={entityId}
-            fieldId="field"
-            entityVersionKey={version}
-            isDocx
-            mode="controlled"
-            open={open}
-            onOpenChange={setOpen}
-          />
+          {hasOpener ? (
+            <TranslateDocumentDialog
+              workspaceId="matter"
+              viewId="view"
+              entityId={entityId}
+              fieldId="field"
+              entityVersionKey={version}
+              isDocx
+              mode="opener"
+              renderOpener={(openDialog) => (
+                <button
+                  onClick={containedHandler(opener, openDialog)}
+                  ref={opener}
+                  type="button"
+                >
+                  {messages.common.actions}
+                </button>
+              )}
+              returnFocus={opener}
+            />
+          ) : (
+            <TranslateDocumentDialog
+              workspaceId="matter"
+              viewId="view"
+              entityId={entityId}
+              fieldId="field"
+              entityVersionKey={version}
+              isDocx
+              mode="controlled"
+              open={open}
+              onOpenChange={setOpen}
+            />
+          )}
         </>
       );
     };
@@ -388,22 +427,19 @@ const testTranslationOutput = (
       </QueryClientProvider>,
     );
 
+    if (hasOpener) {
+      fireEvent.click(screen.getByText(messages.common.actions));
+    }
     if (output === "bilingual") {
       fireEvent.click(
         screen.getByLabelText(messages.translate.dialog.bilingualDocument),
       );
     }
-    const translateButtons = screen.getAllByRole("button", {
-      name: messages.common.translate,
-    });
-    const startButton = translateButtons.at(-1);
-    if (startButton === undefined) {
-      throw new Error("Translation start button was not rendered");
-    }
-    await waitFor(() =>
-      expect(startButton.getAttribute("aria-disabled")).not.toBe("true"),
-    );
-    fireEvent.click(startButton);
+    const startButton = () =>
+      screen
+        .getAllByRole("button", { name: messages.common.translate })
+        .at(-1) ?? panic("Translation start button was not rendered");
+    await pressWhenEnabled(startButton);
 
     await waitFor(() => expect(runRequests).toHaveLength(1));
     const request = runRequests[0];
@@ -422,10 +458,10 @@ const testTranslationOutput = (
         await waitFor(() => expect(client.isMutating()).toBe(0));
         expect(runReads).toHaveLength(0);
         await waitFor(() =>
-          expect(startButton.getAttribute("aria-disabled")).not.toBe("true"),
+          expect(isDisabledControl(startButton())).toBe(false),
         );
         await act(async () => {
-          fireEvent.click(startButton);
+          fireEvent.click(startButton());
           await response.promise;
         });
         expect(runRequests).toHaveLength(2);
@@ -436,6 +472,8 @@ const testTranslationOutput = (
         break;
       }
       case "complete":
+      case "opener-completed":
+      case "opener-completed-closed":
       case "stay":
         break;
       case "replace":
@@ -462,7 +500,7 @@ const testTranslationOutput = (
       transition === "running-version" ||
       transition === "lost-reply";
     if (transition !== "lost-reply") {
-      const started = complete || transition === "replace";
+      const started = complete || hasOpener || transition === "replace";
       await act(async () => {
         response.resolve(
           Response.json(
@@ -475,6 +513,35 @@ const testTranslationOutput = (
       });
     }
     await waitFor(() => expect(client.isMutating()).toBe(0));
+    if (hasOpener) {
+      const completed = () =>
+        screen.queryByText(messages.translate.dialog.completed) !== null;
+      await waitFor(() => expect(runReads).toHaveLength(1));
+      await waitFor(() =>
+        expect(completed()).toBe(transition === "opener-completed"),
+      );
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog") === null).toBeTrue(),
+      );
+      expect(document.activeElement?.textContent).toBe(messages.common.actions);
+      if (transition === "opener-completed-closed") {
+        await act(async () => {
+          await client.invalidateQueries();
+          // The dialog hears of the ended run before it is opened again.
+          const told = Promise.withResolvers<undefined>();
+          notifyManager.schedule(() => told.resolve(undefined));
+          await told.promise;
+        });
+        expect(runReads).toHaveLength(2);
+      }
+      fireEvent.click(screen.getByText(messages.common.actions));
+      expect(
+        screen.getByLabelText(messages.translate.dialog.bilingualDocument),
+      ).toBeTruthy();
+      expect(completed()).toBeFalse();
+      return;
+    }
     if (complete) {
       await waitFor(() =>
         expect(
@@ -505,6 +572,8 @@ testTranslationOutput("translated", "complete");
 testTranslationOutput("translated", "replace");
 testTranslationOutput("translated", "running-version");
 testTranslationOutput("translated", "reopen");
+testTranslationOutput("translated", "opener-completed");
+testTranslationOutput("translated", "opener-completed-closed");
 testTranslationOutput("translated", "lost-reply");
 testTranslationOutput("bilingual", "lost-reply");
 testTranslationOutput("translated", "lost-reply", "deepl");

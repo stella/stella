@@ -156,6 +156,26 @@ test.each([
   );
 });
 
+test("corpus engine suites use the prepared Postgres metastore image", () => {
+  const jobs = record(readWorkflow(".github/workflows/ci.yml")["jobs"]);
+  const steps = record(jobs["service-suites"])["steps"];
+  if (!Array.isArray(steps)) {
+    throw new TypeError("Expected service suite steps");
+  }
+  const consumer = steps.map(record).find((step) => {
+    const env = step["env"];
+    return (
+      typeof env === "object" &&
+      env !== null &&
+      "STELLA_CORPUS_METASTORE_IMAGE" in env
+    );
+  });
+  expect(consumer).toHaveProperty(
+    "env.STELLA_CORPUS_METASTORE_IMAGE",
+    `\${{ steps.test-services.outputs.postgres_image }}`,
+  );
+});
+
 test("nightly passes every planned Postgres shard to the full runner", () => {
   const jobs = record(
     readWorkflow(".github/workflows/nightly-test.yml")["jobs"],

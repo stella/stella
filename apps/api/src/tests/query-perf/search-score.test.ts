@@ -38,6 +38,12 @@ import {
 import { measureRequestWork } from "./request-work";
 import { seedRequestWorkCorpus } from "./request-work-seed";
 import {
+  isFailingRow,
+  SCORE_VERDICT,
+  scorePageMoves,
+  scoreTable,
+} from "./score-judge";
+import {
   type SearchScoreCase,
   searchScoreCases,
   searchScoreCaseShapeKey,
@@ -47,15 +53,11 @@ import {
   searchScoreEngineWork,
 } from "./search-score-engine";
 import {
-  isFailingRow,
   judgeSearchScore,
-  SEARCH_SCORE_VERDICT,
   searchScoreBaselineSchema,
   type SearchScoreDecisionFacts,
   type SearchScoreMeasurement,
-  searchScorePageMoves,
   searchScorePageMovesTable,
-  searchScoreTable,
 } from "./search-score-judge";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
 
@@ -339,12 +341,12 @@ describe.skipIf(!enabled)("search scorecard on PostgreSQL", () => {
                 ),
               },
             });
-            console.info(searchScoreTable(rows));
+            console.info(scoreTable(rows));
             for (const { shape, verdict } of rows) {
               const base = baseline.shapes[shape]?.page;
               const branch = measured.get(shape)?.page;
               if (
-                verdict === SEARCH_SCORE_VERDICT.resultsChanged &&
+                verdict === SCORE_VERDICT.resultsChanged &&
                 base !== undefined &&
                 branch !== undefined
               ) {
@@ -352,7 +354,7 @@ describe.skipIf(!enabled)("search scorecard on PostgreSQL", () => {
                 console.info(
                   searchScorePageMovesTable({
                     shape,
-                    moves: searchScorePageMoves(base, branch),
+                    moves: scorePageMoves(base, branch),
                     facts: await decisionFacts(db, [...base, ...branch]),
                     branchPage: branch,
                   }),

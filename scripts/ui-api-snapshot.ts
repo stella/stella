@@ -18,7 +18,7 @@
 // first and then here.
 //
 // Usage:
-//   bun scripts/ui-api-snapshot.ts           print the differences
+//   bun scripts/ui-api-snapshot.ts           print the differences and fail on any
 //   bun scripts/ui-api-snapshot.ts --write   rewrite the snapshot from the tree
 
 import { panic } from "better-result";
@@ -897,10 +897,13 @@ if (import.meta.main) {
     console.log(`Wrote ${UI_API_SNAPSHOT_PATH}.`);
   } else {
     const changes = snapshotChanges(readCommittedUiApiSnapshot(), current);
-    console.log(
-      changes.length === 0
-        ? `${UI_API_SNAPSHOT_PATH} matches packages/ui.`
-        : changes.join("\n"),
-    );
+    if (changes.length === 0) {
+      console.log(`${UI_API_SNAPSHOT_PATH} matches packages/ui.`);
+    } else {
+      console.log(
+        `${changes.join("\n")}\nFor a deliberate change to the public API, update "One Name per Concept" in DESIGN.md and run: ${UI_API_SNAPSHOT_WRITE}`,
+      );
+      process.exitCode = 1;
+    }
   }
 }

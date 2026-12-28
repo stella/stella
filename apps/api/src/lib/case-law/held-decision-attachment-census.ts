@@ -25,7 +25,7 @@ import type { Transaction } from "@/api/db/types";
 import { ecliKeysMatchSql } from "@/api/lib/case-law/case-number-match-key";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
-import { readCappedByGroup } from "@/api/lib/db/read-bounded";
+import { readLeading } from "@/api/lib/db/read-bounded";
 import {
   HELD_DECISION_ATTACHMENTS,
   type HeldDecisionAttachment,
@@ -45,6 +45,8 @@ export type HeldDecisionAttachmentCensus = {
   adapterKey: string;
   /** Listed identities still held as unread-detail evidence. */
   unreadDetail: { count: number };
+  /** Records about decisions no source holds yet, retained and never a row. */
+  unmatched: { count: number };
   /**
    * Attached records whose host decision is gone or redacted: an erasure or
    * a merge that did not park them. Should be 0.
@@ -102,13 +104,7 @@ const countRows = async (tx: Transaction, rows: Subquery): Promise<number> =>
 const sampleOf = async <TRow>(query: {
   limit: (limit: number) => PromiseLike<TRow[]>;
 }): Promise<TRow[]> =>
-  (
-    await readCappedByGroup(query, {
-      cap: HELD_DECISION_ATTACHMENT_CENSUS_SAMPLE,
-      readRows: async (limited) => await limited,
-      groupKeyOf: () => "sample",
-    })
-  ).rows;
+  await readLeading(query, HELD_DECISION_ATTACHMENT_CENSUS_SAMPLE);
 
 type Declared = readonly [string, HeldDecisionAttachment<string>];
 
@@ -117,12 +113,31 @@ const declaredAttachments = (): Declared[] =>
     ([key, declaration]) => [key, declaration] as const,
   );
 
+/** Whether a failure's record has no attachment row, matched or parked. */
+const hasNoAttachment = (tx: Transaction) =>
+  notExists(
+    tx
+      .select({ id: caseLawHeldDecisionAttachments.sourceDocumentId })
+      .from(caseLawHeldDecisionAttachments)
+      .where(
+        and(
+          eq(
+            caseLawHeldDecisionAttachments.sourceId,
+            caseLawIngestionFailureEvidence.sourceId,
+          ),
+          eq(
+            caseLawHeldDecisionAttachments.sourceDocumentId,
+            caseLawIngestionFailureEvidence.sourceDocumentId,
+          ),
+        ),
+      ),
+  );
+
 const unreadDetailCount = async (
   tx: Transaction,
   sourceIds: ReturnType<typeof sourcesForAdapter>,
 ): Promise<number> => {
   const evidence = caseLawIngestionFailureEvidence;
-  const attachments = caseLawHeldDecisionAttachments;
   const rows = tx
     .selectDistinct({
       sourceId: evidence.sourceId,
@@ -149,20 +164,32 @@ const unreadDetailCount = async (
               ),
             ),
         ),
-        notExists(
-          tx
-            .select({ id: attachments.sourceDocumentId })
-            .from(attachments)
-            .where(
-              and(
-                eq(attachments.sourceId, evidence.sourceId),
-                eq(attachments.sourceDocumentId, evidence.sourceDocumentId),
-              ),
-            ),
-        ),
+        hasNoAttachment(tx),
       ),
     );
   return await countRows(tx, rows.as("unread_detail"));
+};
+
+const unmatchedCount = async (
+  tx: Transaction,
+  sourceIds: ReturnType<typeof sourcesForAdapter>,
+): Promise<number> => {
+  const evidence = caseLawIngestionFailureEvidence;
+  const rows = tx
+    .selectDistinct({
+      sourceId: evidence.sourceId,
+      sourceDocumentId: evidence.sourceDocumentId,
+    })
+    .from(evidence)
+    .where(
+      and(
+        inArray(evidence.sourceId, sourceIds),
+        eq(evidence.errorType, INGESTION_PARK_KIND.HELD_UNMATCHED),
+        // Evidence outlives the attachment a later run made.
+        hasNoAttachment(tx),
+      ),
+    );
+  return await countRows(tx, rows.as("unmatched"));
 };
 
 const sourcesForAdapter = (tx: Transaction, adapterKey: string) =>
@@ -296,6 +323,7 @@ const censusOf = async (
   return {
     adapterKey,
     unreadDetail: { count: await unreadDetailCount(tx, sourceIds) },
+    unmatched: { count: await unmatchedCount(tx, sourceIds) },
     hostVanished: { count: vanishedCount, sample: vanishedSample },
     ownRowsMatchingHost: {
       count: duplicateCount,

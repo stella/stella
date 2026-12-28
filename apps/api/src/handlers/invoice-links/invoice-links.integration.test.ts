@@ -13,6 +13,7 @@ import {
   buildCzechQrPaymentPayload,
   buildInvoiceSummaryTable,
   buildMoneyS3Xml,
+  INVOICE_PDF_LABELS,
   variableSymbolOf,
 } from "@stll/invoicing";
 import type { InvoiceExportRecord } from "@stll/invoicing";
@@ -910,6 +911,64 @@ describe("sending an invoice by link", () => {
       } finally {
         restoreMode();
       }
+    },
+  );
+
+  test.each([
+    {
+      code: "invoice_not_renderable",
+      seed: async () => {
+        const invoiceId = await seedInvoice({
+          status: INVOICE_STATUS.FINALIZED,
+        });
+        const sellerProfileId = createSafeId<"sellerProfile">();
+        seededSellerIds.push(sellerProfileId);
+        await testDb.insert(sellerProfiles).values({
+          id: sellerProfileId,
+          organizationId: ids.orgA,
+          legalName: "Mistyped account",
+          country: "CZ",
+          defaultCurrency: "CZK",
+          iban: "CZ3301000000000002970298",
+        });
+        await testDb
+          .update(invoices)
+          .set({ sellerProfileId })
+          .where(eq(invoices.id, invoiceId));
+        return invoiceId;
+      },
+    },
+    {
+      code: "invoice_original_unavailable",
+      seed: async () => {
+        const originalId = await seedInvoice({ status: INVOICE_STATUS.DRAFT });
+        await testDb
+          .update(invoices)
+          .set({ invoiceNumber: null })
+          .where(eq(invoices.id, originalId));
+        return await seedCreditNote(originalId, {
+          amount: 1000,
+          status: INVOICE_STATUS.FINALIZED,
+        });
+      },
+    },
+  ])(
+    "an invoice whose page would answer $code is refused with it before any email",
+    async ({ code, seed }) => {
+      const invoiceId = await seed();
+      const recipient = `${code}@example.test`;
+      expect(await send(invoiceId, [recipient])).toMatchObject({
+        code: 409,
+        response: { code },
+      });
+      expect(delivered.some(({ to }) => to === recipient)).toBe(false);
+      expect(await sendRows(invoiceId)).toEqual([]);
+      expect(await invoiceStatus(invoiceId)).toBe(INVOICE_STATUS.FINALIZED);
+
+      const { token } = await createStandaloneLink(invoiceId);
+      const page = await post(server, "view", { token });
+      expect(page.status).toBe(409);
+      expect(await page.json()).toMatchObject({ code });
     },
   );
 
@@ -1854,12 +1913,14 @@ describe("sending an invoice by link", () => {
       panic("The successful transport must have carried the original token");
     }
     const original = (await sendRows(invoiceId)).at(0);
-    expect(original).toMatchObject({
-      deliveryStatus: "failed",
-      revokedByUserId: ids.userA1,
-      revokedAt: withdrawalStamps.at(0),
-      failedRecipients: [],
-    });
+    expect(original).toEqual(
+      expect.objectContaining({
+        deliveryStatus: "failed",
+        revokedByUserId: ids.userA1,
+        revokedAt: withdrawalStamps.at(0),
+        failedRecipients: [],
+      }),
+    );
     const invoice = await testDb.query.invoices.findFirst({
       where: { id: { eq: invoiceId } },
       columns: { status: true, sentAt: true, reference: true },
@@ -2676,7 +2737,7 @@ describe("opening an invoice link", () => {
     expect(body).toMatchObject({
       language: "cs",
       seller: "Example Law Office",
-      buyer: "Example Client",
+      buyer: { label: INVOICE_PDF_LABELS.cs.buyer, value: "Example Client" },
       settlement: { kind: "open" },
       files: {
         pdf: { fileName: expect.stringContaining("LINK-") },
@@ -2931,7 +2992,7 @@ describe("opening an invoice link", () => {
             tx,
             spec: DATABASE_TRANSITIONS.invoices,
             id: invoiceId,
-            options: { ...edge, set: { updatedAt: now } },
+            options: edge,
             effectContext: {
               organizationId: ids.orgA,
               actorUserId: ids.userA1,
@@ -3296,7 +3357,9 @@ describe("opening an invoice link", () => {
         }
         const opened = await post(server, "view", { token });
         expect(opened.status).toBe(200);
-        expect(await opened.json()).toMatchObject({ buyer: "Example Client" });
+        expect(await opened.json()).toMatchObject({
+          buyer: { value: "Example Client" },
+        });
         for (const file of ["pdf", "e_invoice"]) {
           const downloaded = await post(server, "download", { token, file });
           expect(downloaded.status).toBe(200);
@@ -3595,12 +3658,30 @@ describe("invoice payment requests", () => {
           { label: expect.any(String), value: money(100_000) },
         ]),
         payment: {
-          fields: expect.arrayContaining([
-            { label: expect.any(String), value: money(outstandingAmount) },
-          ]),
+          amountDue: {
+            label: expect.any(String),
+            value: money(outstandingAmount),
+          },
           qrSvg: qrSvg(payload.payload, "M"),
         },
       });
+      // The due date stands beside the amount, so the dates leave it out.
+      const stated = v.parse(
+        v.object({
+          meta: v.array(v.object({ label: v.string(), value: v.string() })),
+          payment: v.object({
+            dueBy: v.object({ label: v.string(), value: v.string() }),
+          }),
+        }),
+        page,
+      );
+      expect(stated.payment.dueBy.label).toBe("K úhradě do");
+      expect(stated.meta.map(({ label }) => label)).toContain(
+        INVOICE_PDF_LABELS.cs.issueDate,
+      );
+      expect(stated.meta.map(({ label }) => label)).not.toContain(
+        INVOICE_PDF_LABELS.cs.dueDate,
+      );
     };
     await assertBalance(40_000);
     await testDb
@@ -3634,7 +3715,7 @@ describe("the amount a client page and email state as due", () => {
         outstandingAmount: v.number(),
         payment: v.nullable(
           v.object({
-            fields: v.array(v.object({ label: v.string(), value: v.string() })),
+            amountDue: v.object({ label: v.string(), value: v.string() }),
             qrSvg: v.nullable(v.string()),
           }),
         ),
@@ -3731,10 +3812,7 @@ describe("the amount a client page and email state as due", () => {
       outstandingAmount: 70_000,
     });
     expect(page.payment?.qrSvg).toBe(qrFor(invoiceId, 70_000));
-    expect(page.payment?.fields).toContainEqual({
-      label: expect.any(String),
-      value: money(70_000),
-    });
+    expect(page.payment?.amountDue.value).toBe(money(70_000));
     expect(await memberBalance(invoiceId)).toBe(70_000);
   });
 

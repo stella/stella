@@ -1843,6 +1843,10 @@ describe("serializeCoverageDoc", () => {
   const entries = [
     {
       id: "time-entries.create",
+      routes: [
+        "PUT /v1/time-entries/:workspaceId",
+        "POST /v1/time-entries/internal",
+      ],
       access: "write" as const,
       destructive: false,
       scope: "stella:billing_write",
@@ -1852,6 +1856,7 @@ describe("serializeCoverageDoc", () => {
     },
     {
       id: "time-entries.delete",
+      routes: ["DELETE /v1/time-entries/:workspaceId"],
       access: "write" as const,
       destructive: true,
       scope: "stella:billing_write",
@@ -1861,6 +1866,7 @@ describe("serializeCoverageDoc", () => {
     },
     {
       id: "time-entries.pdf.export",
+      routes: ["GET /v1/time-entries/:workspaceId/export/pdf"],
       access: "read" as const,
       destructive: false,
       scope: "stella:billing_write",
@@ -1878,6 +1884,7 @@ describe("serializeCoverageDoc", () => {
     },
     {
       id: "entities.summaries.count",
+      routes: ["GET /v1/entities/:workspaceId/summaries/count"],
       access: "read" as const,
       destructive: false,
       scope: "stella:matters_write",
@@ -1886,6 +1893,7 @@ describe("serializeCoverageDoc", () => {
     },
     {
       id: "templates.prefill",
+      routes: ["POST /v1/templates/prefill"],
       access: "write" as const,
       destructive: false,
       scope: "stella:templates",
@@ -1901,6 +1909,7 @@ describe("serializeCoverageDoc", () => {
     },
     {
       id: "templates.fills.create",
+      routes: [],
       access: "write" as const,
       destructive: false,
       scope: "stella:documents_write",
@@ -1952,20 +1961,20 @@ describe("serializeCoverageDoc", () => {
   test("renders access as read/write/write,destructive and defaults feature to an em dash", () => {
     const doc = render();
     expect(doc).toContain(
-      "| `time-entries.create` | write | stella:billing_write | FEATURE_TIME_BILLING | curated tool `save_time_entry` |",
+      "| `time-entries.create` | write | stella:billing_write | FEATURE_TIME_BILLING | curated tool `save_time_entry` | `POST /v1/time-entries/internal`, `PUT /v1/time-entries/:workspaceId` |",
     );
     expect(doc).toContain(
-      "| `time-entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | covered by `save_time_entry` |",
+      "| `time-entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | covered by `save_time_entry` | `DELETE /v1/time-entries/:workspaceId` |",
     );
     expect(doc).toContain(
-      "| `templates.fills.create` | write | stella:documents_write, stella:templates | — | covered by `save_filled_template` |",
+      "| `templates.fills.create` | write | stella:documents_write, stella:templates | — | covered by `save_filled_template` | — |",
     );
   });
 
   test("renders the generated (collision-aware) command path, not an id-derived one", () => {
     const doc = render();
     expect(doc).toContain(
-      "| `entities.summaries.count` | read | stella:matters_write | — | generic invoke → `stella capability entities summaries-count` |",
+      "| `entities.summaries.count` | read | stella:matters_write | — | generic invoke → `stella capability entities summaries-count` | `GET /v1/entities/:workspaceId/summaries/count` |",
     );
     // The naive id-derived path must not appear anywhere.
     expect(doc).not.toContain("`stella entities summaries-count`");
@@ -1984,7 +1993,7 @@ describe("serializeCoverageDoc", () => {
   test("a suppressed file capability states why it is excluded and names the alternative", () => {
     const doc = render();
     expect(doc).toContain(
-      "| `time-entries.pdf.export` | read | stella:billing_write | FEATURE_TIME_BILLING | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. time-entries.csv.export covers part of this: the rendered PDF is not produced |",
+      "| `time-entries.pdf.export` | read | stella:billing_write | FEATURE_TIME_BILLING | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. time-entries.csv.export covers part of this: the rendered PDF is not produced | `GET /v1/time-entries/:workspaceId/export/pdf` |",
     );
   });
 
@@ -1993,7 +2002,7 @@ describe("serializeCoverageDoc", () => {
     // left for the caller to discover from a server refusal.
     const doc = render();
     expect(doc).toContain(
-      "| `templates.prefill` | write | stella:templates | — | generic invoke → `stella capability templates prefill` (JSON mode only: `file` cannot be supplied) |",
+      "| `templates.prefill` | write | stella:templates | — | generic invoke → `stella capability templates prefill` (JSON mode only: `file` cannot be supplied) | `POST /v1/templates/prefill` |",
     );
   });
 

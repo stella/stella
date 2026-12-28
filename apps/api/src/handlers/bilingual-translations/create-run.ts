@@ -23,7 +23,10 @@ import {
 } from "@/api/lib/bilingual/contract";
 import type { BilingualRowDisposition } from "@/api/lib/bilingual/contract";
 import { flattenBilingualRows } from "@/api/lib/bilingual/rows";
-import { enqueueBilingualRun } from "@/api/lib/bilingual/run-queue";
+import {
+  enqueueBilingualRun,
+  failUnqueuedBilingualRun,
+} from "@/api/lib/bilingual/run-queue";
 import { createSafeId } from "@/api/lib/branded-types";
 import { workspaceParams } from "@/api/lib/custom-schema";
 import { loadEntityVersionDocxBuffer } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
@@ -91,7 +94,9 @@ const createBilingualRun = createSafeHandler(
         manifest.error,
         handlerErrorContext(
           "bilingualtranslations.createBilingualRun.manifest_error",
-          { source: "bilingual-create-run" },
+          {
+            source: "bilingual-create-run",
+          },
         ),
       );
       return Result.err(
@@ -244,26 +249,21 @@ const createBilingualRun = createSafeHandler(
       catch: (cause) => cause,
     });
     if (Result.isError(enqueued)) {
-      yield* Result.await(
-        safeDb(async (tx) => {
-          // audit: skip — status bookkeeping on the run row audited at insert.
-          await tx
-            .update(bilingualTranslationRuns)
-            .set({
-              status: "failed",
-              errorCode: "enqueue_failed",
-              finishedAt: new Date(),
-            })
-            .where(eq(bilingualTranslationRuns.id, runId));
-        }),
+      const failed = yield* Result.await(
+        safeDb(
+          async (tx) =>
+            await failUnqueuedBilingualRun(tx, { runId, workspaceId }),
+        ),
       );
-      return Result.err(
-        new HandlerError({
-          status: 500,
-          message: "Failed to start the translation.",
-          cause: enqueued.error,
-        }),
-      );
+      if (failed) {
+        return Result.err(
+          new HandlerError({
+            status: 500,
+            message: "Failed to start the translation.",
+            cause: enqueued.error,
+          }),
+        );
+      }
     }
 
     return Result.ok({ runId });

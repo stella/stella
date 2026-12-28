@@ -1,28 +1,11 @@
-const GRADIENT_LAYERS = [
-  {
-    containerId: "gradient-light",
-    iosIntensity: 0.38,
-    speed: 1,
-    svgUrl: "/images/gradients/hero-light.svg",
-  },
-  {
-    containerId: "gradient-dark",
-    iosIntensity: 0.3,
-    speed: 1,
-    svgUrl: "/images/gradients/hero-dark.svg",
-  },
-  {
-    containerId: "footer-gradient-light",
-    iosIntensity: 1,
-    speed: 1.6,
-    svgUrl: "/images/gradients/hero-light.svg",
-  },
-  {
-    containerId: "footer-gradient-dark",
-    iosIntensity: 1,
-    speed: 1.6,
-    svgUrl: "/images/gradients/hero-dark.svg",
-  },
+import {
+  flutedGlassImageUrl,
+  flutedGlassSvg,
+} from "@stll/ui/fluted-glass-artwork";
+
+const GLASS_LAYERS = [
+  { containerId: "hero-glass", iosIntensity: 0.38, speed: 1 },
+  { containerId: "footer-glass", iosIntensity: 1, speed: 1.6 },
 ] as const;
 
 const IOS_GRADIENT_START_TRANSFORM =
@@ -42,66 +25,42 @@ const scaledIOSGradientOpacities = (intensity: number) =>
     String(Number((opacity * intensity).toFixed(3))),
   );
 
-type IOSGradientAnimationState = {
-  animation: Animation;
-  isIntersecting: boolean;
-  syncOnTransitionEnd: () => void;
-};
-
-const activeIOSGradientAnimations = new Map<
-  Element,
-  IOSGradientAnimationState
->();
+const activeIOSGradientAnimations = new Map<Element, Animation>();
 let iosGradientVisibilityObserver: IntersectionObserver | undefined;
-let iosGradientThemeObserver: MutationObserver | undefined;
 
 export const cleanupPageGradients = () => {
-  for (const [
-    container,
-    { animation, syncOnTransitionEnd },
-  ] of activeIOSGradientAnimations) {
+  for (const animation of activeIOSGradientAnimations.values()) {
     animation.cancel();
-    container.removeEventListener("transitionend", syncOnTransitionEnd);
   }
   activeIOSGradientAnimations.clear();
   iosGradientVisibilityObserver?.disconnect();
   iosGradientVisibilityObserver = undefined;
-  iosGradientThemeObserver?.disconnect();
-  iosGradientThemeObserver = undefined;
 };
 
 export const initializePageGradients = () => {
-  for (const { containerId, iosIntensity, speed, svgUrl } of GRADIENT_LAYERS) {
+  for (const { containerId, iosIntensity, speed } of GLASS_LAYERS) {
     const container = document.querySelector<HTMLElement>(`#${containerId}`);
     if (!container || container.dataset["animatedGradient"] === "initialized") {
       continue;
     }
 
     container.dataset["animatedGradient"] = "initialized";
-    void initializeGradient(container, svgUrl, speed, iosIntensity);
+    initializeGradient(container, speed, iosIntensity);
   }
 };
 
-const initializeGradient = async (
+const initializeGradient = (
   container: HTMLElement,
-  svgUrl: string,
   speed: number,
   iosIntensity: number,
 ) => {
   if (isIOSWebKit()) {
-    initializeIOSGradient(container, svgUrl, speed, iosIntensity);
+    initializeIOSGradient(container, speed, iosIntensity);
     return;
   }
 
-  const response = await fetch(svgUrl, {
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok || !container.isConnected) {
-    return;
-  }
-
-  // safe-html: same-origin static SVG asset controlled by this repository.
-  container.innerHTML = await response.text();
+  // safe-html: the shared artwork is a constant of this repository.
+  container.innerHTML = flutedGlassSvg(container.id);
 
   const svg = container.querySelector("svg");
   if (svg !== null) {
@@ -128,8 +87,9 @@ const initializeGradient = async (
     .getAttribute("filter")
     ?.match(/url\(#(?<filterId>[^)]+)\)/u)?.groups?.["filterId"];
   const bases = rects.map((rect) => {
-    const gradientId = rect.getAttribute("fill")?.match(/#(?<gradientId>\w+)/u)
-      ?.groups?.["gradientId"];
+    const gradientId = rect
+      .getAttribute("fill")
+      ?.match(/#(?<gradientId>[^)]+)/u)?.groups?.["gradientId"];
     if (gradientId === undefined) {
       return 0.5;
     }
@@ -163,7 +123,7 @@ const initializeGradient = async (
       visibilityObserver.disconnect();
       return;
     }
-    if (!isVisible || getComputedStyle(container).opacity === "0") {
+    if (!isVisible) {
       requestAnimationFrame(animate);
       return;
     }
@@ -225,12 +185,11 @@ const isIOSWebKit = () => {
 
 const initializeIOSGradient = (
   container: HTMLElement,
-  svgUrl: string,
   speed: number,
   intensity: number,
 ) => {
   const image = document.createElement("img");
-  image.src = svgUrl;
+  image.src = flutedGlassImageUrl();
   image.alt = "";
   image.setAttribute("aria-hidden", "true");
   image.style.display = "block";
@@ -259,57 +218,18 @@ const initializeIOSGradient = (
       iterations: Number.POSITIVE_INFINITY,
     },
   );
-  const syncOnTransitionEnd = () => {
-    const currentState = activeIOSGradientAnimations.get(container);
-    if (currentState !== undefined) {
-      syncIOSGradientAnimation(container, currentState);
-    }
-  };
-  const state = { animation, isIntersecting: false, syncOnTransitionEnd };
-  activeIOSGradientAnimations.set(container, state);
-  container.addEventListener("transitionend", syncOnTransitionEnd);
-  ensureIOSGradientObservers();
-  syncIOSGradientAnimation(container, state);
-  iosGradientVisibilityObserver?.observe(container);
-};
-
-const ensureIOSGradientObservers = () => {
+  // The observer's first report plays it if it is on view.
+  animation.pause();
+  activeIOSGradientAnimations.set(container, animation);
   iosGradientVisibilityObserver ??= new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      const state = activeIOSGradientAnimations.get(entry.target);
-      if (state === undefined) {
-        continue;
+    for (const { isIntersecting, target } of entries) {
+      const observed = activeIOSGradientAnimations.get(target);
+      if (isIntersecting) {
+        observed?.play();
+      } else {
+        observed?.pause();
       }
-
-      state.isIntersecting = entry.isIntersecting;
-      syncIOSGradientAnimation(entry.target, state);
     }
   });
-
-  iosGradientThemeObserver ??= new MutationObserver(() => {
-    for (const [container, state] of activeIOSGradientAnimations) {
-      syncIOSGradientAnimation(container, state);
-    }
-  });
-  iosGradientThemeObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["class"],
-  });
-};
-
-const syncIOSGradientAnimation = (
-  container: Element,
-  state: IOSGradientAnimationState,
-) => {
-  const shouldPlay =
-    container.isConnected &&
-    state.isIntersecting &&
-    getComputedStyle(container).opacity !== "0";
-
-  if (shouldPlay) {
-    state.animation.play();
-    return;
-  }
-
-  state.animation.pause();
+  iosGradientVisibilityObserver.observe(container);
 };

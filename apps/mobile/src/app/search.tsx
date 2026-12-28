@@ -4,20 +4,29 @@ import { Result } from "better-result";
 import { useRouter } from "expo-router";
 import { FlatList, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useLocale, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
+import {
+  ListGroupAction,
+  ListGroupHeader,
+  ListItem,
+  ListItemContent,
+  ListItemMedia,
+  listPlace,
+  ListSurface,
+} from "@stll/ui/list";
+import type { ListPlace } from "@stll/ui/list";
 import { Loader } from "@stll/ui/loader";
-import { MatterIcon } from "@stll/ui/matter-icon";
-import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
 import { DecisionRow } from "@/components/decision-row";
 import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
 import { EntityRow } from "@/components/entity-row";
 import { LoadFailedCard } from "@/components/load-failure";
+import { MatterTile } from "@/components/matter-tile";
 import { useRecentSearches } from "@/components/use-recent-searches";
 import type { RecentSearchesAccount } from "@/components/use-recent-searches";
 import type { AccessTokenSource } from "@/connection/session";
@@ -313,31 +322,32 @@ const RecentSearches = ({
       keyboardShouldPersistTaps="handled"
       keyExtractor={(search) => search}
       ListHeaderComponent={
-        <View className="flex-row items-center justify-between pt-2 pb-1">
-          <Text accessibilityRole="header" variant="section">
-            {t("recent")}
-          </Text>
-          <Button hitSlop={8} onPress={onClear} size="inline" variant="link">
-            <Text variant="label">{t("clearRecent")}</Text>
-          </Button>
-        </View>
-      }
-      renderItem={({ item: search }) => (
-        <Button
-          onPress={() => {
-            onRun(search);
-          }}
-          size="row"
-          variant="ghost"
+        <ListGroupHeader
+          action={
+            <ListGroupAction onPress={onClear}>
+              {t("clearRecent")}
+            </ListGroupAction>
+          }
+          first
         >
-          <Separator className="absolute inset-x-0 bottom-0" />
-          <View className="flex-1 flex-row items-center gap-3">
-            <HistoryIcon color={ui.mutedForeground} size={18} />
-            <Text className="flex-1" numberOfLines={1} variant="rowTitle">
-              {search}
-            </Text>
-          </View>
-        </Button>
+          {t("recent")}
+        </ListGroupHeader>
+      }
+      renderItem={({ index, item: search }) => (
+        <ListSurface place={listPlace(index, searches.length)}>
+          <ListItem
+            media={
+              <ListItemMedia>
+                <HistoryIcon color={ui.mutedForeground} size={16} />
+              </ListItemMedia>
+            }
+            onPress={() => {
+              onRun(search);
+            }}
+          >
+            <ListItemContent title={search} />
+          </ListItem>
+        </ListSurface>
       )}
     />
   );
@@ -393,8 +403,9 @@ const SearchResults = ({
       ListHeaderComponent={
         view.status === "loading" ? <Loader className="py-2" /> : undefined
       }
-      renderItem={({ item: result }) => (
+      renderItem={({ index, item: result }) => (
         <SearchResultRow
+          place={listPlace(index, page.results.length)}
           onPress={() => {
             onOpen(result);
           }}
@@ -406,18 +417,19 @@ const SearchResults = ({
 };
 
 /**
- * One result in the row its kind has elsewhere: a decision as the case-law
- * list shows it, anything else as a matter's list shows its items, with
- * the matter it sits in named first.
+ * One result in the row its kind has elsewhere: a decision as the legal
+ * database lists it, anything else as a matter lists its items, with the
+ * matter it sits in under its name.
  */
 const SearchResultRow = ({
   onPress,
+  place,
   result,
 }: {
   onPress: () => void;
+  place: ListPlace;
   result: SearchResult;
 }) => {
-  const locale = useLocale();
   if (result.kind === "case-law") {
     return (
       <DecisionRow
@@ -430,14 +442,16 @@ const SearchResultRow = ({
           preview: result.preview,
         }}
         onPress={onPress}
+        place={place}
       />
     );
   }
   const kind = result.kind === "entity" ? result.entityKind : result.kind;
   return (
     <EntityRow
-      context={result.kind === "matter" ? null : result.matterName}
       depth={0}
+      description={result.kind === "matter" ? undefined : result.matterName}
+      place={place}
       entity={{
         createdAt: result.updatedAt,
         createdBy: null,
@@ -452,14 +466,12 @@ const SearchResultRow = ({
       folder={null}
       leadingIcon={
         result.kind === "matter" ? (
-          <MatterIcon
-            locale={locale}
+          <MatterTile
             matter={{
               id: result.workspaceId,
               color: result.color,
               name: result.title,
             }}
-            size={18}
           />
         ) : undefined
       }

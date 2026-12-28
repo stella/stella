@@ -14,6 +14,7 @@ export const SidebarHeaderToggle = ({ label }: { label: string }) => {
       render={
         <InspectorRailIconButton
           aria-label={label}
+          className="size-8 shrink-0"
           data-sidebar="trigger"
           disabled={!mounted}
           onClick={toggleSidebar}

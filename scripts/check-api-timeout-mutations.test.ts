@@ -110,6 +110,16 @@ test.each([
     "dynamic set_config name",
   ],
   [
+    "name that only ends in a literal",
+    "await tx.execute(sql`SELECT set_config(setting.key || 'app.', '0', true)`);",
+    "dynamic set_config name",
+  ],
+  [
+    "name after a literal without a namespace",
+    "await tx.execute(sql`SELECT set_config('statement_' || setting.key, '0', true)`);",
+    "dynamic set_config name",
+  ],
+  [
     "dynamic SET name",
     `await tx.execute(sql\`SET LOCAL ${settingExpression} = 0\`);`,
     "dynamic timeout setting",
@@ -153,6 +163,7 @@ test("allows known non-timeout settings and read-only current_setting", () => {
   const source = `
     import { sql } from "drizzle-orm";
     const settings = { scope: "app.scope" } as const;
+    sql\`SELECT set_config('app.' || setting.key, 'x', true)\`;
     sql\`SELECT set_config(\${settings.scope}, 'x', true)\`;
     sql\`SELECT current_setting('statement_timeout')\`;
   `;

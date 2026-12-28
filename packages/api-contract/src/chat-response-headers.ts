@@ -1,4 +1,11 @@
 import { Result } from "better-result";
+import * as v from "valibot";
+
+import { CHAT_LOWEST_APPROVAL_CEILING } from "./chat-run-target";
+import {
+  DESKTOP_RUNNER_APPROVAL_MODES,
+  type DesktopRunnerApprovalMode,
+} from "./desktop-runner-stored";
 
 /**
  * Every header a chat answer carries for the page to read, by what it says:
@@ -13,12 +20,23 @@ export const CHAT_RESPONSE_HEADER = {
    */
   turnId: "x-stella-chat-turn-id",
   /**
+   * The permission level the server runs that turn at, so the page takes the
+   * turn's browser steps no further (`parseTurnLevelHeader`).
+   */
+  turnLevel: "x-stella-chat-turn-level",
+  /**
    * On a refused continuation, the interrupts whose answers the server
    * kept: the refusal came after accepting the turn had stored them. A
    * streamed continuation says the same in its stream
    * (`INTERRUPTS_COMMITTED_EVENT`); a refusal without the header kept none.
    */
   interruptsCommitted: "x-stella-chat-interrupts-committed",
+  /**
+   * On a refused command, its id once the server looked for its receipt and
+   * held none then: this attempt was not accepted, whatever its status.
+   * Another attempt of it, one whose connection is gone too, may be yet.
+   */
+  commandNotAccepted: "x-stella-chat-command-not-accepted",
 } as const;
 
 /** A header a chat answer carries (`CHAT_RESPONSE_HEADER`). */
@@ -28,6 +46,22 @@ export type ChatResponseHeader =
 /** Every header in `CHAT_RESPONSE_HEADER`, for CORS to expose. */
 export const CHAT_RESPONSE_HEADERS: readonly ChatResponseHeader[] =
   Object.values(CHAT_RESPONSE_HEADER);
+
+const turnLevelSchema = v.picklist(DESKTOP_RUNNER_APPROVAL_MODES);
+
+/**
+ * The level `CHAT_RESPONSE_HEADER.turnLevel` names; null for an answer without
+ * one. A level this client does not know counts as Ask.
+ */
+export const parseTurnLevelHeader = (
+  value: string | null,
+): DesktopRunnerApprovalMode | null => {
+  if (value === null) {
+    return null;
+  }
+  const level = v.safeParse(turnLevelSchema, value);
+  return level.success ? level.output : CHAT_LOWEST_APPROVAL_CEILING;
+};
 
 /**
  * The TanStack AG-UI custom event naming the interrupts whose answers the

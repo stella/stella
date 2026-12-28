@@ -205,10 +205,8 @@ const loadTargetDocuments = async ({
     .from(totals)
     .leftJoin(targets, sql`true`)
     .orderBy(targets.createdAt, targets.entityId, targets.fileFieldId);
-  const { rows, truncated } = await readCapped(
-    query,
-    PLAYBOOK_RUN_DOCUMENTS_MAX,
-  );
+  const read = await readCapped(query, PLAYBOOK_RUN_DOCUMENTS_MAX);
+  const rows = read.type === "complete" ? read.rows : read.shown;
   const documents: TargetDocument[] = [];
   for (const { targets: row } of rows) {
     if (!row || row.content.type !== "file") {
@@ -224,7 +222,7 @@ const loadTargetDocuments = async ({
   const counts =
     rows.at(0)?.totals ??
     panic("Missing document totals from ungrouped aggregate");
-  if (truncated !== counts.uncoveredCount > 0) {
+  if ((read.type === "partial") !== counts.uncoveredCount > 0) {
     panic("Document selection and coverage totals disagree");
   }
   return { covered: documents, counts };

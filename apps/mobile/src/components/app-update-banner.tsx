@@ -26,7 +26,7 @@ export const AppUpdateBanner = () => {
   }
 
   return (
-    <View className="border-border/60 bg-card flex-row items-center gap-3 rounded-2xl border px-4 py-3">
+    <View className="border-border bg-background flex-row items-center gap-3 rounded-xl border px-4 py-3">
       <RefreshCwIcon color={ui.info} size={18} />
       <Text className="flex-1" variant="rowTitle">
         {t("ready")}

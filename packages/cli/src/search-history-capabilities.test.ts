@@ -43,17 +43,19 @@ describe("personal search history CLI", () => {
             partPath === "organizationId" || partPath === "userId",
         ),
       ).toBe(false);
-      if (action !== "list") {
-        for (const partPath of ["expectedOrganizationId", "expectedUserId"]) {
-          expect(leaf.flags).toContainEqual(
-            expect.objectContaining({
-              part: "query",
-              partPath,
-              required: true,
-            }),
-          );
-        }
-      }
+      // Clients installed earlier still send these; nobody has to.
+      expect(
+        leaf.flags
+          .filter(({ partPath }) => partPath.startsWith("expected"))
+          .map(({ partPath, required }) => ({ partPath, required })),
+      ).toEqual(
+        action === "list"
+          ? []
+          : [
+              { partPath: "expectedOrganizationId", required: false },
+              { partPath: "expectedUserId", required: false },
+            ],
+      );
       if (action === "delete") {
         expect(leaf.flags).toContainEqual(
           expect.objectContaining({

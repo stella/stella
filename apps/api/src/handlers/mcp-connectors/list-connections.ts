@@ -1,12 +1,17 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
-import { mcpConnectors, mcpUserConnections } from "@/api/db/schema";
+import {
+  mcpConnectorAuthorizationReviews,
+  mcpConnectors,
+  mcpUserConnections,
+} from "@/api/db/schema";
 import type { CachedMcpToolDefinition } from "@/api/db/schema";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { LIMITS } from "@/api/lib/limits";
 import { readCachedMcpTools } from "@/api/lib/mcp-upstream/cached-tools";
+import { connectionSuppliesTools } from "@/api/lib/mcp-upstream/connections";
 import { namespaceMcpToolName } from "@/api/lib/mcp-upstream/namespace";
 
 const config = {
@@ -65,6 +70,7 @@ const listMcpConnections = createSafeRootHandler(
             cachedTools: mcpUserConnections.cachedTools,
             status: mcpUserConnections.status,
             enabled: mcpUserConnections.enabled,
+            suppliesTools: connectionSuppliesTools,
             scope: mcpUserConnections.scope,
             expiresAt: mcpUserConnections.expiresAt,
             lastUsedAt: mcpUserConnections.lastUsedAt,
@@ -75,6 +81,19 @@ const listMcpConnections = createSafeRootHandler(
           .innerJoin(
             mcpConnectors,
             eq(mcpConnectors.id, mcpUserConnections.connectorId),
+          )
+          .leftJoin(
+            mcpConnectorAuthorizationReviews,
+            and(
+              eq(
+                mcpConnectorAuthorizationReviews.connectorId,
+                mcpUserConnections.connectorId,
+              ),
+              eq(
+                mcpConnectorAuthorizationReviews.organizationId,
+                mcpUserConnections.organizationId,
+              ),
+            ),
           )
           .where(
             and(

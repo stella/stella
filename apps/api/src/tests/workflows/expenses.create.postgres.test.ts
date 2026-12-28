@@ -1,7 +1,9 @@
 import { setSystemTime } from "bun:test";
+import { deepStrictEqual } from "node:assert";
 import * as v from "valibot";
 
 import createExpense from "@/api/handlers/expenses/create";
+import { unwrapStatus } from "@/api/http/status";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { cents } from "@/api/lib/money";
 import { withExpenseWorkflow } from "@/api/tests/helpers/expense-workflow";
@@ -24,11 +26,11 @@ testPostgresWriteWorkflow(
           invoiceDescription: "Courier service",
           markup: 15,
         };
-        const input = (dateIncurred: string) => {
+        const input = (dateIncurred: string, timezoneId = "Europe/Prague") => {
           const attempt = context("PUT", "owner");
           attempt.request.headers.set(
             "Idempotency-Key",
-            `courier-${dateIncurred}`,
+            `courier-${dateIncurred}-${timezoneId}`,
           );
           return createTestHandlerContext<
             Parameters<typeof createExpense.handler>[0]
@@ -37,7 +39,7 @@ testPostgresWriteWorkflow(
             body: v.parse(createExpense.config.body, {
               ...courier,
               dateIncurred,
-              timezoneId: "Europe/Prague",
+              timezoneId,
             }),
           });
         };
@@ -64,6 +66,15 @@ testPostgresWriteWorkflow(
               events: [{ action: AUDIT_ACTION.CREATE, resourceId: id, userId }],
             }),
           });
+
+          const recorded = await read();
+          deepStrictEqual(
+            unwrapStatus(
+              await createExpense.handler(input(today, "Not/A_Real_Zone")),
+            ),
+            { code: 400, value: { message: "Invalid timezone identifier" } },
+          );
+          deepStrictEqual(await read(), recorded);
         } finally {
           setSystemTime();
         }

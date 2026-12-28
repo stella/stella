@@ -5,6 +5,7 @@
  * metric from its final answer.
  */
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
+import { PAGE_USER_HEADER } from "@stll/api-contract/page-member";
 import {
   classifyFailure,
   failureGradeOf,
@@ -70,6 +71,21 @@ const getRouteName = (route: string | undefined): string =>
     ? (getMountedRequestRoute() ?? route)
     : route) ?? "unmatched";
 
+const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** Better Auth's session cookie, whatever prefix the deployment gives it. */
+const SESSION_COOKIE = /(?:^|[.\s;])session_token=/u;
+
+/**
+ * Whether a signed-in browser sent a write that does not say whose page it
+ * comes from. Once none do, the server can ask for it.
+ */
+const isWriteOfUnnamedPage = ({ headers, method }: Request): boolean =>
+  !READ_METHODS.has(method) &&
+  headers.has("sec-fetch-site") &&
+  SESSION_COOKIE.test(headers.get("cookie") ?? "") &&
+  !headers.has(PAGE_USER_HEADER);
+
 const buildRequestLogDetails = ({
   durationMs,
   errorType,
@@ -96,6 +112,9 @@ const buildRequestLogDetails = ({
     ...(reqCtx?.requestId !== undefined ? { requestId: reqCtx.requestId } : {}),
     ...(reqCtx?.clientAddressSource
       ? { clientAddressSource: reqCtx.clientAddressSource }
+      : {}),
+    ...(isWriteOfUnnamedPage(request)
+      ? { pageMember: "unnamed" as const }
       : {}),
   };
 };

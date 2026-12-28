@@ -76,6 +76,7 @@ export const isTransientPgConnectionError = (error: unknown): boolean =>
   );
 
 export const PG_ERROR = {
+  CASE_LAW_MARKED_DECISION: "CL001",
   SYNTAX_ERROR: "42601",
   DEADLOCK_DETECTED: "40P01",
   /** A statement gave up waiting for a lock it asked for with `lock_timeout`. */
@@ -87,9 +88,13 @@ export const PG_ERROR = {
   /** The server ended the session: the transaction outlived `transaction_timeout`. */
   TRANSACTION_TIMEOUT: "25P04",
   FOREIGN_KEY_VIOLATION: "23503",
+  /** A delete an `ON DELETE RESTRICT` key refused; read it with `isRowStillReferenced`. */
+  RESTRICT_VIOLATION: "23001",
   SERIALIZATION_FAILURE: "40001",
   UNIQUE_VIOLATION: "23505",
   CHECK_VIOLATION: "23514",
+  /** The server refused a login's password. */
+  INVALID_PASSWORD: "28P01",
   INSUFFICIENT_PRIVILEGE: "42501",
   READ_ONLY_SQL_TRANSACTION: "25006",
   /** A statement that needs a transaction block, such as `SAVEPOINT`, ran outside one. */
@@ -97,6 +102,23 @@ export const PG_ERROR = {
   /** A value outran a fixed limit of the build, such as a `tsvector` over 1 MiB. */
   PROGRAM_LIMIT_EXCEEDED: "54000",
 } as const;
+
+/**
+ * True when a delete was refused because another row still references the
+ * deleted one, through `constraint` when it is given. PostgreSQL reports an
+ * `ON DELETE RESTRICT` key as 23001 and a `NO ACTION` key as 23503. The one
+ * owner of that question for a delete: an insert or update that names a
+ * missing row is 23503 alone and asks for that code itself.
+ */
+export const isRowStillReferenced = (
+  error: unknown,
+  constraint?: string,
+): boolean =>
+  [PG_ERROR.RESTRICT_VIOLATION, PG_ERROR.FOREIGN_KEY_VIOLATION].some((code) =>
+    constraint === undefined
+      ? isPgError(error, code)
+      : isPgConstraintError(error, code, constraint),
+  );
 
 export type PgCancellation = "statement_timeout" | "user_request" | "unknown";
 

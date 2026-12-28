@@ -10,8 +10,6 @@ import type {
   CaptionForms,
   DecisionCaption,
 } from "@stll/legal-ast/decision-caption";
-import { isPrintedPrimaryReference } from "@stll/legal-ast/decision-identifier";
-import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { documentParts, isHeadMatterBlock } from "@stll/legal-ast/document-ast";
 import type {
   Block,
@@ -23,9 +21,6 @@ import {
   planBlockLineWrap,
 } from "@stll/legal-ast/line-wrap";
 import { dropOverlappingSpans } from "@stll/legal-ast/text-spans";
-
-import type { HeadnoteOrigin } from "./headnote-block";
-import type { ReaderDecision } from "./reader-types";
 
 /** Account for provision links displaced by any other kind of rendered link. */
 export const resolveDecisionLinkOverlaps = <
@@ -46,27 +41,6 @@ export const resolveDecisionLinkOverlaps = <
   }
   return { links, failures };
 };
-
-/**
- * The mark the court's own top matter carries: the court's chip where the
- * read abbreviated it, and its name in words everywhere else.
- *
- * No chip is invented for a court the registry did not answer for: the read
- * then states no abbreviation and a placeholder tier (`courtPresentation`).
- * The chip is drawn from the tier, so a guessed one would show a rank nobody
- * stated, and the alternative costs the reader nothing: the court's name
- * stands in the reference line above either way.
- */
-export const courtHeadnoteOrigin = ({
-  courtAbbreviation,
-  courtTier,
-}: Pick<ReaderDecision, "courtAbbreviation" | "courtTier">): HeadnoteOrigin =>
-  courtAbbreviation !== null && courtAbbreviation !== ""
-    ? {
-        type: "court",
-        chip: { abbreviation: courtAbbreviation, tier: courtTier },
-      }
-    : { type: "court", chip: null };
 
 type AnnotationOffsetSpan = {
   endOffset: number;
@@ -116,35 +90,6 @@ export const decisionCaseName = ({
   return title?.endsWith(citeSuffix) === true
     ? title.slice(0, -citeSuffix.length)
     : null;
-};
-
-/**
- * The reference the reader's reference line shows. For a primary the
- * decision prints (a docket, an authority's reference number), the document's
- * own case-number header wins, since it keeps the printed spelling. Any other
- * primary (a reporter or neutral citation) is shown as
- * stored: the document's header is then the docket, which stays visible in
- * the text itself and must not displace the citation.
- */
-export const decisionDisplayReference = ({
-  ast,
-  caseNumber,
-  caseNumberType,
-}: {
-  ast: DocumentAst | null;
-  caseNumber: string;
-  caseNumberType: DecisionPrimaryReferenceType;
-}): string => {
-  if (!isPrintedPrimaryReference(caseNumberType)) {
-    return caseNumber;
-  }
-  const caseNumberBlock =
-    ast === null
-      ? undefined
-      : documentParts(ast).primary.find(
-          (block) => block.type === "paragraph" && block.role === "case-number",
-        );
-  return caseNumberBlock?.plainText ?? caseNumber;
 };
 
 /** The blocks the reader folds behind the head-matter disclosure. */

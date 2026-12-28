@@ -1,4 +1,5 @@
 import { CORE_WORKFLOW } from "../core/workflows";
+import { matterAgenda } from "../helpers/matter-page";
 import { createdTaskId, expectOnlyTask } from "../helpers/task-creation";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -26,14 +27,9 @@ test(
 
     try {
       await page.goto(`/workspaces/${workspace.id}`, { waitUntil: "commit" });
-      const upcoming = page.locator("section").filter({
-        has: page.getByRole("heading", {
-          name: "Upcoming agenda",
-          exact: true,
-        }),
-      });
+      const upcoming = matterAgenda(page);
       const add = upcoming.getByRole("button", {
-        name: "New task",
+        name: "Add",
         exact: true,
       });
       await expect(add).toBeVisible({

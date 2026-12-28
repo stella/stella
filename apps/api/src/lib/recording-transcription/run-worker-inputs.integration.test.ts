@@ -170,6 +170,8 @@ beforeEach(async () => {
     orgAIConfigStatus: "ok",
     promptCachingEnabled: false,
     managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,
+    desktopAIActions: "preferred",
+    lawSuggestions: "off",
   }));
   transcribeSpy.mockImplementation(async () =>
     Result.ok({

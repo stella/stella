@@ -4,6 +4,10 @@ import { STATUTE_ACTS } from "@stll/api-contract/statute-acts";
 import { resolveStatuteAlias } from "@stll/api-contract/statute-aliases";
 import { statuteGazetteEliCollection } from "@stll/api-contract/statute-gazette";
 import {
+  POLISH_CODES,
+  readPolishActs,
+} from "@stll/api-contract/statute-identity";
+import {
   isStatuteGazetteCountry,
   readStatuteQueryScope,
 } from "@stll/api-contract/statute-query-capability";
@@ -21,9 +25,11 @@ import { SK_PROFILE } from "./sk-provision-citation-profile";
  * Spellings both readers know whose present-day readings differ on purpose.
  * Courts keep `obč. zák.` for the 1964 civil code after the 2012 one took
  * effect; the statute box opens the code in force. The list may only shrink.
+ * The Polish box keeps no alias table; its names have a test of their own.
  */
 const KNOWN_DIVERGENCES = [
   "cze obč. zák.: statute box 89/2012 sb, citation reader 40/1964 Sb.",
+  "POL: statute box reads gazette designations, not aliases",
 ];
 
 /** Read through the profile contract, where every entry may carry a window. */
@@ -85,6 +91,38 @@ describe("statute box aliases and citation-reader profiles", () => {
       }
     }
     expect(divergences).toEqual(KNOWN_DIVERGENCES);
+  });
+
+  test("read every name of a Polish code as the same act today", () => {
+    const { aliases, titles } = PROFILED_PROVISION_PROFILES.POL;
+    const divergences: string[] = [];
+    const agreed = new Set<string>();
+    for (const { citedUntil, identifier, spellings, unit } of [
+      ...aliases,
+      ...titles,
+    ]) {
+      if (citedUntil !== undefined) {
+        continue;
+      }
+      for (const spelling of spellings) {
+        const marker = unit === "article" ? "art." : "§";
+        const reading = readPolishActs(`${marker} 5 ${spelling}`);
+        // The box selects an act only by a name it knows whole.
+        if (reading.type !== "one") {
+          continue;
+        }
+        const { position, year } = reading.mention.act;
+        if (position === identifier.number && year === identifier.year) {
+          agreed.add(describeWork(identifier));
+        } else {
+          divergences.push(
+            `${spelling}: statute box ${String(position)}/${String(year)}, citation reader ${describeWork(identifier)}`,
+          );
+        }
+      }
+    }
+    expect(divergences).toEqual([]);
+    expect(agreed.size).toBe(Object.keys(POLISH_CODES).length);
   });
 
   // A profile that restates a shared act's number by hand would drift from it

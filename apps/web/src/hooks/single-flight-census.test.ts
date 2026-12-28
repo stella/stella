@@ -27,6 +27,20 @@ const UNGUARDED_CREATE_FORMS: Record<string, string> = {
     "rewritten in the open new-matter change; it adopts the guard there",
 };
 
+const FLIGHT_HOOKS: ReadonlySet<string> = new Set([
+  "@/hooks/use-single-flight#useSharedFlight",
+  "@/hooks/use-single-flight#useSingleFlight",
+]);
+
+/** Forms that run their `onSubmit` under a flight of their own. */
+const BLOCKING_FORMS: ReadonlyMap<string, string> = new Map([
+  ["@/components/blocking-form#BlockingForm", "components/blocking-form.tsx"],
+  [
+    "@/components/comments/comment-box#CommentBox",
+    "components/comments/comment-box.tsx",
+  ],
+]);
+
 const CREATE_HOOK_DEFINITION =
   /^export const (use(?:Create|Add)[A-Z]\w*) = /gmu;
 const FORM_MARKER = /<(?:Dialog|Form)\b|onSubmit=/u;
@@ -90,8 +104,7 @@ const submissionBindings = (program: Node) => {
         handlers.push({
           body,
           guarded:
-            name === "onSubmit" &&
-            imports.get(tag) === "@/components/blocking-form#BlockingForm",
+            name === "onSubmit" && BLOCKING_FORMS.has(imports.get(tag) ?? ""),
         });
       } else {
         bindings.set(`${tag}:${name}`, body);
@@ -139,8 +152,7 @@ const submitsOnce = (program: Node, hooks: ReadonlySet<string>) => {
           (method === "run" || method === "runSettled") &&
           flight?.type === "CallExpression" &&
           flight.callee.type === "Identifier" &&
-          imports.get(flight.callee.name) ===
-            "@/hooks/use-single-flight#useSingleFlight"
+          FLIGHT_HOOKS.has(imports.get(flight.callee.name) ?? "")
         ) {
           const callback = node.arguments.at(0);
           if (
@@ -252,6 +264,24 @@ describe("create forms submit once", () => {
   test("finds the create hooks it guards", () => {
     expect(hooks.has("useCreateContact")).toBe(true);
     expect(hooks.has("useCreateTimeEntry")).toBe(true);
+  });
+
+  test("every form trusted to block a second submit does", () => {
+    for (const file of BLOCKING_FORMS.values()) {
+      const source = sources.find(({ relativePath }) => relativePath === file);
+      expect(source?.sourceText).toContain("useBlockingSubmission(");
+    }
+  });
+
+  test("a write under a shared flight keeps its request id as long as the flight", () => {
+    const shortLived = sources
+      .filter(
+        ({ sourceText }) =>
+          sourceText.includes("useSharedFlight(") &&
+          /useIdempotentSubmit\(\s*\)/u.test(sourceText),
+      )
+      .map(({ relativePath }) => relativePath);
+    expect(shortLived).toEqual([]);
   });
 
   // timeout: The web source inventory and parsing its candidate forms are CPU-bound.

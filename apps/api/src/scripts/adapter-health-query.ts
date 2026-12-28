@@ -8,6 +8,8 @@ import {
   caseLawSearchDocuments,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { maintainsPgFtsProjection } from "@/api/lib/legal-search/pg-fts-projection";
+import type { LegalSearchEngine } from "@/api/lib/legal-search/types";
 import { isRecord } from "@/api/lib/type-guards";
 
 const FIELD_COLUMN_MAP = {
@@ -44,6 +46,8 @@ type PageOptions = {
   sinceDate: Date;
   afterId: string | null;
   limit: number;
+  /** The search provider, `LEGAL_SEARCH_PROVIDER` when absent. */
+  provider?: LegalSearchEngine | undefined;
 };
 
 /** The source page uses (source_id, id); each lateral read uses a decision key. */
@@ -52,6 +56,7 @@ export const adapterHealthPageStatement = ({
   sinceDate,
   afterId,
   limit,
+  provider,
 }: PageOptions) => {
   if (
     !Number.isSafeInteger(limit) ||
@@ -79,6 +84,18 @@ export const adapterHealthPageStatement = ({
       ? sql``
       : sql`AND ${caseLawDecisions.id} > ${afterId}::uuid`;
 
+  const searchDocument = maintainsPgFtsProjection(provider)
+    ? {
+        count: sql`count(*) FILTER (WHERE search_document.decision_id IS NOT NULL)::text`,
+        join: sql`LEFT JOIN LATERAL (
+        SELECT ${caseLawSearchDocuments.decisionId} AS decision_id
+          FROM ${caseLawSearchDocuments}
+         WHERE ${caseLawSearchDocuments.decisionId} = page.id
+         LIMIT 1
+      ) search_document ON true`,
+      }
+    : { count: sql`NULL::text`, join: sql.empty() };
+
   // sql-perf-allow: bounded by materialized decision_page LIMIT 5000 maximum and indexed per-decision citation reads
   return sql`
     WITH decision_page AS MATERIALIZED (
@@ -94,17 +111,12 @@ export const adapterHealthPageStatement = ({
     SELECT count(*)::text AS total,
            max(page.id::text) AS last_id,
            count(*) FILTER (WHERE page.created_at > ${sinceDate}::timestamptz)::text AS inserted,
-           count(*) FILTER (WHERE search_document.decision_id IS NOT NULL)::text AS indexed,
+           ${searchDocument.count} AS indexed,
            coalesce(sum(citation_counts.total), 0)::text AS citation_total,
            coalesce(sum(citation_counts.resolved), 0)::text AS citation_resolved,
            ${fieldCounts}
       FROM decision_page page
-      LEFT JOIN LATERAL (
-        SELECT ${caseLawSearchDocuments.decisionId} AS decision_id
-          FROM ${caseLawSearchDocuments}
-         WHERE ${caseLawSearchDocuments.decisionId} = page.id
-         LIMIT 1
-      ) search_document ON true
+      ${searchDocument.join}
       LEFT JOIN LATERAL (
         SELECT count(*) AS total,
                count(*) FILTER (WHERE ${caseLawCitations.citedDecisionId} IS NOT NULL) AS resolved
@@ -121,6 +133,8 @@ type MetricsOptions = {
   sourceId: SafeId<"caseLawSource">;
   sinceDate: Date;
   pageSize?: number;
+  /** The search provider, `LEGAL_SEARCH_PROVIDER` when absent. */
+  provider?: LegalSearchEngine;
 };
 
 const readCount = (row: Record<string, unknown>, key: string): number => {
@@ -153,10 +167,13 @@ export const readAdapterHealthMetrics = async ({
   sourceId,
   sinceDate,
   pageSize = ADAPTER_HEALTH_DECISION_PAGE_SIZE,
+  provider,
 }: MetricsOptions) => {
   let total = 0;
   let inserted = 0;
-  let indexed = 0;
+  // Null where the provider does not search the Postgres projection: there is
+  // nothing to be behind on.
+  let indexed = maintainsPgFtsProjection(provider) ? 0 : null;
   let citationTotal = 0;
   let citationResolved = 0;
   const fields = new Map<(typeof CHECKED_FIELDS)[number], number>(
@@ -170,6 +187,7 @@ export const readAdapterHealthMetrics = async ({
       sinceDate,
       afterId,
       limit: pageSize,
+      provider,
     });
     const result = await db.transaction(
       async (tx) => await tx.execute(statement),
@@ -181,7 +199,9 @@ export const readAdapterHealthMetrics = async ({
     }
     total += pageTotal;
     inserted += readCount(row, "inserted");
-    indexed += readCount(row, "indexed");
+    if (indexed !== null) {
+      indexed += readCount(row, "indexed");
+    }
     citationTotal += readCount(row, "citation_total");
     citationResolved += readCount(row, "citation_resolved");
     for (const field of CHECKED_FIELDS) {

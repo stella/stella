@@ -40,6 +40,7 @@ const version = {
     fieldId,
     propertyId: "019a0000-0000-7000-8000-000000000205",
     fileName: "lease.pdf",
+    uploadedFileName: "scan-0042.pdf",
     mimeType: "application/pdf",
     sizeBytes: 3,
   },
@@ -173,4 +174,9 @@ test("a refused label stays in the open editor, and saving it closes the editor"
     { label: "Signed by both" },
     { label: "Signed by both" },
   ]);
+});
+
+test("a version says what its file was called on upload", () => {
+  const { getByText } = mount(refusal);
+  expect(getByText("Uploaded as scan-0042.pdf")).toBeTruthy();
 });

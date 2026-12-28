@@ -10,8 +10,9 @@
  * pairing a membership-scoped database with a narrowed workspace list.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import { TRANSACTION_DEADLINE } from "@/api/db/scoped";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
@@ -19,18 +20,29 @@ import {
   resolveMemberAuthorization,
 } from "@/api/lib/auth";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
+import {
+  createLocalDoorbell,
+  createLocalRunBell,
+} from "@/api/lib/desktop-runner/doorbell";
+import { readOpenRunChatThread } from "@/api/lib/desktop-runner/store";
+import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
+import { admitRunCall } from "@/api/lib/desktop-runner/tool-grants";
 import { isMemberRole } from "@/api/lib/member-roles";
+import type { McpSession } from "@/api/mcp/auth";
+import { createRunChatScopeReader } from "@/api/mcp/chat-facts";
 import { MCP_ALL_RESOURCE_SCOPES } from "@/api/mcp/constants";
-import type { McpOAuthScope } from "@/api/mcp/constants";
 import {
   createMcpOperationDatabases,
   loadAccessibleMcpWorkspaces,
 } from "@/api/mcp/context";
 import type { McpRequestResources } from "@/api/mcp/context";
+import { createRunDocumentCalls } from "@/api/mcp/run-document-calls";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import type { ToolConfirmation } from "@/api/mcp/tool-confirmation";
 import { createWorkspaceAccessBoundary } from "@/api/mcp/workspace-access-boundary";
 import { filterUsableMcpWorkspaces } from "@/api/mcp/workspace-session-scope";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -46,8 +58,10 @@ type McpSecurityPrincipalOptions = {
    * Optional workspace attenuation claim. When defined, `createMcpOperationDatabases`
    * switches Postgres RLS into `explicit` mode (mirroring `resolveMcpSessionContext`).
    */
-  tokenWorkspaceIds?: readonly SafeId<"workspace">[];
-  grantedScopes?: readonly McpOAuthScope[];
+  tokenWorkspaceIds?: readonly SafeId<"workspace">[] | undefined;
+  grantedScopes?: readonly string[];
+  /** The credential of the session; a run's chat is read from `db`. */
+  credential?: McpSession["credential"] | undefined;
   toolConfirmation?: ToolConfirmation;
   request?: Request;
   recordAuditEvent?: AuditRecorder;
@@ -63,6 +77,7 @@ export const buildMcpSecurityPrincipal = async ({
   userId,
   tokenWorkspaceIds,
   grantedScopes = MCP_ALL_RESOURCE_SCOPES,
+  credential,
   toolConfirmation = TOOL_CONFIRMATION.caller,
   request,
   recordAuditEvent = noopAuditRecorder,
@@ -148,6 +163,41 @@ export const buildMcpSecurityPrincipal = async ({
     ),
     accessibleWorkspaces: usableWorkspaces,
     billingAccess: authorization.billingAccess,
+    ...(credential === undefined
+      ? {}
+      : { credential, sessionCredentialType: credential.type }),
+    ...(credential?.type === "agent_run"
+      ? {
+          readRunChatScope: createRunChatScopeReader({
+            reader: { organizationId, userId },
+            readOpenRunChatThread: async (options) =>
+              Result.ok(await readOpenRunChatThread(db, options)),
+            runId: credential.runId,
+            safeDb: safeDbFromScoped(bootstrapScope.scopedDb),
+          }),
+          admitRunCall: async (call) =>
+            Result.ok(
+              await admitRunCall(
+                // SAFETY: the test database exposes the same Drizzle query and
+                // transaction APIs as the owner connection the runner runs on.
+                asTestRaw<DesktopRunnerDb>(db),
+                call,
+              ),
+            ),
+          runDocumentCalls: createRunDocumentCalls({
+            control: createDesktopRunnerControl({
+              // SAFETY: as above.
+              db: asTestRaw<DesktopRunnerDb>(db),
+              doorbell: createLocalDoorbell(),
+            }),
+            runBell: createLocalRunBell(),
+            owner: { organizationId, userId },
+            runId: credential.runId,
+            // No page is open in a security test.
+            claimMs: 0,
+          }),
+        }
+      : {}),
     createOperationDatabaseScope,
     featureAccessSnapshot,
     grantedScopes,

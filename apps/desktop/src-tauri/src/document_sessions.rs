@@ -5,7 +5,11 @@ use std::{
   path::{Path, PathBuf},
 };
 
-use crate::{local_store, session_store::PersistedDesktopSession};
+use crate::{
+  local_store,
+  session_store::PersistedDesktopSession,
+  unanswered_upload::{self, RetiredDocument, UploadRetired, UploadsInFlight},
+};
 
 pub const RECOVERY_LIST_LIMIT: usize = 50;
 
@@ -91,7 +95,8 @@ pub enum CheckpointLanding {
 
 /// `landed_sha` is the hash of bytes a version is known to hold; only a copy
 /// with that hash may be removed. It stays in memory: a record read from a
-/// store has no proof, so its copy is kept.
+/// store has no proof, so its copy is kept. Both final states take the proof
+/// that no upload copy is left, so none can be reached while one still may be.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum CopyRetirement {
@@ -106,8 +111,13 @@ pub enum CopyRetirement {
     path: PathBuf,
     #[serde(skip)]
     landed_sha: Option<String>,
+    #[serde(skip, default = "UploadRetired::recorded")]
+    upload: UploadRetired,
   },
-  Removed,
+  Removed {
+    #[serde(skip, default = "UploadRetired::recorded")]
+    upload: UploadRetired,
+  },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,7 +177,7 @@ impl RetiredSession {
 
   pub fn needs_editor_check(&self) -> bool {
     self.editor_state != EditorState::Closed
-      && !matches!(self.copy, CopyRetirement::Removed)
+      && !matches!(self.copy, CopyRetirement::Removed { .. })
   }
 
   pub fn finished(&self) -> bool {
@@ -213,9 +223,10 @@ fn retire_copy(
   copy: &CopyRetirement,
   editor_state: EditorState,
   edit_root: &Path,
+  uploads: &UploadsInFlight,
   io: &impl RetirementIo,
 ) -> Result<CopyRetirement, String> {
-  let (source, destination, landed_sha) = match copy {
+  let (source, destination, landed_sha, upload) = match copy {
     CopyRetirement::Pending {
       source,
       destination,
@@ -227,49 +238,58 @@ fn retire_copy(
       if editor_state != EditorState::Closed {
         return Ok(copy.clone());
       }
+      // An upload on its way may still write its copy; the next pass looks
+      // again.
+      let Some(settled) = uploads.settled(source) else {
+        return Ok(copy.clone());
+      };
       let parent = destination
         .parent()
         .ok_or("invalid document recovery directory")?;
       local_store::create_private_dir(parent).map_err(|error| error.to_string())?;
-      match io.move_copy(source, destination) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-          match local_store::open_private(local_store::OpenMode::Read, destination) {
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-              return Ok(CopyRetirement::Removed);
-            }
-            Err(error) => return Err(error.to_string()),
-          }
-        }
-        Err(error) => return Err(error.to_string()),
+      // Not found: an earlier pass moved it, or it is gone.
+      if let Err(error) = io.move_copy(source, destination)
+        && error.kind() != io::ErrorKind::NotFound
+      {
+        return Err(error.to_string());
       }
-      (source, destination, landed_sha)
+      let (document, upload) = unanswered_upload::retire_with_document(
+        settled,
+        destination,
+        landed_sha.as_deref(),
+      )?;
+      if document == RetiredDocument::Missing {
+        return Ok(CopyRetirement::Removed { upload });
+      }
+      (source, destination, landed_sha, upload)
     }
     CopyRetirement::Quarantined {
       source,
       path,
       landed_sha,
+      upload,
     } => {
       // The reader moved or deleted the set-aside copy: nothing is left to recover.
       if editor_state == EditorState::Closed {
         match local_store::open_private(local_store::OpenMode::Read, path) {
           Ok(_) => {}
           Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(CopyRetirement::Removed);
+            return Ok(CopyRetirement::Removed {
+              upload: upload.clone(),
+            });
           }
           Err(error) => return Err(error.to_string()),
         }
       }
-      (source, path, landed_sha)
+      (source, path, landed_sha, upload.clone())
     }
-    CopyRetirement::Removed => return Ok(CopyRetirement::Removed),
+    CopyRetirement::Removed { .. } => return Ok(copy.clone()),
   };
   if let Some(expected) = landed_sha {
     match io.copy_hash(destination) {
       Ok(actual) if actual == *expected && editor_state == EditorState::Closed => {
         local_store::remove_private(destination).map_err(|error| error.to_string())?;
-        return Ok(CopyRetirement::Removed);
+        return Ok(CopyRetirement::Removed { upload });
       }
       Ok(_) => {}
       Err(error) => return Err(error.to_string()),
@@ -279,16 +299,18 @@ fn retire_copy(
     source: source.clone(),
     path: destination.clone(),
     landed_sha: landed_sha.clone(),
+    upload,
   })
 }
 
 pub fn retire_session(
   record: &mut RetiredSession,
   edit_root: &Path,
+  uploads: &UploadsInFlight,
   io: &impl RetirementIo,
 ) -> Result<(), String> {
   let mut failures = Vec::new();
-  match retire_copy(&record.copy, record.editor_state, edit_root, io) {
+  match retire_copy(&record.copy, record.editor_state, edit_root, uploads, io) {
     Ok(copy) => record.copy = copy,
     Err(error) => {
       record.editor_state = EditorState::Unknown;
@@ -312,6 +334,7 @@ pub fn retire_session(
 mod tests {
   use super::*;
   use crate::types::{DesktopEditFileType, SessionStatus};
+  use crate::unanswered_upload::UnansweredUpload;
   use std::cell::RefCell;
   use std::collections::{HashMap, HashSet};
 
@@ -430,6 +453,10 @@ mod tests {
       let mut active = Vec::<PersistedDesktopSession>::new();
       let mut retired = Vec::<RetiredSession>::new();
       let mut unlanded = HashMap::<String, Vec<u8>>::new();
+      let mut documents = HashMap::<String, PathBuf>::new();
+      let mut uploads = UploadsInFlight::default();
+      let mut in_flight = Vec::<(String, UnansweredUpload)>::new();
+      let mut sent = HashMap::<String, Vec<u8>>::new();
       let mut io = Io {
         tokens: RefCell::new(HashSet::new()),
         fault: Fault::None,
@@ -441,13 +468,14 @@ mod tests {
         let action = if step < 12 {
           [0, 1, 4, 5, 0, 1, 6, 5, 0, 2, 3, 5][step]
         } else {
-          (random >> 32) as usize % 9
+          (random >> 32) as usize % 11
         };
         match action {
           0 if current.is_some() => {
             let item = session(&root, current.clone(), next_id);
             next_id += 1;
             io.tokens.borrow_mut().insert(item.id.clone());
+            documents.insert(item.id.clone(), PathBuf::from(&item.file_path));
             active.push(item);
           }
           1 => {
@@ -473,6 +501,21 @@ mod tests {
           8 => {
             if let Some(item) = active.last_mut() {
               item.editor_state = EditorState::Closed;
+            }
+          }
+          9 => {
+            if let Some(item) = active.last()
+              && in_flight.iter().all(|(id, _)| *id != item.id)
+            {
+              let upload = uploads.track(Path::new(&item.file_path)).under("token");
+              in_flight.push((item.id.clone(), upload));
+            }
+          }
+          // Its session may have ended since it was prepared.
+          10 => {
+            if let Some((id, upload)) = in_flight.pop() {
+              let bytes = format!("sent {id} {step}").into_bytes();
+              sent.insert(id, upload.keep(bytes).await.unwrap());
             }
           }
           _ => {}
@@ -514,7 +557,7 @@ mod tests {
         active = loaded.sessions;
         retired = loaded.retired_sessions;
         for record in &mut retired {
-          let result = retire_session(record, &root, &io);
+          let result = retire_session(record, &root, &uploads, &io);
           if result.is_err() {
             assert!(!record.finished());
           }
@@ -544,7 +587,7 @@ mod tests {
                     }
                   }
                   CopyRetirement::Quarantined { path, .. } => path.clone(),
-                  CopyRetirement::Removed => {
+                  CopyRetirement::Removed { .. } => {
                     panic!("unlanded edit must remain recoverable")
                   }
                 })
@@ -556,6 +599,34 @@ mod tests {
             "seed {seed}, step {step}"
           );
         }
+        for (id, expected) in &sent {
+          let copy = UnansweredUpload::beside(&documents[id], "token");
+          let ended = retired
+            .iter()
+            .find(|record| &record.session_id == id)
+            .map(|record| &record.copy);
+          match ended {
+            Some(CopyRetirement::Quarantined { path, .. }) => {
+              assert!(!copy.is_waiting().await, "seed {seed}, step {step}");
+              assert!(
+                std::fs::read_dir(path.parent().unwrap())
+                  .unwrap()
+                  .any(
+                    |entry| std::fs::read(entry.unwrap().path()).unwrap() == *expected
+                  ),
+                "seed {seed}, step {step}"
+              );
+            }
+            Some(CopyRetirement::Removed { .. }) => {
+              panic!("sent text must remain recoverable")
+            }
+            Some(CopyRetirement::Pending { .. }) | None => assert_eq!(
+              copy.read().await.unwrap().as_ref(),
+              Some(expected),
+              "seed {seed}, step {step}"
+            ),
+          }
+        }
         assert!(
           active
             .iter()
@@ -563,9 +634,10 @@ mod tests {
         );
       }
       io.fault = Fault::None;
+      drop(in_flight);
       for record in &mut retired {
         record.editor_state = EditorState::Closed;
-        retire_session(record, &root, &io).unwrap();
+        retire_session(record, &root, &uploads, &io).unwrap();
       }
       assert!(retired.iter().all(|record| record.finished()));
       std::fs::remove_dir_all(sandbox).unwrap();
@@ -594,7 +666,7 @@ mod tests {
       tokens: RefCell::new(HashSet::from(["1".into()])),
       fault: Fault::None,
     };
-    retire_session(&mut record, &root, &boundary).unwrap();
+    retire_session(&mut record, &root, &UploadsInFlight::default(), &boundary).unwrap();
     let CopyRetirement::Pending { source, .. } = &record.copy else {
       panic!("an attached editor keeps its original path");
     };
@@ -604,7 +676,7 @@ mod tests {
     writer.sync_all().unwrap();
     drop(writer);
     record.editor_state = EditorState::Closed;
-    retire_session(&mut record, &root, &boundary).unwrap();
+    retire_session(&mut record, &root, &UploadsInFlight::default(), &boundary).unwrap();
     let CopyRetirement::Quarantined { path, .. } = &record.copy else {
       panic!("changed recovery bytes remain available");
     };
@@ -630,12 +702,13 @@ mod tests {
     };
     for state in [EditorState::Attached, EditorState::Unknown] {
       record.editor_state = state;
-      retire_session(&mut record, &root, &boundary).unwrap();
+      retire_session(&mut record, &root, &UploadsInFlight::default(), &boundary)
+        .unwrap();
       assert!(matches!(record.copy, CopyRetirement::Pending { .. }));
     }
     record.editor_state = EditorState::Closed;
-    retire_session(&mut record, &root, &boundary).unwrap();
-    assert!(matches!(record.copy, CopyRetirement::Removed));
+    retire_session(&mut record, &root, &UploadsInFlight::default(), &boundary).unwrap();
+    assert!(matches!(record.copy, CopyRetirement::Removed { .. }));
     assert!(record.finished());
     std::fs::remove_dir_all(sandbox).unwrap();
   }
@@ -681,7 +754,7 @@ mod tests {
       fault: Fault::None,
     };
 
-    retire_session(&mut record, &root, &boundary).unwrap();
+    retire_session(&mut record, &root, &UploadsInFlight::default(), &boundary).unwrap();
     let CopyRetirement::Pending { destination, .. } = &record.copy else {
       panic!("an open editor keeps recovery on the original path");
     };
@@ -691,7 +764,7 @@ mod tests {
     local_store::write_private_atomic(&temporary, b"new contents").unwrap();
     local_store::rename_private(&temporary, &source).unwrap();
     record.editor_state = EditorState::Closed;
-    retire_session(&mut record, &root, &boundary).unwrap();
+    retire_session(&mut record, &root, &UploadsInFlight::default(), &boundary).unwrap();
 
     let CopyRetirement::Quarantined { path, .. } = &record.copy else {
       panic!("the latest editor contents remain recoverable");
@@ -736,13 +809,13 @@ mod tests {
       tokens: RefCell::new(HashSet::from(["1".into()])),
       fault: Fault::None,
     };
-    retire_session(&mut record, &root, &io).unwrap();
+    retire_session(&mut record, &root, &UploadsInFlight::default(), &io).unwrap();
     assert!(
       matches!(record.copy, CopyRetirement::Pending { .. }),
       "an attached editor keeps the unassigned edit in place"
     );
     record.editor_state = EditorState::Closed;
-    retire_session(&mut record, &root, &io).unwrap();
+    retire_session(&mut record, &root, &UploadsInFlight::default(), &io).unwrap();
     assert!(record.account_owner.is_none());
     let CopyRetirement::Quarantined { path, .. } = record.copy else {
       panic!("manual recovery must remain available")

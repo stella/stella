@@ -251,6 +251,7 @@ beforeAll(async () => {
         redacted: false,
         listingOnly: false,
         retired: false,
+        courtSentences: [],
         provisionKeys: [],
         rankingSignals: signals.get(id) ?? panic("No signals for a fixture"),
         vacatedFrom: null,

@@ -96,11 +96,9 @@ beforeAll(async () => {
     );
     await db.insert(caseLawDecisions).values(rows);
     for (const { id } of rows) {
-      const indexed = await indexDecision(
-        id,
-        projectionDb,
-        ftsConfig.resolveFtsConfig,
-      );
+      const indexed = await indexDecision(id, projectionDb, {
+        resolveConfig: ftsConfig.resolveFtsConfig,
+      });
       if (Result.isError(indexed)) {
         panic(`Could not index synthetic decision ${id}`);
       }

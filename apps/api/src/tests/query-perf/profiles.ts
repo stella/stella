@@ -6,9 +6,13 @@ export type QueryPerfTenantProfileId = (typeof QUERY_PERF_PROFILES)[number];
 /** Independent clone names isolate the corpus and redaction measurement suites. */
 export type QueryPerfProfileId =
   | QueryPerfTenantProfileId
+  | "approval_queue"
   | "calendar"
   | "citation_window"
   | "corpus"
+  | "global_search"
+  | "account_deletion"
+  | "owed_work"
   | "redaction"
   | "request"
   | "search_score"

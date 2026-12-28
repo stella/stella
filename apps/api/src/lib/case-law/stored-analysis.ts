@@ -113,7 +113,7 @@ export const storedAnalysisFingerprintFor = (table: { analysis: Column }) =>
  * returned the value in does not matter.
  */
 export const claimableAnalysisRowFor = (
-  table: { id: Column; analysis: Column },
+  table: { id: Column; analysis: Column; redactedAt: Column },
   {
     decisionId,
     observed,
@@ -128,6 +128,7 @@ export const claimableAnalysisRowFor = (
 ) =>
   and(
     eq(table.id, decisionId),
+    isNull(table.redactedAt),
     observed === null || observed === undefined
       ? // The driver reads a JSON `null` in the column as JavaScript
         // `null` too, and SQL `IS NULL` does not see that one.

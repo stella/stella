@@ -28,10 +28,15 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 
 import { usePermissions } from "@/hooks/use-permissions";
+import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import { bulkMutateMemories } from "@/lib/memory-api";
 import type { BulkMemoryAction } from "@/lib/memory-api";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -41,10 +46,10 @@ import {
   MEMORY_FILTERS_CLASS,
   MEMORY_SEARCH_GROUP_CLASS,
   MEMORY_TAB_CONTENT_CLASS,
-  MEMORY_TABS,
   MemoryRowsPending,
 } from "@/routes/_protected.settings/-components/account/memory/memory-panel.pending";
 import { MemoryRow } from "@/routes/_protected.settings/-components/account/memory/memory-row";
+import { MEMORY_TABS } from "@/routes/_protected.settings/-components/account/memory/memory-tabs.logic";
 import { SuggestionsQueue } from "@/routes/_protected.settings/-components/account/memory/suggestions-queue";
 import {
   INITIAL_MEMORY_STATUSES,
@@ -161,6 +166,7 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
     fetchNextPage: fetchNextMatterPage,
     hasNextPage: hasNextMatterPage,
     isError,
+    isFetchNextPageError: isNextMatterPageError,
     isFetchingNextPage: isFetchingNextMatterPage,
     refetch,
   } = useInfiniteQuery(
@@ -168,6 +174,8 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
   );
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
 
+  // A read again that fails leaves the matters, and the open form, in place.
+  const isUnread = isError && data === undefined;
   const workspaces = data ? data.pages.flatMap((page) => page.items) : [];
   const selectedWorkspace = workspaces.find(
     (workspace) => workspace.id === workspaceId,
@@ -177,7 +185,7 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
     status: selectedWorkspace?.status,
   });
 
-  if (isError) {
+  if (isUnread) {
     return (
       <RowsSection>
         <ItemRow
@@ -245,6 +253,23 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
             ) : null}
           </Field>
         </RowsPanel>
+        {isNextMatterPageError ? (
+          <ItemRow
+            title={commonT("matter")}
+            state={{
+              type: "error",
+              message: commonT("somethingWentWrong"),
+              recovery: {
+                label: commonT("retry"),
+                onRecover: () =>
+                  detached(
+                    fetchNextMatterPage(),
+                    "memory-panel.fetch-next-matter-page",
+                  ),
+              },
+            }}
+          />
+        ) : null}
         {workspaceId ? null : <RowsEmpty message={t("matterPicker.empty")} />}
       </RowsSection>
       {workspaceId ? (
@@ -305,6 +330,7 @@ const MemoryList = ({
     isPending,
     isPlaceholderData,
     isError,
+    isFetchNextPageError,
   } = useInfiniteQuery({
     ...listOptions,
     placeholderData: (previousData, previousQuery) =>
@@ -350,15 +376,21 @@ const MemoryList = ({
         <MemoryListBody
           activeOrganizationId={activeOrganizationId}
           canManage={canManage}
-          isError={isError}
+          isError={isError && data === undefined}
           isPending={isPending}
           isPlaceholderData={isPlaceholderData}
           items={items}
           searchText={debouncedSearchText}
           view={view}
         />
+        {isFetchNextPageError ? (
+          <ItemRow
+            title={t("pageTitle")}
+            state={{ type: "error", message: commonT("somethingWentWrong") }}
+          />
+        ) : null}
       </RowsSection>
-      {hasNextPage && !isError && items.length > 0 ? (
+      {hasNextPage && items.length > 0 ? (
         <Button
           className="self-center"
           disabled={isFetchingNextPage}
@@ -446,19 +478,20 @@ const MemoryListBody = ({
 
   const bulkMutation = useMutation({
     mutationFn: runBulkMutation,
-    onSuccess: (failedIds) => {
+    onSuccess: (failedIds, action) => {
       setSelectedIds(failedIds);
-      setConfirmDeleteOpen(false);
-      if (failedIds.length > 0) {
+      if (failedIds.length > 0 && action !== "delete") {
         notifyUserProblem("memory", tErrors("actionFailed"));
       }
     },
-    onError: (error) => {
+    onError: (error, action) => {
       analytics.captureError(error, {
         fingerprintKey: "MemoryListBody:bulk",
         scope: { type: "handler", handlerId: "MemoryListBody:bulk" },
       });
-      notifyUserError(error, tErrors("actionFailed"));
+      if (action !== "delete") {
+        notifyUserError(error, tErrors("actionFailed"));
+      }
     },
     onSettled: async () => {
       await invalidateMemories(queryClient, activeOrganizationId);
@@ -565,11 +598,21 @@ const MemoryListBody = ({
         confirmLabel={commonT("delete")}
         confirmation={commonT("delete")}
         description={t("deleteDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, tErrors("actionFailed"))
+        }
         inputLabel={t("deleteConfirmation", {
           confirmation: commonT("delete"),
         })}
         loading={bulkMutation.isPending}
-        onConfirm={() => bulkMutation.mutate("delete")}
+        onConfirm={async () => {
+          const failedIds = await bulkMutation.mutateAsync("delete");
+          if (failedIds.length === 0) {
+            return "done";
+          }
+          reportActionFailure("memory");
+          return { type: "failed", message: tErrors("actionFailed") };
+        }}
         onOpenChange={setConfirmDeleteOpen}
         open={confirmDeleteOpen}
         title={t("deleteTitle")}

@@ -11,13 +11,15 @@ import {
   COUNTERPARTY_NOTE_BLOCKED_MESSAGES,
   reportCounterpartyNote,
 } from "@/components/inspector/counterparty-note.logic";
-import messages from "@/i18n/langs/en.json";
-import type { TranslationKey } from "@/i18n/types";
+import { loadLocaleMessages } from "@/i18n/i18n-store";
 import { keysOf } from "@/lib/arrays";
+
+// With the editor's own messages, as the page has them.
+const messages = await loadLocaleMessages("en");
 
 const EVERY_BLOCK_REASON = keysOf(COUNTERPARTY_NOTE_BLOCKED_MESSAGES);
 
-const catalogEntry = (key: TranslationKey): unknown => {
+const catalogEntry = (key: string): unknown => {
   let node: unknown = messages;
   for (const part of key.split(".")) {
     if (typeof node !== "object" || node === null || !(part in node)) {

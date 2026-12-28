@@ -15,6 +15,7 @@ import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
+import type { ChunkGrant } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import {
   type BulkRecordOverflow,
   bulkRecordOverflows,
@@ -144,13 +145,16 @@ export const precheckBulkChunkTx = async (
     adapterKey,
     jurisdiction,
     records,
+    grant,
   }: {
     sourceId: SafeId<"caseLawSource">;
     adapterKey: string;
     jurisdiction: string;
     records: readonly BulkChunkRecord[];
+    grant: ChunkGrant;
   },
 ): Promise<Result<BulkPrecheck, BulkLoadRefusedError>> => {
+  grant.assertCovers(records.length);
   if (records.length > SETTLED_DECISION_CHUNK_MAX) {
     return refused(
       `A chunk of ${records.length} decisions exceeds ${SETTLED_DECISION_CHUNK_MAX}`,

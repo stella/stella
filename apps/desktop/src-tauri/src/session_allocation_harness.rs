@@ -59,6 +59,8 @@ impl Fixture {
     manager.file_system = files.clone();
     let owner = AccountOwner::fixture("allocation");
     manager.account_owner = Some(owner.clone());
+    let document = manager.edit_root.join("allocation.docx");
+    crate::local_store::create_private_dir(&manager.edit_root).unwrap();
     let sha = hash_bytes(&files.bytes);
     manager.sessions.insert(
       "allocation".into(),
@@ -71,26 +73,22 @@ impl Fixture {
         entity_id: "entity".into(),
         file_type: DesktopEditFileType::Docx,
         file_name: "allocation.docx".into(),
-        file_path: "allocation.docx".into(),
+        file_path: document.to_string_lossy().into_owned(),
         id: "allocation".into(),
         key: "allocation".into(),
         last_checkpoint_at: None,
         last_checkpoint_sha: Some(sha.clone()),
         last_error: None,
         last_local_sha: sha,
-        pending_finalize: false,
         property_id: "property".into(),
         session_token: "fixture-token".into(),
-        status: SessionStatus::Ready,
-        takeover_detected: false,
+        phase: SessionPhase::ready(),
         workspace_id: "matter".into(),
         generation: uuid::Uuid::new_v4(),
         last_observed_file: Some(
           files.fingerprint(Path::new("allocation.docx")).unwrap(),
         ),
-        changed_during_remote_save: false,
-        checkpoint_in_flight: false,
-        finalize_in_flight: false,
+        upload_copy: None,
         pending_remote_close: None,
         local_open_seen: false,
         closed_recheck_count: 0,

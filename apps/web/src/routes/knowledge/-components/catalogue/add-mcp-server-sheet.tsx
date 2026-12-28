@@ -8,6 +8,7 @@ import {
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { KeyRoundIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -31,7 +32,6 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { openMcpOAuthWindow } from "@/lib/mcp-oauth-channel";
@@ -43,6 +43,9 @@ type CreatedConnector = {
 };
 
 type AddMcpServerSheetProps = {
+  /** A service the organization already added, whose token the viewer enters;
+   *  without it the sheet adds a new one. */
+  connector?: { displayName: string; slug: string } | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   organizationId: string;
@@ -56,7 +59,7 @@ type WizardState =
       issuer: string;
       endpointOrigins: string[];
     }
-  | { step: "token"; createdConnector: CreatedConnector; token: string };
+  | { step: "token"; connectorSlug: string; token: string };
 
 type AddServerParams = {
   url: string;
@@ -64,7 +67,10 @@ type AddServerParams = {
   confirmedEndpointOrigins?: string[];
 };
 
-const initialWizard = (): WizardState => ({ step: "url", url: "" });
+const initialWizard = (connectorSlug: string | undefined): WizardState =>
+  connectorSlug === undefined
+    ? { step: "url", url: "" }
+    : { step: "token", connectorSlug, token: "" };
 
 const invalidateMcpQueries = (
   queryClient: QueryClient,
@@ -84,7 +90,18 @@ const invalidateMcpQueries = (
   );
 };
 
+/** The service being connected, or that a new one is being added. */
+const ServiceTitle = ({ name }: { name: string | undefined }) => {
+  const t = useTranslations();
+  return name === undefined ? (
+    t("knowledge.mcp.addServerCardTitle")
+  ) : (
+    <BidiText>{name}</BidiText>
+  );
+};
+
 export const AddMcpServerSheet = ({
+  connector: addedConnector,
   open,
   onOpenChange,
   organizationId,
@@ -93,12 +110,14 @@ export const AddMcpServerSheet = ({
   const queryClient = useQueryClient();
   const urlFormId = useId();
   const tokenFormId = useId();
-  const [wizard, setWizard] = useState<WizardState>(initialWizard);
+  const [wizard, setWizard] = useState<WizardState>(() =>
+    initialWizard(addedConnector?.slug),
+  );
 
   const invalidate = () => invalidateMcpQueries(queryClient, organizationId);
 
   const close = () => {
-    setWizard(initialWizard());
+    setWizard(initialWizard(addedConnector?.slug));
     onOpenChange(false);
   };
 
@@ -127,7 +146,11 @@ export const AddMcpServerSheet = ({
     onError: close,
     onSuccess: ({ connector, data }) => {
       if (data.type === "bearer") {
-        setWizard({ step: "token", createdConnector: connector, token: "" });
+        setWizard({
+          step: "token",
+          connectorSlug: connector.slug,
+          token: "",
+        });
         return;
       }
       if (data.type === "oauth2") {
@@ -161,7 +184,7 @@ export const AddMcpServerSheet = ({
       return unwrapApiResponse(response);
     },
   });
-  const addServerMutation = useIdempotentMutation({
+  const addServerMutation = useMutation({
     mutationFn: addServerMutationFn,
     onSuccess: async (data, { url }) => {
       switch (data.type) {
@@ -196,7 +219,7 @@ export const AddMcpServerSheet = ({
       return unwrapApiResponse(response);
     },
   });
-  const saveTokenMutation = useIdempotentMutation({
+  const saveTokenMutation = useMutation({
     mutationFn: saveTokenMutationFn,
     onSuccess: () => {
       stellaToast.add({
@@ -249,7 +272,7 @@ export const AddMcpServerSheet = ({
       return;
     }
     await saveTokenMutation.mutateAsync({
-      connectorSlug: wizard.createdConnector.slug,
+      connectorSlug: wizard.connectorSlug,
       token: trimmedToken,
     });
   };
@@ -273,7 +296,9 @@ export const AddMcpServerSheet = ({
         closeLabel={t("common.close")}
       >
         <SheetHeader>
-          <SheetTitle>{t("knowledge.mcp.addServerCardTitle")}</SheetTitle>
+          <SheetTitle>
+            <ServiceTitle name={addedConnector?.displayName} />
+          </SheetTitle>
         </SheetHeader>
         <SheetPanel>
           {wizard.step === "url" && (

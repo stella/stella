@@ -127,8 +127,10 @@ const ContextMenuActionItem = ({ action }: { action: ContextMenuAction }) => {
           disabled={action.disabled === true}
           onCheckedChange={() => action.onClick?.()}
         >
-          {action.icon}
-          {action.label}
+          <span className="flex min-w-0 items-center gap-2">
+            {action.icon}
+            {action.label}
+          </span>
         </MenuCheckboxItem>
       </>
     );

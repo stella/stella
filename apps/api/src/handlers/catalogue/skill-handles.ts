@@ -1,8 +1,9 @@
 import type { agentSkills } from "@/api/db/schema";
 import {
   canManageSkill,
-  canReadActiveSkillBody,
+  canOpenPublishedSkillChat,
 } from "@/api/lib/agent-skills/access";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import type { SafeId } from "@/api/lib/branded-types";
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -16,9 +17,11 @@ type CatalogueSkillHandleRow = Pick<
   | "boundClientId"
   | "boundWorkspaceId"
   | "enabled"
+  | "icon"
   | "id"
   | "invocation"
   | "origin"
+  | "publication"
   | "scope"
   | "slug"
   | "userId"
@@ -45,6 +48,8 @@ const UNPROJECTED_SKILL_HANDLE_COLUMNS = [
   "sourceUrl",
   // Body integrity is checked when the skill is read or edited.
   "contentHash",
+  // Counts the writes behind an edit's version, not eligibility.
+  "copyWrites",
   // Skill content is not part of catalogue handles.
   "body",
   // Slash-command discovery owns command handles separately.
@@ -54,6 +59,10 @@ const UNPROJECTED_SKILL_HANDLE_COLUMNS = [
   // Edit bookkeeping does not affect handle eligibility.
   "updatedAt",
   "updatedBy",
+  "citationReview",
+  "citationsCheckedBuildId",
+  "citationsCheckedAt",
+  "citationsCheckedHash",
 ] as const satisfies readonly (keyof typeof agentSkills.$inferSelect)[];
 
 type MissingSkillHandleColumn = UnprojectedColumns<
@@ -69,6 +78,13 @@ type UnexpectedSkillHandleColumn = UnbackedProjectionKeys<
 
 true satisfies MissingSkillHandleColumn extends never ? true : never;
 true satisfies UnexpectedSkillHandleColumn extends never ? true : never;
+
+export const ownSkillOf = (
+  skill: Pick<CatalogueSkillHandleRow, "origin" | "publication">,
+) =>
+  skill.origin === "default" || skill.origin === "bundled"
+    ? null
+    : { published: skill.publication === "published" };
 
 type ResolveCatalogueSkillHandleMapsArgs = {
   memberRole: AuthorizedMemberRole;
@@ -97,7 +113,7 @@ export const resolveCatalogueSkillHandleMaps = ({
   });
   const chatSkillRowBySlug = selectCatalogueSkillRows({
     isCandidate: (row) =>
-      canReadActiveSkillBody({
+      canOpenPublishedSkillChat({
         ...row,
         memberRole,
         skillUserId: row.userId,
@@ -110,6 +126,12 @@ export const resolveCatalogueSkillHandleMaps = ({
   return {
     chatSkillIdBySlug: mapSkillIdsBySlug(chatSkillRowBySlug),
     enabledBySlug: mapSkillEnabledBySlug(visibleRowBySlug),
+    displayBySlug: new Map(
+      [...visibleRowBySlug].map(([slug, row]) => [
+        slug,
+        { ownSkill: ownSkillOf(row), skillIcon: skillIconOf(row) },
+      ]),
+    ),
     invocationBySlug: new Map(
       [...visibleRowBySlug].map(([slug, row]) => [slug, row.invocation]),
     ),

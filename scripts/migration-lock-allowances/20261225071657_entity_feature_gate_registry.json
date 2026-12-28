@@ -1,0 +1,5 @@
+{
+  "add-constraint": "Both feature gate checks use NOT VALID on the newly created pdf_hidden_text_checks table to avoid a scan. The online gate repair validates them. A 2s lock_timeout limits acquisition.",
+  "create-policy": "The gate policies are catalog-only additions to the new pdf_hidden_text_checks table with a 2s lock_timeout.",
+  "create-trigger": "The gate triggers take SHARE ROW EXCLUSIVE on the new pdf_hidden_text_checks table without reading existing rows. A 2s lock_timeout bounds the wait."
+}

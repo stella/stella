@@ -17,7 +17,10 @@ import {
 } from "@stll/api-contract/chat-send-intent";
 
 import type { OpenSendWait } from "@/components/chat/chat-ui-tools";
-import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
+import type {
+  ChatAnswerDelivery,
+  UntakenAnswerDelivery,
+} from "@/features/chat/chat-question-answers";
 import {
   askUserCardDrafts,
   localRunCardPicks,
@@ -213,7 +216,7 @@ const kept = (reason: QuestionReplyRefusal): QuestionReplyOutcome => ({
 
 /** Why an answer that did not go left its words where they were. */
 const untakenReasonOf = (
-  delivery: Exclude<ChatAnswerDelivery, "sent">,
+  delivery: UntakenAnswerDelivery,
   isStillAsked: boolean,
 ): QuestionReplyRefusal => {
   switch (delivery) {

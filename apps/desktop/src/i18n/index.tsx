@@ -114,6 +114,16 @@ export const setPreferredLanguage = async (language: SupportedLanguage) => {
   await emit(DESKTOP_LANGUAGE_CHANGED_EVENT, { language });
 };
 
+const nativeLanguage = async (): Promise<SupportedLanguage> => {
+  const native = await invoke<string>("get_desktop_language");
+  return isSupportedLanguage(native) ? native : detectedLanguage;
+};
+
+/** The language a window draws its first frame in. It only reads: what the
+ *  app settles on is `synchronizeDesktopLanguage`'s to store. */
+export const readOpeningLanguage = async (): Promise<SupportedLanguage> =>
+  storedLanguage() ?? (await nativeLanguage());
+
 /**
  * Settles the one language the app runs in when a window starts.
  *
@@ -131,8 +141,7 @@ export const synchronizeDesktopLanguage =
       return stored;
     }
 
-    const native = await invoke<string>("get_desktop_language");
-    const language = isSupportedLanguage(native) ? native : detectedLanguage;
+    const language = await nativeLanguage();
     localStorage.setItem(DESKTOP_LANGUAGE_STORAGE_KEY, language);
     return language;
   };

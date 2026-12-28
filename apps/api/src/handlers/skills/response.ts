@@ -1,8 +1,11 @@
 import type {
+  agentSkillDraftFiles,
+  agentSkillDrafts,
   agentSkillResources,
   agentSkillRevisions,
   agentSkills,
 } from "@/api/db/schema";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -23,7 +26,9 @@ type AgentSkillResponseRow = Pick<
   | "sourceUrl"
   | "contentHash"
   | "enabled"
+  | "publication"
   | "invocation"
+  | "icon"
   | "body"
   | "command"
   | "boundClientId"
@@ -54,7 +59,9 @@ export const toAgentSkillResponse = (
   sourceUrl: skill.sourceUrl,
   contentHash: skill.contentHash,
   enabled: skill.enabled,
+  publication: skill.publication,
   invocation: skill.invocation,
+  icon: skillIconOf(skill),
   body: skill.body,
   command: skill.command,
   boundClientId: skill.boundClientId,
@@ -70,6 +77,40 @@ export const toAgentSkillResponse = (
       content,
     }),
   ),
+});
+
+type AgentSkillDraftExport = {
+  files: readonly (typeof agentSkillDraftFiles.$inferSelect)[];
+  row: typeof agentSkillDrafts.$inferSelect;
+};
+
+/** An account export's skill: the published one and its unpublished changes. */
+export const toAgentSkillExport = (
+  skill: AgentSkillResponseRow,
+  resources: readonly AgentSkillResourceResponseRow[],
+  draft: AgentSkillDraftExport | null,
+) => ({
+  ...toAgentSkillResponse(skill, resources),
+  draft:
+    draft === null
+      ? null
+      : {
+          body: draft.row.body,
+          fields: draft.row.fields,
+          updatedAt: draft.row.updatedAt,
+          files: draft.files.map(
+            ({ id, content, originalMediaType, path, resourceId }) => ({
+              id,
+              // The published file this changes; null for an added one.
+              resourceId,
+              // Null for a file the draft deletes.
+              path,
+              // Null when only the path changes.
+              content,
+              originalMediaType,
+            }),
+          ),
+        },
 });
 
 type AgentSkillRevisionResponseRow = Pick<
@@ -115,6 +156,13 @@ const UNPROJECTED_AGENT_SKILL_COLUMNS = [
   // Write bookkeeping; revisions carry the edit history with timestamps
   // and authors, and the skills list carries the last editor.
   "updatedBy",
+  // A read answers with the opaque `copyVersion` this count is part of.
+  "copyWrites",
+  // Only the citation summary reads these. A prior hash stays private.
+  "citationReview",
+  "citationsCheckedBuildId",
+  "citationsCheckedAt",
+  "citationsCheckedHash",
 ] as const satisfies readonly (keyof AgentSkillProjectionRow)[];
 
 // Totality guard, bidirectional: every schema column must be projected onto

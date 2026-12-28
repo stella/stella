@@ -53,12 +53,15 @@ const workspaceId = createSafeId<"workspace">();
 const secondWorkspaceId = createSafeId<"workspace">();
 const testWorkspaceIds = [workspaceId, secondWorkspaceId];
 const entryId = createSafeId<"timeEntry">();
-const capped = {
+const cappedTerms = {
   mode: "hourly",
   currency: "USD",
   capAmount: 10_000,
   alertThresholdBps: 8000,
 } as const;
+// Revision zero names an absent arrangement. The first stored revision is one.
+const capped = { ...cappedTerms, revision: 0 } as const;
+const storedCapped = { ...cappedTerms, revision: 1 } as const;
 
 beforeAll(async () => {
   const fixture = await getRlsFixture();
@@ -212,12 +215,13 @@ test("missing billing arrangements preserve the existing hourly default without 
 
 test("setting a flat fee records one bounded minor-unit arrangement and an identical retry is unchanged", async () => {
   const body = {
+    revision: 0,
     mode: "flat_fee",
     currency: "USD",
     flatFeeAmount: 12_345,
   } as const;
   expect(await set(body)).toMatchObject({ ...body, revision: 1 });
-  expect(await set(body)).toMatchObject({ revision: 1 });
+  expect(await set({ ...body, revision: 1 })).toMatchObject({ revision: 1 });
   const rows = await db
     .select()
     .from(auditLogs)
@@ -298,7 +302,7 @@ test("mixed-currency approved work remains recordable but cap status is unavaila
       (row) => row.metadata?.["event"] === "billing_currency_mismatch",
     ),
   ).toHaveLength(1);
-  expect(await set({ ...capped, capAmount: 20_000 })).toMatchObject({
+  expect(await set({ ...storedCapped, capAmount: 20_000 })).toMatchObject({
     code: 409,
     response: { code: "billing_currency_mismatch" },
   });
@@ -329,7 +333,12 @@ test("another organization cannot read or replace an arrangement under a foreign
       safeDb: foreign,
       session: { activeOrganizationId: ids.orgB },
       user: { id: ids.userA1 },
-      body: { mode: "flat_fee", currency: "USD", flatFeeAmount: 1 },
+      body: {
+        revision: 0,
+        mode: "flat_fee",
+        currency: "USD",
+        flatFeeAmount: 1,
+      },
     }),
   );
   expect(result).toMatchObject({
@@ -347,7 +356,7 @@ test("another organization cannot read or replace an arrangement under a foreign
         user: { id: ids.userAdmin },
       }),
     ),
-  ).toMatchObject({ arrangement: capped });
+  ).toMatchObject({ arrangement: storedCapped });
 });
 
 test("batched matter reconciliation keeps currencies separate and emits each upward boundary once", async () => {
@@ -355,8 +364,8 @@ test("batched matter reconciliation keeps currencies separate and emits each upw
     testWorkspaceIds.map((id) => ({
       workspaceId: id,
       organizationId: ids.orgA,
-      ...capped,
-      capAmount: cents(capped.capAmount),
+      ...storedCapped,
+      capAmount: cents(storedCapped.capAmount),
     })),
   );
   await seedApproved(8000);
@@ -509,8 +518,8 @@ test("an audit failure rolls back crossing state and its audit rows together", a
   await db.insert(billingArrangements).values({
     workspaceId: secondWorkspaceId,
     organizationId: ids.orgA,
-    ...capped,
-    capAmount: cents(capped.capAmount),
+    ...storedCapped,
+    capAmount: cents(storedCapped.capAmount),
   });
   await db.insert(timeEntries).values({
     id: createSafeId<"timeEntry">(),
@@ -586,7 +595,7 @@ test("GET configuration can be resent unchanged and stale revisions are refused"
     panic("Configured arrangement unexpectedly missing");
   }
   expect(await set(readback)).toEqual(readback);
-  await set({ mode: "hourly", currency: "USD" });
+  await set({ revision: 1, mode: "hourly", currency: "USD" });
   expect(await set(readback)).toMatchObject({
     code: 409,
     response: { code: "billing_arrangement_stale" },
@@ -650,11 +659,11 @@ test("legacy draft time reservations are counted once before and after line mate
     remainingInvoiceCapMinutes: "40",
     remainingWipCapMinutes: "40",
   });
-  expect(await set({ ...capped, capMinutes: 59 })).toMatchObject({
+  expect(await set({ ...storedCapped, capMinutes: 59 })).toMatchObject({
     code: 409,
     response: { code: "billing_cap_below_reserved" },
   });
-  expect(await set({ ...capped, capAmount: 7999 })).toMatchObject({
+  expect(await set({ ...storedCapped, capAmount: 7999 })).toMatchObject({
     code: 409,
     response: { code: "billing_cap_below_reserved" },
   });
@@ -727,6 +736,7 @@ test.each([
   async ({ minutes, status, events }) => {
     expect(
       await set({
+        revision: 0,
         mode: "hourly",
         currency: "USD",
         capMinutes: 100,
@@ -903,7 +913,7 @@ test("minute cap alerts remain computable when amount cap currency is mismatched
 test.each([
   {
     name: "uncapped",
-    body: { mode: "hourly", currency: "USD" },
+    body: { revision: 0, mode: "hourly", currency: "USD" },
     status: "uncapped",
   },
   { name: "amount-only", body: capped, status: "threshold_reached" },
@@ -929,6 +939,7 @@ test.each([
 
     expect(
       await set({
+        revision: 1,
         mode: "hourly",
         currency: "USD",
         capMinutes: 59,

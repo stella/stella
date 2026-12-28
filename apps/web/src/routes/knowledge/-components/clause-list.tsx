@@ -1,20 +1,34 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { useDebouncedCallback } from "@stll/ui/effects";
-import { DownloadIcon, PlusIcon, UploadIcon } from "@stll/ui/icons";
-import { InputGroup, InputGroupInput } from "@stll/ui/input-group";
+import {
+  ChevronDownIcon,
+  EllipsisIcon,
+  ListFilterIcon,
+  PlusIcon,
+  UploadIcon,
+} from "@stll/ui/icons";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@stll/ui/menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
+import { ScrollArea } from "@stll/ui/scroll-area";
+import { SearchField } from "@stll/ui/search-field";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { collectionEmptyReason } from "@/components/collection-empty.logic";
+import type { SearchQuery } from "@/components/collection-empty.logic";
+import { COLLECTION_SEARCH_FIELD_CLASS } from "@/components/collection-toolbar.pending";
+import { EmptyScreen } from "@/components/empty-screen";
+import { ClausesPreview } from "@/components/empty-screen-scenes";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
@@ -30,8 +44,6 @@ import { exportBlob } from "@/lib/files/export-blob";
 import { downloadFile } from "@/lib/utils";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
-  CategoryFormDialog,
-  CategoryMobileFilterBar,
   CategorySidebar,
   useCategoryOps,
 } from "@/routes/knowledge/-components/category-sidebar";
@@ -59,6 +71,7 @@ type ClauseItem = {
   title: string;
   categoryId: string | null;
   currentVersion: number;
+  preview: string;
   createdAt: string;
 };
 
@@ -72,8 +85,21 @@ type ClauseListProps = {
   onClauseSelect: (clause: ClauseItem) => void;
   onNewClause: () => void;
   onLoadMore: () => void;
-  onSearch: (q: string) => void;
+  search: ClauseSearch;
+  /** A further page is being read. */
   loading: boolean;
+  /** The rows are the previous search's or category's while the new one is
+   *  read, so the page keeps its place and the field its text. */
+  refreshing: boolean;
+};
+
+type ClauseSearch = {
+  /** The field's text as typed. */
+  typed: string;
+  /** The query the rows answer, a moment behind the typing. */
+  query: SearchQuery;
+  onType: (typed: string) => void;
+  onClear: () => void;
 };
 
 // ── Main Component ───────────────────────────────────
@@ -87,26 +113,31 @@ export const ClauseList = ({
   onClauseSelect,
   onNewClause,
   onLoadMore,
-  onSearch,
+  search,
   loading,
+  refreshing,
 }: ClauseListProps) => {
   const t = useTranslations();
+  const phone = useIsMobile();
   const canCreateClause = usePermissions({ clause: ["create"] });
-  const [searchInput, setSearchInput] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
   const categoryLabels = useClauseCategoryLabels();
   const categoryOps = useClauseCategoryOps();
 
-  const debouncedSearch = useDebouncedCallback(
-    (value: string) => onSearch(value),
-    300,
-  );
-
-  const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchInput(e.target.value);
-    debouncedSearch(e.target.value);
-  };
+  const filterLabel =
+    selectedCategoryId === "uncategorized"
+      ? t("common.uncategorized")
+      : (categories.find((category) => category.id === selectedCategoryId)
+          ?.name ?? categoryLabels.all);
+  const noClausesYet =
+    clauses.length === 0 &&
+    !refreshing &&
+    collectionEmptyReason(
+      { query: search.query },
+      { active: selectedCategoryId !== null },
+    ).kind === "no-records";
 
   const handleExport = async (format: "json" | "csv") =>
     await invokeAppOnlyWrite("clauses.export.read", async () => {
@@ -131,118 +162,151 @@ export const ClauseList = ({
   return (
     <ClauseListShell
       actions={
-        <>
-          {canCreateClause && (
-            <Button
-              aria-label={t("common.import")}
-              onClick={() => setImportOpen(true)}
-              size="sm"
-              title={t("common.import")}
-              variant="outline"
-            >
-              <UploadIcon />
-              <span className="hidden sm:inline">{t("common.import")}</span>
-            </Button>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  aria-label={t("clauses.export")}
-                  size="sm"
-                  title={t("clauses.export")}
-                  variant="outline"
-                >
-                  <DownloadIcon />
-                  <span className="hidden sm:inline">
-                    {t("clauses.export")}
-                  </span>
-                </Button>
-              }
-            />
-            <DropdownMenuContent>
-              <DropdownMenuItem
-                onClick={() => {
-                  detached(handleExport("json"), "clause-list.export");
-                }}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            tooltip={t("common.actions")}
+            render={
+              <Button
+                aria-label={t("common.actions")}
+                size="xs"
+                variant="ghost"
               >
-                {t("clauses.exportAsJson")}
+                <EllipsisIcon />
+              </Button>
+            }
+          />
+          <DropdownMenuContent>
+            {canCreateClause && (
+              <DropdownMenuItem onClick={() => setImportOpen(true)}>
+                <UploadIcon />
+                {t("common.import")}
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  detached(handleExport("csv"), "clause-list.export");
-                }}
-              >
-                {t("clauses.exportAsCsv")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {canCreateClause && (
-            <Button
-              aria-label={t("clauses.createClause")}
-              onClick={onNewClause}
-              size="sm"
-              title={t("clauses.createClause")}
+            )}
+            <DropdownMenuItem
+              onClick={() => {
+                detached(handleExport("json"), "clause-list.export");
+              }}
             >
-              <PlusIcon />
-              <span className="hidden sm:inline">
-                {t("clauses.createClause")}
-              </span>
-            </Button>
-          )}
-        </>
+              {t("clauses.exportAsJson")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                detached(handleExport("csv"), "clause-list.export");
+              }}
+            >
+              {t("clauses.exportAsCsv")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+      create={
+        canCreateClause && (
+          <Button
+            aria-label={t("clauses.createClause")}
+            onClick={onNewClause}
+            size="xs"
+            title={t("clauses.createClause")}
+          >
+            <PlusIcon />
+            {t("clauses.createClause")}
+          </Button>
+        )
       }
       filters={
-        <CategoryMobileFilterBar
-          canCreate={canCreateClause}
-          categories={categories}
-          labels={categoryLabels}
-          onCreateCategory={() => setCreateCategoryOpen(true)}
-          onSelect={onCategorySelect}
-          selectedId={selectedCategoryId}
-        />
+        <Popover open={filterOpen} onOpenChange={setFilterOpen}>
+          <PopoverTrigger
+            render={
+              <Button
+                size="xs"
+                variant="ghost"
+                title={filterLabel}
+                aria-label={filterLabel}
+              >
+                <ListFilterIcon />
+                <TruncatedText className="hidden max-w-36 sm:inline-block">
+                  {filterLabel}
+                </TruncatedText>
+                <ChevronDownIcon />
+              </Button>
+            }
+          />
+          <PopoverContent className="w-auto" padding="none">
+            <ScrollArea axis="vertical" className="max-h-[60dvh]">
+              <ClauseCategorySidebar
+                categories={categories}
+                labels={categoryLabels}
+                onSelect={(id) => {
+                  onCategorySelect(id);
+                  setFilterOpen(false);
+                }}
+                ops={categoryOps}
+                selectedId={selectedCategoryId}
+              />
+            </ScrollArea>
+          </PopoverContent>
+        </Popover>
       }
       search={
-        <InputGroup className="min-h-11 sm:min-h-0">
-          <InputGroupInput
-            className="max-sm:h-11 max-sm:leading-11"
-            onChange={handleSearchChange}
-            placeholder={t("clauses.searchPlaceholder")}
+        noClausesYet ? null : (
+          <SearchField
+            aria-label={t("clauses.searchPlaceholder")}
+            clearLabel={t("common.clearSearch")}
+            groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
+            onValueChange={search.onType}
+            placeholder={
+              phone ? t("navigation.search") : t("clauses.searchPlaceholder")
+            }
+            ref={searchFieldRef}
             size="sm"
-            type="search"
-            value={searchInput}
+            value={search.typed}
           />
-        </InputGroup>
-      }
-      sidebar={
-        <ClauseCategorySidebar
-          categories={categories}
-          labels={categoryLabels}
-          onSelect={onCategorySelect}
-          ops={categoryOps}
-          selectedId={selectedCategoryId}
-        />
+        )
       }
     >
-      <CategoryFormDialog
-        labels={categoryLabels}
-        onOpenChange={setCreateCategoryOpen}
-        open={createCategoryOpen}
-        ops={categoryOps}
-      />
-
       <ClauseImportDialog onOpenChange={setImportOpen} open={importOpen} />
 
-      <div className="flex-1 overflow-y-auto" data-slot="clause-list-body">
-        {clauses.length === 0 && !loading && (
-          <div className="flex items-center justify-center p-8">
-            <p className="text-muted-foreground text-sm">
-              {t("clauses.noResults")}
-            </p>
-          </div>
+      <div
+        aria-busy={refreshing || undefined}
+        className="flex-1 overflow-y-auto"
+        data-slot="clause-list-body"
+      >
+        {clauses.length === 0 && !refreshing && (
+          <CollectionEmpty
+            elsewhere={null}
+            filters={{
+              active: selectedCategoryId !== null,
+              onClear: () => onCategorySelect(null),
+              resultsAfterClear: "unknown",
+            }}
+            layout="page"
+            noRecords={
+              canCreateClause ? (
+                <EmptyScreen
+                  description={t("clauses.emptyDescription")}
+                  icon={PlusIcon}
+                  label={t("clauses.createClause")}
+                  onClick={onNewClause}
+                  preview={<ClausesPreview />}
+                  secondaryAction={
+                    <Button onClick={() => setImportOpen(true)} variant="ghost">
+                      <UploadIcon />
+                      {t("common.import")}
+                    </Button>
+                  }
+                />
+              ) : (
+                t("clauses.noResults")
+              )
+            }
+            search={{
+              field: searchFieldRef,
+              onClear: search.onClear,
+              query: search.query,
+            }}
+          />
         )}
 
-        <ul className="divide-y">
+        <ul className="mx-auto max-w-4xl divide-y">
           {clauses.map((clause) => (
             <ClauseRow
               categories={categories}
@@ -305,16 +369,20 @@ const ClauseRow = ({
           }
           title={
             <TruncatedText
-              className="text-sm font-medium"
+              className="text-base font-medium"
               dir="auto"
               render={<span />}
             >
               {clause.title}
             </TruncatedText>
           }
-          trailing={t("common.versionLabel", {
-            version: String(clause.currentVersion),
-          })}
+          preview={
+            clause.preview ? (
+              <TruncatedText lines={2} dir="auto">
+                {clause.preview}
+              </TruncatedText>
+            ) : null
+          }
         />
       </Button>
     </li>
@@ -364,17 +432,6 @@ const clauseCategories = api["clause-categories"];
 const useClauseCategoryOps = (): CategoryOps => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const createCategory = resourceMutation({
-    mutation: "createClauseCategory",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async (name: string) =>
-      unwrapApiResponse(
-        await invokeCapability("clauses.categories.create", async (request) =>
-          clauseCategories.put({ name }, request),
-        ),
-      ),
-  });
   const renameCategory = resourceMutation({
     mutation: "renameClauseCategory",
     queryClient,
@@ -401,7 +458,26 @@ const useClauseCategoryOps = (): CategoryOps => {
   });
 
   return useCategoryOps({
-    create: async (name) => await createCategory(name),
+    create: async (name, replay) =>
+      await resourceMutation({
+        mutation: "createClauseCategory",
+        queryClient,
+        scope: { type: "organization" },
+        mutationFn: async (body: { name: string }) =>
+          unwrapApiResponse(
+            await invokeCapability(
+              "clauses.categories.create",
+              async (request) =>
+                clauseCategories.put(body, {
+                  ...request,
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    ...request.headers,
+                  },
+                }),
+            ),
+          ),
+      })({ name }),
     rename: renameCategory,
     remove: deleteCategory,
     saveFailedTitle: t("clauses.saveFailed"),
@@ -412,7 +488,7 @@ const useClauseCategoryOps = (): CategoryOps => {
 const useClauseCategoryLabels = (): CategoryLabels => {
   const t = useTranslations();
   return {
-    all: t("clauses.allClauses"),
+    all: t("clauses.allCategories"),
     createCategory: t("common.createCategory"),
     editCategory: t("common.editCategory"),
     deleteCategory: t("common.deleteCategory"),

@@ -1,0 +1,5 @@
+{
+  "id": "brand-glass-images",
+  "type": "full",
+  "check": ["bun", "test", "scripts/brand-glass-images.test.ts"]
+}

@@ -19,6 +19,7 @@ import {
   previousRelease,
   readPrivateRecord,
   readPublicRecord,
+  readRuntimeEvidence,
   readStoredRecord,
   RELEASE_HEALTH_ASSET,
   requirePrivateStore,
@@ -62,27 +63,38 @@ const evaluateFixture = (name: string) =>
   });
 
 describe("post-release regression check", () => {
-  test("runtime evidence is required for a clean verdict and preserves application findings", () => {
-    const options = {
-      runtime: "unverified",
-      release: RELEASE,
-      baselineRelease: PREVIOUS_RELEASE,
-      checkedAt: CHECKED_AT,
-    } as const;
-    const clean = evaluateRelease({
-      ...options,
-      response: recorded("known-fingerprint"),
-    });
-    expect(clean.verdict).toEqual({
-      verdict: "inconclusive",
-      cause: "runtime_unverified",
-      release: RELEASE,
-      checkedAt: CHECKED_AT,
-    });
-    expect(readPublicRecord(clean.verdict).verdict).toEqual(clean.verdict);
-    expect(
-      evaluateRelease({ ...options, response: recorded("new-fingerprint") }),
-    ).toEqual(evaluateFixture("new-fingerprint"));
+  test.each(["unverified", "not_started"] as const)(
+    "runtime evidence is required for a clean verdict and preserves application findings (%s)",
+    (runtime) => {
+      const options = {
+        runtime,
+        release: RELEASE,
+        baselineRelease: PREVIOUS_RELEASE,
+        checkedAt: CHECKED_AT,
+      };
+      const clean = evaluateRelease({
+        ...options,
+        response: recorded("known-fingerprint"),
+      });
+      expect(clean.verdict).toEqual({
+        verdict: "inconclusive",
+        cause: `runtime_${runtime}`,
+        release: RELEASE,
+        checkedAt: CHECKED_AT,
+      });
+      expect(readPublicRecord(clean.verdict).verdict).toEqual(clean.verdict);
+      expect(
+        evaluateRelease({ ...options, response: recorded("new-fingerprint") }),
+      ).toEqual(evaluateFixture("new-fingerprint"));
+    },
+  );
+
+  test("only a successful runtime step verifies the release", () => {
+    expect(readRuntimeEvidence("success")).toBe("verified");
+    expect(readRuntimeEvidence("not_started")).toBe("not_started");
+    for (const outcome of ["failure", "cancelled", "skipped", "", undefined]) {
+      expect(readRuntimeEvidence(outcome)).toBe("unverified");
+    }
   });
 
   test("a fingerprint the previous release never produced fires", () => {
@@ -419,7 +431,6 @@ describe("promote gate", () => {
     publishedAt: "2026-10-17T10:00:00Z",
     verdictAssetId: 1,
   };
-  const now = "2026-10-17T12:00:00Z";
   const verdict = (value: string) => ({
     verdict: value,
     release: "v1.4.0",
@@ -435,7 +446,6 @@ describe("promote gate", () => {
           previous,
           verdict: verdict(recordedVerdict),
           acknowledged: "",
-          now,
         }),
       ).toEqual({ type: "refuse", reason: recordedVerdict });
       expect(
@@ -443,7 +453,6 @@ describe("promote gate", () => {
           previous,
           verdict: verdict(recordedVerdict),
           acknowledged: "v1.3.9",
-          now,
         }),
       ).toEqual({ type: "refuse", reason: recordedVerdict });
       expect(
@@ -451,7 +460,6 @@ describe("promote gate", () => {
           previous,
           verdict: verdict(recordedVerdict),
           acknowledged: "v1.4.0",
-          now,
         }),
       ).toEqual({ type: "pass", reason: "acknowledged" });
     }
@@ -463,26 +471,19 @@ describe("promote gate", () => {
         previous,
         verdict: verdict("healthy"),
         acknowledged: "",
-        now,
       }),
     ).toEqual({ type: "pass", reason: "healthy" });
     expect(
-      gatePromotion({ previous: null, verdict: null, acknowledged: "", now }),
+      gatePromotion({ previous: null, verdict: null, acknowledged: "" }),
     ).toEqual({ type: "pass", reason: "no_previous_release" });
   });
 
-  test("waits for a verdict while the window and its check can still run", () => {
-    expect(
-      gatePromotion({
-        previous,
-        verdict: null,
-        acknowledged: "",
-        now: "2026-10-17T11:20:00Z",
-      }),
-    ).toEqual({ type: "refuse", reason: "window_open" });
-    expect(
-      gatePromotion({ previous, verdict: null, acknowledged: "", now }),
-    ).toEqual({ type: "pass", reason: "no_verdict" });
+  test("refuses a release without a verdict until it is acknowledged", () => {
+    const gate = (acknowledged: string) =>
+      gatePromotion({ previous, verdict: null, acknowledged });
+    expect(gate("")).toEqual({ type: "refuse", reason: "no_verdict" });
+    expect(gate("v1.3.9")).toEqual({ type: "refuse", reason: "no_verdict" });
+    expect(gate("v1.4.0")).toEqual({ type: "pass", reason: "acknowledged" });
   });
 
   test("rejects a verdict recorded for another release", () => {
@@ -491,7 +492,6 @@ describe("promote gate", () => {
         previous,
         verdict: { ...verdict("healthy"), release: "v1.3.9" },
         acknowledged: "",
-        now,
       }),
     ).toThrow("names another release");
   });
@@ -742,8 +742,6 @@ describe("persisted release health records", () => {
         previous,
         "--verdict",
         verdict,
-        "--now",
-        CHECKED_AT,
       ]);
       expect(result.exitCode).toBe(1);
       expect(result.stderr.toString()).toContain(

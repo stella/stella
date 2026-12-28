@@ -9,6 +9,8 @@ import type { ContactType } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -21,6 +23,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@stll/ui/dialog";
+import { Heading } from "@stll/ui/heading";
 import { LockIcon, PlusIcon, TrashIcon, XIcon } from "@stll/ui/icons";
 import {
   Select,
@@ -42,15 +45,17 @@ import { MATTER_INFO_ICON_SLOT_CLASS } from "@/components/workspaces/matter-info
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { useCreateContact } from "@/lib/contacts/mutations";
 import { contactsKeys } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
+import { workspaceContactsQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 import {
@@ -93,9 +98,6 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
           );
           handleSetClient({ id: contact.id, displayName: name });
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -134,9 +136,6 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
             "parties-section.invalidate",
           );
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -151,9 +150,9 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
       <section className="bg-muted/30 flex flex-col gap-2 rounded-md border p-3">
         <div className="flex items-center gap-2">
           <LockIcon className="text-muted-foreground size-4" />
-          <h3 className="text-sm font-medium">
+          <Heading level={3} variant="label">
             {t("workspaces.parties.personalLabel")}
-          </h3>
+          </Heading>
         </div>
         <p className="text-muted-foreground text-sm">
           {t("workspaces.parties.personalDescription")}
@@ -175,9 +174,9 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
               TOOLBAR_ROW_HEIGHT,
             )}
           >
-            <h3 className="text-muted-foreground text-sm font-medium">
+            <Heading level={3} tone="muted" variant="label">
               {t("workspaces.parties.client")}
-            </h3>
+            </Heading>
             <ChangeClientDialog
               onCreate={handleCreateAndSetClient}
               onSelect={handleSetClient}
@@ -212,9 +211,9 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
             TOOLBAR_ROW_HEIGHT,
           )}
         >
-          <h3 className="text-muted-foreground text-sm font-medium">
+          <Heading level={3} tone="muted" variant="label">
             {t("workspaces.sections.parties")}
-          </h3>
+          </Heading>
           <AddPartyDialog showTriggerLabel={false} workspaceId={workspaceId} />
         </div>
         <PartiesList workspaceId={workspaceId} />
@@ -225,9 +224,13 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
 
 const PartiesList = ({ workspaceId }: PartiesSectionProps) => {
   const t = useTranslations();
-  const view = queryView(useQuery(workspaceContactsOptions(workspaceId)), {
-    isEmpty: ({ contacts, overflow }) => contacts.length === 0 && !overflow,
-  });
+  const { activeOrganizationId: organizationId } = useAuthenticatedUser();
+  const view = queryView(
+    useQuery(workspaceContactsOptions({ workspaceId, organizationId })),
+    {
+      isEmpty: ({ contacts, overflow }) => contacts.length === 0 && !overflow,
+    },
+  );
   switch (view.type) {
     case "pending":
       return (
@@ -343,6 +346,7 @@ const ChangeClientDialog = ({
         </DialogHeader>
         <DialogPanel>
           <ContactPicker
+            aria-label={t("workspaces.parties.searchContacts")}
             autoFocus
             onCreate={(name, type) => {
               onCreate(name, type);
@@ -400,9 +404,6 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
           );
           setSelectedContact({ id: contact.id, displayName: name });
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -448,9 +449,6 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
             "parties-section.invalidate",
           );
           handleClose();
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
         },
       },
     );
@@ -503,6 +501,7 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
               </div>
             ) : (
               <ContactPicker
+                aria-label={t("workspaces.parties.searchContacts")}
                 autoFocus
                 onCreate={handleCreateContact}
                 onSelect={(contact) =>
@@ -583,8 +582,8 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
 
   const { contact } = party;
 
-  const handleRemove = () => {
-    removeParty.mutate(
+  const handleRemove = async (): Promise<DestructiveConfirmOutcome> => {
+    await removeParty.mutateAsync(
       {
         workspaceId,
         workspaceContactId: party.id,
@@ -597,16 +596,14 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
           });
           detached(
             queryClient.invalidateQueries({
-              queryKey: workspaceContactsOptions(workspaceId).queryKey,
+              queryKey: workspaceContactsQueryRoot(workspaceId),
             }),
             "parties-section.invalidate",
           );
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
+    return "done";
   };
 
   const parsedRole = toPartyRole(party.role);
@@ -629,17 +626,30 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
       <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5 text-xs">
         {t(roleKey)}
       </span>
-      <Button
-        aria-label={t("workspaces.parties.removeParty")}
-        className="ms-auto"
-        disabled={removeParty.isPending}
-        disabledReason={t("common.removing")}
-        onClick={handleRemove}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <TrashIcon className="size-3.5" />
-      </Button>
+      <DestructiveConfirm
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("workspaces.parties.removeParty")}
+        description={t("workspaces.parties.removePartyConsequence")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
+        onConfirm={handleRemove}
+        title={t("workspaces.parties.removePartyTitle", {
+          name: contact.displayName,
+        })}
+        trigger={
+          <Button
+            aria-label={t("workspaces.parties.removeParty")}
+            className="ms-auto"
+            disabled={removeParty.isPending}
+            disabledReason={t("common.removing")}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <TrashIcon className="size-3.5" />
+          </Button>
+        }
+      />
     </li>
   );
 };
@@ -724,7 +734,7 @@ const AddPartyDialog = ({
           });
           detached(
             queryClient.invalidateQueries({
-              queryKey: workspaceContactsOptions(workspaceId).queryKey,
+              queryKey: workspaceContactsQueryRoot(workspaceId),
             }),
             "parties-section.invalidate",
           );
@@ -805,6 +815,7 @@ const AddPartyDialog = ({
               </div>
             ) : (
               <ContactPicker
+                aria-label={t("workspaces.parties.searchContacts")}
                 autoFocus
                 onSelect={(contact) =>
                   setSelectedContact({
@@ -824,7 +835,7 @@ const AddPartyDialog = ({
               onValueChange={handleRoleChange}
               value={selectedRole}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("common.role")}>
                 <SelectValue>
                   {(current: PartyRole | null) =>
                     current !== null

@@ -903,7 +903,9 @@ const awaitingColleagueTurn = async (fixture: Fixture, thread: Thread) => {
   return turn?.id ?? panic("The fixture thread has no turn");
 };
 
-const forkThread = createForkThread({ indexChatThread: async () => {} });
+const forkThread = createForkThread({
+  flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
+});
 
 /** What `person`'s next send into the thread may draw on, as the send reads it. */
 const contextModeOf = async (

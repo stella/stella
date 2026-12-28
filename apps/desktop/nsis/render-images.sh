@@ -3,7 +3,6 @@ set -euo pipefail
 
 nsis_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$nsis_dir/../../.." && pwd)
-onboarding_gradient="$repo_root/apps/web/public/branding/onboarding-gradient-light.svg"
 symbol="$repo_root/apps/landing/public/brand/stella-symbol.svg"
 # The lockup ships only inside `apps/landing/public/brand/stella-logos.zip`, so
 # the sidebar renders from a copy kept next to this script.
@@ -28,14 +27,14 @@ header_height=$((57 * image_scale))
 header_symbol_height=$((36 * image_scale))
 header_padding=$((12 * image_scale))
 
-for command_name in rsvg-convert ffmpeg; do
+for command_name in bun rsvg-convert ffmpeg; do
   if ! command -v "$command_name" >/dev/null 2>&1; then
     echo "error: $command_name is required to render the NSIS images" >&2
     exit 1
   fi
 done
 
-for source_file in "$onboarding_gradient" "$symbol" "$wordmark"; do
+for source_file in "$symbol" "$wordmark"; do
   if [[ ! -f "$source_file" ]]; then
     echo "error: source asset not found: $source_file" >&2
     exit 1
@@ -48,13 +47,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+glass="$render_dir/glass.svg"
+bun "$repo_root/scripts/brand-glass-images.ts" --print > "$glass"
+
 render_sidebar() {
   local gradient_png="$render_dir/sidebar-gradient.png"
   local wordmark_png="$render_dir/sidebar-wordmark.png"
 
-  # The gradient paints its own opaque white ground, so it needs no base layer.
   rsvg-convert --width "$sidebar_width" --height "$sidebar_height" \
-    "$onboarding_gradient" --output "$gradient_png"
+    --background-color white "$glass" --output "$gradient_png"
   rsvg-convert --width "$sidebar_wordmark_width" "$wordmark" \
     --output "$wordmark_png"
 

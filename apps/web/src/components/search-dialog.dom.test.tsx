@@ -18,7 +18,9 @@ import {
 import type { GlobalSearchChatCoverage } from "@stll/api-contract/search";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { createTestState } from "@stll/test-state";
 
+import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
 import type { api } from "@/lib/api";
 import type { GlobalSearchHit } from "@/lib/api-contract";
 import type { PublicLawData } from "@/lib/public-law-api";
@@ -137,7 +139,9 @@ const citationResponse = {
 
 const searchRequestBodies: unknown[] = [];
 const searchAggregationsRequestBodies: unknown[] = [];
+const citationRequests: string[] = [];
 const caseLawSectionRequestBodies: unknown[] = [];
+const summaryRequestBodies: unknown[] = [];
 let searchHits: readonly GlobalSearchHit[] = [hit];
 let searchNextCursor: string | null = null;
 let searchResponseGate: Promise<void> | null = null;
@@ -177,6 +181,7 @@ globalThis.fetch = Object.assign(
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (url.pathname.endsWith("/case/decisions/search")) {
+      citationRequests.push(url.pathname);
       return Response.json({ ...citationResponse, hits: citationHits });
     }
     if (url.pathname.endsWith("/law/statutes")) {
@@ -192,6 +197,15 @@ globalThis.fetch = Object.assign(
         hits: caseLawSectionHits,
         nextCursor: caseLawSectionNextCursor,
         stoppedCountries: caseLawSectionStoppedCountries,
+      });
+    }
+    if (url.pathname.endsWith("/search/summary")) {
+      summaryRequestBodies.push(await request.json());
+      return Response.json({
+        title: "What the letters say",
+        summary: "Both letters name the same fee.",
+        citations: [],
+        ranOn: { target: "desktop", harness: "codex" },
       });
     }
     if (url.pathname.endsWith("/search/hits")) {
@@ -224,6 +238,8 @@ globalThis.fetch = Object.assign(
 const testing = await import("@testing-library/react");
 const query = await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
+const { env } = await import("@/env");
+const deployment = createTestState({ file: import.meta.path, config: env });
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -231,7 +247,13 @@ const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { citationCheckSettings } =
+  await import("@/__fixtures__/citation-check-settings");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
+const { rootKeys } = await import("@/lib/auth-query-options");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
 const { ActionCapabilitiesProvider } =
   await import("@/lib/organization/feature-access/capability-actions");
 const { resolveActionCapabilities } =
@@ -265,7 +287,9 @@ afterEach(() => {
   clients.length = 0;
   searchRequestBodies.length = 0;
   searchAggregationsRequestBodies.length = 0;
+  citationRequests.length = 0;
   caseLawSectionRequestBodies.length = 0;
+  summaryRequestBodies.length = 0;
   caseLawSectionHits = [supplementalHit];
   caseLawSectionStoppedCountries = [];
   caseLawSectionNextCursor = null;
@@ -308,32 +332,55 @@ const rootOnlyRouter = async () => {
 
 const mount = async (
   createAppRouter: () => Promise<AnyRouter> = rootOnlyRouter,
+  /** Read what the member can do from this answer; without it, no AI. */
+  availability?: ReturnType<typeof aiUnavailableResponse>,
 ) => {
   const client = new query.QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   clients.push(client);
   client.setQueryData(rootKeys.role, "member");
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    citationCheckSettings("hidden"),
+  );
   seedTestMatterTrees(client);
+  if (availability !== undefined) {
+    client.setQueryData(
+      aiAvailabilityOptions({
+        organizationId: user.activeOrganizationId,
+        userId: user.id,
+      }).queryKey,
+      availability,
+    );
+  }
   const appRouter = await createAppRouter();
+  const dialog = <router.RouterProvider router={appRouter} />;
   testing.render(
     <AnalyticsContext value={noopAnalytics}>
       <query.QueryClientProvider client={client}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <FormattingProvider locale="en" timeZone="UTC">
             <AuthenticatedUserProvider user={user}>
-              <ActionCapabilitiesProvider
-                value={resolveActionCapabilities({
-                  ai: false,
-                  deepl: false,
-                  desktop: "none",
-                  ocr: DOCUMENT_OCR_AVAILABILITY.unconfigured,
-                  role: "member",
-                  settings: undefined,
-                })}
-              >
-                <router.RouterProvider router={appRouter} />
-              </ActionCapabilitiesProvider>
+              {availability === undefined ? (
+                <ActionCapabilitiesProvider
+                  value={resolveActionCapabilities({
+                    ai: false,
+                    deepl: false,
+                    desktop: "none",
+                    ocr: DOCUMENT_OCR_AVAILABILITY.unconfigured,
+                    role: "member",
+                    settings: undefined,
+                  })}
+                >
+                  {dialog}
+                </ActionCapabilitiesProvider>
+              ) : (
+                dialog
+              )}
             </AuthenticatedUserProvider>
           </FormattingProvider>
         </IntlProvider>
@@ -384,12 +431,60 @@ test("a query handed over by a page is searched as soon as the dialog opens", as
   expect(searchRequestBodies.at(-1)).toMatchObject({ query: "engagement" });
 });
 
+test("a member's own computer summarizes the results without a cloud model", async () => {
+  await mount(
+    rootOnlyRouter,
+    aiUnavailableResponse({
+      computer: { status: "ready" },
+      providerConfiguration: "permission_required",
+    }),
+  );
+  await typeQuery();
+  testing.fireEvent.click(
+    await testing.screen.findByRole("button", {
+      name: new RegExp(messages.search.summaryAction, "u"),
+    }),
+  );
+  const title = await testing.screen.findByText("What the letters say");
+  expect(summaryRequestBodies).toHaveLength(1);
+  // A chat about them runs on the computer too; Ask AI offers no such choice.
+  expect(
+    title
+      .closest('[data-slot="search-summary"]')
+      ?.textContent.includes(messages.search.continueInChat),
+  ).toBe(true);
+  expect(testing.screen.queryByText(messages.common.askAI)).toBeNull();
+});
+
+test("a member whose AI nothing can run is offered no summary", async () => {
+  await mount(
+    rootOnlyRouter,
+    aiUnavailableResponse({ providerConfiguration: "permission_required" }),
+  );
+  await typeQuery();
+  await testing.screen.findAllByText(hit.title);
+  expect(testing.screen.queryByText(messages.search.summaryAction)).toBeNull();
+  expect(summaryRequestBodies).toHaveLength(0);
+});
+
 test("actions stay on the blank screen and never sit above results", async () => {
   await mount();
   expect(testing.screen.getByText(messages.common.actions)).toBeTruthy();
 
   await typeQuery();
   expect(testing.screen.queryByText(messages.common.actions)).toBeNull();
+});
+
+test("a citation still finds matters without querying a disabled case law service", async () => {
+  deployment.setEnv("DEV", "");
+  deployment.setConfig("VITE_PUBLIC_LAW_ENABLED", false);
+  await mount();
+  await typeQuery(hit.title, "22 As 40/2025 - 49");
+  expect(citationRequests).toEqual([]);
+  expect(caseLawSectionRequestBodies).toEqual([]);
+  expect(
+    testing.screen.queryByRole("button", { name: messages.common.caseLaw }),
+  ).toBeNull();
 });
 
 test("a resolved citation is the first keyboard result above matter hits", async () => {
@@ -573,6 +668,38 @@ const mountCaseLawScope = async () => {
     );
   });
 };
+
+test("typing on a row of the empty screen goes on in the search field", async () => {
+  await mount();
+  const input = testing.screen.getByRole("combobox", {
+    name: messages.common.search,
+  });
+  const press = async (key: string, modifiers = {}) => {
+    await testing.act(async () => {
+      testing.fireEvent.keyDown(document.activeElement ?? document.body, {
+        key,
+        ...modifiers,
+      });
+    });
+  };
+  const isOnRow = () =>
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement.dataset["searchEmptyRow"] !== undefined;
+  await testing.act(async () => input.focus());
+
+  for (const typed of ["x", "ř", "Dead", "Backspace"]) {
+    await press("ArrowDown");
+    expect(isOnRow()).toBe(true);
+    await press(typed);
+    expect(document.activeElement === input).toBe(true);
+  }
+
+  await press("ArrowDown");
+  await press(" ");
+  await press("c", { ctrlKey: true });
+  await press("Shift");
+  expect(isOnRow()).toBe(true);
+});
 
 test("Case law scope asks only the case-law search and drops matter recents and actions", async () => {
   await mountCaseLawScope();

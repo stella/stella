@@ -44,6 +44,7 @@ export const ChatComposerSendWhileWorkingButton = ({
       aria-label={steers ? t("chat.steerPrompt") : t("chat.queuePrompt")}
       disabled={!canSend}
       disabledReason={sendDisabledReason}
+      enterSends
       onClick={onSend}
       size={COMPOSER_CONTROL_BUTTON_SIZE}
       tooltip={false}

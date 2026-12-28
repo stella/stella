@@ -18,8 +18,13 @@ import {
   evidenceRoot,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
-import { sealBulkPart } from "@/api/handlers/case-law/ingestion/bulk-transform/left-out";
+import {
+  bulkLeftOutDecisions,
+  readBulkLedger,
+  sealBulkPart,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/left-out";
 import type { PlannedBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
+import { readBulkPartClaim } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
 import {
   encodeBulkPartClaim,
   openBulkShard,
@@ -85,6 +90,26 @@ export const quarantinedCluster = (clusterId: string): PlannedBulkDecision => ({
     },
   },
 });
+
+/** A planned decision as the transform leaves it out when its payload cannot be proven. */
+export const leftOutDecision = (
+  planned: PlannedBulkDecision,
+): PlannedBulkDecision => {
+  const { sourceKey, sourceDocumentId, raw } = planned.record;
+  return {
+    type: "quarantined",
+    record: {
+      contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
+      sourceKey,
+      sourceDocumentId,
+      stage: "payload",
+      reason: "StoredCorpusValidationError",
+      court: { type: "known", id: "scotus" },
+      message: "reordered-text: two passages",
+      raw,
+    },
+  };
+};
 
 /**
  * Write planned decisions as one part's shards into an in-memory object map,
@@ -192,6 +217,25 @@ export const writeTestPart = async ({
     extractManifest,
     readExtractManifest: pinnedExtractManifest(extractManifest),
   };
+};
+
+/** What an operator who read the left-out decisions of a written part states. */
+export const leftOutListSha256 = ({
+  objects,
+}: {
+  objects: ReadonlyMap<string, Uint8Array>;
+}): string => {
+  const claim = readBulkPartClaim(
+    objects.get(
+      bulkPartClaimKey(TEST_OUTPUT_PREFIX, TEST_EXTRACT, TEST_PART),
+    ) ?? panic("The test part has no claim"),
+  );
+  const ledger =
+    objects.get(claim.ledger?.key ?? panic("The test part is not sealed")) ??
+    panic("The test part has no ledger");
+  return sha256Hex(
+    bulkLeftOutDecisions(readBulkLedger(claim, ledger)).join(""),
+  );
 };
 
 /**

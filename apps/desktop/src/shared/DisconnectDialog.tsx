@@ -1,12 +1,10 @@
-import { useRef, useState } from "react";
-
 import { invoke } from "@tauri-apps/api/core";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { useMountEffect } from "@stll/ui/effects";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 
-import { ConfirmDialog } from "./ConfirmDialog";
 import { disconnectStepAfter } from "./disconnect-step";
 import type { DisconnectStep } from "./disconnect-step";
 
@@ -16,40 +14,28 @@ type FilesLeftDialogProps = {
 
 const FilesLeftDialog = ({ onClose }: FilesLeftDialogProps) => {
   const t = useTranslations("settings");
-  const [retry, setRetry] = useState<"none" | "running" | "failed">("none");
-  // An answer that comes after this dialog closed must not close the next.
-  const shown = useRef(false);
-  useMountEffect(() => {
-    shown.current = true;
-    return () => {
-      shown.current = false;
-    };
-  });
-  const eraseLeftFiles = async () => {
-    if (retry === "running") {
-      return;
-    }
-    setRetry("running");
+  const tDialog = useTranslations("dialog");
+  const eraseLeftFiles = async (): Promise<DestructiveConfirmOutcome> => {
     const files = await Result.tryPromise(async () =>
       invoke<unknown>("account_erase_left_files"),
     );
-    if (!shown.current) {
-      return;
-    }
-    if (Result.isOk(files) && disconnectStepAfter(files.value) === "idle") {
-      onClose();
-      return;
-    }
-    setRetry("failed");
+    return Result.isOk(files) && disconnectStepAfter(files.value) === "idle"
+      ? "done"
+      : { type: "failed", message: t("filesStillLeft") };
   };
   return (
-    <ConfirmDialog
+    <DestructiveConfirm
+      cancelLabel={tDialog("cancel")}
       confirmLabel={t("tryAgain")}
-      description={retry === "failed" ? t("filesStillLeft") : t("filesLeft")}
-      onClose={onClose}
-      onConfirm={() => {
-        void eraseLeftFiles();
+      description={t("filesLeft")}
+      describeFailure={() => t("filesStillLeft")}
+      onConfirm={eraseLeftFiles}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
       }}
+      open
       title={t("filesLeftTitle")}
     />
   );
@@ -58,7 +44,8 @@ const FilesLeftDialog = ({ onClose }: FilesLeftDialogProps) => {
 type DisconnectDialogProps = {
   step: DisconnectStep;
   onChange: (step: DisconnectStep) => void;
-  onDisconnect: () => void;
+  /** Moves `step` on itself once the account is disconnected. */
+  onDisconnect: () => Promise<DestructiveConfirmOutcome>;
 };
 
 /** Asks before this computer leaves the account, and says when some of the
@@ -69,17 +56,25 @@ export const DisconnectDialog = ({
   onDisconnect,
 }: DisconnectDialogProps) => {
   const t = useTranslations("settings");
+  const tDialog = useTranslations("dialog");
   const close = () => onChange("idle");
   switch (step) {
     case "idle":
       return null;
     case "asking":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          cancelLabel={tDialog("cancel")}
           confirmLabel={t("disconnect")}
           description={t("disconnectConfirmation")}
-          onClose={close}
+          describeFailure={() => t("errorDisconnectAccount")}
           onConfirm={onDisconnect}
+          onOpenChange={(open) => {
+            if (!open) {
+              close();
+            }
+          }}
+          open
           title={t("disconnectTitle")}
         />
       );

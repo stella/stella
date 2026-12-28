@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
 
 import {
   chatMessageContentFromMessage,
@@ -11,35 +12,38 @@ import {
   getGeneratedDocumentDraftState,
   isReadyGeneratedDocumentDraft,
 } from "@/api/lib/chat/created-draft";
+import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
 const messageId = toSafeId<"chatMessage">(
   "019fc8e2-dc58-7a48-94cb-40ff5e1f53ed",
 );
-const message = toPersistableChatMessage({
-  id: messageId,
-  role: "assistant",
-  parts: [
-    {
-      arguments: JSON.stringify({ name: "Power of attorney", source: "@doc" }),
-      id: "tool-create-document-1",
-      input: { name: "Power of attorney", source: "@doc" },
-      name: "create-document",
-      output: {
-        destination: "draft",
-        fileName: "Power of attorney.docx",
-        success: true,
-      },
-      state: "complete",
-      metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
-      type: "tool-call",
-    },
-  ],
-});
-const persisted = {
-  content: chatMessageContentFromMessage(message),
+const draftNamed = (name: string) => ({
+  content: chatMessageContentFromMessage(
+    toPersistableChatMessage({
+      id: messageId,
+      role: "assistant",
+      parts: [
+        {
+          arguments: JSON.stringify({ name, source: "@doc" }),
+          id: "tool-create-document-1",
+          input: { name, source: "@doc" },
+          name: "create-document",
+          output: {
+            destination: "draft",
+            fileName: buildCreateDocumentDownloadFileName(name),
+            success: true,
+          },
+          state: "complete",
+          metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
+          type: "tool-call",
+        },
+      ],
+    }),
+  ),
   id: messageId,
   role: "assistant" as const,
-};
+});
+const persisted = draftNamed("Power of attorney");
 
 describe("generated document draft boundary", () => {
   test("accepts only the server-persisted tool id and file name", () => {
@@ -64,6 +68,21 @@ describe("generated document draft boundary", () => {
         toolCallId: "invented-tool",
       }),
     ).toBe(false);
+  });
+
+  test.each([
+    "Power of attorney ",
+    "Alfa s.r.o.",
+    `${"a".repeat(249)} b`,
+    "Q1/2027: summary",
+  ])("a draft named %j is found by its cleaned upload name", (name) => {
+    expect(
+      isReadyGeneratedDocumentDraft({
+        persistedContent: draftNamed(name).content,
+        fileName: sanitizeFilename(buildCreateDocumentDownloadFileName(name)),
+        toolCallId: "tool-create-document-1",
+      }),
+    ).toBe(true);
   });
 
   test("distinguishes a ready draft from its atomically saved replay", () => {

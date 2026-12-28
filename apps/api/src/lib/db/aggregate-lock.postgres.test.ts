@@ -203,12 +203,6 @@ const advisoryAcquisitions = () => {
         id: { organizationId, userId },
         tx,
       }),
-    automatedFlowRunCap: async (tx: AggregateAcquireTransaction) =>
-      await withAggregateLock({
-        aggregate: "automatedFlowRunCap",
-        id: definitionId,
-        tx,
-      }),
     invoiceSendCapacity: async (tx: AggregateAcquireTransaction) =>
       await withAggregateLock({
         aggregate: "invoiceSendCapacity",
@@ -219,6 +213,12 @@ const advisoryAcquisitions = () => {
       await withAggregateLock({
         aggregate: "contactCapacity",
         id: { organizationId },
+        tx,
+      }),
+    chatThreadSearchRebuild: async (tx: AggregateAcquireTransaction) =>
+      await withAggregateLock({
+        aggregate: "chatThreadSearchRebuild",
+        id: createSafeId<"chatThread">(),
         tx,
       }),
     dictationVocabularyCapacity: async (tx: AggregateAcquireTransaction) =>

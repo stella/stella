@@ -7,6 +7,11 @@ import { useMutation } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  type ChatAnonEntityLabel,
+  GENERIC_CHAT_ANON_ENTITY_LABEL,
+  toChatAnonEntityLabel,
+} from "@stll/anonymize-chat";
 import { normalizeForExclusion } from "@stll/anonymize-chat/normalization";
 import { compareByLocale } from "@stll/collation";
 import { Button } from "@stll/ui/button";
@@ -18,6 +23,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   useExternalSyncEffect,
   useKeyedState,
@@ -25,6 +31,7 @@ import {
   useLayoutSyncEffect,
 } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon as ChevronDown,
   ChevronRightIcon as ChevronRight,
@@ -57,6 +64,10 @@ import { env } from "@/env";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
+import {
+  ANONYMIZATION_LABEL_OPTIONS,
+  ANONYMIZATION_LABEL_TRANSLATION_KEY,
+} from "@/lib/anonymize/entity-label";
 import { useDocumentMaskPolicy } from "@/lib/anonymize/use-document-mask-policy";
 import { api } from "@/lib/api";
 import { keysOf, normalizeOptionalArray } from "@/lib/arrays";
@@ -65,7 +76,11 @@ import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feat
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import {
   AnonymizedExportNoTextError,
@@ -74,6 +89,7 @@ import {
   UnsupportedAnonymizedExportError,
 } from "@/lib/pdf/anonymized-export-errors";
 import { toSafeId } from "@/lib/safe-id";
+import { documentMaskLimitMessage } from "@/lib/workspaces/queries/document-mask";
 
 const ManualRedactionSection = lazy(async () => {
   const m =
@@ -192,42 +208,6 @@ const ExceptionActions = ({
 };
 
 const EMPTY_ANONYMIZATION_ENTRIES = Object.freeze([]);
-
-// Map the anonymizer's English label strings (the pipeline
-// emits canonicals like "organization", "phone number") onto
-// the existing `common.anonymizationLabels.*` translation keys.
-// Detector output not in this map falls back to the raw label
-// string so unfamiliar categories still render something
-// readable.
-const LABEL_TRANSLATION_KEYS = {
-  misc: "common.anonymizationLabels.miscellaneous",
-  organization: "common.anonymizationLabels.organization",
-  person: "common.anonymizationLabels.person",
-  address: "common.anonymizationLabels.address",
-  country: "common.country",
-  "phone number": "common.anonymizationLabels.phoneNumber",
-  "email address": "common.anonymizationLabels.emailAddress",
-  date: "common.anonymizationLabels.date",
-  "date of birth": "common.anonymizationLabels.dateOfBirth",
-  "bank account number": "common.anonymizationLabels.bankAccountNumber",
-  iban: "common.anonymizationLabels.iban",
-  "tax identification number":
-    "common.anonymizationLabels.taxIdentificationNumber",
-  "identity card number": "common.anonymizationLabels.identityCardNumber",
-  "registration number": "common.anonymizationLabels.registrationNumber",
-  "case number": "caseLaw.columns.caseNumber",
-  "credit card number": "common.anonymizationLabels.creditCardNumber",
-  "passport number": "common.anonymizationLabels.passportNumber",
-  "monetary amount": "common.anonymizationLabels.monetaryAmount",
-  "land parcel": "common.anonymizationLabels.landParcel",
-} as const satisfies Record<string, TranslationKey>;
-
-type LabelOption = keyof typeof LABEL_TRANSLATION_KEYS;
-const LABEL_OPTIONS = keysOf(LABEL_TRANSLATION_KEYS);
-const DEFAULT_LABEL: LabelOption = "misc";
-
-const isLabelOption = (label: string): label is LabelOption =>
-  Object.hasOwn(LABEL_TRANSLATION_KEYS, label);
 
 type AnonymizationFacetProps = {
   /** A Word document exports through a print PDF but has no PDF viewer to scroll. */
@@ -385,9 +365,9 @@ const withDetectedGroupExpanded = (
   return next;
 };
 
-const emptyTermDraft = (): { value: string; label: LabelOption } => ({
+const emptyTermDraft = (): { value: string; label: ChatAnonEntityLabel } => ({
   value: "",
-  label: DEFAULT_LABEL,
+  label: GENERIC_CHAT_ANON_ENTITY_LABEL,
 });
 
 /**
@@ -453,7 +433,10 @@ const useAnonymizationPolicy = ({
   const organizationMatches =
     policy?.organization.matches ?? EMPTY_ANONYMIZATION_ENTRIES;
   const matchSnapshot = useAnonymizationMatches(activeFieldId);
-  const pipelineStatus = useAnonymizationPipelineStatus(activeFieldId);
+  const scanStatus = useAnonymizationPipelineStatus(activeFieldId);
+  // No scan starts without the whole policy, so its last status is not the
+  // answer once a policy read failed.
+  const pipelineStatus = policyError ? "error" : scanStatus;
   const matchesReady = policy !== null && pipelineStatus === "ready";
   const retryPolicy = (fieldId: string) => {
     detached(
@@ -481,6 +464,7 @@ const useAnonymizationPolicy = ({
     termsQueryView,
     allowlistQueryView,
     documentMaskView,
+    documentMaskLimit: documentMaskLimitMessage(documentMaskQuery.error),
     organizationMatches,
     pipelineStatus,
     matchesReady,
@@ -488,7 +472,6 @@ const useAnonymizationPolicy = ({
     allEntries,
     matchSnapshot,
     retryPolicy,
-    policyError,
   };
 };
 
@@ -504,18 +487,15 @@ export const AnonymizationFacet = ({
   const format = useFormatter();
   const locale = useFormattingLocale();
   const analytics = useAnalytics();
-  const formatLabel = (label: string): string => {
-    // Older catalogs stored "other" before the runtime adopted "misc".
-    const key = label === "other" ? "misc" : label;
-    return isLabelOption(key) ? t(LABEL_TRANSLATION_KEYS[key]) : label;
-  };
+  const formatLabel = (label: string): string =>
+    t(ANONYMIZATION_LABEL_TRANSLATION_KEY[toChatAnonEntityLabel(label)]);
   const createMutation = useIdempotentMutation({
     mutationFn: async (
       vars: {
         workspaceId: string;
         entries: readonly {
           canonical: string;
-          label: string;
+          label: ChatAnonEntityLabel;
           variants?: readonly string[];
         }[];
       },
@@ -545,7 +525,7 @@ export const AnonymizationFacet = ({
 
       // No `onError` capture here: the only caller awaits `mutateAsync` inside
       // a try/catch that captures and toasts, so a handler here would report
-      // the same failure twice. `deleteMutation` below is fire-and-forget and
+      // the same failure twice. `deleteMutation` below has no such caller and
       // keeps its handler for that reason.
       return unwrapApiResponse(response);
     },
@@ -674,6 +654,7 @@ export const AnonymizationFacet = ({
     termsQueryView,
     allowlistQueryView,
     documentMaskView,
+    documentMaskLimit,
     organizationMatches,
     pipelineStatus,
     matchesReady,
@@ -681,7 +662,6 @@ export const AnonymizationFacet = ({
     allEntries,
     matchSnapshot,
     retryPolicy,
-    policyError,
   } = useAnonymizationPolicy({ workspaceId, entityId, activeFieldId });
   const createAllowlistMutation = useIdempotentMutation({
     mutationFn: async (
@@ -772,6 +752,9 @@ export const AnonymizationFacet = ({
     if (downloadStatus === "running") {
       return t("common.preparing");
     }
+    if (documentMaskLimit !== undefined) {
+      return documentMaskLimit;
+    }
     return pipelineStatus === "no-text"
       ? t("inspector.anonymization.noText")
       : t("inspector.anonymization.waitForMatches");
@@ -829,6 +812,13 @@ export const AnonymizationFacet = ({
       notifyUserProblem("expected", t("browserUpdate.pdfTitle"), {
         description: `${t("browserUpdate.minimums", minimumVersions("pdf"))} ${t("browserUpdate.otherBrowser")}`,
       });
+      return;
+    }
+    const exportLimit = download.isErr()
+      ? documentMaskLimitMessage(download.error)
+      : undefined;
+    if (exportLimit !== undefined) {
+      notifyUserProblem("expected", exportLimit);
       return;
     }
     if (download.isErr()) {
@@ -949,12 +939,15 @@ export const AnonymizationFacet = ({
       {activeFieldId !== null && (
         <>
           <QueryViewFeedback view={allowlistQueryView} />
-          <QueryViewFeedback view={documentMaskView} />
+          <QueryViewFeedback
+            message={documentMaskLimit}
+            view={documentMaskView}
+          />
         </>
       )}
-      <h3 className="text-foreground text-sm font-medium">
+      <Heading level={3} variant="label">
         {t("inspector.anonymization.title")}
-      </h3>
+      </Heading>
       {activeFieldId !== null && (
         <div className="flex flex-col gap-1.5">
           <Button
@@ -996,25 +989,25 @@ export const AnonymizationFacet = ({
           <ManualRedactionSection fieldId={activeFieldId} />
         </Suspense>
       )}
-      {(pipelineStatus === "error" || policyError) &&
-        activeFieldId !== null && (
-          <Button
-            aria-label={t("common.retry")}
-            className="w-full justify-start"
-            onClick={() => {
-              retryPolicy(activeFieldId);
-            }}
-            size="sm"
-            variant="outline"
-          >
-            <RotateCcw />
-            {t("common.retry")}
-          </Button>
-        )}
+      {pipelineStatus === "error" && activeFieldId !== null && (
+        <Button
+          aria-label={t("common.retry")}
+          className="w-full justify-start"
+          onClick={() => {
+            retryPolicy(activeFieldId);
+          }}
+          size="sm"
+          variant="outline"
+        >
+          <RotateCcw />
+          {t("common.retry")}
+        </Button>
+      )}
 
       <Form action={submitTerm}>
         <div className="flex flex-col gap-2 rounded-md border p-3">
           <Input
+            aria-label={t("inspector.anonymization.addPlaceholder")}
             autoComplete="off"
             disabled={createMutation.isPending}
             onChange={(event) =>
@@ -1024,11 +1017,11 @@ export const AnonymizationFacet = ({
             value={draft.value}
           />
           <div className="flex items-center gap-2">
-            <Combobox<LabelOption>
+            <Combobox<ChatAnonEntityLabel>
               autoHighlight
               disabled={createMutation.isPending}
               filter={matchesComboboxItem}
-              items={[...LABEL_OPTIONS]}
+              items={[...ANONYMIZATION_LABEL_OPTIONS]}
               itemToStringLabel={formatLabel}
               onValueChange={(next) => {
                 if (next) {
@@ -1050,7 +1043,7 @@ export const AnonymizationFacet = ({
               />
               <ComboboxPopup>
                 <ComboboxList>
-                  {(option: LabelOption) => (
+                  {(option: ChatAnonEntityLabel) => (
                     <ComboboxItem key={option} value={option}>
                       {formatLabel(option)}
                     </ComboboxItem>
@@ -1094,6 +1087,9 @@ export const AnonymizationFacet = ({
             );
           })();
         }
+        if (documentMaskLimit !== undefined) {
+          return null;
+        }
         return (
           <AnonymizationMatchStatus
             matchCount={matchSnapshot.totalMatches}
@@ -1103,7 +1099,7 @@ export const AnonymizationFacet = ({
       })()}
 
       <div className="flex flex-col gap-1">
-        <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <div className="text-muted-foreground text-xs font-medium">
           {noOpenDocument || !matchesReady
             ? t("inspector.anonymization.workspaceTermsHeading", {
                 count: String(entries.length),
@@ -1169,21 +1165,37 @@ export const AnonymizationFacet = ({
                     {format.number(hitCount)}
                   </Tooltip>
                 )}
-                <Button
-                  disabled={deleteMutation.isPending}
-                  disabledReason={t("common.deleting")}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    deleteMutation.mutate({ workspaceId, entryId: entry.id });
+                <DestructiveConfirm
+                  cancelLabel={t("common.cancel")}
+                  confirmLabel={t("inspector.anonymization.deleteAction")}
+                  description={t("inspector.anonymization.deleteConsequence")}
+                  describeFailure={(error) =>
+                    describeUserError(error, t("errors.actionFailed"))
+                  }
+                  onConfirm={async () => {
+                    await deleteMutation.mutateAsync({
+                      workspaceId,
+                      entryId: entry.id,
+                    });
+                    return "done";
                   }}
-                  size="icon"
-                  variant="ghost"
-                >
-                  <Trash2 className="size-4" />
-                  <span className="sr-only">
-                    {t("inspector.anonymization.deleteAction")}
-                  </span>
-                </Button>
+                  title={t("common.deleteNamedTitle", {
+                    name: entry.canonical,
+                  })}
+                  trigger={
+                    <Button
+                      disabled={deleteMutation.isPending}
+                      disabledReason={t("common.deleting")}
+                      size="icon"
+                      variant="ghost"
+                    >
+                      <Trash2 className="size-4" />
+                      <span className="sr-only">
+                        {t("inspector.anonymization.deleteAction")}
+                      </span>
+                    </Button>
+                  }
+                />
               </div>
             </div>
           );
@@ -1191,11 +1203,11 @@ export const AnonymizationFacet = ({
       </div>
       {organizationMatches.length > 0 && (
         <div className="flex flex-col gap-1">
-          <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          <Heading level={4} tone="muted" variant="note">
             {t("inspector.anonymization.matchedOrganizationTermsHeading", {
               count: String(organizationMatches.length),
             })}
-          </h4>
+          </Heading>
           <ul className="flex flex-col gap-1">
             {organizationMatches.map(({ surface, label }) => (
               <li className="flex min-w-0 flex-col" key={surface}>
@@ -1212,7 +1224,7 @@ export const AnonymizationFacet = ({
       )}
       {!noOpenDocument && matchesReady && detectedGroups.length > 0 && (
         <div className="flex flex-col gap-1">
-          <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          <div className="text-muted-foreground text-xs font-medium">
             {t("inspector.anonymization.detectedHeading", {
               count: String(
                 detectedGroups.reduce((sum, [, rows]) => sum + rows.length, 0),

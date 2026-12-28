@@ -1,8 +1,9 @@
-import type { Result } from "better-result";
 import type { SQL } from "drizzle-orm";
 
 import type { rootDb, Transaction } from "@/api/db/root";
-import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import { readInSnapshot, withSnapshotRunner } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -21,7 +22,7 @@ type PgliteNestedTransaction = (
   run: (nested: ExecuteOnlyTransaction) => Promise<unknown>,
 ) => Promise<unknown>;
 
-type PgliteDatabase = {
+type PgliteDatabase = Pick<ExecuteOnlyTransaction, "execute"> & {
   transaction: PgliteNestedTransaction;
 };
 
@@ -70,23 +71,30 @@ export const executeRowsScopedDb =
   async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
     await scopedDb(async (tx) => await fn(executeRowsTransaction(tx)));
 
-/** SafeDb counterpart of executeRowsScopedDb. */
-export const executeRowsSafeDb = (safeDb: unknown): SafeDb => {
+/** SafeDb counterpart of executeRowsScopedDb, snapshot reads included. */
+export const executeRowsSafeDb = (safeDb: unknown): SnapshotSafeDb => {
   const pgliteSafeDb =
-    asTestRaw<
-      <T>(
-        fn: (tx: ExecuteOnlyTransaction) => Promise<T>,
-      ) => Promise<Result<T, SafeDbError>>
-    >(safeDb);
-  return async (fn) =>
+    asTestRaw<SnapshotSafeDb<ExecuteOnlyTransaction>>(safeDb);
+  const run: SafeDb = async (fn) =>
     await pgliteSafeDb(async (tx) => await fn(executeRowsTransaction(tx)));
+  const runInSnapshot: SafeDb = async (fn) =>
+    await readInSnapshot(
+      pgliteSafeDb,
+      async (tx) => await fn(executeRowsTransaction(tx)),
+    );
+  return withSnapshotRunner(run, runInSnapshot);
 };
 
-/** Adapt only transaction callbacks while preserving the database's query API. */
+/** Adapt `execute` and transaction callbacks; the rest of the database's query
+ *  API passes through. */
 export const executeRowsDatabase = (database: PgliteDatabase): typeof rootDb =>
   asTestRaw<typeof rootDb>(
     new Proxy(database, {
       get: (target, property) => {
+        if (property === "execute") {
+          return async (query: SQL) =>
+            executedRows(await target.execute(query));
+        }
         const value: unknown = Reflect.get(target, property, target);
         if (property === "transaction" && isPgliteNestedTransaction(value)) {
           return async (

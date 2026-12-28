@@ -12,11 +12,15 @@ const value = rtl
   ? "عقد الخدمات النهائي - مراجعة العميل.docx"
   : "Smlouva o dílo – revize klienta.docx";
 
+const names = params.getAll("name");
+
 const Fixture = () => (
   <main>
-    <div data-testid="frame">
-      <MiddleTruncate value={value} />
-    </div>
+    {(names.length > 0 ? names : [value]).map((name) => (
+      <div data-testid="frame" key={name}>
+        <MiddleTruncate value={name} />
+      </div>
+    ))}
   </main>
 );
 

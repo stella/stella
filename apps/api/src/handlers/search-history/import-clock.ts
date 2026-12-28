@@ -9,14 +9,13 @@ import { Temporal } from "@stll/time";
 import type { Transaction } from "@/api/db/types";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import {
+  checkFormerHistoryScope,
+  formerHistoryScopeQuery,
+} from "@/api/lib/auth/former-page-inputs";
 import type { SafeId } from "@/api/lib/branded-types";
 import { keyedContentLookupKey } from "@/api/lib/content-encryption";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-
-import {
-  assertSearchHistoryScope,
-  searchHistoryScopeQuery,
-} from "./scope-precondition";
 
 export const searchHistoryImportClockSchema = v.strictObject({
   issuedAt: v.pipe(
@@ -124,11 +123,11 @@ export const verifySearchHistoryImportClock = async ({
 const config = {
   effect: "unverified",
   contract: "patch",
-  query: searchHistoryScopeQuery,
   permissions: { searchHistory: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
   mcp: { type: "internal", reason: "search_ui" },
+  query: formerHistoryScopeQuery,
 } satisfies HandlerConfig;
 
 const importClock = createSafeRootHandler(
@@ -138,7 +137,7 @@ const importClock = createSafeRootHandler(
       organizationId: session.activeOrganizationId,
       userId: user.id,
     };
-    yield* assertSearchHistoryScope({ query, ...owner });
+    yield* checkFormerHistoryScope({ query, ...owner });
     const issuedAt = yield* Result.await(
       safeDb(readSearchHistoryDatabaseClock),
     );

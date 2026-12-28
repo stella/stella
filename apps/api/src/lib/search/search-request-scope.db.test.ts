@@ -7,11 +7,13 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  chatThreads,
+  chatThreadSearchDocuments,
   entities,
   entityVersions,
   fields,
@@ -24,6 +26,7 @@ import {
 import { createMembershipScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-search-generation";
 import { searchGlobal, searchGlobalFacet } from "@/api/lib/search/index-global";
 import type {
   GlobalFacetSearchQuery,
@@ -209,6 +212,9 @@ const bucketValues = (buckets: readonly FacetBucket[]) =>
 
 beforeAll(async () => {
   testDb = await getTestDb();
+  await testDb.execute(
+    sql`CREATE TEXT SEARCH CONFIGURATION public.stella_unaccent (COPY = pg_catalog.simple)`,
+  );
 
   await testDb.insert(user).values(
     [viewer, colleague, departed, unrelated, deletedContributor, newcomer].map(
@@ -389,6 +395,17 @@ describe("search reads follow the request scope", () => {
     );
   });
 
+  test("editors the caller cannot see take no place in a cut editor facet", async () => {
+    const { buckets } = await searchGlobalFacet(
+      facetQuery("editor", { limit: 1 }),
+      requestScope(viewer),
+    );
+    // One document each, so the first name leads.
+    expect(buckets).toEqual([
+      { value: colleague, label: displayName(colleague), count: 1 },
+    ]);
+  });
+
   test("the editor facet search box matches visible profiles only", async () => {
     const scopedDb = requestScope(viewer);
     const [departedMatch, colleagueMatch] = await Promise.all([
@@ -464,6 +481,74 @@ describe("search reads follow the request scope", () => {
     expect(preview).toBeNull();
     expect(ftsPage.hits.map((hit) => hit.entityId).toSorted()).toEqual(
       visibleDocumentIds,
+    );
+  });
+
+  test("hits name the matter they lie in, and no matter outside the caller's access", async () => {
+    const threads = [openMatter, secondMatter, closedMatter, null].map(
+      (workspaceId) => ({
+        id: createSafeId<"chatThread">(),
+        organizationId,
+        userId: viewer,
+        workspaceId,
+        title: "Memo chat",
+      }),
+    );
+    await testDb.insert(chatThreads).values(threads);
+    await testDb.insert(chatThreadSearchDocuments).values(
+      threads.map(({ id, title }) => ({
+        threadId: id,
+        title,
+        tsv: sql`to_tsvector('simple', ${title})`,
+        previewGeneration: CHAT_SEARCH_DISPLAY_METADATA_GENERATION,
+      })),
+    );
+    const matters = await testDb
+      .select({ id: workspaces.id, name: workspaces.name })
+      .from(workspaces);
+    const nameOf = new Map(matters.map(({ id, name }) => [id, name]));
+    const expected = new Map([
+      ...documentFixtures
+        .filter(({ workspaceId }) => workspaceId !== closedMatter)
+        .map(
+          ({ id, workspaceId }) =>
+            [`entity:${id}`, nameOf.get(workspaceId)] as const,
+        ),
+      ...threads
+        .filter(({ workspaceId }) => workspaceId !== closedMatter)
+        .map(
+          ({ id, workspaceId }) =>
+            [
+              `chat:${id}`,
+              workspaceId === null ? null : nameOf.get(workspaceId),
+            ] as const,
+        ),
+    ]);
+
+    for (const query of ["", "memo"]) {
+      // db-await-in-loop: the embedded database serves one connection
+      const { hits } = await search(
+        requestScope(viewer),
+        documentQuery({
+          query,
+          accessibleWorkspaceIds: [openMatter, secondMatter, closedMatter],
+          types: ["document", "chat"],
+        }),
+      );
+      expect(
+        new Map(
+          hits.map((hit) => [
+            hit.id,
+            "workspaceName" in hit ? hit.workspaceName : undefined,
+          ]),
+        ),
+      ).toEqual(expected);
+    }
+    await testDb.delete(chatThreads).where(
+      inArray(
+        chatThreads.id,
+        threads.map(({ id }) => id),
+      ),
     );
   });
 

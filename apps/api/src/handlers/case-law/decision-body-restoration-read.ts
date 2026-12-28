@@ -13,7 +13,7 @@ import {
 } from "@/api/lib/case-law/payload-read-admission";
 import { publishedCaseLawDecisionSqlFor } from "@/api/lib/case-law/published-decisions-sql";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
-import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { sessionTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   RESTORATION_PLAN_HOLDER_CAP,
@@ -159,10 +159,7 @@ export const restorationPlanReader = ({
         const pointer = row.pointers.at(0);
         if (pointer !== null && pointer !== undefined) {
           return await readCorpusText(pointer, {
-            readTombstones: async (locations) =>
-              await ingestionDb(
-                async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
-              ),
+            readTombstones: sessionTombstoneReader(ingestionDb),
           });
         }
         const rows = await rootDb.execute(sql`

@@ -55,6 +55,21 @@ pub(crate) fn builder<'a, R: Runtime, M: Manager<R>>(
     .on_new_window(|_, _| NewWindowResponse::Deny)
 }
 
+/// A window built out of sight, shown and focused once it is asked for or its
+/// page has loaded. It asks for no focus while it is built: on Windows a new
+/// webview takes the keyboard focus even in a hidden window, away from the
+/// window the person is typing in. `clippy.toml` disallows hiding a window
+/// any other way.
+pub(crate) fn hidden<R: Runtime, M: Manager<R>>(
+  builder: WebviewWindowBuilder<'_, R, M>,
+) -> WebviewWindowBuilder<'_, R, M> {
+  #[allow(
+    clippy::disallowed_methods,
+    reason = "the owner: a hidden window never takes the focus"
+  )]
+  builder.visible(false).focused(false)
+}
+
 /// The dev server a development build loads its pages from.
 pub(crate) fn dev_origin<R: Runtime, M: Manager<R>>(manager: &M) -> Option<Url> {
   tauri::is_dev()

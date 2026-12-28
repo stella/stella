@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { withBillingRead } from "@stll/permissions";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { resultTx } from "@/api/db/safe-db";
 import {
   BILLING_STATUS,
@@ -21,13 +22,13 @@ import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { flatFeeInvoiceRefusal } from "@/api/lib/billing/invoice-arrangements";
 import { INVOICE_ENTRIES_MODIFIED_MESSAGE } from "@/api/lib/billing/invoice-concurrent-modification";
 import {
-  ATTACHED_ENTRY_LINE_VAT,
   attachedEntryLineDrafts,
   checkInvoiceLineCapacity,
   insertInvoiceLines,
   recalculateInvoiceTotals,
   requireDraftInvoiceForEntryChanges,
 } from "@/api/lib/billing/invoice-lines";
+import { resolveDraftLineVat } from "@/api/lib/billing/invoice-prefill";
 import { invoiceTotalMoneyResponse } from "@/api/lib/billing/response-schemas";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -294,8 +295,12 @@ const addEntries = createSafeHandler(
     contract: "patch",
     description:
       "Attach approved, billable, not-yet-invoiced time entries and expenses " +
-      "to a draft invoice as invoice lines without VAT, marking them billed " +
-      "and recomputing the invoice totals. Every entry must match the " +
+      "to a draft invoice as invoice lines, marking them billed and " +
+      "recomputing the invoice totals. The new lines take the VAT decided by " +
+      "the draft's seller profile, buyer and taxable supply date, not the " +
+      "rates of its other lines, which stay unchanged. Refused when the draft " +
+      "has no seller profile, or its VAT-paying seller has no rate in force. " +
+      "Every entry must match the " +
       "invoice currency, because an invoice is single-currency and nothing " +
       "is converted. Only never-issued drafts accept entries; issued invoices " +
       "require a credit note even after reverting to draft. A concurrent change " +
@@ -323,7 +328,6 @@ const addEntries = createSafeHandler(
     body,
     recordAuditEvent,
   }) {
-    const now = new Date();
     const { timeEntryIds, expenseIds } = body;
 
     const entryChangeScope = {
@@ -387,6 +391,13 @@ const addEntries = createSafeHandler(
         if (capacity.isErr()) {
           return Result.err(capacity.error);
         }
+        const vat = await resolveDraftLineVat(tx, {
+          organizationId: session.activeOrganizationId,
+          draft: invoiceCheck,
+        });
+        if (vat.isErr()) {
+          return Result.err(vat.error);
+        }
 
         let attachedTimeEntries: {
           id: SafeId<"timeEntry">;
@@ -403,14 +414,13 @@ const addEntries = createSafeHandler(
             .set({
               invoiceId: params.invoiceId,
               status: BILLING_STATUS.BILLED,
-              updatedAt: now,
             })
             .where(
               and(
                 eq(timeEntries.workspaceId, workspaceId),
                 eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.CLIENT),
                 inArray(timeEntries.id, timeEntryIds),
-                eq(timeEntries.status, BILLING_STATUS.APPROVED),
+                lifecycleIs(timeEntries.status, BILLING_STATUS.APPROVED),
                 eq(timeEntries.billable, true),
                 isNull(timeEntries.invoiceId),
                 // Re-check currency under the claim so a concurrent edit
@@ -447,7 +457,6 @@ const addEntries = createSafeHandler(
             invoiceId: params.invoiceId,
             expenseIds,
             currency: invoiceCheck.currency,
-            now,
           });
 
           if (attachedExpenses.length !== expenseIds.length) {
@@ -467,7 +476,7 @@ const addEntries = createSafeHandler(
           attachedEntryLineDrafts({
             timeEntryRows: attachedTimeEntries,
             expenseRows: attachedExpenses,
-            vat: ATTACHED_ENTRY_LINE_VAT,
+            vat: vat.value,
           }),
           { recordAuditEvent },
         );
@@ -477,7 +486,6 @@ const addEntries = createSafeHandler(
         const totals = await recalculateInvoiceTotals(
           tx,
           scope,
-          now,
           recordAuditEvent,
         );
         if (totals.isErr()) {

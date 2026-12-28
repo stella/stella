@@ -286,7 +286,10 @@ describe("processed-field inventory", () => {
 // Compile-time: the shared extractor, `courtParagraphNumbers`, accepts a
 // parser only from the sources declared to read a leading marker, so the
 // declaration and the extractor's subject change together.
-expectTypeOf<LeadingMarkerParser>().toEqualTypeOf<LeadingMarkerSourceKey>();
+// The court index's PDFs go through the "sk-courts" parser and its subject.
+expectTypeOf<LeadingMarkerParser>().toEqualTypeOf<
+  Exclude<LeadingMarkerSourceKey, "sk-nss-index">
+>();
 
 describe("court paragraph readers", () => {
   const readerOf = (source: ProcessedFieldSourceKey) =>

@@ -39,6 +39,7 @@ import type {
 } from "@/api/lib/chat/ref-registry";
 import type { ChatRefBinding } from "@/api/lib/chat/ref-token";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
+import { lockChatThreadAgainstDeletionOnTx } from "@/api/lib/db/aggregate-lock";
 import { CHAT_SUBAGENT_RUN_TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
 import { brandPersistedChatMessageId } from "@/api/lib/safe-id-boundaries";
@@ -440,7 +441,9 @@ type SettleSubagentRunArgs = {
 /**
  * Store how a run this turn holds ended. Fenced on the claim's lease
  * token: a turn whose lease lapsed and was taken over writes nothing
- * (`false`).
+ * (`false`). Nor does one whose chat is gone, or no longer its member's to
+ * write. The chat's row comes first: what the run read decides whether a
+ * legal hold keeps the chat, and a deletion settles that under the row.
  */
 export const settleSubagentRun = async ({
   safeDb,
@@ -453,31 +456,34 @@ export const settleSubagentRun = async ({
   refRegistry,
 }: SettleSubagentRunArgs): Promise<Result<boolean, SafeDbError>> =>
   (
-    await safeDb(
-      async (tx) =>
-        await transitionBatch({
-          tx,
-          spec: CHAT_SUBAGENT_RUN_TRANSITIONS,
-          ids: [run.id],
-          options: {
-            from: [CHAT_SUBAGENT_RUN_STATUS.running],
-            to: status,
-            fence: run.leaseToken,
-            guard: ownedRunPredicate(owner),
-            set: {
-              ...documentColumnsOf(documentScope),
-              ...readColumnsOf(reads),
-              transcript: transcript.map(storedMessageOf),
-              refBindings: refRegistry.collectRefBindings({
-                values: transcript,
-              }),
-              updatedAt: sql`clock_timestamp()`,
-            },
+    await safeDb(async (tx) => {
+      const { threadId } = owner;
+      if (!(await lockChatThreadAgainstDeletionOnTx({ threadId, tx }))) {
+        return [];
+      }
+      return await transitionBatch({
+        tx,
+        spec: CHAT_SUBAGENT_RUN_TRANSITIONS,
+        ids: [run.id],
+        options: {
+          from: [CHAT_SUBAGENT_RUN_STATUS.running],
+          to: status,
+          fence: run.leaseToken,
+          guard: ownedRunPredicate(owner),
+          set: {
+            ...documentColumnsOf(documentScope),
+            ...readColumnsOf(reads),
+            transcript: transcript.map(storedMessageOf),
+            refBindings: refRegistry.collectRefBindings({
+              values: transcript,
+            }),
+            updatedAt: sql`clock_timestamp()`,
           },
-          // The chat's own tool-result part records how the run ended.
-          recordTransitionAuditEvent: () => undefined,
-        }),
-    )
+        },
+        // The chat's own tool-result part records how the run ended.
+        recordTransitionAuditEvent: () => undefined,
+      });
+    })
   ).map((moved) => moved.length === 1);
 
 type ReleaseSubagentRunArgs = Pick<

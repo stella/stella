@@ -485,7 +485,7 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
   if let Some(window) = app.get_webview_window(PREVIEW_WINDOW_LABEL) {
     return Some(window);
   }
-  let built = crate::app_window::builder(
+  let builder = crate::app_window::builder(
     app,
     PREVIEW_WINDOW_LABEL,
     "index.html",
@@ -499,12 +499,9 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
   .shadow(false)
   .always_on_top(true)
   .visible_on_all_workspaces(true)
-  .focused(false)
   .focusable(false)
-  .skip_taskbar(true)
-  .visible(false)
-  .build();
-  match built {
+  .skip_taskbar(true);
+  match crate::app_window::hidden(builder).build() {
     Ok(window) => Some(window),
     Err(error) => {
       tracing::warn!(%error, "dictation preview could not be created");

@@ -15,6 +15,7 @@ import { FileSearchIcon } from "@stll/ui/icons";
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
 import {
   blocksTouching,
+  SETTLE_MS,
   useAutomaticCitationCheck,
 } from "@/components/docx/citation-check/use-automatic-citation-check";
 import type {
@@ -36,12 +37,14 @@ type CitationCheckHostProps = {
   selectionRef: RefObject<((selection: TextSelection) => void) | null>;
   /** The context-menu entry, or null while the selection names no decision. */
   onMenuChange: (menu: CitationCheckMenu | null) => void;
+  settleMs?: number | undefined;
 };
 
 const CitationCheckHostContents = ({
   editorRef,
   onMenuChange,
   selectionRef,
+  settleMs = SETTLE_MS,
 }: CitationCheckHostProps) => {
   const t = citationCheckCatalog.useTranslations();
   // The decision reference the current selection names, if any: what decides
@@ -61,6 +64,7 @@ const CitationCheckHostContents = ({
     editorRef,
     enabled: whileWriting.confirmedOn,
     checkParagraph: citationCheck.runSettledParagraph,
+    settleMs,
     stopRunning: citationCheck.stopAutomatic,
   });
 

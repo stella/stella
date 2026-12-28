@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 
 import type { BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/part";
+import { PRIOR_SAVE_MIME_TYPE } from "@/api/handlers/case-law/ingestion/bulk-load/prior-save";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import {
   BULK_PART_SHARDS_MAX,
@@ -9,9 +10,9 @@ import {
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import {
   addS3ObjectTag,
+  createCorpusS3ObjectBefore,
   headBucketObjectVersion,
   listS3ObjectKeys,
-  putCorpusS3ObjectWithSignal,
   readBucketObjectBoundedIfPresent,
   readBucketObjectVersionIfPresent,
 } from "@/api/lib/s3";
@@ -79,7 +80,7 @@ export const s3BulkPartObjects = ({
   putPrior: (
     key: string,
     bytes: Uint8Array,
-    chunkSignal: AbortSignal,
+    options: { signal: AbortSignal; sendBeforeMs: number },
   ) => Promise<void>;
 } => {
   const within = (
@@ -147,11 +148,12 @@ export const s3BulkPartObjects = ({
         tag: BULK_LOAD_LOADED_TAG,
         ...within("tag"),
       }),
-    putPrior: async (key, bytes, chunkSignal) =>
-      await putCorpusS3ObjectWithSignal({
+    putPrior: async (key, bytes, { signal: chunkSignal, sendBeforeMs }) =>
+      await createCorpusS3ObjectBefore({
         key,
         bytes,
-        mimeType: "application/zstd",
+        mimeType: PRIOR_SAVE_MIME_TYPE,
+        sendBeforeMs,
         ...within("put", chunkSignal),
       }),
   };

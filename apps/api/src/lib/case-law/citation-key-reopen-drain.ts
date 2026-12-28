@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] citation pages are read through the shared index-order read; extracted citations are unchanged.
 import { panic } from "better-result";
 import { getColumns, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -19,7 +20,6 @@ import { CASE_LAW_CITATION_KEY_REOPEN_TRANSITIONS } from "@/api/lib/case-law/cit
 import {
   BEFORE_FIRST_CITATION,
   citationPageSql,
-  inCitationPageOrder,
 } from "@/api/lib/case-law/citation-page-read";
 import {
   citationReopenBackoff,
@@ -35,6 +35,7 @@ import {
 } from "@/api/lib/case-law/citation-resolution-status";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { readInIndexOrder } from "@/api/lib/db/index-order-read";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { timestampPrecedesCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -326,7 +327,7 @@ const advance = async (
     reach === null || holder?.hasEdges === false
       ? []
       : executedRows(
-          await inCitationPageOrder(
+          await readInIndexOrder(
             tx,
             async () =>
               await tx.execute(

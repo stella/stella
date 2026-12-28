@@ -618,20 +618,26 @@ const navigate = async (
   { client, signal, tab }: ReadContext,
   url: string,
 ): Promise<Navigated> => {
-  const loaded = Promise.withResolvers<boolean>();
+  const loaded = Promise.withResolvers<"loaded" | "timed-out" | "gone">();
   const stopListening = client.on(
     "Page.loadEventFired",
     (_event, sessionId) => {
       if (sessionId === tab.sessionId) {
-        loaded.resolve(true);
+        loaded.resolve("loaded");
       }
     },
   );
+  // A browser that is gone fires no load event: the wait ends with it.
+  const gone = Promise.withResolvers<"gone">();
+  const stopWatching = client.onDisconnect(() => {
+    loaded.resolve("gone");
+    gone.resolve("gone");
+  });
   const timer = setTimeout(() => {
-    loaded.resolve(false);
+    loaded.resolve("timed-out");
   }, NAVIGATION_TIMEOUT_MS);
   const onAbort = () => {
-    loaded.resolve(false);
+    loaded.resolve("timed-out");
   };
   signal.addEventListener("abort", onAbort, { once: true });
   const outcome = await (async (): Promise<Navigated> => {
@@ -647,15 +653,29 @@ const navigate = async (
       return { type: "failed" };
     }
     // A move within the same document loads nothing.
-    if (started.value.loaderId !== undefined && !(await loaded.promise)) {
-      return signal.aborted ? { type: "stopped" } : { type: "timed-out" };
+    if (started.value.loaderId !== undefined) {
+      const load = await loaded.promise;
+      if (load !== "loaded") {
+        if (signal.aborted) {
+          return { type: "stopped" };
+        }
+        return { type: load === "gone" ? "failed" : "timed-out" };
+      }
     }
-    await Bun.sleep(PAGE_SETTLE_MS);
-    return { type: "loaded" };
+    // It may also go after the load, while the page settles.
+    const settled = await Promise.race([
+      Bun.sleep(PAGE_SETTLE_MS),
+      gone.promise,
+    ]);
+    if (settled !== "gone") {
+      return { type: "loaded" };
+    }
+    return signal.aborted ? { type: "stopped" } : { type: "failed" };
   })();
   clearTimeout(timer);
   signal.removeEventListener("abort", onAbort);
   stopListening();
+  stopWatching();
   return outcome;
 };
 

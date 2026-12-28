@@ -391,43 +391,49 @@ export const latestDecisionsOptions = (
   country: string,
   readingLanguages: readonly string[] = defaultCaseLawReadingLanguages(),
 ) =>
-  queryOptions({
-    queryKey: caseLawDecisionKeys.latest(country, readingLanguages),
-    queryFn: async ({ signal }) => {
-      const response = await api.case.decisions.latest.get({
-        query: { country, readingLanguages: readingLanguages.join(",") },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.latest(country, readingLanguages),
+      queryFn: async ({ signal }) => {
+        const response = await api.case.decisions.latest.get({
+          query: { country, readingLanguages: readingLanguages.join(",") },
+          fetch: { signal },
+        });
 
-      const data = unwrapPublicLawResponse(
-        response,
-        "listLatestPublicCaseLawDecisions",
-      );
+        const data = unwrapPublicLawResponse(
+          response,
+          "listLatestPublicCaseLawDecisions",
+        );
 
-      return data;
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return data;
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /** How much case law the database holds and when it last changed. */
 export const caseLawCorpusStatusOptions = (country: string) =>
-  queryOptions({
-    queryKey: caseLawDecisionKeys.status(country),
-    queryFn: async ({ signal }) => {
-      const response = await api.case.decisions.status.get({
-        query: { country },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.status(country),
+      queryFn: async ({ signal }) => {
+        const response = await api.case.decisions.status.get({
+          query: { country },
+          fetch: { signal },
+        });
 
-      const data = unwrapPublicLawResponse(
-        response,
-        "readPublicCaseLawCorpusStatus",
-      );
+        const data = unwrapPublicLawResponse(
+          response,
+          "readPublicCaseLawCorpusStatus",
+        );
 
-      return data;
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return data;
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /**
  * How much case law the corpus holds per country and per source, and how
@@ -435,15 +441,18 @@ export const caseLawCorpusStatusOptions = (country: string) =>
  * whole picture, so there is nothing to scope it to.
  */
 export const caseLawCoverageOptions = () =>
-  queryOptions({
-    queryKey: caseLawDecisionKeys.coverage(),
-    queryFn: async ({ signal }) => {
-      const response = await api.case.coverage.get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.coverage(),
+      queryFn: async ({ signal }) => {
+        const response = await api.case.coverage.get({ fetch: { signal } });
 
-      return unwrapPublicLawResponse(response, "readPublicCaseLawCoverage");
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return unwrapPublicLawResponse(response, "readPublicCaseLawCoverage");
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 type DecisionsPageOptionsInput = {
   filters: DecisionListFilters;
@@ -673,9 +682,12 @@ type CaseLawQueryExpansion = Awaited<
   ReturnType<typeof api.case.decisions.search.expand.post>
 >["data"];
 
-/** Payment required, forbidden, and over quota: the organization's answer. */
+/**
+ * Payment required, forbidden, and over quota: the organization's answer.
+ * Conflict and too large: the member's own computer does not take it.
+ */
 const EXPANSION_DECLINED_STATUSES: ReadonlySet<number> = new Set([
-  402, 403, 429,
+  402, 403, 409, 413, 429,
 ]);
 
 const DECLINED_EXPANSION = {
@@ -702,45 +714,49 @@ export const caseLawQueryExpansionOptions = ({
   onFailure,
   query,
 }: CaseLawQueryExpansionOptions) =>
-  queryOptions({
-    queryKey: [
-      ...caseLawDecisionKeys.all,
-      "expansion",
-      { activeOrganizationId, country, query },
-    ],
-    queryFn: async ({ signal }) => {
-      const result = await Result.tryPromise({
-        try: async () =>
-          unwrapApiResponse(
-            await api.case.decisions.search.expand.post(
-              { country, query },
-              { fetch: { signal } },
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...caseLawDecisionKeys.all,
+        "expansion",
+        { activeOrganizationId, country, query },
+      ],
+      queryFn: async ({ signal }) => {
+        const result = await Result.tryPromise({
+          try: async () =>
+            unwrapApiResponse(
+              await api.case.decisions.search.expand.post(
+                { country, query },
+                { fetch: { signal } },
+              ),
             ),
-          ),
-        catch: (error: unknown) => error,
-      });
-      if (result.isOk()) {
-        return result.value;
-      }
-      // The organization declining the spend (no grant, no plan, no quota)
-      // is an answer, not a fault: settled, unreported, not asked again.
-      if (
-        APIError.is(result.error) &&
-        EXPANSION_DECLINED_STATUSES.has(result.error.status)
-      ) {
-        return DECLINED_EXPANSION;
-      }
-      if (!signal.aborted) {
-        onFailure(result.error);
-      }
-      return DEGRADED_EXPANSION;
-    },
-    // A settled answer holds for the session; a degraded one is asked again
-    // the next time the search is, as the server does not cache it either.
-    staleTime: ({ state }) =>
-      state.data?.outcome === "degraded" ? 0 : Number.POSITIVE_INFINITY,
-    retry: false,
-  });
+          catch: (error: unknown) => error,
+        });
+        if (result.isOk()) {
+          return result.value;
+        }
+        // The organization declining the spend (no grant, no plan, no quota),
+        // or nothing that can run it for this member, is an answer, not a
+        // fault: settled, unreported, not asked again.
+        if (
+          APIError.is(result.error) &&
+          EXPANSION_DECLINED_STATUSES.has(result.error.status)
+        ) {
+          return DECLINED_EXPANSION;
+        }
+        if (!signal.aborted) {
+          onFailure(result.error);
+        }
+        return DEGRADED_EXPANSION;
+      },
+      // A settled answer holds for the session; a degraded one is asked again
+      // the next time the search is, as the server does not cache it either.
+      staleTime: ({ state }) =>
+        state.data?.outcome === "degraded" ? 0 : Number.POSITIVE_INFINITY,
+      retry: false,
+    }),
+    { type: "no-live-refresh" },
+  );
 
 /** A served decision, its AI permission read through the contract. */
 const servedDecision = <T extends { aiUse: DecisionAiUse }>(decision: T) => ({
@@ -810,17 +826,20 @@ export const decisionOptions = (decisionId: string, caseFileCursor?: string) =>
   );
 
 export const decisionCardSummaryOptions = (decisionId: string) =>
-  queryOptions({
-    queryKey: caseLawDecisionKeys.summary(decisionId),
-    queryFn: async ({ signal }) =>
-      unwrapPublicLawResponse(
-        await api.case
-          .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
-          .summary.get({ fetch: { signal } }),
-        "readPublicCaseLawDecisionSummary",
-      ),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.summary(decisionId),
+      queryFn: async ({ signal }) =>
+        unwrapPublicLawResponse(
+          await api.case
+            .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
+            .summary.get({ fetch: { signal } }),
+          "readPublicCaseLawDecisionSummary",
+        ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /**
  * A cache filter matching every read that holds one decision, whichever key

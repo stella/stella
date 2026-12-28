@@ -8,6 +8,24 @@ import { test } from "../helpers/storm-watch-fixture";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
+test("delayed scene controls are measured after their entrance", async ({
+  page,
+}) => {
+  // safe-html: static fixture for a staggered entrance.
+  await setPhoneContent(
+    page,
+    `
+    <style>
+      @keyframes enter { from { opacity: 0 } to { opacity: 1 } }
+      section { animation: enter 100ms 110ms both }
+      button { height: 40px }
+    </style>
+    <section><button>Clause</button></section>
+  `,
+  );
+  expect(await findPhoneLayoutProblems(page)).toEqual([]);
+});
+
 for (const { distance, crowded } of [
   { distance: 23, crowded: true },
   { distance: 24, crowded: false },

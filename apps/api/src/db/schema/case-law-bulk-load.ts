@@ -123,7 +123,8 @@ export const caseLawBulkLoadShards = p.pgTable(
       /** Absent on pre-inventory checkpoints. A shared raw pack is never eligible. */
       versions?: BulkShardVersions;
       pack?: "shared" | "disposable";
-      outcome?: "retained-unversioned";
+      /** `restored`: a restore wrote saved states back over this load. */
+      outcome?: "retained-unversioned" | "restored";
     }>(),
     /** When the shard's objects were marked loaded for expiry. */
     objectsMarkedAt: timestamptz("objects_marked_at"),

@@ -23,11 +23,16 @@ import type {
   isModelSelectionAvailableForTask,
   requireTanStackAIAvailableForTask,
 } from "@/api/lib/tanstack-ai-models";
-import type { decide, decideMany } from "@/api/lib/workflow/decisions/decide";
+import type {
+  decide,
+  decideMany,
+  OwnedDecideManyOptions,
+} from "@/api/lib/workflow/decisions/decide";
 import type {
   hasInstanceDecisionModel,
   resolveDecisionModel,
 } from "@/api/lib/workflow/decisions/decision-model";
+import type { SystemOneQuestions } from "@/api/lib/workflow/decisions/system-one";
 
 type GenerationOptions = [
   Parameters<typeof generateTanStackObjectForTask>[0],
@@ -62,6 +67,7 @@ type ClassifiedOptions = [
   Parameters<typeof isModelSelectionAvailableForTask>[0],
   Parameters<typeof decide>[0],
   Parameters<typeof decideMany>[0],
+  OwnedDecideManyOptions<SystemOneQuestions>,
   Parameters<typeof createTanStackAIAnalyticsCallbacks>[0],
   Parameters<typeof requireTanStackAIAvailableForTask>[0],
   Parameters<typeof getTanStackTextModelInfoForTask>[2],

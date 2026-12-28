@@ -32,6 +32,11 @@ export const CORRESPONDENCE_HANDLING_STATES = ["new", "handled"] as const;
 export type CorrespondenceHandlingState =
   (typeof CORRESPONDENCE_HANDLING_STATES)[number];
 
+/** The checks a delivered message carries, in the order they read. */
+export const CORRESPONDENCE_AUTH_CHECKS = ["spf", "dkim", "dmarc"] as const;
+export type CorrespondenceAuthCheck =
+  (typeof CORRESPONDENCE_AUTH_CHECKS)[number];
+
 export const CORRESPONDENCE_AUTH_RESULTS = [
   "pass",
   "fail",
@@ -50,6 +55,15 @@ export type CorrespondenceScanVerdict =
   (typeof CORRESPONDENCE_SCAN_VERDICTS)[number];
 
 export const CORRESPONDENCE_MAX_ATTACHMENTS = 25;
+
+/** File metadata is scoped to the upload generation, never to a delivery. */
+export const EMAIL_FILING_REFUSALS = [
+  "malformed_message",
+  "message_too_large",
+  "no_sender",
+  "no_matter_access",
+] as const;
+export type EmailFilingRefusal = (typeof EMAIL_FILING_REFUSALS)[number];
 
 export const CORRESPONDENCE_DROP_REASONS = [
   "unknown_recipient",
@@ -83,10 +97,10 @@ export type CorrespondenceAddress = {
   name: string | null;
 };
 
-export type CorrespondenceAuthentication = {
-  spf: CorrespondenceAuthResult;
-  dkim: CorrespondenceAuthResult;
-  dmarc: CorrespondenceAuthResult;
+export type CorrespondenceAuthentication = Record<
+  CorrespondenceAuthCheck,
+  CorrespondenceAuthResult
+> & {
   alignedIdentifier: string | null;
 };
 

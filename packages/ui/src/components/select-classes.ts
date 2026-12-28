@@ -5,6 +5,7 @@
 
 import { CONTROL_SIZE } from "../lib/control-size";
 import type { ControlSize } from "../lib/control-size";
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 
 /** The trigger's metric per control size, over the field trigger's box. */
 export const SELECT_TRIGGER_SIZE_CLASS_NAMES = {
@@ -21,3 +22,9 @@ export const SELECT_VALUE_CLASS_NAME =
 /** The up-down chevrons at the trigger's end. */
 export const SELECT_TRIGGER_ICON_CLASS_NAME =
   "-me-1 size-4.5 opacity-80 sm:size-4";
+
+/** The trigger as a row's second line: text the size of a list item's
+ *  description, with no box until it is pointed at or focused. */
+export const SELECT_TEXT_TRIGGER_CLASS_NAME = `text-muted-foreground hover:text-foreground data-popup-open:text-foreground focus-visible:ring-ring relative inline-flex w-fit max-w-full min-w-0 items-center gap-1 rounded-sm text-start text-xs outline-none select-none focus-visible:ring-2 data-disabled:pointer-events-none data-disabled:opacity-64 [&_svg]:pointer-events-none [&_svg]:shrink-0 ${TOUCH_TARGET_CLASS}`;
+
+export const SELECT_TEXT_TRIGGER_ICON_CLASS_NAME = "size-3.5 opacity-80";

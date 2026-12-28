@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -117,7 +117,7 @@ const convertView = createSafeHandler(
           return Result.err(new HandlerError(avtLayoutErrorDetail(rejection)));
         }
 
-        await tx
+        const converted = await tx
           .update(workspaceViews)
           .set({ layout: newLayout })
           .where(
@@ -125,7 +125,11 @@ const convertView = createSafeHandler(
               eq(workspaceViews.id, viewId),
               eq(workspaceViews.workspaceId, workspaceId),
             ),
-          );
+          )
+          .returning({ id: workspaceViews.id });
+        if (converted.length === 0) {
+          return panic("Locked view was not converted");
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,

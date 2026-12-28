@@ -13,6 +13,8 @@ type FailureScheduleOptions = {
   statementTimeout: boolean;
   job: Pick<SchedulerJob, "schedule" | "consecutiveStatementTimeouts">;
   finishedAt: Date;
+  /** The continuation a failed run keeps; the job's schedule when undefined. */
+  continuationAt: Date | undefined;
   release: string;
 };
 
@@ -28,18 +30,19 @@ export type FailureSchedule = {
  * on a statement timeout waits twice as long as the one before, up to an
  * hour, and the fifth in a row parks the job on this release: the next run
  * would read the same rows the same way. Any other failure keeps the job's
- * schedule and clears the count.
+ * schedule, or the continuation the run may still have, and clears the count.
  */
 export const failureSchedule = ({
   statementTimeout,
   job,
   finishedAt,
+  continuationAt,
   release,
 }: FailureScheduleOptions): FailureSchedule => {
   const scheduled = computeNextRunAt(job.schedule, finishedAt);
   if (!statementTimeout) {
     return {
-      nextRunAt: scheduled,
+      nextRunAt: continuationAt ?? scheduled,
       consecutiveStatementTimeouts: 0,
       parkedReason: null,
       parkedRelease: null,

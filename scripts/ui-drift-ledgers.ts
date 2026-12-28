@@ -217,8 +217,12 @@ const UsageLedgerSchema = v.object({
   "raw-kbd": v.record(v.string(), v.number()),
 });
 
+/** `Kbd` has a plain variant too, and is no button. */
+const KBD_ATTRIBUTES = /<Kbd\b[^<>]*/gu;
+
 export const usageCount = (kind: UiUsageKind, source: string): number =>
-  [...source.matchAll(UI_USAGE_PATTERNS[kind])].length;
+  [...source.replaceAll(KBD_ATTRIBUTES, "").matchAll(UI_USAGE_PATTERNS[kind])]
+    .length;
 
 export const readUiUsage = (
   files: readonly string[] = consumerSourceFiles(),

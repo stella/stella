@@ -3,6 +3,7 @@ import { useState } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 
 import { useHasMounted, useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { PlaybookEditor } from "@/features/knowledge/playbook-editor/playbook-editor";
@@ -125,9 +126,14 @@ export const PlaybookEditorPlayground = () => {
                   key={state}
                   data-playground-section={`playbook-editor:${state}`}
                 >
-                  <h2 className="text-muted-foreground mb-2 text-xs">
+                  <Heading
+                    className="mb-2"
+                    level={2}
+                    tone="muted"
+                    variant="note"
+                  >
                     {state}
-                  </h2>
+                  </Heading>
                   {/* Static capture: actions cannot send fixture data to the API. */}
                   <div
                     inert

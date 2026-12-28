@@ -31,13 +31,14 @@ type ReportExportReconcileDependencies = {
 
 export const createReconcileReportExportsTask =
   ({ queue }: ReportExportReconcileDependencies = {}): SchedulerTask =>
-  async ({ db, logger, signal }) => {
+  async (context) => {
+    const { db, logger, signal } = context;
     if (signal.aborted) {
       panic("SchedulerAborted");
     }
     const reportQueue = queue ?? getReportExportQueue();
     const recovery = await recoverStuckReportExports({
-      db,
+      context,
       queue: reportQueue,
     });
     const requeue = await reconcileQueuedReportExports({

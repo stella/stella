@@ -17,10 +17,9 @@ import {
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
-import type { TranslationKey } from "@/i18n/types";
+import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import {
   createFirmMemory,
   createMemory as createMemoryRequest,
@@ -36,14 +35,6 @@ type MemoryCreateFormProps =
   | { scope: "user"; workspaceId?: never }
   | { scope: "organization"; workspaceId?: never }
   | { scope: "workspace"; workspaceId: string };
-
-const MEMORY_KIND_KEYS = {
-  preference: "memory.kinds.preference",
-  instruction: "memory.kinds.instruction",
-  fact: "common.fact",
-  decision: "memory.kinds.decision",
-  relationship: "memory.kinds.relationship",
-} as const satisfies Record<MemoryKind, TranslationKey>;
 
 type MemoryToastKey = "createdToast" | "alreadyExistsToast" | "restoredToast";
 
@@ -72,7 +63,6 @@ export const MemoryCreateForm = (props: MemoryCreateFormProps) => {
   const [kind, setKind] = useState<MemoryKind>(kinds[0]);
   const [content, setContent] = useState("");
 
-  const submitIntent = useIdempotentSubmit();
   const createMemory = useMutation({
     mutationFn: async () => {
       const trimmed = content.trim();
@@ -84,20 +74,16 @@ export const MemoryCreateForm = (props: MemoryCreateFormProps) => {
       }
 
       return props.scope === "workspace"
-        ? await submitIntent.run({
-            operation: "memories.create",
-            body: {
-              content: trimmed,
-              kind,
-              scope: props.scope,
-              workspaceId: props.workspaceId,
-            },
-            send: createMemoryRequest,
+        ? await createMemoryRequest({
+            content: trimmed,
+            kind,
+            scope: props.scope,
+            workspaceId: props.workspaceId,
           })
-        : await submitIntent.run({
-            operation: "memories.create",
-            body: { content: trimmed, kind, scope: props.scope },
-            send: createMemoryRequest,
+        : await createMemoryRequest({
+            content: trimmed,
+            kind,
+            scope: props.scope,
           });
     },
     onSuccess: async (result) => {
@@ -169,18 +155,18 @@ export const MemoryCreateForm = (props: MemoryCreateFormProps) => {
               value={content}
             />
           </div>
-          <Button
-            className="self-start"
-            disabled={!canSubmit}
-            disabledReason={
-              createMemory.isPending ? commonT("creating") : t("enterMemory")
-            }
-            loading={createMemory.isPending}
-            size="sm"
-            type="submit"
-          >
-            {commonT("add")}
-          </Button>
+          {content.trim() !== "" && (
+            <Button
+              className="self-end"
+              disabled={!canSubmit}
+              disabledReason={commonT("creating")}
+              loading={createMemory.isPending}
+              size="sm"
+              type="submit"
+            >
+              {commonT("add")}
+            </Button>
+          )}
         </Form>
       </RowsPanel>
     </RowsSection>

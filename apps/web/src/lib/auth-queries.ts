@@ -7,22 +7,23 @@ import { Result } from "better-result";
 
 import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
-import { memberHasPermissions } from "@stll/permissions";
 import type { PermissionInput } from "@stll/permissions";
 
+import { professionalUseKey } from "@/lib/account/auth-query-keys.logic";
 import {
   bindAuthQueryOwner,
   isAuthBootstrapQuery,
 } from "@/lib/account/auth-query-owner";
 import type { BoundAuthQueryOwner } from "@/lib/account/auth-query-owner";
+import { readSessionForPage } from "@/lib/account/page-document";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { STALE_TIME } from "@/lib/consts";
 import type { toAuthClientError } from "@/lib/errors/auth";
 import { readQueryResult } from "@/lib/errors/query-result";
+import { permissionGrantFor } from "@/lib/organization/permissions/permission-grant";
+import type { PermissionGrant } from "@/lib/organization/permissions/permission-grant";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
-
-export { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 
 /**
  * The shell blocks on these, so their worst case is what a user stares
@@ -50,6 +51,8 @@ export const authClientData = async <T>(
   return result.data;
 };
 
+type FetchSessionOptions = { bypassCookieCache?: boolean };
+
 /**
  * Reads the session. `bypassCookieCache` asks the server past its session
  * cookie cache, so a change made in another tab (e.g. the active
@@ -57,7 +60,7 @@ export const authClientData = async <T>(
  */
 export const fetchSession = async ({
   bypassCookieCache = false,
-}: { bypassCookieCache?: boolean } = {}) => {
+}: FetchSessionOptions = {}) => {
   const { authClient } = await import("@/lib/auth-client");
   return await authClientData(
     await authClient.getSession(
@@ -65,6 +68,22 @@ export const fetchSession = async ({
     ),
   );
 };
+
+type FetchedSession = Awaited<ReturnType<typeof fetchSession>>;
+
+/**
+ * Reads the session this page goes by: the browser's, or the page's own while
+ * the browser has another organization open (`page-document.ts`). The one read
+ * behind `sessionOptions`.
+ */
+export const readPageSession = async (
+  queryClient: QueryClient,
+  options?: FetchSessionOptions,
+): Promise<FetchedSession> =>
+  await readSessionForPage({
+    read: async () => await fetchSession(options),
+    shown: () => queryClient.getQueryData(sessionOptions.queryKey),
+  });
 
 /**
  * The session read by a settings row that shows an account preference. The
@@ -175,34 +194,47 @@ export const activeMemberOptions = resourceQueryOptions(
   },
 );
 
-type EnsureMemberPermissionOptions = {
+type EnsureMemberPermissionOptions<P extends PermissionInput> = {
   queryClient: QueryClient;
-  permissions: PermissionInput;
+  permissions: P;
 };
-export const ensureMemberPermission = async ({
+
+/** The member's grant for a route to hand its reads, or null without it. */
+export const ensurePermissionGrant = async <const P extends PermissionInput>({
   queryClient,
   permissions,
-}: EnsureMemberPermissionOptions) => {
+}: EnsureMemberPermissionOptions<P>): Promise<PermissionGrant<P> | null> => {
   const role = await ensureRouteQueryData(queryClient, roleOptions);
-  if (memberHasPermissions({ role, billingAccess: false, permissions })) {
-    return true;
-  }
-  if (!permissions.billing?.includes("read")) {
-    return false;
+  const byRole = permissionGrantFor({
+    role,
+    billingAccess: false,
+    permissions,
+  });
+  if (byRole !== null || !permissions.billing?.includes("read")) {
+    return byRole;
   }
   const member = await ensureRouteQueryData(queryClient, activeMemberOptions);
-  return memberHasPermissions({
+  return permissionGrantFor({
     role: member.role,
     billingAccess: member.billingAccess,
     permissions,
   });
 };
 
-/** Refreshes authentication queries; the host finishes frame cleanup after unmount. */
+export const ensureMemberPermission = async (
+  options: EnsureMemberPermissionOptions<PermissionInput>,
+): Promise<boolean> => (await ensurePermissionGrant(options)) !== null;
+
+/**
+ * Loads the session again after a write that changed it, past the server's
+ * session cookie cache, which can still hold the session from before the
+ * write. The host finishes frame cleanup after unmount.
+ */
 export const refreshAuthQueries = async (queryClient: QueryClient) => {
   // Load the reset owner at the call boundary; it reads these query options.
   const { settleAuthTransition } = await import("@/lib/session-cache-guard");
-  const { signalSessionChange } = await import("@/lib/account/session-signal");
+  const { SESSION_CHANGE, signalSessionChange } =
+    await import("@/lib/account/session-signal");
   try {
     const previousSession = queryClient.getQueryData(sessionOptions.queryKey);
     const hadRole =
@@ -218,6 +250,8 @@ export const refreshAuthQueries = async (queryClient: QueryClient) => {
       resourceQueryOptions(
         {
           ...sessionOptions,
+          queryFn: async () =>
+            await readPageSession(queryClient, { bypassCookieCache: true }),
           staleTime: 0,
         },
         { type: "independent" },
@@ -233,7 +267,7 @@ export const refreshAuthQueries = async (queryClient: QueryClient) => {
     }
   } finally {
     // The preceding auth mutation may have committed even if this read failed.
-    signalSessionChange();
+    signalSessionChange(SESSION_CHANGE.updated);
   }
 };
 
@@ -242,23 +276,27 @@ export const refreshAuthQueries = async (queryClient: QueryClient) => {
  * Acceptance is permanent; session-change broadcasts invalidate it explicitly.
  */
 export const professionalUseOptions = (userId: string | undefined) =>
-  queryOptions({
-    retry: BOOT_QUERY_RETRY,
-    queryKey: ["professional-use", userId],
-    queryFn:
-      userId === undefined
-        ? skipToken
-        : async ({ signal }) => {
-            const [{ api }, { unwrapApiResponse }] = await Promise.all([
-              import("@/lib/api"),
-              import("@/lib/errors/api"),
-            ]);
-            return unwrapApiResponse(
-              await api.me["professional-use"].get({ fetch: { signal } }),
-            );
-          },
-    staleTime: ({ state }) =>
-      state.data?.status === PROFESSIONAL_USE_STATUS.accepted
-        ? STALE_TIME.INFINITE
-        : 0,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      retry: BOOT_QUERY_RETRY,
+      queryKey: professionalUseKey(userId),
+      queryFn:
+        userId === undefined
+          ? skipToken
+          : async ({ signal }) => {
+              const [{ api }, { unwrapApiResponse }] = await Promise.all([
+                import("@/lib/api"),
+                import("@/lib/errors/api"),
+              ]);
+              return unwrapApiResponse(
+                await api.me["professional-use"].get({ fetch: { signal } }),
+              );
+            },
+      staleTime: ({ state }) =>
+        state.data?.status === PROFESSIONAL_USE_STATUS.accepted
+          ? STALE_TIME.INFINITE
+          : 0,
+    }),
+    // Accepting it writes the answer here and signals the other tabs.
+    { type: "independent" },
+  );

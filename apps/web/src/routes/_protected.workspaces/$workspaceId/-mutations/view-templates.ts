@@ -5,7 +5,7 @@ import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { apiFieldIssueMessage, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { toSafeId } from "@/lib/safe-id";
@@ -18,7 +18,10 @@ type CreateViewTemplateVars = {
   layout: ViewLayout;
 };
 
-export const useCreateViewTemplate = () => {
+/** `showNameIssue` puts a refused name in its field; false once that is gone. */
+export const useCreateViewTemplate = (
+  showNameIssue: (issue: string) => boolean,
+) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const organizationId = useRouteContext({
@@ -53,7 +56,15 @@ export const useCreateViewTemplate = () => {
         fingerprintKey: "useCreateViewTemplate:failure",
         scope: { type: "handler", handlerId: "useCreateViewTemplate:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      const nameIssue = apiFieldIssueMessage(error, "name");
+      notifyUserError(
+        error,
+        getCoreTranslator()("errors.failedToSaveTemplate"),
+        {
+          showInPlace: () =>
+            nameIssue !== undefined && showNameIssue(nameIssue),
+        },
+      );
     },
   });
 };
@@ -97,7 +108,10 @@ export const useDeleteViewTemplate = () => {
         fingerprintKey: "useDeleteViewTemplate:failure",
         scope: { type: "handler", handlerId: "useDeleteViewTemplate:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(
+        error,
+        getCoreTranslator()("errors.failedToDeleteTemplate"),
+      );
     },
   });
 };

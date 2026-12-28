@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import config from "../../oxlint.config.ts";
 import {
   readGitTree,
   sourceOwners,
@@ -16,23 +17,19 @@ const lint = async (lines: readonly string[], sourcePath = "parser.ts") =>
 describe.serial("HTML parser helper ownership", () => {
   test("covers every registered parser owner in the root lint scope", async () => {
     const root = fileURLToPath(new URL("../../", import.meta.url));
-    const configured = await Bun.file(
-      path.join(root, "oxlint.config.ts"),
-    ).text();
-    const ruleIndex = configured.indexOf(
-      '"no-raw-parser-html/no-raw-parser-html": "error"',
+    const scope = config.overrides.find(({ rules }) =>
+      Object.entries(rules ?? {}).some(
+        ([rule, severity]) =>
+          rule === "no-raw-parser-html/no-raw-parser-html" &&
+          severity === "error",
+      ),
     );
-    expect(ruleIndex).toBeGreaterThan(-1);
-    const scopeStart = configured.lastIndexOf("files:", ruleIndex);
-    const scope = configured.slice(scopeStart, ruleIndex);
-    const files = /files:\s*\[([\s\S]*?)\]/u.exec(scope)?.at(1) ?? "";
-    const excludes = /excludeFiles:\s*\[([\s\S]*?)\]/u.exec(scope)?.at(1) ?? "";
-    const includeGlobs = [...files.matchAll(/"([^"]+)"/gu)].map(
-      (match) => match[1] ?? "",
-    );
-    const excludeGlobs = [...excludes.matchAll(/"([^"]+)"/gu)].map(
-      (match) => match[1] ?? "",
-    );
+    const includeGlobs = scope?.files ?? [];
+    const excludeGlobs =
+      scope !== undefined && "excludeFiles" in scope
+        ? (scope.excludeFiles ?? [])
+        : [];
+    expect(includeGlobs.length).toBeGreaterThan(0);
     const matches = (patterns: readonly string[], file: string) =>
       patterns.some((pattern) => new Bun.Glob(pattern).match(file));
 

@@ -19,6 +19,7 @@ import {
 const ROUTE_WRITE_OWNERS = {
   metering: [
     "lib/api-handlers.ts#authorizeHandlerUsage",
+    "lib/api-handlers.ts#authorizeHandlerUsageLane",
     "lib/usage/usage-ledger.ts#recordUsageEvent",
   ],
   admission: [

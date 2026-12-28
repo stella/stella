@@ -247,8 +247,8 @@ export type UsageMeteringConfig = {
   actionType: UsageActionType;
   serviceTier?: UsageServiceTier;
   /**
-   * Opt this endpoint's pre-flight into per-user budget-lane routing.
-   * Only the interactive chat send declares it; pricing an action as
+   * Opt this work's pre-flight into per-user budget-lane routing. Only
+   * interactive chat and reader answers declare it; pricing an action as
    * "chat" is not by itself evidence the handler can honor a lane.
    */
   laneRouting?: true;
@@ -362,12 +362,6 @@ export type HandlerConfig = InputSchema &
      */
     idempotency?: { type: "replay"; commit?: "handler" };
     requiresUsage?: UsageMeteringConfig;
-    /**
-     * Optional predicate on the validated request body that exempts a request
-     * from cloud AI usage preflight (for example, an all-local consult that
-     * dispatches no cloud model).
-     */
-    skipUsageForBody?: (body: unknown) => boolean;
     featureAccess?: FeatureAccessRequirement;
     /** Finite synchronous work; streaming and queued execution need their own lifetimes. */
     actionAdmission?: { type: "handler"; actionKind: PeriodActionKind };

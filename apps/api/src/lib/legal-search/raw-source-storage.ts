@@ -13,6 +13,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawStoredRaw,
@@ -43,6 +44,7 @@ import {
 } from "@/api/lib/s3";
 import { copyObject, S3PresignError } from "@/api/lib/s3-presign";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
 export {
   rawDocumentPrefix,
@@ -423,6 +425,31 @@ export const legacyCaseLawRawPrefix = (sourceId: string): string =>
 export const isLegacyCaseLawRawKey = (key: string, sourceId: string): boolean =>
   key.startsWith(legacyCaseLawRawPrefix(sourceId)) &&
   SHA256_HEX.test(key.slice(legacyCaseLawRawPrefix(sourceId).length));
+
+const UUID_PATTERN = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const CASE_LAW_RAW_PAYLOAD_KEY = new RegExp(
+  `^${rawDocumentPayloadKey(
+    {
+      family: RAW_SOURCE_FAMILY.CASE_LAW,
+      sourceId: UUID_PATTERN,
+      documentId: `(?<documentId>${UUID_PATTERN})`,
+    },
+    "[0-9a-f]{64}",
+  )}$`,
+  "u",
+);
+
+/**
+ * The decision whose prefix a payload's key lies under, whatever its source;
+ * null for a key of any other form. A file a payload names is another form:
+ * no row points at one.
+ */
+export const caseLawRawPayloadOwnerId = (
+  key: string,
+): SafeId<"caseLawDecision"> | null => {
+  const id = CASE_LAW_RAW_PAYLOAD_KEY.exec(key)?.groups?.["documentId"];
+  return id === undefined ? null : brandPersistedCaseLawDecisionId(id);
+};
 
 export const classifyCaseLawRawKey = (
   key: string,

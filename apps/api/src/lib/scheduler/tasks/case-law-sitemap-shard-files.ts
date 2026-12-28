@@ -15,6 +15,8 @@ import type { Transaction } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import type { SafeId } from "@/api/lib/branded-types";
+import { SITEMAP_SHARD_BUILDS } from "@/api/lib/case-law/sitemap-shard-file";
+import type { SitemapShardBuilds } from "@/api/lib/case-law/sitemap-shard-file";
 import {
   planCaseLawSitemapShardFileRenders,
   renderCaseLawSitemapShardFile,
@@ -57,6 +59,8 @@ const BATCH_START_RESERVE_MS = 10_000;
 const SITEMAP_SHARD_FILE_LANE_WAIT_MS = 5000;
 
 type SitemapShardFileTaskOptions = {
+  /** The builds whose stored files may answer; see `SITEMAP_SHARD_BUILDS`. */
+  builds?: SitemapShardBuilds;
   createRuntime?: typeof createScriptBackfillRuntime;
   clock?: () => number;
   /** The idle timeout of the pool the run draws from; see `sitemapRefreshBudget`. */
@@ -293,6 +297,23 @@ type RenderLoopEnd = { type: "ended" | "quiet"; stop: RunStop };
 const putsShardLast = (render: SitemapShardFileRender): boolean =>
   render.outcome === "timedOut" || render.outcome === "stopped";
 
+/**
+ * One shard per transaction, which the governor paces. A render reads one
+ * range as the refresh counts one: under the same statement budget, which
+ * outlasts the shard read's own deadline so a cold range still renders.
+ */
+const renderBatchConfig = (poolIdleTimeoutS: number) => {
+  const { lockTimeoutMs, statementTimeoutMs } =
+    sitemapRefreshBudget(poolIdleTimeoutS);
+  return {
+    ...loadGateHealthConfig(),
+    minSize: 1,
+    maxSize: 1,
+    batchStatementTimeoutMs: statementTimeoutMs,
+    batchLockTimeoutMs: lockTimeoutMs,
+  };
+};
+
 /** What a run counts besides the files it writes. */
 const emptyRunTotals = () => ({
   plans: 0,
@@ -301,6 +322,11 @@ const emptyRunTotals = () => ({
   timedOut: 0,
   deleted: 0,
 });
+
+/** Files a run wrote, for every reason. */
+const writtenFileCount = (
+  written: ReadonlyMap<SitemapShardFileCandidate["reason"], number>,
+): number => [...written.values()].reduce((total, count) => total + count, 0);
 
 /** Log what a run did, and fail it when a shard's render failed. */
 const reportRun = ({
@@ -322,6 +348,7 @@ const reportRun = ({
     "caseLawSitemap.filePlans": totals.plans,
     "caseLawSitemap.filesMissing": written.get("missing") ?? 0,
     "caseLawSitemap.filesStale": written.get("stale") ?? 0,
+    "caseLawSitemap.filesOutdated": written.get("outdated") ?? 0,
     "caseLawSitemap.filesAged": written.get("aged") ?? 0,
     "caseLawSitemap.filesSuperseded": totals.superseded,
     "caseLawSitemap.filesDeleted": totals.deleted,
@@ -331,10 +358,7 @@ const reportRun = ({
     "caseLawSitemap.filesDeferred": deferredCount,
     "caseLawSitemap.fileRenderStop": stop,
   });
-  const writtenCount =
-    (written.get("missing") ?? 0) +
-    (written.get("stale") ?? 0) +
-    (written.get("aged") ?? 0);
+  const writtenCount = writtenFileCount(written);
   const firstFailure = failed.at(0);
   if (firstFailure !== undefined) {
     const madeProgressBeforeTimeout =
@@ -394,10 +418,7 @@ const recordRunAudit = async ({
       await recordSystemAudit(db, "system:case-law-sitemap-files", {
         subject: runId,
         counts: {
-          written: [...written.values()].reduce(
-            (total, count) => total + count,
-            0,
-          ),
+          written: writtenFileCount(written),
           deleted,
         },
       }),
@@ -440,10 +461,10 @@ const settleRunAudit = ({
 /**
  * Render the public case-law sitemap files for at most
  * `SITEMAP_SHARD_FILE_RUN_BUDGET_MS` (`lib/case-law/sitemap-shard-files.ts`):
- * shards with no file first, then files rendered for another state of their
- * shard, then files past their age. A plan names the next shards, and each is
- * rendered in a governed transaction of its own that holds no shard row while
- * it reads. A backlog, the first fill included, drains over consecutive
+ * shards with no file first, then files that may not be served, then files an
+ * earlier build stored, which answer meanwhile, then files past their age. A
+ * plan names the next shards, and each is rendered in a governed transaction
+ * of its own that holds no shard row while it reads. A backlog, the first fill included, drains over consecutive
  * minutely runs; the run never asks for a continuation. A run the schema lane
  * refuses, the governor holds, or a lock wait stops ends early and the next
  * one resumes.
@@ -462,6 +483,7 @@ const settleRunAudit = ({
  */
 export const createCaseLawSitemapShardFilesTask =
   ({
+    builds = SITEMAP_SHARD_BUILDS,
     createRuntime = createScriptBackfillRuntime,
     clock = () => performance.now(),
     poolIdleTimeoutS = envBase.DATABASE_POOL_IDLE_TIMEOUT_S,
@@ -480,28 +502,15 @@ export const createCaseLawSitemapShardFilesTask =
       signal,
       runBudgetSignal(SITEMAP_SHARD_FILE_RUN_BUDGET_MS),
     ]);
-    // A render reads one range as the refresh counts one: under the same
-    // statement budget, which outlasts the shard read's own deadline so a
-    // cold range still renders.
-    const { lockTimeoutMs, statementTimeoutMs } =
-      sitemapRefreshBudget(poolIdleTimeoutS);
-    const healthConfig = loadGateHealthConfig();
     const runtime = createRuntime({
-      // Fill work: a shard with no current file is read live meanwhile, so
+      // Fill work: a shard with no servable file is read live meanwhile, so
       // the renderer yields the slot to refreshes whose readers wait on them.
       slotPriority: { kind: "backfill" },
       db: underCorpusSchemaLane(db, { signal: boundedSignal, laneSleep }),
       name: SCHEDULER_BACKFILL_IDS.sitemapFiles,
       tableName: "case_law_sitemap_shard_files",
       initialSize: 1,
-      config: {
-        ...healthConfig,
-        // One shard per transaction; the governor paces them.
-        minSize: 1,
-        maxSize: 1,
-        batchStatementTimeoutMs: statementTimeoutMs,
-        batchLockTimeoutMs: lockTimeoutMs,
-      },
+      config: renderBatchConfig(poolIdleTimeoutS),
       observeStatus: logSchedulerBackfillStatus,
       reporting: "changes",
     });
@@ -541,6 +550,7 @@ export const createCaseLawSitemapShardFilesTask =
             boundedSignal.throwIfAborted();
             const value: SitemapShardFilePlan =
               await planCaseLawSitemapShardFileRenders(tx, {
+                builds,
                 deferred: deferred.handedOn(cursor, logger),
                 limit: SITEMAP_SHARD_FILE_PLAN_LIMIT,
                 now: now(),

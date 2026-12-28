@@ -66,7 +66,7 @@ const withDirectory = async (
   client.setQueryData([...organizationAiClientAccessOptions(viewer).queryKey], {
     mode: "all_members",
     membersToDisconnect: 0,
-    allowedMemberIds: [],
+    allowedMemberIds: ["membership-member"],
   });
   client.setQueryData([...workspacesNavigationOptions(viewer).queryKey], {
     features: { timeBilling: false },
@@ -228,7 +228,7 @@ const withDirectory = async (
         toast.mock.calls.filter(
           ([notification]) => notification.type === "error",
         ),
-      ).toHaveLength(1);
+      ).toEqual([]);
     }
     expect(client.getQueryState(options.queryKey)?.fetchStatus).toBe(
       "fetching",
@@ -265,6 +265,19 @@ test.each(ORGANIZATION_ROLE_NAMES)(
           name: messages.common.actions,
         });
         expect(actions !== null).toBe(canManage);
+        const switches = within(row).queryAllByRole("switch", {
+          name: `Allow ${name} to connect AI assistants`,
+        });
+        expect(switches).toHaveLength(
+          (actor === "owner" || actor === "admin") &&
+            [
+              "Directory member",
+              "Directory intern",
+              "Directory external",
+            ].includes(name)
+            ? 1
+            : 0,
+        );
       }
     }),
 );
@@ -277,6 +290,48 @@ const selectedMemberRow = () => {
 
   return memberRow;
 };
+
+test("narrow member menus show access for eligible members only", async () => {
+  const matchMedia = window.matchMedia.bind(window);
+  window.matchMedia = () => matchMedia("(max-width: 1px)");
+  try {
+    await withDirectory("owner", async () => {
+      expect(
+        screen.queryByRole("switch", { name: /connect AI assistants/u }),
+      ).toBeNull();
+      expect(
+        screen.getByText(
+          messages.settings.organization.aiClientsAllMembersMenuHint,
+        ),
+      ).toBeTruthy();
+      for (const [role, state] of [
+        ["member", "true"],
+        ["intern", "false"],
+        ["admin", null],
+      ] as const) {
+        const row = screen.getByText(`Directory ${role}`).closest("tr");
+        if (!row) {
+          throw new TypeError("Expected a member row");
+        }
+        const trigger = within(row).getByRole("button", {
+          name: messages.common.actions,
+        });
+        fireEvent.click(trigger);
+        const menu = within(await screen.findByRole("menu"));
+        const item = menu.queryByRole("menuitemcheckbox", {
+          name: "Can connect AI assistants",
+        });
+        expect(item?.getAttribute("aria-checked") ?? null).toBe(state);
+        fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+        await waitFor(() =>
+          expect(screen.queryByRole("menu") === null).toBe(true),
+        );
+      }
+    });
+  } finally {
+    window.matchMedia = matchMedia;
+  }
+});
 
 const openRemoval = async () => {
   fireEvent.click(
@@ -352,6 +407,7 @@ test.each([{ reply: "refused" }, { reply: "lost" }] as const)(
           expect(requests).toEqual([target]);
           expect(screen.getByRole("alertdialog").contains(confirm)).toBe(true);
           expect(memberRow.isConnected).toBe(true);
+          expect(await retry.findByRole("alert")).toBeTruthy();
           await act(async () => {
             fireEvent.click(confirm);
           });
@@ -413,6 +469,7 @@ test.each([{ reply: "lost" }, { reply: "interrupted" }] as const)(
             messages.organization.roles.member,
           );
           expect(confirm.isConnected).toBe(true);
+          expect(await dialog.findByRole("alert")).toBeTruthy();
           await act(async () => {
             fireEvent.click(confirm);
           });

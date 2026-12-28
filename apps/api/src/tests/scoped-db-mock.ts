@@ -15,21 +15,72 @@ import {
   legalHolds,
   libraryEditions,
   organizationSettings,
+  searchProjectionRepairQueue,
+  workspaces,
 } from "@/api/db/schema";
+import { withSnapshotRunner } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import { advisoryExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
-export const toSafeDbMock =
-  (scopedDb: ScopedDb): SafeDb =>
-  async <T>(
+const pgDialect = new PgDialect();
+
+const ISOLATION_QUERY = /current_setting\('transaction_isolation'\)/u;
+
+const statementText = (statement: SQLWrapper | string): string =>
+  typeof statement === "string"
+    ? statement
+    : pgDialect.sqlToQuery(statement.getSQL()).sql;
+
+/** The transaction with a snapshot's isolation; the double does the rest. */
+const inSnapshot = (transaction: Transaction): Transaction =>
+  new Proxy(transaction, {
+    get: (target, key) => {
+      if (key === "execute") {
+        return (statement: SQLWrapper | string): unknown =>
+          ISOLATION_QUERY.test(statementText(statement))
+            ? Promise.resolve([{ isolation: "repeatable read" }])
+            : target.execute(statement);
+      }
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== "function") {
+        return value;
+      }
+      if (key === "transaction") {
+        // A savepoint reads the snapshot of the transaction around it.
+        return async (run: (savepoint: Transaction) => Promise<unknown>) => {
+          const result: unknown = await Reflect.apply(value, target, [
+            async (savepoint: Transaction) => await run(inSnapshot(savepoint)),
+          ]);
+          return result;
+        };
+      }
+      return (...args: readonly unknown[]) => {
+        const result: unknown = Reflect.apply(value, target, args);
+        return result;
+      };
+    },
+  });
+
+/**
+ * The double has one transaction, so a snapshot read runs on it as well. Only
+ * that read is told it has a snapshot: a complete read opened any other way is
+ * refused here as it is in production.
+ */
+export const toSafeDbMock = (scopedDb: ScopedDb): SnapshotSafeDb => {
+  const safeDb: SafeDb = async <T>(
     callback: (transaction: Transaction) => Promise<T>,
     _retry?: SafeDbRetryConfig,
-  ) => {
-    const result = await Result.tryPromise(
-      async () => await scopedDb(callback),
-    );
-    return result;
-  };
+  ) => await Result.tryPromise(async () => await scopedDb(callback));
+  return withSnapshotRunner(
+    safeDb,
+    async (callback, retry) =>
+      await safeDb(
+        async (transaction) => await callback(inSnapshot(transaction)),
+        retry,
+      ),
+  );
+};
 
 /**
  * A transaction double with what a real transaction offers code that nests
@@ -76,6 +127,8 @@ type ScopedDbMockOptions = {
     entityVersion?: readonly string[];
     field?: readonly string[];
   };
+  /** Matters a write still finds active once it holds their locks. */
+  activeMatters?: readonly string[];
 };
 
 class FixtureQuery<TRow> extends QueryPromise<TRow[]> {
@@ -110,7 +163,7 @@ export const createSelectQueryMock = <TRow>(rows: TRow[]) => {
       limit,
       offset,
       for: async () => await Promise.resolve(rows),
-      orderBy: () => ({ limit, offset }),
+      orderBy: () => Object.assign(new FixtureQuery(rows), { limit, offset }),
     });
   type JoinedQuery = FixtureQuery<TRow> & {
     where: typeof where;
@@ -125,6 +178,18 @@ export const createSelectQueryMock = <TRow>(rows: TRow[]) => {
     });
   return { from };
 };
+
+/** The rows of a read of matters' status, or null when it reads another. */
+const matterStatusRows = (
+  columns: readonly unknown[],
+  activeMatters: ScopedDbMockOptions["activeMatters"],
+) =>
+  activeMatters !== undefined &&
+  columns.length === 2 &&
+  columns.includes(workspaces.id) &&
+  columns.includes(workspaces.status)
+    ? activeMatters.map((id) => ({ id, status: "active" }))
+    : null;
 
 const fixtureSelect =
   (tx: unknown, options?: ScopedDbMockOptions) => (selection: unknown) => {
@@ -224,6 +289,10 @@ const fixtureSelect =
         }
       }
     }
+    const matters = matterStatusRows(columns, options?.activeMatters);
+    if (matters !== null) {
+      return createSelectQueryMock(matters);
+    }
     if (
       options?.siblingRows !== undefined &&
       typeof selection === "object" &&
@@ -291,8 +360,6 @@ const fixtureSelect =
     return result;
   };
 
-const pgDialect = new PgDialect();
-
 // The legal-hold organization fence (see lockLegalHoldOrganizations) takes an
 // advisory lock per organization. The double holds no locks and no holds, so
 // it answers the fence itself; every other statement reaches the test's own
@@ -305,19 +372,26 @@ const LEGAL_HOLD_ORGANIZATION_FENCE =
 // so it answers that the message is admitted.
 const MEMBER_MESSAGE_ADMISSION = /^\s*WITH awaiting AS \(/u;
 
+// A chat's row is locked in one statement that takes the hold fence first
+// (`lockChatThreadWithLegalHoldFence`); the double finds the row.
+const CHAT_THREAD_WITH_LEGAL_HOLD_FENCE =
+  /^\s*WITH fence AS MATERIALIZED \(SELECT pg_advisory_xact_lock_shared\(/u;
+
 const executeWithLegalHoldFence = async (
   tx: unknown,
   statement: SQLWrapper | string,
 ): Promise<unknown> => {
-  const text =
-    typeof statement === "string"
-      ? statement
-      : pgDialect.sqlToQuery(statement.getSQL()).sql;
+  const text = statementText(statement);
   if (LEGAL_HOLD_ORGANIZATION_FENCE.test(text)) {
     return [];
   }
+  if (CHAT_THREAD_WITH_LEGAL_HOLD_FENCE.test(text)) {
+    return [{ id: "locked-chat-thread" }];
+  }
   if (MEMBER_MESSAGE_ADMISSION.test(text)) {
-    return [{ awaiting: false, queued: false, released: false }];
+    return [
+      { awaiting: false, queued: false, released: false, same_id: false },
+    ];
   }
   if (
     typeof tx !== "object" ||
@@ -333,6 +407,62 @@ const executeWithLegalHoldFence = async (
   const result: unknown = await Reflect.apply(tx.execute, tx, [statement]);
   return result;
 };
+
+// A write marks what search has to rebuild in its own transaction
+// (`enqueue*SearchRepairs`). The double keeps no queue, so it takes the mark
+// itself unless the test's insert answers it.
+const withSearchMarks = (tx: unknown) => {
+  if (
+    typeof tx !== "object" ||
+    tx === null ||
+    !("insert" in tx) ||
+    typeof tx.insert !== "function"
+  ) {
+    return {};
+  }
+  const { insert } = tx;
+  return {
+    insert: (table: unknown): unknown => {
+      const answer: unknown = Reflect.apply(insert, tx, [table]);
+      const answersMark =
+        typeof answer === "object" && answer !== null && "select" in answer;
+      return table === searchProjectionRepairQueue && !answersMark
+        ? {
+            select: () => ({
+              onConflictDoUpdate: async () => await Promise.resolve(),
+            }),
+          }
+        : answer;
+    },
+  };
+};
+
+/** What the real builder offers after `with`, all of it. */
+const STATEMENTS_AFTER_WITH = {
+  delete: true,
+  insert: true,
+  select: true,
+  selectDistinct: true,
+  selectDistinctOn: true,
+  update: true,
+} as const satisfies Record<keyof ReturnType<Transaction["with"]>, true>;
+
+/**
+ * A statement can carry a common table, as the search mark of a chat does:
+ * `tx.with(mark).update(...)`. The statements after `with` are the double's
+ * own, so a test's answer to a statement holds with a common table and
+ * without one. A test that scripts `$with` and `with` keeps its script.
+ */
+const withCommonTables = <Members extends Record<string, unknown>>(
+  members: Members,
+) => ({
+  $with: () => ({ as: (query: unknown) => query }),
+  with: () =>
+    Object.fromEntries(
+      Object.entries(members).filter(([name]) => name in STATEMENTS_AFTER_WITH),
+    ),
+  ...members,
+});
 
 export const createScopedDbMock = (
   tx: unknown,
@@ -359,7 +489,7 @@ export const createScopedDbMock = (
       providedQuery.documentProcessingRuns !== null
         ? providedQuery.documentProcessingRuns
         : {};
-    const transaction = {
+    const transaction = withCommonTables({
       ...(options?.authorizedWorkspaceIds === undefined
         ? {}
         : {
@@ -371,6 +501,7 @@ export const createScopedDbMock = (
       ...(typeof tx === "object" && tx !== null ? tx : {}),
       execute: async (statement: SQLWrapper | string): Promise<unknown> =>
         await executeWithLegalHoldFence(tx, statement),
+      ...withSearchMarks(tx),
       query: {
         ...providedQuery,
         documentProcessingRuns: {
@@ -379,7 +510,7 @@ export const createScopedDbMock = (
         },
       },
       select: fixtureSelect(tx, options),
-    };
+    });
     return await callback(transactionDouble(transaction));
   };
 

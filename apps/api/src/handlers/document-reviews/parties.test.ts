@@ -1,81 +1,63 @@
 /**
- * The launcher's first-screen call: a document version that already has a
- * cached party detection answers from that row alone, with no model call and
- * no write; a version that does not reaches the model, and a provider failure
- * there answers with the status that names it rather than an opaque 500.
+ * The launcher's first screen: the parties of a stored document version are
+ * read by the model once, on request, and answered from their row afterwards.
+ * Whatever fails on the way leaves no row that would answer later calls.
  */
 
 import { Result } from "better-result";
-import { describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
+import { eq } from "drizzle-orm";
 
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
 
 import {
   documentReviewParties,
-  entities,
   entityVersions,
-  fields,
   workspaces,
 } from "@/api/db/schema";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId } from "@/api/lib/branded-types";
+import { REVIEW_PARTIES_PROMPT_VERSION } from "@/api/lib/document-review/parties";
 import type { detectReviewParties } from "@/api/lib/document-review/parties";
 import type { fetchAndPrepareReviewFiles } from "@/api/lib/document-review/prepare-review-files";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
+import { memberSafeDb } from "@/api/tests/helpers/application-role-db";
 import {
   createTestHandlerContext,
-  createTestOrgAISettingsGetter,
   NO_AUDIT,
+  NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import {
   modelStepFailure,
   PROVIDER_FAILURE_CASES,
 } from "@/api/tests/helpers/provider-failure-cases";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-import reviewParties, { createReviewParties } from "./parties";
+import { createReviewParties } from "./parties";
 
-type ReviewPartiesCtx = Parameters<typeof reviewParties.handler>[0];
-
-const WORKSPACE_ID = toSafeId<"workspace">(
-  "00000000-0000-0000-0000-000000000001",
-);
-const ENTITY_ID = toSafeId<"entity">("00000000-0000-0000-0000-000000000002");
-const ENTITY_VERSION_ID = toSafeId<"entityVersion">(
-  "00000000-0000-0000-0000-000000000003",
-);
-const FIELD_ID = toSafeId<"field">("00000000-0000-0000-0000-000000000004");
-const USER_ID = toSafeId<"user">("user_01JQ8Z3W6R5K2N4P7T9V1X3Y5A");
-
-const fileContent = {
-  version: 1 as const,
-  type: "file" as const,
-  id: "00000000-0000-0000-0000-000000000005",
-  fileName: "agreement.docx",
-  mimeType: DOCX_MIME_TYPE,
-  sizeBytes: 1024,
-  encrypted: false,
-  sha256Hex: "a".repeat(64),
-  pdfFileId: null,
-};
-
-const entityRow = {
-  id: ENTITY_ID,
-  workspaceId: WORKSPACE_ID,
-  currentVersion: {
-    id: ENTITY_VERSION_ID,
-    fields: [{ id: FIELD_ID, content: fileContent }],
-  },
-};
-
-const cachedParties = [
+const PARTIES = [
   { role: "Purchaser", name: "Example Holdings a.s." },
   { role: "Seller", name: null },
 ];
 
-/** A BYOK org whose `pdf` role resolves, so the availability guard passes. */
-const orgAIConfig = {
+/** An organization with its own key, whose model for documents resolves. */
+const OWN_KEY = {
   providers: [{ provider: "openai", apiKey: "test-api-key" }],
   overrideModels: {
     chat: { provider: "openai", modelId: "gpt-5.4-mini" },
@@ -86,242 +68,212 @@ const orgAIConfig = {
   decision: null,
 } satisfies OrgAIConfig;
 
-const createHarness = ({
-  cachedRows = [{ parties: cachedParties }],
-  invalidation,
-  mode = "detect",
-}: {
-  cachedRows?: { parties: typeof cachedParties }[];
-  mode?: "cached" | "detect";
-  invalidation?: "workspace" | "version";
-} = {}) => {
-  let insertCalled = false;
-  let invalidated = false;
-  const writtenTables: unknown[] = [];
-  const { safeDb, scopedDb } = createScopedDbMock({
-    query: {
-      entities: { findMany: async () => [entityRow] },
-    },
-    select: () => ({
-      from: (table: unknown) => {
-        let result: unknown[];
-        if (table === entities) {
-          result = [{ id: ENTITY_ID }];
-        } else if (table === fields) {
-          result = [{ id: FIELD_ID }];
-        } else if (table === documentReviewParties) {
-          result = cachedRows;
-        } else if (
-          table === workspaces &&
-          !(invalidated && invalidation === "workspace")
-        ) {
-          result = [{ id: WORKSPACE_ID }];
-        } else if (
-          table === entityVersions &&
-          !(invalidated && invalidation === "version")
-        ) {
-          result = [{ id: ENTITY_VERSION_ID }];
-        } else {
-          result = [];
-        }
-        return {
-          where: () => ({
-            limit: async () => result,
-            for: async () => result,
-          }),
-        };
-      },
-    }),
-    insert: (table: unknown) => {
-      writtenTables.push(table);
-      insertCalled = true;
-      return {
-        values: ({ parties }: { parties: typeof cachedParties }) => ({
-          onConflictDoUpdate: async () => {
-            cachedRows.splice(0, cachedRows.length, { parties });
-          },
-        }),
-      };
-    },
-  });
+let database: TestDatabase;
+let ids: TestIds;
 
-  const context = createTestHandlerContext<ReviewPartiesCtx>({
-    audit: NO_AUDIT,
-    body: { mode, target: { entityId: ENTITY_ID, fileFieldId: FIELD_ID } },
-    workspaceId: WORKSPACE_ID,
-    safeDb,
-    scopedDb,
-    session: {
-      activeOrganizationId: toSafeId<"organization">("org_test_parties"),
-    },
-    user: { id: USER_ID },
-    orgAIConfig,
-  });
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
 
-  return {
-    context,
-    insertCalled: () => insertCalled,
-    writtenTables,
-    invalidate: () => {
-      invalidated = true;
-    },
-  };
+beforeEach(async () => {
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+});
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+type AskOptions = {
+  mode: "cached" | "detect";
+  /** What the model answers, after whatever happens meanwhile. */
+  detect?: () => Promise<Awaited<ReturnType<typeof detectReviewParties>>>;
+  /** Runs while the file is read from storage. */
+  whileReading?: () => void;
+  orgAIConfig?: OrgAIConfig | null;
 };
 
-/** A prepared DOCX target: the detection fake never reads it. */
-const prepareReviewFilesFake = asTestRaw<typeof fetchAndPrepareReviewFiles>(
-  async () => await Promise.resolve([{ kind: "docx" }]),
-);
-
-const partiesFailingWith = (cause: unknown): typeof detectReviewParties =>
-  asTestRaw<typeof detectReviewParties>(
-    async () => await Promise.resolve(Result.err(modelStepFailure(cause))),
+/** Asks for the parties of the matter's document; counts what it cost. */
+const ask = async ({
+  mode,
+  detect = async () => await Promise.resolve(Result.ok(PARTIES)),
+  whileReading,
+  orgAIConfig = OWN_KEY,
+}: AskOptions) => {
+  const cost = { filesRead: 0, modelCalls: 0 };
+  const handler = createReviewParties({
+    detectParties: async () => {
+      cost.modelCalls += 1;
+      return await detect();
+    },
+    prepareReviewFiles: asTestRaw<typeof fetchAndPrepareReviewFiles>(
+      async () => {
+        cost.filesRead += 1;
+        whileReading?.();
+        return await Promise.resolve([{ kind: "docx" }]);
+      },
+    ),
+  });
+  const answer: unknown = await handler.handler(
+    createTestHandlerContext<Parameters<typeof handler.handler>[0]>({
+      audit: NO_AUDIT,
+      body: {
+        mode,
+        target: { entityId: ids.entityA1, fileFieldId: ids.fileFieldA1 },
+      },
+      orgAIConfig,
+      orgAIConfigStatus:
+        orgAIConfig === null
+          ? ORG_AI_CONFIG_STATUS.ownKeyRequired
+          : ORG_AI_CONFIG_STATUS.ok,
+      safeDb: memberSafeDb(database, {
+        organizationId: ids.orgA,
+        workspaceIds: [ids.wsA1],
+        userId: ids.userA1,
+      }),
+      scopedDb: NO_DB,
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      workspaceId: ids.wsA1,
+    }),
   );
+  return { answer, ...cost };
+};
 
-describe("reviewParties", () => {
-  test("cached miss skips model, file preparation, and usage admission", async () => {
-    const harness = createHarness({
-      cachedRows: [],
-      mode: "cached",
+const storedParties = async () =>
+  await database
+    .select({
+      workspaceId: documentReviewParties.workspaceId,
+      entityVersionId: documentReviewParties.entityVersionId,
+      promptVersion: documentReviewParties.promptVersion,
+      parties: documentReviewParties.parties,
+    })
+    .from(documentReviewParties)
+    .where(eq(documentReviewParties.organizationId, ids.orgA));
+
+const detected = () => ({
+  type: "cached",
+  entityVersionId: ids.entityVersionA1,
+  parties: PARTIES,
+});
+const stored = () => ({
+  workspaceId: ids.wsA1,
+  entityVersionId: ids.entityVersionA1,
+  promptVersion: REVIEW_PARTIES_PROMPT_VERSION,
+  parties: PARTIES,
+});
+const NOTHING_SPENT = { filesRead: 0, modelCalls: 0 };
+
+test("the model reads a version once, on request; afterwards its stored parties answer", async () => {
+  // Asking what is stored needs no model, not even an available one.
+  expect(await ask({ mode: "cached", orgAIConfig: null })).toEqual({
+    answer: { type: "not-detected", entityVersionId: ids.entityVersionA1 },
+    ...NOTHING_SPENT,
+  });
+  expect(await storedParties()).toEqual([]);
+
+  expect(await ask({ mode: "detect" })).toEqual({
+    answer: detected(),
+    filesRead: 1,
+    modelCalls: 1,
+  });
+  expect(await storedParties()).toEqual([stored()]);
+
+  for (const mode of ["cached", "detect"] as const) {
+    expect(await ask({ mode, orgAIConfig: null })).toEqual({
+      answer: detected(),
+      ...NOTHING_SPENT,
     });
-    const { insertCalled, writtenTables } = harness;
-    // A cached read must work even when model admission is unavailable.
-    const context = {
-      ...harness.context,
-      getOrgAISettings: mock(
-        createTestOrgAISettingsGetter({
-          orgAIConfig: null,
-          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ownKeyRequired,
-        }),
-      ),
-    };
-    let modelCalls = 0;
-    let fileCalls = 0;
-    const handler = createReviewParties({
-      detectParties: asTestRaw<typeof detectReviewParties>(async () => {
-        modelCalls += 1;
-        return await Promise.resolve(Result.ok(cachedParties));
-      }),
-      prepareReviewFiles: asTestRaw<typeof fetchAndPrepareReviewFiles>(
-        async () => {
-          fileCalls += 1;
-          return await Promise.resolve([]);
-        },
-      ),
-    });
-    expect(await handler.handler(context)).toEqual({
-      type: "not-detected",
-      entityVersionId: ENTITY_VERSION_ID,
-    });
-    expect(context.getOrgAISettings).not.toHaveBeenCalled();
-    expect(modelCalls).toBe(0);
-    expect(fileCalls).toBe(0);
-    expect(writtenTables).toEqual([]);
-    expect(insertCalled()).toBe(false);
+  }
+});
+
+test("parties read with an earlier prompt are read again and replaced", async () => {
+  await database.insert(documentReviewParties).values({
+    ...stored(),
+    id: createSafeId<"documentReviewParty">(),
+    organizationId: ids.orgA,
+    entityId: ids.entityA1,
+    promptVersion: REVIEW_PARTIES_PROMPT_VERSION - 1,
+    parties: [{ role: "Party", name: null }],
   });
 
-  test("explicit detection caches once for subsequent cached and detect requests", async () => {
-    const { context } = createHarness({ cachedRows: [] });
-    let modelCalls = 0;
-    const handler = createReviewParties({
-      detectParties: asTestRaw<typeof detectReviewParties>(async () => {
-        modelCalls += 1;
-        return await Promise.resolve(Result.ok(cachedParties));
-      }),
-      prepareReviewFiles: prepareReviewFilesFake,
+  expect(await ask({ mode: "cached" })).toMatchObject({
+    answer: { type: "not-detected" },
+  });
+  expect(await ask({ mode: "detect" })).toMatchObject({
+    answer: detected(),
+    modelCalls: 1,
+  });
+  expect(await storedParties()).toEqual([stored()]);
+});
+
+describe("nothing is stored", () => {
+  test.each([
+    {
+      gone: "the matter is being deleted",
+      remove: async () =>
+        await database
+          .update(workspaces)
+          .set({ status: "deleting" })
+          .where(eq(workspaces.id, ids.wsA1)),
+    },
+    {
+      gone: "the version was deleted",
+      remove: async () =>
+        await database
+          .update(entityVersions)
+          .set({ deletedAt: new Date("2026-03-02T09:00:00Z") })
+          .where(eq(entityVersions.id, ids.entityVersionA1)),
+    },
+  ])("when $gone while the model reads", async ({ remove }) => {
+    const { answer, modelCalls } = await ask({
+      mode: "detect",
+      detect: async () => {
+        await remove();
+        return Result.ok(PARTIES);
+      },
     });
-    const answer = {
-      type: "cached",
-      entityVersionId: ENTITY_VERSION_ID,
-      parties: cachedParties,
-    } as const;
-    expect(await handler.handler(context)).toEqual(answer);
-    context.body.mode = "cached";
-    expect(await handler.handler(context)).toEqual(answer);
-    context.body.mode = "detect";
-    expect(await handler.handler(context)).toEqual(answer);
     expect(modelCalls).toBe(1);
+    expect(answer).toEqual({
+      code: 404,
+      response: { message: "Document review target is no longer available" },
+    });
+    expect(await storedParties()).toEqual([]);
   });
 
-  test("answers from the cached row without a model call or a write", async () => {
-    const { context, insertCalled } = createHarness();
-
-    const result = await reviewParties.handler(context);
-
-    expect(result).toEqual({
-      type: "cached",
-      entityVersionId: ENTITY_VERSION_ID,
-      parties: cachedParties,
-    });
-    expect(insertCalled()).toBe(false);
-  });
-
-  test("persists detected parties when the target remains available", async () => {
-    const { context, insertCalled } = createHarness({
-      cachedRows: [],
-    });
-    const handler = createReviewParties({
-      detectParties: asTestRaw<typeof detectReviewParties>(
-        async () => await Promise.resolve(Result.ok(cachedParties)),
-      ),
-      prepareReviewFiles: prepareReviewFilesFake,
-    });
-
-    const result = await handler.handler(context);
-
-    expect(result).toEqual({
-      type: "cached",
-      entityVersionId: ENTITY_VERSION_ID,
-      parties: cachedParties,
-    });
-    expect(insertCalled()).toBe(true);
-  });
-
-  for (const unavailable of ["workspace", "version"] as const) {
-    test(`returns 404 when ${unavailable} wins during detection`, async () => {
-      const { context, insertCalled, invalidate } = createHarness({
-        cachedRows: [],
-        invalidation: unavailable,
-      });
-      const handler = createReviewParties({
-        detectParties: asTestRaw<typeof detectReviewParties>(async () => {
-          invalidate();
-          return await Promise.resolve(Result.ok(cachedParties));
+  test("and no model asked once reading the file took all of the time", async () => {
+    const startedAt = 1000;
+    const clock = spyOn(performance, "now").mockReturnValue(startedAt);
+    try {
+      expect(
+        await ask({
+          mode: "detect",
+          whileReading: () => {
+            clock.mockReturnValue(startedAt + REQUEST_WORK_LIMIT_MS);
+          },
         }),
-        prepareReviewFiles: prepareReviewFilesFake,
+      ).toMatchObject({
+        answer: { code: 503, response: { code: REQUEST_OUT_OF_TIME_CODE } },
+        filesRead: 1,
+        modelCalls: 0,
       });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(await storedParties()).toEqual([]);
+  });
 
-      const result = await handler.handler(context);
-
-      if (!("code" in result)) {
-        throw new Error("Expected target-unavailable response");
-      }
-      expect(result.code).toBe(404);
-      expect(result.response).toMatchObject({
-        message: "Document review target is no longer available",
+  test.each([...PROVIDER_FAILURE_CASES])(
+    "after $name, which the answer names",
+    async ({ cause, message, status }) => {
+      const { answer } = await ask({
+        mode: "detect",
+        detect: async () =>
+          await Promise.resolve(Result.err(modelStepFailure(cause))),
       });
-      expect(insertCalled()).toBe(false);
-    });
-  }
-
-  for (const { cause, message, name, status } of PROVIDER_FAILURE_CASES) {
-    test(`answers ${name} with the status that names it`, async () => {
-      const { context, insertCalled } = createHarness({ cachedRows: [] });
-      const handler = createReviewParties({
-        detectParties: partiesFailingWith(cause),
-        prepareReviewFiles: prepareReviewFilesFake,
-      });
-
-      const result = await handler.handler(context);
-
-      if (!("code" in result)) {
-        throw new Error("Expected the provider failure to return a status");
-      }
-      expect(result.code).toBe(status);
-      expect(result.response).toMatchObject({ message });
-      // A failed detection has nothing to cache: the row would answer every
-      // later call for this version with a result no model produced.
-      expect(insertCalled()).toBe(false);
-    });
-  }
+      expect(answer).toMatchObject({ code: status, response: { message } });
+      expect(await storedParties()).toEqual([]);
+    },
+  );
 });

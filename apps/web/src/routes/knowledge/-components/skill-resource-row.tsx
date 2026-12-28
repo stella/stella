@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { SkillState } from "@stll/api-contract";
 import { isKnownBinaryResourcePath } from "@stll/skills/format";
 import {
   AlertDialog,
@@ -39,12 +40,19 @@ import { downloadFile } from "@/lib/utils";
 import type { SkillPathMove } from "./skill-tree-paths.logic";
 
 export const downloadSkillArchive = async (
-  skillId: string,
-  selection: Parameters<ResourceOperations["archive"]>[0],
+  {
+    selection,
+    skillId,
+    state,
+  }: Pick<ResourceOperations, "skillId" | "state"> & {
+    selection: Parameters<ResourceOperations["archive"]>[0];
+  },
   fallback: string,
 ) => {
   const result = await fetchAuthenticatedDownload({
-    url: apiUrl(`/skills/${encodeURIComponent(skillId)}/resources/archive`),
+    url: apiUrl(
+      `/skills/${encodeURIComponent(skillId)}/resources/archive?state=${state}`,
+    ),
     jsonBody: selection,
   });
   if (Result.isError(result)) {
@@ -57,8 +65,39 @@ export const downloadSkillArchive = async (
   );
 };
 
+/** Saves the file as it was given to the skill. */
+export const downloadSkillFile = async (
+  {
+    fileName,
+    id,
+    skillId,
+    state,
+  }: Pick<ResourceOperations, "skillId" | "state"> & {
+    fileName: string;
+    id: string;
+  },
+  fallback: string,
+) => {
+  const query = new URLSearchParams({ resourceId: id, state });
+  const result = await fetchAuthenticatedDownload({
+    url: apiUrl(
+      `/skills/${encodeURIComponent(skillId)}/resources/download?${query.toString()}`,
+    ),
+  });
+  if (Result.isError(result)) {
+    notifyUserError(result.error, fallback);
+    return;
+  }
+  downloadFile(
+    result.value.blob,
+    getExportFileName(result.value.contentDisposition) ?? fileName,
+  );
+};
+
 export type ResourceOperations = {
   skillId: string;
+  /** The copy on screen is the one downloaded. */
+  state: SkillState;
   upload: (files: readonly File[], folder: string) => void;
   replace: (path: string, file: File) => void;
   move: (files: SkillPathMove[], folders: SkillPathMove[]) => void;
@@ -101,7 +140,7 @@ export function SkillResourceRow({
   children,
 }: Props) {
   const t = useTranslations();
-  const { skillId, replace, upload, replacing } = operations;
+  const { skillId, state, replace, upload, replacing } = operations;
   const folder = node.kind === "folder";
   const canReplace =
     !folder && editable && !hasOriginal && !isKnownBinaryResourcePath(path);
@@ -169,25 +208,11 @@ export function SkillResourceRow({
     return row;
   }
 
-  const download = async () => {
-    const query = new URLSearchParams({ resourceId: node.id });
-    const result = await fetchAuthenticatedDownload({
-      url: apiUrl(
-        `/skills/${encodeURIComponent(skillId)}/resources/download?${query.toString()}`,
-      ),
-    });
-    if (Result.isError(result)) {
-      notifyUserError(
-        result.error,
-        t("knowledge.agentSkills.resourceDownloadFailed"),
-      );
-      return;
-    }
-    downloadFile(
-      result.value.blob,
-      getExportFileName(result.value.contentDisposition) ?? node.name,
+  const download = async () =>
+    await downloadSkillFile(
+      { fileName: node.name, id: node.id, skillId, state },
+      t("knowledge.agentSkills.resourceDownloadFailed"),
     );
-  };
   const actions: EntityAction[] = [];
   if (containsSkillFile(node)) {
     actions.push({

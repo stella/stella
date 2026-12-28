@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
+
 import {
   authorizeRateCardOwner,
   rateCardOwnerVariants,
@@ -10,7 +12,6 @@ import {
 } from "@/api/handlers/rates/list";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { RATE_CARD_READ_PERMISSION } from "@/api/lib/billing/rate-table-owner";
 
 const config = {
   effect: "unverified",

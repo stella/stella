@@ -23,7 +23,8 @@ describe("prompt slash list ordering", () => {
       scope: "built-in",
     });
     const commandItems: SlashItem[] = getReservedChatCommands({
-      hasPersistedThread: false,
+      hasSentMessages: false,
+      hasSentOrQueuedMessages: false,
     }).map((command) => ({ kind: "command", command }));
     const privatePrompt = promptItem({
       id: "private-draft",
@@ -80,6 +81,7 @@ const skillItem = ({ id, name, scope }: SkillItemInput): SlashItem => ({
   kind: "skill",
   skill: {
     description: `${name} description`,
+    icon: "cap",
     id,
     name,
     scope,

@@ -4,6 +4,7 @@ import {
   BUSINESS_REGISTRY_SLUGS,
   STELLA_API_VERSION_PREFIX,
 } from "@stll/api-contract";
+import { DESKTOP_ACCOUNT_POLICY } from "@stll/api-contract/desktop-registry";
 
 import { DESKTOP_REGISTRY_KEY_PREFIX } from "@/api/lib/business-registries/desktop/config";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -17,7 +18,7 @@ export const DESKTOP_REGISTRY_REQUEST_AUTHORIZATION_PREFIX = `Bearer ${DESKTOP_R
 export const DESKTOP_REGISTRY_REQUEST_AUTHORIZATION_MAX_LENGTH = 256;
 export const DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE = {
   status: 401,
-  body: { message: "Reconnect desktop to your account" },
+  body: { message: DESKTOP_ACCOUNT_POLICY.credentialRefusedMessage },
 } as const;
 
 const registry = v.picklist(BUSINESS_REGISTRY_SLUGS);

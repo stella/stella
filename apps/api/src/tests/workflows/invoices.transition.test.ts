@@ -162,6 +162,7 @@ testRlsWriteWorkflow(
         replay: {
           code: 409,
           response: {
+            code: "invoice_transition_unavailable",
             message: "Cannot finalize invoice from its current status",
           },
         },

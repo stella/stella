@@ -4,12 +4,16 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
+import {
+  type CorpusIndexClient,
+  CorpusIndexError,
+} from "@/api/lib/legal-search/corpus-index-client";
+import { batchAnsweredBy } from "@/api/tests/helpers/aggregation-batch";
 
 import { readTermDecisionCounts } from "./search-relaxed";
 import { createSharedKeyedReads } from "./search-shared-keyed-reads";
 
-type Aggregate = Parameters<typeof readTermDecisionCounts>[0]["aggregate"];
+type Aggregate = CorpusIndexClient["aggregate"];
 
 /** An engine counting each query by its text, refusing the ones named. */
 const countingEngine = (refused: ReadonlySet<string>) => {
@@ -22,7 +26,7 @@ const countingEngine = (refused: ReadonlySet<string>) => {
     }
     return Result.ok({ decisions: { value: query.length * 7 } });
   };
-  return { aggregate, asked };
+  return { aggregateBatch: batchAnsweredBy(aggregate), asked };
 };
 
 const READ = {
@@ -68,7 +72,7 @@ describe("term decision counts shared by a call's phrasings", () => {
               outcomeOf(
                 await readTermDecisionCounts({
                   ...READ,
-                  aggregate: countingEngine(refused).aggregate,
+                  aggregateBatch: countingEngine(refused).aggregateBatch,
                   queries,
                 }),
               ),
@@ -84,7 +88,7 @@ describe("term decision counts shared by a call's phrasings", () => {
               outcomeOf(
                 await readTermDecisionCounts({
                   ...READ,
-                  aggregate: engine.aggregate,
+                  aggregateBatch: engine.aggregateBatch,
                   queries,
                   shared,
                   onShared: (counts) => {
@@ -119,7 +123,7 @@ describe("term decision counts shared by a call's phrasings", () => {
     const engine = countingEngine(new Set());
     const counts = await readTermDecisionCounts({
       ...READ,
-      aggregate: engine.aggregate,
+      aggregateBatch: engine.aggregateBatch,
       queries: ["text:a", "text:bb"],
     });
     expect(counts.unwrap()).toEqual([42, 49]);
@@ -139,7 +143,7 @@ describe("term decision counts shared by a call's phrasings", () => {
       await readTermDecisionCounts({
         ...READ,
         cluster: "q09",
-        aggregate: engine.aggregate,
+        aggregateBatch: engine.aggregateBatch,
         queries: ["text:a"],
         shared,
       });
@@ -147,7 +151,7 @@ describe("term decision counts shared by a call's phrasings", () => {
         ...READ,
         cluster: "q09",
         ...other,
-        aggregate: engine.aggregate,
+        aggregateBatch: engine.aggregateBatch,
         queries: ["text:a"],
         shared,
       });
@@ -175,14 +179,14 @@ describe("term decision counts shared by a call's phrasings", () => {
     let waiterShared = 0;
     const leader = readTermDecisionCounts({
       ...READ,
-      aggregate,
+      aggregateBatch: batchAnsweredBy(aggregate),
       signal: leaderStops.signal,
       queries: ["text:a"],
       shared,
     });
     const waiter = readTermDecisionCounts({
       ...READ,
-      aggregate,
+      aggregateBatch: batchAnsweredBy(aggregate),
       queries: ["text:a"],
       shared,
       onShared: (counts) => {

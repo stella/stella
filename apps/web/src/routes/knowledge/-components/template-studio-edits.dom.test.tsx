@@ -17,8 +17,12 @@ const { DocxEditor } = await import("@/components/docx/app-docx-editor");
 const { releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
-const { applyStudioChange, studioDirectives, suggestionChange } =
-  await import("./template-studio-edits");
+const {
+  applyStudioChange,
+  caretOutsideMarkers,
+  studioDirectives,
+  suggestionChange,
+} = await import("./template-studio-edits");
 const { buildReplacementSuggestions } =
   await import("./template-studio-suggestions");
 
@@ -252,86 +256,124 @@ test.each(["text", "field", "slot", "selection", "reopen"])(
   "a completed DOCX upload acknowledges only the serialized edit after a later %s change",
   async (change) => {
     const { editor, view } = await openEditor("Signed by {{party}}.");
-    const { defaultStudioField, useTemplateStudioStore } =
+    const { createTemplateStudio, defaultStudioField } =
       await import("./template-studio-store");
-    const studio = useTemplateStudioStore.getState();
-    const templateId = "engagement";
-    studio.init({ templateId, fields: [defaultStudioField("party")] });
-    try {
-      studio.markDirty();
-      const save = studio.beginSave(templateId) ?? panic("Missing studio save");
-      expect(studio.beginSave(templateId)).toBeNull();
-      const checkpoint = {
-        fields: useTemplateStudioStore.getState().fields,
-        document: view.state.doc,
-      };
-      const bytes = await act(async () => editor.save());
-      if (!bytes) {
-        panic("Missing saved DOCX");
+    const open = (path: string) =>
+      createTemplateStudio({
+        updatedAt: "2026-03-16T00:00:00.000Z",
+        templateId: "engagement",
+        fields: [defaultStudioField(path)],
+      });
+    const { getState } = open("party");
+    const studio = getState();
+    studio.markDirty();
+    const save = studio.beginSave() ?? panic("Missing studio save");
+    expect(studio.beginSave()).toBeNull();
+    const checkpoint = {
+      fields: getState().fields,
+      document: view.state.doc,
+    };
+    const bytes = await act(async () => editor.save());
+    if (!bytes) {
+      panic("Missing saved DOCX");
+    }
+    switch (change) {
+      case "text":
+        await act(async () => {
+          expect(
+            applyStudioChange({
+              editor,
+              view,
+              edits: [
+                { type: "text", range: { from: 1, to: 7 }, text: "Approved" },
+              ],
+            }),
+          ).toBe(true);
+        });
+        break;
+      case "field":
+        studio.upsertField("party", { aiAdapt: true });
+        break;
+      case "slot":
+        studio.setPendingSlotRename("link", "next", "previous");
+        break;
+      case "reopen": {
+        studio.abandonSave();
+        const reopened = open("other");
+        const next =
+          reopened.getState().beginSave() ?? panic("Missing new save");
+        expect(save.markSaved(checkpoint, view.state.doc)).toBe(false);
+        save.release();
+        expect(next.isCurrent()).toBe(true);
+        expect(reopened.getState().isDirty).toBe(false);
+        next.release();
+        return;
       }
-      switch (change) {
-        case "text":
-          await act(async () => {
-            expect(
-              applyStudioChange({
-                editor,
-                view,
-                edits: [
-                  { type: "text", range: { from: 1, to: 7 }, text: "Approved" },
-                ],
-              }),
-            ).toBe(true);
-          });
-          break;
-        case "field":
-          studio.upsertField("party", { aiAdapt: true });
-          break;
-        case "slot":
-          studio.setPendingSlotRename("link", "next", "previous");
-          break;
-        case "reopen": {
-          studio.reset(templateId);
-          studio.init({ templateId, fields: [defaultStudioField("other")] });
-          const next =
-            studio.beginSave(templateId) ?? panic("Missing new save");
-          expect(save.markSaved(checkpoint, view.state.doc)).toBe(false);
-          save.release();
-          expect(next.isCurrent()).toBe(true);
-          expect(useTemplateStudioStore.getState().isDirty).toBe(false);
-          next.release();
-          return;
-        }
-        case "selection":
-          studio.patchUi({ hasSelection: true });
-          break;
+      case "selection":
+        studio.patchUi({ hasSelection: true });
+        break;
+    }
+    const canLeave = save.markSaved(checkpoint, view.state.doc);
+    save.release();
+    expect(getState().isDirty).toBe(change !== "selection");
+    expect(canLeave).toBe(change === "selection");
+    if (change === "text") {
+      expect(view.state.doc.textContent).toContain("Approved");
+      const newer = await act(async () => editor.save());
+      if (!newer) {
+        panic("Missing updated DOCX");
       }
-      const canLeave = save.markSaved(checkpoint, view.state.doc);
-      save.release();
-      expect(useTemplateStudioStore.getState().isDirty).toBe(
-        change !== "selection",
+      await act(async () => editor.loadDocumentBuffer(bytes));
+      await waitFor(() =>
+        expect(editor.createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
+          "Signed by {{party}}.",
+        ),
       );
-      expect(canLeave).toBe(change === "selection");
-      if (change === "text") {
-        expect(view.state.doc.textContent).toContain("Approved");
-        const newer = await act(async () => editor.save());
-        if (!newer) {
-          panic("Missing updated DOCX");
-        }
-        await act(async () => editor.loadDocumentBuffer(bytes));
-        await waitFor(() =>
-          expect(editor.createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
-            "Signed by {{party}}.",
-          ),
-        );
-        await act(async () => editor.loadDocumentBuffer(newer));
-        await waitFor(() =>
-          expect(editor.createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
-            "Approved by {{party}}.",
-          ),
-        );
-      }
-    } finally {
-      studio.reset(templateId);
+      await act(async () => editor.loadDocumentBuffer(newer));
+      await waitFor(() =>
+        expect(editor.createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
+          "Approved by {{party}}.",
+        ),
+      );
     }
   },
 );
+
+test.each([
+  ["the next paragraph begins with a marker", "{{a}}\n{{b}} pays rent", "pays"],
+  ["markers follow each other", "{{a}}{{b}}{{c}} pays rent", "pays"],
+  ["only markers follow", "Rent of {{a}}\n{{b}}", "Rent of"],
+])(
+  "leaving a marker's settings opens no other marker when %s",
+  async (_, text, beside) => {
+    const { view } = await openEditor(text.replace("\n", ""));
+    const lineEnd = text.indexOf("\n");
+    const state =
+      lineEnd === -1
+        ? view.state
+        : view.state.apply(view.state.tr.split(lineEnd + 1));
+    expect(state.doc.childCount).toBe(lineEnd === -1 ? 1 : 2);
+    const markers = studioDirectives(state);
+    const [first] = markers;
+    if (!first) {
+      throw new Error("No marker found");
+    }
+    const caret = caretOutsideMarkers(state, first);
+    if (caret === null) {
+      throw new Error("No caret found");
+    }
+    expect(
+      markers.some(({ from, to }) => caret.from >= from && caret.from <= to),
+    ).toBe(false);
+    expect(caret.$from.parent.textContent).toContain(beside);
+  },
+);
+
+test("a text of markers alone has no caret beside them", async () => {
+  const { view } = await openEditor("{{a}}{{b}}");
+  const [first] = studioDirectives(view.state);
+  if (!first) {
+    throw new Error("No marker found");
+  }
+  expect(caretOutsideMarkers(view.state, first)).toBeNull();
+});

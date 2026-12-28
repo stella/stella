@@ -4,10 +4,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
-import {
-  SERVER_RENDER_DOCUMENT_WINDOW,
-  windowDocumentText,
-} from "@stll/legal-ast/document-window";
+import { windowDocumentText } from "@stll/legal-ast/document-window";
+import { SERVER_RENDER_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window-budget";
 import { assertProperty, propertySeed } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 

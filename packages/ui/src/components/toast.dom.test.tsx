@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
@@ -16,9 +18,11 @@ globalThis.ResizeObserver = class ResizeObserver {
   unobserve() {}
   disconnect() {}
 };
-const { act } = await import("react");
+const { act, StrictMode } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ToastProvider, stellaToast } = await import("./toast");
+const { Dialog, DialogPopup, DialogTitle } = await import("./dialog");
+const { useMountEffect } = await import("../effects/effects");
 type Root = ReturnType<typeof createRoot>;
 
 afterAll(async () => {
@@ -42,14 +46,16 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-const mount = async () => {
+const mount = async (page: ReactNode = null) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   mounted.push(root);
   await act(async () => {
     root.render(
-      <ToastProvider closeLabel="Close notification">{null}</ToastProvider>,
+      <StrictMode>
+        <ToastProvider closeLabel="Close notification">{page}</ToastProvider>
+      </StrictMode>,
     );
   });
 };
@@ -81,6 +87,43 @@ const actionButton = (label: string) => {
   }
   return button;
 };
+
+// First in this file: the toasts are kept until the first provider listens.
+test("toasts raised before the provider listens are shown once, as they were left", async () => {
+  stellaToast.info("Before all were closed");
+  stellaToast.dismiss();
+  for (let index = 0; index < 40; index += 1) {
+    stellaToast.info("Older than what is kept", { id: `older-${index}` });
+  }
+  for (let index = 20; index < 40; index += 1) {
+    stellaToast.close(`older-${index}`);
+  }
+  stellaToast.success("Taken back", { id: "taken-back" });
+  stellaToast.close("taken-back");
+  stellaToast.loading("Saving", { id: "job", timeout: 0 });
+  stellaToast.update("job", { title: "Saved", type: "success" });
+  let raised = false;
+  const FirstPage = () => {
+    useMountEffect(() => {
+      if (!raised) {
+        raised = true;
+        stellaToast.error("Connection refused", { timeout: 0 });
+      }
+    });
+    return null;
+  };
+  await mount(<FirstPage />);
+  await settle();
+  expect(openToastTitles().toSorted()).toEqual(["Connection refused", "Saved"]);
+
+  await act(async () => {
+    stellaToast.dismiss();
+  });
+  await settle();
+  await mount();
+  await settle();
+  expect(openToastTitles()).toEqual([]);
+});
 
 test("using a toast's action runs it once and closes that toast only", async () => {
   await mount();
@@ -232,4 +275,110 @@ test("raising a toast again under its id with no action clears the action", asyn
 
   expect(openToastTitles()).toEqual(["Signed in again"]);
   expect(document.querySelector('[data-slot="toast-action"]')).toBeNull();
+});
+
+test("notices stand at the top while a dialog is open, and at the bottom again after", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted.push(root);
+  const show = async (dialog: "open" | "closed") => {
+    await act(async () => {
+      root.render(
+        <ToastProvider closeLabel="Close notification">
+          <Dialog open={dialog === "open"}>
+            <DialogPopup>
+              <DialogTitle>Rename</DialogTitle>
+            </DialogPopup>
+          </Dialog>
+        </ToastProvider>,
+      );
+    });
+    await settle();
+  };
+  const position = () =>
+    document.querySelector<HTMLElement>('[data-slot="toast-viewport"]')
+      ?.dataset["position"];
+  const room = () =>
+    document.documentElement.style.getPropertyValue("--stella-notice-room");
+
+  await show("closed");
+  await act(async () => {
+    stellaToast.error("Not saved", { timeout: 0 });
+  });
+  await settle();
+  expect(position()).toBe("bottom-right");
+  expect(room()).toBe("");
+
+  await show("open");
+  expect(position()).toBe("top-right");
+  expect(room()).not.toBe("");
+
+  await show("closed");
+  expect(position()).toBe("bottom-right");
+  expect(room()).toBe("");
+});
+
+const alternativeButton = () =>
+  document.querySelector<HTMLButtonElement>('[data-slot="toast-alternative"]');
+
+test("either of a toast's two answers uses up both", async () => {
+  await mount();
+  const used: string[] = [];
+  await act(async () => {
+    stellaToast.add({
+      id: "two-answers",
+      title: "Choose",
+      timeout: 0,
+      action: {
+        label: "First",
+        onClick: () => {
+          used.push("first");
+        },
+        alternative: {
+          label: "Second",
+          onClick: () => {
+            used.push("second");
+          },
+        },
+        resultReportedInToast: true,
+      },
+    });
+  });
+  await settle();
+  const second = alternativeButton();
+  expect(second?.textContent).toBe("Second");
+  await act(async () => {
+    second?.click();
+    actionButton("First").click();
+    second?.click();
+  });
+  expect(used).toEqual(["second"]);
+});
+
+test("a toast raised again without a second answer drops it", async () => {
+  await mount();
+  const raise = (alternative: boolean) =>
+    stellaToast.add({
+      id: "two-answers",
+      title: "Choose",
+      timeout: 0,
+      action: {
+        label: "First",
+        ...(alternative
+          ? { alternative: { label: "Second", onClick: () => undefined } }
+          : {}),
+      },
+    });
+  await act(async () => {
+    raise(true);
+  });
+  await settle();
+  expect(alternativeButton()).not.toBeNull();
+  await act(async () => {
+    raise(false);
+  });
+  await settle();
+  expect(alternativeButton()).toBeNull();
+  expect(actionButton("First")).toBeDefined();
 });

@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::marker_file::MarkerFile;
+use crate::{marker_file::MarkerFile, onboarding::SetupWindow};
 
 const WELCOME_MARKER_FILE_NAME: &str = "clipboard-welcome-v1";
 
@@ -9,6 +9,9 @@ const WELCOME_MARKER_FILE_NAME: &str = "clipboard-welcome-v1";
 pub enum ClipboardWelcomeStatus {
   Completed,
   Pending,
+  /// Setup is open and shows what the clipboard does: the welcome waits, and
+  /// is still pending once setup closes.
+  WaitsForSetup,
 }
 
 pub struct ClipboardWelcome {
@@ -39,8 +42,13 @@ impl ClipboardWelcome {
     Ok(())
   }
 
-  pub fn status(&self) -> ClipboardWelcomeStatus {
-    self.status
+  pub fn status(&self, setup: SetupWindow) -> ClipboardWelcomeStatus {
+    match (self.status, setup) {
+      (ClipboardWelcomeStatus::Pending, SetupWindow::Open) => {
+        ClipboardWelcomeStatus::WaitsForSetup
+      }
+      (status, SetupWindow::Open | SetupWindow::Closed) => status,
+    }
   }
 }
 
@@ -58,14 +66,42 @@ mod tests {
     let path = std::env::temp_dir()
       .join(format!("stella-clipboard-welcome-{}", uuid::Uuid::new_v4()));
     let mut welcome = welcome_at(path.clone());
-    assert_eq!(welcome.status(), ClipboardWelcomeStatus::Pending);
-
-    welcome.complete().unwrap();
-    welcome.complete().unwrap();
-
-    assert_eq!(welcome.status(), ClipboardWelcomeStatus::Completed);
     assert_eq!(
-      welcome_at(path.clone()).status(),
+      welcome.status(SetupWindow::Closed),
+      ClipboardWelcomeStatus::Pending
+    );
+
+    welcome.complete().unwrap();
+    welcome.complete().unwrap();
+
+    assert_eq!(
+      welcome.status(SetupWindow::Closed),
+      ClipboardWelcomeStatus::Completed
+    );
+    assert_eq!(
+      welcome_at(path.clone()).status(SetupWindow::Closed),
+      ClipboardWelcomeStatus::Completed
+    );
+    fs::remove_file(path).unwrap();
+  }
+
+  #[test]
+  fn the_welcome_waits_while_setup_is_open_and_is_not_lost() {
+    let path = std::env::temp_dir()
+      .join(format!("stella-clipboard-welcome-{}", uuid::Uuid::new_v4()));
+    let mut welcome = welcome_at(path.clone());
+    assert_eq!(
+      welcome.status(SetupWindow::Open),
+      ClipboardWelcomeStatus::WaitsForSetup
+    );
+    assert_eq!(
+      welcome.status(SetupWindow::Closed),
+      ClipboardWelcomeStatus::Pending
+    );
+
+    welcome.complete().unwrap();
+    assert_eq!(
+      welcome.status(SetupWindow::Open),
       ClipboardWelcomeStatus::Completed
     );
     fs::remove_file(path).unwrap();

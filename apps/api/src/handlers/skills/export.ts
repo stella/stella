@@ -15,6 +15,7 @@ import {
   withSkillOriginals,
   writeSkillPackageArchive,
 } from "@/api/lib/agent-skills/skill-export";
+import { skillStateQuery } from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -47,7 +48,9 @@ const config = {
     ".stella/manifest.json (format version, display name, slash command, and " +
     "a SHA-256 per file). `format` is `zip` or `skill`: the same archive under " +
     "a .zip or .skill file name, which skills.upload imports again. A skill " +
-    "bound to a matter or client exports without that binding. Returns a " +
+    "bound to a matter or client exports without that binding. `state` says " +
+    "which copy the package holds and `publication` whether the skill was ever " +
+    "published; one never published exports only with state=draft. Returns a " +
     "download with file metadata and a short-lived URL.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -67,6 +70,7 @@ const config = {
         "zip or skill: the same skill package archive, named .zip or .skill",
       ),
     ),
+    state: skillStateQuery(),
   }),
   realtime: noResourceSetUpdates(
     "Stores a temporary export download; nothing a web view lists changes.",
@@ -86,7 +90,7 @@ export const createSkillExport = (
     config,
     async function* ({
       params: { skillId },
-      query: { format, includeText, textCursor },
+      query: { format, includeText, state, textCursor },
       recordAuditEvent,
       safeDb,
       session,
@@ -101,6 +105,7 @@ export const createSkillExport = (
             await loadSkillPackageSource(tx, {
               organizationId,
               skillId,
+              state,
               userId: user.id,
             }),
         ),
@@ -191,6 +196,8 @@ export const createSkillExport = (
         download,
         ...fileDeliveryOutputAliases.flatDownload.project(download),
         format,
+        publication: loaded.publication,
+        state,
       });
     },
   );

@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import * as v from "valibot";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
@@ -21,18 +22,52 @@ export const VERSION_CONFLICT_ERROR_CODE = API_VERSION_CONFLICT_ERROR_CODE;
  */
 export const expectedUpdatedAtSchema = apiDateTimeSchema;
 
+/**
+ * The same token for a write that agents and older clients also make without
+ * one, on a record whose `updatedAt` can be null: null is a reading too.
+ */
+export const optionalExpectedUpdatedAtSchema = v.optional(
+  v.pipe(
+    v.nullable(expectedUpdatedAtSchema),
+    v.description(
+      "updatedAt as last read. When sent, the write is refused with " +
+        "version_conflict if the record changed since.",
+    ),
+  ),
+);
+
+export const versionConflictMessage = ({
+  recovery,
+  resource,
+}: {
+  recovery?: "editor" | undefined;
+  /** Capitalized resource noun, e.g. `"Playbook"`. */
+  resource: string;
+}): string =>
+  recovery === "editor"
+    ? `${resource} changed while you were editing. Keep a copy of your edits, reload the latest version and reconcile the changes.`
+    : `${resource} changed while it was being edited; reload and try again`;
+
 type AssertUnchangedSinceArgs = {
   /** `updatedAt` of the row, read under the same lock as the write. */
-  storedUpdatedAt: Date;
+  storedUpdatedAt: Date | null;
   recovery?: "editor";
   /**
    * What the caller expects that `updatedAt` to be. `undefined` opts out of
    * the check entirely, for endpoints whose non-editor callers (MCP, CLI)
    * have no token to send.
    */
-  expectedUpdatedAt: string | undefined;
+  expectedUpdatedAt: string | null | undefined;
   /** Capitalized resource noun for the message, e.g. `"Playbook"`. */
   resource: string;
+};
+
+const isSameInstant = (stored: Date | null, expected: string | null) => {
+  if (stored === null || expected === null) {
+    return stored === expected;
+  }
+  const instant = Result.try(() => Temporal.Instant.from(expected));
+  return instant.isOk() && stored.getTime() === instant.value.epochMilliseconds;
 };
 
 /**
@@ -50,19 +85,12 @@ export const assertUnchangedSince = ({
   if (expectedUpdatedAt === undefined) {
     return null;
   }
-  const expected = Result.try(() => Temporal.Instant.from(expectedUpdatedAt));
-  if (
-    expected.isOk() &&
-    storedUpdatedAt.getTime() === expected.value.epochMilliseconds
-  ) {
+  if (isSameInstant(storedUpdatedAt, expectedUpdatedAt)) {
     return null;
   }
   return new HandlerError({
     code: VERSION_CONFLICT_ERROR_CODE,
     status: 409,
-    message:
-      recovery === "editor"
-        ? `${resource} changed while you were editing. Keep a copy of your edits, reload the latest version and reconcile the changes.`
-        : `${resource} changed while it was being edited; reload and try again`,
+    message: versionConflictMessage({ recovery, resource }),
   });
 };

@@ -16,15 +16,13 @@ import type { TokenHandlerConfig } from "@/api/lib/api-handlers";
 import { isInvoiceLinkTokenShape } from "@/api/lib/billing/invoice-links";
 import { amountDueCents } from "@/api/lib/billing/invoice-payments";
 import {
-  invoiceDocumentError,
-  invoiceDocumentRenderOptions,
   invoicePdfFileName,
+  layOutInvoiceDocument,
 } from "@/api/lib/billing/invoice-pdf/document";
 import {
   createInvoiceFormatters,
   requestsPayment,
 } from "@/api/lib/billing/invoice-pdf/render-helpers";
-import { buildInvoiceTemplateData } from "@/api/lib/billing/invoice-pdf/typst/data";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { admitInvoiceLinkToken } from "@/api/lib/rate-limit/invoice-link-admission";
 import type { TokenScopedDatabase } from "@/api/lib/root-scoped-db";
@@ -104,6 +102,10 @@ export const createViewInvoiceLink = ({
     },
   );
 
+/** The PDF writes the label after the amount; on the page it opens a line. */
+const sentenceStart = (label: string, language: string) =>
+  `${label.charAt(0).toLocaleUpperCase(language)}${label.slice(1)}`;
+
 type OpenInvoiceOptions = {
   context: Parameters<typeof deliverInvoiceLink>[0]["context"];
   buildEInvoice: typeof buildLinkedEInvoice;
@@ -120,22 +122,9 @@ const openLinkedInvoice = async (
     return null;
   }
   const { document } = linked;
-  const unavailable = invoiceDocumentError(document);
-  if (unavailable !== null) {
-    return Result.err(unavailable);
-  }
-  // The page states the document's text; only its PDF prints the logo.
-  const data = buildInvoiceTemplateData(
-    invoiceDocumentRenderOptions(document, linked.ledger, null),
-  );
+  const data = layOutInvoiceDocument(document, linked.ledger);
   if (data.isErr()) {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        code: "invoice_not_renderable",
-        message: data.error.message,
-      }),
-    );
+    return Result.err(data.error);
   }
   const eInvoice = await buildEInvoice(linked);
   const { invoice } = document;
@@ -176,8 +165,17 @@ const openLinkedInvoice = async (
       refunded: linked.refundedAmount > 0 ? money(linked.refundedAmount) : null,
       outstandingAmount: amountDueCents(linked.amountDue),
       seller: data.value.sellerName,
-      buyer: data.value.buyer.name,
-      meta: data.value.dates.map(({ label, value }) => ({ label, value })),
+      buyer:
+        data.value.buyer.name === null
+          ? null
+          : {
+              label: data.value.buyer.heading,
+              value: data.value.buyer.name,
+            },
+      // An open payment request states the due date beside its amount.
+      meta: data.value.dates
+        .filter(({ label }) => label !== payable?.dueDate?.label)
+        .map(({ label, value }) => ({ label, value })),
       // Net, VAT and the total, each with its label in the invoice language;
       // a seller outside VAT states only the total.
       totals: [
@@ -192,15 +190,18 @@ const openLinkedInvoice = async (
       payment: payable
         ? {
             label: data.value.labels.payment,
-            fields: [
-              payable.amountDue,
-              payable.dueDate,
-              // The page shows the account number on its own.
-              ...payable.details.filter(
-                (field) => field !== payable.accountNumber,
-              ),
-            ].filter((field) => field !== null),
-            accountNumber: payable.accountNumber?.value ?? null,
+            amountDue: payable.amountDue,
+            dueBy:
+              payable.dueDate === null
+                ? null
+                : {
+                    label: sentenceStart(
+                      data.value.labels.dueBy,
+                      invoice.language,
+                    ),
+                    value: payable.dueDate.value,
+                  },
+            details: payable.details,
             qrSvg: payable.qr?.svg ?? null,
           }
         : null,

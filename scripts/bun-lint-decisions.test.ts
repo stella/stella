@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { installDesignLintFixture } from "./design-lint-fixture";
 import { lintCommand } from "./lint-command";
 import { bunLintDecisions } from "./oxlint-presets/bun-lint-decisions";
 import { builtinRules } from "./oxlint-rule-ids";
@@ -31,8 +33,20 @@ test("every additional Bun lint rule has an explicit decision", () => {
 
 test("the repository config activates native syntax, JSX and test rules in one pass", async () => {
   const root = path.resolve(import.meta.dirname, "..");
-  const dir = await mkdtemp(path.join(root, "lint-policy-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "lint-policy-"));
   try {
+    await Promise.all([
+      symlink(
+        path.join(root, ".oxlint-plugins"),
+        path.join(dir, ".oxlint-plugins"),
+      ),
+      symlink(path.join(root, "node_modules"), path.join(dir, "node_modules")),
+      symlink(path.join(root, "scripts"), path.join(dir, "scripts")),
+      Bun.write(
+        path.join(dir, "oxlint.config.ts"),
+        `export { default } from ${JSON.stringify(path.join(root, "oxlint.config.ts"))};\n`,
+      ),
+    ]);
     const file = path.join(dir, "example.test.tsx");
     await Bun.write(
       file,
@@ -55,8 +69,12 @@ test("the repository config activates native syntax, JSX and test rules in one p
       'const padding = " ".repeat(width - label.length);',
     );
     const result = Bun.spawnSync(
-      lintCommand({ typeAware: false }, ["--format=json", file, source]),
-      { cwd: root },
+      lintCommand({ typeAware: false }, [
+        "--format=json",
+        "example.test.tsx",
+        "example.ts",
+      ]),
+      { cwd: dir },
     );
     expect(result.exitCode, result.stderr.toString()).toBe(1);
     const report = v.parse(
@@ -105,17 +123,19 @@ test("every narrow config runs Bun's Oxlint reader on a real file", () => {
 });
 
 test("the nested design config still enforces repository-relative overrides", async () => {
-  const root = path.resolve(import.meta.dirname, "..");
-  const dir = await mkdtemp(path.join(root, "apps/desktop/src/lint-policy-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "lint-policy-"));
   try {
-    const file = path.join(dir, "example.tsx");
+    await installDesignLintFixture(dir);
     await Bun.write(
-      file,
+      path.join(dir, "apps/desktop/src/example.tsx"),
       'export const content = <div className="overflow-auto" />;',
     );
     const result = Bun.spawnSync(
-      lintCommand({ config: "design" }, ["--format=json", file]),
-      { cwd: root, env: { ...process.env, STELLA_GUARD_SCOPE: "all" } },
+      lintCommand({ config: "design" }, [
+        "--format=json",
+        "apps/desktop/src/example.tsx",
+      ]),
+      { cwd: dir, env: { ...process.env, STELLA_GUARD_SCOPE: "all" } },
     );
     expect(result.exitCode, result.stderr.toString()).toBe(1);
     expect(JSON.parse(result.stdout.toString())).toMatchObject({

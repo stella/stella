@@ -8,6 +8,7 @@ import {
   type VersionSummaryCompletionDeps,
 } from "@/api/lib/ai-change-summary";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import { ranOnOf } from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
@@ -16,6 +17,7 @@ import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { buildLineDiffSegments, diffSegmentsToText } from "@/api/lib/text-diff";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 type SummarizeVersionChangeOptions = {
   completion: ReturnType<VersionSummaryCompletionDeps>;
@@ -24,6 +26,7 @@ type SummarizeVersionChangeOptions = {
   /** Analytics feature the model call is reported under. */
   feature: string;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   managedAIResidency: ManagedAIResidency;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
@@ -42,6 +45,7 @@ export const summarizeVersionChange = async ({
   currentText,
   feature,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   organizationId,
   admission,
@@ -64,7 +68,7 @@ export const summarizeVersionChange = async ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId,
+      workspaceId: workspaceId ?? noMatter("unscoped_request"),
     },
     feature,
     modelTask: "short-text",
@@ -80,6 +84,7 @@ export const summarizeVersionChange = async ({
         completion,
         diffText: diffSegmentsToText(segments),
         orgAIConfig,
+        orgAIConfigStatus,
         managedAIResidency,
         organizationId,
         admission,

@@ -53,7 +53,7 @@ const PlaybookStatusBadge = ({
             : undefined
         }
         render={
-          <span className="bg-success/15 text-success text-3xs inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium tracking-wider uppercase" />
+          <span className="bg-success/15 text-success text-3xs inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium" />
         }
       >
         {t("knowledge.playbooks.approval.statusApproved")}
@@ -62,7 +62,7 @@ const PlaybookStatusBadge = ({
   }
 
   return (
-    <span className="bg-muted text-muted-foreground text-3xs inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium tracking-wider uppercase">
+    <span className="bg-muted text-muted-foreground text-3xs inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium">
       {t("knowledge.playbooks.approval.statusDraft")}
     </span>
   );

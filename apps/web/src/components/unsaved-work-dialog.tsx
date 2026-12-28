@@ -11,14 +11,21 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 
+import type { LeaveRisk } from "@/hooks/open-work";
 import type { useUnsavedWork } from "@/hooks/use-unsaved-work";
 
 type LeaveGuardProps = {
   blocker: ReturnType<typeof useUnsavedWork>;
+  /** The unfinished work; an editor asks about its own changes. */
+  risk?: LeaveRisk;
 };
 
-export const UnsavedWorkDialog = ({ blocker }: LeaveGuardProps) => {
+export const UnsavedWorkDialog = ({
+  blocker,
+  risk = "unsaved-changes",
+}: LeaveGuardProps) => {
   const common = useTranslations("common");
+  const session = useTranslations("session");
   return (
     <AlertDialog
       open={blocker.status === "blocked"}
@@ -32,7 +39,9 @@ export const UnsavedWorkDialog = ({ blocker }: LeaveGuardProps) => {
         <AlertDialogHeader>
           <AlertDialogTitle>{common("confirmAction")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {common("unsavedLeaveConfirm")}
+            {risk === "unfinished-work"
+              ? session("unfinishedWork")
+              : common("unsavedLeaveConfirm")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

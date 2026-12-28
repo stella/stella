@@ -20,6 +20,7 @@ import {
   organizationSettings,
   sellerProfiles,
   timeEntries,
+  usageEvents,
   vatRates,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
@@ -39,7 +40,9 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+import invoiceAiActivity from "./ai-activity";
 import createInvoice from "./create";
+import addEntries from "./entries/add";
 import prefillInvoice from "./prefill";
 import transitionInvoice from "./transition";
 
@@ -835,4 +838,191 @@ describe("invoice create with expenses and billed-time changes", () => {
       await db.query.timeEntries.findFirst({ where: { id: { eq: entry } } }),
     ).toMatchObject({ status: "approved", invoiceId: null });
   });
+
+  for (const { name, sellerVatId, client, vat } of [
+    {
+      name: "a VAT payer with a domestic client",
+      sellerVatId: "CZ12345678",
+      client: { taxId: "87654321", vatId: "CZ87654321" },
+      vat: { vatTreatment: "domestic_vat", vatRateBps: 2100 },
+    },
+    {
+      name: "a seller that is not a VAT payer",
+      sellerVatId: null,
+      client: { taxId: "87654321" },
+      vat: { vatTreatment: "not_vat_payer", vatRateBps: 0 },
+    },
+    {
+      name: "a business client in another member state",
+      sellerVatId: "CZ12345678",
+      client: { taxId: "87654321", vatId: "DE123456789", country: "DE" },
+      vat: { vatTreatment: "reverse_charge", vatRateBps: 0 },
+    },
+  ] as const) {
+    test(`work added later takes the VAT creation gave the draft, whatever its client says now: ${name}`, async () => {
+      await seedSeller(sellerVatId);
+      await seedVatRates();
+      await setClient(client);
+      const first = await seedEntry("2026-09-02");
+      const later = await seedEntry("2026-09-03");
+      const id = createdId(await create({ timeEntryIds: [first] }));
+      await setClient({ taxId: "1", vatId: "ATU12345678", country: "AT" });
+
+      expect(
+        await addEntries.handler(
+          context(
+            addEntries.handler,
+            { timeEntryIds: [later] },
+            { params: { invoiceId: id } },
+          ),
+        ),
+      ).toHaveProperty("totalAmount");
+      const { lines } = await readInvoice(id);
+      expect(
+        lines.map(({ vatTreatment, vatRateBps }) => ({
+          vatTreatment,
+          vatRateBps,
+        })),
+      ).toEqual([vat, vat]);
+    });
+  }
+
+  for (const { stated, taxableSupplyDate, stored, vatRateBps } of [
+    {
+      stated: "no supply date",
+      taxableSupplyDate: null,
+      stored: null,
+      vatRateBps: 2300,
+    },
+    {
+      stated: "an omitted supply date",
+      taxableSupplyDate: undefined,
+      stored: "2026-09-02",
+      vatRateBps: 2100,
+    },
+    {
+      stated: "a supply date after the rate change",
+      taxableSupplyDate: "2026-09-25",
+      stored: "2026-09-25",
+      vatRateBps: 2300,
+    },
+  ]) {
+    test(`a draft keeps one VAT rate across a rate change: ${stated}`, async () => {
+      await seedSeller("CZ12345678");
+      await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+      await seedVatRateChange();
+      const first = await seedEntry("2026-09-02");
+      const later = await seedEntry("2026-09-03");
+
+      const id = createdId(
+        await create({
+          timeEntryIds: [first],
+          invoiceDate: "2026-10-05",
+          taxableSupplyDate,
+        }),
+      );
+      expect(
+        await addEntries.handler(
+          context(
+            addEntries.handler,
+            { timeEntryIds: [later] },
+            { params: { invoiceId: id } },
+          ),
+        ),
+      ).toHaveProperty("totalAmount");
+
+      const invoice = await readInvoice(id);
+      expect(invoice.taxableSupplyDate).toBe(stored);
+      expect(invoice.lines.map((line) => line.vatRateBps)).toEqual([
+        vatRateBps,
+        vatRateBps,
+      ]);
+    });
+  }
+
+  test("work is not added while the draft's VAT payer has no rate in force", async () => {
+    await seedSeller("CZ12345678");
+    await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+    await seedVatRates();
+    const id = createdId(await create({ taxableSupplyDate: "2026-09-02" }));
+    await db
+      .update(invoices)
+      .set({ taxableSupplyDate: "2019-01-01" })
+      .where(eq(invoices.id, id));
+    const entry = await seedEntry("2026-09-02");
+
+    expect(
+      await addEntries.handler(
+        context(
+          addEntries.handler,
+          { timeEntryIds: [entry] },
+          { params: { invoiceId: id } },
+        ),
+      ),
+    ).toMatchObject({ code: 409, response: { code: "vat_rate_missing" } });
+    expect(
+      await db.query.timeEntries.findFirst({ where: { id: { eq: entry } } }),
+    ).toMatchObject({ status: "approved", invoiceId: null });
+  });
+});
+
+test("a draft suggests only the drafter's own work on this matter in billed months", async () => {
+  await seedEntry("2026-09-15");
+  const event = {
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA2,
+    userId: ids.userA1,
+    periodStart: new Date("2026-09-01T00:00:00Z"),
+    periodEnd: new Date("2026-10-01T00:00:00Z"),
+    createdAt: new Date("2026-09-12T10:00:00Z"),
+    actionType: "chat",
+    modelRole: "chat",
+    serviceTier: "standard",
+    unitsConsumed: 0,
+    isByok: true,
+  } as const;
+  const phase = {
+    ...event,
+    actionType: "doc_review",
+    actionKind: "review",
+    logicalPhaseId: "review-1",
+  } as const;
+  const inserted = await db
+    .insert(usageEvents)
+    .values([
+      event,
+      event,
+      phase,
+      phase,
+      { ...phase, createdAt: new Date("2026-10-01T10:00:00Z") },
+      { ...event, workspaceId: null },
+      { ...event, workspaceId: ids.wsA1 },
+      { ...event, userId: ids.userA2 },
+      { ...event, createdAt: new Date("2026-10-10T00:00:00Z") },
+    ])
+    .returning({ id: usageEvents.id });
+  try {
+    const rows = await invoiceAiActivity.handler(
+      context(invoiceAiActivity.handler, { months: ["2026-09"] }),
+    );
+    expect(rows).toEqual([
+      { month: "2026-09", purpose: "chat", uses: 2 },
+      { month: "2026-09", purpose: "doc_review", uses: 1 },
+    ]);
+    const spanning = await invoiceAiActivity.handler(
+      context(invoiceAiActivity.handler, { months: ["2026-09", "2026-10"] }),
+    );
+    expect(spanning).toEqual([
+      { month: "2026-09", purpose: "chat", uses: 2 },
+      { month: "2026-09", purpose: "doc_review", uses: 1 },
+      { month: "2026-10", purpose: "chat", uses: 1 },
+    ]);
+  } finally {
+    await db.delete(usageEvents).where(
+      inArray(
+        usageEvents.id,
+        inserted.map((row) => row.id),
+      ),
+    );
+  }
 });

@@ -602,4 +602,26 @@ describe("local development access", () => {
     }
     expect(development.exitCode, development.stderr.toString()).toBe(0);
   });
+
+  test.each([
+    { name: "E2E_PDF_SIGNING_HANDOFF_SECONDS", shorter: "30" },
+    { name: "E2E_NOTIFICATION_EMAIL_DELAY_SECONDS", shorter: "10" },
+  ])("$name shortens only in local development", ({ name, shorter }) => {
+    const setting = { [name]: shorter };
+    const production = bootApiEnvironment({ ...baseEnv, ...setting });
+    const development = bootApiEnvironment({
+      ...baseEnv,
+      ...LOCAL_DEV_ENV,
+      ...setting,
+    });
+    const longer = bootApiEnvironment({
+      ...baseEnv,
+      ...LOCAL_DEV_ENV,
+      [name]: "121",
+    });
+
+    expect(production.stderr.toString()).toContain(`${name} is test-only`);
+    expect(development.exitCode, development.stderr.toString()).toBe(0);
+    expect(longer.exitCode).not.toBe(0);
+  });
 });

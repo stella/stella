@@ -1,3 +1,5 @@
+import { type ReactElement, type ReactNode, useState } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
@@ -8,7 +10,9 @@ import {
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { SKILL_ICONS } from "@stll/ui/skill-icon";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { observeDownloads } from "@/testing/browser-download.test-fixtures";
@@ -30,13 +34,15 @@ Object.defineProperties(document, {
   queryCommandValue: { value: () => "", configurable: true, writable: true },
 });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
-const { useImperativeHandle, useState } = await import("react");
+const { useImperativeHandle } = await import("react");
 const { contentDir } = await import("@stll/ui/use-content-dir");
+const { useMountEffect } = await import("@stll/ui/effects");
 const { stellaToast } = await import("@stll/ui/toast");
-const { act, cleanup, fireEvent, render, renderHook, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -45,21 +51,38 @@ const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
 const { roleOptions } = await import("@/lib/auth-queries");
-const { skillDetailOptions, skillProposalsOptions, skillRevisionsOptions } =
-  await import("@/lib/knowledge/queries");
+const {
+  skillDetailOptions,
+  skillMonitorOptions,
+  skillProposalsOptions,
+  skillRevisionsOptions,
+} = await import("@/lib/knowledge/queries");
+const { skillBlindTestsOptions } =
+  await import("@/lib/knowledge/skill-blind-test-queries");
+const { skillCitationCheckOptions } =
+  await import("@/lib/knowledge/skill-build-queries");
 const { organizationOptions } = await import("@/lib/organization/queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
 const markdown = await import("@stll/markdown-editor");
-const { acknowledgeSkillFile, useSkillWrites } =
-  await import("@/components/inspector/skill-history/use-skill-writes");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { SkillResourcePanel } =
   await import("@/components/inspector/skill-resource-panel");
+const { ChromeHeaderActionsSlot } = await import("@/lib/chrome-header-actions");
+const { SkillBreadcrumb } =
+  await import("@/components/breadcrumbs/skill-breadcrumb");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
+const { useSkillText } =
+  await import("@/components/inspector/skill-history/use-skill-text");
 const { SkillEditor } = await import("./skill-editor");
-const { withSavedSkillText } = await import("./skill-open-files");
+const { withMovedFiles } =
+  await import("@/components/inspector/skill-history/skill-moved-files.logic");
+const { MemberSkillEditorPage } =
+  await import("@/routes/knowledge/-member/member-skill-editor-page");
+const { Route: skillRoute } =
+  await import("@/routes/knowledge/tools_.skills.$skillId");
 
 const SKILL_ID = "019a0000-0000-7000-8000-000000000101";
 const user = {
@@ -75,11 +98,32 @@ const user = {
 
 type SkillDetail = WebApiRoutes["skills"][":skillId"]["get"]["response"][200];
 
+type ProposalDetail =
+  WebApiRoutes["skills"][":skillId"]["proposals"][":proposalId"]["get"]["response"][200];
+
 type Invocation = SkillDetail["invocation"];
 
 const BOUND_MATTER_ID = toSafeId<"workspace">(
   "00000000-0000-7000-8000-0000000000a1",
 );
+
+const UNUSED_SKILL = {
+  avgDailyActiveUsers: 0,
+  chatReads: 0,
+  contextFiles: [],
+  contextReads: 0,
+  dailyTrend: [],
+  errorReads: 0,
+  instructionsReads: 0,
+  mcpReads: 0,
+  totalReads: 0,
+  totalUses: 0,
+  truncated: false,
+  uniqueUsers: 0,
+  windowDays: 30,
+  windowEnd: "2026-01-30",
+  windowStart: "2026-01-01",
+} satisfies WebApiRoutes["skills"][":skillId"]["monitor"]["get"]["response"][200];
 
 type Binding = Pick<SkillDetail, "boundClientId" | "boundWorkspaceId">;
 
@@ -95,6 +139,9 @@ const skillDetail = (
     scope: "private",
     origin: "authored",
     userId: ownerUserId,
+    citesLaw: false,
+    lawSuggestionWaitsUntil: null,
+    editAccess: ownerUserId === user.id ? "content" : "none",
     slug: "clause-review",
     name: "Clause review",
     description: "Checks clauses against the house rules.",
@@ -103,15 +150,72 @@ const skillDetail = (
     compatibility: null,
     sourceUrl: null,
     contentHash: "hash",
+    publication: "published",
+    draft: null,
     enabled: true,
+    icon: "cap",
     invocation,
     ...binding,
     body: "Instructions",
     command: null,
+    copyVersion: "copy-1",
     updatedAt: "2026-01-01T00:00:00.000Z",
+    updatedBy: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     resources: [],
   }) satisfies SkillDetail;
+
+/** The skill after a write to its text. */
+const written = (skill: SkillDetail): SkillDetail => ({
+  ...skill,
+  copyVersion: `copy-${String(Number(skill.copyVersion.slice("copy-".length)) + 1)}`,
+  updatedAt: new Date(Date.parse(skill.updatedAt) + 1000).toISOString(),
+});
+
+/** What the skill's history answers with; null for any other address. */
+const historyAnswer = (
+  pathname: string,
+  proposal: ProposalDetail | undefined,
+) => {
+  const base = `/v1/skills/${SKILL_ID}`;
+  if (
+    [`${base}/revisions`, `${base}/comments`, `${base}/proposals`].includes(
+      pathname,
+    )
+  ) {
+    return Response.json({ items: [], nextCursor: null });
+  }
+  return proposal !== undefined &&
+    pathname === `${base}/proposals/${proposal.id}`
+    ? Response.json(proposal)
+    : null;
+};
+
+/** The instructions a save stores: the ones sent, or a proposal's. */
+const instructionsIn = (patch: unknown, proposal?: ProposalDetail) => {
+  if (
+    proposal !== undefined &&
+    typeof patch === "object" &&
+    patch !== null &&
+    "proposal" in patch
+  ) {
+    return { body: proposal.body };
+  }
+  return typeof patch === "object" &&
+    patch !== null &&
+    "body" in patch &&
+    typeof patch.body === "string"
+    ? { body: patch.body }
+    : {};
+};
+
+const textIn = (body: unknown, field: string) => {
+  const value: unknown =
+    typeof body === "object" && body !== null
+      ? Object.entries(body).find(([name]) => name === field)?.[1]
+      : undefined;
+  return typeof value === "string" ? value : undefined;
+};
 
 type PatchRequest = { method: string; pathname: string; body: unknown };
 
@@ -123,6 +227,8 @@ const AI_AVAILABLE: OrganizationAIAvailability = {
   providerConfiguration: "allowed",
   deferredServiceTierAvailable: false,
   mockAnswers: false,
+  computer: { status: "none" },
+  computerActionKinds: [],
 };
 
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -132,6 +238,10 @@ afterEach(async () => {
   // Spies created in a test stay attached if it fails before restoring them.
   mock.restore();
   await act(async () => {
+    for (const owner of textOwners) {
+      owner.discard();
+    }
+    textOwners.clear();
     await waitFor(() => {
       expect(
         clients.every(
@@ -162,31 +272,38 @@ const second = {
   id: toSafeId<"agentSkillResource">("019a0000-0000-7000-8000-000000000103"),
   path: "references/pravidla.md",
 };
-const reviewBase = "2026-01-01T00:00:00.000Z";
+const SAVED_AT = "2026-01-01T00:00:00.000Z";
+const reviewBase = "copy-1";
 const moved = "references/notice.md";
 const reviewed = [
   {
     path: resource.path,
     to: moved,
     content: "Merged notes",
-    expectedUpdatedAt: reviewBase,
+    expectedCopyVersion: reviewBase,
   },
   {
     path: "references/other.md",
     to: null,
     content: null,
-    expectedUpdatedAt: reviewBase,
+    expectedCopyVersion: reviewBase,
   },
   {
     path: "SKILL.md",
     to: "SKILL.md",
     content: "See [notes](references/notice.md)",
-    expectedUpdatedAt: reviewBase,
+    expectedCopyVersion: reviewBase,
   },
 ];
 type MountOptions = {
+  scope?: SkillDetail["scope"];
+  /** Whether the text is opened, as most of these tests work in it. */
+  opensText?: boolean;
   resourcePanel?: boolean;
-  tabVersion?: string;
+  /** A side panel with one of the skill's files, beside its page. */
+  panelBeside?: boolean;
+  /** The text of the tab in the side panel. */
+  tabContent?: string;
   withFile?: boolean;
   withPair?: boolean;
   withOriginal?: boolean;
@@ -195,6 +312,8 @@ type MountOptions = {
   ownerUserId?: string;
   /** HTTP status the PATCH answers with. */
   patchStatus?: number;
+  /** What a refused PATCH with status 409 is about. */
+  patchConflict?: "command" | "version";
   holdDescription?: Promise<undefined>;
   holdDetailRead?: Promise<undefined>;
   descriptionResponse?: "lost";
@@ -206,29 +325,95 @@ type MountOptions = {
   /** What the skill is bound to. */
   binding?: Binding;
   aiAvailability?: OrganizationAIAvailability;
+  publication?: SkillDetail["publication"];
+  /** Unpublished changes, and the instructions they hold. */
+  changes?: SkillDetail["draft"];
+  draftBody?: string;
+  /** The files everybody gets, where the draft has others. */
+  publishedFiles?: SkillDetail["resources"];
+  /** A change proposal of the skill, by its id at any address. */
+  proposal?: ProposalDetail;
+  /** Opens the page at its address instead of the editor alone. */
+  history?: ReturnType<typeof router.createMemoryHistory>;
 };
 
-/** The skill after a PATCH that names a new SKILL.md, on its next version. */
-const withPatchedBody = (skill: SkillDetail, patch: unknown): SkillDetail =>
-  typeof patch === "object" &&
-  patch !== null &&
-  "body" in patch &&
-  typeof patch.body === "string"
-    ? {
-        ...skill,
-        body: patch.body,
-        updatedAt: new Date(Date.parse(skill.updatedAt) + 1000).toISOString(),
-      }
-    : skill;
+const textOwners = new Set<ReturnType<typeof useSkillText>["owner"]>();
+
+/** Unsaved text outlives the page, so each test gives up what it leaves. */
+const TextOwner = () => {
+  const { owner } = useSkillText(SKILL_ID);
+  useMountEffect(() => {
+    textOwners.add(owner);
+  });
+  return null;
+};
+
+/** The page, until the test closes it. */
+const Closable = ({
+  children,
+  closer,
+}: {
+  children: ReactElement;
+  closer: { current: (() => void) | null };
+}) => {
+  const [open, setOpen] = useState(true);
+  useImperativeHandle(closer, () => () => setOpen(false));
+  return open ? children : null;
+};
+
+/** The panel stands in the app, whose router guards its unsaved text. */
+const InRouter = ({ children }: { children: ReactNode }) => {
+  const [app] = useState(() =>
+    router.createRouter({
+      history: router.createMemoryHistory(),
+      routeTree: router.createRootRoute(),
+    }),
+  );
+  return (
+    <router.RouterContextProvider router={app}>
+      {children}
+    </router.RouterContextProvider>
+  );
+};
+
+/** The skill's page behind its own address, search included. */
+const SkillAt = ({ history }: Pick<Required<MountOptions>, "history">) => {
+  const [app] = useState(() => {
+    const root = router.createRootRoute();
+    const page = router.createRoute({
+      component: () => (
+        <>
+          <nav>
+            <SkillBreadcrumb />
+          </nav>
+          <MemberSkillEditorPage
+            organizationId={user.activeOrganizationId}
+            skillId={SKILL_ID}
+          />
+        </>
+      ),
+      getParentRoute: () => root,
+      path: "/knowledge/tools_/skills/$skillId",
+      validateSearch: skillRoute.options.validateSearch,
+    });
+    return router.createRouter({
+      history,
+      routeTree: root.addChildren([page]),
+    });
+  });
+  return <router.RouterProvider router={app} />;
+};
 
 const mount = ({
   resourcePanel = false,
-  tabVersion = reviewBase,
+  panelBeside = false,
+  tabContent = resource.content,
   withFile = false,
   withPair = false,
   withOriginal = false,
   ownerUserId = user.id,
   patchStatus = 200,
+  patchConflict = "version",
   holdDescription,
   holdDetailRead,
   descriptionResponse,
@@ -238,6 +423,14 @@ const mount = ({
   body: storedBody = "Instructions",
   binding = UNBOUND,
   aiAvailability = AI_AVAILABLE,
+  publication = "published",
+  changes = null,
+  draftBody,
+  publishedFiles,
+  proposal,
+  history,
+  opensText = true,
+  scope = "private",
 }: MountOptions = {}) => {
   const client = new QueryClient({
     defaultOptions: {
@@ -248,8 +441,10 @@ const mount = ({
   clients.push(client);
   client.setQueryData(roleOptions.queryKey, "member");
   client.setQueryData(
-    aiAvailabilityOptions({ organizationId: user.activeOrganizationId })
-      .queryKey,
+    aiAvailabilityOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
     aiAvailability,
   );
   client.setQueryData(
@@ -276,9 +471,19 @@ const mount = ({
   );
   let current: SkillDetail = {
     ...skillDetail(ownerUserId, "auto", binding),
+    scope,
     body: storedBody,
     resources: withFile ? [resource] : [],
+    publication,
+    draft: changes,
+    ...(draftBody === undefined ? {} : { body: draftBody }),
   };
+  const publishedCopy = () => ({
+    ...current,
+    body: "Instructions",
+    draft: null,
+    ...(publishedFiles === undefined ? {} : { resources: publishedFiles }),
+  });
   if (withPair) {
     current.resources = [resource, second];
   }
@@ -297,6 +502,7 @@ const mount = ({
   }
   const requests: PatchRequest[] = [];
   const downloads: string[] = [];
+  const downloadedCopies: (string | null)[] = [];
   client.setQueryData(
     skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID).queryKey,
     current,
@@ -319,21 +525,110 @@ const mount = ({
     name: "Harbrook Partners",
     slug: "harbrook-partners",
   });
+  // What the page's overview says of the skill, read before the page opens.
+  client.setQueryData(
+    skillBlindTestsOptions(user.activeOrganizationId, user.id, SKILL_ID)
+      .queryKey,
+    { tests: [], truncated: false },
+  );
+  client.setQueryData(
+    skillCitationCheckOptions(user.activeOrganizationId, user.id, SKILL_ID)
+      .queryKey,
+    { state: "checked", check: null },
+  );
+  client.setQueryData(
+    skillMonitorOptions(user.activeOrganizationId, user.id, SKILL_ID, 30)
+      .queryKey,
+    UNUSED_SKILL,
+  );
   const patches: PatchRequest[] = [];
   const posts: string[] = [];
+  /** Every request, in the order it was made. */
+  const calls: { method: string; pathname: string; text: string }[] = [];
+  /** What the skill answers with from now on; a test may change it. */
+  const answer = { patchStatus, readStatus: 200 };
+  let confirmed = false;
+  const reviewResponse = async (request: Request, pathname: string) => {
+    if (pathname.endsWith("/citation-check")) {
+      return Response.json({ state: "checked", check: null });
+    }
+
+    const checkedAt = "2026-03-05T12:00:00.000Z";
+    if (request.method === "POST") {
+      const body: unknown = await request.json();
+      requests.push({ method: request.method, pathname, body });
+      confirmed = Boolean(
+        body &&
+        typeof body === "object" &&
+        "checked" in body &&
+        body.checked === true,
+      );
+      return Response.json({ checkedAt: confirmed ? checkedAt : null });
+    }
+    return Response.json({
+      review: {
+        copyVersion: "copy-1",
+        contentHash: "hash",
+        canCheck: true,
+        reviewer: "Alex Reed",
+        files: [
+          {
+            path: "SKILL.md",
+            content:
+              "See clause 2.4 for rates. Clause 8.2 requires six months of notice.",
+          },
+        ],
+        checked: confirmed ? 1 : 0,
+        open: confirmed ? 1 : 2,
+        stella: 12,
+        items: [
+          {
+            key: "c".repeat(64),
+            path: "SKILL.md",
+            offset: 0,
+            wording: null,
+            citation: "clause 2.4",
+            sentence: "See clause 2.4 for rates.",
+            source: null,
+            checkedAt: null,
+          },
+          {
+            key: (confirmed ? "b" : "a").repeat(64),
+            path: "SKILL.md",
+            offset: "See clause 2.4 for rates. ".length,
+            wording: null,
+            citation: "Clause 8.2",
+            sentence: "Clause 8.2 requires six months of notice.",
+            source: null,
+            checkedAt: confirmed ? checkedAt : null,
+          },
+        ],
+      },
+    });
+  };
   const boundary = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
         const pathname = new URL(request.url).pathname;
+        // The overview's own reads say nothing about the text under test.
+        if (pathname.startsWith("/v1/skill-blind-tests/")) {
+          return Response.json({ tests: [], truncated: false });
+        }
+        if (pathname === `/v1/skills/${SKILL_ID}/monitor`) {
+          return Response.json(UNUSED_SKILL);
+        }
+        calls.push({
+          method: request.method,
+          pathname,
+          text: await request.clone().text(),
+        });
         if (request.method === "POST") {
           posts.push(pathname);
         }
-        if (
-          pathname === `/v1/skills/${SKILL_ID}/revisions` ||
-          pathname === `/v1/skills/${SKILL_ID}/proposals`
-        ) {
-          return Response.json({ items: [] });
+        const listed = historyAnswer(pathname, proposal);
+        if (listed !== null) {
+          return listed;
         }
         if (pathname === `/v1/skills/${SKILL_ID}/resources/archive`) {
           const body: unknown = await request.json();
@@ -353,6 +648,9 @@ const mount = ({
             },
           );
         }
+        if (/\/citation-(?:check|review)$/u.test(pathname)) {
+          return await reviewResponse(request, pathname);
+        }
         if (pathname === `/v1/skills/${SKILL_ID}/export`) {
           downloads.push(new URL(request.url).searchParams.get("format") ?? "");
           return Response.json({
@@ -362,9 +660,9 @@ const mount = ({
           });
         }
         if (pathname === `/v1/skills/${SKILL_ID}/resources/download`) {
-          downloads.push(
-            new URL(request.url).searchParams.get("resourceId") ?? "",
-          );
+          const { searchParams } = new URL(request.url);
+          downloads.push(searchParams.get("resourceId") ?? "");
+          downloadedCopies.push(searchParams.get("state"));
           return new Response(resource.content, {
             headers: {
               "content-type": MARKDOWN_MIME_TYPE,
@@ -380,13 +678,13 @@ const mount = ({
           const body: unknown = form
             ? {
                 path: form.get("path"),
-                expectedUpdatedAt: form.get("expectedUpdatedAt"),
+                expectedCopyVersion: form.get("expectedCopyVersion"),
               }
             : await request.json();
           requests.push({ method: request.method, pathname, body });
           if (pathname.endsWith("/rewrite")) {
             return Response.json({
-              updatedAt: reviewBase,
+              copyVersion: reviewBase,
               changes: resourcePanel ? reviewed : reviewed.slice(2),
             });
           }
@@ -396,23 +694,12 @@ const mount = ({
               { status: 409 },
             );
           }
-          if (
-            typeof body === "object" &&
-            body !== null &&
-            "content" in body &&
-            typeof body.content === "string"
-          ) {
-            current = {
-              ...current,
-              resources: [{ ...resource, content: body.content }],
-            };
+          const content = textIn(body, "content");
+          if (content !== undefined) {
+            current = { ...current, resources: [{ ...resource, content }] };
           }
-          if (
-            typeof body === "object" &&
-            body !== null &&
-            "newPath" in body &&
-            typeof body.newPath === "string"
-          ) {
+          const newPath = textIn(body, "newPath");
+          if (newPath !== undefined) {
             await holdMove;
             current = {
               ...current,
@@ -420,40 +707,54 @@ const mount = ({
               resources: [
                 {
                   ...(current.resources.at(0) ?? resource),
-                  path: body.newPath,
+                  path: newPath,
                 },
               ],
             };
           }
-          current = {
-            ...current,
-            updatedAt: new Date(
-              Date.parse(current.updatedAt) + 1000,
-            ).toISOString(),
-          };
+          current = written(current);
           return Response.json({
             ...current.resources[0],
             skillId: SKILL_ID,
-            updatedAt: current.updatedAt,
+            copyVersion: current.copyVersion,
             ...(movedBody !== undefined && pathname.endsWith("/rename")
               ? { rewrites: { body: movedBody, resources: [] } }
               : {}),
+          });
+        }
+        if (
+          pathname === `/v1/skills/${SKILL_ID}/publish` ||
+          pathname === `/v1/skills/${SKILL_ID}/draft`
+        ) {
+          const body: unknown = await request.json();
+          requests.push({ method: request.method, pathname, body });
+          current = {
+            ...written(request.method === "DELETE" ? publishedCopy() : current),
+            draft: null,
+            enabled: true,
+            publication: "published",
+          };
+          return Response.json({
+            id: current.id,
+            copyVersion: current.copyVersion,
           });
         }
         if (pathname === `/v1/skills/${SKILL_ID}`) {
           if (request.method === "PATCH") {
             const body: unknown = await request.json();
             patches.push({ method: request.method, pathname, body });
-            if (patchStatus !== 200) {
+            if (answer.patchStatus !== 200) {
+              await holdDescription;
               return Response.json(
                 {
                   message: "Refused",
-                  ...(patchStatus === 409 ? { code: "version_conflict" } : {}),
+                  ...(answer.patchStatus === 409 && patchConflict === "version"
+                    ? { code: "version_conflict" }
+                    : {}),
                 },
-                { status: patchStatus },
+                { status: answer.patchStatus },
               );
             }
-            current = withPatchedBody(current, body);
             if (
               typeof body === "object" &&
               body !== null &&
@@ -462,6 +763,10 @@ const mount = ({
             ) {
               current = { ...current, invocation: body.invocation };
             }
+            const instructions = instructionsIn(body, proposal);
+            if ("body" in instructions) {
+              current = { ...written(current), ...instructions };
+            }
             if (
               typeof body === "object" &&
               body !== null &&
@@ -469,11 +774,8 @@ const mount = ({
               typeof body.description === "string"
             ) {
               current = {
-                ...current,
+                ...written(current),
                 description: body.description,
-                updatedAt: new Date(
-                  Date.parse(current.updatedAt) + 1000,
-                ).toISOString(),
               };
               const saved = current;
               if (holdDescription !== undefined) {
@@ -493,7 +795,17 @@ const mount = ({
             if (holdDetailRead !== undefined) {
               await holdDetailRead;
             }
-            return Response.json(current);
+            if (answer.readStatus !== 200) {
+              return Response.json(
+                { message: "Unavailable" },
+                { status: answer.readStatus },
+              );
+            }
+            return Response.json(
+              new URL(request.url).searchParams.get("state") === "published"
+                ? publishedCopy()
+                : current,
+            );
           }
         }
         // Lists the editor's neighbours read (catalogue, skills) stay empty.
@@ -503,42 +815,77 @@ const mount = ({
     ),
   );
   spies.push(boundary);
+  const view =
+    history === undefined ? (
+      <SkillEditor skillId={SKILL_ID} />
+    ) : (
+      <SkillAt history={history} />
+    );
+  const closer: { current: (() => void) | null } = { current: null };
+  const panel = (
+    <InRouter>
+      <SkillResourcePanel
+        onClose={() => undefined}
+        tab={{
+          type: "skill-resource",
+          id: "skill-resource:notes",
+          label: "příloha.md",
+          skillName: "Clause review",
+          origin: "authored",
+          skillId: SKILL_ID,
+          target: "resource",
+          resourcePath: resource.path,
+          mimeType: "text/markdown",
+          content: tabContent,
+          copyVersion: reviewBase,
+        }}
+      />
+    </InRouter>
+  );
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <AuthenticatedUserProvider user={user}>
           <QueryClientProvider client={client}>
             <AIAvailabilityProvider>
+              <ChromeHeaderActionsSlot />
+              <TextOwner />
               {resourcePanel ? (
-                <SkillResourcePanel
-                  onClose={() => undefined}
-                  tab={{
-                    type: "skill-resource",
-                    id: "skill-resource:notes",
-                    label: "příloha.md",
-                    skillName: "Clause review",
-                    origin: "authored",
-                    skillId: SKILL_ID,
-                    target: "resource",
-                    resourcePath: resource.path,
-                    mimeType: "text/markdown",
-                    content: resource.content,
-                    updatedAt: tabVersion,
-                  }}
-                />
+                panel
               ) : (
-                <SkillEditor skillId={SKILL_ID} />
+                <Closable closer={closer}>{view}</Closable>
               )}
+              {panelBeside && panel}
             </AIAvailabilityProvider>
           </QueryClientProvider>
         </AuthenticatedUserProvider>
       </FormattingProvider>
     </IntlProvider>,
   );
-  const editRemotely = (changes: Partial<SkillDetail>) => {
-    current = { ...current, ...changes };
+  // These tests work in the text, which the page opens on request.
+  const openText = screen.queryByRole("button", {
+    expanded: false,
+    name: messages.knowledge.agentSkills.overview.text,
+  });
+  if (opensText && openText !== null) {
+    fireEvent.click(openText);
+  }
+  const editRemotely = (edited: Partial<SkillDetail>) => {
+    current = { ...current, ...edited };
   };
-  return { patches, posts, requests, downloads, client, editRemotely };
+  return {
+    answer,
+    calls,
+    /** Takes the page off the screen; the rest of the window stays. */
+    closePage: () => act(() => closer.current?.()),
+    patches,
+    posts,
+    requests,
+    downloads,
+    downloadedCopies,
+    client,
+    editRemotely,
+  };
 };
 
 const openViewSelect = async () => {
@@ -560,8 +907,7 @@ const selectView = async (name: string) => {
   });
 };
 
-const openSettings = async () =>
-  selectView(messages.knowledge.agentSkills.howItRuns);
+const openSettings = async () => selectView(messages.common.settings);
 const openConfigure = async () =>
   selectView(messages.organization.aiConfig.configure);
 
@@ -582,82 +928,22 @@ const choose = async (optionName: string) => {
   });
 };
 
-test("file acknowledgements can precede the body response they follow", async () => {
-  const { result } = renderHook(() => useSkillWrites(SKILL_ID, "t0"));
-  await result.current(async (base) => {
-    expect(base).toBe("t0");
-    acknowledgeSkillFile({
-      skillId: SKILL_ID,
-      expectedUpdatedAt: "t1",
-      updatedAt: "t2",
-    });
-    return { updatedAt: "t1" };
-  });
-  await result.current(async (base) => {
-    expect(base).toBe("t2");
-    return null;
-  });
-});
-
-test("out-of-order file saves wait for their predecessor across editor saves", async () => {
-  const { result } = renderHook(() => useSkillWrites(SKILL_ID, "t0"));
-  acknowledgeSkillFile({
-    skillId: SKILL_ID,
-    expectedUpdatedAt: "t2",
-    updatedAt: "t3",
-  });
-  await result.current(async (base) => {
-    expect(base).toBe("t0");
-    return { updatedAt: "t1" };
-  });
-  acknowledgeSkillFile({
-    skillId: SKILL_ID,
-    expectedUpdatedAt: "t1",
-    updatedAt: "t2",
-  });
-  await result.current(async (base) => {
-    expect(base).toBe("t3");
-    return null;
-  });
-});
-
-test("only file saves based on this editor advance its write timestamp", async () => {
-  const { patches } = mount();
-  acknowledgeSkillFile({
-    skillId: SKILL_ID,
-    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.001Z",
-  });
-  acknowledgeSkillFile({
-    skillId: SKILL_ID,
-    expectedUpdatedAt: "2026-01-01T00:00:00.002Z",
-    updatedAt: "2026-01-01T00:00:00.003Z",
-  });
-  await openSettings();
-  await choose(messages.knowledge.agentSkills.invocationManual);
-  await waitFor(() => {
-    expect(patches.at(0)?.body).toMatchObject({
-      expectedUpdatedAt: "2026-01-01T00:00:00.001Z",
-    });
-  });
-});
-
 test("the invocation control shows the skill's current setting", async () => {
   mount();
   await openSettings();
   expect(invocationControl().textContent).toContain(
-    messages.knowledge.agentSkills.invocationAuto,
+    messages.knowledge.agentSkills.settingsPage.auto,
   );
   expect(
     screen.getByText(messages.knowledge.agentSkills.invocationAutoHelp),
   ).toBeTruthy();
-  expect(invocationControl().hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(invocationControl())).toBe(false);
 });
 
 test("choosing only when invoked saves the manual invocation", async () => {
   const { patches } = mount();
   await openSettings();
-  await choose(messages.knowledge.agentSkills.invocationManual);
+  await choose(messages.knowledge.agentSkills.settingsPage.manual);
   await waitFor(() => {
     expect(patches).toEqual([
       {
@@ -665,14 +951,14 @@ test("choosing only when invoked saves the manual invocation", async () => {
         pathname: `/v1/skills/${SKILL_ID}`,
         body: {
           invocation: "manual",
-          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          expectedCopyVersion: "copy-1",
         },
       },
     ]);
   });
   await waitFor(() => {
     expect(invocationControl().textContent).toContain(
-      messages.knowledge.agentSkills.invocationManual,
+      messages.knowledge.agentSkills.settingsPage.manual,
     );
   });
   expect(
@@ -685,20 +971,143 @@ test("a refused invocation change snaps back to the saved setting", async () => 
   spies.push(toast);
   const { patches } = mount({ patchStatus: 500 });
   await openSettings();
-  await choose(messages.knowledge.agentSkills.invocationManual);
+  await choose(messages.knowledge.agentSkills.settingsPage.manual);
   await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
   expect(patches).toHaveLength(1);
   await waitFor(() => {
     expect(invocationControl().textContent).toContain(
-      messages.knowledge.agentSkills.invocationAuto,
+      messages.knowledge.agentSkills.settingsPage.auto,
     );
+  });
+});
+
+test("the author can check one citation in context and undo it separately from stella", async () => {
+  const { client, requests } = mount({ opensText: false });
+  const { citationReview } = messages.knowledge.agentSkills;
+  client.setQueryData(
+    skillCitationCheckOptions(user.activeOrganizationId, user.id, SKILL_ID)
+      .queryKey,
+    {
+      state: "partly_checked",
+      check: {
+        checkedAt: "2026-03-05T12:00:00.000Z",
+        currentContentHash: "hash",
+      },
+    },
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: citationReview.title }),
+  );
+  const panel = within(
+    await screen.findByRole("complementary", { name: citationReview.title }),
+  );
+  await panel.findByText("See clause 2.4 for rates.");
+  fireEvent.click(panel.getByRole("button", { name: messages.common.next }));
+  expect(requests).toHaveLength(0);
+  await panel.findByText("Clause 8.2 requires six months of notice.");
+  expect(panel.queryByRole("link")).toBeNull();
+  expect(panel.getByText(citationReview.missing)).toBeTruthy();
+  fireEvent.click(panel.getByRole("button", { name: citationReview.mark }));
+  await panel.findByText(/Checked by Alex Reed/u);
+  await panel.findByText("12 by stella, 1 by Alex Reed");
+  await panel.findByText("See clause 2.4 for rates.");
+  fireEvent.click(panel.getByRole("button", { name: messages.common.undo }));
+  await panel.findByText("12 by stella, 0 by Alex Reed");
+  expect(requests.map((request) => request.body)).toEqual([
+    { checked: true, key: "a".repeat(64), expectedCopyVersion: "copy-1" },
+    { checked: false, key: "b".repeat(64), expectedCopyVersion: "copy-1" },
+  ]);
+});
+
+test("a check shows its date and follows the copy on screen", async () => {
+  const { client } = mount({ opensText: false });
+  const { overview } = messages.knowledge.agentSkills;
+  const checkedAt = "2026-03-05T12:00:00.000Z";
+  client.setQueryData(
+    skillCitationCheckOptions(user.activeOrganizationId, user.id, SKILL_ID)
+      .queryKey,
+    { state: "checked", check: { checkedAt, currentContentHash: "hash" } },
+  );
+  await screen.findByText(overview.citationsAtBuild);
+  expect(await screen.findByText(/2026/u, { selector: "time" })).toBeTruthy();
+  const key = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  ).queryKey;
+  client.setQueryData(
+    key,
+    (current) => current && { ...current, contentHash: "new" },
+  );
+  await screen.findByText(overview.citationsChanged);
+  expect(screen.queryByText(overview.citationsAtBuild)).toBeNull();
+  const read = screen.getByRole("button", { name: overview.citationsRead });
+  fireEvent.click(read);
+  await screen.findByRole("button", { expanded: true, name: overview.text });
+});
+
+test("switching off a published skill replaces its availability claim", async () => {
+  const { client } = mount();
+  const { overview, settingsPage } = messages.knowledge.agentSkills;
+  await screen.findByText(overview.audiencePrivate);
+  const key = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  ).queryKey;
+  client.setQueryData(
+    key,
+    (current) => current && { ...current, enabled: false },
+  );
+  await screen.findByText(settingsPage.off);
+  expect(screen.queryByText(overview.audiencePrivate)).toBeNull();
+});
+
+test("the icon beside the name opens the set, finds one by its name and saves it at once", async () => {
+  const { patches } = mount();
+  const names = messages.knowledge.agentSkills.icons.names;
+  const trigger = await screen.findByRole("button", {
+    name: new RegExp(names.cap, "u"),
+  });
+  await act(async () => {
+    fireEvent.click(trigger);
+  });
+  const search = await screen.findByRole("searchbox", {
+    name: messages.knowledge.agentSkills.icons.search,
+  });
+  const { groups } = messages.knowledge.agentSkills.icons;
+  // "Clause review, checks clauses": the contract is suggested, above the set.
+  const [first] = screen.getAllByRole("button", { name: names.contract });
+  const row = screen.getByRole("group", {
+    name: messages.common.suggested,
+  });
+  expect(first !== undefined && row.contains(first)).toBe(true);
+  for (const icon of SKILL_ICONS) {
+    expect(
+      screen.getAllByRole("button", { name: names[icon] }).length,
+    ).toBeGreaterThan(0);
+  }
+  for (const group of Object.values(groups)) {
+    expect(screen.getByRole("group", { name: group })).toBeTruthy();
+  }
+  await act(async () => {
+    fireEvent.change(search, { target: { value: names.lease } });
+  });
+  expect(screen.queryByRole("button", { name: names.court })).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: names.lease }));
+  });
+  await waitFor(() => {
+    expect(patches.map(({ body }) => body)).toEqual([
+      { icon: "lease", expectedCopyVersion: "copy-1" },
+    ]);
   });
 });
 
 test("the invocation control is disabled for someone who cannot edit the skill", async () => {
   const { patches } = mount({ ownerUserId: "someone-else" });
   await openSettings();
-  expect(invocationControl().hasAttribute("disabled")).toBe(true);
+  expect(isDisabledControl(invocationControl())).toBe(true);
   expect(patches).toEqual([]);
 });
 
@@ -725,6 +1134,36 @@ test("a skill bound to a matter names that matter", async () => {
   expect(screen.getByText("Novák v. Horák")).toBeTruthy();
 });
 
+test("a shared skill of one matter says who can use it, not the whole firm", async () => {
+  mount({
+    binding: { boundClientId: null, boundWorkspaceId: BOUND_MATTER_ID },
+    scope: "team",
+  });
+  const { overview, settingsPage } = messages.knowledge.agentSkills;
+  expect(await screen.findByText(overview.audienceMatter)).toBeTruthy();
+  await openSettings();
+  expect(screen.getByText(settingsPage.whoMatter)).toBeTruthy();
+  expect(screen.queryByText(settingsPage.whoTeam)).toBeNull();
+});
+
+/** Opens the text on a page whose address starts at the overview. */
+const openTextOnPage = async () => {
+  fireEvent.click(
+    await screen.findByRole("button", {
+      expanded: false,
+      name: messages.knowledge.agentSkills.overview.text,
+    }),
+  );
+};
+
+const openReview = async () => {
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: new RegExp(`^${messages.skillHistory.proposals}`, "u"),
+    }),
+  );
+};
+
 test("shows inline Instructions, Context section, Preview button, Suggest improvements, and Monitor option for the skill owner", async () => {
   mount();
   const instructions = document.querySelector(
@@ -740,17 +1179,42 @@ test("shows inline Instructions, Context section, Preview button, Suggest improv
       name: messages.common.preview,
     }),
   ).toBeTruthy();
+  await openReview();
   expect(
-    screen.getByRole("button", {
+    await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
     }),
   ).toBeTruthy();
+  await press(document.body, "Escape");
   await openViewSelect();
   expect(
     await screen.findByRole("option", {
       name: messages.knowledge.agentSkills.tabMonitor,
     }),
   ).toBeTruthy();
+});
+
+test("the page starts with what the skill does and opens its text on request", () => {
+  mount({ opensText: false });
+  const text = document.querySelector(
+    '[data-slot="skill-editor-instructions"]',
+  );
+  const preview = { name: messages.common.preview };
+  expect(
+    screen.getByRole("heading", {
+      level: 1,
+      name: "Checks clauses against the house rules.",
+    }),
+  ).toBeTruthy();
+  expect(text?.closest("[hidden]")).toBeTruthy();
+  expect(screen.queryByRole("button", preview)).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.knowledge.agentSkills.overview.text,
+    }),
+  );
+  expect(text?.closest("[hidden]")).toBeNull();
+  expect(screen.getByRole("button", preview)).toBeTruthy();
 });
 
 test("hides the Monitor option for someone who cannot manage the skill", async () => {
@@ -775,8 +1239,9 @@ test("suggesting improvements without AI says why and sends no request", async (
       providerConfiguration: "permission_required",
     },
   });
+  await openReview();
   fireEvent.click(
-    screen.getByRole("button", {
+    await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
     }),
   );
@@ -791,8 +1256,9 @@ test("suggesting improvements without AI says why and sends no request", async (
 
 test("suggesting improvements with AI available sends the request", async () => {
   const { posts } = mount();
+  await openReview();
   fireEvent.click(
-    screen.getByRole("button", {
+    await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
     }),
   );
@@ -906,7 +1372,7 @@ test("the Context menu exports the entire skill using the package endpoint", asy
 });
 
 test("right-click downloads the addressed resource under its UTF-8 name", async () => {
-  const { downloads } = mount({ withFile: true });
+  const { downloadedCopies, downloads } = mount({ withFile: true });
   using saved = observeDownloads();
   await openFileMenu();
   fireEvent.click(
@@ -915,6 +1381,7 @@ test("right-click downloads the addressed resource under its UTF-8 name", async 
   const file = await waitFor(() => saved.singleBlob("příloha.md"));
   expect(await file.text()).toBe(resource.content);
   expect(downloads).toEqual([resource.id]);
+  expect(downloadedCopies).toEqual(["draft"]);
 });
 
 test.each([
@@ -962,7 +1429,7 @@ test("the row action replaces text at the same path and shows the new version in
         body: {
           path: resource.path,
           content: "new",
-          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          expectedCopyVersion: "copy-1",
         },
       },
     ]),
@@ -972,8 +1439,7 @@ test("the row action replaces text at the same path and shows the new version in
       expect.objectContaining({
         type: "skill-resource",
         resourcePath: resource.path,
-        editorGeneration: 1,
-        updatedAt: "2026-01-01T00:00:01.000Z",
+        copyVersion: "copy-2",
         content: "new",
       }),
     ),
@@ -1077,7 +1543,7 @@ test.each(["references", "metody", "příloha.md"])(
           body: {
             path,
             content: "new",
-            expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+            expectedCopyVersion: "copy-1",
           },
         },
       ]),
@@ -1085,7 +1551,7 @@ test.each(["references", "metody", "příloha.md"])(
   },
 );
 
-test("a mixed drop uses each saved timestamp in disk order", async () => {
+test("a mixed drop follows its own writes in disk order", async () => {
   const { requests } = mount({ withFile: true });
   drag(
     screen.getByRole("button", { name: "metody" }),
@@ -1098,29 +1564,29 @@ test("a mixed drop uses each saved timestamp in disk order", async () => {
       {
         path: "references/metody/note.md",
         content: "first",
-        expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        expectedCopyVersion: "copy-1",
       },
       {
         path: "references/metody/file.pdf",
-        expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+        expectedCopyVersion: "copy-2",
       },
       {
         path: "references/metody/note-2.md",
         content: "last",
-        expectedUpdatedAt: "2026-01-01T00:00:02.000Z",
+        expectedCopyVersion: "copy-3",
       },
     ]),
   );
 });
 
-test("a move after replacement uses the replacement timestamp", async () => {
+test("a move after a replacement follows it", async () => {
   const { requests } = mount({ withFile: true });
   fireEvent.click(fileButton());
   drag(fileButton(), new File(["new"], "příloha.md"))();
   fireEvent.click(await screen.findByRole("button", { name: uploadLabel }));
   await waitFor(() =>
     expect(useInspectorTabsStore.getState().tabs).toContainEqual(
-      expect.objectContaining({ editorGeneration: 1, content: "new" }),
+      expect.objectContaining({ copyVersion: "copy-2", content: "new" }),
     ),
   );
   drag(screen.getByRole("button", { name: "references" }))();
@@ -1128,7 +1594,7 @@ test("a move after replacement uses the replacement timestamp", async () => {
     expect(requests.at(1)?.body).toEqual({
       oldPath: resource.path,
       newPath: "references/příloha.md",
-      expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+      expectedCopyVersion: "copy-2",
     }),
   );
   await waitFor(() =>
@@ -1136,7 +1602,7 @@ test("a move after replacement uses the replacement timestamp", async () => {
       expect.objectContaining({
         resourcePath: "references/příloha.md",
         content: "new",
-        updatedAt: "2026-01-01T00:00:02.000Z",
+        copyVersion: "copy-3",
       }),
     ),
   );
@@ -1145,6 +1611,8 @@ test("a move after replacement uses the replacement timestamp", async () => {
 test.each(["replace", "move", "drop"])(
   "a stale %s leaves the inspector intact and stops the batch",
   async (action) => {
+    const toast = spyOn(stellaToast, "add").mockReturnValue("outdated");
+    spies.push(toast);
     const { requests } = mount({ withFile: true, resourceConflict: true });
     fireEvent.click(fileButton());
     if (action === "replace") {
@@ -1160,7 +1628,7 @@ test.each(["replace", "move", "drop"])(
       )();
     }
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain(
+      expect(toast.mock.calls.at(0)?.[0].title).toBe(
         messages.errors.apiCodes.versionConflict,
       ),
     );
@@ -1169,7 +1637,7 @@ test.each(["replace", "move", "drop"])(
       expect.objectContaining({
         resourcePath: resource.path,
         content: "old",
-        updatedAt: "2026-01-01T00:00:00.000Z",
+        copyVersion: "copy-1",
       }),
     );
   },
@@ -1189,7 +1657,7 @@ test("same-name drop offers replacement without creating a duplicate", async () 
         body: {
           path: resource.path,
           content: "new",
-          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          expectedCopyVersion: "copy-1",
         },
       },
     ]),
@@ -1207,7 +1675,7 @@ test("dragging an existing file to a folder moves it with rename", async () => {
         body: {
           oldPath: resource.path,
           newPath: "references/příloha.md",
-          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          expectedCopyVersion: "copy-1",
         },
       },
     ]),
@@ -1223,6 +1691,7 @@ const mockEditor = () => {
         currentMarkdown: () => text,
         captureForSave: () => text,
         resetMarkdown: setText,
+        revealRange: () => undefined,
       }));
       return (
         <textarea
@@ -1257,7 +1726,7 @@ test("an edit after a move keeps the links the move rewrote in SKILL.md", async 
       {
         body: {
           body: `${relinkedBody} Then sign.`,
-          expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+          expectedCopyVersion: "copy-2",
         },
       },
     ]),
@@ -1283,7 +1752,7 @@ test("text typed while a move runs stays and cannot replace the new links", asyn
   // The save names the version before the move, so the server refuses it.
   await waitFor(() =>
     expect(patches).toMatchObject([
-      { body: { body: draft, expectedUpdatedAt: reviewBase } },
+      { body: { body: draft, expectedCopyVersion: reviewBase } },
     ]),
   );
   expect(screen.getByDisplayValue(draft)).toBeTruthy();
@@ -1309,7 +1778,7 @@ test("text typed before leaving the instructions cannot replace links a move rew
   move.resolve(undefined);
   await waitFor(() =>
     expect(patches).toMatchObject([
-      { body: { body: draft, expectedUpdatedAt: reviewBase } },
+      { body: { body: draft, expectedCopyVersion: reviewBase } },
     ]),
   );
 });
@@ -1362,13 +1831,13 @@ test("the instructions reopen with text saved while they were closed", async () 
       {
         body: {
           body: "Instructions. Check dates.",
-          expectedUpdatedAt: reviewBase,
+          expectedCopyVersion: reviewBase,
         },
       },
       {
         body: {
           body: "Instructions. Check dates. Sign.",
-          expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+          expectedCopyVersion: "copy-2",
         },
       },
     ]),
@@ -1388,50 +1857,104 @@ test("a file opened right after a move starts from the version the move made", a
   drag(screen.getByRole("button", { name: "references" }))();
   await screen.findByDisplayValue(relinkedBody);
   await waitFor(() => expect(client.isMutating()).toBe(0));
-  fireEvent.click(fileButton());
+  fireEvent.click(screen.getByRole("button", { name: /^příloha\.md/u }));
   expect(useInspectorTabsStore.getState().tabs).toContainEqual(
     expect.objectContaining({
       type: "skill-resource",
       resourcePath: "references/příloha.md",
-      updatedAt: "2026-01-01T00:00:01.000Z",
+      copyVersion: "copy-2",
     }),
   );
   read.resolve(undefined);
 });
 
+test("text typed into the instructions that cannot be saved keeps the files where they are", async () => {
+  mockEditor();
+  const toast = spyOn(stellaToast, "add").mockReturnValue("unsaved");
+  spies.push(toast);
+  const { patches, requests } = mount({
+    body: linkedBody,
+    patchStatus: 500,
+    withFile: true,
+  });
+  const draft = `${linkedBody} Then sign.`;
+  fireEvent.change(screen.getByDisplayValue(linkedBody), {
+    target: { value: draft },
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: "SKILL.md",
+        title: messages.common.unsavedChanges,
+      }),
+    ),
+  );
+  expect(patches.length).toBeGreaterThan(0);
+  expect(requests).toEqual([]);
+  expect(screen.getByDisplayValue(draft)).toBeTruthy();
+  expect(fileButton()).toBeTruthy();
+});
+
+/** Published, with nothing changed since. */
+const publishedAsRead: Pick<SkillDetail, "draft" | "publication"> = {
+  draft: null,
+  publication: "published",
+};
+
 test("a save names a version only for the text it was made on", () => {
   const skill = {
     body: "Old",
-    updatedAt: "2026-01-01T00:00:01.000Z",
+    copyVersion: "copy-2",
+    ...publishedAsRead,
     resources: [
       { path: "a.md", content: "[b](b.md)" },
       { path: "b.md", content: "B" },
     ],
   };
-  const saved = {
-    base: skill.updatedAt,
-    updatedAt: "2026-01-01T00:00:02.000Z",
-    body: "New",
-    moves: [{ oldPath: "b.md", newPath: "c.md" }],
-    resources: [{ path: "a.md", content: "[b](c.md)" }],
+  const write = {
+    copyVersion: "copy-3",
+    expectedCopyVersion: skill.copyVersion,
+    moves: new Map([["b.md", "c.md"]]),
+    replaced: ["SKILL.md", "a.md"],
+    rewritten: [
+      { path: "SKILL.md", content: "New" },
+      { path: "a.md", content: "[b](c.md)" },
+    ],
   };
-  const next = {
+  const saved = { editorId: user.id, movedAt: SAVED_AT, write };
+  const fileChange = {
+    editorId: user.id,
+    publishedPath: null,
+    textChanged: false,
+    usedByBilling: false,
+  };
+  expect(withMovedFiles(skill, saved)).toEqual({
     body: "New",
-    updatedAt: saved.updatedAt,
+    copyVersion: write.copyVersion,
+    draft: {
+      ...instructionsChanged,
+      files: [
+        {
+          ...fileChange,
+          change: "renamed",
+          path: "c.md",
+          publishedPath: "b.md",
+        },
+        { ...fileChange, change: "changed", path: "a.md", textChanged: true },
+      ],
+    },
+    publication: "published",
     resources: [
       { path: "a.md", content: "[b](c.md)" },
       { path: "c.md", content: "B" },
     ],
-  };
-  expect(withSavedSkillText(skill, saved)).toEqual(next);
-  // Another file changed before this save and is not in the cache yet.
-  const behind = { ...skill, updatedAt: "2026-01-01T00:00:00.000Z" };
-  expect(withSavedSkillText(behind, saved)).toEqual({
-    ...next,
-    updatedAt: behind.updatedAt,
   });
-  const newer = { ...skill, updatedAt: "2026-01-01T00:00:03.000Z" };
-  expect(withSavedSkillText(newer, saved)).toBe(newer);
+  // A path means a file only in the copy it was read from.
+  const behind = { ...skill, copyVersion: "copy-1" };
+  expect(withMovedFiles(behind, saved)).toBe(behind);
+  const newer = { ...skill, copyVersion: "copy-4" };
+  expect(withMovedFiles(newer, saved)).toBe(newer);
 });
 
 test("Collapse all leaves no hidden file in the selection", async () => {
@@ -1499,6 +2022,7 @@ test("a refused edit can be reverted without resubmitting or pinning later reads
     (current) =>
       current && {
         ...current,
+        copyVersion: "copy-9",
         description: remote,
         updatedAt: "2026-01-01T00:00:02.000Z",
       },
@@ -1535,11 +2059,12 @@ test.each([false, true])(
       }
       editRemotely({
         name: "Remote title",
+        copyVersion: "copy-9",
         description: remote,
         updatedAt: "2026-01-01T00:00:02.000Z",
       });
       await client.refetchQueries({ queryKey });
-      await screen.findByDisplayValue("Remote title");
+      expect(client.getQueryData(queryKey)?.name).toBe("Remote title");
       expect(screen.getByDisplayValue(editedAgain ? local : "Submitted")).toBe(
         input,
       );
@@ -1566,7 +2091,6 @@ test("a read before a lost response cannot release a revert while another field 
   const input = screen.getByRole("textbox", {
     name: messages.common.description,
   });
-  const name = screen.getByRole("textbox", { name: messages.common.name });
   const original = skillDetail(user.id, "auto").description;
   const key = skillDetailOptions(
     user.activeOrganizationId,
@@ -1577,8 +2101,11 @@ test("a read before a lost response cannot release a revert while another field 
     fireEvent.change(input, { target: { value: "Committed remotely" } });
     fireEvent.blur(input);
     await waitFor(() => expect(patches).toHaveLength(1));
+    await openSettings();
+    const name = screen.getByRole("textbox", { name: messages.common.name });
     fireEvent.change(name, { target: { value: "New title" } });
     fireEvent.blur(name);
+    await selectView(messages.organization.aiConfig.configure);
     await waitFor(() => expect(client.isMutating()).toBe(2));
     // A background read still has the old description. The first mutation
     // no longer receives the observer's updated callbacks.
@@ -1597,9 +2124,13 @@ test("a read before a lost response cannot release a revert while another field 
     await screen.findByRole("button", {
       name: messages.knowledge.agentSkills.enableSkill,
     });
-    fireEvent.change(input, { target: { value: original } });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: messages.common.description }),
+      { target: { value: original } },
+    );
     editRemotely({
       body: "Another author's instructions",
+      copyVersion: "copy-9",
       updatedAt: "2026-01-01T00:00:02.000Z",
     });
   } finally {
@@ -1613,9 +2144,9 @@ test("a read before a lost response cannot release a revert while another field 
   await waitFor(() => expect(patches).toHaveLength(2));
   expect(patches.at(1)?.body).toEqual({
     name: "New title",
-    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    expectedCopyVersion: "copy-1",
   });
-  expect(screen.getByDisplayValue(original)).toBe(input);
+  expect(screen.getByDisplayValue(original)).toBeTruthy();
 });
 
 test("a lost response rereads the applied edit without replacing a newer revert", async () => {
@@ -1649,7 +2180,7 @@ test("a lost response rereads the applied edit without replacing a newer revert"
   await waitFor(() => expect(patches).toHaveLength(2));
   expect(patches.at(1)?.body).toEqual({
     description: original,
-    expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+    expectedCopyVersion: "copy-2",
   });
   await waitFor(() =>
     expect(client.getQueryData(key)?.description).toBe(original),
@@ -1698,12 +2229,29 @@ test.each([true, false])(
     });
     expect(patches.at(1)?.body).toEqual({
       description: original,
-      expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+      expectedCopyVersion: "copy-2",
     });
     expect(client.getQueryData(key)?.description).toBe(original);
     expect(screen.getByDisplayValue(original)).toBe(input);
   },
 );
+
+const { textConflict } = messages.knowledge.agentSkills;
+
+/** The notice about text a colleague's change keeps from being saved. */
+const expectNotSaved = async (name: string) =>
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toContain(
+      textConflict.notSaved.replace("<bdi>{name}</bdi>", () => name),
+    ),
+  );
+
+const loadLatest = async () => {
+  fireEvent.click(
+    await screen.findByRole("button", { name: textConflict.loadLatest }),
+  );
+  return within(await screen.findByRole("alertdialog"));
+};
 
 test("a stale save leaves the typed description available for reconciliation", async () => {
   const { patches } = mount({ patchStatus: 409 });
@@ -1713,16 +2261,60 @@ test("a stale save leaves the typed description available for reconciliation", a
   const text = "Apply the negotiated notice period.";
   fireEvent.change(input, { target: { value: text } });
   fireEvent.blur(input);
-  await waitFor(() =>
-    expect(screen.getByRole("alert").textContent).toContain(
-      messages.errors.apiCodes.versionConflict,
-    ),
-  );
+  await expectNotSaved(messages.common.description);
   expect(patches.at(0)?.body).toEqual({
     description: text,
-    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    expectedCopyVersion: "copy-1",
   });
   expect(screen.getByDisplayValue(text)).toBe(input);
+});
+
+test("a colleague's description is read before it is written over", async () => {
+  const writes: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (copied: string) => {
+        writes.push(copied);
+        await Promise.resolve();
+      },
+    },
+  });
+  const { client, editRemotely, patches } = mount({ patchStatus: 409 });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const typed = "Apply the negotiated notice period.";
+  const theirs = "Apply the statutory notice period.";
+  fireEvent.change(input, { target: { value: typed } });
+  editRemotely({
+    copyVersion: "copy-9",
+    description: theirs,
+    updatedAt: "2026-01-01T00:00:02.000Z",
+    updatedBy: { id: "colleague", image: null, name: "Jo Colleague" },
+  });
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID)
+        .queryKey,
+    });
+  });
+  fireEvent.blur(input);
+  await expectNotSaved(messages.common.description);
+  expect(screen.getByRole("alert").textContent).toContain("Jo Colleague");
+  // The read brought a newer version; the text still names its own.
+  expect(patches.map(({ body }) => body)).toEqual([
+    { description: typed, expectedCopyVersion: "copy-1" },
+  ]);
+
+  fireEvent.click(screen.getByRole("button", { name: textConflict.copyText }));
+  await waitFor(() => expect(writes).toEqual([typed]));
+
+  const asked = await loadLatest();
+  expect(screen.getByDisplayValue(typed)).toBe(input);
+  fireEvent.click(asked.getByRole("button", { name: textConflict.loadLatest }));
+  expect(await screen.findByDisplayValue(theirs)).toBe(input);
+  await waitFor(() => expect(Boolean(screen.queryByRole("alert"))).toBe(false));
 });
 
 test("an autosave conflict keeps the local instructions through a remount", async () => {
@@ -1743,14 +2335,10 @@ test("an autosave conflict keeps the local instructions through a remount", asyn
       screen.getByRole("textbox", { name: messages.markdownEditor.rawLabel }),
       { target: { value: text } },
     );
-    await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain(
-        messages.errors.apiCodes.versionConflict,
-      ),
-    );
+    await expectNotSaved("SKILL.md");
     expect(patches.at(0)?.body).toEqual({
       body: text,
-      expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+      expectedCopyVersion: "copy-1",
     });
     expect(screen.getByDisplayValue(text)).toBeTruthy();
     await openSettings();
@@ -1762,15 +2350,66 @@ test("an autosave conflict keeps the local instructions through a remount", asyn
   }
 });
 
+/** Like the real editor, it reads its text once, when it mounts. */
+const mountWithEditor = (options: MountOptions = {}) => {
+  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+    ({ markdown: value, label, onMarkdownChange }) => (
+      <textarea
+        aria-label={label}
+        defaultValue={value}
+        dir={contentDir(value)}
+        onChange={(event) => onMarkdownChange(event.currentTarget.value)}
+        readOnly
+      />
+    ),
+  );
+  spies.push(editor);
+  return mount(options);
+};
+
+type EditorTextProps = { children: string; onReady: (() => void) | undefined };
+/** Stands at once, as the real editor does when its code is there. */
+const EditorText = ({ children, onReady }: EditorTextProps) => {
+  useMountEffect(() => onReady?.());
+  return <div>{children}</div>;
+};
+
+const giveSize = (size: keyof HTMLElement) => {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, size);
+  Object.defineProperty(HTMLElement.prototype, size, {
+    configurable: true,
+    value: 800,
+  });
+  return () => {
+    if (original === undefined) {
+      Reflect.deleteProperty(HTMLElement.prototype, size);
+    } else {
+      Object.defineProperty(HTMLElement.prototype, size, original);
+    }
+  };
+};
+
+/** Without a layout engine a list that draws what is in view draws nothing. */
+const giveElementsRoom = () => {
+  const restoreHeight = giveSize("clientHeight");
+  const restoreWidth = giveSize("clientWidth");
+  return {
+    mockRestore: () => {
+      restoreHeight();
+      restoreWidth();
+    },
+  };
+};
+
 const instruct = async (options: MountOptions) => {
   // Load the real lazy chat host before the DOM wait starts on a cold process.
   await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
   const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
-    ({ baseline, markdown: value }) => (
-      <div data-before={baseline}>{value}</div>
+    ({ markdown: value, onReady }) => (
+      <EditorText onReady={onReady}>{value}</EditorText>
     ),
   );
-  spies.push(editor);
+  spies.push(editor, giveElementsRoom());
   const state = mount({ ...options, withFile: true });
   const path = options.resourcePanel ? resource.path : "SKILL.md";
   const input = await screen.findByPlaceholderText(
@@ -1783,11 +2422,18 @@ const instruct = async (options: MountOptions) => {
   fireEvent.keyDown(input, { key: "Enter" });
   await screen.findByText(messages.knowledge.agentSkills.reviewFiles);
   expect(state.requests.map(({ body }) => body)).toEqual([
-    { path, prompt: "Merge notes", preview: { expectedUpdatedAt: reviewBase } },
+    {
+      path,
+      prompt: "Merge notes",
+      preview: { expectedCopyVersion: reviewBase, state: "draft" },
+    },
   ]);
   expect(
-    screen.getByText("See [notes](references/notice.md)").dataset["before"],
-  ).toBe("Instructions");
+    await screen.findByText("See [notes](references/notice.md)", {
+      selector: "ins",
+    }),
+  ).toBeDefined();
+  expect(screen.getByText("Instructions", { selector: "del" })).toBeDefined();
   return state;
 };
 test("file instructions on SKILL.md show the redline and reject without a write", async () => {
@@ -1802,7 +2448,8 @@ test("file instructions on Markdown preview a move and merge and save all review
   const { requests } = await instruct({ resourcePanel: true });
   expect(screen.getByText(moved)).toBeDefined();
   expect(screen.getByText("references/other.md")).toBeDefined();
-  expect(screen.getByText("Merged notes").dataset["before"]).toBe("old");
+  expect(screen.getByText("old", { selector: "del" })).toBeDefined();
+  expect(screen.getByText("Merged notes", { selector: "ins" })).toBeDefined();
   fireEvent.click(screen.getByText(messages.common.accept));
   await waitFor(() =>
     expect(Boolean(screen.queryByRole("dialog"))).toBe(false),
@@ -1811,7 +2458,7 @@ test("file instructions on Markdown preview a move and merge and save all review
     {
       method: "POST",
       pathname: `/v1/skills/${SKILL_ID}/resources/changes`,
-      body: { expectedUpdatedAt: reviewBase, changes: reviewed },
+      body: { expectedCopyVersion: reviewBase, changes: reviewed },
     },
   ]);
 });
@@ -1843,36 +2490,12 @@ test("file instructions leave package submission disabled for readers", async ()
   expect(requests).toHaveLength(1);
 });
 
-test("file instructions respect mounted drafts and release them when the editor closes", async () => {
-  const { useSkillFileBuffer, matchesSkillBuffers, adoptReviewedBody } =
-    await import("@/components/inspector/skill-history/skill-file-buffers");
-  const adopted = mock((_text: string, _updatedAt: string) => undefined);
-  const hook = renderHook(() =>
-    useSkillFileBuffer(SKILL_ID, "SKILL.md", "Draft", adopted),
-  );
-  const before = new Map([["SKILL.md", "Stored"]]);
-  const paths = new Set(["SKILL.md"]);
-  expect(matchesSkillBuffers(SKILL_ID, before, paths)).toBe(false);
-  expect(matchesSkillBuffers("other", before, paths)).toBe(true);
-  expect(matchesSkillBuffers(SKILL_ID, before, new Set([resource.path]))).toBe(
-    true,
-  );
-  adoptReviewedBody("other", "Changed", "t1");
-  expect(adopted).not.toHaveBeenCalled();
-  adoptReviewedBody(SKILL_ID, "Changed", "t2");
-  expect(adopted).toHaveBeenCalledWith("Changed", "t2");
-  hook.unmount();
-  adoptReviewedBody(SKILL_ID, "Later", "t3");
-  expect(adopted).toHaveBeenCalledTimes(1);
-  expect(matchesSkillBuffers(SKILL_ID, before, paths)).toBe(true);
-});
-
-test("file instructions reject a newer tab paired with stale sibling detail before sending", async () => {
+test("file instructions are not sent from text the skill no longer has", async () => {
   await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
   const { requests } = mount({
     resourcePanel: true,
     withFile: true,
-    tabVersion: "2026-01-02T00:00:00.000Z",
+    tabContent: "Text of an earlier copy",
   });
   const input = await screen.findByPlaceholderText(
     messages.knowledge.agentSkills.fileInstruction.replace(
@@ -1886,18 +2509,1006 @@ test("file instructions reject a newer tab paired with stale sibling detail befo
   expect(requests).toEqual([]);
 });
 
-test("file instructions compare raw drafts including frontmatter", async () => {
-  const { useSkillFileBuffer, matchesSkillBuffers } =
-    await import("@/components/inspector/skill-history/skill-file-buffers");
-  const path = "references/config.txt";
-  const stored = "---\nkey: value\n---\n\nbody";
-  const before = new Map([[path, stored]]);
-  const hook = renderHook(
-    (source: string) => useSkillFileBuffer(SKILL_ID, path, source),
-    { initialProps: stored },
+test("file instructions are sent once the text typed before them is saved", async () => {
+  await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
+  const { requests } = mountWithEditor({ resourcePanel: true, withFile: true });
+  fireEvent.change(await screen.findByDisplayValue(resource.content), {
+    target: { value: "Typed" },
+  });
+  const input = await screen.findByPlaceholderText(
+    messages.knowledge.agentSkills.fileInstruction.replace(
+      "{name}",
+      () => resource.path,
+    ),
   );
-  expect(matchesSkillBuffers(SKILL_ID, before, new Set([path]))).toBe(true);
-  hook.rerender("body");
-  expect(matchesSkillBuffers(SKILL_ID, before, new Set([path]))).toBe(false);
-  hook.unmount();
+  fireEvent.change(input, { target: { value: "Merge notes" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() =>
+    expect(requests.map(({ body }) => body)).toEqual([
+      { content: "Typed", expectedCopyVersion: "copy-1", path: resource.path },
+      {
+        path: resource.path,
+        preview: { expectedCopyVersion: "copy-2", state: "draft" },
+        prompt: "Merge notes",
+      },
+    ]),
+  );
+});
+
+const instructionsChanged = {
+  conflict: false,
+  editors: [],
+  fields: [],
+  files: [],
+  instructionsChanged: true,
+  scheduledChange: false,
+  textEditorId: null,
+  updatedAt: SAVED_AT,
+} as const satisfies SkillDetail["draft"];
+const publishing = messages.knowledge.agentSkills.publishing;
+const skillAddress = `/knowledge/tools_/skills/${SKILL_ID}`;
+
+test("a published skill without changes offers nothing to publish", async () => {
+  mountWithEditor();
+  await screen.findByDisplayValue("Instructions");
+  expect(screen.queryByRole("button", { name: publishing.publish })).toBeNull();
+});
+
+test("the first publish of a new skill is the one step that switches it on", async () => {
+  const { requests } = mountWithEditor({ publication: "unpublished" });
+  expect(await screen.findByText(publishing.notPublished)).toBeDefined();
+  expect(
+    screen.queryByRole("button", {
+      name: messages.knowledge.agentSkills.enableSkill,
+    }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: publishing.publish }));
+  await waitFor(() => {
+    expect(requests).toEqual([
+      {
+        method: "POST",
+        pathname: `/v1/skills/${SKILL_ID}/publish`,
+        body: { conflict: "refuse", expectedCopyVersion: reviewBase },
+      },
+    ]);
+    expect(screen.queryByText(publishing.notPublished) === null).toBe(true);
+  });
+});
+
+test("changes are reviewed on their own page before they are published", async () => {
+  const navigate = mock(async () => undefined);
+  spies.push(spyOn(router, "useNavigate").mockReturnValue(navigate));
+  const { requests } = mountWithEditor({
+    changes: instructionsChanged,
+    draftBody: "Rewritten instructions",
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: publishing.publish }),
+  );
+  await waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith({
+      params: { skillId: SKILL_ID },
+      to: "/knowledge/tools/skills/$skillId/changes",
+    }),
+  );
+  expect(requests).toEqual([]);
+});
+
+test("discarding names everyone whose changes it loses", async () => {
+  mountWithEditor({
+    changes: {
+      ...instructionsChanged,
+      editors: [
+        { id: user.id, image: null, name: "Own Name" },
+        { id: "colleague", image: null, name: "Jo Colleague" },
+      ],
+      files: [
+        {
+          change: "deleted",
+          editorId: null,
+          path: "references/old.md",
+          publishedPath: null,
+          textChanged: false,
+          usedByBilling: false,
+        },
+      ],
+    },
+    draftBody: "Rewritten instructions",
+  });
+  // The tree already names the deleted file.
+  expect(await screen.findByText("references/old.md")).toBeDefined();
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: messages.knowledge.playbooks.discardChanges,
+    }),
+  );
+  const confirm = await screen.findByRole("alertdialog");
+  expect(within(confirm).getByText("references/old.md")).toBeDefined();
+  expect(within(confirm).getByText("SKILL.md")).toBeDefined();
+  expect(
+    within(confirm).getByText(
+      publishing.changesBy.replace("{names}", "Own Name and Jo Colleague"),
+    ),
+  ).toBeDefined();
+});
+
+test("discarded changes leave the published instructions in the editor", async () => {
+  const { requests } = mountWithEditor({
+    changes: instructionsChanged,
+    draftBody: "Rewritten instructions",
+  });
+  await screen.findByDisplayValue("Rewritten instructions");
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: messages.knowledge.playbooks.discardChanges,
+    }),
+  );
+  const confirm = await screen.findByRole("alertdialog");
+  expect(requests).toEqual([]);
+  fireEvent.click(
+    within(confirm).getByRole("button", {
+      name: messages.knowledge.playbooks.discardChanges,
+    }),
+  );
+  await screen.findByDisplayValue("Instructions");
+  expect(requests.map(({ method }) => method)).toEqual(["DELETE"]);
+  expect(screen.queryByDisplayValue("Rewritten instructions")).toBeNull();
+});
+
+test("a reader sees the published skill and may look at the draft", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  const { patches } = mountWithEditor({
+    changes: instructionsChanged,
+    draftBody: "Rewritten instructions",
+    history,
+    ownerUserId: "someone-else",
+  });
+  await screen.findByDisplayValue("Instructions");
+  expect(screen.queryByRole("button", { name: publishing.publish })).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: publishing.draftInProgress }),
+  );
+  await screen.findByDisplayValue("Rewritten instructions");
+  fireEvent.click(
+    screen.getByRole("button", { name: publishing.viewPublished }),
+  );
+  await screen.findByDisplayValue("Instructions");
+  expect(patches).toEqual([]);
+});
+
+test("the files listed for a reader are those of the copy on the page", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?draft=true`],
+  });
+  mountWithEditor({
+    changes: instructionsChanged,
+    draftBody: "Rewritten instructions",
+    history,
+    ownerUserId: "someone-else",
+    publishedFiles: [],
+    withFile: true,
+  });
+  await screen.findByDisplayValue("Rewritten instructions");
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.knowledge.agentSkills.fileSwitcher.trigger,
+    }),
+  );
+  const list = await screen.findByRole("listbox");
+  expect(list.textContent).toContain(resource.path);
+});
+
+const fullScreenButton = {
+  enter: { name: messages.chat.answerTable.fullscreen },
+  leave: { name: messages.skillHistory.exitFullScreen },
+};
+const press = async (target: Element, key: string) =>
+  await act(async () => {
+    fireEvent.keyDown(target, { key });
+  });
+
+test("full screen keeps the editor, and Escape or Back leaves it", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history });
+  await openTextOnPage();
+  const editor = await screen.findByDisplayValue("Instructions");
+  if (!(editor instanceof HTMLTextAreaElement)) {
+    throw new TypeError("The instructions are not a text field");
+  }
+  editor.value = "Unsaved instructions";
+  const context = screen.getByText(messages.chat.composerMenu.context);
+
+  fireEvent.click(screen.getByRole("button", fullScreenButton.enter));
+  await screen.findByRole("button", fullScreenButton.leave);
+  expect(history.location.search).toContain("fullScreen=true");
+  expect(context.closest("[hidden]")).not.toBeNull();
+  // The same field holds the text, the cursor and what can be undone.
+  expect(screen.getByDisplayValue("Unsaved instructions")).toBe(editor);
+
+  await press(editor, "Escape");
+  const enter = await screen.findByRole("button", fullScreenButton.enter);
+  expect(history.location.search).toBe("");
+  expect(context.closest("[hidden]")).toBeNull();
+  expect(document.activeElement).toBe(enter);
+  expect(screen.getByDisplayValue("Unsaved instructions")).toBe(editor);
+
+  fireEvent.click(enter);
+  await screen.findByRole("button", fullScreenButton.leave);
+  await act(async () => {
+    history.back();
+  });
+  await screen.findByRole("button", fullScreenButton.enter);
+  expect(screen.getByDisplayValue("Unsaved instructions")).toBe(editor);
+});
+
+test("a reload stays in full screen, and Escape first closes an open menu", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?fullScreen=true`],
+  });
+  mountWithEditor({ changes: instructionsChanged, history });
+  await screen.findByRole("button", fullScreenButton.leave);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  const menu = await screen.findByRole("menu");
+
+  await press(menu, "Escape");
+  await waitFor(() => {
+    expect(screen.queryByRole("menu") === null).toBe(true);
+  });
+  screen.getByRole("button", fullScreenButton.leave);
+
+  await press(document.body, "Escape");
+  await screen.findByRole("button", fullScreenButton.enter);
+  expect(history.location.search).toBe("");
+});
+
+const fileAddress = (path: string) =>
+  `${skillAddress}?${new URLSearchParams({ file: path }).toString()}`;
+
+test("a file opens from its address, and Back returns to the instructions", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress, fileAddress(resource.path)],
+  });
+  mountWithEditor({ history, withFile: true });
+  await screen.findByDisplayValue(resource.content);
+  expect(screen.getByText(resource.path)).toBeTruthy();
+  await act(async () => {
+    history.back();
+  });
+  await screen.findByDisplayValue("Instructions");
+});
+
+test("an address that moves to a file opens the text on the overview", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history, withFile: true });
+  const text = await screen.findByDisplayValue("Instructions");
+  expect(text.closest("[hidden]")).not.toBeNull();
+  await act(async () => {
+    history.push(fileAddress(resource.path));
+  });
+  const file = await screen.findByDisplayValue(resource.content);
+  expect(file.closest("[hidden]")).toBeNull();
+});
+
+test("another file opens once the text typed in this one is saved", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?fullScreen=true`],
+  });
+  const { patches, requests } = mountWithEditor({ history, withFile: true });
+  fireEvent.change(await screen.findByDisplayValue("Instructions"), {
+    target: { value: "New instructions" },
+  });
+  await act(async () => {
+    history.push(fileAddress(resource.path));
+  });
+  fireEvent.change(await screen.findByDisplayValue(resource.content), {
+    target: { value: "New notes" },
+  });
+  expect(patches.at(-1)?.body).toMatchObject({ body: "New instructions" });
+
+  await act(async () => {
+    history.push(skillAddress);
+  });
+  await screen.findByDisplayValue("New instructions");
+  expect(requests.at(-1)?.body).toMatchObject({
+    content: "New notes",
+    path: resource.path,
+  });
+});
+
+test("the instructions stay on screen when they cannot be saved", async () => {
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  spies.push(toast);
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history, patchStatus: 500, withFile: true });
+  const editor = await screen.findByDisplayValue("Instructions");
+  fireEvent.change(editor, { target: { value: "New instructions" } });
+  await act(async () => {
+    history.push(fileAddress(resource.path));
+  });
+  // Said once: in the notice above the text, not in a toast as well.
+  await screen.findByText(notSaved("SKILL.md"));
+  expect(toast).not.toHaveBeenCalled();
+  expect(history.location.search).toBe("");
+  expect(screen.getByDisplayValue("New instructions")).toBe(editor);
+});
+
+const ELSEWHERE = "/knowledge/tools_/other";
+
+test("leaving the page saves the text on the way", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  const { patches } = mountWithEditor({ history });
+  fireEvent.change(await screen.findByDisplayValue("Instructions"), {
+    target: { value: "New instructions" },
+  });
+  await act(async () => {
+    history.push(ELSEWHERE);
+  });
+  await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
+  expect(patches.map(({ body }) => body)).toMatchObject([
+    { body: "New instructions" },
+  ]);
+});
+
+test("the page is not left with text that cannot be saved, unless told to", async () => {
+  spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history, patchStatus: 500 });
+  const editor = await screen.findByDisplayValue("Instructions");
+  fireEvent.change(editor, { target: { value: "New instructions" } });
+  await act(async () => {
+    history.push(ELSEWHERE);
+  });
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages.common.goBackToEditing,
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      Boolean(screen.queryByText(messages.common.unsavedLeaveConfirm)),
+    ).toBe(false),
+  );
+  expect(history.location.pathname).toBe(skillAddress);
+  expect(screen.getByDisplayValue("New instructions")).toBe(editor);
+
+  await act(async () => {
+    history.push(ELSEWHERE);
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.confirm }),
+  );
+  await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
+});
+
+test.each([
+  { address: skillAddress, text: "Instructions" },
+  { address: `${skillAddress}?file=${resource.path}`, text: resource.content },
+])("text counts as unsaved from the first key at $address", async (at) => {
+  spies.push(
+    spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+      ({ changeEmission, label, markdown: value, onMarkdownChange }) => (
+        <textarea
+          aria-label={label}
+          defaultValue={value}
+          dir={contentDir(value)}
+          onChange={({ currentTarget: { value: next } }) => {
+            // The editor reports later unless told otherwise.
+            if (changeEmission === "immediate") {
+              onMarkdownChange(next);
+            }
+          }}
+        />
+      ),
+    ),
+  );
+  mount({
+    history: router.createMemoryHistory({ initialEntries: [at.address] }),
+    withFile: true,
+  });
+  const editor = await screen.findByDisplayValue(at.text);
+  expect(hasUnsavedWork()).toBe(false);
+  fireEvent.change(editor, { target: { value: "Typed" } });
+  expect(hasUnsavedWork()).toBe(true);
+});
+
+test("text held back by a colleague's change keeps no other file closed", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [fileAddress(resource.path)],
+  });
+  mountWithEditor({ history, resourceConflict: true, withFile: true });
+  fireEvent.change(await screen.findByDisplayValue(resource.content), {
+    target: { value: "New notes" },
+  });
+  await act(async () => {
+    history.push(skillAddress);
+  });
+  await screen.findByDisplayValue("Instructions");
+  await expectNotSaved("příloha.md");
+
+  await act(async () => {
+    history.back();
+  });
+  expect(await screen.findByDisplayValue("New notes")).toBeTruthy();
+});
+
+test("the latest version of a file comes in once the person says so", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [fileAddress(resource.path)],
+  });
+  const { editRemotely } = mountWithEditor({
+    history,
+    resourceConflict: true,
+    withFile: true,
+  });
+  const editor = await screen.findByDisplayValue(resource.content);
+  editRemotely({
+    copyVersion: "copy-9",
+    resources: [{ ...resource, content: "Their notes" }],
+    updatedAt: "2026-01-01T00:00:02.000Z",
+  });
+  fireEvent.change(editor, { target: { value: "New notes" } });
+  await expectNotSaved("příloha.md");
+
+  const asked = await loadLatest();
+  fireEvent.click(
+    asked.getByRole("button", { name: messages.common.goBackToEditing }),
+  );
+  await waitFor(() =>
+    expect(Boolean(screen.queryByRole("alertdialog"))).toBe(false),
+  );
+  expect(screen.getByDisplayValue("New notes")).toBeTruthy();
+  expect(hasUnsavedWork()).toBe(true);
+
+  const askedAgain = await loadLatest();
+  fireEvent.click(
+    askedAgain.getByRole("button", { name: textConflict.loadLatest }),
+  );
+  expect(await screen.findByDisplayValue("Their notes")).toBeTruthy();
+  await waitFor(() => expect(Boolean(screen.queryByRole("alert"))).toBe(false));
+  expect(hasUnsavedWork()).toBe(false);
+});
+
+test("a file that left the skill says so", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [fileAddress("references/gone.md")],
+  });
+  mountWithEditor({ history, withFile: true });
+  expect(
+    await screen.findByText(
+      messages.knowledge.agentSkills.fileSwitcher.missing,
+    ),
+  ).toBeTruthy();
+});
+
+test("proposals and notes open from the header, and no comments mode is left", async () => {
+  mountWithEditor({ changes: instructionsChanged });
+  await openReview();
+  expect(await screen.findByText(messages.common.notes)).toBeTruthy();
+  await press(document.body, "Escape");
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  expect(await screen.findAllByRole("menuitem")).not.toHaveLength(0);
+  expect(screen.queryAllByRole("menuitemcheckbox")).toHaveLength(0);
+  await press(document.body, "Escape");
+});
+
+test("opening a file leaves the settings for its text", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history, withFile: true });
+  await openTextOnPage();
+  await screen.findByDisplayValue("Instructions");
+  await openSettings();
+  await act(async () => {
+    history.push(fileAddress(resource.path));
+  });
+  await screen.findByDisplayValue(resource.content);
+  await act(async () => {
+    history.push(skillAddress);
+  });
+  await screen.findByDisplayValue("Instructions");
+});
+
+test("the skill is renamed from its menu, in the settings", async () => {
+  mount();
+  expect(
+    screen.queryByRole("textbox", { name: messages.common.name }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.rename }),
+  );
+  const name = await screen.findByRole("textbox", {
+    name: messages.common.name,
+  });
+  await waitFor(() => expect(document.activeElement === name).toBe(true));
+});
+
+test("renaming from full screen leaves it in the address too", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?fullScreen=true`],
+  });
+  mountWithEditor({ history });
+  await screen.findByRole("button", fullScreenButton.leave);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.rename }),
+  );
+  await waitFor(() => expect(history.location.search).toBe(""));
+  expect(
+    screen.getByRole("textbox", { name: messages.common.name }),
+  ).toBeDefined();
+});
+
+test("a reader is not offered to rename the skill", async () => {
+  mount({ ownerUserId: "someone-else" });
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  await screen.findByRole("menu");
+  expect(
+    screen.queryByRole("menuitem", { name: messages.common.rename }),
+  ).toBeNull();
+});
+
+test("the views give way to the button back while a file fills the page", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history });
+  await openTextOnPage();
+  const view = { name: messages.organization.aiConfig.configure };
+  await screen.findByRole("combobox", view);
+  fireEvent.click(screen.getByRole("button", fullScreenButton.enter));
+  const leave = await screen.findByRole("button", fullScreenButton.leave);
+  expect(document.activeElement).toBe(leave);
+  expect(screen.queryByRole("combobox", view)).toBeNull();
+  expect(screen.queryByRole("button", fullScreenButton.enter)).toBeNull();
+});
+
+test("a file is renamed once the text typed into it is saved", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [fileAddress(resource.path)],
+  });
+  const { requests } = mountWithEditor({ history, withFile: true });
+  fireEvent.change(await screen.findByDisplayValue(resource.content), {
+    target: { value: "Typed before the move" },
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() =>
+    expect(requests.map(({ body }) => body)).toEqual([
+      {
+        content: "Typed before the move",
+        expectedCopyVersion: "copy-1",
+        path: resource.path,
+      },
+      {
+        expectedCopyVersion: "copy-2",
+        newPath: "references/příloha.md",
+        oldPath: resource.path,
+      },
+    ]),
+  );
+  await waitFor(() =>
+    expect(new URLSearchParams(history.location.search).get("file")).toBe(
+      "references/příloha.md",
+    ),
+  );
+  await screen.findByDisplayValue("Typed before the move");
+});
+
+test("a moved file is named as such at once, before the skill is read again", async () => {
+  const read = Promise.withResolvers<undefined>();
+  mountWithEditor({ holdDetailRead: read.promise, withFile: true });
+  const label = messages.knowledge.agentSkills.publishing.fileRenamed;
+  await screen.findByRole("button", { name: "references" });
+  expect(screen.queryByText(label)).toBeNull();
+  drag(screen.getByRole("button", { name: "references" }))();
+  try {
+    await screen.findByText(label);
+    // The move is the first unpublished change, so it can be published now.
+    expect(
+      Boolean(screen.queryByRole("button", { name: publishing.publish })),
+    ).toBe(true);
+  } finally {
+    read.resolve(undefined);
+  }
+});
+
+test("a file moved back to where it is published has nothing to publish", () => {
+  const read = {
+    body: "Instructions",
+    copyVersion: "copy-1",
+    ...publishedAsRead,
+    resources: [{ path: "a.md", content: "A" }],
+  };
+  const move = (skill: typeof read, from: string, to: string) =>
+    withMovedFiles(skill, {
+      editorId: user.id,
+      movedAt: SAVED_AT,
+      write: {
+        copyVersion: `${skill.copyVersion}-moved`,
+        expectedCopyVersion: skill.copyVersion,
+        moves: new Map([[from, to]]),
+        replaced: [],
+        rewritten: [],
+      },
+    });
+  const there = move(read, "a.md", "b.md");
+  expect(there.draft?.files.map(({ change, path }) => [change, path])).toEqual([
+    ["renamed", "b.md"],
+  ]);
+  const back = move(there, "b.md", "a.md");
+  expect(back.draft).toBeNull();
+});
+
+test("a skill is published with the text typed just before", async () => {
+  const { patches, requests } = mountWithEditor({ publication: "unpublished" });
+  fireEvent.change(await screen.findByDisplayValue("Instructions"), {
+    target: { value: "Typed last" },
+  });
+  // Publishing waits for the save it can see; the text goes first.
+  await waitFor(() => expect(patches).toHaveLength(1));
+  const publish = () =>
+    screen.getByRole("button", { name: publishing.publish });
+  await waitFor(() =>
+    expect(publish().matches(":disabled, [aria-disabled='true']")).toBe(false),
+  );
+  fireEvent.click(publish());
+  await waitFor(() =>
+    expect(requests.map(({ body }) => body)).toEqual([
+      { conflict: "refuse", expectedCopyVersion: "copy-2" },
+    ]),
+  );
+});
+
+const notSaved = (name: string) =>
+  messages.knowledge.agentSkills.fileSwitcher.notSaved.replace(
+    "{name}",
+    () => name,
+  );
+const descriptionField = async () =>
+  await screen.findByRole("textbox", { name: messages.common.description });
+
+test("the page is not left with a description that cannot be saved, unless told to", async () => {
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  spies.push(toast);
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history, patchStatus: 500 });
+  await openTextOnPage();
+  const field = await descriptionField();
+  fireEvent.change(field, { target: { value: "Typed description" } });
+  fireEvent.blur(field);
+  await screen.findByText(notSaved(messages.common.description));
+  expect(toast).not.toHaveBeenCalled();
+  await act(async () => {
+    history.push(ELSEWHERE);
+  });
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages.common.goBackToEditing,
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      Boolean(screen.queryByText(messages.common.unsavedLeaveConfirm)),
+    ).toBe(false),
+  );
+  expect(history.location.pathname).toBe(skillAddress);
+  expect(screen.getByDisplayValue("Typed description")).toBe(field);
+  await act(async () => {
+    history.push(ELSEWHERE);
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.confirm }),
+  );
+  await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
+});
+
+test("a description that fails after its page closed is told in a toast, beside an open side panel", async () => {
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  spies.push(toast);
+  const hold = Promise.withResolvers<undefined>();
+  const { closePage, patches } = mountWithEditor({
+    holdDescription: hold.promise,
+    panelBeside: true,
+    patchStatus: 500,
+    withFile: true,
+  });
+  try {
+    const field = await descriptionField();
+    fireEvent.change(field, { target: { value: "Typed description" } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    closePage();
+    expect(toast).not.toHaveBeenCalled();
+  } finally {
+    hold.resolve(undefined);
+  }
+  await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+});
+
+test.each([
+  { conflict: "version", field: messages.common.description, said: undefined },
+  {
+    conflict: "command",
+    field: messages.knowledge.skills.commandLabel,
+    said: messages.knowledge.skills.commandConflict,
+  },
+] as const)(
+  "a $conflict conflict that arrives after the page closed names the field in a toast",
+  async ({ conflict, field, said }) => {
+    const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+    spies.push(toast);
+    const hold = Promise.withResolvers<undefined>();
+    const { closePage, patches } = mountWithEditor({
+      holdDescription: hold.promise,
+      panelBeside: true,
+      patchConflict: conflict,
+      patchStatus: 409,
+      withFile: true,
+    });
+    try {
+      if (conflict === "command") {
+        await openSettings();
+      }
+      const input = await screen.findByRole("textbox", { name: field });
+      fireEvent.change(input, { target: { value: "typed-text" } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(patches).toHaveLength(1));
+      closePage();
+      expect(toast).not.toHaveBeenCalled();
+    } finally {
+      hold.resolve(undefined);
+    }
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(toast.mock.calls.at(0)?.at(0)).toMatchObject({
+      description: said,
+      title: notSaved(field),
+      type: "error",
+    });
+  },
+);
+
+test("a skill is published with the description typed just before, or not at all", async () => {
+  spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
+  const { answer, patches, requests } = mountWithEditor({
+    patchStatus: 500,
+    publication: "unpublished",
+  });
+  // The field keeps the focus: nothing has saved it yet.
+  fireEvent.change(await descriptionField(), {
+    target: { value: "Typed description" },
+  });
+  const publish = () =>
+    screen.getByRole("button", { name: publishing.publish });
+  fireEvent.click(publish());
+  await screen.findByText(notSaved(messages.common.description));
+  await waitFor(() => expect(isDisabledControl(publish())).toBe(false));
+  expect(requests).toEqual([]);
+
+  answer.patchStatus = 200;
+  fireEvent.click(publish());
+  await waitFor(() =>
+    expect(requests.map(({ body }) => body)).toEqual([
+      { conflict: "refuse", expectedCopyVersion: "copy-2" },
+    ]),
+  );
+  expect(patches.map(({ body }) => textIn(body, "description"))).toEqual([
+    "Typed description",
+    "Typed description",
+  ]);
+  await waitFor(() => expect(Boolean(screen.queryByRole("alert"))).toBe(false));
+});
+
+test("an emptied name is not passed over by Publish", async () => {
+  const { patches, requests } = mountWithEditor({
+    publication: "unpublished",
+  });
+  await openSettings();
+  fireEvent.change(
+    await screen.findByRole("textbox", { name: messages.common.name }),
+    { target: { value: " " } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: publishing.publish }));
+  await screen.findByText(notSaved(messages.common.name));
+  expect([...patches, ...requests]).toEqual([]);
+});
+
+test.each([{ isText: true }, { isText: false }])(
+  "after a failed save the person can try again, publish or discard (instructions: $isText)",
+  async ({ isText }) => {
+    spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
+    const navigate = mock(async () => undefined);
+    spies.push(spyOn(router, "useNavigate").mockReturnValue(navigate));
+    const { answer, requests } = mountWithEditor({
+      changes: instructionsChanged,
+      draftBody: "Rewritten instructions",
+      patchStatus: 500,
+    });
+    const name = isText ? "SKILL.md" : messages.common.description;
+    const type = async (value: string) => {
+      const field = isText
+        ? await screen.findByRole("textbox", {
+            name: messages.markdownEditor.rawLabel,
+          })
+        : await descriptionField();
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+    };
+    const publish = () =>
+      screen.getByRole("button", { name: publishing.publish });
+    await type("Typed once");
+    await screen.findByText(notSaved(name));
+    await waitFor(() => expect(isDisabledControl(publish())).toBe(false));
+
+    // Publish tries the save first, and stays when it fails again.
+    fireEvent.click(publish());
+    await waitFor(() => expect(isDisabledControl(publish())).toBe(true));
+    await waitFor(() => expect(isDisabledControl(publish())).toBe(false));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.getByText(notSaved(name))).toBeDefined();
+
+    answer.patchStatus = 200;
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.tryAgain }),
+    );
+    await waitFor(() =>
+      expect(Boolean(screen.queryByText(notSaved(name)))).toBe(false),
+    );
+
+    answer.patchStatus = 500;
+    await type("Typed twice");
+    await screen.findByText(notSaved(name));
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.actions }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: messages.knowledge.playbooks.discardChanges,
+      }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: messages.knowledge.playbooks.discardChanges,
+      }),
+    );
+    await waitFor(() =>
+      expect(requests.map(({ method }) => method)).toEqual(["DELETE"]),
+    );
+    await waitFor(() =>
+      expect(Boolean(screen.queryByDisplayValue("Typed twice"))).toBe(false),
+    );
+    expect(Boolean(screen.queryByRole("alert"))).toBe(false);
+  },
+);
+
+test("the page says it is out of date only until it has read the skill again", async () => {
+  spies.push(spyOn(stellaToast, "add").mockReturnValue("outdated"));
+  const { answer, client } = mount({ resourceConflict: true, withFile: true });
+  answer.readStatus = 500;
+  fireEvent.click(fileButton());
+  drag(screen.getByRole("button", { name: "references" }))();
+  await screen.findByText(messages.errors.apiCodes.versionConflict);
+  answer.readStatus = 200;
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID)
+        .queryKey,
+    });
+  });
+  await waitFor(() => expect(Boolean(screen.queryByRole("alert"))).toBe(false));
+});
+
+const proposalFromNotes = {
+  id: toSafeId<"agentSkillProposal">("019a0000-0000-7000-8000-000000000201"),
+  skillId: toSafeId<"agentSkill">(SKILL_ID),
+  baseRevisionId: toSafeId<"agentSkillRevision">(
+    "019a0000-0000-7000-8000-000000000202",
+  ),
+  baseBody: "Instructions",
+  baseIsCurrent: true,
+  authorId: toSafeId<"user">(user.id),
+  body: "Instructions with sources",
+  canReview: true,
+  canSchedule: false,
+  createdAt: SAVED_AT,
+  decidedAt: null,
+  lawCountry: null,
+  lawSignalId: null,
+  publishAt: null,
+  resultRevisionId: null,
+  reviewerId: null,
+  status: "draft",
+  summary: "Asks for sources.",
+  takeOver: "available",
+  updatedAt: SAVED_AT,
+  writtenOn: null,
+} satisfies ProposalDetail;
+
+test("taking a proposal over shows the draft with its text and publishes nothing", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?proposalId=${proposalFromNotes.id}`],
+  });
+  const { patches, requests } = mountWithEditor({
+    history,
+    proposal: proposalFromNotes,
+  });
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.skillHistory.takeOver }),
+  );
+
+  await screen.findByDisplayValue(proposalFromNotes.body);
+  expect(history.location.search).toBe("");
+  expect(patches.map(({ body }) => body)).toEqual([
+    {
+      expectedCopyVersion: "copy-1",
+      proposal: { expectedUpdatedAt: SAVED_AT, id: proposalFromNotes.id },
+    },
+  ]);
+  expect(requests).toEqual([]);
+});
+
+test("the last words typed into a proposal are saved before it is taken over", async () => {
+  const typed = "Instructions with sources and dates";
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?proposalId=${proposalFromNotes.id}`],
+  });
+  // The editor holds text it has not handed on yet.
+  const TypingEditor = ({
+    ref,
+  }: Parameters<typeof markdown.MarkdownHybridEditor>[0]) => {
+    useImperativeHandle(ref, () => ({
+      captureForSave: () => typed,
+      currentMarkdown: () => typed,
+      resetMarkdown: () => undefined,
+      revealRange: () => undefined,
+    }));
+    return <div />;
+  };
+  spies.push(
+    spyOn(markdown, "MarkdownHybridEditor").mockImplementation(TypingEditor),
+  );
+  const { calls } = mount({ history, proposal: proposalFromNotes });
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.skillHistory.takeOver }),
+  );
+
+  await waitFor(() => expect(history.location.search).toBe(""));
+  const writes = calls.filter(({ method }) => method === "PATCH");
+  expect(writes.map(({ pathname }) => pathname)).toEqual([
+    `/v1/skills/${SKILL_ID}/proposals/${proposalFromNotes.id}`,
+    `/v1/skills/${SKILL_ID}`,
+  ]);
+  expect(writes.at(0)?.text).toContain(typed);
 });

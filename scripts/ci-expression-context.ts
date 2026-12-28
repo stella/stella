@@ -147,6 +147,7 @@ const DEFAULT_CHANGED_FILE_OUTPUTS = {
   lockfile_ages_required: "false",
   migration_rehearsal_required: "false",
   mobile_build_required: "false",
+  android_configure_required: "false",
   model_catalog_drift_required: "false",
   package_checks_required: "false",
   postgres_suites_required: "false",
@@ -260,6 +261,7 @@ const DEFAULT_STEP_OUTPUTS: Record<string, Record<string, string>> = {
   "patch-id": {
     patch_id: "",
     entry_base_sha: "",
+    entry_chain: "[]",
     workflow_version: "",
     tested_tree: "",
     workflow_tree: "",

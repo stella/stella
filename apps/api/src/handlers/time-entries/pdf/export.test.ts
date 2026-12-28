@@ -1,20 +1,19 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { ScopedDb } from "@/api/db/safe-db";
-import { toResponse } from "@/api/http/respond";
+import { parseTimeZoneId, Temporal } from "@stll/time";
+
+import type { TimeEntryExportRow } from "@/api/handlers/time-entries/export-query";
 import { toSafeId } from "@/api/lib/branded-types";
-import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import {
-  createTestHandlerContext,
-  NO_AUDIT,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
-import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
-import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
+import { cents } from "@/api/lib/money";
 
-import exportPdf, { exportPdfHandler } from "./export";
+import { renderTimesheetPdf } from "./export";
 
-const timeEntryRow = (overrides: Record<string, unknown> = {}) => ({
+const UTC = parseTimeZoneId("UTC") ?? panic("Runtime does not know UTC");
+
+const timeEntryRow = (
+  overrides: Partial<TimeEntryExportRow> = {},
+): TimeEntryExportRow => ({
   id: toSafeId<"timeEntry">("te_1"),
   activityGroup: "client",
   userId: "user_1",
@@ -22,96 +21,57 @@ const timeEntryRow = (overrides: Record<string, unknown> = {}) => ({
   dateWorked: "2026-06-14",
   durationMinutes: 120,
   billedMinutes: 60,
-  rateAtEntry: 10_000,
+  rateAtEntry: cents(10_000),
   currency: "USD",
   narrative: "Work",
   invoiceNarrative: null,
   billable: true,
+  noCharge: false,
   status: "approved",
+  taskCode: null,
+  activityCode: null,
   ...overrides,
 });
 
-const scopedDbReturning = (rows: unknown[]): ScopedDb => {
-  let call = 0;
-  return scopedDbDouble(async () => {
-    call += 1;
-    return call === 1
-      ? { rows, timeZone: "UTC" }
-      : [{ id: "user_1", name: "Alice" }];
-  });
-};
-
-test("timesheet downloads serve the declared PDF media type and bytes", async () => {
-  const organizationId = mintAuthProviderId<"organization">();
-  const userId = mintAuthProviderId<"user">();
-  const context = createTestHandlerContext<
-    Parameters<typeof exportPdf.handler>[0]
-  >({
-    query: {},
-    scopedDb: scopedDbReturning([timeEntryRow()]),
-    session: { activeOrganizationId: organizationId },
-    user: { id: userId },
-    featureAccessSnapshot: enrolledTimeBillingSnapshot({
-      organizationId,
-      userId,
+const renderText = (rows: TimeEntryExportRow[]) =>
+  new TextDecoder().decode(
+    renderTimesheetPdf({
+      rows,
+      userMap: new Map([["user_1", "Alice"]]),
+      timeZone: UTC,
+      query: {},
+      at: Temporal.Instant.from("2026-06-30T12:00:00Z"),
     }),
-    safeDb: NO_DB,
-    audit: NO_AUDIT,
-  });
-  const response = toResponse(
-    await exportPdf.handler(context),
-    context.set,
-    exportPdf.config.responseMediaType,
   );
-  expect(response.status).toBe(200);
-  expect(response.headers.get("content-type")).toBe(
-    exportPdf.config.transport.response.mediaTypes[0],
-  );
-  expect((await response.text()).startsWith("%PDF-")).toBe(true);
-});
 
-describe("exportPdfHandler totals", () => {
-  test("Total Hours reconciles with billed minutes, not raw duration", async () => {
+describe("renderTimesheetPdf totals", () => {
+  test("Total Hours reconciles with billed minutes, not raw duration", () => {
     // Two rows: 60 billed minutes each (durationMinutes is intentionally
     // larger). Total should be 2.00 billed hours, never 4.00 duration hours.
-    const pdf = await exportPdfHandler({
-      scopedDb: scopedDbReturning([timeEntryRow(), timeEntryRow()]),
-      workspaceId: toSafeId<"workspace">("ws_1"),
-      organizationId: toSafeId<"organization">("org_1"),
-      query: {},
-    });
-
-    const text = new TextDecoder().decode(pdf);
+    const text = renderText([timeEntryRow(), timeEntryRow()]);
     expect(text).toContain("Activity group: client");
     expect(text).toContain("Total Hours: 2.00");
     expect(text).not.toContain("Total Hours: 4.00");
   });
 
-  test("totals amounts per currency instead of summing across currencies", async () => {
-    const pdf = await exportPdfHandler({
-      scopedDb: scopedDbReturning([
-        timeEntryRow({
-          currency: "USD",
-          billedMinutes: 60,
-          rateAtEntry: 10_000,
-        }),
-        timeEntryRow({
-          currency: "EUR",
-          billedMinutes: 60,
-          rateAtEntry: 5000,
-        }),
-        timeEntryRow({
-          currency: "USD",
-          billedMinutes: 60,
-          rateAtEntry: 10_000,
-        }),
-      ]),
-      workspaceId: toSafeId<"workspace">("ws_1"),
-      organizationId: toSafeId<"organization">("org_1"),
-      query: {},
-    });
-
-    const text = new TextDecoder().decode(pdf);
+  test("totals amounts per currency instead of summing across currencies", () => {
+    const text = renderText([
+      timeEntryRow({
+        currency: "USD",
+        billedMinutes: 60,
+        rateAtEntry: cents(10_000),
+      }),
+      timeEntryRow({
+        currency: "EUR",
+        billedMinutes: 60,
+        rateAtEntry: cents(5000),
+      }),
+      timeEntryRow({
+        currency: "USD",
+        billedMinutes: 60,
+        rateAtEntry: cents(10_000),
+      }),
+    ]);
     expect(text).toContain("Total Amount: EUR 50.00");
     expect(text).toContain("Total Amount: USD 200.00");
     // EUR sorts before USD; a cross-currency sum (e.g. "250.00") must

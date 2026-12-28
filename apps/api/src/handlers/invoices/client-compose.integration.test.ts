@@ -58,6 +58,14 @@ const quotaSources = matters.map(({ workspaceId }) => ({
   workspaceId,
   entryId: createSafeId<"timeEntry">(),
 }));
+const undatedSources = matters.map(({ workspaceId }) => ({
+  workspaceId,
+  entryId: createSafeId<"timeEntry">(),
+}));
+const repeatedSources = matters.map(({ workspaceId }) => ({
+  workspaceId,
+  entryId: createSafeId<"timeEntry">(),
+}));
 const scopeMatterIds = [...matterIds, quotaMatterId];
 // Fresh entries on the same two matters, one set per running-entry case.
 const runningCaseSources = (["delete", "void"] as const).map((operation) => ({
@@ -128,7 +136,6 @@ beforeAll(async () => {
   );
 });
 
-// timeout: removes the 10 000 invoices the quota test seeds for one matter.
 afterAll(async () => {
   try {
     await db.delete(invoices).where(eq(invoices.clientId, clientId));
@@ -139,6 +146,8 @@ afterAll(async () => {
           ...entryIds,
           quotaEntryId,
           ...quotaSources.map(({ entryId }) => entryId),
+          ...undatedSources.map(({ entryId }) => entryId),
+          ...repeatedSources.map(({ entryId }) => entryId),
           ...runningCaseSources.flatMap(({ sources }) =>
             sources.map(({ entryId }) => entryId),
           ),
@@ -151,7 +160,7 @@ afterAll(async () => {
   } finally {
     await releaseRlsFixture();
   }
-}, 120_000);
+});
 
 const context = <TContext extends SafeHandlerLogContext>(
   _handler: (context: TContext) => unknown,
@@ -180,31 +189,33 @@ const context = <TContext extends SafeHandlerLogContext>(
     getOrgAISettings: createTestOrgAISettingsGetter(),
   });
 
-const create = async (sources: readonly InvoiceSource[] = matters) => {
-  await db.insert(timeEntries).values(
-    sources.map(({ entryId: id, workspaceId }, index) => ({
-      id,
-      organizationId: ids.orgA,
-      workspaceId,
-      userId: ids.userAdmin,
-      dateWorked: index === 0 ? "2026-09-10" : "2026-09-25",
-      timezoneId: "UTC",
-      durationMinutes: 60,
-      billedMinutes: 60,
-      rateAtEntry: cents(20_000),
-      currency: "CZK",
-      status: BILLING_STATUS.APPROVED,
-      narrative: "Legal services",
-    })),
-  );
-  const result = await createClientInvoice.handler(
+type ClientInvoiceDates = {
+  firstWorked?: string;
+  laterWorked?: string;
+  taxableSupplyDate?: string | null;
+};
+
+type ClientInvoiceRequest = {
+  taxableSupplyDate?: string | null | undefined;
+  expectedTotalAmount?: number;
+};
+
+const requestInvoice = async (
+  sources: readonly InvoiceSource[],
+  {
+    taxableSupplyDate,
+    expectedTotalAmount = 49_200,
+  }: ClientInvoiceRequest = {},
+) =>
+  await createClientInvoice.handler(
     context(
       createClientInvoice.handler,
       {
         invoiceDate: "2026-10-15",
+        taxableSupplyDate,
         currency: "CZK",
         sellerProfileId: sellerId,
-        expectedTotalAmount: 49_200,
+        expectedTotalAmount,
         matters: sources.map(({ workspaceId, entryId }) => ({
           workspaceId,
           timeEntryIds: [entryId],
@@ -214,6 +225,32 @@ const create = async (sources: readonly InvoiceSource[] = matters) => {
       { clientId },
     ),
   );
+
+const create = async (
+  sources: readonly InvoiceSource[] = matters,
+  {
+    firstWorked = "2026-09-10",
+    laterWorked = "2026-09-25",
+    taxableSupplyDate,
+  }: ClientInvoiceDates = {},
+) => {
+  await db.insert(timeEntries).values(
+    sources.map(({ entryId: id, workspaceId }, index) => ({
+      id,
+      organizationId: ids.orgA,
+      workspaceId,
+      userId: ids.userAdmin,
+      dateWorked: index === 0 ? firstWorked : laterWorked,
+      timezoneId: "UTC",
+      durationMinutes: 60,
+      billedMinutes: 60,
+      rateAtEntry: cents(20_000),
+      currency: "CZK",
+      status: BILLING_STATUS.APPROVED,
+      narrative: "Legal services",
+    })),
+  );
+  const result = await requestInvoice(sources, { taxableSupplyDate });
   if (!("id" in result) || typeof result.id !== "string") {
     throw new Error(`Expected client invoice: ${JSON.stringify(result)}`);
   }
@@ -278,6 +315,62 @@ describe("client invoice composition", () => {
       { invoiceId: null, status: "approved" },
       { invoiceId: null, status: "approved" },
     ]);
+  });
+});
+
+describe("client invoice of billed work", () => {
+  test("work already on a draft is refused in any later selection", async () => {
+    const invoiceId = await create(repeatedSources);
+    const clientInvoices = async () =>
+      await db
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(eq(invoices.clientId, clientId));
+    const before = await clientInvoices();
+    expect(before).toContainEqual({ id: invoiceId });
+    // One matter alone is another request than the one that made the draft.
+    for (const source of repeatedSources) {
+      expect(
+        await requestInvoice([source], { expectedTotalAmount: 24_600 }),
+      ).toMatchObject({
+        code: 400,
+        response: {
+          message:
+            "All entries must be approved, not already on an invoice, and billable for hourly billing",
+        },
+      });
+    }
+    expect(await clientInvoices()).toEqual(before);
+    const entries = await db
+      .select({ invoiceId: timeEntries.invoiceId })
+      .from(timeEntries)
+      .where(
+        inArray(
+          timeEntries.id,
+          repeatedSources.map(({ entryId }) => entryId),
+        ),
+      );
+    expect(entries).toEqual([{ invoiceId }, { invoiceId }]);
+  });
+});
+
+describe("client invoice without a supply date", () => {
+  test("every matter takes the rate of the invoice date and the draft states no supply date", async () => {
+    const invoiceId = await create(undatedSources, {
+      firstWorked: "2026-09-10",
+      laterWorked: "2026-09-11",
+      taxableSupplyDate: null,
+    });
+    const invoice = await db.query.invoices.findFirst({
+      where: { id: { eq: invoiceId } },
+      with: { lines: true },
+    });
+    expect(invoice).toMatchObject({
+      taxableSupplyDate: null,
+      vatAmount: 9200,
+      totalAmount: 49_200,
+    });
+    expect(invoice?.lines.map((line) => line.vatRateBps)).toEqual([2300, 2300]);
   });
 });
 
@@ -408,6 +501,12 @@ describe("client invoice matter quota", () => {
     code: 409,
     response: { message: "Matter invoice limit reached" },
   };
+
+  // Every later client invoice would count these 10 000 invoices again.
+  // timeout: removes the 10 000 invoices this suite seeds for one matter.
+  afterAll(async () => {
+    await db.delete(invoices).where(eq(invoices.workspaceId, quotaMatterId));
+  }, 120_000);
 
   // timeout: seeds a matter to its 10 000-invoice limit, and every quota read counts across all of them.
   test("a matter at its invoice limit cannot join a client invoice on any path", async () => {

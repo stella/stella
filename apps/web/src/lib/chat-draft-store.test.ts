@@ -12,7 +12,9 @@ import {
   areDraftDocsEqual,
   createChatDraftState,
   createEmptyChatDraftDoc,
+  hasTypedChatDraft,
   nextDraftForEditorUpdate,
+  readDraftMatters,
   shouldApplyStoredDraftToEditor,
   useChatDraftStore,
 } from "@/lib/chat-draft-store";
@@ -37,7 +39,11 @@ const mention: ChatMentionOption = {
 };
 
 afterEach(() => {
-  useChatDraftStore.setState({ draftsByThreadKey: {} });
+  useChatDraftStore.setState({
+    draftMattersByThreadKey: {},
+    draftsByThreadKey: {},
+    filledTextByThreadKey: {},
+  });
 });
 
 describe("appendMentionToDraftDoc", () => {
@@ -320,5 +326,91 @@ describe("useChatDraftStore", () => {
         },
       ],
     });
+  });
+});
+
+describe("a draft's matters", () => {
+  const store = () => useChatDraftStore.getState();
+  const waitingDraft = () => {
+    store().holdDraftMatters("thread", ["matter-1"]);
+    store().setDraft(
+      "thread",
+      createChatDraftState({ doc: docWithText("Check clause 4") }),
+    );
+  };
+
+  test("a choice made since stands when the same matters come back", () => {
+    waitingDraft();
+    store().changeDraftMatters("thread", ["matter-2"]);
+    store().holdDraftMatters("thread", ["matter-1"]);
+
+    expect(readDraftMatters("thread")).toEqual(["matter-2"]);
+  });
+
+  test("a send that may still be refused keeps them", () => {
+    waitingDraft();
+    store().clearDraft("thread");
+
+    expect(readDraftMatters("thread")).toEqual(["matter-1"]);
+  });
+
+  test("a draft emptied and written again keeps them", () => {
+    waitingDraft();
+    store().setDraft("thread", createChatDraftState());
+    store().setDraft(
+      "thread",
+      createChatDraftState({ doc: docWithText("Check clause 5") }),
+    );
+
+    expect(readDraftMatters("thread")).toEqual(["matter-1"]);
+  });
+
+  test("once the server has them, a later choice holds none here", () => {
+    waitingDraft();
+    store().dropDraftMatters("thread");
+    store().changeDraftMatters("thread", ["matter-2"]);
+
+    expect(readDraftMatters("thread")).toBeUndefined();
+  });
+});
+
+describe("hasTypedChatDraft", () => {
+  const store = () => useChatDraftStore.getState();
+  const type = (doc: JSONContent) =>
+    store().setDraft("thread", createChatDraftState({ doc }));
+
+  test.each([
+    { name: "nothing", doc: createEmptyChatDraftDoc(), isTyped: false },
+    { name: "only spaces", doc: docWithText("  \n "), isTyped: false },
+    {
+      name: "only a mention",
+      doc: appendMentionToDraftDoc(createEmptyChatDraftDoc(), mention),
+      isTyped: false,
+    },
+    { name: "words", doc: docWithText("Check clause 4"), isTyped: true },
+    {
+      name: "words after a mention",
+      doc: appendParagraphToDraftDoc(
+        appendMentionToDraftDoc(createEmptyChatDraftDoc(), mention),
+        "Check this",
+      ),
+      isTyped: true,
+    },
+  ])("a composer with $name: $isTyped", ({ doc, isTyped }) => {
+    type(doc);
+    expect(hasTypedChatDraft()).toBe(isTyped);
+  });
+
+  test("what the app filled in counts once the person has changed it", () => {
+    store().fillDraft("thread", docWithText("What does section 5 say?"));
+    expect(hasTypedChatDraft()).toBe(false);
+
+    type(docWithText("What does section 5 say about notice?"));
+    expect(hasTypedChatDraft()).toBe(true);
+
+    // Sent; the same words typed by hand are the person's own.
+    store().clearDraft("thread");
+    type(docWithText("What does section 5 say?"));
+    expect(hasTypedChatDraft()).toBe(true);
   });
 });

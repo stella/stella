@@ -37,6 +37,10 @@ import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-t
 import { DECISION_TEXT_INCOMPLETE_REASONS } from "@stll/api-contract/case-law-text-field";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import {
+  LEGISLATION_DOCUMENT_STATUSES,
+  type LegislationDocumentStatus,
+} from "@stll/api-contract/legislation-status";
+import {
   DOCX_MIME_TYPE,
   PDF_MIME_TYPE,
   PPTX_MIME_TYPE,
@@ -86,11 +90,15 @@ import {
   shownDecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER, OBJECT_SIGN } from "@stll/legal-ast/inline";
+import type { InlineTextGap } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@stll/legal-morphology/dictionary";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 import { slugify } from "@stll/text-normalize";
 
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
   WORK_OBLIGATION_STATUS,
@@ -131,17 +139,31 @@ import type { readDecisionReviews } from "@/api/lib/case-law/decision-reviews";
 import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
 import { functionWordsWarning } from "@/api/lib/case-law/search-warnings";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/case-law-result-projections";
-import { deriveRefMediationEntry } from "@/api/lib/chat/projection-schema";
+import { READ_PROVISION_HISTORY_PROJECTION } from "@/api/lib/chat/legislation-result-projections";
+import {
+  deriveRefMediationEntry,
+  projectForChat,
+} from "@/api/lib/chat/projection-schema";
 import {
   READ_STATUTE_PROJECTION,
   RELEASED_DECISION_PROJECTION,
 } from "@/api/lib/chat/projections";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
 import type { EncryptedContent } from "@/api/lib/content-encryption";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { activeStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { readPresent } from "@/api/lib/errors/read-outcome";
 import { DatabaseError, TimeoutError } from "@/api/lib/errors/tagged-errors";
+import {
+  createFeatureAccessSnapshot,
+  decideFeatureAccess,
+} from "@/api/lib/feature-access/policy";
+import {
+  AI_MEMORY_FEATURE_ID,
+  FEATURE_REGISTRY,
+  SEARCH_MEMORY_TOOL_NAME,
+} from "@/api/lib/feature-access/registry";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { createFileKey } from "@/api/lib/file-key";
@@ -172,12 +194,14 @@ import type {
   LegislationAmendmentChannelObservation,
   LegislationAmendmentRelation,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
+import { buildProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
 import type {
   readVersionBlocks,
   VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import type { LegalSearchDefaultProjection } from "@/api/lib/legal-search/search-projection";
+import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
 import { LIMITS } from "@/api/lib/limits";
 import {
   remainingRequestBudgetMs,
@@ -211,6 +235,10 @@ import { COMPAT_SEARCH_CURSOR_MAX_LENGTH } from "@/api/mcp/compat-shared";
 import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpToolOutputContract } from "@/api/mcp/gateway/list-tools";
 import { normalizeObjectInputAtBoundary } from "@/api/mcp/input-normalization";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/mcp/library-tools";
 import {
   deriveContactDisplayName,
   MATTER_TOOL_SET,
@@ -1053,6 +1081,7 @@ const createProvisionVersionRow = ({
   id: toSafeId<"legislationDocument">(id),
   versionValidFrom,
   versionValidTo: null,
+  claimCutoff: null,
   ...PROVISION_LABEL,
 });
 
@@ -3096,7 +3125,8 @@ describe("OpenAI-compatible MCP tools", () => {
         },
         {
           date: { date_of_birth: { precision: "year", year: 2099 } },
-          message: "Expected a valid birth date from 1900 through today",
+          message:
+            "Unrecognised: `subject.date_of_birth` (Expected a valid birth date from 1900 through today).",
         },
       ])("rejects a future birth date in either input form", async (input) => {
         const result = await callSanctions(
@@ -3255,7 +3285,7 @@ describe("OpenAI-compatible MCP tools", () => {
       {
         path: "id",
         reason: "unrecognized",
-        message: "Expected an id returned by search",
+        message: "Expected an id returned by search.",
       },
     ]);
     expect(error["hint"]).toContain("resources/read");
@@ -6749,6 +6779,8 @@ describe("OpenAI-compatible MCP tools", () => {
             wordingCheck: "dated_wording",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
+            claimCutoff: "2026-01-01",
+            windowDispositionBasis: null,
             eli: STATUTE_ELI,
             country: "CZE",
             documentType: "act",
@@ -6758,7 +6790,7 @@ describe("OpenAI-compatible MCP tools", () => {
             score: 1.5,
             slug: "89-2012-sb-obcansky-zakonik",
             sourceUrl: "https://example.test/89-2012",
-            status: "in_force",
+            status: "unknown",
             title: STATUTE_TITLE,
           },
         ],
@@ -6798,13 +6830,14 @@ describe("OpenAI-compatible MCP tools", () => {
             wordingCheck: "dated_wording",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
+            windowEnd: { type: "stated-until", on: "2026-01-01" },
             eli: STATUTE_ELI,
             language: "cs",
             match: { type: matchType },
             resourceName: `stella://resource/legislation_document/id=${STATUTE_ID}`,
             score: 1.5,
             snippet: "nahrada skody",
-            status: "in_force",
+            status: "unknown",
             title: STATUTE_TITLE,
           },
         ],
@@ -7411,6 +7444,7 @@ describe("OpenAI-compatible MCP tools", () => {
           language: "cs",
           versionValidFrom: "2017-01-01",
           versionValidTo: "2016-12-31",
+          claimCutoff: null,
         },
       ],
     });
@@ -7446,6 +7480,7 @@ describe("OpenAI-compatible MCP tools", () => {
                     language: "cs",
                     versionValidFrom: "2017-01-01",
                     versionValidTo: "2016-12-31",
+                    claimCutoff: null,
                   },
                 ],
               }
@@ -7747,6 +7782,710 @@ describe("OpenAI-compatible MCP tools", () => {
         "query holds no word to match.",
       );
       expect(resolveStatuteExpressionMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a statute whose source prints words stella does not hold", () => {
+    const PICTURE_MARK =
+      "[stella: text missing here (picture), see source_url]";
+    const FORMULA_MARK =
+      "[stella: text missing here (formula), see source_url]";
+    const picture = textGapInline({
+      kind: "picture",
+      file: "https://example.test/89-2012/fee.png",
+    });
+    const heading = (anchorId: string, text: string): Block => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      level: 3,
+      plainText: text,
+      type: "heading",
+    });
+    const marked = (
+      anchorId: string,
+      [before, after]: readonly [string, string],
+      gap: InlineTextGap,
+    ): Block => ({
+      anchorId,
+      id: anchorId,
+      inlines: [
+        { type: "text", text: before },
+        gap,
+        { type: "text", text: after },
+      ],
+      plainText: `${before}${OBJECT_SIGN}${after}`,
+      type: "paragraph",
+    });
+    const blocks: Block[] = [
+      heading(PROVISION_ANCHOR, "\u00a7 1729"),
+      marked(`${PROVISION_ANCHOR}-odst_1`, ["The fee is ", " a day."], picture),
+      {
+        anchorId: `${PROVISION_ANCHOR}-odst_2`,
+        id: "b-3",
+        inlines: [{ type: "text", text: LONG_PROVISION_BODY }],
+        plainText: LONG_PROVISION_BODY,
+        type: "paragraph",
+      },
+      heading("par_1730", "\u00a7 1730"),
+      marked(
+        "par_1730-odst_1",
+        ["The rate is ", " of the fee."],
+        textGapInline({ kind: "formula" }),
+      ),
+    ];
+    const PICTURE_PLACE = {
+      kind: "picture",
+      anchor: `${PROVISION_ANCHOR}-odst_1`,
+      fileUrl: "https://example.test/89-2012/fee.png",
+    };
+    const FORMULA_PLACE = { kind: "formula", anchor: "par_1730-odst_1" };
+
+    type StatedText = {
+      text?: string | null;
+      textComplete?: boolean;
+      textGaps?: unknown;
+    };
+
+    beforeEach(() => {
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "expression",
+        asOf: "2020-01-01",
+        id: STATUTE_ID,
+      });
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult(),
+        documentAst: { ...createStatuteAst(), blocks },
+      });
+      listStatuteVersionsHandlerMock.mockResolvedValue(
+        createStatuteVersionsPage(),
+      );
+      readLegislationProvisionVersionsMock.mockResolvedValue([
+        createProvisionVersionRow(),
+      ]);
+      readVersionBlocksMock.mockResolvedValue(structureOf(blocks));
+    });
+
+    const call = async <
+      const TName extends McpCallToolName,
+      const TArgs extends object,
+    >(
+      toolName: TName,
+      args: McpToolCall<TName, TArgs>["args"],
+    ) =>
+      parseToolPayload(
+        await handleMcpToolCall<TName, TArgs>({
+          args,
+          context: createContext(),
+          toolName,
+        }),
+      );
+
+    test("read_statute marks each place in the window that holds it and counts the rest", async () => {
+      const pages: StatedText[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = asTestRaw<{
+          nextCursor: string | null;
+          statute: StatedText;
+        }>(
+          await call("read_statute", {
+            eli: STATUTE_ELI,
+            ...(cursor === undefined ? {} : { cursor }),
+          }),
+        );
+        pages.push(page.statute);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined);
+
+      expect(pages).toHaveLength(2);
+      expect(pages.map(({ text }) => text ?? "").join("")).toBe(
+        [
+          "\u00a7 1729",
+          `The fee is ${PICTURE_MARK} a day.`,
+          LONG_PROVISION_BODY,
+          "\u00a7 1730",
+          `The rate is ${FORMULA_MARK} of the fee.`,
+        ].join("\n\n"),
+      );
+      expect(
+        pages.map(({ textComplete, textGaps }) => ({ textComplete, textGaps })),
+      ).toEqual([
+        {
+          textComplete: false,
+          textGaps: {
+            here: 1,
+            elsewhere: 1,
+            places: [
+              { where: "here", ...PICTURE_PLACE },
+              { where: "elsewhere", ...FORMULA_PLACE },
+            ],
+          },
+        },
+        {
+          textComplete: false,
+          textGaps: {
+            here: 1,
+            elsewhere: 1,
+            places: [
+              { where: "here", ...FORMULA_PLACE },
+              { where: "elsewhere", ...PICTURE_PLACE },
+            ],
+          },
+        },
+      ]);
+    });
+
+    test("read_statute_provisions says whether the words are missing in the part read or beside it", async () => {
+      const { items } = asTestRaw<{ items: StatedText[] }>(
+        await call("read_statute_provisions", {
+          items: [
+            { anchor: "par_1730", eli: STATUTE_ELI },
+            { anchor: `${PROVISION_ANCHOR}-odst_2`, eli: STATUTE_ELI },
+            { anchor: "par_9999", eli: STATUTE_ELI },
+          ],
+        }),
+      );
+
+      expect(items).toMatchObject([
+        {
+          status: "found",
+          text: expect.stringContaining(FORMULA_MARK),
+          textComplete: false,
+          textGaps: {
+            here: 1,
+            elsewhere: 0,
+            places: [{ where: "here", ...FORMULA_PLACE }],
+          },
+        },
+        {
+          status: "found",
+          text: expect.not.stringContaining("[stella:"),
+          textComplete: false,
+          textGaps: {
+            here: 0,
+            elsewhere: 1,
+            places: [{ where: "elsewhere", ...PICTURE_PLACE }],
+          },
+        },
+        {
+          // The act was read, and what it lacks may be the provision itself.
+          status: "provision_not_found",
+          basis: { completeness: "partial" },
+          textComplete: false,
+          textGaps: { here: 0, elsewhere: 2 },
+        },
+      ]);
+    });
+
+    test("read_provision_history marks the version that lacks the words, and no other", async () => {
+      resolveStatuteWorkVersionMock.mockResolvedValue({
+        type: "expression",
+        asOf: null,
+        id: STATUTE_ID,
+      });
+      const version = {
+        country: "CZE",
+        slug: "89-2012-sb-obcansky-zakonik",
+        sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
+        allowsDerivedAi: true,
+        status: "found",
+        wordingChange: "unknown",
+        governingText: [],
+        ...PROVISION_LABEL,
+      };
+      readProvisionHistoryHandlerMock.mockResolvedValue({
+        items: [
+          {
+            ...version,
+            documentId: STATUTE_ID,
+            text: `The fee is ${OBJECT_SIGN} a day.`,
+            gaps: [
+              {
+                kind: "picture",
+                at: "The fee is ".length,
+                anchorId: `${PROVISION_ANCHOR}-odst_1`,
+              },
+            ],
+            versionValidFrom: "2014-01-01",
+            versionValidTo: null,
+          },
+          {
+            ...version,
+            documentId: STATUTE_PRIOR_ID,
+            text: "The fee is 5 a day.",
+            versionValidFrom: "2012-03-22",
+            versionValidTo: "2013-12-31",
+          },
+        ],
+        nextCursor: null,
+      });
+
+      const { items } = asTestRaw<{ items: StatedText[] }>(
+        await call("read_provision_history", {
+          anchor: PROVISION_ANCHOR,
+          eli: STATUTE_ELI,
+        }),
+      );
+
+      expect(
+        items.map(({ text, textComplete, textGaps }) => ({
+          text,
+          textComplete,
+          textGaps,
+        })),
+      ).toEqual([
+        {
+          text: `The fee is ${PICTURE_MARK} a day.`,
+          textComplete: false,
+          textGaps: {
+            here: 1,
+            elsewhere: 0,
+            places: [
+              {
+                where: "here",
+                kind: "picture",
+                anchor: `${PROVISION_ANCHOR}-odst_1`,
+              },
+            ],
+          },
+        },
+        {
+          text: "The fee is 5 a day.",
+          textComplete: undefined,
+          textGaps: undefined,
+        },
+      ]);
+    });
+
+    test("search_legislation passes a bare sign in an excerpt through unchanged", async () => {
+      searchLegislationHandlerMock.mockResolvedValue({
+        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+        items: [
+          {
+            documentId: STATUTE_ID,
+            effectiveDate: "2014-01-01",
+            wordingCheck: "dated_wording",
+            versionValidFrom: "2014-01-01",
+            versionValidTo: null,
+            eli: STATUTE_ELI,
+            country: "CZE",
+            documentType: "act",
+            headline: `the <mark>fee</mark> is ${OBJECT_SIGN} a day`,
+            language: "cs",
+            match: { type: LEGISLATION_SEARCH_MATCH_TYPES[0] },
+            score: 1.5,
+            slug: "89-2012-sb-obcansky-zakonik",
+            sourceUrl: "https://example.test/89-2012",
+            status: "in_force",
+            title: STATUTE_TITLE,
+          },
+        ],
+        nextCursor: null,
+        total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
+      });
+
+      const { results } = asTestRaw<{ results: { snippet: string }[] }>(
+        await call("search_legislation", { country: "CZE", query: "fee" }),
+      );
+      expect(results.map(({ snippet }) => snippet)).toEqual([
+        `the fee is ${OBJECT_SIGN} a day`,
+      ]);
+    });
+
+    test("fetch marks the same places and counts them beside the text", async () => {
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult(),
+        status: "current",
+        documentAst: { ...createStatuteAst(), blocks },
+      });
+      const page = asTestRaw<{ text: string; metadata: StatedText }>(
+        await call("fetch", { id: `statute:${STATUTE_ELI}` }),
+      );
+      expect(page.text).toContain(`The fee is ${PICTURE_MARK} a day.`);
+      expect(page.text).not.toContain(OBJECT_SIGN);
+      expect(page.metadata).toMatchObject({
+        textComplete: false,
+        textGaps: { here: 1, elsewhere: 1 },
+      });
+    });
+
+    const gaplessCases: readonly {
+      name: string;
+      blocks: Block[] | null;
+      fulltext: string;
+      expectedProvisionText: string | null;
+      phraseQuery: string | null;
+      expectedDefinedTerm: string | null;
+    }[] = [
+      {
+        name: "no sign",
+        blocks: [
+          {
+            id: "part1",
+            anchorId: "cast_1",
+            type: "heading",
+            level: 1,
+            inlines: [{ type: "text", text: "ČÁST PRVNÍ" }],
+            plainText: "ČÁST PRVNÍ",
+          },
+          {
+            id: "h1",
+            anchorId: PROVISION_ANCHOR,
+            type: "heading",
+            level: 3,
+            inlines: [{ type: "text", text: "§ 1729" }],
+            plainText: "§ 1729",
+          },
+          {
+            id: "p1",
+            anchorId: `${PROVISION_ANCHOR}-odst_1`,
+            type: "paragraph",
+            inlines: [
+              {
+                type: "text",
+                text: "The fee is 5 a day (dále jen „sazba“).",
+              },
+            ],
+            plainText: "The fee is 5 a day (dále jen „sazba“).",
+          },
+        ],
+        fulltext: "ČÁST PRVNÍ\n§ 1729\nThe fee is 5 a day (dále jen „sazba“).",
+        expectedProvisionText: "§ 1729\nThe fee is 5 a day (dále jen „sazba“).",
+        phraseQuery: "fee is",
+        expectedDefinedTerm: "sazba",
+      },
+      {
+        name: "an image inline",
+        blocks: [
+          {
+            id: "part1",
+            anchorId: "cast_1",
+            type: "heading",
+            level: 1,
+            inlines: [{ type: "text", text: "ČÁST PRVNÍ " }, IMAGE_PLACEHOLDER],
+            plainText: `ČÁST PRVNÍ ${OBJECT_SIGN}`,
+          },
+          {
+            id: "h1",
+            anchorId: PROVISION_ANCHOR,
+            type: "heading",
+            level: 3,
+            inlines: [{ type: "text", text: "§ 1729 " }, IMAGE_PLACEHOLDER],
+            plainText: `§ 1729 ${OBJECT_SIGN}`,
+          },
+          {
+            id: "p1",
+            anchorId: `${PROVISION_ANCHOR}-odst_1`,
+            type: "paragraph",
+            inlines: [
+              { type: "text", text: "The fee is " },
+              IMAGE_PLACEHOLDER,
+              { type: "text", text: " a day (dále jen „sazba " },
+              IMAGE_PLACEHOLDER,
+              { type: "text", text: "“)." },
+            ],
+            plainText: `The fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+          },
+        ],
+        fulltext: `ČÁST PRVNÍ ${OBJECT_SIGN}\n§ 1729 ${OBJECT_SIGN}\nThe fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+        expectedProvisionText: `§ 1729 ${OBJECT_SIGN}\nThe fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+        phraseQuery: "is a",
+        expectedDefinedTerm: `sazba ${OBJECT_SIGN}`,
+      },
+      {
+        name: "a sign the publisher prints",
+        blocks: [
+          {
+            id: "part1",
+            anchorId: "cast_1",
+            type: "heading",
+            level: 1,
+            inlines: [{ type: "text", text: `ČÁST PRVNÍ ${OBJECT_SIGN}` }],
+            plainText: `ČÁST PRVNÍ ${OBJECT_SIGN}`,
+          },
+          {
+            id: "h1",
+            anchorId: PROVISION_ANCHOR,
+            type: "heading",
+            level: 3,
+            inlines: [{ type: "text", text: `§ 1729 ${OBJECT_SIGN}` }],
+            plainText: `§ 1729 ${OBJECT_SIGN}`,
+          },
+          {
+            id: "p1",
+            anchorId: `${PROVISION_ANCHOR}-odst_1`,
+            type: "paragraph",
+            inlines: [
+              {
+                type: "text",
+                text: `The fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+              },
+            ],
+            plainText: `The fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+          },
+        ],
+        fulltext: `ČÁST PRVNÍ ${OBJECT_SIGN}\n§ 1729 ${OBJECT_SIGN}\nThe fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+        expectedProvisionText: `§ 1729 ${OBJECT_SIGN}\nThe fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+        phraseQuery: "is a",
+        expectedDefinedTerm: `sazba ${OBJECT_SIGN}`,
+      },
+      {
+        name: "fulltext with more signs than the blocks",
+        blocks: [
+          {
+            id: "h1",
+            anchorId: PROVISION_ANCHOR,
+            type: "heading",
+            level: 3,
+            inlines: [{ type: "text", text: "§ 1729" }],
+            plainText: "§ 1729",
+          },
+          {
+            id: "p1",
+            anchorId: `${PROVISION_ANCHOR}-odst_1`,
+            type: "paragraph",
+            inlines: [{ type: "text", text: "The fee is 5 a day." }],
+            plainText: "The fee is 5 a day.",
+          },
+        ],
+        fulltext: `§ 1729\nThe fee is ${OBJECT_SIGN} a day.`,
+        expectedProvisionText: "§ 1729\nThe fee is 5 a day.",
+        phraseQuery: "fee is",
+        expectedDefinedTerm: null,
+      },
+      {
+        name: "fulltext with fewer signs than the blocks",
+        blocks: [
+          {
+            id: "h1",
+            anchorId: PROVISION_ANCHOR,
+            type: "heading",
+            level: 3,
+            inlines: [{ type: "text", text: "§ 1729" }],
+            plainText: "§ 1729",
+          },
+          {
+            id: "p1",
+            anchorId: `${PROVISION_ANCHOR}-odst_1`,
+            type: "paragraph",
+            inlines: [
+              { type: "text", text: "The fee is " },
+              IMAGE_PLACEHOLDER,
+              { type: "text", text: " and " },
+              IMAGE_PLACEHOLDER,
+              { type: "text", text: " a day." },
+            ],
+            plainText: `The fee is ${OBJECT_SIGN} and ${OBJECT_SIGN} a day.`,
+          },
+        ],
+        fulltext: `§ 1729\nThe fee is ${OBJECT_SIGN} a day.`,
+        expectedProvisionText: `§ 1729\nThe fee is ${OBJECT_SIGN} and ${OBJECT_SIGN} a day.`,
+        phraseQuery: "is and",
+        expectedDefinedTerm: null,
+      },
+      {
+        name: "no blocks at all",
+        blocks: null,
+        fulltext: `The fee is ${OBJECT_SIGN} a day.`,
+        expectedProvisionText: null,
+        phraseQuery: null,
+        expectedDefinedTerm: null,
+      },
+    ];
+    test.each(gaplessCases)(
+      "acts without a gap node answer unchanged ($name)",
+      async ({
+        blocks: caseBlocks,
+        expectedDefinedTerm,
+        expectedProvisionText,
+        fulltext,
+        phraseQuery,
+      }) => {
+        readPublicLegislationHandlerMock.mockResolvedValue({
+          ...createStatuteReadResult(),
+          status: "current",
+          documentAst:
+            caseBlocks === null
+              ? null
+              : { ...createStatuteAst(), blocks: caseBlocks },
+          fulltext,
+        });
+        if (caseBlocks !== null) {
+          readVersionBlocksMock.mockResolvedValue(structureOf(caseBlocks));
+        }
+
+        const readPage = asTestRaw<{ statute: StatedText }>(
+          await call("read_statute", { eli: STATUTE_ELI }),
+        );
+        expect(readPage.statute.text).toBe(fulltext);
+        expect(readPage.statute).not.toHaveProperty("textComplete");
+        expect(readPage.statute).not.toHaveProperty("textGaps");
+
+        const fetched = asTestRaw<{ text: string; metadata: StatedText }>(
+          await call("fetch", { id: `statute:${STATUTE_ELI}` }),
+        );
+        expect(fetched.text).toBe(fulltext);
+        expect(fetched.metadata).not.toHaveProperty("textComplete");
+        expect(fetched.metadata).not.toHaveProperty("textGaps");
+
+        searchLegislationHandlerMock.mockResolvedValue({
+          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
+          items: [
+            {
+              country: "CZE",
+              documentId: STATUTE_ID,
+              documentType: "zákon",
+              effectiveDate: "2014-01-01",
+              wordingCheck: "date_unchecked",
+              versionValidFrom: "2014-01-01",
+              versionValidTo: null,
+              eli: STATUTE_ELI,
+              headline: fulltext,
+              language: "cs",
+              match: { type: "strict" },
+              score: 1,
+              slug: "89-2012-sb-obcansky-zakonik",
+              sourceUrl: "https://example.test/89-2012",
+              status: "in_force",
+              title: STATUTE_TITLE,
+            },
+          ],
+          nextCursor: null,
+          total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
+        });
+        const snippetSearch = asTestRaw<{ results: { snippet: string }[] }>(
+          await call("search_legislation", { country: "CZE", query: "fee" }),
+        );
+        expect(snippetSearch.results.at(0)?.snippet).toBe(fulltext);
+
+        if (caseBlocks !== null) {
+          const { items } = asTestRaw<{
+            items: (StatedText & { headingPath?: string[] })[];
+          }>(
+            await call("read_statute_provisions", {
+              items: [{ anchor: PROVISION_ANCHOR, eli: STATUTE_ELI }],
+            }),
+          );
+          const item = items.at(0);
+          expect(item?.text).toBe(expectedProvisionText);
+          const expectedHeadingPath = caseBlocks
+            .filter((block) => block.type === "heading")
+            .map((block) => block.plainText);
+          expect(item?.headingPath).toEqual(expectedHeadingPath);
+          expect(item).not.toHaveProperty("textComplete");
+          expect(item).not.toHaveProperty("textGaps");
+
+          const searched = asTestRaw<{
+            statute: StatedText & {
+              matches?: { hitCount: number; provisions: { anchor: string }[] };
+            };
+          }>(
+            await call("read_statute", {
+              eli: STATUTE_ELI,
+              query: phraseQuery ?? "fee",
+            }),
+          );
+          expect(searched.statute.matches?.hitCount).toBeGreaterThan(0);
+          expect(searched.statute).not.toHaveProperty("textComplete");
+          expect(searched.statute).not.toHaveProperty("textGaps");
+
+          const preview = buildProvisionPreview({
+            anchor: PROVISION_ANCHOR,
+            blocks: caseBlocks,
+            citedAnchor: undefined,
+            day: "2020-01-01",
+            version: {
+              country: "CZE",
+              id: toSafeId<"legislationDocument">(STATUTE_ID),
+              language: "cs",
+            },
+          });
+          const ancestorHeadings = caseBlocks.filter(
+            (block) =>
+              block.type === "heading" && block.anchorId !== PROVISION_ANCHOR,
+          );
+          expect(preview.headings.map(({ text }) => text)).toEqual(
+            ancestorHeadings.map(({ plainText }) => plainText),
+          );
+          expect(preview.heading?.gaps).toBeUndefined();
+          expect(preview.blocks.every(({ gaps }) => gaps === undefined)).toBe(
+            true,
+          );
+
+          if (expectedDefinedTerm !== null && expectedProvisionText !== null) {
+            const terms = statuteTermFields({
+              blocks: caseBlocks,
+              language: "cs",
+              provisionAnchor: PROVISION_ANCHOR,
+              text: expectedProvisionText,
+            });
+            expect(terms.definesTerms?.map(({ term }) => term)).toEqual([
+              expectedDefinedTerm,
+            ]);
+          }
+        }
+
+        resolveStatuteWorkVersionMock.mockResolvedValue({
+          type: "expression",
+          asOf: null,
+          id: STATUTE_ID,
+        });
+        readProvisionHistoryHandlerMock.mockResolvedValue({
+          items: [
+            {
+              country: "CZE",
+              slug: "89-2012-sb-obcansky-zakonik",
+              sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
+              allowsDerivedAi: true,
+              status: "found",
+              wordingChange: "unknown",
+              governingText: [],
+              ...PROVISION_LABEL,
+              documentId: STATUTE_ID,
+              text: fulltext,
+              versionValidFrom: "2014-01-01",
+              versionValidTo: null,
+            },
+          ],
+          nextCursor: null,
+        });
+        const history = asTestRaw<{ items: StatedText[] }>(
+          await call("read_provision_history", {
+            anchor: PROVISION_ANCHOR,
+            eli: STATUTE_ELI,
+          }),
+        );
+        expect(history.items.at(0)?.text).toBe(fulltext);
+        expect(history.items.at(0)).not.toHaveProperty("textComplete");
+        expect(history.items.at(0)).not.toHaveProperty("textGaps");
+      },
+    );
+
+    test("read_statute without query states gaps when text is withheld", async () => {
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult(),
+        allowsDerivedAi: false,
+        status: "current",
+        documentAst: { ...createStatuteAst(), blocks },
+      });
+      const page = asTestRaw<{ statute: StatedText }>(
+        await call("read_statute", { eli: STATUTE_ELI }),
+      );
+      expect(page.statute.text).toBeNull();
+      expect(page.statute).toMatchObject({
+        textComplete: false,
+        textGaps: {
+          here: 0,
+          elsewhere: 2,
+          places: [
+            { where: "elsewhere", ...PICTURE_PLACE },
+            { where: "elsewhere", ...FORMULA_PLACE },
+          ],
+        },
+      });
     });
   });
 
@@ -8719,7 +9458,7 @@ describe("OpenAI-compatible MCP tools", () => {
     ).not.toHaveLength(0);
   });
 
-  test("read_provision_history resolves the work, not a currently applicable version", async () => {
+  const checkHistory = async (documentStatus: LegislationDocumentStatus) => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
       type: "expression",
       asOf: null,
@@ -8739,7 +9478,8 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
         {
           country: "CZE",
@@ -8753,7 +9493,8 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2012-03-22",
           versionValidTo: "2013-12-31",
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
         {
           // A consolidation whose structure could not be read: leaving it out
@@ -8766,7 +9507,8 @@ describe("OpenAI-compatible MCP tools", () => {
           documentId: STATUTE_UNREADABLE_ID,
           versionValidFrom: "2010-01-01",
           versionValidTo: "2012-03-21",
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
       ],
       nextCursor: "history_cursor_2",
@@ -8792,7 +9534,7 @@ describe("OpenAI-compatible MCP tools", () => {
       documentId: STATUTE_ID,
       query: { limit: LIMITS.legislationProvisionHistoryPageSizeDefault },
     });
-    expect(parseToolPayload(result)).toEqual({
+    const recorded = {
       anchor: PROVISION_ANCHOR,
       eli: STATUTE_ELI,
       items: [
@@ -8809,7 +9551,8 @@ describe("OpenAI-compatible MCP tools", () => {
           truncated: false,
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2012-03-22#${PROVISION_ANCHOR}`,
@@ -8824,7 +9567,8 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidFrom: "2012-03-22",
           nextTextCursor: null,
           versionValidTo: "2013-12-31",
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2010-01-01#${PROVISION_ANCHOR}`,
@@ -8833,15 +9577,55 @@ describe("OpenAI-compatible MCP tools", () => {
           documentId: STATUTE_UNREADABLE_ID,
           resourceName: `stella://resource/legislation_document/id=${STATUTE_UNREADABLE_ID}`,
           status: "unavailable",
-          message: expect.stringContaining("was not checked"),
+          message:
+            "This version has no readable structure, so it was not checked for the provision. Read its text with read_statute.",
           versionValidFrom: "2010-01-01",
           versionValidTo: "2012-03-21",
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
       ],
       nextCursor: "history_cursor_2",
+    };
+    const payload = parseToolPayload(result);
+    expect(payload).toEqual(recorded);
+    const schema = READ_PROVISION_HISTORY_PROJECTION;
+    // The previous strict app contract has the same branches without the optional end.
+    const previous = v.strictObject({
+      ...schema.entries,
+      items: v.array(
+        v.variant(
+          "status",
+          schema.entries.items.item.options.map(
+            ({ entries: { windowEnd: _end, ...entries } }) =>
+              v.strictObject(entries),
+          ),
+        ),
+      ),
     });
-  });
+    deepStrictEqual(v.parse(previous, result.structuredContent), recorded);
+    deepStrictEqual(v.parse(schema, recorded), payload);
+    expect(
+      projectForChat({
+        schema,
+        payload,
+        refRegistry: createChatRefRegistry(),
+        dehydration: {
+          args: { anchor: PROVISION_ANCHOR, eli: STATUTE_ELI },
+          resolvedMatterParams: {},
+          resolvedEntityParams: {},
+          dehydratedEntityRefs: new Map(),
+          inputTargets: [],
+        },
+        source: "run-registry-tool",
+        toolName: "read_provision_history",
+      }),
+    ).toEqual(Result.ok(recorded));
+  };
+  test.each(LEGISLATION_DOCUMENT_STATUSES)(
+    "read_provision_history preserves the work and compatible %s answers",
+    checkHistory,
+  );
 
   test("read_provision_history withholds one barred version among readable ones", async () => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
@@ -9069,9 +9853,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
-    expect(error["message"]).toBe(
-      "search_case_law arguments need clarification",
-    );
+    expect(error["message"]).toBe("Unrecognised: `date_from`.");
     expect(error["issues"]).toEqual([
       {
         path: "date_from",
@@ -10797,7 +11579,7 @@ describe("OpenAI-compatible MCP tools", () => {
         {
           path: "country",
           reason: "unrecognized",
-          message: `"XAA" is not a country code, one of ${CASE_LAW_JURISDICTIONS.join(", ")}.`,
+          message: `"XAA" is not a country code or EU, one of ${CASE_LAW_JURISDICTIONS.join(", ")}.`,
         },
       ]);
     });
@@ -10849,7 +11631,7 @@ describe("OpenAI-compatible MCP tools", () => {
       {
         path: "country",
         reason: "unrecognized",
-        message: `"XAA" is not a country code, one of ${PUBLIC_CASE_LAW_COUNTRIES.join(", ")}.`,
+        message: `"XAA" is not a country code or EU, one of ${PUBLIC_CASE_LAW_COUNTRIES.join(", ")}.`,
       },
     ]);
     expect(searchDecisionsHandlerMock).not.toHaveBeenCalled();
@@ -11494,7 +12276,7 @@ describe("OpenAI-compatible MCP tools", () => {
         items: [
           {
             decision: {
-              text: "29 Cdo 123/2024\n\nThe court dismissed the appeal.\n\n[Other edition]\n\nReporter\n\n¶ 12 Rehearing was denied.",
+              text: "29 Cdo 123/2024\n\nThe court dismissed the appeal.\n\n[Further text of this decision from the source]\n\nReporter\n\n¶ 12 Rehearing was denied.",
             },
           },
         ],
@@ -11503,6 +12285,22 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(renderThroughCli(result, undefined).printed).toMatchObject(
         expected,
       );
+      const startNote =
+        "This page starts in further text of this decision from the source.";
+      const lead = "29 Cdo 123/2024\n\nThe court dismissed the appeal.";
+      // The second page opens with the label itself; only the third needs a note.
+      for (const [page, noted] of [
+        [1, false],
+        [2, false],
+        [3, true],
+      ] as const) {
+        const read = await readDecisions({
+          decision_ids: [DECISION_ID],
+          max_chars: lead.length,
+          page,
+        });
+        expect(JSON.stringify(read).includes(startNote)).toBe(noted);
+      }
       const entry = await readOne({ query: "Rehearing", include: ["outline"] });
       expect(
         entry.decision?.matches?.paragraphs.map(
@@ -11943,6 +12741,42 @@ describe("OpenAI-compatible MCP tools", () => {
     readDecisionHandlerMock.mockResolvedValue(createReadDecisionResult());
     const entry = await readOne({ include: ["textFields"] });
     expect(entry.decision).not.toHaveProperty("textFields");
+  });
+
+  test("read_case_law_decision names a court's own sentences apart from the text, where their source allows a model", async () => {
+    const record = {
+      source: { name: "Court", url: "https://court.example/index" },
+      retrievedAt: "2026-12-22T10:00:00.000Z",
+      allowsDerivedAi: true,
+      sentences: [{ kind: "decision" as const, text: "A synthetic sentence." }],
+      keywords: ["synthetic"],
+    };
+    const base = createReadDecisionResult();
+    readDecisionHandlerMock.mockResolvedValue({
+      ...base,
+      courtLegalSentences: [
+        record,
+        {
+          ...record,
+          allowsDerivedAi: false,
+          sentences: [{ kind: "collection" as const, text: "Withheld." }],
+        },
+      ],
+    });
+    const entry = await readOne({ include: ["textFields"] });
+    expect(entry.decision).not.toHaveProperty("textFields");
+    expect(entry.decision?.["courtLegalSentences"]).toEqual([
+      {
+        source: "Court",
+        source_url: "https://court.example/index",
+        sentences: record.sentences,
+        keywords: record.keywords,
+      },
+    ]);
+    expect(JSON.stringify(entry)).not.toContain("Withheld.");
+
+    const metadataOnly = await readOne({ include: ["metadata"] });
+    expect(JSON.stringify(metadataOnly)).not.toContain("synthetic");
   });
 
   test("read_case_law_decision pages text by number, the last page partial", async () => {
@@ -14665,7 +15499,10 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "list_documents",
     });
 
-    expectValidationMessage(result, "parent_id requires mode 'children'");
+    expectValidationMessage(
+      result,
+      "Conflict: `parent_id` (parent_id requires mode 'children').",
+    );
   });
 
   test("list_documents surfaces a field-level issue with a dot-path", async () => {
@@ -14703,7 +15540,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "compare_with_version_id requires version_id (the target version)",
+      "Conflict: `compare_with_version_id` (compare_with_version_id requires version_id (the target version)).",
     );
   });
 
@@ -15601,6 +16438,7 @@ describe("OpenAI-compatible MCP tools", () => {
         scopedDb: createScopedDb([
           {
             content: { type: "file", version: 1 },
+            updatedAt: new Date(0),
             createdAt: "2026-01-01T00:00:00.000000",
             id: FILE_PROPERTY_ID,
             name: "Documents",
@@ -15608,6 +16446,7 @@ describe("OpenAI-compatible MCP tools", () => {
           },
           {
             content: { type: "text", version: 1 },
+            updatedAt: new Date(0),
             createdAt: "2026-01-02T00:00:00.000000",
             id: TEXT_PROPERTY_ID,
             name: "Summary",
@@ -15672,7 +16511,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "Provide at least one change: download_url, name, parent_id/move_to_root, or version_id with label/description",
+      "Conflict: Provide at least one change: download_url, name, parent_id/move_to_root, or version_id with label/description.",
     );
   });
 
@@ -15689,7 +16528,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "Provide either parent_id or move_to_root, not both",
+      "Conflict: `move_to_root` (Provide either parent_id or move_to_root, not both).",
     );
   });
 
@@ -15706,7 +16545,10 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "save_document",
     });
 
-    expectValidationMessage(result, "label and description require version_id");
+    expectValidationMessage(
+      result,
+      "Conflict: `version_id` (label and description require version_id).",
+    );
   });
 
   test("save_document rejects matter_id (a create field) alongside document_id", async () => {
@@ -15722,7 +16564,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "matter_id applies only when creating; omit it when updating a document",
+      "Conflict: `matter_id` (matter_id applies only when creating; omit it when updating a document).",
     );
   });
 
@@ -15872,7 +16714,10 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "save_matter",
     });
 
-    expectValidationMessage(result, "name is required to create a matter");
+    expectValidationMessage(
+      result,
+      "Conflict: `name` (name is required to create a matter).",
+    );
   });
 
   // Archived matters stay readable but are read-only through the write tools,
@@ -15927,7 +16772,10 @@ describe("OpenAI-compatible MCP tools", () => {
   test("save_contact rejects an update without fields before accessing persistence", async () => {
     let reads = 0;
     const result = await handleMcpToolCall({
-      args: { contact_id: CONTACT_ID },
+      args: {
+        contact_id: CONTACT_ID,
+        expected_updated_at: "2026-01-01T00:00:00.000Z",
+      },
       context: createContext({
         scopedDb: async () => {
           reads += 1;
@@ -15944,6 +16792,19 @@ describe("OpenAI-compatible MCP tools", () => {
     );
   });
 
+  test("save_contact asks for the version an update was read at", async () => {
+    const result = await handleMcpToolCall({
+      args: { contact_id: CONTACT_ID, notes: "met at conference" },
+      context: createContext(),
+      toolName: "save_contact",
+    });
+
+    expectValidationMessage(
+      result,
+      "Conflict: `expected_updated_at` (expected_updated_at is required to update a contact; read it with read_contact).",
+    );
+  });
+
   test("save_contact rejects a create with no type", async () => {
     const result = await handleMcpToolCall({
       args: { display_name: "Acme Corp" },
@@ -15951,7 +16812,10 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "save_contact",
     });
 
-    expectValidationMessage(result, "type is required to create a contact");
+    expectValidationMessage(
+      result,
+      "Conflict: `type` (type is required to create a contact).",
+    );
   });
 
   test("save_contact rejects a create with no name to display", async () => {
@@ -15963,7 +16827,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "display_name is required to create a contact, or first_name/last_name (person) or organization_name (organization) to derive it from",
+      "Conflict: `display_name` (display_name is required to create a contact, or first_name/last_name (person) or organization_name (organization) to derive it from).",
     );
   });
 
@@ -15983,7 +16847,8 @@ describe("OpenAI-compatible MCP tools", () => {
       issues: [
         {
           path: "dateOfBirth",
-          message: "Expected a valid birth date from 1900 through today",
+          reason: "unrecognized",
+          message: "Expected a valid birth date from 1900 through today.",
         },
       ],
     });
@@ -16124,7 +16989,10 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "save_task",
     });
 
-    expectValidationMessage(result, "matter_id is required to create a task");
+    expectValidationMessage(
+      result,
+      "Conflict: `matter_id` (matter_id is required to create a task).",
+    );
   });
 
   test.each([null, "Task details"])(
@@ -16142,7 +17010,7 @@ describe("OpenAI-compatible MCP tools", () => {
         error: {
           type: "structured",
           code: "validation_error",
-          message: "description requires list_id",
+          message: "Conflict: `description` (description requires list_id).",
         },
       });
     },
@@ -16376,7 +17244,10 @@ describe("OpenAI-compatible MCP tools", () => {
         from: (table: unknown) => {
           if (table === entities) {
             return createSelectQueryMock([
-              { id: "00000000-0000-4000-8000-00000007a001" },
+              {
+                id: "00000000-0000-4000-8000-00000007a001",
+                updatedAt: new Date(0),
+              },
             ]).from();
           }
           return createSelectQueryMock(
@@ -16425,7 +17296,11 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { task_id: "00000000-0000-4000-8000-00000007a001", status: "done" },
+      args: {
+        task_id: "00000000-0000-4000-8000-00000007a001",
+        status: "done",
+        expected_updated_at: new Date(0).toISOString(),
+      },
       context: createContext({ scopedDb }),
       toolName: "save_task",
     }).finally(restoreRuntimeMode);
@@ -16647,7 +17522,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "Provide at least one change to the time entry",
+      "Conflict: Provide at least one change to the time entry.",
     );
   });
 
@@ -16827,7 +17702,9 @@ describe("OpenAI-compatible MCP tools", () => {
 
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
-    expect(error["message"]).toBe("Provide at least one setting to change");
+    expect(error["message"]).toBe(
+      "Unrecognised: Provide at least one setting to change.",
+    );
   });
 
   test("member removal requires human confirmation", async () => {
@@ -17094,12 +17971,12 @@ describe("undeclared-argument backstop", () => {
 
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
-    expect(error["message"]).toBe("Unknown parameter: matterId");
+    expect(error["message"]).toBe("Unknown parameter: `matterId`.");
     expect(error["issues"]).toEqual([
       {
         path: "matterId",
         reason: "unknown_parameter",
-        message: "Unknown parameter: matterId (did you mean matter_id?)",
+        message: "Unknown parameter `matterId`; did you mean `matter_id`?",
       },
     ]);
   });
@@ -17231,6 +18108,138 @@ test("reports the text size limit for an owned file delivery", async () => {
     toolName: "read_file_delivery_text",
   });
   expect(result.structuredContent).toEqual({ text: { status: "too_large" } });
+});
+
+test("search_memory answers an outside client with a firm memory in full", async () => {
+  const context = createContext();
+  const updatedAt = new Date("2026-12-14T12:00:00.000Z");
+  const answers = [
+    { enabled: true, inAnswers: true },
+    [
+      {
+        id: toSafeId<"aiMemory">("mem_1"),
+        scope: "organization",
+        kind: "fact",
+        status: "active",
+        content: "Firm uses OSCOLA",
+        workspaceId: null,
+        pinned: true,
+        updatedAt,
+        createdAtCursor: updatedAt.toISOString(),
+      },
+    ],
+  ];
+  const result = await handleMcpToolCall({
+    args: { query: "OSCOLA" },
+    context: {
+      ...context,
+      featureAccessSnapshot: createFeatureAccessSnapshot({
+        organizationId: context.organizationId,
+        userId: context.userId,
+        decisions: new Map([
+          [
+            AI_MEMORY_FEATURE_ID,
+            decideFeatureAccess({
+              registry: FEATURE_REGISTRY,
+              featureId: AI_MEMORY_FEATURE_ID,
+              organizationId: context.organizationId,
+              userId: context.userId,
+              membership: true,
+              deploymentEnabled: true,
+              user: { email: "member@example.test", emailVerified: true },
+              grants: {},
+            }),
+          ],
+        ]),
+      }),
+      safeDb: asTestRaw<SafeDb>(async () => Result.ok(answers.shift())),
+    },
+    mode: "advanced",
+    toolName: SEARCH_MEMORY_TOOL_NAME,
+  });
+  expect(result.isError).not.toBe(true);
+  expect(result.structuredContent).toEqual({
+    query: "OSCOLA",
+    results: [
+      {
+        memoryId: "mem_1",
+        scope: "organization",
+        kind: "fact",
+        status: "active",
+        content: "Firm uses OSCOLA",
+        matterRef: null,
+        pinned: true,
+        updatedAt: updatedAt.toISOString(),
+      },
+    ],
+    nextCursor: null,
+  });
+});
+
+test("the library tools answer an outside client from its organization's books", async () => {
+  const context = createContext();
+  const editionId = "0197fb00-0000-7000-8000-000000000001";
+  const sectionId = "0197fb00-0000-7000-8000-000000000002";
+  const pageProvenance = [{ pdfPageIndex: 3, printedPage: "11" }];
+  const reads = [
+    {
+      items: [
+        {
+          sectionId,
+          title: "Penalties",
+          snippet: "the penalty is due",
+          editionId,
+          editionLabel: "2nd edition",
+          workTitle: "Commentary on leases",
+        },
+      ],
+      truncated: false,
+      unreadEditions: { beingRead: 0, withoutText: 0 },
+    },
+    new Map([
+      [sectionId, { path: ["Part one"], pageProvenance, matchOffset: 0 }],
+    ]),
+    {
+      type: "found",
+      title: "Penalties",
+      plainText: "Where rent is late, the penalty is due.",
+      pageProvenance,
+      editionId,
+      editionLabel: "2nd edition",
+      editorialCutoffDate: "2025-01-01",
+      workTitle: "Commentary on leases",
+      prevSection: null,
+      nextSection: null,
+    },
+  ];
+  const outside = {
+    context: {
+      ...context,
+      safeDb: asTestRaw<SafeDb>(async () => Result.ok(reads.shift())),
+    },
+    mode: "advanced",
+  } as const;
+
+  const found = await handleMcpToolCall({
+    ...outside,
+    args: { query: "penalty" },
+    toolName: SEARCH_LIBRARY_TOOL_NAME,
+  });
+  expect(found.isError).not.toBe(true);
+  expect(found.structuredContent).toMatchObject({
+    hits: [
+      { sectionId, book: "Commentary on leases", pages: { printed: "11" } },
+    ],
+  });
+  const read = await handleMcpToolCall({
+    ...outside,
+    args: { section_id: sectionId },
+    toolName: READ_LIBRARY_SECTION_TOOL_NAME,
+  });
+  expect(read.isError).not.toBe(true);
+  expect(read.structuredContent).toMatchObject({
+    text: expect.stringContaining("Where rent is late, the penalty is due."),
+  });
 });
 
 // Tests may run in any order (a seeded shuffle runs them out of order), so

@@ -6,6 +6,13 @@ pub const SIZES: [usize; 2] = [64 * 1024, 640 * 1024];
 const HOT_PATHS: &[&str] = &["clipboard", "session_gate", "session_upload"];
 
 pub fn census() {
+  // The profiler counts every thread. The standard harness runs a test beside
+  // its own thread, whose allocations would count too.
+  assert_eq!(
+    std::thread::current().name(),
+    Some("main"),
+    "an allocation test sets `harness = false` in Cargo.toml"
+  );
   let tests = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))
     .unwrap()
     .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

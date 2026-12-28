@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Erhält Zugriff",
-    "accessReadSearch": "Lese- und Suchzugriff",
     "approve": "Genehmigen",
     "codeLabel": "Geben Sie den von Ihrem Agenten angezeigten Code ein",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lesen und Suchen",
     "connectedDescription": "Kehren Sie zu Ihrem Agenten zurück, um fortzufahren.",
     "connectedTitle": "Ihr Agent ist verbunden",
-    "description": "Ein KI-Agent fordert in Ihrem Namen Zugriff auf Ihren stella-Arbeitsbereich an. Genehmigen Sie nur, wenn Sie dies veranlasst haben.",
+    "description": "stella kennt den Namen dieser App nicht. Genehmigen Sie nur einen Code, den Sie selbst angefordert haben.",
     "error": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
     "errorExpired": "Diese Anfrage ist abgelaufen. Starten Sie die Verbindung erneut über Ihren Agenten.",
     "errorInvalid": "Dieser Code sieht nicht richtig aus. Überprüfen Sie ihn und versuchen Sie es erneut.",
@@ -53,7 +51,8 @@
     "rewriting": "Text wird überarbeitet…"
   },
   "aiDisclosure": {
-    "caseLaw": "KI-Zusammenfassungen, -Notizen und -Analysen von Gerichtsentscheidungen erstellt stella; sie sind von den Gerichten nicht gebilligt und geben nicht deren eigene Erwägungen wieder. Sie dienen juristischen Fachleuten als Hilfsmittel; maßgeblich bleibt der Text der Entscheidung."
+    "caseLaw": "KI-Zusammenfassungen, -Notizen und -Analysen von Gerichtsentscheidungen erstellt stella; sie sind von den Gerichten nicht gebilligt und geben nicht deren eigene Erwägungen wieder. Sie dienen juristischen Fachleuten als Hilfsmittel; maßgeblich bleibt der Text der Entscheidung.",
+    "title": "Von KI verfasst"
   },
   "capabilityActions": {
     "aiMissing": "KI ist nicht eingerichtet.",
@@ -197,6 +196,12 @@
       "externalMcpDescription": "Es werden nur die für diesen Tool-Aufruf erforderlichen Informationen gesendet.",
       "externalMcpQuestion": "Darf stella diese Anfrage an {provider} senden?",
       "externalMcpToolQuestion": "Darf stella das Tool „{tool}“ in {provider} ausführen?",
+      "memory": {
+        "noMatter": "Wird nicht gespeichert: Dieser Chat gehört zu keiner Akte",
+        "onlyYou": "Meine Notizen, nur für Sie sichtbar",
+        "replaces": "Ersetzt",
+        "savedIn": "Gespeichert unter"
+      },
       "searchAllPastChatsDescription": "Es werden auch Ihre Chats zu anderen Akten durchsucht.",
       "searchAllPastChatsQuestion": "Alle Ihre Chats durchsuchen?",
       "uploadedDocumentPlaceholder": "(hochgeladenes Dokument)"
@@ -212,6 +217,10 @@
       "placeholder": "Ihre Antwort",
       "replyPlaceholder": "Antworten Sie oder wählen Sie oben eine Option",
       "rerun": "Ab hier neu ausführen",
+      "rerunRefused": "Ihre neue Antwort wurde nicht angenommen. Der Chat zeigt jetzt den gespeicherten Stand. Versuchen Sie es erneut.",
+      "rerunRefusedHistoryChanged": "Der Chat hat sich geändert, während Ihre neue Antwort gesendet wurde. Er zeigt jetzt den gespeicherten Stand. Senden Sie die Antwort erneut.",
+      "rerunRefusedTargetMissing": "Diese Frage ist nicht mehr im Chat und kann daher nicht erneut beantwortet werden.",
+      "rerunRefusedTurnRunning": "Ihre neue Antwort kann nicht gesendet werden, solange eine Antwort läuft. Versuchen Sie es danach erneut.",
       "submit": "Antworten absenden",
       "waitsForOthers": "Wartet auf Ihre weiteren Antworten"
     },
@@ -267,6 +276,14 @@
     "chatAbout": "In KI-Chat einfügen",
     "choosePromptImprovementStrategy": "Optionen zur Prompt-Verbesserung",
     "commandsSection": "Befehle",
+    "comments": {
+      "cannotOpenYet": "{names}: noch kein Zugriff auf diesen Chat.",
+      "earlierVersion": "Kommentare zu einer früheren Version der Antwort",
+      "notSharedYet": "Noch nicht geteilt",
+      "onlyPeople": "Alle, die Zugriff auf diesen Chat haben, können Ihren Kommentar lesen. Er wird nicht an die KI gesendet.",
+      "shareAndComment": "Zum Lesen teilen und kommentieren",
+      "shareExplained": "Beim Teilen wird der ganze Chat sichtbar, auch spätere Nachrichten. Die KI nutzt hier dann Ihr persönliches Gedächtnis und Ihre Konnektoren nicht mehr."
+    },
     "composer": {
       "waitForChat": "Warten Sie, bis im Chat wieder gesendet werden kann."
     },
@@ -388,6 +405,8 @@
     "dictationDenied": "Zum Diktieren braucht stella das Mikrofon. Erlauben Sie es für diese Website in Ihrem Browser.",
     "dictationFailed": "Die Aufnahme konnte nicht transkribiert werden. Versuche es erneut.",
     "dictationFinish": "Diktat beenden",
+    "dictationMicrophoneEnded": "Das Mikrofon ist ausgefallen. Die bisherige Aufnahme wird transkribiert.",
+    "dictationMicrophoneMuted": "Das Mikrofon ist stummgeschaltet. Heben Sie die Stummschaltung auf, um weiter zu diktieren.",
     "dictationNoMicrophone": "Es wurde kein Mikrofon gefunden. Schließen Sie ein Mikrofon an und versuchen Sie es erneut.",
     "dictationSilent": "Es wurde keine Sprache erkannt.",
     "dictationTranscribing": "Wird transkribiert…",
@@ -418,6 +437,12 @@
     "extractingContent": "Inhalt wird extrahiert…",
     "fileThreadRebound": "Der Chat zu dieser Datei wurde bereits in einer anderen Sitzung gestartet. Ihre Nachricht wurde beibehalten; senden Sie sie erneut.",
     "fileTooLarge": "Datei überschreitet das Limit von {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {# Datei wurde nicht hinzugefügt} other {# Dateien wurden nicht hinzugefügt}}",
+      "tooLarge": "Eine Datei darf höchstens {maxSize} groß sein.",
+      "tooMany": "Eine Nachricht kann höchstens {count} Dateien enthalten.",
+      "unreadable": "stella kann diesen Dateityp nicht lesen."
+    },
     "focusSuggestion": "Vorschlag fokussieren: {topic}",
     "folioCitationFallback": "S. {n}",
     "forkFromHere": "Ab hier einen neuen Chat starten",
@@ -440,8 +465,7 @@
         "powerpoint": "Präsentation",
         "text": "Textdatei",
         "word": "Word-Dokument"
-      },
-      "showLess": "Weniger anzeigen"
+      }
     },
     "generatedView": "Generierte Ansicht",
     "generatedViewDrill": "Suche Entscheidungen mit dem Gerichtsfilter {court} und dem Jahr {year}.",
@@ -451,7 +475,8 @@
     "history": {
       "matterUnavailable": "Diese Akte ist nicht verfügbar",
       "older": "Älter",
-      "previous7Days": "Vorherige 7 Tage"
+      "previous7Days": "Vorherige 7 Tage",
+      "search": "Chats durchsuchen"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -527,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {und # weitere Datei} other {und # weitere Dateien}}",
       "approvalPaths": "Dateien und Ordner",
       "approvalScopeUnknown": "Es ist nicht bekannt, welche Dateien betroffen sind und was sonst noch erlaubt wird.",
+      "backgroundStopFailed": "{count, plural, one {# Hintergrundaufgabe konnte nicht gestoppt werden} other {# Hintergrundaufgaben konnten nicht gestoppt werden}}",
+      "backgroundStopUndelivered": "Ihr Computer ging offline, bevor er das Stoppen bestätigt hat. {count, plural, one {Dort läuft möglicherweise noch # Hintergrundaufgabe.} other {Dort laufen möglicherweise noch # Hintergrundaufgaben.}}",
+      "backgroundStopping": "{count, plural, one {# Hintergrundaufgabe wird gestoppt…} other {# Hintergrundaufgaben werden gestoppt…}}",
       "backgroundTasks": "{count, plural, one {# Hintergrundaufgabe läuft} other {# Hintergrundaufgaben laufen}}",
       "desktopSettingsSteps": "Öffnen Sie in stella desktop auf Ihrem Computer Einstellungen › Allgemein › KI-Abonnements.",
+      "errorAccessEnded": "Ihr Zugriff auf eine Akte in diesem Chat oder auf Agenten auf Ihrem Computer ist beendet, daher wurde der Agent angehalten. Wenden Sie sich an die Organisationsadministration, wenn Sie ihn weiterhin benötigen.",
       "errorActionsUnchecked": "Der Coding-Agent auf Ihrem Computer konnte einige seiner Aktionen nicht prüfen, daher wurden sie nicht ausgeführt. Wählen Sie unter „Berechtigungen“ eine andere Option, damit er Sie dazu fragt, und senden Sie dies erneut.",
       "errorFailed": "Der Agent auf Ihrem Computer hat diese Antwort ohne Angabe von Gründen beendet. Versuchen Sie es erneut.",
       "errorFolderUnavailable": "Der mit diesem Chat verknüpfte Ordner ist auf Ihrem Computer nicht verfügbar. Prüfen Sie ihn in stella desktop und senden Sie dies dann erneut.",
@@ -541,7 +570,9 @@
       "errorRelinked": "stella desktop wurde auf Ihrem Computer neu verknüpft, daher wurde diese Antwort angehalten. Senden Sie sie erneut.",
       "errorRestoring": "Ihr Computer macht noch Dateiänderungen rückgängig. Senden Sie dies gleich noch einmal.",
       "errorToolsUnavailable": "Der Coding-Agent auf Ihrem Computer konnte keine Verbindung zu den Werkzeugen von stella herstellen, daher wurde diese Antwort nicht ausgeführt. Prüfen Sie, ob Ihr Computer stella erreichen kann, und versuchen Sie es erneut.",
+      "errorTurnedOff": "„Agenten auf Ihrem Computer“ wurde ausgeschaltet, daher wurde der Agent beendet. Schalten Sie die Option in den Einstellungen ein und versuchen Sie es erneut.",
       "errorUnavailable": "Ihr Computer hat die Bearbeitung dieser Antwort beendet. Stellen Sie sicher, dass stella desktop geöffnet und verbunden ist, und versuchen Sie es erneut.",
+      "errorUnlinked": "Ihr Computer wurde von stella getrennt, daher wurde der Agent darauf beendet. Verbinden Sie ihn in stella desktop wieder und versuchen Sie es erneut.",
       "filesNotShared": "Dateien, die nicht geteilt werden konnten, bleiben auf Ihrem Computer: {fileNames}",
       "folderApprovalDescription": "Erlauben Sie {harness}, im Ordner „{folder}“ auf Ihrem Computer zu arbeiten. Der Agent kann dort Dateien lesen, ändern und löschen, und angehängte Dateien werden dorthin kopiert.",
       "folderApprove": "In {folder} erlauben",
@@ -567,6 +598,7 @@
         "retrying": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut.",
         "retryingAttempt": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut (Versuch {attempt, number} von {maxAttempts, number}).",
         "signInEnding": "Der Coding-Agent auf Ihrem Computer verlangt zwischen {from} und {until} eine erneute Anmeldung. Melden Sie sich vorher über stella desktop an.",
+        "silent": "Der Coding-Agent auf Ihrem Computer hat seit einer Weile nichts gesendet. Möglicherweise arbeitet er noch.",
         "skillsUnavailable": "Ihre Skills konnten für diese Nachricht nicht geladen werden. Der Agent hat daher ohne sie gearbeitet."
       },
       "permissionAboveLimit": "Von Ihrer Organisation nicht erlaubt",
@@ -622,7 +654,7 @@
     },
     "makeSkill": {
       "command": "Skill aus dieser Konversation erstellen",
-      "drafted": "Der Skill-Entwurf ist fertig. Prüfen Sie ihn und schalten Sie ihn dann ein.",
+      "drafted": "Der Skill-Entwurf ist fertig. Prüfen Sie ihn und veröffentlichen Sie ihn dann.",
       "drafting": "Skill-Entwurf aus dieser Konversation wird erstellt…",
       "emptyThread": "Zuerst eine Nachricht senden, dann kann aus der Konversation ein Skill erstellt werden.",
       "failed": "Aus dieser Konversation konnte kein Skill erstellt werden",
@@ -768,12 +800,14 @@
       "editNeedsComposer": "Öffnen Sie diesen Chat, um eine Nachricht in der Warteschlange zu bearbeiten.",
       "heldByMember": "Warteschlange pausiert.",
       "heldComputerAway": "Warten auf Ihren Computer: Nachrichten in der Warteschlange werden gesendet, sobald er verbunden ist.",
+      "heldComputerAwayExpired": "Nicht gesendet: Ihr Computer hat sich innerhalb von 3 Tagen nicht verbunden. Setzen Sie die Warteschlange fort, um es erneut zu versuchen.",
       "heldSendRefused": "Warteschlange pausiert: Die erste Nachricht konnte nicht gesendet werden. Bearbeiten oder entfernen Sie sie und setzen Sie dann fort.",
       "heldTurnFailed": "Warteschlange pausiert: Die letzte Antwort ist fehlgeschlagen. Setzen Sie fort, um die nächste Nachricht zu senden.",
       "heldTurnInterrupted": "Warteschlange pausiert: Die letzte Antwort wurde abgebrochen. Setzen Sie fort, um die nächste Nachricht zu senden.",
       "heldUsageLimit": "Warteschlange pausiert: Ihr Nutzungslimit ist erreicht. Setzen Sie fort, sobald es zurückgesetzt ist.",
       "noLongerQueued": "Diese Nachricht ist nicht mehr in der Warteschlange.",
       "notSent": "Konnte nicht gesendet werden",
+      "notSentComputerAway": "Nicht gesendet: Ihr Computer hat sich innerhalb von 3 Tagen nicht verbunden. Wählen Sie „Jetzt senden“, um es erneut zu versuchen.",
       "pause": "Warteschlange pausieren",
       "replaceDescription": "Dieser Chat wartet auf Ihre Antwort. Wenn Sie diese Nachricht jetzt senden, wird die Frage oder Freigabe, auf die er wartet, abgebrochen.",
       "replaceTitle": "Diese Nachricht jetzt senden?",
@@ -875,6 +909,7 @@
     "sendError": "Beim Senden Ihrer Nachricht ist ein Problem aufgetreten. Wenden Sie sich an den Support, wenn der Fehler weiterhin auftritt.",
     "sendErrorActiveFileNoText": "Die geöffnete Datei enthält keinen Text, den stella lesen kann. Schließen Sie sie oder öffnen Sie eine andere Datei.",
     "sendErrorActiveFileTooLarge": "Die geöffnete Datei ist für den Chat zu groß. Schließen Sie sie oder öffnen Sie eine kleinere Datei.",
+    "sendErrorAgentRunAtPlan": "Ein Agent-Lauf ändert Daten, und dieser Chat steht auf „{planLevel}“. Wählen Sie „{askLevel}“ und senden Sie Ihre Nachricht erneut.",
     "sendErrorAgentRunsDisabled": "Agent-Läufe sind hier nicht verfügbar. Wenden Sie sich an Ihren Arbeitsbereichs-Admin.",
     "sendErrorAnonymizationBlocked": "stella konnte einen Anhang nicht anonymisieren, daher wurde nichts gesendet. Entfernen Sie die Datei oder senden Sie diese Nachricht ohne Anonymisierung.",
     "sendErrorAnonymizationFailed": "stella konnte diese Nachricht nicht anonymisieren, daher wurde nichts gesendet. Versuchen Sie es in Kürze erneut.",
@@ -894,6 +929,7 @@
     "sendErrorMessageEmpty": "Diese Nachricht enthält keinen Text zum Senden. Geben Sie Ihre Frage ein oder hängen Sie eine Datei an und senden Sie die Nachricht dann.",
     "sendErrorModelUnavailable": "Das konfigurierte KI-Modell ist nicht mehr verfügbar. Bitten Sie Ihren Arbeitsbereichs-Admin, das Modell in den Organisationseinstellungen zu aktualisieren.",
     "sendErrorNotStarted": "Die Unterhaltung ist noch beschäftigt. Warten Sie einen Moment und versuchen Sie es erneut.",
+    "sendErrorPdfHiddenText": "Ein PDF enthält Text, den Sie nicht sehen können, und stella konnte ihn nicht weglassen. Bitten Sie um eine bereinigte Kopie oder senden Sie Ihre Nachricht ohne die Datei.",
     "sendErrorPreparationFailed": "Ihre Nachricht konnte nicht vorbereitet werden. Öffnen Sie den Chat erneut und versuchen Sie es noch einmal.",
     "sendErrorProviderBilling": "Der KI-Anbieter hat ein Abrechnungsproblem gemeldet. Wenden Sie sich an Ihren Arbeitsbereichs-Admin.",
     "sendErrorProviderCredentialsRejected": "Der KI-Anbieter hat die hinterlegten Zugangsdaten abgelehnt. Bitten Sie Ihren Arbeitsbereichs-Admin, den API-Schlüssel in den Organisationseinstellungen zu prüfen.",
@@ -1059,6 +1095,8 @@
     "threadFiles": {
       "title": "Dateien in diesem Chat"
     },
+    "threadGreeting": "Was möchten Sie fragen?",
+    "threadPlaceholder": "Geben Sie Ihre Frage ein",
     "tool": {
       "add_comment": "Kommentar hinzufügen",
       "add_matter_member": "Aktenmitglied hinzufügen",
@@ -1079,6 +1117,7 @@
       "compare_versions": "Versionen vergleichen",
       "configure_template_fields": "Vorlagenfelder konfigurieren",
       "connect_connector": "Bitte um Verbindung eines Connectors",
+      "copy_documents_to_folder": "Originaldateien kopieren",
       "counterparty_check": "Gegenpartei prüfen",
       "create-document": "Dokument vorbereiten",
       "create_matter_document": "Dokument erstellen",
@@ -1254,7 +1293,6 @@
       "fetchedFrom": "von {source}",
       "sources": "Quellen",
       "toggleDescription": "Dem Modell erlauben, in dieser Unterhaltung im öffentlichen Web zu suchen und Seiten zu lesen.",
-      "toggleLabel": "Websuche",
       "toggleOff": "Websuche ausschalten",
       "toggleOn": "Websuche einschalten"
     },
@@ -1320,22 +1358,32 @@
     "backToCurrent": "Zurück zur aktuellen Fassung",
     "basedOnCurrent": "Basiert auf der aktuellen Fassung",
     "clearComparison": "Vergleich aufheben",
-    "commentFromEarlierRevision": "Zu einer früheren Fassung verfasst",
-    "comments": "Kommentare",
-    "commentsEmpty": "Text markieren, um ihn zu kommentieren.",
+    "deleteProposal": "Vorschlag löschen",
+    "deleteProposalConsequence": "Die zugehörigen Notizen werden mitgelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
+    "deleteProposalTitle": "Diesen Vorschlag löschen?",
+    "exitFullScreen": "Vollbild beenden",
     "namesFound": "Gefundene Namen: {names}",
     "noNames": "Namensprüfung abgeschlossen. Keine Namen gefunden.",
+    "noNoteChosen": "Wählen Sie mindestens eine Notiz aus.",
     "noRevisions": "Noch keine Fassungen",
+    "noteDeleteFailed": "Die Notiz wurde nicht gelöscht. Versuchen Sie es erneut.",
+    "noteLimit": "Ein Vorschlag berücksichtigt höchstens {limit} Notizen. Ausgewählt: {selected} von {open}.",
+    "noteNotPublished": "Dieser Text ist noch nicht veröffentlicht. Eine Notiz ist erst nach der Veröffentlichung möglich.",
+    "notePlaceholder": "Was stimmt hier nicht?",
+    "noteTextChanged": "Der Text hat sich geändert, seit diese Notiz geschrieben wurde.",
+    "noteTextRepeats": "Dieser Text kommt in der veröffentlichten Fassung mehrmals vor. Markieren Sie einen längeren Abschnitt.",
+    "notesEmpty": "Markieren Sie Text in den Anweisungen, wählen Sie „Notiz“ und schreiben Sie, was nicht stimmt.",
+    "proposalBeingPrepared": "Ein Vorschlag wird erstellt.",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Keine Zusammenfassung",
     "proposals": "Änderungsvorschläge",
-    "proposalsEmpty": "Noch keine Vorschläge",
     "proposeChange": "Änderung vorschlagen",
     "proposeFor": "Änderung für „{name}“ vorschlagen",
+    "proposeFromNotes": "Vorschlag aus Notizen erstellen",
     "publishNow": "Jetzt veröffentlichen",
     "publishOn": "Am {date} veröffentlichen",
     "reject": "Ablehnen",
-    "resolveComment": "Erledigen",
+    "resolveNote": "Erledigen",
     "restoreRevision": "Diese Fassung wiederherstellen",
     "reviewAlreadyDecided": "Über diesen Änderungsvorschlag hat bereits jemand anderes entschieden",
     "reviewAlreadyDecidedDescription": "Sein aktueller Status wird jetzt angezeigt.",
@@ -1354,18 +1402,21 @@
     "statusScheduled": "Geplant",
     "submitForReview": "Zur Prüfung einreichen",
     "suggestImprovements": "Verbesserungen vorschlagen",
-    "suggestingImprovements": "Vorschläge werden erstellt…",
     "summaryLabel": "Zusammenfassung",
     "summaryPlaceholder": "Was ändert sich?",
-    "updateToCurrent": "Auf aktuelle Fassung aktualisieren"
+    "takeOver": "In den Entwurf übernehmen",
+    "takeOverDraftChanged": "Der Entwurf enthält andere Änderungen",
+    "takeOverDraftChangedDescription": "Veröffentlichen oder verwerfen Sie diese zuerst. Der Vorschlag würde sie überschreiben.",
+    "takenOver": "In den Entwurf übernommen",
+    "updateToCurrent": "Auf aktuelle Fassung aktualisieren",
+    "writtenInCloudInstead": "In der Cloud geschrieben, weil kein Computer eines Mitglieds dies übernommen hat",
+    "writtenOnMemberComputer": "Auf dem Computer eines Mitglieds geschrieben · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Verwenden Sie eigene API-Schlüssel für die Websuche, damit der Chat über Ihr eigenes Anbieterkonto im Web suchen und Seiten lesen kann. Ohne sie nutzt der Chat die gemeinsamen Schlüssel der Plattform, sofern verfügbar. Das Lesen von Seiten funktioniert ohne Schlüssel; mit einem Schlüssel steigen die Ratenlimits.",
-      "fetchTitle": "Schlüssel für den Seitenleser (Jina)",
-      "platformFallback": "Der gemeinsam genutzte Schlüssel der Plattform wird verwendet. Fügen Sie einen eigenen hinzu, um Ihr eigenes Anbieterkonto und Kontingent zu nutzen.",
-      "searchTitle": "Schlüssel des Suchanbieters (Tavily)",
-      "title": "Schlüssel für die Websuche"
+      "fetchDescription": "Liest Webseiten für den Chat. Funktioniert ohne Schlüssel; ein eigener erhöht die Limits.",
+      "searchDescription": "Sucht für den Chat im Web."
     }
   }
 }

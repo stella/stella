@@ -1,3 +1,4 @@
+import type { ListedTerm } from "@stll/anonymize-chat/listed-terms";
 import { normalizeForExclusion } from "@stll/anonymize-chat/normalization";
 import type { FolioAnonymizationTerm } from "@stll/folio-react";
 
@@ -5,7 +6,13 @@ import { activeFileVocabulary } from "@/lib/anonymize/file-anonymization-policy.
 import type { FileAnonymizationVocabulary } from "@/lib/anonymize/file-anonymization-policy.logic";
 import { detached } from "@/lib/detached";
 
-export type AutosaveStatus = "synced" | "pending" | "syncing" | "failed";
+export type AutosaveStatus =
+  | "synced"
+  | "pending"
+  | "syncing"
+  | "failed"
+  /** The document lacks the text; the server keeps it as a copy. */
+  | "kept";
 
 type ResolveCheckpointAutosaveStatusOptions = {
   buffer: ArrayBuffer | null;
@@ -131,22 +138,24 @@ export const createTrailingSingleFlight = ({
 type BuildAnonymizationDetectionKeyOptions = {
   text: string;
   excludedCanonicals: Iterable<string>;
+  listedTerms: readonly ListedTerm[];
 };
 
 /**
- * Cache key for entity detection. Exclusions are part of
- * the key because marking an entity as a false positive must rerun
- * detection against the same text with the new allowlist. Accepts
+ * Cache key for entity detection. Exclusions and
+ * listed terms are part of the key because changing either must rerun
+ * detection against the same text. Accepts
  * any iterable (set or already-deduped array) and sorts it so the
  * key is stable regardless of order.
  */
 export const buildAnonymizationDetectionKey = ({
   text,
   excludedCanonicals,
+  listedTerms,
 }: BuildAnonymizationDetectionKeyOptions): string =>
-  // Encode only the list so punctuation cannot change its boundaries,
+  // Encode only the lists so punctuation cannot change its boundaries,
   // without escaping a potentially large document on every check.
-  `${JSON.stringify([...excludedCanonicals].toSorted())}${text}`;
+  `${JSON.stringify([[...excludedCanonicals].toSorted(), listedTerms])}${text}`;
 
 type DecideAnonymizationDetectionRunOptions = {
   text: string;

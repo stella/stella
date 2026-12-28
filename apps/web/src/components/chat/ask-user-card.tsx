@@ -70,7 +70,10 @@ import {
   type ChatQuestionAnswer,
   isAnswerOnItsWay,
 } from "@/features/chat/chat-question-answers";
-import { askUserCardDrafts } from "@/features/chat/chat-question-drafts";
+import {
+  askUserCardDrafts,
+  type QuestionPicks,
+} from "@/features/chat/chat-question-drafts";
 import {
   useFormattingLocale,
   useStepsMarkerStyle,
@@ -80,6 +83,7 @@ import { detached } from "@/lib/detached";
 type AskUserPart = Extract<RegisteredChatUIToolCallPart, { name: "ask-user" }>;
 
 type AskUserCardProps = {
+  initialDrafts?: QuestionPicks | undefined;
   part: AskUserPart;
   /**
    * Whether the conversation still waits on this card. False once a later
@@ -367,10 +371,14 @@ const AskUserAnswerView = ({
   );
 };
 
-/** Whether the card shows its answers, or takes new ones over them. */
-type AskUserCardMode = "showing" | "editing";
+/**
+ * Whether the card shows its answers, takes new ones over them, or waits to
+ * hear whether the new ones were taken.
+ */
+type AskUserCardMode = "showing" | "editing" | "rerunning";
 
 type UseAskUserEntryOptions = {
+  initialDrafts: AskUserCardProps["initialDrafts"];
   toolCallId: string;
   input: AskUserInput | null;
   answeredOutput: AskUserOutput | null;
@@ -381,6 +389,7 @@ type UseAskUserEntryOptions = {
 
 /** What the user enters into the card, from its defaults until it is sent. */
 const useAskUserEntry = ({
+  initialDrafts,
   toolCallId,
   input,
   answeredOutput,
@@ -388,8 +397,10 @@ const useAskUserEntry = ({
   isAwaitingUser,
   onUnsentWords,
 }: UseAskUserEntryOptions) => {
-  const [drafts, setDrafts] = useState<Record<number, AskUserDraft>>(() =>
-    input ? initialAskUserDrafts(input.questions) : {},
+  const [drafts, setDrafts] = useState<Record<number, AskUserDraft>>(
+    () =>
+      initialDrafts?.read() ??
+      (input ? initialAskUserDrafts(input.questions) : {}),
   );
   const hasInput = input !== null;
   const [prevHasInput, setPrevHasInput] = useState(hasInput);
@@ -431,7 +442,12 @@ const useAskUserEntry = ({
   const openedDrafts =
     storedDrafts ?? (input ? initialAskUserDrafts(input.questions) : {});
   const { discard, markSent, reopen } = useKeepUnsentWords({
-    open: hasInput && !isWithdrawn && (isEditing || isOnItsWay || !isAnswered),
+    // A refused re-run shows the stored answers again before the card hears of
+    // it, and must not close the card over the new ones.
+    open:
+      hasInput &&
+      !isWithdrawn &&
+      (mode !== "showing" || isOnItsWay || !isAnswered),
     words: [
       input ? unsentAskUserWords(input.questions, drafts, openedDrafts) : "",
       reply === storedReply ? "" : reply.trim(),
@@ -464,13 +480,15 @@ const useAskUserEntry = ({
     }
     const sentFrom = mode;
     const notTaken = markSent();
-    setMode("showing");
+    setMode(sentFrom === "editing" ? "rerunning" : "showing");
     detached(
       (async () => {
         if ((await deliver(toolCallId, output)) !== "sent") {
           notTaken();
           setMode(sentFrom);
+          return;
         }
+        setMode((current) => (current === "rerunning" ? "showing" : current));
       })(),
       "ask-user-card.send",
     );
@@ -499,10 +517,10 @@ const useAskUserEntry = ({
   };
 
   // A message that answers the card takes the options picked here too.
-  useExternalSyncEffect(
-    () => askUserCardDrafts.share(toolCallId, drafts),
-    [drafts, toolCallId],
-  );
+  useExternalSyncEffect(() => {
+    initialDrafts?.remember(drafts);
+    return askUserCardDrafts.share(toolCallId, drafts);
+  }, [drafts, toolCallId, initialDrafts]);
 
   // The answer as it was sent, before the thread holds it: a message from the
   // composer answers the card with words the card never held.
@@ -609,6 +627,7 @@ const AskUserReply = ({
 };
 
 export const AskUserCard = ({
+  initialDrafts,
   part,
   answer,
   isAwaitingUser,
@@ -665,6 +684,7 @@ export const AskUserCard = ({
     sentAnswers,
     updateDraft,
   } = useAskUserEntry({
+    initialDrafts,
     toolCallId: part.id,
     input,
     answeredOutput,
@@ -792,6 +812,7 @@ export const AskUserCard = ({
                       {!isDone && ownWords && (
                         <div className="flex gap-1.5">
                           <Input
+                            aria-label={q.question}
                             className="flex-1"
                             dir={contentDir(draft.text)}
                             onChange={(e) => {
@@ -855,6 +876,12 @@ export const AskUserCard = ({
                 <Button
                   disabled={!canSend}
                   disabledReason={t("chat.askUser.answerRequired")}
+                  enterSends={input.questions.some((q, i) => {
+                    const draft = askUserDraftOf(drafts, i);
+                    return (
+                      answersInOwnWords(q, draft) && draft.text.trim() !== ""
+                    );
+                  })}
                   size="xs"
                   type="submit"
                 >

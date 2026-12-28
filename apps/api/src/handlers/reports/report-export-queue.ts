@@ -16,8 +16,13 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  isReportExportErrorCode,
+  type ReportExportErrorCode,
+} from "@stll/api-contract/report-export-error";
 
 import { member } from "@/api/db/auth-schema";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { reportExports } from "@/api/db/schema";
 import type { ReportExportFormat, ReportTemplateRef } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -27,17 +32,36 @@ import { buildReportData } from "@/api/handlers/reports/build-report-data";
 import type { BuiltinReportTemplate } from "@/api/handlers/reports/builtin-templates";
 import { getBuiltinReportTemplate } from "@/api/handlers/reports/builtin-templates";
 import { notifyReportExportStatus } from "@/api/handlers/reports/report-export-notification";
+import {
+  createReportExportPlaces,
+  REPORT_EXPORT_CONCURRENCY,
+} from "@/api/handlers/reports/report-export-places";
 import type { ReportLinkBase } from "@/api/handlers/reports/spec/render-report-spec";
 import {
   hasNarrativeSection,
   renderReportSpec,
 } from "@/api/handlers/reports/spec/render-report-spec";
 import { REPORT_EXPORT_PERMISSIONS } from "@/api/handlers/reports/views/export-input";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import {
+  loadOrgSettingsForAuth,
+  type OrgSettingsForAuth,
+} from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
+import {
+  type MemberCalls,
+  type MemberCallsDeps,
+  type MemberCallsStart,
+  memberCallsStart,
+  openMemberCalls,
+} from "@/api/lib/ai-execution/member-action";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
-import { authorizeHandlerUsage } from "@/api/lib/api-handlers";
+import {
+  authorizeHandlerUsage,
+  ownedActionMetering,
+} from "@/api/lib/api-handlers";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -50,7 +74,6 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
@@ -61,9 +84,11 @@ import {
   buildAiOccurrenceAdapter,
 } from "@/api/lib/docx/ai-field-generator";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { errorTag } from "@/api/lib/errors/utils";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
+import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
 import { isMemberRole } from "@/api/lib/member-roles";
@@ -74,22 +99,26 @@ import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { hasCurrentMemberPermission } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
-import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
+import {
+  returnUnplacedJob,
+  runBackgroundJob,
+} from "@/api/lib/rate-limit/queued-action-admission";
 import { createBullMqConnection } from "@/api/lib/redis-client";
-import { REPORT_EXPORT_QUEUE_NAME } from "@/api/lib/report-export-enqueue";
+import {
+  claimReportExport,
+  REPORT_EXPORT_QUEUE_NAME,
+} from "@/api/lib/report-export-enqueue";
 import type { ReportExportJobData } from "@/api/lib/report-export-enqueue";
 import { listPendingReportExportNotifications } from "@/api/lib/report-export-notification-recovery";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import {
-  deleteS3ObjectWithSignal,
   S3_OBJECT_WRITE_CERTAINTY,
   writeS3ObjectWithRetry,
 } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { brandPersistedReportExportId } from "@/api/lib/safe-id-boundaries";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
+import { fileNameWithExtension } from "@/api/lib/sanitize-filename";
 import {
   libraryUseOperationKey,
   recordLibraryUses,
@@ -111,7 +140,6 @@ import {
 } from "@/api/lib/templates/template-fill-service";
 import { parseStoredViewLayout } from "@/api/lib/views-schema";
 
-const WORKER_CONCURRENCY = 2;
 const ERROR_MESSAGE_MAX_CHARS = 1000;
 const DOCX_TO_PDF_ERROR = "Failed to convert the report to PDF.";
 const NOTIFICATION_RECONCILE_INTERVAL_MS = 60_000;
@@ -161,27 +189,42 @@ export const initReportExportWorker = ({ db }: BullMqWorkerContext) => {
     storeClass: "durable-coordination",
   });
 
+  const places = createReportExportPlaces();
+
   const worker = new BullMqWorker<ReportExportJobData>(
     REPORT_EXPORT_QUEUE_NAME,
     async (job) => {
       const actor = brandActor(job.data);
-      // The export's period action was drawn when it was queued; the job
-      // takes a background slot. Its steps bound their own time.
-      await runBackgroundJob({
-        actionKind: "report-export.background",
-        organizationId: actor.organizationId,
-        userId: actor.userId,
-        organizationStateDb: actor.writeDb,
-        job,
-        signal: new AbortController().signal,
-        run: async (signal, admission) =>
-          await processReportExport(actor, { ...job.data, admission, signal }),
+      const placed = await places.run({
+        startsOn: async () =>
+          await reportExportStart(actor, { aiNarrative: job.data.aiNarrative }),
+        // The export's period action was drawn when it was queued; the job
+        // takes a background slot. Its steps bound their own time.
+        run: async (startsOn) =>
+          await runBackgroundJob({
+            actionKind: "report-export.background",
+            organizationId: actor.organizationId,
+            userId: actor.userId,
+            organizationStateDb: actor.writeDb,
+            job,
+            signal: new AbortController().signal,
+            run: async (signal, admission) =>
+              await processReportExport(actor, {
+                ...job.data,
+                admission,
+                signal,
+                startsOn,
+              }),
+          }),
       });
+      if (placed === "no_place") {
+        await returnUnplacedJob(job);
+      }
     },
     {
       errorLog: { event: "report_export.worker_error" },
       connection: workerConnection,
-      concurrency: WORKER_CONCURRENCY,
+      concurrency: REPORT_EXPORT_CONCURRENCY,
     },
   );
 
@@ -189,6 +232,7 @@ export const initReportExportWorker = ({ db }: BullMqWorkerContext) => {
     // The job body already persists failures onto the row; this is the last
     // resort if the process itself threw before that could run.
     if (job) {
+      // recovered-by: reportExports.reconcileQueued
       detached(
         async () =>
           markExportFailed(job.data, toExportErrorMessage(error)).catch(
@@ -256,7 +300,7 @@ export const initReportExportWorker = ({ db }: BullMqWorkerContext) => {
   });
 
   logger.info("report_export.worker_started", {
-    concurrency: String(WORKER_CONCURRENCY),
+    concurrency: String(REPORT_EXPORT_CONCURRENCY),
   });
 
   return {
@@ -309,12 +353,53 @@ const notifyStatus = async (actor: ExportActor) =>
     workspaceId: actor.workspaceId,
   });
 
+type ReportAiDeps = {
+  completionDeps: (safeDb: SafeDb) => MemberCallsDeps;
+  loadSettings: (actor: ExportActor) => Promise<OrgSettingsForAuth>;
+};
+
+const REPORT_AI_DEPS: ReportAiDeps = {
+  completionDeps: customerCompletionDeps,
+  loadSettings: async ({ organizationId, userId, writeDb }: ExportActor) =>
+    await writeDb(
+      async (tx) =>
+        await loadOrgSettingsForAuth(tx, { organizationId, userId }),
+    ),
+};
+
+/**
+ * Where an export would have its text written now. One without AI text asks
+ * no computer; a template that calls no model is not told apart here.
+ */
+export const reportExportStart = async (
+  actor: ExportActor,
+  {
+    ai: { completionDeps, loadSettings } = REPORT_AI_DEPS,
+    aiNarrative = true,
+  }: { ai?: ReportAiDeps; aiNarrative?: boolean | undefined },
+): Promise<MemberCallsStart> =>
+  aiNarrative
+    ? await memberCallsStart({
+        actionKind: "report-export.background",
+        completionDeps,
+        organizationId: actor.organizationId,
+        safeDb: actor.writeSafeDb,
+        settings: aiWorkSettings(await loadSettings(actor)),
+        task: "short-text",
+        userId: actor.userId,
+      })
+    : "cloud";
+
 export const processReportExport = async (
   actor: ExportActor,
   data: Pick<ReportExportJobData, "aiNarrative" | "format"> & {
     admission: ModelDispatchAdmission;
     /** The job's execution signal; aborts when its background lease is lost. */
     signal: AbortSignal;
+    /** The AI work's collaborators; the running service's when omitted. */
+    ai?: ReportAiDeps;
+    /** The kind of place the export has in its process. */
+    startsOn?: MemberCallsStart;
   },
 ): Promise<void> => {
   const { exportId } = actor;
@@ -345,7 +430,13 @@ export const processReportExport = async (
     return;
   }
 
-  await setExportStatus(actor, "running");
+  const claimed = await actor.writeDb(
+    async (tx) => await claimReportExport(tx, actor),
+  );
+  if (!claimed) {
+    await notifyStatus(actor);
+    return;
+  }
 
   const outcome = await Result.tryPromise({
     try: async () =>
@@ -356,6 +447,8 @@ export const processReportExport = async (
         row,
         format: data.format,
         aiNarrative: data.aiNarrative ?? true,
+        aiDeps: data.ai ?? REPORT_AI_DEPS,
+        startsOn: data.startsOn,
       }),
     catch: (cause) => cause,
   });
@@ -519,6 +612,8 @@ const runExport = async ({
   row,
   format,
   aiNarrative,
+  aiDeps,
+  startsOn,
 }: {
   actor: ExportActor;
   admission: ModelDispatchAdmission;
@@ -526,6 +621,8 @@ const runExport = async ({
   row: ExportRow;
   format: ReportExportFormat;
   aiNarrative: boolean;
+  aiDeps: ReportAiDeps;
+  startsOn: MemberCallsStart | undefined;
 }): Promise<void> => {
   const layout = parseStoredViewLayout(row.layout);
   if (layout.type !== "table") {
@@ -572,29 +669,15 @@ const runExport = async ({
     return;
   }
 
-  // Deterministic export: skip loading the org AI config entirely; fillReport
-  // builds no generators and runs no usage preflight when aiNarrative is off.
-  const orgAIConfigResult = aiNarrative
-    ? await actor.writeDb(async (tx) => await loadOrgAISettings(tx, actor))
-    : Result.ok(null);
-  if (Result.isError(orgAIConfigResult)) {
-    await markExportFailedRow(actor, orgAIConfigResult.error.message);
-    return;
-  }
-  const generators =
-    orgAIConfigResult.value === null
-      ? {}
-      : buildReportAiGenerators({
-          actor,
-          admission,
-          signal,
-          ...orgAIConfigResult.value,
-        });
+  // A deterministic export passes no AI admission: its fill calls no model.
+  const ai = aiNarrative
+    ? buildReportAi({ actor, admission, aiDeps, signal, startsOn })
+    : null;
   const filled = await fillReport({
     actor,
     templateRef: row.templateRef,
     report: dataResult.value,
-    generators,
+    generators: ai === null ? {} : { aiFill: ai.aiFill },
     aiNarrative,
     linkBase:
       row.viewId === null
@@ -607,6 +690,10 @@ const runExport = async ({
   });
 
   if ("usageRejection" in filled) {
+    if (filled.usageRejection instanceof ActionUnavailableError) {
+      await markExportRefused(actor, filled.usageRejection);
+      return;
+    }
     await markExportFailedRow(
       actor,
       "AI usage is unavailable for this organization.",
@@ -614,7 +701,14 @@ const runExport = async ({
     return;
   }
   if ("error" in filled) {
-    await markExportFailedRow(actor, filled.error);
+    // Text that nothing could write is what left the report incomplete, and
+    // its reason says what to do before the next export.
+    const refusal = ai?.refusal() ?? null;
+    if (refusal === null) {
+      await markExportFailedRow(actor, filled.error);
+    } else {
+      await markExportRefused(actor, refusal);
+    }
     return;
   }
   if ("requiredFieldsRejection" in filled) {
@@ -639,9 +733,10 @@ const runExport = async ({
     return;
   }
 
-  const fileName = sanitizeFilename(
-    `${workspaceName} - ${filled.templateName}.${delivery.ext}`,
-  );
+  const fileName = fileNameWithExtension({
+    name: `${workspaceName} - ${filled.templateName}`,
+    extension: `.${delivery.ext}`,
+  });
 
   if (row.mode === "workspace") {
     await publishWorkspaceExport({
@@ -691,11 +786,20 @@ const runExport = async ({
       intentId: reserved.value,
       writeState,
       deleteObject: async () => {
-        await deleteS3ObjectWithSignal(
+        const deleted = await deleteOrganizationFileWithSignal(
           key,
           AbortSignal.timeout(BUFFER_INTENT_DELETE_TIMEOUT_MS),
         );
-        return true;
+        if (Result.isError(deleted)) {
+          observeFailure(deleted.error, {
+            sink: REPORT_EXPORT_CLEANUP_FAILED,
+            ctx: {
+              organizationId: actor.organizationId,
+              workspaceId: actor.workspaceId,
+            },
+          });
+        }
+        return Result.isOk(deleted);
       },
     });
     if (Result.isError(cleaned)) {
@@ -843,6 +947,8 @@ const renderSpecReport = async ({
   ) {
     const admitted = await aiFill(
       async ({ generateAiValue }) => await render(generateAiValue),
+      // An export has no request whose time it shares with its document.
+      async () => await Promise.resolve(0),
     );
     if (admitted.type === "refused") {
       return { usageRejection: admitted.rejection };
@@ -868,67 +974,114 @@ type ReportAiGenerators = {
   aiFill?: AiFillAdmission<unknown> | undefined;
 };
 
-/** Build the metered AI generators + usage preflight for a narrative export. */
-const buildReportAiGenerators = ({
+type ReportAi = {
+  aiFill: AiFillAdmission<unknown>;
+  /** Why the last text nothing could write was refused; null while none was. */
+  refusal: MemberCalls["refusal"];
+};
+
+/**
+ * Whether a refusal under usable settings means that the member works without
+ * AI: this deployment has no cloud model, and computers are switched off. Their
+ * reports are then written without the narrative; a computer that could write
+ * it but cannot answer now, or is not connected, fails the export with its
+ * reason.
+ */
+const hasNoAI = ({ reason }: ActionUnavailableError): boolean =>
+  reason.type === "organization_off" || reason.type === "feature_off";
+
+/**
+ * The AI work of a narrative export, on the computer of the member who
+ * started it or in the cloud: opened only when the template calls a model, so
+ * one without AI fields needs neither.
+ */
+const buildReportAi = ({
   actor,
   admission,
+  aiDeps: { completionDeps, loadSettings },
   signal,
-  orgAIConfig,
-  managedAIResidency,
+  startsOn,
 }: {
   actor: ExportActor;
   admission: ModelDispatchAdmission;
+  aiDeps: ReportAiDeps;
   signal: AbortSignal;
-  orgAIConfig: OrgAIConfig | null;
-  managedAIResidency: ManagedAIResidency;
-}): ReportAiGenerators => {
-  const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-    dataClass: "customer",
-    usageMetering: {
-      actionType: "chat",
-      organizationId: actor.organizationId,
-      safeDb: actor.writeSafeDb,
-      serviceTier: "standard",
-      userId: actor.userId,
-      workspaceId: actor.workspaceId,
-    },
-    feature: "templates.fill",
-    modelTask: "short-text",
-    orgAIConfig,
-    modelTier: admission.modelTier,
-    properties: { organization_id: actor.organizationId },
-    traceId: Bun.randomUUIDv7(),
-  });
-
-  const shared = {
-    admission,
-    operationSignal: signal,
-    orgAIConfig,
-    managedAIResidency,
-    organizationId: actor.organizationId,
-    skillContext: {
-      organizationId: actor.organizationId,
-      safeDb: actor.writeSafeDb,
-      userId: actor.userId,
-    },
-    aiAnalytics,
-    tenantWorkspaceIds: [actor.workspaceId],
-  };
+  startsOn: MemberCallsStart | undefined;
+}): ReportAi => {
+  const { organizationId, userId, workspaceId } = actor;
+  const safeDb = actor.writeSafeDb;
+  const opened: {
+    calls: MemberCalls | null;
+    refusal: ActionUnavailableError | null;
+  } = { calls: null, refusal: null };
   return {
-    // The fill service runs this only when the manifest declares an AI field,
-    // so a deterministic export never reaches the model layer. The job's
-    // background admission already holds the whole export.
+    refusal: () => opened.calls?.refusal() ?? opened.refusal,
+    // The job's background admission already holds the whole export.
     aiFill: async (fill) => {
-      const authorization = await authorizeHandlerUsage({
-        metering:
-          orgAIConfig || hasTanStackInstanceProvider()
-            ? { actionType: "chat", modelTask: "short-text" }
-            : null,
-        organizationId: actor.organizationId,
+      const settings = aiWorkSettings(await loadSettings(actor));
+      const { managedAIResidency, orgAIConfig, orgAIConfigStatus } = settings;
+      const { calls, refusal } = await openMemberCalls({
+        actionKind: "report-export.background",
+        completionDeps,
+        mode: "background",
+        organizationId,
+        reads: {
+          workspaceIds: [workspaceId],
+          permissions: REPORT_EXPORT_PERMISSIONS,
+        },
+        safeDb,
+        settings,
+        startsOn,
+        task: "short-text",
+        userId,
+      });
+      if (refusal !== null && orgAIConfigStatus !== ORG_AI_CONFIG_STATUS.ok) {
+        return { type: "refused", rejection: refusal };
+      }
+      if (refusal !== null && hasNoAI(refusal)) {
+        opened.refusal = refusal;
+        return { type: "admitted", value: await fill({}) };
+      }
+      opened.calls = calls;
+      const shared = {
+        admission,
+        calls,
+        operationSignal: signal,
         orgAIConfig,
-        workspaceId: actor.workspaceId,
-        userId: actor.userId,
-        safeDb: actor.writeSafeDb,
+        managedAIResidency,
+        organizationId,
+        skillContext: { organizationId, safeDb, userId },
+        aiAnalytics: createTanStackAIAnalyticsCallbacks({
+          dataClass: "customer",
+          usageMetering: {
+            actionType: "chat",
+            organizationId,
+            safeDb,
+            serviceTier: "standard",
+            userId,
+            workspaceId,
+          },
+          feature: "templates.fill",
+          modelTask: "short-text",
+          orgAIConfig,
+          modelTier: admission.modelTier,
+          properties: { organization_id: organizationId },
+          traceId: Bun.randomUUIDv7(),
+        }),
+        tenantWorkspaceIds: [workspaceId],
+      };
+      const authorization = await authorizeHandlerUsage({
+        metering: ownedActionMetering({
+          metering: { actionType: "chat", modelTask: "short-text" },
+          orgAIConfig,
+          orgAIConfigStatus,
+          storedChat: null,
+        }),
+        organizationId,
+        orgAIConfig,
+        workspaceId,
+        userId,
+        safeDb,
         shared,
         fill,
       });
@@ -1011,24 +1164,6 @@ const fillReportDocx = async ({
   );
 };
 
-const setExportStatus = async (
-  actor: ExportActor,
-  status: "running",
-): Promise<void> => {
-  await actor.writeDb(async (tx) => {
-    // audit: skip — status bookkeeping on the already-audited export row.
-    await tx
-      .update(reportExports)
-      .set({ status })
-      .where(
-        and(
-          eq(reportExports.id, actor.exportId),
-          eq(reportExports.workspaceId, actor.workspaceId),
-        ),
-      );
-  });
-};
-
 type CompletedExportResult =
   | {
       type: "workspace";
@@ -1084,6 +1219,7 @@ const recordCompletedExport = async (
     .set({
       status: "completed",
       error: null,
+      errorCode: null,
       ...completedExportValues(result),
     })
     .where(
@@ -1168,6 +1304,7 @@ const completeExport = async (
 const markExportFailedRow = async (
   actor: ExportActor,
   message: string,
+  code: ReportExportErrorCode | null = null,
 ): Promise<void> => {
   await actor.writeDb(async (tx) => {
     // audit: skip — failure bookkeeping on the already-audited export row.
@@ -1176,6 +1313,7 @@ const markExportFailedRow = async (
       .set({
         status: "failed",
         error: message.slice(0, ERROR_MESSAGE_MAX_CHARS),
+        errorCode: code,
       })
       .where(
         and(
@@ -1185,6 +1323,28 @@ const markExportFailedRow = async (
         ),
       );
   });
+};
+
+const UNKNOWN_REFUSAL = failureSink({
+  event: "report_export.unknown_refusal_code",
+  expected: [],
+});
+
+/** Fail an export whose AI texts were refused, with the code clients translate. */
+const markExportRefused = async (
+  actor: ExportActor,
+  refusal: ActionUnavailableError,
+): Promise<void> => {
+  const { code, message } = refusal;
+  if (isReportExportErrorCode(code)) {
+    await markExportFailedRow(actor, message, code);
+    return;
+  }
+  observeFailure(refusal, {
+    sink: UNKNOWN_REFUSAL,
+    ctx: { organizationId: actor.organizationId },
+  });
+  await markExportFailedRow(actor, message);
 };
 
 /** Last-resort failure marker used from the worker `failed` handler and the

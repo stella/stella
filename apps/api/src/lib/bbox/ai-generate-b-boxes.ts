@@ -13,18 +13,22 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import type { ModelPdf } from "@/api/lib/files/visible-pdf";
+import type { DocumentMessages } from "@/api/lib/prompt-safety";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { markTanStackCacheBreakpoint } from "@/api/lib/tanstack-ai-caching";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import type { uncountedUsage } from "@/api/lib/usage/usage-attribution";
 
 type GenerateBBoxDataProps = {
-  pdfData: Uint8Array;
+  pdfData: ModelPdf;
   prompt: string;
   fieldContent: string;
   justificationText: string;
   abortSignal: AbortSignal;
   deadlineMs: number;
   justificationId: string;
+  usageMetering: ReturnType<typeof uncountedUsage>;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
   pageNumber: number;
@@ -44,6 +48,7 @@ export const generateBBoxData = async ({
   abortSignal,
   deadlineMs,
   justificationId,
+  usageMetering,
   organizationId,
   admission,
   pageNumber,
@@ -67,6 +72,7 @@ export const generateBBoxData = async ({
     organizationId,
     orgAIConfig: orgAIConfig ?? null,
     modelTier: admission.modelTier,
+    usageMetering,
     properties: {
       justification_id: justificationId,
       organization_id: organizationId,
@@ -115,7 +121,7 @@ export const generateBBoxData = async ({
               },
             ],
           },
-        ],
+        ] satisfies DocumentMessages,
         outputSchema: bboxOutputSchema,
         abortSignal,
         deadlineMs,

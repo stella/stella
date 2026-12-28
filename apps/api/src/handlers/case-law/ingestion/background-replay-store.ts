@@ -80,9 +80,10 @@ import { logger } from "@/api/lib/observability/logger";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import { getAdapter } from "./adapters/adapter-registry";
-import { COURTLISTENER_PARSER_VERSION } from "./adapters/courtlistener/map";
+import { IMPORT_PARSER_VERSIONS } from "./adapters/import-parser-versions";
 import type {
   BackgroundReplayBatch,
+  BackgroundReplayPreview,
   BackgroundReplayReservation,
   BackgroundReplaySource,
   BackgroundReplayTickReport,
@@ -132,7 +133,9 @@ import {
   REPLAY_PREVIEW_FAILURE,
   type ReplayFailure,
   replayFailure,
+  replayFailurePgLogFields,
 } from "./replay-failure";
+import { replayInputOpen } from "./replay-input";
 import {
   advanceStoredSharedTextRuleMetadata,
   sharedRuleMetadataAdmissible,
@@ -222,7 +225,7 @@ const readReplayDecisionInput = async (
         sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
         // Redacted or withdrawn: either way closed to a replay, which never
         // puts text back on it (a withdrawal ends only by its owner's rebuild).
-        closed: sql<boolean>`(${caseLawDecisions.redactedAt} IS NOT NULL OR ${caseLawDecisions.textWithdrawnAt} IS NOT NULL)`,
+        closed: sql<boolean>`NOT ${replayInputOpen()}`,
         corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
         parsedInputCurrent: parsedReplayInputPredicate(
           batch.targetParserVersion,
@@ -297,7 +300,7 @@ const readReplayDailyUsage = async (
 const replayNativeVersion = (sourceKey: ReplaySourceKey) =>
   isReplayCrawlerKey(sourceKey)
     ? PARSER_VERSIONS[sourceKey]
-    : COURTLISTENER_PARSER_VERSION;
+    : IMPORT_PARSER_VERSIONS[sourceKey];
 
 const retainedEvidenceEnabled = (
   policy: ReplayEnrolmentBySource[ReplaySourceKey],
@@ -655,7 +658,7 @@ export const readSharedRuleReplayProgress = async (
           eq(caseLawReplayBlocked.sourceId, sourceId),
           eq(caseLawReplayBlocked.parserVersionTo, currentParserVersion),
           eq(caseLawReplayBlocked.outcome, REPLAY_ROW_OUTCOME.REJECTED),
-          isNull(caseLawDecisions.redactedAt),
+          replayInputOpen(),
         ),
       )
   ).at(0);
@@ -802,6 +805,14 @@ const readReplaySchedulingState = async ({
         ])),
     };
   });
+
+const logSourceProbeFailure = (
+  fields: { adapterKey: ReplaySourceKey } & ReturnType<
+    typeof replayFailurePgLogFields
+  >,
+) => {
+  logger.warn("case_law_replay.source_probe_failed", fields);
+};
 
 const chooseSource = async (
   context: ReplayStoreContext,
@@ -961,7 +972,10 @@ const chooseSource = async (
       return candidate;
     });
     if (result.isErr()) {
-      logger.warn("case_law_replay.source_probe_failed", { adapterKey });
+      logSourceProbeFailure({
+        adapterKey,
+        ...replayFailurePgLogFields(result.error),
+      });
       continue;
     }
     const selected = result.value;
@@ -1073,6 +1087,57 @@ const nextSweptRow = async (
   }
   return row;
 };
+
+type ExhaustUnreportedPreviewOptions = {
+  source: BackgroundReplaySource;
+  receipt: typeof caseLawReplayBatches.$inferSelect;
+  completedAt: Date;
+};
+
+/**
+ * Closes a preview whose attempts are all spent, the last without a report.
+ * Its receipt names the decision as failed, never as reviewed, and the cursor
+ * moves past it so later rows are still inspected.
+ */
+const exhaustUnreportedPreview = async (
+  tx: Transaction,
+  { source, receipt, completedAt }: ExhaustUnreportedPreviewOptions,
+) => {
+  const { id, attempts, firstDecisionId } = receipt;
+  const failureCode = receipt.failureCode ?? "unexpected";
+  const exhaustion = replayWrite(caseLawReplayBatches, {
+    failureCode,
+    outcome: REPLAY_PREVIEW_FAILURE.RETRY_EXHAUSTED,
+    retryAt: null,
+    completedAt,
+  });
+  const closed = await tx
+    .update(caseLawReplayBatches)
+    .set(exhaustion.set)
+    .where(and(eq(caseLawReplayBatches.id, id), exhaustion.setWhere))
+    .returning({ id: caseLawReplayBatches.id });
+  if (closed.length === 0) {
+    panic("The locked preview receipt disappeared before it was closed");
+  }
+  await recordReplayMaintenanceAuditEvent(tx, {
+    sourceId: source.id,
+    action: "receipt-failed",
+    resourceId: id,
+    details: { mode: "dry-run", attempts, failureCode },
+    createdAt: completedAt,
+  });
+  await advancePreviewCursor(tx, {
+    batch: { source, decisionId: firstDecisionId },
+    completedAt,
+    kind: "retry-exhausted",
+  });
+  logger.warn("case_law_replay.preview_retry_exhausted", {
+    batchId: id,
+    attempts,
+    failureCode,
+  });
+};
+
 type PreviewBatchOptions = {
   source: BackgroundReplaySource;
   after: BackgroundReplayBatch["decisionId"] | null;
@@ -1086,7 +1151,7 @@ const previewBatch = async (
     targetSharedTextRuleVersions,
   }: ReplayStoreContext,
   { source, after }: PreviewBatchOptions,
-): Promise<BackgroundReplayReservation | { type: "waiting" }> =>
+): Promise<BackgroundReplayPreview> =>
   await withReplayTransaction(db, async (tx) => {
     await lockCheckpoint(tx, source);
     // A reset or another preview may have taken the lane since our last
@@ -1132,6 +1197,19 @@ const previewBatch = async (
       // Wrapping or resetting the cursor cannot repeat successful inspection
       // on an already charged row during the same UTC day.
       return { type: "empty" };
+    }
+    // Admission spends the attempt, so an inspection that never reported back
+    // counts too. Reported row failures are closed where they are recorded.
+    if (
+      receipt?.failed === 1 &&
+      receipt.attempts >= BACKGROUND_REPLAY_LIMITS.maxRowAttempts
+    ) {
+      await exhaustUnreportedPreview(tx, {
+        source,
+        receipt,
+        completedAt: new Date(now()),
+      });
+      return { type: "preview-exhausted", decisionId: row.id };
     }
     const attempts = receipt?.failed === 1 ? receipt.attempts + 1 : 1;
     const retryDelay = backoffDelay(attempts - 1, {
@@ -2733,7 +2811,7 @@ const completeBatch = async (
 };
 
 type AdvancePreviewCursorOptions = {
-  batch: BackgroundReplayBatch;
+  batch: Pick<BackgroundReplayBatch, "decisionId" | "source">;
   completedAt: Date;
   kind: NonNullable<ReplayMaintenanceAuditDetails["kind"]>;
 };

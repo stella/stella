@@ -5,6 +5,11 @@ import { docxSuggestions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { syncReviewFindingsForSuggestions } from "@/api/lib/document-review/suggestion-finding-sync";
+import { lockSuggestionStates } from "@/api/lib/docx/suggestion-draft";
+import {
+  moveSuggestion,
+  SUGGESTION_REFUSAL,
+} from "@/api/lib/docx/suggestion-state";
 
 import { tRejectPendingDocxSuggestionsBody } from "./schemas";
 
@@ -12,10 +17,11 @@ import { tRejectPendingDocxSuggestionsBody } from "./schemas";
  * Reject a set of pending suggestions in one write, recording who rejected
  * them and when. `entity update` permission.
  *
- * Same precondition as the single resolve: `status = 'pending'` lives in the
- * `WHERE` clause, so an id that is already resolved, belongs to another
- * entity, or is invisible to this workspace is skipped rather than
- * overwritten. The returned ids are the rows this call actually rejected.
+ * Same precondition as the single resolve: an id that is already resolved,
+ * belongs to another entity, is being applied by someone else, is saved in an
+ * unfinished edit, or is invisible to this workspace is skipped rather than
+ * overwritten. `rejectedIds` are the rows this call rejected; `refused` names
+ * every other one with its reason.
  */
 const rejectPendingDocxSuggestions = createSafeHandler(
   {
@@ -35,31 +41,63 @@ const rejectPendingDocxSuggestions = createSafeHandler(
     user,
     safeDb,
   }) {
-    const rejected = yield* Result.await(
+    const outcome = yield* Result.await(
       safeDb(async (tx) => {
+        const now = new Date();
+        const locked = await lockSuggestionStates({
+          tx,
+          where: and(
+            inArray(docxSuggestions.id, body.suggestionIds),
+            eq(docxSuggestions.entityId, params.entityId),
+            eq(docxSuggestions.workspaceId, workspaceId),
+          ),
+          limit: body.suggestionIds.length,
+          now,
+        });
+        const found = new Map(
+          locked.map((row) => [
+            row.id,
+            {
+              row,
+              move: moveSuggestion(row.state, {
+                type: "reject",
+                userId: user.id,
+              }),
+            },
+          ]),
+        );
+        const refused = body.suggestionIds.flatMap((id) => {
+          const move = found.get(id)?.move;
+          if (move === undefined) {
+            return [{ id, reason: SUGGESTION_REFUSAL.notFound }];
+          }
+          return move.type === "refused" ? [{ id, reason: move.reason }] : [];
+        });
+        const rows = [...found.values()].flatMap(({ row, move }) =>
+          move.type === "decided" ? [row] : [],
+        );
+        if (rows.length === 0) {
+          return { rows, refused };
+        }
         // audit: skip — the audit trail is each row itself: this write records
         // resolvedByUserId + resolvedAt, matching the single resolve. Linked
         // review findings are audited by the sync below.
-        const rows = await tx
+        await tx
           .update(docxSuggestions)
           .set({
             status: "rejected",
             appliedMode: null,
             resolvedByUserId: user.id,
-            resolvedAt: new Date(),
+            resolvedAt: now,
+            editSessionId: null,
+            draftHeldAt: null,
           })
           .where(
-            and(
-              inArray(docxSuggestions.id, body.suggestionIds),
-              eq(docxSuggestions.entityId, params.entityId),
-              eq(docxSuggestions.workspaceId, workspaceId),
-              eq(docxSuggestions.status, "pending"),
+            inArray(
+              docxSuggestions.id,
+              rows.map(({ id }) => id),
             ),
-          )
-          .returning({
-            id: docxSuggestions.id,
-            originReviewFindingId: docxSuggestions.originReviewFindingId,
-          });
+          );
 
         await syncReviewFindingsForSuggestions({
           tx,
@@ -73,11 +111,14 @@ const rejectPendingDocxSuggestions = createSafeHandler(
           userId: user.id,
           recordAuditEvent,
         });
-        return rows;
+        return { rows, refused };
       }),
     );
 
-    return Result.ok({ rejectedIds: rejected.map((row) => row.id) });
+    return Result.ok({
+      rejectedIds: outcome.rows.map((row) => row.id),
+      refused: outcome.refused,
+    });
   },
 );
 

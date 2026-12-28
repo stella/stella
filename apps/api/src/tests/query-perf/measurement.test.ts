@@ -14,6 +14,7 @@ import {
   indexSearchesOf,
   metricsFromPlan,
   placeCalledFunctions,
+  readScaleViolations,
   scaleViolations,
   scheduledJobBudgetProblems,
   shapeViolations,
@@ -27,9 +28,12 @@ import {
   analyzePlan,
   discardedRows,
   exceedsScaledTimeAllowance,
+  planPath,
   relationRowsVisited,
   scaledTimeViolations,
+  wholeTableReads,
 } from "./plan-analyzer";
+import type { PlanViolation } from "./plan-analyzer";
 import { PLAN_EXCEPTIONS } from "./plan-exceptions";
 import {
   confirmedExecutionTimes,
@@ -731,6 +735,20 @@ test("the cold warmup plan shapes findings but is not a timing sample", () => {
   expect(slow.planViolations.map(({ kind }) => kind)).toEqual(["scaled-time"]);
 });
 
+test("two runs share a path whatever the runner's clock says, and not when a plan differs", () => {
+  const run = (...kinds: PlanViolation["kind"][]) =>
+    planPath([
+      {
+        statement: "select 1",
+        planViolations: kinds.map((kind) => ({ kind })),
+      },
+    ]);
+  expect(run("spill", "scaled-time")).toEqual(run("spill"));
+  expect(run("scaled-time")).toEqual(run());
+  expect(run("large-scan")).not.toEqual(run());
+  expect(run("spill")).not.toEqual(run("large-scan"));
+});
+
 test("an owner without a statement deadline yields a typed finding", () => {
   expect(
     analyzePlan({
@@ -847,9 +865,19 @@ test("execution time is only a hang guard", () => {
 });
 
 test("a run that reads the same pages at twice the corpus passes; one that grows does not", () => {
-  expect(scaleViolations({ size: 10_150, double: 10_190 })).toEqual([]);
-  expect(scaleViolations({ size: 20, double: 84 })).toEqual([]);
-  expect(scaleViolations({ size: 5000, double: 9800 })).toEqual([
+  expect(
+    scaleViolations({
+      size: 10_150,
+      double: 10_190,
+      indexSearches: "uncounted",
+    }),
+  ).toEqual([]);
+  expect(
+    scaleViolations({ size: 20, double: 84, indexSearches: "uncounted" }),
+  ).toEqual([]);
+  expect(
+    scaleViolations({ size: 5000, double: 9800, indexSearches: "uncounted" }),
+  ).toEqual([
     "reads grow with the corpus: 5000 pages at one size, 9800 at twice the size (at most 5564)",
   ]);
 });
@@ -859,7 +887,9 @@ test("a b-tree level may cost one page per index search, unless the searches gro
   const stable = { size: searches, double: searches };
   const level = { size: 1815, double: 1815 + searches };
   expect(scaleViolations({ ...level, indexSearches: stable })).toEqual([]);
-  expect(scaleViolations(level)).toHaveLength(1);
+  expect(
+    scaleViolations({ ...level, indexSearches: "uncounted" }),
+  ).toHaveLength(1);
   expect(
     scaleViolations({ size: 1815, double: 2 * 1815, indexSearches: stable }),
   ).toHaveLength(1);
@@ -870,6 +900,19 @@ test("a b-tree level may cost one page per index search, unless the searches gro
       double: 2 * searches,
       indexSearches: { size: searches, double: 2 * searches },
     }),
+  ).toHaveLength(1);
+});
+
+test("two measured runs are compared with the searches each one made", () => {
+  const run = (sharedBlocks: number, readIndexSearches: number) => ({
+    readMetrics: { sharedBlocks, executionTimeMs: 1 },
+    readIndexSearches,
+  });
+  expect(
+    readScaleViolations({ size: run(244, 60), double: run(333, 60) }),
+  ).toEqual([]);
+  expect(
+    readScaleViolations({ size: run(244, 60), double: run(333, 61) }),
   ).toHaveLength(1);
 });
 
@@ -919,6 +962,26 @@ test("a whole read of a small table discards nothing, and of a larger one all it
   expect(discardedRows({ ...scan(1), "Node Type": "Bitmap Heap Scan" })).toBe(
     200,
   );
+});
+
+test("a whole read counts by the table's own pages, wherever it is in the plan", () => {
+  const scan = (relation: string, pages: number, plans: unknown[] = []) => ({
+    "Node Type": "Seq Scan",
+    "Relation Name": relation,
+    "Actual Loops": 2,
+    "Shared Hit Blocks": pages,
+    Plans: plans,
+  });
+  const lookup = {
+    "Node Type": "Index Scan",
+    "Relation Name": "looked_up",
+    "Actual Loops": 1,
+    "Shared Hit Blocks": 40,
+  };
+  expect(wholeTableReads(scan("small", 56, [lookup]))).toEqual([]);
+  expect(
+    wholeTableReads(scan("small", 73, [lookup, scan("large", 17)])),
+  ).toEqual(["large"]);
 });
 
 test("a join discards the rows its filter rejects, over all its loops", () => {

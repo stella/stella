@@ -120,7 +120,10 @@ export const narrowActiveChatSkillContext = (
 export const resolveActiveChatSkillContext = async (
   request: Parameters<typeof resolveActiveSkillContext>[0],
 ): Promise<
-  Result<ActiveChatSkillContext | null, HandlerError<403 | 404> | SafeDbError>
+  Result<
+    ActiveChatSkillContext | null,
+    HandlerError<403 | 404 | 409> | SafeDbError
+  >
 > =>
   (await resolveActiveSkillContext(request)).map((skill) =>
     skill === null ? null : narrowActiveChatSkillContext(skill),

@@ -324,6 +324,10 @@ export const contactExtractionUploads = p.pgTable(
     p
       .index("contact_extraction_uploads_org_user_expiry_idx")
       .on(table.organizationId, table.userId, table.expiresAt),
+    // The expiry sweep walks the oldest uploads first, across organizations.
+    p
+      .index("contact_extraction_uploads_expiry_idx")
+      .on(table.expiresAt, table.id),
     p.check(
       "contact_extraction_uploads_sha256_check",
       sql`${table.declaredSha256} ~ '^[0-9a-f]{64}$'`,
@@ -737,6 +741,11 @@ export const auditLogs = p.pgTable(
         table.createdAt,
         table.id,
       ),
+    // Entries from before the category was stored, newest first.
+    p
+      .index("audit_logs_org_workspace_uncategorized_created_id_idx")
+      .on(table.organizationId, table.workspaceId, table.createdAt, table.id)
+      .where(sql`${table.activityCategory} IS NULL`),
     p
       .index("audit_logs_org_workspace_performer_created_id_idx")
       .on(

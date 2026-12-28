@@ -731,6 +731,129 @@ export const wsPolicies = (entityAccess?: EntityFeaturePolicyOptions) => [
   }),
 ];
 
+const commentAuthorCheck = sql`author_id =
+  (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))`;
+
+// The comment is read under its own policies, so a mention is written only by
+// whoever wrote a comment they can still open.
+const commentMentionAuthorCheck = sql`EXISTS (
+  SELECT 1 FROM public.comments c
+  WHERE c.id = comment_id
+    AND c.author_id =
+      (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
+)`;
+
+// A comment in a chat thread belongs to no matter's rows, so the workspace
+// policies never admit it; whoever reads the thread reads the comment.
+const threadCommentCheck = sql`(
+  workspace_id IS NULL AND ${chatDerivedThreadReadCheck(sql`comments.thread_id`)}
+)`;
+
+// The comment is read under its own policies, which hold its reader to the
+// thread.
+const threadCommentMentionCheck = sql`(
+  workspace_id IS NULL AND EXISTS (
+    SELECT 1 FROM public.comments c
+    WHERE c.id = comment_mentions.comment_id AND c.workspace_id IS NULL
+  )
+)`;
+
+// Written by whoever reads the thread, whatever their role in it, and only as
+// their own: the author is named here as well as in the restrictive policies
+// below, so this clause alone never admits another's comment. Which thread,
+// message and author a written comment has never changes: the role may update
+// only its words (`COMMENT_UPDATE_COLUMNS`).
+const threadCommentWriteCheck = sql`(${commentAuthorCheck} AND ${threadCommentCheck})`;
+
+type ThreadRowPoliciesOptions = {
+  tableName: string;
+  read: SQL;
+  write: SQL;
+};
+
+/** The rows of no matter, for whoever reads their thread. */
+const threadRowPolicies = ({
+  tableName,
+  read,
+  write,
+}: ThreadRowPoliciesOptions) => [
+  p.pgPolicy(`${tableName}_thread_select`, {
+    for: "select",
+    to: stella,
+    using: read,
+  }),
+  p.pgPolicy(`${tableName}_thread_insert`, {
+    for: "insert",
+    to: stella,
+    withCheck: write,
+  }),
+  p.pgPolicy(`${tableName}_thread_update`, {
+    for: "update",
+    to: stella,
+    using: write,
+    withCheck: write,
+  }),
+  p.pgPolicy(`${tableName}_thread_delete`, {
+    for: "delete",
+    to: stella,
+    using: write,
+  }),
+];
+
+export const threadCommentPolicies = () =>
+  threadRowPolicies({
+    tableName: "comments",
+    read: threadCommentCheck,
+    write: threadCommentWriteCheck,
+  });
+
+export const threadCommentMentionPolicies = () =>
+  threadRowPolicies({
+    tableName: "comment_mentions",
+    read: threadCommentMentionCheck,
+    write: threadCommentMentionCheck,
+  });
+
+/**
+ * Beside the workspace policies, which let everyone who can open the matter
+ * read: a row is written, changed and deleted only by its author.
+ */
+const authorOnlyWritePolicies = (tableName: string, author: SQL) => [
+  p.pgPolicy(`${tableName}_author_insert`, {
+    as: "restrictive",
+    for: "insert",
+    to: stella,
+    withCheck: author,
+  }),
+  p.pgPolicy(`${tableName}_author_update`, {
+    as: "restrictive",
+    for: "update",
+    to: stella,
+    using: author,
+    withCheck: author,
+  }),
+  p.pgPolicy(`${tableName}_author_delete`, {
+    as: "restrictive",
+    for: "delete",
+    to: stella,
+    using: author,
+  }),
+];
+
+export const commentAuthorPolicies = () =>
+  authorOnlyWritePolicies("comments", commentAuthorCheck);
+
+/** Kept text is written, replaced and deleted only by the person it is from. */
+export const unsavedDocumentCopyAuthorPolicies = () =>
+  authorOnlyWritePolicies(
+    "unsaved_document_copies",
+    sql`created_by =
+  (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))`,
+  );
+
+export const commentMentionAuthorPolicies = () =>
+  authorOnlyWritePolicies("comment_mentions", commentMentionAuthorCheck);
+
 /**
  * Workspace policies for a table that also holds model-derived content whose
  * provenance can reach outside its own matter. The named `uuid[]` column lists
@@ -776,6 +899,19 @@ export const wsDataScopePolicies = (sourceColumn: string) => {
 const workspaceOrganizationCheck = sql`(
   ${workspaceCheck} AND ${organizationCheck}
 )`;
+
+/** Lets a worker write a table through the owner connection. */
+export const ownerPolicy = (table: string) => {
+  const isOwner = sql.raw(
+    `current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.${table}'::regclass)`,
+  );
+  return p.pgPolicy(`${table}_owner`, {
+    for: "all",
+    to: "public",
+    using: isOwner,
+    withCheck: isOwner,
+  });
+};
 
 /**
  * Workspace policies for tables that also persist an organization
@@ -1274,11 +1410,17 @@ export const libraryUsageEventPolicies = () => [
   }),
 ];
 
-// A notification that points into a matter is visible, and can be marked
-// read, only while the recipient can still access that matter. Rows with no
-// matter pointer keep the plain recipient and organization pins.
+// A notification that points at a chat is visible, and can be marked read,
+// only while the recipient can still read that chat, which reaching its matter
+// does not settle. One that points elsewhere into a matter follows access to
+// that matter. Rows with no pointer keep the plain recipient and organization
+// pins.
 const notificationVisibleCheck = sql`(
-  ${userOrganizationCheck} AND (workspace_id IS NULL OR ${workspaceCheck})
+  ${userOrganizationCheck} AND
+  CASE WHEN entity_type = 'chat_thread'
+    THEN ${chatDerivedThreadReadCheck(sql`notifications.entity_id::uuid`)}
+    ELSE (workspace_id IS NULL OR ${workspaceCheck})
+  END
 )`;
 
 export const notificationPolicies = () => [
@@ -1302,6 +1444,46 @@ export const notificationPolicies = () => [
     for: "delete",
     to: stella,
     using: userOrganizationCheck,
+  }),
+];
+
+// The person a mark is about owns it. The one they passed the item on to reads
+// it too, since that is how the item reaches their list.
+const inboxItemMarkReadCheck = sql`(
+  ${organizationCheck}
+  AND (workspace_id IS NULL OR ${workspaceCheck})
+  AND (${userCheck} OR passed_on_to = (SELECT current_setting(
+    '${sql.raw(SETTING_USER_ID)}', true
+  )))
+)`;
+const inboxItemMarkWriteCheck = sql`(
+  ${userOrganizationCheck} AND (workspace_id IS NULL OR ${workspaceCheck})
+)`;
+
+export const inboxItemMarkPolicies = (
+  entityAccess: EntityFeaturePolicyOptions,
+) => [
+  ...entityFeaturePolicies(entityAccess.columns, entityAccess.references),
+  p.pgPolicy("inbox_item_marks_select", {
+    for: "select",
+    to: stella,
+    using: inboxItemMarkReadCheck,
+  }),
+  p.pgPolicy("inbox_item_marks_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: inboxItemMarkWriteCheck,
+  }),
+  p.pgPolicy("inbox_item_marks_update", {
+    for: "update",
+    to: stella,
+    using: inboxItemMarkWriteCheck,
+    withCheck: inboxItemMarkWriteCheck,
+  }),
+  p.pgPolicy("inbox_item_marks_delete", {
+    for: "delete",
+    to: stella,
+    using: inboxItemMarkWriteCheck,
   }),
 ];
 
@@ -2481,6 +2663,64 @@ export const agentSkillResourcePolicies = () => [
 ];
 
 /**
+ * A draft is readable by whoever can see its skill and written by whoever may
+ * edit it, like the skill's own files. Discarding or publishing empties it;
+ * the row itself goes only with the skill, so nothing may delete it.
+ */
+export const agentSkillDraftPolicies = () => [
+  p.pgPolicy("agent_skill_draft_select", {
+    for: "select",
+    to: stella,
+    using: agentSkillChildVisibleCheck("agent_skill_drafts"),
+  }),
+  p.pgPolicy("agent_skill_draft_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: agentSkillChildWriteCheck("agent_skill_drafts"),
+  }),
+  p.pgPolicy("agent_skill_draft_update", {
+    for: "update",
+    to: stella,
+    using: agentSkillChildWriteCheck("agent_skill_drafts"),
+    withCheck: agentSkillChildWriteCheck("agent_skill_drafts"),
+  }),
+];
+
+const agentSkillDraftFileOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_draft_files'::regclass)`;
+
+export const agentSkillDraftFilePolicies = () => [
+  // The triggers that keep a deleted file's draft and its original run as the
+  // table's owner; forced row security would hide every row from them.
+  p.pgPolicy("agent_skill_draft_files_owner_access", {
+    for: "all",
+    to: "public",
+    using: agentSkillDraftFileOwnerCheck,
+    withCheck: agentSkillDraftFileOwnerCheck,
+  }),
+  p.pgPolicy("agent_skill_draft_file_select", {
+    for: "select",
+    to: stella,
+    using: agentSkillChildVisibleCheck("agent_skill_draft_files"),
+  }),
+  p.pgPolicy("agent_skill_draft_file_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: agentSkillChildWriteCheck("agent_skill_draft_files"),
+  }),
+  p.pgPolicy("agent_skill_draft_file_update", {
+    for: "update",
+    to: stella,
+    using: agentSkillChildWriteCheck("agent_skill_draft_files"),
+    withCheck: agentSkillChildWriteCheck("agent_skill_draft_files"),
+  }),
+  p.pgPolicy("agent_skill_draft_file_delete", {
+    for: "delete",
+    to: stella,
+    using: agentSkillChildWriteCheck("agent_skill_draft_files"),
+  }),
+];
+
+/**
  * Revisions are written only by the `record_agent_skill_revision` trigger
  * (SECURITY DEFINER), so the app role gets a select policy and nothing else:
  * with no insert/update/delete policy, row security refuses those outright.
@@ -3213,6 +3453,24 @@ export const invoiceLineOwnerReadPolicy = () =>
     for: "select",
     to: "public",
     using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.invoice_lines'::regclass)`,
+  });
+
+// A client's invoice link prints the seller through a SECURITY DEFINER function,
+// which runs as the table owner under FORCE RLS. Only the owner gains SELECT.
+export const sellerProfileOwnerReadPolicy = () =>
+  p.pgPolicy("seller_profiles_owner_select", {
+    for: "select",
+    to: "public",
+    using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.seller_profiles'::regclass)`,
+  });
+
+// The deduction guard counts every deduction of an advance, and an invoice link
+// prints them; both run as the table owner. Only the owner gains SELECT.
+export const invoiceAdvanceDeductionOwnerReadPolicy = () =>
+  p.pgPolicy("invoice_advance_deductions_owner_select", {
+    for: "select",
+    to: "public",
+    using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.invoice_advance_deductions'::regclass)`,
   });
 
 // The timer presence function reads every member's timer under FORCE RLS.

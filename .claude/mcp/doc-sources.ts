@@ -259,10 +259,6 @@ export const DOC_SOURCES = {
     dependencies: ["lucide-react", "lucide-react-native", "lucide-static"],
     url: "https://lucide.dev/llms.txt",
   },
-  WXT: {
-    dependencies: ["wxt"],
-    url: "https://wxt.dev/llms.txt",
-  },
   Yjs: {
     dependencies: ["yjs", "y-protocols"],
     url: "https://docs.yjs.dev/llms.txt",
@@ -450,7 +446,7 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@jitl/quickjs-wasmfile-release-asyncify",
+    dependency: "@jitl/quickjs-wasmfile-release-sync",
     explanation:
       "https://raw.githubusercontent.com/justjake/quickjs-emscripten/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
@@ -573,14 +569,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "cheerio",
     explanation:
       "https://cheerio.js.org/llms.txt and https://cheerio.js.org/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "cobe",
-    explanation:
-      "https://raw.githubusercontent.com/shuding/cobe/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
@@ -913,19 +901,19 @@ export const DOC_SOURCE_EXCLUSIONS = [
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-12-01T00:00:00.000Z",
+    checkedAt: "2026-12-27T00:00:00.000Z",
     dependency: "unicode-segmenter",
     explanation:
       "https://raw.githubusercontent.com/cometkim/unicode-segmenter/HEAD/llms.txt returns 404. See the grapheme API in the repository README at https://github.com/cometkim/unicode-segmenter.",
-    expiresAt: "2026-12-31T00:00:00.000Z",
+    expiresAt: "2027-01-26T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-11-30T00:00:00.000Z",
+    checkedAt: "2026-12-26T00:00:00.000Z",
     dependency: "samlify",
     explanation:
       "https://samlify.js.org/llms.txt and https://raw.githubusercontent.com/tngan/samlify/master/llms.txt return 404. Use the documentation at https://samlify.js.org and the type declarations in the package directly.",
-    expiresAt: "2026-12-30T00:00:00.000Z",
+    expiresAt: "2027-01-25T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
@@ -1033,6 +1021,14 @@ export const DOC_SOURCE_EXCLUSIONS = [
     reason: "no-llms-txt",
   },
   {
+    checkedAt: "2026-12-26T00:00:00.000Z",
+    dependency: "cldr-core",
+    explanation:
+      "https://cldr.unicode.org/llms.txt and https://raw.githubusercontent.com/unicode-org/cldr-json/HEAD/llms.txt return 404. The package ships data only (Unicode CLDR as JSON); use the README at https://github.com/unicode-org/cldr-json and the specification at https://www.unicode.org/reports/tr35/ directly.",
+    expiresAt: "2027-01-25T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
     checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "world-atlas",
     explanation:
@@ -1069,14 +1065,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "bysquare",
     explanation:
       "https://raw.githubusercontent.com/xseman/bysquare/master/llms.txt and the typescript/llms.txt path return 404. Use the TypeScript README and API declarations at https://github.com/xseman/bysquare/tree/master/typescript directly; the package is used only as an independent PAY by square decoder in tests.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@myriaddreamin/typst-ts-renderer",
-    explanation:
-      "https://myriad-dreamin.github.io/typst.ts/llms.txt and https://typst.app/llms.txt return 404. Use the typst.ts guide at https://myriad-dreamin.github.io/typst.ts/cookery/ and the Typst reference at https://typst.app/docs/ directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },

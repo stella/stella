@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
 
@@ -6,8 +8,11 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
-const { act, renderHook } = await import("@testing-library/react");
-const { useSingleFlight } = await import("@/hooks/use-single-flight");
+const { act, renderHook, waitFor } = await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { useSharedFlight, useSingleFlight } =
+  await import("@/hooks/use-single-flight");
 
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -129,4 +134,51 @@ test("late settlement cannot release a newer visit's submit guard", async () => 
     expect(await newRun).toBe("new");
   });
   expect(result.current.pending).toBeFalse();
+});
+
+test("a shared flight outlives the view that started it and holds only its own target", async () => {
+  const client = new QueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const open = (target: string) =>
+    renderHook(() => useSharedFlight(["invoice", target]), { wrapper });
+  const reply = Promise.withResolvers<string>();
+  let writes = 0;
+  const write = async () => {
+    writes += 1;
+    return await reply.promise;
+  };
+
+  const first = open("one");
+  let started: Promise<string | undefined> = Promise.resolve(undefined);
+  act(() => {
+    started = first.result.current.run(write);
+  });
+  first.unmount();
+
+  const reopened = open("one");
+  const other = open("two");
+  expect(reopened.result.current.pending).toBe(true);
+  expect(other.result.current.pending).toBe(false);
+  await act(async () => {
+    expect(await reopened.result.current.run(write)).toBeUndefined();
+  });
+  expect(writes).toBe(1);
+
+  await act(async () => {
+    reply.resolve("saved");
+    expect(await started).toBe("saved");
+  });
+  await waitFor(() => expect(reopened.result.current.pending).toBe(false));
+
+  let failed: Promise<void> = Promise.resolve();
+  await act(async () => {
+    failed = reopened.result.current.run(async () => {
+      throw new Error("network");
+    });
+    expect(await rejectionOf(failed)).toBeInstanceOf(Error);
+  });
+  await waitFor(() => expect(reopened.result.current.pending).toBe(false));
+  client.clear();
 });

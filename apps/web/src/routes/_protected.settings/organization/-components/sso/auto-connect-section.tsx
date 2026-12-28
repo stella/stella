@@ -15,23 +15,13 @@ import {
 } from "@stll/api-contract/auto-connect";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
-import {
-  List,
-  ListGroup,
-  ListGroupDescription,
-  ListGroupHeader,
-  ListGroupHeading,
-  ListGroupTitle,
-  ListItem,
-  ListItemActions,
-  ListItemContent,
-  ListItemDescription,
-  ListItemTitle,
-} from "@stll/ui/list";
+import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
+import { CopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   fetchOrgAutoConnectSettings,
@@ -39,13 +29,13 @@ import {
   trustOrgAutoConnectIssuer,
 } from "@/features/auto-connect/auto-connect-api";
 import { useTextSubmission } from "@/hooks/use-text-submission";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
-
-import { CopyValueField } from "./sso-shared";
+import { CopyActionSlot } from "@/routes/_protected.settings/organization/-components/organization/copy-control-face.pending";
+import { IdentifierRow } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 
 /** The query the auto-connect section reads and its mutations refresh. */
 const AUTO_CONNECT_SETTINGS_QUERY_KEY = ["org-auto-connect-settings"] as const;
@@ -91,33 +81,44 @@ export const AutoConnectSection = ({
   const view = queryView(settingsQuery);
 
   return (
-    <ListGroup>
-      <ListGroupHeader>
-        <ListGroupHeading>
-          <ListGroupTitle>
-            {t("settings.organization.autoConnect.title")}
-          </ListGroupTitle>
-          <ListGroupDescription>
-            {t("settings.organization.autoConnect.description")}
-          </ListGroupDescription>
-        </ListGroupHeading>
-      </ListGroupHeader>
-      {view.type === "items" ? (
-        <div className="flex flex-col gap-4">
-          <p className="bg-muted/40 text-foreground rounded-lg p-4 text-sm">
-            {t("settings.organization.autoConnect.warning")}
-          </p>
-          <CopyValueField
-            label={t("settings.organization.autoConnect.tenantId")}
-            value={view.items.tenantId}
-          />
-          <TrustedIssuers issuers={view.items.issuers} onChanged={invalidate} />
-          <TrustIssuer onChanged={invalidate} />
-        </div>
-      ) : (
-        <QueryViewFeedback view={view} />
+    <>
+      <SettingsSection
+        description={t("settings.organization.autoConnect.description")}
+        title={t("settings.organization.autoConnect.title")}
+      >
+        {view.type === "items" ? (
+          <>
+            <SettingsPanel>
+              <p className="text-sm">
+                {t("settings.organization.autoConnect.warning")}
+              </p>
+            </SettingsPanel>
+            <IdentifierRow
+              action={
+                <CopyActionSlot>
+                  <CopyControl
+                    labelWidth="shown"
+                    size="sm"
+                    text={view.items.tenantId}
+                    variant="ghost"
+                  />
+                </CopyActionSlot>
+              }
+              title={t("settings.organization.autoConnect.tenantId")}
+              value={view.items.tenantId}
+            />
+            <TrustIssuer onChanged={invalidate} />
+          </>
+        ) : (
+          <SettingsPanel>
+            <QueryViewFeedback view={view} />
+          </SettingsPanel>
+        )}
+      </SettingsSection>
+      {view.type === "items" && (
+        <TrustedIssuers issuers={view.items.issuers} onChanged={invalidate} />
       )}
-    </ListGroup>
+    </>
   );
 };
 
@@ -151,15 +152,13 @@ const TrustedIssuers = ({
         type: "success",
       });
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
   });
 
-  const confirmRemove = async () => {
+  const confirmRemove = async (): Promise<DestructiveConfirmOutcome> => {
     if (pendingRemove !== null) {
       await removeMutation.mutateAsync(pendingRemove.id);
     }
+    return "done";
   };
 
   if (issuers.length === 0) {
@@ -168,52 +167,48 @@ const TrustedIssuers = ({
 
   return (
     <>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-foreground text-sm font-medium">
-          {t("settings.organization.autoConnect.listTitle")}
-        </span>
-        <List>
-          {issuers.map((issuer) => (
-            <ListItem key={issuer.id}>
-              <ListItemContent>
-                <ListItemTitle dir="ltr">{issuer.issuer}</ListItemTitle>
-                <ListItemDescription>
-                  {issuer.createdByName === null
-                    ? t("settings.organization.autoConnect.addedOn", {
-                        date: formatFullTimestamp(issuer.createdAt),
-                      })
-                    : t("settings.organization.autoConnect.addedByOn", {
-                        name: issuer.createdByName,
-                        date: formatFullTimestamp(issuer.createdAt),
-                      })}
-                </ListItemDescription>
-              </ListItemContent>
-              <ListItemActions>
-                <Button
-                  disabled={removeMutation.isPending}
-                  disabledReason={t("common.deleting")}
-                  onClick={() => setPendingRemove(issuer)}
-                  size="sm"
-                  type="button"
-                  variant="muted-destructive"
-                >
-                  {t("common.remove")}
-                </Button>
-              </ListItemActions>
-            </ListItem>
-          ))}
-        </List>
-      </div>
+      <SettingsSection title={t("settings.organization.autoConnect.listTitle")}>
+        {issuers.map((issuer) => (
+          <SettingsRow
+            description={
+              issuer.createdByName === null
+                ? t("settings.organization.autoConnect.addedOn", {
+                    date: formatFullTimestamp(issuer.createdAt),
+                  })
+                : t("settings.organization.autoConnect.addedByOn", {
+                    name: issuer.createdByName,
+                    date: formatFullTimestamp(issuer.createdAt),
+                  })
+            }
+            key={issuer.id}
+            title={issuer.issuer}
+          >
+            <Button
+              disabled={removeMutation.isPending}
+              disabledReason={t("common.deleting")}
+              onClick={() => setPendingRemove(issuer)}
+              size="sm"
+              type="button"
+              variant="muted-destructive"
+            >
+              {t("common.remove")}
+            </Button>
+          </SettingsRow>
+        ))}
+      </SettingsSection>
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={pendingIssuer}
         confirmLabel={t("common.remove")}
         description={t("settings.organization.autoConnect.removeDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", { name: pendingIssuer })}
         loading={removeMutation.isPending}
         onConfirm={confirmRemove}
         onOpenChange={(open) => {
-          if (!open && !removeMutation.isPending) {
+          if (!open) {
             setPendingRemove(null);
           }
         }}
@@ -262,37 +257,37 @@ const TrustIssuer = ({ onChanged }: { onChanged: () => Promise<void> }) => {
 
   const trimmed = draft.text.trim();
   return (
-    <Form
-      density="compact"
-      layout="inline"
-      onSubmit={(event) => {
-        event.preventDefault();
-        draft.save();
-      }}
-    >
-      <Input
-        aria-label={t("settings.organization.autoConnect.issuerLabel")}
-        autoComplete="off"
-        className="min-w-64 flex-1"
-        dir="ltr"
-        onChange={(event) => draft.edit(event.target.value)}
-        placeholder={ISSUER_PLACEHOLDER}
-        type="url"
-        value={draft.text}
-      />
-      <Button
-        disabled={draft.saving || trimmed === ""}
-        disabledReason={
-          draft.saving
-            ? t("common.loading")
-            : t("errors.apiCodes.validationRequired")
-        }
-        loading={draft.saving}
-        type="submit"
-        variant="outline"
+    <SettingsPanel>
+      <Form
+        density="compact"
+        layout="inline"
+        onSubmit={(event) => {
+          event.preventDefault();
+          draft.save();
+        }}
       >
-        {t("settings.organization.autoConnect.add")}
-      </Button>
-    </Form>
+        <Input
+          aria-label={t("settings.organization.autoConnect.issuerLabel")}
+          autoComplete="off"
+          className="min-w-64 flex-1"
+          dir="ltr"
+          onChange={(event) => draft.edit(event.target.value)}
+          placeholder={ISSUER_PLACEHOLDER}
+          type="url"
+          value={draft.text}
+        />
+        {(draft.saving || trimmed !== "") && (
+          <Button
+            disabled={draft.saving}
+            disabledReason={t("common.loading")}
+            loading={draft.saving}
+            type="submit"
+            variant="outline"
+          >
+            {t("settings.organization.autoConnect.add")}
+          </Button>
+        )}
+      </Form>
+    </SettingsPanel>
   );
 };

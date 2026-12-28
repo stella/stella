@@ -9,6 +9,7 @@ import {
 import { resolveDeploymentCapability } from "@stll/ai-catalog/deployment-capabilities";
 import type { DeploymentModel } from "@stll/ai-catalog/deployment-capabilities";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
+import { IMAGE_PIXELS_MAX } from "@stll/pdf-engine/image-header";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { runError } from "@/api/lib/chat/provider-stream-contract";
@@ -112,7 +113,7 @@ const prepareBedrockImage = async (
           ) {
             return Result.ok(part);
           }
-          if (width * height > LIMITS.imageDerivativeSourcePixelsMax) {
+          if (width * height > IMAGE_PIXELS_MAX) {
             return Result.err(invalidBedrockImage());
           }
           // WebP preserves alpha; one bounded encode avoids repeated full decodes.

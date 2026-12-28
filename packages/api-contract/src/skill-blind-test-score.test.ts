@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  SKILL_BLIND_TEST_ANSWER_DECISIONS,
   SKILL_BLIND_TEST_CAUSES,
   SKILL_BLIND_TEST_DECISIONS,
   SKILL_BLIND_TEST_VERDICTS,
@@ -13,8 +14,15 @@ import type {
   SkillBlindTestResult,
   SkillBlindTestVerdict,
 } from "./skill-blind-test";
-import { blindTestScore, blindTestStandings } from "./skill-blind-test-score";
-import type { SkillBlindTestStanding } from "./skill-blind-test-score";
+import {
+  blindTestDecisionKey,
+  blindTestScore,
+  blindTestStandings,
+} from "./skill-blind-test-score";
+import type {
+  SkillBlindTestPointDecisions,
+  SkillBlindTestStanding,
+} from "./skill-blind-test-score";
 
 type GivenPoint = {
   cause: SkillBlindTestResult["cause"];
@@ -150,6 +158,10 @@ const PLAIN_STANDINGS = {
   Record<SkillBlindTestVerdict, SkillBlindTestStanding>
 >;
 
+const onSkill = (
+  withSkill: SkillBlindTestDecision | null,
+): SkillBlindTestPointDecisions => ({ withSkill, withoutSkill: null });
+
 describe("how a point stands", () => {
   test.each(STANDINGS)("under the view %p", (given, expected) => {
     const plain = given === null ? UNCHANGED : PLAIN_STANDINGS[given];
@@ -161,7 +173,7 @@ describe("how a point stands", () => {
         const [own, other] = each.includes("not_counted")
           ? (["not_counted", "not_counted"] as const)
           : each;
-        expect(blindTestStandings(result, given)).toEqual({
+        expect(blindTestStandings(result, onSkill(given))).toEqual({
           withSkill: own,
           withoutSkill: other,
         });
@@ -177,7 +189,7 @@ describe("how a point stands", () => {
         ...pointResult({ withSkill, withoutSkill: "missed", cause: null }, 0),
         withoutSkill: null,
       };
-      expect(blindTestStandings(alone, given)).toEqual({
+      expect(blindTestStandings(alone, onSkill(given))).toEqual({
         withSkill: expected[withSkill],
         withoutSkill: null,
       });
@@ -199,7 +211,7 @@ describe("how a point stands", () => {
       );
       const reached = new Set(
         SKILL_BLIND_TEST_DECISIONS.map(
-          (view) => blindTestStandings(given, view).withSkill,
+          (view) => blindTestStandings(given, onSkill(view)).withSkill,
         ),
       );
       expect(reached).toContain("found");
@@ -216,7 +228,7 @@ describe("how a point stands", () => {
       },
       0,
     );
-    expect(blindTestStandings(absent, "found")).toEqual({
+    expect(blindTestStandings(absent, onSkill("found"))).toEqual({
       withSkill: "found",
       withoutSkill: "not_found",
     });
@@ -224,11 +236,142 @@ describe("how a point stands", () => {
       null,
       ...SKILL_BLIND_TEST_DECISIONS.filter((view) => view !== "found"),
     ]) {
-      expect(blindTestStandings(absent, other)).toEqual({
+      expect(blindTestStandings(absent, onSkill(other))).toEqual({
         withSkill: "not_counted",
         withoutSkill: "not_counted",
       });
     }
+  });
+});
+
+describe("a correction of the answer without the skill", () => {
+  const plainKey = (pointId: string) =>
+    blindTestDecisionKey({ answer: "withoutSkill", pointId });
+  const points = [
+    pointResult({ withSkill: "found", withoutSkill: "found", cause: null }, 0),
+    pointResult(
+      { withSkill: "missed", withoutSkill: "undecided", cause: null },
+      1,
+    ),
+    pointResult({ withSkill: "found", withoutSkill: "missed", cause: null }, 2),
+  ];
+
+  test.each([
+    ["no correction", {}, { total: 3, withSkill: 2, withoutSkill: 1 }],
+    [
+      "the plain answer lacks a point",
+      { [plainKey("p1")]: "missed" },
+      { total: 3, withSkill: 2, withoutSkill: 0 },
+    ],
+    [
+      "the plain answer has a point",
+      { [plainKey("p2")]: "found" },
+      { total: 3, withSkill: 2, withoutSkill: 2 },
+    ],
+    [
+      "the answer with the skill has it",
+      { p2: "found" },
+      { total: 3, withSkill: 3, withoutSkill: 1 },
+    ],
+    [
+      "both answers have it",
+      { p2: "found", [plainKey("p2")]: "found" },
+      { total: 3, withSkill: 3, withoutSkill: 2 },
+    ],
+    [
+      "both answers lack it",
+      { p1: "missed", [plainKey("p1")]: "missed" },
+      { total: 3, withSkill: 1, withoutSkill: 0 },
+    ],
+    [
+      "each answer on its own point",
+      { p2: "found", [plainKey("p1")]: "missed" },
+      { total: 3, withSkill: 3, withoutSkill: 0 },
+    ],
+  ] satisfies [
+    string,
+    Record<string, SkillBlindTestDecision>,
+    ReturnType<typeof blindTestScore>,
+  ][])("%s", (_name, decisions, expected) => {
+    expect(blindTestScore(points, decisions)).toEqual(expected);
+  });
+
+  test("a wrong outcome turns the corrected verdict, not the first one", () => {
+    // Corrected to agree with the wrong outcome, the plain answer is wrong.
+    expect(
+      blindTestScore(points, {
+        p3: "outcome_wrong",
+        [plainKey("p3")]: "found",
+      }),
+    ).toEqual({ total: 3, withSkill: 1, withoutSkill: 1 });
+    // An unclear answer cannot be held against anything until the author
+    // says what it holds.
+    expect(blindTestScore(points, { p2: "outcome_wrong" }).total).toBe(2);
+    expect(
+      blindTestScore(points, {
+        p2: "outcome_wrong",
+        [plainKey("p2")]: "missed",
+      }),
+    ).toEqual({ total: 3, withSkill: 3, withoutSkill: 2 });
+  });
+
+  test("a point the documents lack counts once either answer has it", () => {
+    const absent = pointResult(
+      { withSkill: "missed", withoutSkill: "missed", cause: NOT_IN_DOCUMENTS },
+      0,
+    );
+    expect(blindTestScore([absent], { [plainKey("p1")]: "found" })).toEqual({
+      total: 1,
+      withSkill: 0,
+      withoutSkill: 1,
+    });
+    expect(blindTestScore([absent], { [plainKey("p1")]: "missed" }).total).toBe(
+      0,
+    );
+  });
+
+  test("without a plain run there is nothing to correct", () => {
+    const alone = points.map((result) => ({ ...result, withoutSkill: null }));
+    expect(blindTestScore(alone, { [plainKey("p1")]: "missed" })).toEqual(
+      blindTestScore(alone, {}),
+    );
+  });
+
+  test("api-contract.skill-blind-test.plain-correction-is-its-verdict", () => {
+    assertProperty(
+      "api-contract.skill-blind-test.plain-correction-is-its-verdict",
+      fc.property(
+        results,
+        fc.option(decision, { nil: null }),
+        fc.constantFrom(...SKILL_BLIND_TEST_ANSWER_DECISIONS),
+        fc.nat(),
+        (given, onPoint, corrected, seed) => {
+          const index = seed % given.length;
+          const target = given[index];
+          if (target?.cause?.type === "fact_not_in_documents") {
+            return;
+          }
+          const pointId = `p${String(index + 1)}`;
+          const views: Record<string, SkillBlindTestDecision> =
+            onPoint === null ? {} : { [pointId]: onPoint };
+          expect(
+            blindTestScore(given, { ...views, [plainKey(pointId)]: corrected }),
+          ).toEqual(
+            blindTestScore(
+              given.map((result, at) =>
+                at === index
+                  ? {
+                      ...result,
+                      withoutSkill: { verdict: corrected, quote: null },
+                    }
+                  : result,
+              ),
+              views,
+            ),
+          );
+        },
+      ),
+    );
   });
 });
 
@@ -317,8 +460,8 @@ describe("the score of a blind test", () => {
             counted: standing === "not_counted" ? 0 : 1,
             found: standing === "found" ? 1 : 0,
           });
-          const taken = blindTestStandings(target, chosen);
-          const earlierStandings = blindTestStandings(target, null);
+          const taken = blindTestStandings(target, onSkill(chosen));
+          const earlierStandings = blindTestStandings(target, onSkill(null));
           const from = weight(earlierStandings.withSkill);
           const to = weight(taken.withSkill);
           expect(taken.withoutSkill === "not_counted").toBe(

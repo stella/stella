@@ -15,10 +15,12 @@ import {
   BACKGROUND_ACTION_KIND,
   QUEUED_ACTION_KIND,
 } from "../apps/api/src/lib/rate-limit/action-kinds";
+import { NAMED_WINDOWS } from "../apps/desktop/src/mainview/named-windows";
 import {
   CORE_WORKFLOW,
   REQUIRED_EVIDENCE,
 } from "../apps/web/e2e/core/workflows";
+import { MOBILE_REDIRECT_SCHEMES } from "../packages/api-contract/src/mobile-client";
 import {
   isObjectLiteralProperty,
   locator,
@@ -26,11 +28,8 @@ import {
   staticPropertyName,
   walk,
 } from "../packages/scripts/src/syntax-tree";
-import {
-  registeredWorkflow,
-  workflowTest,
-  writeCapabilities,
-} from "./workflow-evidence";
+import { writeCapabilities } from "./capability-document";
+import { registeredWorkflow, workflowTest } from "./workflow-evidence";
 
 const root = nodePath.resolve(import.meta.dir, "..");
 const read = (file: string) =>
@@ -42,7 +41,7 @@ const files = (pattern: string) =>
 
 const reference = "packages/cli/src/generated/tool-reference.json";
 const settings = "apps/desktop/src/mainview/settings-pages.ts";
-const windows = "apps/desktop/src/mainview/main.tsx";
+const windows = "apps/desktop/src/mainview/named-windows.ts";
 const coverage = "docs/capability-coverage.md";
 
 export const writeInventory = (
@@ -178,7 +177,50 @@ const modelActionReport = (
   return lines;
 };
 
-const inventory = (details: boolean) => {
+// Bind only explicit top-level openLink commands. A screen reached through
+// taps, or a storage test for the same feature, is not a direct device entry.
+export const expoInventory = (
+  screens: readonly string[],
+  flows: readonly string[],
+  source: (file: string) => string,
+) => {
+  const prefix = `${MOBILE_REDIRECT_SCHEMES.development}://`;
+  const links = new Map<string, Set<string>>();
+  const flow = v.tuple([v.unknown(), v.array(v.unknown())]);
+  const command = v.object({ openLink: v.string() });
+  for (const file of flows) {
+    const [, steps] = v.parse(flow, Bun.YAML.parse(source(file)));
+    for (const step of steps) {
+      if (!v.is(command, step) || !step.openLink.startsWith(`${prefix}/`)) {
+        continue;
+      }
+      const [path = ""] = step.openLink.slice(prefix.length).split(/[?#]/u, 1);
+      const route = path
+        .split("/")
+        .map((part) =>
+          part.startsWith("${") && part.endsWith("}") ? ":param" : part,
+        )
+        .join("/");
+      const entries = links.get(route) ?? new Set<string>();
+      entries.add(file);
+      links.set(route, entries);
+    }
+  }
+  return screens.map((screen) => {
+    const route = screen
+      .replace(/^apps\/mobile\/src\/app/u, "")
+      .replace(/(?:\/index)?\.tsx$/u, "")
+      .split("/")
+      .filter((part) => !(part.startsWith("(") && part.endsWith(")")))
+      .map((part) =>
+        part.startsWith("[") && part.endsWith("]") ? ":param" : part,
+      )
+      .join("/");
+    return { screen, flows: [...(links.get(route || "/") ?? [])] };
+  });
+};
+
+export const workflowInventory = (details: boolean) => {
   const lines = [
     "# Workflow inventory",
     "Source references only. Missing bindings can have other tests. No test results are inferred.",
@@ -223,7 +265,7 @@ const inventory = (details: boolean) => {
       REQUIRED_EVIDENCE[tag].join(" → "),
     ].join(" | ");
   });
-  section("Browser outcomes · apps/web/e2e/core/workflows.ts", core);
+  section("Browser outcomes · apps/web/e2e/core/areas", core);
   lines.push(
     `${String(
       specs.length,
@@ -257,14 +299,21 @@ const inventory = (details: boolean) => {
     ),
   ]);
 
-  section(
-    "Expo screens · apps/mobile/src/app",
+  const expo = expoInventory(
     files("apps/mobile/src/app/**/*.tsx").filter(
       (file) => !/\/(?:_layout|\+[^/]+)\.tsx$/u.test(file),
     ),
+    files("apps/mobile/.maestro/**/*.{yaml,yml}"),
+    read,
+  );
+  section(
+    "Expo screens · apps/mobile/src/app",
+    expo.map(({ screen, flows }) =>
+      [screen, flows.join(", ") || "no direct Maestro link"].join(" | "),
+    ),
   );
   lines.push(
-    "No per-screen workflow bindings. Architecture checks live in apps/mobile/src/architecture.test.ts.",
+    `${String(expo.filter(({ flows }) => flows.length).length)} screens have a direct Maestro link. Architecture checks live in apps/mobile/src/architecture.test.ts.`,
   );
   const pages =
     read(settings)
@@ -278,14 +327,9 @@ const inventory = (details: boolean) => {
       (match) => match.at(1) ?? panic("Missing inventory capture"),
     ),
   );
-  section(
-    `Desktop named window branches · ${windows}`,
-    [...read(windows).matchAll(/windowLabel === "([^"]+)"/gu)].map(
-      (match) => match.at(1) ?? panic("Missing inventory capture"),
-    ),
-  );
+  section(`Desktop named windows · ${windows}`, [...NAMED_WINDOWS]);
   lines.push(
-    `The default App window is separate. ${String(
+    `The Settings window is separate. ${String(
       files("apps/desktop/tests/browser/**/*.spec.ts").length,
     )} desktop browser specs. apps/desktop/tests/settings-navigation.dom.test.tsx covers navigation, not each operation.`,
   );
@@ -370,5 +414,5 @@ if (import.meta.main) {
   if (!Bun.argv.includes("--report")) {
     panic("Usage: bun scripts/workflow-inventory.ts --report [--details]");
   }
-  process.stdout.write(inventory(Bun.argv.includes("--details")));
+  process.stdout.write(workflowInventory(Bun.argv.includes("--details")));
 }

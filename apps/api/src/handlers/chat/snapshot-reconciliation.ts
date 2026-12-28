@@ -578,6 +578,11 @@ export class SnapshotPartReconciler {
     ) {
       return after;
     }
+    // A sub-agent's text belongs to its own messages, inside the `subagent`
+    // part: it adds nothing to the text of the message around it.
+    if ("subagentRunId" in chunk) {
+      return after;
+    }
     const kind =
       chunk.type === EventType.TEXT_MESSAGE_CONTENT ? "text" : "thinking";
     const content = (parts: UIMessage["parts"]) =>

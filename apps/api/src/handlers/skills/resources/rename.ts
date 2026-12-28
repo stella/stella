@@ -10,6 +10,7 @@ import {
 
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
   isSkillFileTree,
   isSkillText,
@@ -17,6 +18,7 @@ import {
 } from "@/api/lib/agent-skills/file-changes";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
 import { RESOURCE_PATH_MAX_CHARS } from "@/api/lib/agent-skills/resource-path";
+import { auditEachFile } from "@/api/lib/agent-skills/skill-folder-write";
 import { writeSavedSkillPackage } from "@/api/lib/agent-skills/skill-package-store";
 import {
   buildPackage,
@@ -25,11 +27,9 @@ import {
 } from "@/api/lib/agent-skills/skill-snapshot";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 
 const renameSkillResourceParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -48,9 +48,12 @@ const pathSchema = v.pipe(
 );
 const moveFields = { oldPath: pathSchema, newPath: pathSchema };
 const renameSkillResourceBodySchema = v.union([
-  v.strictObject({ expectedUpdatedAt: expectedUpdatedAtSchema, ...moveFields }),
   v.strictObject({
-    expectedUpdatedAt: expectedUpdatedAtSchema,
+    expectedCopyVersion: expectedCopyVersionSchema,
+    ...moveFields,
+  }),
+  v.strictObject({
+    expectedCopyVersion: expectedCopyVersionSchema,
     moves: v.pipe(
       v.array(v.strictObject(moveFields)),
       v.minLength(1),
@@ -63,7 +66,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
+    "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. " +
     "Move one resource from oldPath to newPath or supply moves for an atomic batch. " +
     "Updates Markdown references in the skill. Destinations must be unused. Bundled skills are read-only.",
   permissions: { agentSkill: ["update"] },
@@ -81,7 +84,7 @@ const config = {
 const collision = () =>
   new HandlerError({
     status: 409,
-    code: "conflict",
+    code: SKILL_RESOURCE_REFUSAL_CODE.pathTaken,
     message: "File already exists",
   });
 
@@ -117,7 +120,7 @@ const renameSkillResource = createSafeRootHandler(
     }
 
     const access = {
-      expectedUpdatedAt: body.expectedUpdatedAt,
+      expectedCopyVersion: body.expectedCopyVersion,
       memberRole,
       organizationId: session.activeOrganizationId,
       safeDb,
@@ -133,6 +136,7 @@ const renameSkillResource = createSafeRootHandler(
         ...access,
         // The response carries the first moved file's text.
         originalTextOf: requested.slice(0, 1).map(({ oldPath }) => oldPath),
+        state: "draft",
       }),
     );
 
@@ -144,7 +148,7 @@ const renameSkillResource = createSafeRootHandler(
         return Result.err(
           new HandlerError({
             status: 404,
-            code: "not_found",
+            code: SKILL_RESOURCE_REFUSAL_CODE.notFound,
             message: "Resource not found",
           }),
         );
@@ -164,13 +168,20 @@ const renameSkillResource = createSafeRootHandler(
       moveSkillFiles({
         files: snapshot.files,
         moves,
-        expectedUpdatedAt: body.expectedUpdatedAt,
+        expectedCopyVersion: body.expectedCopyVersion,
       }),
     );
     const relinked = fileChanges.some(
       ({ path, content }) => content !== files.get(path)?.content,
     );
     const changes = yield* buildPackage(snapshot, fileChanges);
+    const recordMoves = auditEachFile(
+      recordAuditEvent,
+      moved.map(({ oldPath, path }) => ({
+        changes: { resource: { old: { path: oldPath }, new: { path } } },
+        metadata: { slug: skill.slug, oldPath, newPath: path },
+      })),
+    );
     const result = yield* Result.await(
       writeSavedSkillPackage({
         ...access,
@@ -182,23 +193,12 @@ const renameSkillResource = createSafeRootHandler(
           })),
         },
         recordAuditEvent: async (tx, event) => {
-          // The move records below say all a plain move did; the package
-          // record adds which files took new links.
+          // The move records say all a plain move did; the package record
+          // adds which files took new links.
           if (relinked) {
             await recordAuditEvent(tx, event);
           }
-          await recordAuditEvent(
-            tx,
-            moved.map(({ oldPath, path }) => ({
-              action: AUDIT_ACTION.UPDATE,
-              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-              resourceId: params.skillId,
-              changes: {
-                resource: { old: { path: oldPath }, new: { path } },
-              },
-              metadata: { slug: skill.slug, oldPath, newPath: path },
-            })),
-          );
+          await recordMoves(tx, event);
         },
       }),
     );
@@ -221,7 +221,7 @@ const renameSkillResource = createSafeRootHandler(
       rewritten.find(({ path }) => path === first.path)?.content ??
       original.content;
     return Result.ok({
-      updatedAt: outcome.updatedAt,
+      copyVersion: outcome.copyVersion,
       id: first.id,
       skillId: params.skillId,
       path: first.path,

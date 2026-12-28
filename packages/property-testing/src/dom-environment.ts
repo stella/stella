@@ -3,12 +3,16 @@ import { panic } from "better-result";
 import { createRequire } from "node:module";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 
+/** What a task returns is its rest, when that is a function. */
+type ReactTask = (didTimeout: boolean) => unknown;
+
 type ReactScheduler = {
   unstable_IdlePriority: number;
   unstable_NormalPriority: number;
   unstable_scheduleCallback: (
     priority: number,
-    callback: () => void,
+    callback: ReactTask,
+    options?: { delay: number },
   ) => unknown;
 };
 
@@ -80,6 +84,57 @@ export const drainReactScheduler = async (): Promise<void> => {
     }
     previous = next;
   }
+};
+
+/** Longer than the turn Testing Library yields after a wait has ended. */
+const LATE_REACT_WORK_US = 25_000;
+
+/**
+ * The time this process has worked, in microseconds. Bun's fake timers also
+ * replace `Bun.nanoseconds`, `performance.now` and `process.hrtime`, which
+ * start again at zero under them; this one goes on. A process whose scheduler
+ * holds late work is never idle, so it does not stand still either.
+ */
+const workedMicroseconds = (): number => {
+  const { system, user } = process.cpuUsage();
+  return system + user;
+};
+
+/**
+ * Lets React's scheduled work, effects among it, run a little later than React
+ * asks for. A page shows a state before its effects have run, and how long that
+ * lasts depends on the machine; a test that reads what an effect records
+ * without waiting for it passes only while it is short. React DOM takes the
+ * scheduler's function when it is first loaded, so this runs in a preload.
+ *
+ * A task that is not due hands itself back to the scheduler. The scheduler's
+ * own `delay` waits on a timer: one started under fake timers is gone with
+ * them, and the scheduler then waits for it for good.
+ */
+export const delayReactWork = (): void => {
+  const scheduler = loadReactScheduler();
+  const schedule = scheduler.unstable_scheduleCallback;
+  scheduler.unstable_scheduleCallback = (priority, callback, options) => {
+    const due = workedMicroseconds() + LATE_REACT_WORK_US;
+    const whenDue: ReactTask = (didTimeout) =>
+      workedMicroseconds() < due ? whenDue : callback(didTimeout);
+    return schedule(priority, whenDue, options);
+  };
+};
+
+/**
+ * Install the happy-dom globals, keeping the runtime's own `queueMicrotask`.
+ * React DOM takes that function once, when it is first loaded, and schedules
+ * every update outside act() with it. A window's version does nothing once
+ * the window has closed, so a file evaluated again under a new window
+ * (`--rerun-each`) would wait for renders that never come.
+ */
+export const registerDomEnvironment = (
+  ...options: Parameters<typeof GlobalRegistrator.register>
+): void => {
+  const runtimeQueueMicrotask = globalThis.queueMicrotask;
+  GlobalRegistrator.register(...options);
+  globalThis.queueMicrotask = runtimeQueueMicrotask;
 };
 
 /**

@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { assertProperty } from "@stll/property-testing";
+
+import { toSafeId } from "@/api/lib/branded-types";
 import {
   CHAT_REF_ENCODING,
   CHAT_REF_INPUT_STATE,
   isChatRefContext,
   isChatRefEncoding,
+  joinChatRefContexts,
   resolveChatRefInputState,
 } from "@/api/lib/chat/ref-token";
+import type { ChatRefContext } from "@/api/lib/chat/ref-token";
 
 describe("chat ref encoding validation", () => {
   test("accepts every encoding declared by the source-of-truth map", () => {
@@ -86,5 +93,84 @@ describe("chat ref encoding validation", () => {
         refs: [{ kind: "source", ref: "src_1", href: "#stella-source=bogus" }],
       }),
     ).toBe(false);
+  });
+});
+
+describe("the ref context of an answer several runs wrote", () => {
+  const matters = [
+    "01a0df7d-c93a-7105-99f9-c66cf1b14d01",
+    "01a0df7d-c93a-7105-99f9-c66cf1b14d02",
+    "01a0df7d-c93a-7105-99f9-c66cf1b14d03",
+    "01a0df7d-c93a-7105-99f9-c66cf1b14d04",
+  ].map((id) =>
+    resourceRef({
+      type: RESOURCE_TYPE.WORKSPACE,
+      id: toSafeId<"workspace">(id),
+    }),
+  );
+
+  /** The matters a run read; undefined when it stored no context. */
+  const read = fc.option(fc.subarray(matters), { nil: undefined });
+  /** One run: what it read, and whether it wrote the stored parts. */
+  const run = fc.record({ producedParts: fc.boolean(), read });
+
+  const contextOf = (
+    index: number,
+    workspaceScope: ChatRefContext["workspaceScope"] | undefined,
+  ): ChatRefContext | undefined =>
+    workspaceScope === undefined
+      ? undefined
+      : {
+          version: 2,
+          entities: [],
+          refs: matters.slice(0, 1).map((workspace) => ({
+            kind: "matter",
+            ref: `mat_${index}`,
+            workspace,
+          })),
+          unresolvedInputs: [
+            {
+              kind: "matter",
+              param: "matter_id",
+              ref: `mat_${index}`,
+              toolCallId: `call-${index}`,
+            },
+          ],
+          workspaceScope,
+        };
+
+  test("a continued answer names each matter its runs read once", () => {
+    assertProperty(
+      "a continued answer names each matter its runs read once",
+      fc.property(read, fc.array(run, { maxLength: 5 }), (first, later) => {
+        let ofParts = contextOf(0, first);
+        let stored = ofParts;
+        for (const [index, { producedParts, read: scope }] of later.entries()) {
+          const own = contextOf(index + 1, scope);
+          stored = producedParts
+            ? joinChatRefContexts({ ofParts: own, other: stored })
+            : joinChatRefContexts({ ofParts: stored, other: own });
+          ofParts = producedParts ? own : ofParts;
+        }
+
+        const scopes = [first, ...later.map((entry) => entry.read)].flatMap(
+          (scope) => (scope === undefined ? [] : [scope]),
+        );
+        if (scopes.length === 0) {
+          expect(stored).toBeUndefined();
+          return;
+        }
+        expect(stored?.workspaceScope.map(({ id }) => id).toSorted()).toEqual(
+          [...new Set(scopes.flat().map(({ id }) => id))].toSorted(),
+        );
+        // What says how to read the stored parts came with those parts;
+        // parts that came without it claim no refs.
+        expect({ ...stored, workspaceScope: [] }).toEqual({
+          ...(ofParts ?? { version: 1, entities: [], unresolvedInputs: [] }),
+          workspaceScope: [],
+        });
+        expect(isChatRefContext(stored)).toBe(true);
+      }),
+    );
   });
 });

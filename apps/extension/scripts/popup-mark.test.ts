@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { EXTENSION_ICONS } from "../wxt.config";
+import { EXTENSION_ICONS } from "./manifest";
 
 test("the popup mark is the extension's own icon", async () => {
   const popup = await Bun.file(

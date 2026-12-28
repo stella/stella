@@ -1,64 +1,30 @@
-import { Result } from "better-result";
-
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
 import { timeEntryAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
+import { escapeCSV } from "@stll/spreadsheet/csv";
 
-import { entityContextId } from "@/api/db/entity-feature-policies";
-import { allOf } from "@/api/db/predicates";
-import { timeEntries } from "@/api/db/schema";
 import {
-  loadTimekeeperNames,
-  timeEntryExportConditions,
+  deliverTimeEntryExport,
+  readTimeEntryExport,
   timeEntryExportQuerySchema,
 } from "@/api/handlers/time-entries/export-query";
-import type { TimeEntryExportHandlerProps } from "@/api/handlers/time-entries/export-query";
+import type {
+  TimeEntryExportData,
+  TimeEntryExportFile,
+  TimeEntryExportHandlerProps,
+} from "@/api/handlers/time-entries/export-query";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { exportAmountText } from "@/api/lib/billing/export-amount";
-import { escapeCSV } from "@/api/lib/csv";
-import { LIMITS } from "@/api/lib/limits";
 
-export const exportCsvHandler = async ({
-  scopedDb,
+type RenderTimeEntryCsvOptions = Pick<TimeEntryExportData, "rows" | "userMap"> &
+  Pick<TimeEntryExportHandlerProps, "workspaceId">;
+
+const renderTimeEntryCsv = ({
+  rows,
+  userMap,
   workspaceId,
-  organizationId,
-  query,
-}: TimeEntryExportHandlerProps) => {
-  const conditions = timeEntryExportConditions({ workspaceId, query });
-
-  const rows = await scopedDb((tx) =>
-    tx
-      .select({
-        id: timeEntries.id,
-        activityGroup: timeEntries.activityGroup,
-        userId: timeEntries.userId,
-        workItemId: entityContextId(timeEntries.workItemId),
-        dateWorked: timeEntries.dateWorked,
-        durationMinutes: timeEntries.durationMinutes,
-        billedMinutes: timeEntries.billedMinutes,
-        rateAtEntry: timeEntries.rateAtEntry,
-        noCharge: timeEntries.noCharge,
-        currency: timeEntries.currency,
-        narrative: timeEntries.narrative,
-        invoiceNarrative: timeEntries.invoiceNarrative,
-        billable: timeEntries.billable,
-        status: timeEntries.status,
-        taskCode: timeEntries.taskCode,
-        activityCode: timeEntries.activityCode,
-      })
-      .from(timeEntries)
-      .where(allOf(conditions))
-      .orderBy(timeEntries.dateWorked)
-      .limit(LIMITS.exportRowLimit),
-  );
-
-  const userMap = await loadTimekeeperNames({
-    scopedDb,
-    organizationId,
-    rows,
-  });
-
+}: RenderTimeEntryCsvOptions): string => {
   const headers = [
     "Date",
     "User",
@@ -107,18 +73,31 @@ export const exportCsvHandler = async ({
   return csvRows.join("\n");
 };
 
+export const exportCsvHandler = async (props: TimeEntryExportHandlerProps) =>
+  (await readTimeEntryExport(props)).map(
+    ({ rows, userMap }): TimeEntryExportFile<string> => ({
+      body: renderTimeEntryCsv({
+        rows,
+        userMap,
+        workspaceId: props.workspaceId,
+      }),
+      entryCount: rows.length,
+    }),
+  );
+
 const config = {
-  effect: "unverified",
+  effect: "write",
   moneyResponse: moneyExportSchema,
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
+  contentDelivery: { type: "audited" },
   featureAccess: { featureId: "time-billing", type: "required" },
   description:
-    "Export a matter's client time entries as CSV text, one row per entry with " +
+    "Export all of a matter's client time entries as CSV text, one row per entry with " +
     "date, timekeeper name, activity group, work item, minutes, rate, amount, billable flag, " +
     "status, task and activity codes, and narratives. Filter by date-worked " +
     "range, status, and work item. Unlike the LEDES export this includes " +
-    "non-billable and written-off entries; the row count is capped.",
+    "non-billable and written-off entries.",
   permissions: withBillingRead({ timeEntry: ["approve"] }),
   mcp: {
     type: "capability",
@@ -132,20 +111,20 @@ const config = {
 
 const exportCsv = createSafeHandler(
   config,
-  async function* ({ query, scopedDb, session, workspaceId }) {
-    const response = yield* Result.await(
-      Result.tryPromise(
-        async () =>
-          await exportCsvHandler({
-            workspaceId,
-            organizationId: session.activeOrganizationId,
-            query,
-            scopedDb,
-          }),
-      ),
-    );
-
-    return Result.ok(response);
+  async function* ({ query, recordAuditEvent, safeDb, session, workspaceId }) {
+    return yield* deliverTimeEntryExport({
+      safeDb,
+      recordAuditEvent,
+      workspaceId,
+      format: "csv",
+      buildFile: async () =>
+        await exportCsvHandler({
+          workspaceId,
+          organizationId: session.activeOrganizationId,
+          query,
+          safeDb,
+        }),
+    });
   },
 );
 

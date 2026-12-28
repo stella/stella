@@ -11,6 +11,7 @@ import {
   agentSkills,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import getSkill from "@/api/handlers/skills/get";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import {
@@ -534,7 +535,7 @@ describe("bound agent skill RLS", () => {
         throw new TypeError("expected the bound skill row");
       }
       // The outsider works in wsA2 and reaches only that matter.
-      const outsiderDb = asTestRaw<SafeDb>(
+      const outsiderDb = asTestRaw<SnapshotSafeDb>(
         createSafeDb(testDb, [ids.wsA2], ids.orgA, ids.userA2),
       );
       const matterScope = await resolveSkillBindingScope({
@@ -639,6 +640,7 @@ describe("bound agent skill RLS", () => {
         ...skillHandlerContext<Parameters<typeof getSkill.handler>[0]>({
           organizationId: ids.orgA,
           params: { skillId },
+          query: { state: "published" },
           role: "member",
           testDb,
           userId: ids.userA2,

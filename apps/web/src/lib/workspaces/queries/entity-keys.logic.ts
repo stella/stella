@@ -26,6 +26,7 @@ const ENTITY_READ_SPAN = {
   "docx-suggestions": "own",
   "sharepoint-link": "own",
   "sharepoint-conflicts": "own",
+  "hidden-text": "own",
   similar: "many",
 } as const satisfies Record<string, "own" | "many">;
 

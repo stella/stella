@@ -1,0 +1,14 @@
+{
+  "dataRoomImport": {
+    "archiveLimit": "ZIP arhīva ierobežojums pirms un pēc atspiešanas ir {size} MB un {entries} ieraksti. Atspiediet arhīvu un izvēlieties mapi.",
+    "description": "Izvēlieties ZIP arhīvu vai mapi. Mapju struktūra tiks saglabāta. Pirms augšupielādes varat salīdzināt failu ceļus ar sarakstu.",
+    "failed": "Neizdevās nolasīt atlasīto saturu. Izvēlieties citu failu vai mapi.",
+    "index": "Pārbaudīt sarakstu (CSV, XLSX)",
+    "indexLimit": "Izvēlieties sarakstu, kura lielums nepārsniedz {size} MB un kurā ir līdz 10 000 datu rindu.",
+    "matches": "Saraksta rindas, kas atbilst tieši vienam failam: {matched} no {total}",
+    "repeated": "Atkārtotas atsauces uz to pašu failu",
+    "title": "Importēt datu telpu",
+    "unlisted": "Sarakstā neiekļautie faili",
+    "unmatched": "Rindas bez viennozīmīgas atbilstības"
+  }
+}

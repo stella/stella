@@ -40,6 +40,7 @@ import {
   type CaseLawIngestionHandle,
   type CaseLawRootHandle,
   enterCaseLawMaintenanceLane,
+  openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { errorTag } from "@/api/lib/errors/utils";
@@ -50,6 +51,7 @@ import {
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import { operatorFlags } from "@/api/scripts/operator-flags";
+import { openScriptStop } from "@/api/scripts/script-stop";
 
 /**
  * Fill in the language versions of EU decisions no stored row holds, one
@@ -344,6 +346,7 @@ const ingestVariantWith = ({
         return { type: "unavailable" };
       }
       await sourceLease.beforeDatabaseMark();
+      signal.throwIfAborted();
       const observationOrder = await allocateSourceObservationOrder({
         leaseToken: sourceLease.leaseToken,
         scopedDb: ingestionDb,
@@ -393,6 +396,15 @@ const listMonthWith =
     });
   };
 
+/** A plan only reads, so it takes no lane. A stop ends either wait. */
+const openSession = async (apply: boolean, signal: AbortSignal) =>
+  apply
+    ? await enterCaseLawMaintenanceLane({ mode: "until-stopped", signal })
+    : {
+        ...(await openCaseLawReadOnlySession({ reads: "paged", signal })),
+        release: async () => await Promise.resolve(),
+      };
+
 type BackfillSessionOptions = {
   publisherGate: RegisteredPublisherGate;
   flags: BackfillFlags;
@@ -400,6 +412,7 @@ type BackfillSessionOptions = {
   ingestionDb: CaseLawIngestionHandle;
   sourceId: SafeId<"caseLawSource">;
   sourceLease: CaseLawSourceIngestionLease | null;
+  signal: AbortSignal;
 };
 
 const runBackfillSession = async ({
@@ -409,20 +422,19 @@ const runBackfillSession = async ({
   ingestionDb,
   sourceId,
   sourceLease,
+  signal,
 }: BackfillSessionOptions): Promise<number> => {
   const checkpoint = checkpointStore(rootDb);
-  if (flags.apply && flags.restart) {
+  // A stopped run keeps its cursor; the walk below then reports the stop.
+  if (flags.apply && flags.restart && !signal.aborted) {
     await checkpoint.restart();
   }
-  const interruption = new AbortController();
-  process.once("SIGINT", () => interruption.abort());
-  process.once("SIGTERM", () => interruption.abort());
   const ingest = ingestVariantWith({
     publisherGate,
     ingestionDb,
     sourceId,
     sourceLease,
-    signal: interruption.signal,
+    signal,
   });
   const report = await withPublisherRequestRateLimit({
     gateId: "cellar-eu",
@@ -434,8 +446,8 @@ const runBackfillSession = async ({
         apply: flags.apply,
         maxMonths: flags.maxMonths,
         maxIngests: flags.maxIngests,
-        signal: interruption.signal,
-        listMonth: listMonthWith(interruption.signal, publisherGate),
+        signal,
+        listMonth: listMonthWith(signal, publisherGate),
         identityOf: ({ celex, language }) =>
           ecjSourceDocumentId(celex, language.toLowerCase()),
         heldIdentities: heldIdentitiesIn(ingestionDb, sourceId),
@@ -450,7 +462,7 @@ const runBackfillSession = async ({
   console.log(
     JSON.stringify({ mode: flags.apply ? "apply" : "plan", ...report }),
   );
-  return report.status === "held" ? 1 : 0;
+  return report.status === "held" || report.status === "aborted" ? 1 : 0;
 };
 
 export const runEuEcjLanguageBackfill = async (
@@ -465,8 +477,11 @@ export const runEuEcjLanguageBackfill = async (
   if (typeof flags === "number") {
     return flags;
   }
-  const lane = await enterCaseLawMaintenanceLane();
-  const { rootDb, ingestionDb } = lane;
+  using stop = openScriptStop(process, ["SIGINT", "SIGTERM"]);
+  const { rootDb, ingestionDb, release } = await openSession(
+    flags.apply,
+    stop.signal,
+  );
   try {
     const source = (
       await ingestionDb((tx) =>
@@ -493,6 +508,7 @@ export const runEuEcjLanguageBackfill = async (
         ingestionDb,
         sourceId: source.id,
         sourceLease,
+        signal: stop.signal,
       });
     };
     if (!flags.apply) {
@@ -510,6 +526,6 @@ export const runEuEcjLanguageBackfill = async (
     }
     return exit;
   } finally {
-    await lane.release();
+    await release();
   }
 };

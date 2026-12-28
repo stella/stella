@@ -72,6 +72,8 @@ const FIELDS: Record<
       })
       .map((authors) => used(authors, { authors })),
     fc.constantFrom(
+      used(["Jana \u202EVymyšlená\u202C"], { authors: ["Jana Vymyšlená"] }),
+      reported(["\u202E\u202C"], { authors: [] }),
       reported(null, { authors: [] }),
       reported(["Jana Vymyšlená", null], { authors: [] }),
       reported(

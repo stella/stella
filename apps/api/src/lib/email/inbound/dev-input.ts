@@ -25,6 +25,13 @@ const inputSchema = v.object({
     ),
   ),
   "virus-verdict": v.picklist(["pass", "fail", "unavailable"]),
+  "dns-server": v.optional(
+    v.pipe(
+      v.string(),
+      v.regex(/^127\.0\.0\.1:\d{1,5}$/u),
+      v.check((value) => URL.canParse(`udp://${value}`)),
+    ),
+  ),
 });
 
 export const parseInboundDevInput = (args: string[]) => {
@@ -42,6 +49,7 @@ export const parseInboundDevInput = (args: string[]) => {
           helo: { type: "string" },
           "inbound-domain": { type: "string" },
           "virus-verdict": { type: "string" },
+          "dns-server": { type: "string" },
         },
       }),
     catch: () =>
@@ -63,6 +71,7 @@ export const parseInboundDevInput = (args: string[]) => {
     file: input.file,
     inboundDomain: input["inbound-domain"],
     scan: input["virus-verdict"],
+    dnsServer: input["dns-server"],
     envelope: {
       mailFrom: input["mail-from"],
       recipients: input["rcpt-to"],

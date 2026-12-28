@@ -280,25 +280,31 @@ fn main() {
     // The persistent clipboard panel owns dismissal at AppKit's key-window
     // lifecycle boundary. Generic framework focus events are not reliable
     // after the runtime NSWindow is converted into this NSPanel subclass.
-    // SAFETY: initialized on the main thread and retained until after close;
-    // disabling release-on-close prevents AppKit consuming that ownership.
-    let panel: Retained<NSWindow> = unsafe {
-      let mut tao_window = ClassBuilder::new(c"StellaTestTaoWindow", NSWindow::class())
+    let tao_window_class = {
+      let mut class = ClassBuilder::new(c"StellaTestTaoWindow", NSWindow::class())
         .expect("test Tao window class must only be registered once");
-      tao_window.add_ivar::<Bool>(c"focusable");
-      let tao_window = tao_window.register();
-      let allocated: *mut AnyObject = msg_send![tao_window, alloc];
-      let panel: *mut NSWindow = msg_send![
-        allocated,
-        initWithContentRect: frame,
-        styleMask: NSWindowStyleMask::Borderless,
-        backing: NSBackingStoreType::Buffered,
-        defer: false,
-      ];
-      let panel = Retained::from_raw(panel).expect("test Tao window must initialize");
-      panel.setReleasedWhenClosed(false);
-      panel
+      class.add_ivar::<Bool>(c"focusable");
+      class.register()
     };
+    let new_tao_window = || -> Retained<NSWindow> {
+      // SAFETY: initialized on the main thread and retained until after close;
+      // disabling release-on-close prevents AppKit consuming that ownership.
+      unsafe {
+        let allocated: *mut AnyObject = msg_send![tao_window_class, alloc];
+        let window: *mut NSWindow = msg_send![
+          allocated,
+          initWithContentRect: frame,
+          styleMask: NSWindowStyleMask::Borderless,
+          backing: NSBackingStoreType::Buffered,
+          defer: false,
+        ];
+        let window =
+          Retained::from_raw(window).expect("test Tao window must initialize");
+        window.setReleasedWhenClosed(false);
+        window
+      }
+    };
+    let panel = new_tao_window();
     let original_panel_class = panel.class();
     assert!(!class_layouts_match(
       NSWindow::class(),
@@ -388,6 +394,66 @@ fn main() {
 
     // Each park above gave up key status on the app's request.
     assert_eq!(deactivations.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    // A window whose page loads ahead of its first open is parked without ever
+    // having been shown: on screen for WebKit, which would suspend its page
+    // otherwise, and unnoticed by the person. As in production its webview sits
+    // in a plain content view and becomes first responder once it is parked.
+    let ready = new_tao_window();
+    let ready_content = objc2_app_kit::NSView::initWithFrame(
+      objc2_app_kit::NSView::alloc(main_thread),
+      frame,
+    );
+    // SAFETY: the configuration and webview are initialized and retained on
+    // the main thread. The empty webview never loads a URL or user data.
+    let ready_webview = unsafe {
+      let configuration = WKWebViewConfiguration::new(main_thread);
+      WKWebView::initWithFrame_configuration(
+        WKWebView::alloc(main_thread),
+        frame,
+        &configuration,
+      )
+    };
+    ready_content.addSubview(&ready_webview);
+    ready.setContentView(Some(&ready_content));
+    present_panel(&panel);
+    assert!(!ready.isVisible());
+    let was_active = application.isActive();
+
+    assert!(park_unshown_panel(&ready));
+
+    assert!(ready.isVisible());
+    assert!(!panel_presented(&ready));
+    assert_eq!(ready.alphaValue(), 0.0);
+    assert!(ready.ignoresMouseEvents());
+    assert!(!ready.isKeyWindow());
+    assert!(panel.isKeyWindow(), "parking must not take the keyboard");
+    ready.makeKeyWindow();
+    assert!(
+      !ready.canBecomeKeyWindow() && !ready.isKeyWindow() && panel.isKeyWindow(),
+      "a window nobody can see must refuse the keyboard"
+    );
+    assert_eq!(application.isActive(), was_active);
+    assert!(ready.makeFirstResponder(Some(&ready_webview)));
+    assert!(panel.isKeyWindow());
+
+    // Its first open is then the same as any later one.
+    park_panel(&panel);
+    present_panel(&ready);
+    assert!(ready.canBecomeKeyWindow());
+    assert!(ready.isKeyWindow());
+    assert!(panel_presented(&ready));
+    assert!(std::ptr::eq::<objc2_app_kit::NSResponder>(
+      ready.firstResponder().as_deref().unwrap(),
+      &***ready_webview,
+    ));
+    park_panel(&ready);
+    assert!(!ready.canBecomeKeyWindow());
+    assert_eq!(deactivations.load(std::sync::atomic::Ordering::SeqCst), 1);
+    ready.close();
+    // Outlives the pool for the same reason as the panel below.
+    std::mem::forget(ready_webview);
+    std::mem::forget(ready);
 
     // The editor is an ordinary window that activates the app: WebKit draws
     // the caret and focus ring only in the active app's key window, and a

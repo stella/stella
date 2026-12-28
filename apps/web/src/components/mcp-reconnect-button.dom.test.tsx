@@ -137,6 +137,7 @@ test("composer notice reads only mounted editors across their lifecycle", async 
         readOnlyExposedToolNames: [],
         status: "needs_approval",
         enabled: true,
+        suppliesTools: false,
         scope: null,
         expiresAt: null,
         lastUsedAt: null,

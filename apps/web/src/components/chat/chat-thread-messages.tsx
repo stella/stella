@@ -1,4 +1,12 @@
-import { createContext, memo, use, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  memo,
+  use,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 
 import { panic } from "better-result";
@@ -95,8 +103,10 @@ import {
   ChevronRightIcon,
   CircleDashedIcon,
   ClockIcon,
+  EllipsisIcon,
   PaperclipIcon,
   RotateCcwIcon,
+  XIcon,
 } from "@stll/ui/icons";
 import { StatusMark } from "@stll/ui/status-mark";
 import { SwapText } from "@stll/ui/swap-text";
@@ -109,6 +119,7 @@ import {
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message";
+import { THREAD_QUESTION_CLASS } from "@/components/ai-elements/message.pending";
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { AnonymizedSpan } from "@/components/chat/anonymized-span";
 import {
@@ -196,6 +207,7 @@ import {
   savedPlaybookId,
 } from "@/components/chat/chat-ui-tools";
 import {
+  answerAgainRefusalKey,
   canForkAssistantMessage,
   canRetryAssistantMessage,
   canRetryChatRequest,
@@ -275,10 +287,12 @@ import {
 } from "@/components/references/reference.logic";
 import { AssistantAnswerMetadata } from "@/features/chat/answer-edit/assistant-answer-metadata";
 import { localRunLimitResetsAtFromThrown } from "@/features/chat/chat-local-run-limit";
+import { chatMessageRowKey } from "@/features/chat/chat-message-row-keys";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ChatQueueView } from "@/features/chat/chat-queue";
 import {
-  CHAT_QUEUE_HOLD_NOTICE_KEYS,
+  chatQueueHoldNoticeKey,
+  queuedMessageNoticeKey,
   queueMoveTarget,
 } from "@/features/chat/chat-queue.logic";
 import {
@@ -291,6 +305,11 @@ import {
 } from "@/features/chat/chat-runtime";
 import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
+import {
+  EarlierVersionComments,
+  MessageCommentButton,
+  MessageComments,
+} from "@/features/chat/comments/thread-comments";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
 import type { ChatComputerWait } from "@/features/chat/desktop-launch.logic";
@@ -676,7 +695,11 @@ const ChatMessageNodeImpl = ({
       resetOn={message.parts}
       surface="chat-message"
     >
-      <Message from={message.role} data-chat-message-id={message.id}>
+      <Message
+        className="group/answer"
+        from={message.role}
+        data-chat-message-id={message.id}
+      >
         <ChatMessageActionsScope
           canExport={hasNonBlankTextPart(message)}
           canFork={canFork}
@@ -739,6 +762,7 @@ const ChatMessageNodeImpl = ({
                           onContinue={continuePaused}
                         >
                           <AnswerFooterMeta
+                            latest={isLatestAssistantMessage}
                             attribution={attribution}
                             canFork={canFork}
                             canRetry={canRetry}
@@ -1004,7 +1028,7 @@ export const ChatThreadMessages = ({
         isAwaitingUser={awaitedAssistantMessageId === message.id}
         isGenerating={generationActive}
         isLatestAssistantMessage={message.id === retryableAssistantMessageId}
-        key={message.id}
+        key={chatMessageRowKey(activitySession, message.id)}
         message={message}
         onAnswerEdited={turnAction(onAnswerEdited)}
         onAskUserEditingChange={onAskUserEditingChange}
@@ -1084,6 +1108,9 @@ export const ChatThreadMessages = ({
               header={turn.type === "user" ? turn.header : undefined}
               body={turn.body}
             >
+              {turn.type === "user" && (
+                <EarlierVersionComments afterMessageId={turn.header.id} />
+              )}
               {turnConsult && first && (
                 <ChatRenderErrorBoundary
                   fallback={<MessageRenderFallback message={first} />}
@@ -1098,24 +1125,31 @@ export const ChatThreadMessages = ({
                 </ChatRenderErrorBoundary>
               )}
               {turn.body.map(({ message, index }) => {
-                if (
-                  turnConsult &&
+                const shownAsConsult =
+                  turnConsult !== undefined &&
                   message === first &&
-                  message.role === "activity"
-                ) {
-                  return null;
-                }
-                return renderMessageNode(
-                  message,
-                  index,
-                  message === first ? turnConsult : undefined,
+                  message.role === "activity";
+                return (
+                  <Fragment
+                    key={chatMessageRowKey(activitySession, message.id)}
+                  >
+                    {!shownAsConsult &&
+                      renderMessageNode(
+                        message,
+                        index,
+                        message === first ? turnConsult : undefined,
+                      )}
+                    <EarlierVersionComments afterMessageId={message.id} />
+                  </Fragment>
                 );
               })}
             </TurnSkills>,
           );
           if (turn.type === "orphan") {
             return (
-              <ConsultDisclosureScope key={turn.body.at(0)?.message.id}>
+              <ConsultDisclosureScope
+                key={first && chatMessageRowKey(activitySession, first.id)}
+              >
                 {body}
                 {live.afterTurn}
               </ConsultDisclosureScope>
@@ -1242,6 +1276,36 @@ const StickyUserTurn = ({
   const sentinelRef = useRef<HTMLDivElement>(null);
   const stickSentinelRef = useRef<HTMLDivElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
+  const holdAt = useMaybeStickToBottomContext()?.holdAt;
+  const [expanded, setExpanded] = useState(false);
+  const questionRef = useRef<HTMLDivElement>(null);
+  const [longQuestion, setLongQuestion] = useState(false);
+  // Expanding a letter grows the transcript just like a streamed answer.
+  // Hold its opening in view before the follow-to-bottom observer runs.
+  useLayoutSyncEffect(() => {
+    const start = sentinelRef.current;
+    const viewport = scrollRef?.current;
+    if (
+      expanded &&
+      start &&
+      viewport &&
+      viewport.scrollHeight > viewport.clientHeight
+    ) {
+      holdAt?.(start, "start");
+    }
+  }, [expanded, holdAt, scrollRef]);
+  useExternalSyncEffect(() => {
+    const question = questionRef.current;
+    if (!question || expanded || textDensity !== "default") {
+      return undefined;
+    }
+    const measure = () => {
+      setLongQuestion(question.scrollHeight > question.clientHeight + 1);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(question);
+    return () => observer.disconnect();
+  }, [expanded, headerMessage.parts, messageEdit.editing, textDensity]);
   const [isStuck, setIsStuck] = useState(false);
   // An open edit stays in flow at full size: pinned, the editor would cover
   // the answer it is being edited above.
@@ -1347,7 +1411,7 @@ const StickyUserTurn = ({
 
   return (
     <section
-      className="relative flex flex-col gap-3"
+      className="group/question relative flex flex-col gap-3"
       data-chat-turn-id={headerMessage.id}
       ref={turnRef}
     >
@@ -1373,36 +1437,26 @@ const StickyUserTurn = ({
           // open edit scrolls away whole instead of leaving its last slice
           // stuck over the answer.
           !messageEdit.editing &&
-            "sticky top-[calc(var(--sticky-user-header-stick-at,0px)*-1)]",
+            "top-[calc(var(--sticky-user-header-stick-at,0px)*-1)] group-last-of-type/question:sticky group-has-[[role=log]>[data-overflow-y-end]]/chat-surface:sticky",
           // Preserve the natural in-flow height while pinned. The compact
           // chrome below owns its own paint, so the transparent remainder
           // neither hides nor intercepts the answer scrolling underneath.
           "data-[stuck=true]:pointer-events-none data-[stuck=true]:h-(--sticky-user-header-natural-height)",
         )}
+        data-heading={textDensity === "default"}
         data-stuck={isPinned ? "true" : "false"}
         ref={stickyHeaderRef}
       >
         <div
           className={cn(
-            "pointer-events-auto relative",
+            "bg-background pointer-events-auto relative",
             // Stuck: the pinned bubble starts at the top of the slice left in
             // view. Its height is the compact bubble's own, never a clip, so
             // the bubble keeps its rounded shape whatever the type metrics.
             "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:top-(--sticky-user-header-stick-at)",
             "group-data-[stuck=true]/sticky:pt-2",
-            // Unstuck: opaque band flush with the page (no chrome/box).
-            "group-data-[stuck=false]/sticky:bg-background",
           )}
         >
-          {/* Stuck: the answer fades out under the pinned bubble instead of
-              running beside it, and the band ends in a gradient rather than
-              an edge, so the bubble is the only shape in the slice. */}
-          {isPinned && (
-            <div
-              aria-hidden="true"
-              className="from-background via-background/90 pointer-events-none absolute inset-x-0 top-0 -bottom-4 bg-linear-to-b from-60% to-transparent"
-            />
-          )}
           {/* Behind the bubble: while stuck the bubble goes
               pointer-events-none so plain text falls through to this jump
               target, and only its interactive children re-enable clicks. */}
@@ -1417,11 +1471,11 @@ const StickyUserTurn = ({
             />
           )}
           <ChatMessageSender
-            className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
+            className="mt-3 justify-start group-data-[stuck=true]/sticky:hidden"
             person={sender}
           />
           <TranscriptRewriteNote
-            className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
+            className="mt-3 justify-start group-data-[stuck=true]/sticky:hidden"
             messageId={headerMessage.id}
             note={rewriteNote}
             threadRef={threadRef}
@@ -1440,9 +1494,10 @@ const StickyUserTurn = ({
               className={cn(
                 textDensity === "compact" && COMPACT_QUESTION_CLASS,
                 messageEdit.editing && "hidden",
-                // Pinned, the bubble floats over the transcript: a soft shadow
-                // lifts it off the answer scrolling beneath.
-                "group-data-[stuck=true]/sticky:shadow-floating",
+                textDensity === "default" && THREAD_QUESTION_CLASS,
+                textDensity === "default" &&
+                  messageEdit.editor &&
+                  "group-[.is-user]:pe-9",
               )}
             >
               {/* Only a turn with files draws the row: an empty one would
@@ -1473,15 +1528,33 @@ const StickyUserTurn = ({
                   "group-data-[stuck=true]/sticky:[mask-image:linear-gradient(to_bottom,black_1.5rem,transparent)]",
                 )}
               >
-                {headerMessage.parts.map((part, partIndex) =>
-                  part.type === "text" && !isChatPastedTextPart(part) ? (
-                    <UserMessageText
-                      // oxlint-disable-next-line react/no-array-index-key -- message.parts is append-only during streaming (never reordered/removed); index only disambiguates parts within this single message.
-                      key={`${headerMessage.id}-user-text-${partIndex}`}
-                      restorationPairs={restorationPairs}
-                      text={normalizeUserMessageTextForDisplay(part.content)}
-                    />
-                  ) : null,
+                <TruncatedText
+                  hint={false}
+                  render={<div ref={questionRef} />}
+                  lines={textDensity === "default" && !expanded ? 3 : "none"}
+                  className={cn(expanded && "text-base/6 font-normal")}
+                >
+                  {headerMessage.parts.map((part, partIndex) =>
+                    part.type === "text" && !isChatPastedTextPart(part) ? (
+                      <UserMessageText
+                        // oxlint-disable-next-line react/no-array-index-key -- message.parts is append-only during streaming (never reordered/removed); index only disambiguates parts within this single message.
+                        key={`${headerMessage.id}-user-text-${partIndex}`}
+                        restorationPairs={restorationPairs}
+                        text={normalizeUserMessageTextForDisplay(part.content)}
+                      />
+                    ) : null,
+                  )}
+                </TruncatedText>
+                {longQuestion && (
+                  <Button
+                    aria-expanded={expanded}
+                    className="group-data-[stuck=true]/sticky:hidden"
+                    onClick={() => setExpanded(!expanded)}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    {expanded ? t("common.showLess") : t("common.showMore")}
+                  </Button>
                 )}
                 {!messageEdit.editing && messageEdit.editor}
               </div>
@@ -1997,7 +2070,7 @@ export const ChatErrorMessage = ({
     onSendWithoutAnonymization !== undefined &&
     offersSendWithoutAnonymization(error);
   const refusal = chatRefusal(error);
-  const finalRefusalKey = finalChatRefusalKey(error);
+  const refusalKey = finalChatRefusalKey(error) ?? answerAgainRefusalKey(error);
   // A provider refusal shows its typed message and, for a known setup
   // problem, the fix; the provider's own wording is never shown.
   const setupCode = providerDiagnosticFromThrown(error)?.code ?? null;
@@ -2008,8 +2081,8 @@ export const ChatErrorMessage = ({
   let errorMessage = refusal?.message ?? t(chatErrorTranslationKey(error));
   if (isChatMessageEditRefusal(error)) {
     errorMessage = t("chat.editMessageRefused");
-  } else if (finalRefusalKey !== undefined) {
-    errorMessage = t(finalRefusalKey);
+  } else if (refusalKey !== undefined) {
+    errorMessage = t(refusalKey);
   } else if (rejectedInput) {
     errorMessage = t("errors.api.validation");
   }
@@ -2195,6 +2268,7 @@ const AnswerFooter = ({
       <PausedTurnNotice {...notice} />
       {children}
     </ActionRow>
+    <MessageComments messageId={notice.message.id} />
     {followUps?.messageId === notice.message.id && (
       <SuggestedFollowups {...followUps} density={density} />
     )}
@@ -2234,6 +2308,7 @@ const PausedTurnNotice = ({
 };
 
 const AssistantMessageActions = ({
+  latest,
   turnRunning,
   canFork: forkOffered,
   canRetry: retryOffered,
@@ -2242,6 +2317,7 @@ const AssistantMessageActions = ({
   onResend,
   threadRef,
 }: {
+  latest: boolean;
   turnRunning: boolean;
   /** `canForkAssistantMessage`: also whether the answer may be exported. */
   canFork: boolean;
@@ -2258,6 +2334,8 @@ const AssistantMessageActions = ({
 }) => {
   const t = useTranslations();
   const text = useMemo(() => getMessageText(message), [message]);
+  const [showCopy, setShowCopy] = useState(false);
+  const quiet = !latest && !showCopy;
   const canRetry = Boolean(onResend) && retryOffered;
   const canFork = Boolean(threadRef) && forkOffered;
   const outcome = message.metadata?.turnOutcome;
@@ -2282,7 +2360,28 @@ const AssistantMessageActions = ({
           {t("chat.answerNotFinished")}
         </ActionRowMeta>
       )}
-      {text && <ActionRowCopyControl text={text} />}
+      {text && !latest && (
+        <span className="pointer-fine:hidden">
+          <ActionRowButton
+            aria-label={showCopy ? t("common.showLess") : t("common.showMore")}
+            aria-expanded={showCopy}
+            onClick={() => setShowCopy(!showCopy)}
+          >
+            {showCopy ? <XIcon /> : <EllipsisIcon />}
+          </ActionRowButton>
+        </span>
+      )}
+      {text && (
+        <span
+          className={cn(
+            "inline-flex",
+            quiet &&
+              "hidden group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 pointer-coarse:opacity-100 pointer-fine:inline-flex pointer-fine:opacity-0",
+          )}
+        >
+          <ActionRowCopyControl text={text} />
+        </span>
+      )}
       {canRetry && (
         <ActionRowButton
           aria-label={t("common.retry")}
@@ -2297,10 +2396,22 @@ const AssistantMessageActions = ({
           {t("common.retry")}
         </ActionRowButton>
       )}
+      {!turnRunning && <MessageCommentButton messageId={message.id} />}
       {text && !turnRunning && !unfinished && !stoppedByUser && (
         <TurnSkillActions />
       )}
-      {canFork && <ChatMessageActionsButton />}
+      {canFork && (
+        <span
+          className={cn(
+            "inline-flex",
+            text &&
+              quiet &&
+              "hidden group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 pointer-coarse:opacity-100 pointer-fine:inline-flex pointer-fine:opacity-0",
+          )}
+        >
+          <ChatMessageActionsButton />
+        </span>
+      )}
     </ActionRowGroup>
   );
 };
@@ -2585,6 +2696,14 @@ const QueuedUserMessages = ({
   // Send now over a turn that waits on the member ends what it waits on:
   // the member confirms it first.
   const [confirming, setConfirming] = useState<string | null>(null);
+  const rightsOf = (senderUserId: string) =>
+    viewer === undefined
+      ? { sendNow: true, edit: true, move: true, remove: true }
+      : queuedMessageRights({
+          seat: viewer.seat,
+          senderUserId,
+          viewerUserId: viewer.userId,
+        });
   const sendNow = (id: string) => {
     if (actions.sendNow(id) === "confirm") {
       setConfirming(id);
@@ -2629,7 +2748,13 @@ const QueuedUserMessages = ({
         <p className="min-w-0 flex-1" role="status">
           {hold === null
             ? t("chat.queuedNotice")
-            : t(CHAT_QUEUE_HOLD_NOTICE_KEYS[hold.reason])}
+            : t(
+                chatQueueHoldNoticeKey({
+                  hold,
+                  items,
+                  maySend: (senderUserId) => rightsOf(senderUserId).sendNow,
+                }),
+              )}
         </p>
         <Button
           className="shrink-0"
@@ -2650,18 +2775,14 @@ const QueuedUserMessages = ({
           id: queued.id,
           items,
         });
-        const refused =
-          hold?.reason === "send-refused" && hold.queuedMessageId === queued.id;
         // In a shared chat each waiting message shows who queued it, and
         // only what the API lets this member do with it is offered.
-        const rights =
-          viewer === undefined
-            ? { sendNow: true, edit: true, move: true, remove: true }
-            : queuedMessageRights({
-                seat: viewer.seat,
-                senderUserId: queued.senderUserId,
-                viewerUserId: viewer.userId,
-              });
+        const rights = rightsOf(queued.senderUserId);
+        const notice = queuedMessageNoticeKey({
+          hold,
+          item: queued,
+          maySend: rights.sendNow,
+        });
         const sender =
           viewer === undefined ? null : viewer.senderOf(queued.senderUserId);
         const itemActions: EntityAction[] = [
@@ -2742,9 +2863,9 @@ const QueuedUserMessages = ({
                       })}
                     </span>
                   )}
-                  {refused && (
+                  {notice !== null && (
                     <span className="text-destructive text-xs">
-                      {t("chat.queue.notSent")}
+                      {t(notice)}
                     </span>
                   )}
                 </MessageContent>
@@ -2901,6 +3022,7 @@ const keptMessageRenderer = (message: KeptMessage): ReactNode => {
  * answers, and its own edits and sources.
  */
 const AnswerFooterMeta = ({
+  latest,
   attribution,
   canFork,
   canRetry,
@@ -2913,6 +3035,7 @@ const AnswerFooterMeta = ({
   turnRunning,
   workspaceId,
 }: {
+  latest: boolean;
   attribution: { person: ChatThreadPerson; ofEdit: boolean } | null;
   canFork: boolean;
   canRetry: boolean;
@@ -2928,6 +3051,7 @@ const AnswerFooterMeta = ({
 }) => (
   <>
     <AssistantMessageActions
+      latest={latest}
       turnRunning={turnRunning}
       canFork={canFork}
       canRetry={canRetry}
@@ -3482,11 +3606,14 @@ const openPlaybookAction = ({
 const ThreadAskUserCard = (
   props: Omit<ComponentProps<typeof AskUserCard>, "answer" | "onUnsentWords">,
 ) => {
-  const { questionAnswers, threadRef } = useChatApproval();
+  const { questionAnswers, threadRef, buildPicks } = useChatApproval();
   const { appendParagraphToThread } = useChatEditorManager();
   return (
     <AskUserCard
       {...props}
+      initialDrafts={
+        buildPicks?.toolCallId === props.part.id ? buildPicks.picks : undefined
+      }
       answer={questionAnswers.get(props.part.id)}
       onUnsentWords={(words) => appendParagraphToThread(threadRef, words)}
     />
@@ -3603,6 +3730,7 @@ const renderToolCallPart = (
     readOnly,
     shouldShowToolCalls,
     stepRefTargets,
+    streamdownComponents,
     threadRef,
     turnStatus,
   }: AssistantMessagePartsProps & {
@@ -3613,6 +3741,16 @@ const renderToolCallPart = (
     stepRefTargets: ReturnType<typeof stepFindsContext>["stepRefTargets"];
   },
 ): ReactElement => {
+  if (part.name === "spawn_subagents") {
+    return (
+      <SpawnSubagentsCard
+        key={part.id}
+        part={part}
+        streamdownComponents={streamdownComponents}
+        turnStatus={turnStatus}
+      />
+    );
+  }
   // A reader of a shared chat answers no step a run on someone else's
   // computer asks about.
   const request = readOnly
@@ -3883,16 +4021,6 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
       return null;
     }
 
-    if (part.type === "tool-call" && part.name === "spawn_subagents") {
-      return (
-        <SpawnSubagentsCard
-          key={part.id}
-          part={part}
-          streamdownComponents={streamdownComponents}
-        />
-      );
-    }
-
     if (part.type === "tool-call") {
       return renderToolCallPart(part, {
         ...props,
@@ -3934,6 +4062,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
                 subagentGroups,
                 threadId: threadRef?.threadId,
                 toolCallByEntry,
+                turnStatus,
               });
         // A run that is still receiving parts at the end of a streaming
         // message relays its current step in the collapsed summary.
@@ -3991,29 +4120,36 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
         );
       })}
       <AssistantMessageTrailingParts
+        activeOrganizationId={activeOrganizationId}
         isTurnActive={isTurnActive}
         message={message}
-        threadId={threadRef?.threadId}
+        threadRef={threadRef}
       />
     </>
   );
 };
 
 const AssistantMessageTrailingParts = ({
+  activeOrganizationId,
   isTurnActive,
   message,
-  threadId,
+  threadRef,
 }: {
+  activeOrganizationId: string;
   isTurnActive: boolean;
   message: ChatUIMessage;
-  threadId: string | undefined;
+  threadRef: ChatThreadRef | undefined;
 }) => (
   <>
     <LocalRunNotices isTurnActive={isTurnActive} metadata={message.metadata} />
     <GeneratedFilesCard
+      chat={
+        threadRef === undefined
+          ? undefined
+          : { activeOrganizationId, threadRef }
+      }
       messageId={message.id}
       parts={message.parts.filter(isChatAttachmentPart)}
-      threadId={threadId}
     />
     <LocalRunFilesNotSharedNotice metadata={message.metadata} />
     <WebSearchSources parts={message.parts} />
@@ -4074,6 +4210,7 @@ const renderRunStep = ({
   subagentGroups,
   threadId,
   toolCallByEntry,
+  turnStatus,
 }: {
   activeOrganizationId: string;
   entry: AssistantPartRenderEntry;
@@ -4086,6 +4223,7 @@ const renderRunStep = ({
   subagentGroups: ReturnType<typeof toLocalRunSubagentGroups>;
   threadId: string | undefined;
   toolCallByEntry: ReadonlyMap<AssistantPartRenderEntry, ToolCallRenderEntry>;
+  turnStatus: AssistantMessagePartsProps["turnStatus"];
 }): Awaited<ReactNode> => {
   const subagent = toolCallByEntry.get(entry);
   const steps =
@@ -4106,6 +4244,7 @@ const renderRunStep = ({
         .filter((step) => subagentGroups.rowIn.has(step.part.id))
         .map((step) => renderEntry(step.entry, step.index))}
       steps={steps.map(({ part }) => part)}
+      turnStatus={turnStatus}
     />
   );
 };

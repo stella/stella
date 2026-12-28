@@ -1,5 +1,5 @@
 import type { EditorState } from "@tiptap/pm/state";
-import { TextSelection } from "@tiptap/pm/state";
+import { Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "@stll/folio-core";
@@ -33,6 +33,35 @@ export const studioDirectives = ({ doc }: EditorState) => {
 };
 
 type Span = { from: number; to: number };
+
+/**
+ * The nearest caret after `marker`, else before it, that touches no marker: a
+ * caret at a marker's edge opens that marker's settings. Null where the text
+ * holds nothing but markers.
+ */
+export const caretOutsideMarkers = (state: EditorState, marker: Span) => {
+  const markers = studioDirectives(state);
+  const { doc } = state;
+  const search = (start: number, direction: -1 | 1) => {
+    let pos = start;
+    while (pos >= 0 && pos <= doc.content.size) {
+      const caret = Selection.findFrom(doc.resolve(pos), direction, true);
+      if (caret === null) {
+        return null;
+      }
+      const touched = markers.find(
+        ({ from, to }) => caret.from >= from && caret.from <= to,
+      );
+      if (touched === undefined) {
+        return caret;
+      }
+      pos = direction === 1 ? touched.to + 1 : touched.from - 1;
+    }
+    return null;
+  };
+  return search(marker.to + 1, 1) ?? search(marker.from - 1, -1);
+};
+
 type StudioEdit =
   | { type: "text"; range: Span; text: string }
   | { type: "insertBeforeBlock" | "insertAfterBlock"; at: number; text: string }

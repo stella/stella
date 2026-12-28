@@ -1,0 +1,5 @@
+{
+  "create-table-references": "The run foreign key is installed with the new empty desktop_runner_tool_grants table, so no existing row is validated; the SHARE ROW EXCLUSIVE lock on desktop_runner_runs is bounded by 1s lock_timeout and 5s statement_timeout.",
+  "row-level-security": "ENABLE and FORCE RLS change only metadata on the new empty desktop_runner_tool_grants table before application traffic uses it, under 1s lock_timeout and 5s statement_timeout.",
+  "create-policy": "The owner and no-access policies are catalog-only additions to the new empty desktop_runner_tool_grants table, under 1s lock_timeout and 5s statement_timeout."
+}

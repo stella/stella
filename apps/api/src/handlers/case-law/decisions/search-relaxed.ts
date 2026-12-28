@@ -11,7 +11,6 @@ import {
   type SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
-import { mapWithConcurrency } from "@stll/concurrency";
 import { classifyFailure } from "@stll/errors";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -491,10 +490,8 @@ export type TermDecisionCounts = {
   countType: typeof FACET_COUNT_TYPE.ESTIMATE;
 };
 
-const TERM_COUNT_CONCURRENCY = 4;
-
 type ReadTermDecisionCountsOptions = {
-  aggregate: CorpusIndexClient["aggregate"];
+  aggregateBatch: CorpusIndexClient["aggregateBatch"];
   observer: RegistryRequestObservation;
   signal?: AbortSignal | undefined;
   indexId: string;
@@ -590,9 +587,49 @@ export const readTermDecisionCounts = async ({
   );
 };
 
-/** Each count read here, one engine aggregation per query. */
+/** One query's count from its answer, or why the answer holds none. */
+const termDecisionCountOf = (
+  answer: Result<CorpusIndexAggregations, CorpusIndexError>,
+): Result<number, HandlerError<400 | 502 | 503>> => {
+  if (Result.isError(answer)) {
+    return Result.err(
+      corpusIndexReadRefusal(
+        answer.error,
+        (answered) =>
+          new HandlerError({
+            code: "upstream_unavailable",
+            status: 503,
+            message: "Search term counts are temporarily unavailable",
+            cause: answered,
+          }),
+      ),
+    );
+  }
+  const count = readCardinality(answer.value["decisions"]);
+  return count === null
+    ? Result.err(
+        classifyFailure(
+          new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message: "Search term counts are invalid",
+            cause: new CorpusIndexError({
+              message: "Expected a decision count per term",
+            }),
+          }),
+          "response_invalid",
+        ),
+      )
+    : Result.ok(count);
+};
+
+/**
+ * Each count read here, all in one batch: one round trip and one place in the
+ * engine queue rather than one per query. Each answer carries its query's
+ * place, and the first failing query, in that order, is the failure.
+ */
 const readEachTermDecisionCount = async ({
-  aggregate,
+  aggregateBatch,
   observer,
   signal,
   indexId,
@@ -602,58 +639,30 @@ const readEachTermDecisionCount = async ({
 }: ReadTermDecisionCountsOptions): Promise<
   Result<number[], HandlerError<400 | 502 | 503>>
 > => {
-  const results = await mapWithConcurrency({
-    items: queries,
-    limit: TERM_COUNT_CONCURRENCY,
-    operation: async (
-      query,
-    ): Promise<Result<number, HandlerError<400 | 502 | 503>>> => {
-      const answer = await aggregate({
-        observer,
-        signal,
-        indexId,
-        query,
-        filter,
-        aggs: { decisions: { cardinality: { field: decisionCountField } } },
-      });
-      if (Result.isError(answer)) {
-        return Result.err(
-          corpusIndexReadRefusal(
-            answer.error,
-            (answered) =>
-              new HandlerError({
-                code: "upstream_unavailable",
-                status: 503,
-                message: "Search term counts are temporarily unavailable",
-                cause: answered,
-              }),
-          ),
-        );
-      }
-      const count = readCardinality(answer.value["decisions"]);
-      return count === null
-        ? Result.err(
-            classifyFailure(
-              new HandlerError({
-                status: 502,
-                code: "internal_error",
-                message: "Search term counts are invalid",
-                cause: new CorpusIndexError({
-                  message: "Expected a decision count per term",
-                }),
-              }),
-              "response_invalid",
-            ),
-          )
-        : Result.ok(count);
-    },
+  if (queries.length === 0) {
+    return Result.ok([]);
+  }
+  const aggs = { decisions: { cardinality: { field: decisionCountField } } };
+  const answers = await aggregateBatch({
+    observer,
+    signal,
+    indexId,
+    filter,
+    aggregations: queries.map((query, term) => ({ query, aggs, term })),
   });
+  const answerByTerm = new Map(
+    answers.map(({ aggregation, answer }) => [aggregation.term, answer]),
+  );
   const counts: number[] = [];
-  for (const result of results) {
-    if (Result.isError(result)) {
-      return Result.err(result.error);
+  for (const term of queries.keys()) {
+    const count = termDecisionCountOf(
+      answerByTerm.get(term) ??
+        panic("The count batch did not answer every query"),
+    );
+    if (Result.isError(count)) {
+      return Result.err(count.error);
     }
-    counts.push(result.value);
+    counts.push(count.value);
   }
   return Result.ok(counts);
 };

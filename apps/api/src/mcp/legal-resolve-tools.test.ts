@@ -4,7 +4,10 @@ import * as v from "valibot";
 
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { DECISION_IDENTITY_MATCHES } from "@stll/api-contract/decision-query-intent";
-import { legalResolveResponseSchema } from "@stll/api-contract/legal-resolve";
+import {
+  decisionResolveResponseSchema,
+  legalResolveResponseSchema,
+} from "@stll/api-contract/legal-resolve";
 import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
 
 import type { DecisionIdentityRow } from "@/api/handlers/case-law/decisions/lookup-by-identity";
@@ -27,7 +30,7 @@ import { LEGAL_RESOLVE_TOOL_SET } from "./legal-resolve-tools";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "./static-tool-definitions";
 import type { InternalToolResult, TypedMcpToolResponse } from "./tool-types";
 import { isMcpEgressPlan } from "./tool-types";
-import { serializeToolResult } from "./tool-utils";
+import { serializeToolResult, wordToolResponse } from "./tool-utils";
 
 const organizationId = toSafeId<"organization">(
   "00000000-0000-4000-8000-0000000d0091",
@@ -62,10 +65,11 @@ const contextWith = (
 const unwrapInternalResult = <TData>(
   response: TypedMcpToolResponse<TData>,
 ): InternalToolResult<TData> => {
-  if (isMcpEgressPlan(response)) {
+  const worded = wordToolResponse(response, {});
+  if (isMcpEgressPlan(worded)) {
     return panic("Expected a finished tool result, not an egress plan");
   }
-  return response;
+  return worded;
 };
 
 type DecisionIdentity = Omit<
@@ -243,7 +247,11 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
   for (const definition of LEGAL_RESOLVE_TOOL_SET.definitions) {
     const output = LEGAL_RESOLVE_TOOL_SET.outputs[definition.name];
     test(`${definition.name} publishes the shared API schema and law scope`, () => {
-      expect(output.outputSchemaSource).toBe(legalResolveResponseSchema);
+      expect(output.outputSchemaSource).toBe(
+        definition.name === "resolve_case_law_decision"
+          ? decisionResolveResponseSchema
+          : legalResolveResponseSchema,
+      );
       expect(output.projection).toBe("identity");
       expect(definition.scope).toBe("stella:law_read");
     });

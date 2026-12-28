@@ -16,8 +16,7 @@ testPostgresWriteWorkflow(
         context,
         skillId,
         target,
-        start,
-        next,
+        copy,
         conflict,
         read,
         before,
@@ -29,18 +28,18 @@ testPostgresWriteWorkflow(
           content,
           sizeBytes: Buffer.byteLength(content),
         };
-        const input = (preview: Date) =>
+        const input = (preview: string) =>
           createTestHandlerContext<Parameters<typeof apply.handler>[0]>({
             ...context,
             params: v.parse(apply.config.params, { skillId }),
             body: v.parse(apply.config.body, {
-              expectedUpdatedAt: start.toISOString(),
+              expectedCopyVersion: copy.first,
               changes: [
                 {
                   path: target.path,
                   to: target.path,
                   content,
-                  expectedUpdatedAt: preview.toISOString(),
+                  expectedCopyVersion: preview,
                 },
               ],
             }),
@@ -65,11 +64,11 @@ testPostgresWriteWorkflow(
             return { ...detail, events: new Set(detail.events) };
           },
           before: { ...before, events: new Set() },
-          refused: input(new Date(start.getTime() - 1)),
+          refused: input(copy.unread),
           refusal: conflict,
-          retry: () => input(start),
+          retry: () => input(copy.first),
           replay: conflict,
-          success: { skillId, updatedAt: next },
+          success: { copyVersion: copy.edited, skillId },
           after: {
             ...edited,
             events: new Set([

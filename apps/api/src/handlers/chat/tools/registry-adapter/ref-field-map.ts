@@ -12,6 +12,14 @@ import {
   LEGAL_RESOLVE_PROJECTION,
   VERIFY_QUOTE_PROJECTION,
 } from "@/api/lib/chat/legal-verification-projections";
+import {
+  READ_LIBRARY_SECTION_PROJECTION,
+  SEARCH_LIBRARY_PROJECTION,
+} from "@/api/lib/chat/library-result-projection";
+import {
+  REMEMBER_PROJECTION,
+  SEARCH_MEMORY_PROJECTION,
+} from "@/api/lib/chat/memory-result-projection";
 import type {
   ChatProjectionSchema,
   RegistryRefKind,
@@ -261,6 +269,25 @@ export const READ_TOOL_REF_FIELD_MAP = {
   // Chat reads a website's notes through its own tool beside the browser
   // tool (`browser-site-notes-tools.ts`), which carries the same name.
   read_site_notes: { chatProjectable: false },
+  search_memory: {
+    chatProjectable: true,
+    inputRefs: [],
+    projection: SEARCH_MEMORY_PROJECTION,
+  },
+  // A book, its editions and sections belong to no matter: their ids are
+  // direct handles on both surfaces.
+  search_library: {
+    chatProjectable: true,
+    directIds: ["edition_id"],
+    inputRefs: [],
+    projection: SEARCH_LIBRARY_PROJECTION,
+  },
+  read_library_section: {
+    chatProjectable: true,
+    directIds: ["section_id"],
+    inputRefs: [],
+    projection: READ_LIBRARY_SECTION_PROJECTION,
+  },
 
   // --- Matters / contacts / content -----------------------------------------
   list_matters: {
@@ -605,6 +632,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   },
   set_field_value: {
     chatProjectable: true,
+    directIds: ["expected_field_id"],
     // The only write tool with a `property` input ref (called out in
     // `ref-mediation.ts`'s dehydration core). `content` is a plain field value.
     inputRefs: [
@@ -781,6 +809,15 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   // Chat keeps website notes through its own tool beside the browser tool
   // (`browser-site-notes-tools.ts`), which carries the same name.
   save_site_notes: { chatProjectable: false },
+  // Cloud chat registers its own, run by the page (`folio-agent-tools.ts`).
+  suggest_changes: { chatProjectable: false },
+  remember: {
+    chatProjectable: true,
+    // The `memoryId` a search returned.
+    directIds: ["replaces"],
+    inputRefs: [],
+    projection: REMEMBER_PROJECTION,
+  },
   // Organization creation authority is independent of the current chat matter.
   create_organization: { chatProjectable: false },
 } as const satisfies Record<RegistryWriteToolName, RegistryRefFieldMapEntry>;

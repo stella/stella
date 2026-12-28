@@ -1,17 +1,26 @@
 import { describe, expect, test } from "bun:test";
 
+import { CHAT_ANSWER_AGAIN_ERROR_CODE } from "@stll/api-contract";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
+
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
   canForkAssistantMessage,
   canRetryAssistantMessage,
+  canRetryChatRequest,
   isChatTurnGenerating,
 } from "@/components/chat/chat-user-actions";
 import type { UnnamedChatSessionHandler } from "@/components/chat/chat-user-actions";
+import { APIError } from "@/lib/errors/api";
 
 const message = (
   id: string,
   role: "assistant" | "user",
-): PersistedChatMessage => ({ id, parts: [], role });
+): PersistedChatMessage => ({
+  id,
+  parts: [],
+  role,
+});
 
 describe("chat user actions", () => {
   test("names every session handler a control calls", () => {
@@ -21,6 +30,19 @@ describe("chat user actions", () => {
       : [UnnamedChatSessionHandler] = [];
     expect(unnamed).toEqual([]);
   });
+});
+
+describe("resend after a failed request", () => {
+  test.each(Object.values(CHAT_ANSWER_AGAIN_ERROR_CODE))(
+    "is not offered for a new answer refused with %s",
+    (code) => {
+      expect(
+        canRetryChatRequest(
+          new APIError({ code, message: "Refused", status: 409 }),
+        ),
+      ).toBe(false);
+    },
+  );
 });
 
 describe("assistant message actions", () => {
@@ -48,7 +70,7 @@ describe("assistant message actions", () => {
 
   test("hold retry back while the answer waits on the user", () => {
     const pendingApproval = {
-      approval: { id: "approval-1", needsApproval: true },
+      approval: { id: engineApprovalId("call-1"), needsApproval: true },
       arguments: "{}",
       id: "call-1",
       input: {},

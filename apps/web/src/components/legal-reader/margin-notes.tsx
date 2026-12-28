@@ -6,18 +6,16 @@
  * reader's own words on a passage, signed with their avatar.
  */
 
-import { useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useId, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { ReaderAnnotationTargetType } from "@stll/api-contract/legal-reader-annotations";
-import {
-  flashReaderBlock,
-  scrollReaderToBlock,
-} from "@stll/decision-reader/reader-landing";
+import { flashReaderBlock } from "@stll/decision-reader/reader-landing";
 import type { CitedProvisionTarget } from "@stll/decision-reader/reader-types";
+import type { NameAuthor } from "@stll/ui/attributed-name";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { useObservedPixels } from "@stll/ui/effects-dom";
@@ -29,10 +27,13 @@ import {
 import { containedHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
+import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { commentWasEdited } from "@/components/legal-reader/annotations/comment-edit";
 import type { CommentEdit } from "@/components/legal-reader/annotations/comment-edit";
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import { CitedProvisionExpansion } from "@/components/legal-reader/cited-provision-link";
+import { ReaderSectionName } from "@/components/legal-reader/reader-section-name";
+import { showReaderBlock } from "@/components/legal-reader/show-reader-block";
 import {
   type CommentWrite,
   SelectionCommentComposer,
@@ -46,6 +47,7 @@ import {
 import { ReaderAnswerCard } from "@/features/case-law/components/case-viewer/reader-answer-card";
 import type { ReaderAnswerCardProps } from "@/features/case-law/components/case-viewer/reader-answer-card";
 import { useRelativeTime } from "@/i18n/formatting-context";
+import { detachedUserAction } from "@/lib/errors/user-toast";
 
 import type { NotePlacement } from "./margin-notes.logic";
 import {
@@ -69,7 +71,14 @@ type AnalysisMarginItemBase = {
 
 export type AnalysisMarginItem = AnalysisMarginItemBase &
   (
-    | { kind: "card" | "annotation"; text: string }
+    | {
+        kind: "card";
+        heading: string;
+        /** A model wrote the heading: the mark's translated words. */
+        ai: NameAuthor;
+        text: string;
+      }
+    | { kind: "annotation"; heading?: undefined; ai?: undefined; text: string }
     | {
         /**
          * The shape a note takes, shown before any analysis exists: the
@@ -80,6 +89,14 @@ export type AnalysisMarginItem = AnalysisMarginItemBase &
         lines: readonly number[];
       }
   );
+
+/**
+ * Whether the surface can bring a deleted comment back. Where it cannot, the
+ * comment's Delete button asks first.
+ */
+type CommentDeletion =
+  | { type: "undoable"; run: () => void }
+  | { type: "permanent"; run: () => Promise<unknown> };
 
 export type CommentMarginItem = {
   kind: "comment";
@@ -95,7 +112,7 @@ export type CommentMarginItem = {
   /** What it sits on, which decides who a shared comment reaches. */
   targetType: ReaderAnnotationTargetType;
   visibility: "private" | "shared";
-  onDelete: () => void;
+  deletion: CommentDeletion;
   /**
    * Saves an edit of the words and visibility in one call, so the owner can
    * order the writes; absent where a comment is not editable.
@@ -397,7 +414,7 @@ const GutterNotes = ({
     if (!el) {
       return;
     }
-    scrollReaderToBlock(el, sc);
+    showReaderBlock(el, sc);
     flashReaderBlock(el);
   };
 
@@ -627,12 +644,10 @@ const analysisNoteStyle = ({
   };
 };
 
-const NoteHeading = ({ heading }: { heading: string | undefined }) =>
-  heading ? (
-    <span className="text-foreground-strong-muted mb-0.5 block text-[calc(0.8rem*var(--reader-text-scale))] leading-tight font-semibold">
-      {capitalize(heading)}
-    </span>
-  ) : null;
+const NOTE_HEADING_CLASS_NAME =
+  "text-foreground-strong-muted block text-[calc(0.8rem*var(--reader-text-scale))] leading-tight font-semibold";
+const NOTE_TEXT_CLASS_NAME =
+  "text-foreground-placeholder block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug";
 
 /**
  * The shape a note would take, before there is an analysis. Decorative: its
@@ -656,7 +671,11 @@ const ExampleNote = ({
     )}
     style={analysisNoteStyle({ item, placement, presence })}
   >
-    <NoteHeading heading={item.heading} />
+    {item.heading && (
+      <span className={cn("mb-0.5", NOTE_HEADING_CLASS_NAME)}>
+        {capitalize(item.heading)}
+      </span>
+    )}
     <span className="mt-1 flex flex-col gap-1.5">
       {item.lines.map((width) => (
         <span
@@ -676,56 +695,68 @@ const AnalysisNote = ({
   placement,
   presence,
 }: NoteProps<Extract<AnalysisMarginItem, { kind: "card" | "annotation" }>>) => {
+  const textId = useId();
   const position = notePlacementPresentation(placement);
-  const style = analysisNoteStyle({ item, placement, presence });
-  const body = (
-    <>
-      <NoteHeading heading={item.heading} />
-      {item.text && (
-        <span className="text-foreground-placeholder block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
-          {item.text}
-        </span>
-      )}
-    </>
-  );
-
+  const { ai, heading, text } = item;
   // An inline note already sits at its anchor, so there is nowhere to jump:
   // it is read, not operated. A button here would take a tab stop and
   // announce an action that does nothing.
-  if (onJump === undefined) {
-    return (
-      <div
-        className={cn(
-          "text-foreground-muted border-s-[3px] py-1 ps-2.5 text-start",
-          position.className,
-        )}
-        style={style}
+  //
+  // In the gutter the button's own words are the note's first line, and its
+  // hit area covers the whole note. The mark beside a heading is a control
+  // of its own, so it stands next to the button, above that area.
+  const operable = (words: ReactNode, describedBy?: string): ReactNode =>
+    onJump === undefined ? (
+      words
+    ) : (
+      <Button
+        aria-describedby={describedBy}
+        className="static block min-w-0 after:absolute after:inset-0"
+        onBlur={() => onHover?.(false)}
+        onClick={onJump}
+        onFocus={containedHandler(null, () => onHover?.(true))}
+        variant="plain"
       >
-        {body}
-      </div>
+        {words}
+      </Button>
     );
-  }
 
-  // The button is placed where the note goes; the note inside draws the
-  // stripe and the type, as the read-only note above does.
   return (
-    <Button
-      className={cn("block", position.className)}
-      onBlur={() => onHover?.(false)}
-      onClick={onJump}
-      onFocus={containedHandler(null, () => onHover?.(true))}
+    <div
+      className={cn(
+        "text-foreground-muted border-s-[3px] py-1 ps-2.5 text-start",
+        onJump !== undefined && "hover:text-foreground-strong-muted",
+        position.className,
+      )}
       onMouseEnter={() => onHover?.(true)}
       onMouseLeave={() => onHover?.(false)}
-      style={position.style}
-      variant="plain"
+      style={analysisNoteStyle({ item, placement, presence })}
     >
-      <span
-        className="text-foreground-muted hover:text-foreground-strong-muted block border-s-[3px] py-1 ps-2.5"
-        style={{ ...style, top: undefined }}
-      >
-        {body}
-      </span>
-    </Button>
+      {heading && (
+        <span className="mb-0.5 flex items-baseline gap-1.5">
+          <ReaderSectionName
+            ai={ai}
+            control={(content) => (
+              // `NOTE_HEADING_ATTRIBUTE`, which the section above the notes reads.
+              <span
+                className={cn("min-w-0", NOTE_HEADING_CLASS_NAME)}
+                data-note-heading={heading}
+              >
+                {operable(content, text ? textId : undefined)}
+              </span>
+            )}
+            markClassName="relative z-1"
+          >
+            {capitalize(heading)}
+          </ReaderSectionName>
+        </span>
+      )}
+      {text && (
+        <span className={NOTE_TEXT_CLASS_NAME} id={textId}>
+          {heading ? text : operable(text)}
+        </span>
+      )}
+    </div>
   );
 };
 
@@ -745,6 +776,46 @@ const EditedMark = ({ updatedAt }: { updatedAt: string }) => {
       </Tooltip>
     </span>
   );
+};
+
+const CommentDeleteButton = ({ deletion }: { deletion: CommentDeletion }) => {
+  const t = useTranslations();
+  const icon = <Trash2Icon className="size-3" />;
+  switch (deletion.type) {
+    case "undoable":
+      return (
+        <Button
+          aria-label={t("common.delete")}
+          onClick={deletion.run}
+          size="icon-2xs"
+          variant="muted-destructive"
+        >
+          {icon}
+        </Button>
+      );
+    case "permanent":
+      return (
+        <DeleteCommentConfirm
+          failureFallback={t("legalReader.annotations.deleteFailed")}
+          onConfirm={async () => {
+            await deletion.run();
+            return "done";
+          }}
+          trigger={
+            <Button
+              aria-label={t("common.delete")}
+              size="icon-2xs"
+              variant="muted-destructive"
+            >
+              {icon}
+            </Button>
+          }
+        />
+      );
+    default:
+      deletion satisfies never;
+      return panic("Unhandled comment deletion");
+  }
 };
 
 /**
@@ -781,7 +852,17 @@ const CommentNote = ({
           type: "edit",
           body: item.text,
           visibility: item.visibility,
-          onDelete: item.onDelete,
+          // Emptying the words first is the author's own confirmation.
+          onDelete: () => {
+            if (item.deletion.type === "undoable") {
+              item.deletion.run();
+              return;
+            }
+            detachedUserAction(item.deletion.run(), {
+              context: "legal-reader.comment-delete",
+              failureMessage: t("legalReader.annotations.deleteFailed"),
+            });
+          },
         }}
         item={{
           id: item.id,
@@ -864,14 +945,7 @@ const CommentNote = ({
               <PenIcon className="size-3" />
             </Button>
           )}
-          <Button
-            aria-label={t("common.delete")}
-            onClick={item.onDelete}
-            size="icon-2xs"
-            variant="muted-destructive"
-          >
-            <Trash2Icon className="size-3" />
-          </Button>
+          <CommentDeleteButton deletion={item.deletion} />
         </div>
       )}
     </SelectionCommentNote>

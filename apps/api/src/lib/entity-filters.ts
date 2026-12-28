@@ -11,7 +11,6 @@ import {
   type ConditionValue,
   evaluateCondition,
   foldCondition,
-  type FoldHandlers,
   type GroupNode,
   isEffectiveLeaf,
   type Operand,
@@ -340,14 +339,15 @@ const fieldsExist = (propertyMatch: SQL, opCondition: SQL): SQL =>
 const propertyExists = (propertyId: string, opCondition: SQL): SQL =>
   fieldsExist(sql`${fields.propertyId} = ${propertyId}`, opCondition);
 
-const BUILTIN_COLUMNS = {
+export type BuiltinColumns = Record<BuiltinField, SQL>;
+
+/** What the built-in fields of a stored entity compare as. */
+export const ENTITY_BUILTIN_COLUMNS = {
   status: sql`${entities.status}`,
   priority: sql`${entities.priority}`,
   // Task reads normalize older rows with no agenda kind to a regular task.
   agendaKind: sql`CASE WHEN ${entities.kind} = 'task' THEN COALESCE(${entities.agendaKind}, 'task') ELSE ${entities.agendaKind} END`,
-} satisfies Record<BuiltinField, SQL>;
-
-const builtinColumn = (field: BuiltinField) => BUILTIN_COLUMNS[field];
+} satisfies BuiltinColumns;
 
 const KIND_DOCUMENT = "document" as const;
 const KIND_FOLDER = "folder" as const;
@@ -419,11 +419,10 @@ const literalString = (operand: Operand): string | null =>
   operand.type === "literal" ? String(operand.value) : null;
 
 const compileBuiltinCompare = (
-  field: BuiltinField,
+  col: SQL,
   op: CompareNode["op"],
   value: string,
 ): SQL | null => {
-  const col = builtinColumn(field);
   if (op === "eq") {
     return eq(col, value);
   }
@@ -433,7 +432,10 @@ const compileBuiltinCompare = (
   return compareOpSql(op, sql`${col}`, value);
 };
 
-const compileCompare = (node: CompareNode): SQL | null => {
+const compileCompare = (
+  node: CompareNode,
+  columns: BuiltinColumns,
+): SQL | null => {
   // The structural completeness/support rule lives in `isEffectiveLeaf`,
   // shared with the web's kind reader so both agree on which leaves compile
   // to nothing: a `formula` operand on either side, a non-literal `right`, a
@@ -455,7 +457,7 @@ const compileCompare = (node: CompareNode): SQL | null => {
     );
   }
   if (node.left.type === "builtin") {
-    return compileBuiltinCompare(node.left.field, node.op, value);
+    return compileBuiltinCompare(columns[node.left.field], node.op, value);
   }
   return panic("effective compare has an unsupported left operand");
 };
@@ -550,11 +552,7 @@ const compilePropertyPredicate = (
   }
 };
 
-const compileBuiltinPredicate = (
-  field: BuiltinField,
-  node: PredicateNode,
-): SQL | null => {
-  const col = builtinColumn(field);
+const compileBuiltinPredicate = (col: SQL, node: PredicateNode): SQL | null => {
   switch (node.op) {
     case "in": {
       const values = asValueArray(node.value);
@@ -599,7 +597,10 @@ const compileKindPredicate = (node: PredicateNode): SQL | null => {
   );
 };
 
-const compilePredicate = (node: PredicateNode): SQL | null => {
+const compilePredicate = (
+  node: PredicateNode,
+  columns: BuiltinColumns,
+): SQL | null => {
   // The structural completeness/support rule lives in `isEffectiveLeaf`,
   // shared with the web's kind reader: an unsupported op for the operand's
   // type, or a payload-bearing op with nothing entered yet, compiles to
@@ -613,7 +614,7 @@ const compilePredicate = (node: PredicateNode): SQL | null => {
     case "property":
       return compilePropertyPredicate(node.operand.propertyId, node);
     case "builtin":
-      return compileBuiltinPredicate(node.operand.field, node);
+      return compileBuiltinPredicate(columns[node.operand.field], node);
     // Unreachable: `isEffectiveLeaf` already rejects every one of these
     // operand types. Kept explicit so this switch stays exhaustive over
     // every `Operand` type.
@@ -636,33 +637,40 @@ const compilePredicate = (node: PredicateNode): SQL | null => {
  * fold drops it before this callback runs, matching the old `compileGroup`'s
  * `children.length === 0` guard.
  */
-const conditionFoldHandlers: FoldHandlers<SQL> = {
-  leaf: (node) =>
-    node.type === "compare" ? compileCompare(node) : compilePredicate(node),
-  group: (node, children) => {
-    const combined =
-      node.combinator === "and" ? allOf(children) : anyOf(children);
-    if (!combined) {
-      return null;
-    }
-    return node.negated ? sql`not (${combined})` : combined;
-  },
-};
-
-const compileNode = (node: ConditionNode): SQL | null =>
-  foldCondition(node, conditionFoldHandlers);
+const compileNode = (
+  node: ConditionNode,
+  columns: BuiltinColumns,
+): SQL | null =>
+  foldCondition(node, {
+    leaf: (leaf) =>
+      leaf.type === "compare"
+        ? compileCompare(leaf, columns)
+        : compilePredicate(leaf, columns),
+    group: (group, children) => {
+      const combined =
+        group.combinator === "and" ? allOf(children) : anyOf(children);
+      if (!combined) {
+        return null;
+      }
+      return group.negated ? sql`not (${combined})` : combined;
+    },
+  });
 
 /**
  * Compiles the implicit-AND filter array into SQL WHERE conditions
  * that can be combined with `and()`. The array is an implicit AND
  * group, so each node compiles independently and `null` results
- * (no-op filters) are dropped.
+ * (no-op filters) are dropped. `columns` says what a built-in field reads
+ * where the rows are not all stored entities.
  */
-export const buildFilterConditions = (filters: ConditionNode[]): SQL[] => {
+export const buildFilterConditions = (
+  filters: ConditionNode[],
+  columns: BuiltinColumns = ENTITY_BUILTIN_COLUMNS,
+): SQL[] => {
   const conditions: SQL[] = [];
   for (const node of filters) {
     const pruned = pruneIncomplete(node);
-    const compiled = pruned ? compileNode(pruned) : null;
+    const compiled = pruned ? compileNode(pruned, columns) : null;
     if (compiled) {
       conditions.push(compiled);
     }

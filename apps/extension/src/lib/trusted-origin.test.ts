@@ -66,7 +66,7 @@ describe("stella extension origin trust", () => {
     expect(trustedStellaOriginFromUrl("https://stll.app/chat")).toBeNull();
   });
 
-  test("a build outside a WXT dev or e2e run trusts no loopback origin", () => {
+  test("a build outside a dev or e2e run trusts no loopback origin", () => {
     expect(STELLA_CONTENT_SCRIPT_MATCHES).toEqual([
       "https://app.stll.app/*",
       "https://my.stll.app/*",

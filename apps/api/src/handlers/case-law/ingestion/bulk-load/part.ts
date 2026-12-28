@@ -20,7 +20,10 @@ import {
   bulkShardDigest,
   bulkShardId,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
-import { readBulkLedger } from "@/api/handlers/case-law/ingestion/bulk-transform/left-out";
+import {
+  bulkLeftOutDecisions,
+  readBulkLedger,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/left-out";
 import {
   readBulkPartClaim,
   readBulkShard,
@@ -151,14 +154,15 @@ const readManifest = async ({
  * themselves complete one by one, so their ordinals must also run from zero
  * with no gap: the claim is done only after the last one. A part that lost
  * its last shards has no gap, so the shards' records must also add up to the
- * clusters of the extract part the claim pins. Reads only the claim and the
- * shard manifests.
+ * clusters of the extract part the claim pins. Reads only the claim, its
+ * ledger and the shard manifests.
  */
 export const readBulkLoadPart = async ({
   objects,
   outputPrefix,
   extract,
   part,
+  leftOutSha256,
   readExtractManifest,
   readFinalization,
 }: {
@@ -166,6 +170,12 @@ export const readBulkLoadPart = async ({
   outputPrefix: string;
   extract: string;
   part: string;
+  /**
+   * The SHA-256 of the list of left-out decisions somebody has read
+   * (`bulkLeftOutDecisions`), or null when none is stated. A part that
+   * leaves out any needs its own; one that leaves out none takes none.
+   */
+  leftOutSha256: string | null;
   /** Apply may recover verified manifests that its own tagging made eligible for expiry. */
   readFinalization?: (runId: string) => Promise<FinalizationInventory>;
   /**
@@ -336,21 +346,52 @@ export const readBulkLoadPart = async ({
       `Part ${extract}/${part}'s shards hold ${decisions + quarantined} records of the ${expected.value} clusters its extract part holds${missingOrdinalsNote(shards, expected.value)}`,
     );
   }
-  return await admitLedger(objects, {
-    extract,
-    part,
-    claim: claim.value,
-    shards,
-    sourceKey,
-    decisions,
-    quarantined,
+  return await admitLedger({
+    objects,
+    leftOutSha256,
+    candidate: {
+      extract,
+      part,
+      claim: claim.value,
+      shards,
+      sourceKey,
+      decisions,
+      quarantined,
+    },
   });
 };
 
-const admitLedger = async (
-  objects: BulkPartObjects,
-  candidate: AdmittedBulkPart,
-) => {
+/**
+ * Why the list stated as read does not admit the part, or null. The message
+ * never states the digest it expected: whoever loads has to take it from the
+ * list itself.
+ */
+const leftOutRefusal = (
+  decisions: readonly string[],
+  stated: string | null,
+): string | null => {
+  if (decisions.length === 0) {
+    return stated === null
+      ? null
+      : "it leaves out no decision, so it takes no list of them";
+  }
+  if (stated === null) {
+    return `it leaves out ${decisions.length} decisions and no list of them is stated as read`;
+  }
+  return sha256Hex(decisions.join("")) === stated
+    ? null
+    : `the list stated as read is not that of the ${decisions.length} decisions it leaves out`;
+};
+
+const admitLedger = async ({
+  objects,
+  leftOutSha256,
+  candidate,
+}: {
+  objects: BulkPartObjects;
+  leftOutSha256: string | null;
+  candidate: AdmittedBulkPart;
+}) => {
   const { claim, sourceKey, decisions, quarantined, shards } = candidate;
   const pin = claim.ledger;
   const file = pin && (await objects.read(pin.key, pin.versionId));
@@ -367,6 +408,15 @@ const admitLedger = async (
       bulkShardDigest(shards.map(({ manifest }) => manifest))
   ) {
     return refused("The durable ledger does not cover these shards");
+  }
+  const refusal = leftOutRefusal(
+    bulkLeftOutDecisions(ledger.value),
+    leftOutSha256,
+  );
+  if (refusal !== null) {
+    return refused(
+      `Part ${candidate.extract}/${candidate.part} is not loadable: ${refusal}`,
+    );
   }
   return Result.ok(candidate);
 };

@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -68,6 +68,7 @@ import { listingOnlyBackfillComplete } from "@/api/lib/scheduler/tasks/case-law-
 import { isRecord } from "@/api/lib/type-guards";
 import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { captureSeededRows } from "@/api/tests/helpers/seeded-rows";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -126,6 +127,8 @@ const decision = (
   };
 };
 
+let restoreSeededRows: () => Promise<void>;
+
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
@@ -179,10 +182,20 @@ beforeAll(async () => {
     FROM generate_series(0, ${BULK_MONTH_DECISIONS - 1}) AS i
   `);
   await client.query("VACUUM ANALYZE case_law_decisions");
+  restoreSeededRows = await captureSeededRows({ $client: client });
 }, propertyTestTimeout(DB_TEST_TIMEOUT_MS)); // timeout: the full schema push runs on an embedded Postgres
+
+// Every case starts from the seeded rows, whatever ran before it.
+beforeEach(async () => {
+  await restoreSeededRows();
+  // Reads of whole months pile up faster than the collector runs on its own.
+  Bun.gc(true);
+});
 
 afterAll(async () => {
   await client.close();
+  // A repeated run builds its database before the closed one is collected.
+  Bun.gc(true);
 });
 
 const listedShards = async () => {
@@ -516,6 +529,7 @@ test(
 test(
   "a month several ranges long serves every decision once, from its own range",
   async () => {
+    await refreshUntilDone(refreshDb);
     const ranges = (await listedShards()).filter(
       (shard) => shard.year === "2024" && shard.month === "06",
     );
@@ -554,6 +568,7 @@ test(
 test(
   "moving decisions between months keeps natural-month counts consistent",
   async () => {
+    await refreshUntilDone(refreshDb);
     const june = and(
       eq(caseLawDecisions.country, "CZE"),
       sql`${caseLawDecisions.decisionDate} >= '2024-06-01' AND ${caseLawDecisions.decisionDate} < '2024-07-01'`,
@@ -595,6 +610,7 @@ test(
 test(
   "a deleted month's rows leave the shard table",
   async () => {
+    await refreshUntilDone(refreshDb);
     await db
       .delete(caseLawDecisions)
       .where(eq(caseLawDecisions.id, removableId));
@@ -635,38 +651,49 @@ test(
     expect(await loggedMonths()).toEqual(["CZE/2022/04", "CZE/2022/09"]);
     await expectMatchesFullRecount();
 
-    // Redacted, then restored.
+    // Redacted; clearing redacted_at on an erased row is refused.
     await updateOne(id, { redactedAt: new Date("2026-01-01T00:00:00.000Z") });
     expect(await loggedMonths()).toEqual(["CZE/2022/09"]);
     await expectMatchesFullRecount();
-    await updateOne(id, { redactedAt: null });
+    const refused = await rejectionOf(updateOne(id, { redactedAt: null }));
+    expect(Bun.inspect(refused)).toContain(
+      "Cannot clear redacted_at on an erased case-law decision",
+    );
+    expect(await loggedMonths()).toEqual([]);
+    await expectMatchesFullRecount();
+
+    // Fresh row for the remaining publication, move, timestamp, and delete transitions.
+    const activeId = await insertOne({ decisionDate: "2022-09-01" });
     expect(await loggedMonths()).toEqual(["CZE/2022/09"]);
     await expectMatchesFullRecount();
 
     // Listing-only, then served again.
-    await updateOne(id, { metadata: LISTING_ONLY_METADATA });
+    await updateOne(activeId, { metadata: LISTING_ONLY_METADATA });
     expect(await loggedMonths()).toEqual(["CZE/2022/09"]);
     await expectMatchesFullRecount();
-    await updateOne(id, { metadata: {} });
+    await updateOne(activeId, { metadata: {} });
     await expectMatchesFullRecount();
 
     // Moved to another country.
-    await updateOne(id, { country: "XAA" });
+    await updateOne(activeId, { country: "XAA" });
     expect(await loggedMonths()).toEqual(["CZE/2022/09", "XAA/2022/09"]);
     await expectMatchesFullRecount();
 
     // Only its last modification moved: the shard's lastmod follows.
-    await updateOne(id, { updatedAt: new Date("2026-02-03T04:05:06.000Z") });
+    await updateOne(activeId, {
+      updatedAt: new Date("2026-02-03T04:05:06.000Z"),
+    });
     expect(await loggedMonths()).toEqual(["XAA/2022/09"]);
     await expectMatchesFullRecount();
 
     // Undated, then deleted.
-    await updateOne(id, { decisionDate: null });
+    await updateOne(activeId, { decisionDate: null });
     expect(await loggedMonths()).toEqual(["XAA/2022/09", "XAA/undated/00"]);
     await expectMatchesFullRecount();
-    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, id));
+    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, activeId));
     expect(await loggedMonths()).toEqual(["XAA/undated/00"]);
     await expectMatchesFullRecount();
+    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, id));
   },
   propertyTestTimeout(DB_TEST_TIMEOUT_MS), // timeout: an embedded Postgres runs each statement and the schema push in WASM
 );
@@ -1744,15 +1771,22 @@ test(
       if (row === undefined) {
         return;
       }
+      if (column === "redactedAt" && row.redactedAt !== null) {
+        const refused = await rejectionOf(updateOne(id, { redactedAt: null }));
+        expect(Bun.inspect(refused)).toContain(
+          "Cannot clear redacted_at on an erased case-law decision",
+        );
+        const [after] = await db
+          .select({ redactedAt: caseLawDecisions.redactedAt })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, id));
+        expect(after?.redactedAt).toEqual(row.redactedAt);
+        return;
+      }
       await updateOne(
         id,
         column === "redactedAt"
-          ? {
-              redactedAt:
-                row.redactedAt === null
-                  ? new Date("2026-01-01T00:00:00.000Z")
-                  : null,
-            }
+          ? { redactedAt: new Date("2026-01-01T00:00:00.000Z") }
           : {
               metadata:
                 isRecord(row.metadata) &&

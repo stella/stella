@@ -12,12 +12,12 @@ test("combine models picker runs partial-failure consult, expands worker answer,
   const errorBoundary = page.getByRole("heading", {
     name: ROUTE_ERROR_HEADING,
   });
-  await expect(errorBoundary).toHaveCount(0);
 
   const composer = page.getByRole("textbox", { name: /type your question/iu });
   await expect(composer).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
+  await expect(errorBoundary).toHaveCount(0);
 
   const modelChip = page.locator('[data-composer-chip="model"]');
   await modelChip.click();
@@ -28,10 +28,10 @@ test("combine models picker runs partial-failure consult, expands worker answer,
   const candidateButtons = page.locator(
     '[role="dialog"] button[aria-pressed="false"]',
   );
-  await expect(candidateButtons.first()).toBeVisible({
+  // At least two models can be chosen.
+  await expect(candidateButtons.nth(1)).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
-  expect(await candidateButtons.count()).toBeGreaterThanOrEqual(2);
 
   await candidateButtons.nth(0).click();
   await candidateButtons.nth(0).click();

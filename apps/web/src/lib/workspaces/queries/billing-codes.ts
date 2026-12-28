@@ -8,7 +8,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { billingCodesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
-import type { BillingCodeListOwner } from "@/lib/workspaces/queries/rate-owner";
+import type { BillingCodeSource } from "@/lib/workspaces/queries/rate-owner";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const BILLING_CODE_QUERY_MODE = {
@@ -19,7 +19,7 @@ const BILLING_CODE_QUERY_MODE = {
 type BillingCodeType = "task" | "activity";
 
 type BillingCodesListParams = {
-  owner: BillingCodeListOwner;
+  owner: BillingCodeSource;
   type: BillingCodeType | undefined;
   mode: (typeof BILLING_CODE_QUERY_MODE)[keyof typeof BILLING_CODE_QUERY_MODE];
 };
@@ -53,7 +53,11 @@ const readBillingCodes = async (
       ).items;
     case RATE_OWNER_SCOPE.ORGANIZATION:
       return unwrapApiResponse(
-        await api["firm-billing-codes"].get({ query, fetch: { signal } }),
+        await api["firm-billing-codes"].get({
+          grant: owner.grant,
+          query,
+          fetch: { signal },
+        }),
       ).items;
     default:
       owner satisfies never;
@@ -82,11 +86,11 @@ const codeListOptions = (params: BillingCodesListParams) =>
   );
 
 export const billingCodesOptions = (
-  owner: BillingCodeListOwner,
+  owner: BillingCodeSource,
   type?: BillingCodeType,
 ) => codeListOptions({ owner, type, mode: BILLING_CODE_QUERY_MODE.ACTIVE });
 
 export const billingCodesManagementOptions = (
-  owner: BillingCodeListOwner,
+  owner: BillingCodeSource,
   type: BillingCodeType,
 ) => codeListOptions({ owner, type, mode: BILLING_CODE_QUERY_MODE.ALL });

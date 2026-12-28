@@ -1,14 +1,11 @@
 import { panic } from "better-result";
 import { eq, sql } from "drizzle-orm";
 
-import { SKILL_PACKAGE_SKILL_NOT_FOUND_CODE } from "@stll/api-contract";
 import { createSha256, sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
-import { abortTransaction } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 /**
  * `agent_skills.content_hash` identifies everything a skill row installs: its
@@ -162,61 +159,4 @@ export const skillContentHashAfter = async (
     .where(eq(agentSkillResources.skillId, skillId));
 
   return hashSkillContent({ ...skill, ...patch, resources });
-};
-
-const LOCKED_SKILL: unique symbol = Symbol("stella.lockedSkill");
-
-/** Proof that the transaction holds the skill row lock. */
-export type LockedSkill = {
-  readonly [LOCKED_SKILL]: true;
-  readonly updatedAt: Date;
-  readonly skillId: SafeId<"agentSkill">;
-};
-
-/**
- * Lock a skill row before writing its resources. Inserting a resource takes a
- * key-share lock on the skill through its foreign key, so two concurrent
- * inserts that locked the skill only afterwards would each hold that lock and
- * deadlock upgrading it.
- */
-export const lockSkillForResourceWrite = async (
-  tx: Transaction,
-  skillId: SafeId<"agentSkill">,
-): Promise<LockedSkill> => {
-  const [row] = await tx
-    .select({ updatedAt: agentSkills.updatedAt })
-    .from(agentSkills)
-    .where(eq(agentSkills.id, skillId))
-    .for("update");
-  if (!row) {
-    abortTransaction(
-      new HandlerError({
-        status: 404,
-        code: SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
-        message: "Skill not found",
-      }),
-    );
-  }
-  return { [LOCKED_SKILL]: true, skillId, updatedAt: row.updatedAt };
-};
-
-/**
- * Store the content hash after `editorId` wrote the skill's resources; the
- * resource write is a change to the skill, so it also records its editor.
- */
-export const refreshSkillContentHash = async (
-  tx: Transaction,
-  { skillId }: LockedSkill,
-  editorId: SafeId<"user">,
-) => {
-  const contentHash = await skillContentHashAfter(tx, { skillId });
-  const [written] = await tx
-    .update(agentSkills)
-    .set({ contentHash, updatedBy: editorId })
-    .where(eq(agentSkills.id, skillId))
-    .returning({ updatedAt: agentSkills.updatedAt });
-  return (
-    written?.updatedAt ??
-    panic("Locked skill disappeared during resource write")
-  );
 };

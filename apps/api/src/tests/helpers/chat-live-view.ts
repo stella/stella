@@ -137,7 +137,10 @@ export const reloadFromServedChatPage = async (
   const web = await loadWebChat();
   return {
     activeTurnId: page.activeTurnId,
-    messages: web.sanitizeRunningToolCalls(deserialized),
+    messages: web.sanitizeRunningToolCalls({
+      activeTurnId: page.activeTurnId,
+      messages: deserialized,
+    }),
   };
 };
 

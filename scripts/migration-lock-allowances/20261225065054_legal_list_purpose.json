@@ -1,0 +1,4 @@
+{
+  "add-column": "A nullable column without a default is a catalog-only change without a table rewrite, under a one-second lock timeout and a five-second statement timeout.",
+  "add-constraint": "The check is added NOT VALID on a column the same migration creates, so no row is scanned, under a one-second lock timeout and a five-second statement timeout; the online phase validates it."
+}

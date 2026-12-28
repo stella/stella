@@ -2,8 +2,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({
@@ -19,9 +21,15 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { AdvanceDeductionDialog } = await import("./advance-deduction-dialog");
 const { invoicesKeys } = await import("@/lib/workspaces/queries/invoices");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { RecordPaymentDialog } = await import("./invoice-payments");
+const { formatCurrencyAmount } =
+  await import("@/components/billing/format-currency");
 const WORKSPACE = "matter-1";
 const INVOICE = "invoice-1";
 const ADVANCE = "advance-1";
@@ -41,7 +49,7 @@ afterAll(async () => {
 
 const cases = [{ kind: "payment" }, { kind: "deduction" }] as const;
 const openDialog = (
-  kind: (typeof cases)[number]["kind"],
+  kind: (typeof cases)[number]["kind"] | "unlisted",
   readAmount?: () => Promise<number>,
 ) => {
   const changes: boolean[] = [];
@@ -50,6 +58,16 @@ const openDialog = (
     defaultOptions: { mutations: { retry: false } },
   });
   clients.push(client);
+  // The day comes from the organization's settings; no test here reads them.
+  for (const organizationId of ["organization-1", "organization-2"]) {
+    client.setQueryData(
+      organizationSettingsKeys.byCaller({
+        organizationId,
+        userId: "billing-member",
+      }),
+      { timeZone: "UTC" },
+    );
+  }
   const props = {
     workspaceId: WORKSPACE,
     open: true,
@@ -60,6 +78,8 @@ const openDialog = (
   const invoice = (id: string, amount: number) => ({
     id,
     currency: CURRENCY,
+    totalAmount: 4000 - amount,
+    totals: { grossAmountMinor: 4000 - amount },
     advanceDeductions: [{ advanceInvoiceId: ADVANCE, amount }],
   });
   const readById = (id: string) => async () =>
@@ -76,16 +96,21 @@ const openDialog = (
       <AdvanceDeductionDialog
         {...props}
         detail={detail}
-        advances={[
-          {
-            id: ADVANCE,
-            invoiceNumber: "ADV-1",
-            invoiceDate: "2026-01-03",
-            paidAmount: 5000,
-            deductedAmount: 0,
-            deductibleAmount: 5000,
-          },
-        ]}
+        grant={ownerGrant(BILLING_MATTER_READ_PERMISSION)}
+        advances={
+          kind === "unlisted"
+            ? []
+            : [
+                {
+                  id: ADVANCE,
+                  invoiceNumber: "ADV-1",
+                  invoiceDate: "2026-01-03",
+                  paidAmount: 5000,
+                  deductedAmount: 0,
+                  deductibleAmount: 5000,
+                },
+              ]
+        }
       />
     );
   };
@@ -113,6 +138,7 @@ const openDialog = (
                 }}
               >
                 <RecordPaymentDialog
+                  invoiceDate="2026-01-03"
                   kind="payment"
                   {...props}
                   invoiceId={invoiceId}
@@ -354,6 +380,55 @@ test("submitting with a payment picker open closes its portal through refusal", 
   } finally {
     toast.mockRestore();
   }
+});
+
+test("an unlisted advance warns before clearing and never shows a projected balance", async () => {
+  const { calls, first } = deferWrites();
+  const { changes } = openDialog("unlisted");
+  const labels = messages.billing.invoices.deduction;
+  expect(await screen.findByText(labels.unlisted)).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(calls).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: labels.save }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls.at(0)?.body).toEqual({ advanceDeductions: [] });
+  first.resolve(Response.json({ id: INVOICE }));
+  await waitFor(() => expect(changes).toEqual([false]));
+});
+
+test("the replacement preview reports a gross excess before saving and clears on invalid input", async () => {
+  const { calls } = deferWrites();
+  openDialog("deduction");
+  const field = await screen.findByRole("textbox", { name: /ADV-1/u });
+  const enter = async (value: string) => {
+    await act(async () => {
+      fireEvent.change(field, { target: { value } });
+    });
+  };
+  const labels = messages.billing.invoices.deduction;
+  const save = screen.getByRole("button", { name: labels.save });
+  const shown = (amount: number) =>
+    labels.projected.replace("{amount}", () =>
+      formatCurrencyAmount(amount, CURRENCY),
+    );
+  expect(screen.getByRole("status").textContent).toBe(shown(2000));
+  await enter("4001");
+  expect(screen.getByRole("status").textContent).toBe(
+    labels.overTotal.replace("{amount}", () =>
+      formatCurrencyAmount(1, CURRENCY),
+    ),
+  );
+  expect(isDisabledControl(save)).toBe(true);
+  await act(async () => {
+    fireEvent.click(save);
+  });
+  expect(calls).toHaveLength(0);
+  await enter("4000");
+  expect(screen.getByRole("status").textContent).toBe(shown(0));
+  expect(isDisabledControl(save)).toBe(false);
+  await enter("5001");
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(isDisabledControl(save)).toBe(true);
 });
 
 test("a refreshed deduction replaces a reverted choice but keeps a real edit", async () => {

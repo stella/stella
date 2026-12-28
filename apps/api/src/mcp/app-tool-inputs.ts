@@ -21,7 +21,7 @@ import {
 } from "./decision-reader-contract";
 import { nullAsAbsent } from "./input-schemas";
 import {
-  LEGAL_RESOLVE_INPUT_NORMALIZATION,
+  RESOLVE_DECISION_INPUT_NORMALIZATION,
   resolveDecisionArgsSchema,
 } from "./legal-resolve-input";
 import {
@@ -48,7 +48,7 @@ const MCP_APP_TOOL_INPUTS = {
   },
   resolve_case_law_decision: {
     inputSchema: resolveDecisionArgsSchema,
-    inputNormalization: LEGAL_RESOLVE_INPUT_NORMALIZATION,
+    inputNormalization: RESOLVE_DECISION_INPUT_NORMALIZATION,
   },
   open_case_law_decision: { inputSchema: openDecisionArgs },
   read_case_law_citations: { inputSchema: readCaseLawCitationsArgsSchema },

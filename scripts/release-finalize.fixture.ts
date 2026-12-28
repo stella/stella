@@ -77,6 +77,8 @@ type ProofFixture = {
     | "fork-alongside"
     | "closed";
   mergeFails?: boolean;
+  /** Review threads of the release PR; one resolved thread by default. */
+  threads?: "resolved" | "open" | "unnamed" | "truncated";
   /** Proof workflows with a dispatched run of the candidate still running. */
   runningProofs?: readonly string[];
 };
@@ -99,6 +101,18 @@ const writePullFixture = (root: string, fixture: ProofFixture, sha: string) => {
     isInMergeQueue: fixture.pull === "queued",
     autoMergeRequest:
       fixture.pull === "armed" ? { enabledAt: "2026-01-01T00:00:00Z" } : null,
+    reviewThreads: {
+      nodes: [
+        { isResolved: true, path: "VERSION" },
+        ...(fixture.threads === "open"
+          ? [{ isResolved: false, path: "docs/changelog/v1.2.3.md" }]
+          : []),
+        ...(fixture.threads === "unnamed"
+          ? [{ isResolved: false, path: "" }]
+          : []),
+      ],
+      pageInfo: { hasNextPage: fixture.threads === "truncated" },
+    },
   };
   const pulls = fixture.pull === "none" ? [] : [pull];
   if (fixture.pull === "multiple") {

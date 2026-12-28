@@ -22,7 +22,7 @@ on:
       acknowledge_unhealthy_release:
         description: >-
           Promote even though this previous release (for example v1.2.2) is
-          unhealthy, inconclusive or inside its post-release window
+          unhealthy, inconclusive or without a post-release verdict
         required: false
         default: ""
         type: string
@@ -286,7 +286,7 @@ jobs:
 
       # The release source may predate the workflow tooling.
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -426,7 +426,7 @@ jobs:
       # workflow revision; the copy is removed before it can enter the build
       # context.
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -1282,7 +1282,7 @@ jobs:
         timeout-minutes: 20
         env:
           VERSION: ${{ needs.resolve.outputs.version }}
-          WXT_STELLA_ORIGINS: ""
+          STELLA_EXTENSION_ORIGINS: ""
           NPM_TOKEN: ""
         run: |
           if [[ ! -f apps/extension/scripts/release-zip.sh ]]; then
@@ -1345,7 +1345,7 @@ jobs:
   alias-manifest:
     name: Alias the proven RC artifacts
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 19
     needs: resolve
     if: ${{ success() && needs.resolve.outputs.channel == 'final' }}
     permissions:
@@ -1377,7 +1377,7 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Download released MCP surface
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/download-run-artifact.sh --name released-mcp-surface --path "$RUNNER_TEMP/released-surface"
@@ -1561,7 +1561,8 @@ jobs:
           ACKNOWLEDGED: ${{ github.event_name == 'workflow_dispatch' && inputs.acknowledge_unhealthy_release || '' }}
         run: |
           set -euo pipefail
-          bash scripts/gh-retry.sh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          # Every page: a predecessor missing from the list would pass the gate.
+          bash scripts/gh-retry.sh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | jq 'add' > "$RUNNER_TEMP/releases.json"
           bun scripts/release-health.ts previous \
             --release "$RELEASE_REF" \
             --releases "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/previous.json"
@@ -1576,8 +1577,7 @@ jobs:
           bun scripts/release-health.ts gate \
             --previous-release "$RUNNER_TEMP/previous.json" \
             "${verdict_args[@]}" \
-            --acknowledged "$ACKNOWLEDGED" \
-            --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            --acknowledged "$ACKNOWLEDGED"
 
   promote-production:
     # Auto-promote stable releases (vX.Y.Z) to production. Any tag
@@ -1662,7 +1662,7 @@ jobs:
 
       - name: Mint deployment contract read token
         id: contract-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.STELLA_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}
@@ -1940,18 +1940,20 @@ jobs:
         env:
           VERSION: ${{ needs.resolve.outputs.version }}
           ZIP: ${{ steps.package.outputs.zip }}
-          WXT_STELLA_ORIGINS: ""
+          STELLA_EXTENSION_ORIGINS: ""
           NPM_TOKEN: ""
         run: |
           set -euo pipefail
           bash scripts/retry.sh bun ci --filter @stll/extension --ignore-scripts
-          unzip -p "$ZIP" manifest.json > "$RUNNER_TEMP/extension-manifest.json"
-          bun apps/extension/scripts/assert-manifest.ts production "$VERSION" "$RUNNER_TEMP/extension-manifest.json"
+          unpack_dir="$(mktemp -d "${RUNNER_TEMP%/}/extension-package.XXXXXX")"
+          trap 'rm -rf "$unpack_dir"' EXIT
+          unzip -q "$ZIP" -d "$unpack_dir"
+          bun apps/extension/scripts/assert-manifest.ts production "$VERSION" "$unpack_dir/manifest.json"
 
       - name: Sign in to Google as the store publisher
         if: steps.package.outputs.zip != ''
         id: google
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           project_id: stella-infra
           workload_identity_provider: projects/48578651671/locations/global/workloadIdentityPools/github/providers/stella-repo
@@ -2020,7 +2022,7 @@ jobs:
           persist-credentials: false
       - name: Mint proof dispatch token
         id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.STELLA_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}

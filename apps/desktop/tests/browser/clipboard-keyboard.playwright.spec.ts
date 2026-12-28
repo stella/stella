@@ -1,7 +1,10 @@
 import { errors, expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
-import { DEFAULT_CLIPBOARD_GROUP_COLOR } from "../../src/clipboard/clipboard-style";
+import {
+  CLIPBOARD_GROUP_COLOR_PRESETS,
+  DEFAULT_CLIPBOARD_GROUP_COLOR,
+} from "../../src/clipboard/clipboard-style";
 import {
   CLIPBOARD_WINDOW_SESSION_EVENT,
   isClipboardSnapshot,
@@ -66,6 +69,7 @@ type NativeBoundaryOptions = {
   dictation?: DictationOffer;
   /** Whether native code kept the deleted clip for its Undo. */
   deletionUndo?: "available" | "unavailable";
+  welcomeStatus?: ClipboardSnapshot["welcomeStatus"];
 };
 
 const installNativeBoundary = async (
@@ -76,6 +80,7 @@ const installNativeBoundary = async (
     copyLifecycle = "keepVisible",
     dictation = "unavailable",
     deletionUndo = "available",
+    welcomeStatus = SNAPSHOT.welcomeStatus,
   }: NativeBoundaryOptions,
 ) => {
   expect(isClipboardSnapshot(SNAPSHOT)).toBe(true);
@@ -83,7 +88,7 @@ const installNativeBoundary = async (
     windowLabel: "clipboard",
     unhandled: "resolveUndefined",
     arg: {
-      clipboardSnapshot: { ...SNAPSHOT, groups },
+      clipboardSnapshot: { ...SNAPSHOT, groups, welcomeStatus },
       nativeLanguage: language,
       nativeCopyLifecycle: copyLifecycle,
       nativeDictation: dictation,
@@ -891,8 +896,10 @@ for (const {
       });
       await expect(dialog).toBeVisible();
       const picker = dialog.locator('[data-slot="color-picker"]');
-      await expect(picker.getByRole("button")).toHaveCount(7);
-      await picker.getByRole("button", { name: "#FB7185" }).click();
+      await expect(picker.getByRole("button")).toHaveCount(
+        CLIPBOARD_GROUP_COLOR_PRESETS.length,
+      );
+      await picker.getByRole("button", { name: "#D87495" }).click();
       await expect
         .poll(async () => readPickerOverflow(picker))
         .toEqual({ clipped: [], horizontal: false, vertical: false });
@@ -969,7 +976,7 @@ for (const {
       await expect(page.locator("[data-clipboard-scope]")).toBeFocused();
       await page.keyboard.press(tabBack);
       await expect(
-        page.getByRole("link", { name: "Stella", exact: true }),
+        page.getByRole("link", { name: "stella", exact: true }),
       ).toBeFocused();
       await page.keyboard.press(groupKey);
       await expect(page.getByRole("searchbox")).toBeFocused();
@@ -1634,18 +1641,17 @@ test("Escape closes a footer overlay whose trigger still holds focus", async ({
     const trigger = triggers.nth(index);
     await trigger.click();
     await expect(popup).toBeVisible();
-    // Popups take focus a beat after they open, so Escape often arrives while
-    // the trigger still holds it. The overlay owns Escape either way. Wait for
-    // the popup to take focus before handing it back, or the late move races
-    // the trigger focus below.
-    await expect
-      .poll(
-        async () =>
-          await popup.evaluate((element) =>
-            element.contains(document.activeElement),
-          ),
-      )
-      .toBe(true);
+    // Escape often arrives while the trigger still holds focus, and the overlay
+    // owns it either way. The menu moves focus once, a frame after it opens;
+    // let that pass, so it cannot take focus back from the trigger.
+    await page.evaluate(
+      async () =>
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => resolve());
+          });
+        }),
+    );
     await trigger.focus();
     await expect(trigger).toBeFocused();
     await expect(popup).toBeVisible();
@@ -1655,7 +1661,7 @@ test("Escape closes a footer overlay whose trigger still holds focus", async ({
   }
 });
 
-test("creates a group from a clip with inline preset and custom colors", async ({
+test("creates a group from a clip with a colour of the palette", async ({
   page,
 }) => {
   const cards = await openClipboard(page, { language: "en" });
@@ -1672,12 +1678,9 @@ test("creates a group from a clip with inline preset and custom colors", async (
 
   const picker = dialog.locator('[data-slot="color-picker"]');
   const colorControls = picker.getByRole("button");
-  await expect(colorControls).toHaveCount(7);
+  await expect(colorControls).toHaveCount(9);
   await expect(page.locator('[data-slot="color-picker-popup"]')).toHaveCount(0);
-  await expect(
-    page.locator('[data-slot="color-picker-custom-popup"]'),
-  ).toHaveCount(0);
-  await expect(dialog).not.toContainText("#60A5FA");
+  await expect(dialog).not.toContainText("#59A1D4");
   const clipping = await picker.evaluate((controls) => {
     const dialogBounds = controls
       .closest('[role="dialog"]')
@@ -1698,7 +1701,7 @@ test("creates a group from a clip with inline preset and custom colors", async (
     });
   });
   expect(clipping).toEqual(
-    Array.from({ length: 7 }, () => ({
+    Array.from({ length: 9 }, () => ({
       bottom: false,
       height: 44,
       left: false,
@@ -1707,7 +1710,7 @@ test("creates a group from a clip with inline preset and custom colors", async (
       width: 44,
     })),
   );
-  const preset = picker.getByRole("button", { name: "#60A5FA" });
+  const preset = picker.getByRole("button", { name: "#59A1D4" });
   await preset.click();
   await expect(preset).toHaveAttribute("aria-pressed", "true");
   const pickerOverflow = await readPickerOverflow(picker);
@@ -1716,40 +1719,6 @@ test("creates a group from a clip with inline preset and custom colors", async (
     horizontal: false,
     vertical: false,
   });
-  await expect(
-    page.locator('[data-slot="color-picker-custom-popup"]'),
-  ).toHaveCount(0);
-
-  const customColor = picker.getByRole("button", { name: "Custom color" });
-  await customColor.click();
-  const customPicker = page.locator('[data-slot="color-picker-custom-popup"]');
-  await expect(customPicker).toBeVisible();
-  const customHex = customPicker.getByRole("textbox", {
-    name: "Custom hex color",
-  });
-  await expect(customHex).toBeVisible();
-  await customHex.fill("112233");
-  await expect(customColor).toHaveAttribute("aria-pressed", "true");
-  await expect(customColor).toHaveCSS("background-color", "rgb(17, 34, 51)");
-  await expect(dialog).not.toContainText("#112233");
-  const expandedPickerBounds = await customPicker.evaluate((popup) => {
-    const bounds = popup.getBoundingClientRect();
-    return {
-      bottom: bounds.bottom <= innerHeight,
-      left: bounds.left >= 0,
-      right: bounds.right <= innerWidth,
-      top: bounds.top >= 0,
-    };
-  });
-  expect(expandedPickerBounds).toEqual({
-    bottom: true,
-    left: true,
-    right: true,
-    top: true,
-  });
-  await page.keyboard.press("Escape");
-  await expect(customPicker).toBeHidden();
-  await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Create" }).click();
 
   await expect(dialog).toBeHidden();
@@ -1761,7 +1730,7 @@ test("creates a group from a clip with inline preset and custom colors", async (
       ({ command }) => command === "clipboard_create_group",
     )?.args ?? null;
   expect(createGroupArgs).toMatchObject({
-    color: "#112233",
+    color: "#59a1d4",
     itemId: "clip-1",
     name: "Client intake",
   });
@@ -1770,14 +1739,9 @@ test("creates a group from a clip with inline preset and custom colors", async (
   await createdGroup.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit group" }).click();
   const editDialog = page.getByRole("dialog", { name: "Edit group" });
-  const savedCustomColor = editDialog.getByRole("button", {
-    name: "Custom color",
-  });
-  await expect(savedCustomColor).toHaveAttribute("aria-pressed", "true");
-  await expect(savedCustomColor).toHaveCSS(
-    "background-color",
-    "rgb(17, 34, 51)",
-  );
+  await expect(
+    editDialog.getByRole("button", { name: "#59A1D4" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await editDialog.getByRole("textbox").fill("Client intake renamed");
   await editDialog.getByRole("button", { name: "Edit group" }).click();
   const updateGroupArgs = await lastInvocationArgs(
@@ -1785,7 +1749,7 @@ test("creates a group from a clip with inline preset and custom colors", async (
     "clipboard_update_group",
   );
   expect(updateGroupArgs).toEqual({
-    color: "#112233",
+    color: "#59a1d4",
     id: "created-group",
     name: "Client intake renamed",
   });
@@ -2436,4 +2400,25 @@ test("a clip's menu button leaves its first letters free in Arabic", async ({
     return words.left < more.right && words.top < more.bottom;
   });
   expect(covered).toBe(false);
+});
+
+test("opened during setup, the clipboard shows no welcome and closes with one Escape", async ({
+  page,
+}) => {
+  const cards = await openClipboard(page, {
+    language: "en",
+    welcomeStatus: "waitsForSetup",
+  });
+  await expect(cards.first()).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page)).filter(
+        ({ command }) => command === "clipboard_hide",
+      ),
+    )
+    .toHaveLength(1);
 });

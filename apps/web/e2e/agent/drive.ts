@@ -54,6 +54,7 @@ import {
   formatCensusReport,
   summarizeCensus,
 } from "./render-census-report";
+import { secondLookLines } from "./second-look";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 const STORAGE_STATE = path.join(REPO_ROOT, ".playwright/storage-state.json");
@@ -102,13 +103,18 @@ type Session = {
   newContext: (options?: { renderProbe?: boolean }) => Promise<BrowserContext>;
 };
 
+// Headless Chromium draws in software by default: one moving element then keeps
+// a whole core busy. On macOS the graphics chip takes over about 60% of that.
+const GPU_ARGS =
+  process.platform === "darwin" ? ["--enable-gpu", "--use-angle=metal"] : [];
+
 const openSession = async (options: DriveOptions): Promise<Session> => {
   if (!existsSync(STORAGE_STATE)) {
     throw new Error(
       `${STORAGE_STATE} is missing; run \`bun run agent:up\` first`,
     );
   }
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: GPU_ARGS });
   return {
     browser,
     newContext: async (contextOptions) => {
@@ -301,7 +307,13 @@ const createOutputDir = async (name: string) => {
   return outputDir;
 };
 
-type ReportSection = { findings: PageFindings; lines: string[]; title: string };
+type ReportSection = {
+  // Advice after the findings; it never blocks.
+  advice?: string[];
+  findings: PageFindings;
+  lines: string[];
+  title: string;
+};
 
 const writeReport = async (outputDir: string, sections: ReportSection[]) => {
   const blocked =
@@ -309,8 +321,15 @@ const writeReport = async (outputDir: string, sections: ReportSection[]) => {
       ? ""
       : `\n\nBlocked requests to non-local origins: ${[...blockedRequests].toSorted().join(", ")}`;
   const markdown = sections
-    .map(({ findings, lines, title }) =>
-      [`## ${title}`, "", ...lines, "", formatFindings(findings)].join("\n"),
+    .map(({ advice = [], findings, lines, title }) =>
+      [
+        `## ${title}`,
+        "",
+        ...lines,
+        "",
+        formatFindings(findings),
+        ...advice,
+      ].join("\n"),
     )
     .join("\n\n")
     .concat(blocked);
@@ -339,9 +358,11 @@ const snap = async (targets: string[], options: DriveOptions) => {
         page: tracked.page,
         screenshotPath: screenshot,
       });
+      const advice = await secondLookLines(tracked.page);
       const findings = await tracked.finish();
       pushEach(findings.navigationProblems, ready.problems);
       sections.push({
+        advice,
         findings,
         lines: [`- URL: ${tracked.page.url()}`, `- Screenshot: ${screenshot}`],
         title: target,
@@ -382,6 +403,7 @@ const executeScript = async ({
     throw new Error(`${scriptPath} must default-export an async function`);
   }
 
+  const advice: string[] = [];
   const lines: string[] = [];
   const measurements: RenderActionMeasurement[] = [];
   const stepProblems: string[] = [];
@@ -414,6 +436,7 @@ const executeScript = async ({
           screenshotPath: screenshot,
         });
         lines.push(`- ${label}: ${screenshot}`);
+        pushEach(advice, await secondLookLines(tracked.page, label));
       },
       webUrl: WEB_URL,
     })
@@ -439,7 +462,7 @@ const executeScript = async ({
   } finally {
     await context.close();
   }
-  return { findings, lines, measurements };
+  return { advice, findings, lines, measurements };
 };
 
 const run = async (scriptPath: string, options: DriveOptions) => {

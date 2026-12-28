@@ -5,6 +5,8 @@ import { DECISION_LANGUAGE_IDENTITY } from "@stll/case-law-ingestion-core/adapte
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { isDocumentAst, parseDocumentAst } from "@stll/legal-ast/document-ast";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { CITATION_STORAGE_WIDTHS } from "@/api/lib/case-law/citation-storage-bounds";
 import {
@@ -16,6 +18,7 @@ import {
   fitsSearchCandidateRow,
 } from "@/api/lib/case-law/search-candidate-row-bound-sql";
 import {
+  StoredCorpusValidationError,
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
 } from "@/api/lib/errors/tagged-errors";
@@ -256,6 +259,43 @@ describe("document AST block identities at the write boundary", () => {
       ["h-title", "ROZSUDOK V MENE"],
       ["h-title-2", "SLOVENSKEJ REPUBLIKY"],
     ]);
+  });
+
+  test("a document that marks missing text is refused whole, wherever the mark stands", () => {
+    const words: Block = {
+      id: "b3",
+      anchorId: "p-1",
+      type: "paragraph",
+      inlines: [{ type: "text", text: "Podľa vzorca." }],
+      plainText: "Podľa vzorca.",
+    };
+    const withBlocks = (blocks: Block[], more: Partial<DocumentAst> = {}) =>
+      sanitizeResult({
+        ...decision,
+        documentAst: { ...splitTitle, ...more, blocks },
+      });
+    const marked: Block = {
+      ...words,
+      inlines: [
+        ...words.inlines,
+        {
+          type: "italic",
+          children: [textGapInline({ kind: "formula" })],
+        },
+      ],
+      plainText: `${words.plainText}${OBJECT_SIGN}`,
+    };
+    expect(Result.isOk(withBlocks([...splitTitle.blocks, words]))).toBe(true);
+    for (const refused of [
+      withBlocks([...splitTitle.blocks, marked]),
+      withBlocks([words], {
+        furtherEditions: [{ sourceRowId: "second", blocks: [marked] }],
+      }),
+    ]) {
+      expect(Result.isError(refused) ? refused.error : null).toBeInstanceOf(
+        StoredCorpusValidationError,
+      );
+    }
   });
 
   test("a row stored before reads as the write now stores it", () => {

@@ -1,12 +1,14 @@
 import { clauseCategoryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 
 import { createCategoryBodySchema, createCategoryHandler } from "../categories";
 
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay" },
   description:
     "Create a category in the organization's clause library taxonomy, " +
     "optionally under a parent category. Refused once the organization holds " +
@@ -33,6 +35,7 @@ const createClauseCategory = createSafeRootHandler(
       recordAuditEvent,
     });
   },
+  { authorize: authorizeOrganizationReplay },
 );
 
 export default createClauseCategory;

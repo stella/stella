@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
+import { Heading } from "@stll/ui/heading";
 import {
   BanknoteIcon,
   CogIcon,
@@ -19,6 +20,7 @@ import {
   XIcon,
 } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import {
   nativeToolDescriptionKey,
@@ -34,6 +36,8 @@ import type { KnowledgeToolDetail } from "@/features/knowledge/views/tools/tools
 type ToolDetailPanelViewProps = {
   tool: KnowledgeToolDetail;
   onClose: () => void;
+  /** `h1` where the tool is the page, not a panel beside one. */
+  titleLevel?: 1 | 2 | undefined;
   /** Long-form content after the summary, e.g. a tool's full documentation. */
   body?: ReactNode;
   /** The panel's actions; the footer bar renders only when given. */
@@ -45,11 +49,13 @@ type ToolDetailPanelViewProps = {
 export const ToolDetailPanelView = ({
   tool,
   onClose,
+  titleLevel = 2,
   body,
   footer,
   children,
 }: ToolDetailPanelViewProps) => {
   const t = useTranslations();
+  const isPage = titleLevel === 1;
   const isFirstParty = tool.author === "stella";
   const homepageUrl = sanitizeHref(tool.homepage ?? tool.authorUrl);
   const labelKey = nativeToolLabelKey({ slug: tool.slug, kind: tool.kind });
@@ -99,7 +105,7 @@ export const ToolDetailPanelView = ({
 
           {body}
 
-          <div className="mt-auto flex flex-col gap-5">
+          <div className={cn("flex flex-col gap-5", !isPage && "mt-auto")}>
             <Divider />
             <ToolDetailSection title={t("common.details")}>
               <div className="grid grid-cols-2 gap-3">
@@ -137,20 +143,27 @@ export const ToolDetailPanelView = ({
               )}
             </ToolDetailSection>
           </div>
+          {isPage && footer !== undefined && (
+            <footer className="flex flex-wrap items-center gap-2">
+              {footer}
+            </footer>
+          )}
         </>
       }
       bodyClassName="overflow-y-auto"
-      footer={footer}
+      footer={isPage ? undefined : footer}
       header={
         <>
-          <h2
-            className="text-foreground min-w-0 text-sm font-semibold"
+          <Heading
+            className="min-w-0"
+            level={titleLevel}
+            variant="label"
             dir="auto"
           >
             <TruncatedText>
               {labelKey ? t(labelKey) : tool.displayName}
             </TruncatedText>
-          </h2>
+          </Heading>
           {homepageUrl && (
             <a
               aria-label={t("catalogue.openHomepage")}

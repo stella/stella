@@ -11,6 +11,11 @@ import type { Logger } from "drizzle-orm";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import {
+  CHAT_TOOL_EXECUTOR,
+  CHAT_TOOL_EXECUTOR_METADATA_KEY,
+} from "@stll/api-contract/chat";
+import { CHAT_STEP_LEDGER_KEY } from "@stll/api-contract/chat-step-ledger";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -283,7 +288,7 @@ const runCompaction = async ({
   loggedQueries.length = 0;
 
   const result = await runChatThreadCompaction({
-    abortSignal: AbortSignal.timeout(60_000),
+    abortSignal: new AbortController().signal,
     beforeDispatchAuthorization,
     extractionFeatureEnabled,
     orgAIConfig: null,
@@ -375,6 +380,71 @@ describe("chat thread compaction", () => {
     expect(run.prompts.at(0)?.newMessages).toContain("ORDINARY CONVERSATION");
     expect(run.prompts.at(0)?.newMessages).toContain("ORDINARY OUTCOME");
     expect(await readTail()).toEqual(tailBefore);
+  });
+
+  test("a checkpoint summarizes a step without its ledger", async () => {
+    const threadId = await seedThread({ messageCount: 4 });
+    const [, answer] = await testDb
+      .select({ id: chatMessages.id })
+      .from(chatMessages)
+      .where(eq(chatMessages.threadId, threadId))
+      .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
+    if (answer === undefined) {
+      throw new TypeError("Expected the seeded answer");
+    }
+    const output = {
+      success: true,
+      result: "STEP OUTCOME",
+      [CHAT_STEP_LEDGER_KEY]: {
+        calls: [
+          {
+            tool: "list_documents",
+            queries: ["LEDGER ONLY"],
+            filters: [],
+            outcome: "nothingFound",
+            found: [],
+            foundOmitted: 0,
+          },
+        ],
+        callsOmitted: 0,
+      },
+    };
+    await testDb
+      .update(chatMessages)
+      .set({
+        content: toPersistedChatMessageContentV3({
+          data: [
+            {
+              type: "tool-call",
+              id: "call_step",
+              name: "execute_typescript",
+              arguments: "{}",
+              state: "complete",
+              metadata: {
+                [CHAT_TOOL_EXECUTOR_METADATA_KEY]: CHAT_TOOL_EXECUTOR.server,
+              },
+              output,
+            },
+            {
+              type: "tool-result",
+              toolCallId: "call_step",
+              // Unlike the call's output, so it is stored beside it.
+              content: JSON.stringify({ ...output, logs: ["STEP LOG"] }),
+              state: "complete",
+            },
+          ],
+        }),
+      })
+      .where(eq(chatMessages.id, answer.id));
+
+    const run = await runCompaction({ threadId });
+
+    expect(run.outcome.type).toBe("advanced");
+    const prompt = run.prompts.at(0)?.newMessages;
+    expect(prompt).toContain("STEP OUTCOME");
+    expect(prompt).toContain("STEP LOG");
+    expect(prompt).not.toContain("LEDGER ONLY");
+    expect(prompt).not.toContain(CHAT_STEP_LEDGER_KEY);
   });
 
   test("a standalone orphan result reaches neither the background summarizer nor a checkpoint", async () => {
@@ -604,10 +674,14 @@ describe("chat thread compaction", () => {
         !query.includes('from "chat_threads"') &&
         query.startsWith("select"),
     );
-    // The keyset predicate against created_at is what bounds the second run to
+    // The row comparison with the checkpoint is what bounds the second run to
     // the delta; without it the read would start at message zero again.
     expect(
-      messageReads.some(({ query }) => query.includes('"created_at" >')),
+      messageReads.some(({ query }) =>
+        query.includes(
+          '("chat_messages"."created_at", "chat_messages"."id") > (',
+        ),
+      ),
     ).toBe(true);
   });
 });
@@ -884,7 +958,7 @@ describe("chat thread compaction retry semantics", () => {
     });
 
     const result = await runChatThreadCompaction({
-      abortSignal: AbortSignal.timeout(60_000),
+      abortSignal: new AbortController().signal,
       extractionFeatureEnabled: true,
       orgAIConfig: null,
       managedAIResidency: "eu",
@@ -1078,39 +1152,64 @@ describe("chat thread compaction invalidation guard", () => {
 });
 
 describe("chat thread compaction send mode", () => {
-  const markThreadAnonymized = async (threadId: SafeId<"chatThread">) => {
+  /** What a turn stores when it takes its thread away from a cloud model. */
+  const SWITCHES = [
+    { mode: "anonymized", stored: { usedAnonymization: true } },
+    {
+      mode: "member-computer",
+      stored: {
+        chatLocalRunTarget: {
+          kind: "local",
+          harness: "codex",
+          model: "gpt-5-codex",
+          approvals: "ask",
+          reasoningEffort: null,
+        },
+      },
+    },
+  ] as const;
+  const switchThread = async (
+    threadId: SafeId<"chatThread">,
+    stored: (typeof SWITCHES)[number]["stored"],
+  ) => {
     await testDb
       .update(chatThreads)
-      .set({ usedAnonymization: true })
+      .set(stored)
       .where(eq(chatThreads.id, threadId));
   };
 
-  test("reads the send mode again before sending the delta", async () => {
-    // Claimed while raw; an anonymized turn landed before the run read it.
-    const threadId = await seedThread({ messageCount: 6 });
-    await markThreadAnonymized(threadId);
+  test.each(SWITCHES)(
+    "reads the send mode again before sending the delta ($mode)",
+    async ({ mode, stored }) => {
+      // Claimed while raw; the switching turn landed before the run read it.
+      const threadId = await seedThread({ messageCount: 6 });
+      await switchThread(threadId, stored);
 
-    const run = await runCompaction({ threadId });
+      const run = await runCompaction({ threadId });
 
-    expect(run.outcome.type).toBe("anonymized");
-    expect(run.prompts).toEqual([]);
-    expect(await readChain(threadId)).toEqual([]);
-  });
+      expect(run.outcome.type).toBe(mode);
+      expect(run.prompts).toEqual([]);
+      expect(await readChain(threadId)).toEqual([]);
+    },
+  );
 
-  test("does not dispatch when anonymization commits at the dispatch seam", async () => {
-    const threadId = await seedThread({ messageCount: 6 });
+  test.each(SWITCHES)(
+    "does not dispatch when the switch commits at the dispatch seam ($mode)",
+    async ({ mode, stored }) => {
+      const threadId = await seedThread({ messageCount: 6 });
 
-    const run = await runCompaction({
-      beforeDispatchAuthorization: async () => {
-        await markThreadAnonymized(threadId);
-      },
-      threadId,
-    });
+      const run = await runCompaction({
+        beforeDispatchAuthorization: async () => {
+          await switchThread(threadId, stored);
+        },
+        threadId,
+      });
 
-    expect(run.outcome.type).toBe("anonymized");
-    expect(run.prompts).toEqual([]);
-    expect(await readChain(threadId)).toEqual([]);
-  });
+      expect(run.outcome.type).toBe(mode);
+      expect(run.prompts).toEqual([]);
+      expect(await readChain(threadId)).toEqual([]);
+    },
+  );
 
   test("does not dispatch a delta after its tenant scope changes", async () => {
     const threadId = await seedThread({ messageCount: 6 });
@@ -1134,18 +1233,21 @@ describe("chat thread compaction send mode", () => {
     expect(await readChain(threadId)).toEqual([]);
   });
 
-  test("keeps no checkpoint when the thread switches after dispatch", async () => {
-    const threadId = await seedThread({ messageCount: 6 });
+  test.each(SWITCHES)(
+    "keeps no checkpoint when the thread switches after dispatch ($mode)",
+    async ({ mode, stored }) => {
+      const threadId = await seedThread({ messageCount: 6 });
 
-    const run = await runCompaction({
-      threadId,
-      onSummarize: async () => {
-        await markThreadAnonymized(threadId);
-      },
-    });
+      const run = await runCompaction({
+        threadId,
+        onSummarize: async () => {
+          await switchThread(threadId, stored);
+        },
+      });
 
-    expect(run.prompts).toHaveLength(1);
-    expect(run.outcome.type).toBe("anonymized");
-    expect(await readChain(threadId)).toEqual([]);
-  });
+      expect(run.prompts).toHaveLength(1);
+      expect(run.outcome.type).toBe(mode);
+      expect(await readChain(threadId)).toEqual([]);
+    },
+  );
 });

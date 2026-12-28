@@ -253,13 +253,16 @@ describe("session table census", () => {
     expect(readers.filter((file) => !SESSION_TABLE_READERS.has(file))).toEqual(
       [],
     );
+    // These rows stay inside the server, so no response shows a token read.
     expect(
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- no response shows that a server-only read took the token column
       readFileSync(
         path.join(apiRoot, "src/lib/auth/session-history.ts"),
         "utf-8",
       ),
     ).not.toMatch(/token:\s*true/u);
     expect(
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- no response shows that a server-only read took the token column
       readFileSync(
         path.join(apiRoot, "src/lib/db/two-factor-access.ts"),
         "utf-8",

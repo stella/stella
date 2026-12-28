@@ -211,9 +211,6 @@ export const useLibrarySectionAnnotations = ({
       await deleteLibraryAnnotationRequest(editionId, annotationId);
     },
     onSuccess: invalidate,
-    onError: (error) => {
-      notifyUserError(error, "Failed to delete annotation");
-    },
   });
 
   return {
@@ -233,7 +230,7 @@ export const useLibrarySectionAnnotations = ({
         createAnnotationMutation.mutateAsync({ kind: "comment", ...args }),
       ),
     toggleVisibility: toggleVisibilityMutation.mutate,
-    deleteAnnotation: deleteMutation.mutate,
+    deleteAnnotation: deleteMutation.mutateAsync,
     isCreating: createAnnotationMutation.isPending,
   };
 };

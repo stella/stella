@@ -41,6 +41,7 @@ export const AUTOMATIC_REMOVAL_ALLOWED = {
   "flaky-test-quarantine": true,
   "suppression-waiver": true,
   "pending-contract-migration": false,
+  "journey-exception": false,
 } as const satisfies Record<ProbeKind, boolean>;
 
 const nextTokenOffset = (ast: ParsedSource, offset: number): number => {
@@ -367,6 +368,7 @@ const removalEdits = (
       break;
     }
     case "pending-contract-migration":
+    case "journey-exception":
       return panic(`Automatic removal is disabled for ${entry.kind}`);
     default:
       entry.kind satisfies never;
@@ -581,6 +583,7 @@ const receiptSelector = (
     case "dependency-audit":
     case "suppression-waiver":
     case "pending-contract-migration":
+    case "journey-exception":
       return undefined;
     default:
       entry.kind satisfies never;

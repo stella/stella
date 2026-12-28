@@ -26,6 +26,7 @@ import {
 } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
 import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
+import { blockGaps, blocksHoldTextGap } from "@stll/legal-ast/text-gap";
 import { createSha256 } from "@stll/sha256/bun";
 
 import {
@@ -53,7 +54,9 @@ import {
   PUBLIC_LAW_ANNOTATION_PLACEMENT,
 } from "@/api/lib/legal-search/reader-annotations/target";
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
+import { storedExcerpt } from "@/api/lib/legal-search/statute-text-gaps";
 import { LIMITS } from "@/api/lib/limits";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { brandPersistedLegalReaderAnnotationId } from "@/api/lib/safe-id-boundaries";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
@@ -268,7 +271,7 @@ type ListedMarks = { annotations: readonly ListedMark[] };
  * author names. The anonymized surface redacts exactly these, and the
  * tool's declared `textFields` are derived from the same list.
  */
-const readerAnnotationTextFieldSpecs = (
+export const readerAnnotationTextFieldSpecs = (
   organizationId: string,
 ): readonly McpTextFieldSpec<ListedMarks>[] => [
   defineTextFieldSpec({
@@ -407,6 +410,7 @@ const handleListTool: TypedMcpToolHandler<
       mine: row.mine,
       authorName: row.authorName,
       createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
       passages: [passage],
     });
   }
@@ -584,14 +588,24 @@ const handleCreateTool: TypedMcpToolHandler<
       "mcp.handleCreateTool.anchor_redirects_error",
     );
   }
+  const blocksByAnchor = new Map(
+    blocks.map((block) => [block.anchorId, block]),
+  );
+  const documentHasGaps = blocksHoldTextGap(blocks);
   const located = locatePassages(
     blocks,
-    passages.map((passage) => {
+    passages.map((given) => {
       const current =
-        passage.anchor === undefined
-          ? undefined
-          : moved.value.get(passage.anchor);
-      return current === undefined ? passage : { ...passage, anchor: current };
+        given.anchor === undefined ? undefined : moved.value.get(given.anchor);
+      const anchor = current ?? given.anchor;
+      const targetBlock =
+        anchor === undefined ? undefined : blocksByAnchor.get(anchor);
+      const hasKnownGap =
+        targetBlock !== undefined
+          ? blockGaps(targetBlock).length > 0
+          : anchor === undefined && documentHasGaps;
+      const quote = hasKnownGap ? storedExcerpt(given.quote) : given.quote;
+      return anchor === undefined ? { quote } : { anchor, quote };
     }),
   );
   if (located.status === "rejected") {
@@ -686,8 +700,14 @@ const changeSchema = v.variant("type", [
 
 const updateArgsSchema = nullAsAbsent(
   v.strictObject({
+    expected_updated_at: v.optional(
+      v.pipe(
+        v.string(),
+        v.description("Copy updatedAt from list_reader_annotations."),
+      ),
+    ),
     annotation_id: uuidInputSchema(
-      "The mark to change: annotationId from list_reader_annotations, or the mark id the chat lists beside the user's marks.",
+      "annotationId from list_reader_annotations or chat.",
     ),
     change: v.pipe(
       changeSchema,
@@ -728,6 +748,22 @@ const handleUpdateTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
+  const expectedUpdatedAt = parsed.output.expected_updated_at;
+  if (!v.is(expectedUpdatedAtSchema, expectedUpdatedAt)) {
+    return structuredErrorResult({
+      code: "validation_error",
+      message: "Pass expected_updated_at from the version you read.",
+      hint: "Call list_reader_annotations and copy the annotation’s updatedAt as expected_updated_at.",
+      issues: [
+        {
+          path: "expected_updated_at",
+          message:
+            "Copy the original updatedAt timestamp into expected_updated_at.",
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
+    });
+  }
   const annotationId = brandPersistedLegalReaderAnnotationId(
     parsed.output.annotation_id,
   );
@@ -736,6 +772,7 @@ const handleUpdateTool: TypedMcpToolHandler<
     updateReaderAnnotationHandler({
       annotationId,
       change: toHandlerChange(parsed.output.change),
+      expectedUpdatedAt,
       organizationId: context.organizationId,
       reach: DOCUMENT_ANNOTATION_REACH,
       recordAuditEvent: context.recordAuditEvent,
@@ -877,7 +914,7 @@ const READER_ANNOTATION_TOOL_DEFINITIONS = [
       openWorldHint: false,
       readOnlyHint: false,
     },
-    description: `Change one of the user's highlights or comments: a comment's words, a highlight's colour or style, or who sees it. ${MARK_OWNERSHIP}`,
+    description: `Edit a highlight or comment. ${MARK_OWNERSHIP}`,
     inputSchema: updateArgsSchema,
     access: "write",
     accountAccess: "sandbox",

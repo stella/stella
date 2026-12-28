@@ -179,7 +179,7 @@ const ExtractFactsForm = ({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{t("avt.extraction.dialogTitle")}</DialogTitle>
+        <DialogTitle>{t("workspaces.lists.fillIn")}</DialogTitle>
         <DialogDescription>
           {t("avt.extraction.dialogDescription")}
         </DialogDescription>

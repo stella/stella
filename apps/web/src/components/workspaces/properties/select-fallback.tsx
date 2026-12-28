@@ -60,7 +60,10 @@ export const SelectFallback = ({
         {t("workspaces.properties.ifNoMatchFound")}
       </span>
       <Select items={selectItems} onValueChange={onValueChange} value={value}>
-        <SelectTrigger className="hover:bg-muted border-0 shadow-none ring-0 before:shadow-none!">
+        <SelectTrigger
+          aria-label={t("workspaces.properties.ifNoMatchFound")}
+          className="hover:bg-muted border-0 shadow-none ring-0 before:shadow-none!"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectPopup alignItemWithTrigger={false}>

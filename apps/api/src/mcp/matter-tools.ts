@@ -55,7 +55,7 @@ import {
   safeDbFromScoped,
 } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
-import { LIST_ITEM_TYPES } from "@/api/db/schema";
+import { entityLinks, LIST_ITEM_TYPES } from "@/api/db/schema";
 import { createContactHandler } from "@/api/handlers/contacts/create";
 import { deleteContactHandler } from "@/api/handlers/contacts/delete";
 import { listContactsPage } from "@/api/handlers/contacts/list-query";
@@ -77,7 +77,6 @@ import { createWorkspaceHandler } from "@/api/handlers/workspaces/create";
 import { deleteWorkspaceHandler } from "@/api/handlers/workspaces/delete";
 import { unarchiveWorkspaceHandler } from "@/api/handlers/workspaces/unarchive";
 import { updateWorkspaceHandler } from "@/api/handlers/workspaces/update";
-import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/business-registries/court-proceedings";
 import {
@@ -117,6 +116,7 @@ import {
   SAVE_TASK_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import {
   emailColumnMatches,
   normalizeEmail,
@@ -124,12 +124,10 @@ import {
 import { ENTITY_PRIORITIES, TASK_STATUSES } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import type { FlowRunCompletionNotice } from "@/api/lib/flows/flow-run-actor";
-import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
-import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import { LIMITS } from "@/api/lib/limits";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { occurredOnSchema } from "@/api/lib/lists/fact-details";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import {
   brandPersistedContactId,
@@ -203,6 +201,7 @@ import {
   invalidCursorResult,
   notFoundResult,
   structuredEgressPlan,
+  structuredErrorResult,
   toolDataResult,
   validationErrorResult,
 } from "@/api/mcp/tool-utils";
@@ -757,6 +756,14 @@ const saveContactArgsSchema = nullAsAbsent(
     v.strictObject({
       ...CONTACT_SAVE_FIELD_SCHEMAS,
       contact_id: v.optional(uuidInputSchema("Update ID; omit to create")),
+      expected_updated_at: v.optional(
+        v.pipe(
+          v.string(),
+          v.description(
+            "On update copy updatedAt from read_contact or save_contact",
+          ),
+        ),
+      ),
       type: v.optional(
         v.pipe(v.picklist(CONTACT_TYPES), v.description("Create kind")),
       ),
@@ -813,6 +820,17 @@ const saveContactArgsSchema = nullAsAbsent(
         "external can only be set when creating a contact",
       ),
       ["external"],
+    ),
+    // An update names the version it was read at, so it cannot overwrite a
+    // change made since.
+    v.forward(
+      v.partialCheck(
+        [["contact_id"], ["expected_updated_at"]],
+        ({ contact_id, expected_updated_at }) =>
+          contact_id === undefined || expected_updated_at !== undefined,
+        "expected_updated_at is required to update a contact; read it with read_contact",
+      ),
+      ["expected_updated_at"],
     ),
     // Creating (no contact_id) requires type and a name to display.
     v.forward(
@@ -996,6 +1014,11 @@ const projectContactUpdateFields = (input: SaveContactInput) => ({
     : { responsibleAttorneyId: input.responsible_attorney_id }),
 });
 
+const SAVE_CONTACT_REREAD_HINT =
+  "Call read_contact and check whether the fields you are changing still hold " +
+  "what you expected; for a field it does not return, ask the user. Then call " +
+  "save_contact again with its updatedAt as expected_updated_at.";
+
 const handleSaveContactTool: TypedMcpToolHandler<
   v.InferInput<typeof SAVE_CONTACT_PROJECTION>
 > = async ({ args, context }) => {
@@ -1051,11 +1074,16 @@ const handleSaveContactTool: TypedMcpToolHandler<
     return toolDataResult(
       projectionPayload(SAVE_CONTACT_PROJECTION, {
         contactId: created.value.id,
+        updatedAt: created.value.updatedAt.toISOString(),
       }),
     );
   }
   if (!hasEffectiveAuthority(context, { contact: ["update"] })) {
     return errorResult("Forbidden");
+  }
+  const expectedUpdatedAt = input.expected_updated_at;
+  if (expectedUpdatedAt === undefined) {
+    return panic("save_contact update branch reached without a version");
   }
   const contactId = brandPersistedContactId(input.contact_id);
   const body = projectContactUpdateFields(input);
@@ -1068,10 +1096,17 @@ const handleSaveContactTool: TypedMcpToolHandler<
       organizationId: context.organizationId,
       contactId,
       recordAuditEvent: context.recordAuditEvent,
-      body,
+      body: { ...body, expectedUpdatedAt },
     }),
   );
   if (Result.isError(updated)) {
+    if (HandlerError.is(updated.error) && updated.error.status === 409) {
+      return structuredErrorResult({
+        code: "conflict",
+        message: "The contact changed since it was read, so nothing was saved",
+        hint: SAVE_CONTACT_REREAD_HINT,
+      });
+    }
     return internalFailureResult(
       updated.error,
       "mcp.handleSaveContactTool.updated_error",
@@ -1080,6 +1115,7 @@ const handleSaveContactTool: TypedMcpToolHandler<
   return toolDataResult(
     projectionPayload(SAVE_CONTACT_PROJECTION, {
       contactId: updated.value.id,
+      updatedAt: updated.value.updatedAt,
     }),
   );
 };
@@ -1616,65 +1652,82 @@ const readTaskDetail = async ({
   // Serialize on one scopedDb client: a single pooled connection cannot
   // multiplex concurrent queries, so these run sequentially rather than under
   // Promise.all on the shared tx.
-  const { assigneeRows, linksAsSource, linksAsTarget, taskRow } =
-    await context.scopedDb(async (tx) => {
-      const task = await tx.query.entities.findFirst({
-        where: { id: { eq: taskId }, workspaceId: { eq: workspaceId } },
-        columns: {
-          id: true,
-          name: true,
-          status: true,
-          priority: true,
-          listItemType: true,
-          dueDate: true,
-          startAt: true,
-          endAt: true,
-          location: true,
-          agendaKind: true,
-        },
-      });
-
-      const assignees = await tx.query.taskAssignees.findMany({
-        where: {
-          entityId: { eq: taskId },
-          workspaceId: { eq: workspaceId },
-        },
-        columns: { role: true },
-        with: { user: { columns: { id: true, name: true } } },
-        limit: LIMITS.workspaceMembersCount,
-      });
-      const outgoing = await tx.query.entityLinks.findMany({
-        where: {
-          workspaceId: { eq: workspaceId },
-          sourceEntityId: { eq: taskId },
-        },
-        columns: linkColumns,
-        with: linkWith,
-        limit: LIMITS.taskEntityLinksPerDirectionMax,
-      });
-
-      const incoming = await tx.query.entityLinks.findMany({
-        where: {
-          workspaceId: { eq: workspaceId },
-          targetEntityId: { eq: taskId },
-        },
-        columns: linkColumns,
-        with: linkWith,
-        limit: LIMITS.taskEntityLinksPerDirectionMax,
-      });
-      return {
-        assigneeRows: assignees,
-        linksAsSource: outgoing,
-        linksAsTarget: incoming,
-        taskRow: task,
-      };
+  return await context.scopedDb(async (tx) => {
+    const task = await tx.query.entities.findFirst({
+      where: { id: { eq: taskId }, workspaceId: { eq: workspaceId } },
+      columns: {
+        id: true,
+        updatedAt: true,
+        createdAt: true,
+        name: true,
+        status: true,
+        priority: true,
+        listItemType: true,
+        dueDate: true,
+        startAt: true,
+        endAt: true,
+        location: true,
+        agendaKind: true,
+      },
     });
 
-  return {
-    taskRow,
-    assigneeRows,
-    linkRows: [...linksAsSource, ...linksAsTarget],
-  };
+    const assignees = await tx.query.taskAssignees.findMany({
+      where: {
+        entityId: { eq: taskId },
+        workspaceId: { eq: workspaceId },
+      },
+      columns: { role: true },
+      with: { user: { columns: { id: true, name: true } } },
+      limit: LIMITS.workspaceMembersCount,
+    });
+    const linksWhere = async (
+      end:
+        | { sourceEntityId: { eq: SafeId<"entity"> } }
+        | { targetEntityId: { eq: SafeId<"entity"> } },
+    ) =>
+      await readCapped(
+        (limit) =>
+          tx.query.entityLinks.findMany({
+            where: { workspaceId: { eq: workspaceId }, ...end },
+            columns: linkColumns,
+            with: linkWith,
+            orderBy: { id: "asc" },
+            limit,
+          }),
+        LIMITS.taskEntityLinksPerDirectionMax,
+      );
+    const outgoing = await linksWhere({ sourceEntityId: { eq: taskId } });
+    const incoming = await linksWhere({ targetEntityId: { eq: taskId } });
+    const linkReads = [outgoing, incoming];
+    const linkRows = linkReads.flatMap((read) =>
+      read.type === "complete" ? read.rows : read.shown,
+    );
+    const partialReads = linkReads.filter(({ type }) => type === "partial");
+    return {
+      assigneeRows: assignees,
+      linkRows,
+      linksTotal:
+        partialReads.length === 0
+          ? linkRows.length
+          : // The count is a later statement: links removed in between must
+            // not bring it below the links returned here and the one each
+            // partial read saw beyond its own.
+            Math.max(
+              await tx.$count(
+                entityLinks,
+                and(
+                  eq(entityLinks.workspaceId, workspaceId),
+                  or(
+                    eq(entityLinks.sourceEntityId, taskId),
+                    eq(entityLinks.targetEntityId, taskId),
+                  ),
+                ),
+              ),
+              linkRows.length + partialReads.length,
+            ),
+      taskRow: task,
+    };
+  });
 };
 
 const handleListTasksTool: TypedMcpToolHandler<
@@ -1815,7 +1868,7 @@ const readFullTask = async ({
       refusal: errorResult("The task does not belong to matter_id"),
     };
   }
-  const { taskRow, assigneeRows, linkRows } = await readTaskDetail({
+  const { taskRow, assigneeRows, linkRows, linksTotal } = await readTaskDetail({
     context,
     taskId,
     workspaceId: owner.workspaceId,
@@ -1848,6 +1901,7 @@ const readFullTask = async ({
     ok: true,
     value: {
       taskId: taskRow.id,
+      updatedAt: (taskRow.updatedAt ?? taskRow.createdAt).toISOString(),
       name: taskRow.name,
       status: taskRow.status,
       priority: taskRow.priority,
@@ -1859,6 +1913,7 @@ const readFullTask = async ({
       agendaKind: taskRow.agendaKind,
       assignees,
       links,
+      linksTotal,
     },
   };
 };
@@ -1868,14 +1923,18 @@ const readFullTask = async ({
 const saveTaskArgsSchema = nullAsAbsent(
   v.pipe(
     v.strictObject({
+      expected_updated_at: v.optional(
+        v.pipe(
+          v.string(),
+          v.description(
+            "When changing task fields copy detail.updatedAt from a full list_tasks read.",
+          ),
+        ),
+      ),
       task_id: v.optional(
         entityIdInputSchema("Task entity ID to update; omit to create"),
       ),
-      matter_id: v.optional(
-        uuidInputSchema(
-          "Matter ID to create the task in; required when creating.",
-        ),
-      ),
+      matter_id: v.optional(uuidInputSchema("Matter ID required on creation.")),
       name: v.optional(
         v.pipe(
           taskNameSchema,
@@ -1908,6 +1967,14 @@ const saveTaskArgsSchema = nullAsAbsent(
           v.description("Description for creation in list_id"),
         ),
       ),
+      occurred_on: v.optional(
+        v.pipe(
+          occurredOnSchema,
+          v.description(
+            "When a fact or event created in list_id happened, as precisely as it is known",
+          ),
+        ),
+      ),
       due_date: v.optional(
         v.pipe(
           v.nullable(boundedApiDateSchema),
@@ -1924,7 +1991,7 @@ const saveTaskArgsSchema = nullAsAbsent(
         v.pipe(
           organizationMemberSelectorSchema,
           v.description(
-            "Organization member ID or email; must belong to the matter",
+            "Organization member ID or email; must have matter access",
           ),
         ),
       ),
@@ -1960,13 +2027,20 @@ const saveTaskArgsSchema = nullAsAbsent(
       ["name"],
     ),
     v.partialCheck(
-      [["task_id"], ["list_id"], ["list_section_id"], ["description"]],
-      ({ task_id, list_id, list_section_id, description }) =>
+      [
+        ["task_id"],
+        ["list_id"],
+        ["list_section_id"],
+        ["description"],
+        ["occurred_on"],
+      ],
+      ({ task_id, list_id, list_section_id, description, occurred_on }) =>
         task_id === undefined ||
         (list_id === undefined &&
           list_section_id === undefined &&
-          description === undefined),
-      "list_id, list_section_id and description apply only when creating a task",
+          description === undefined &&
+          occurred_on === undefined),
+      "list_id, list_section_id, description and occurred_on apply only when creating a task",
     ),
     v.forward(
       v.partialCheck(
@@ -1985,6 +2059,15 @@ const saveTaskArgsSchema = nullAsAbsent(
         "description requires list_id",
       ),
       ["description"],
+    ),
+    v.forward(
+      v.partialCheck(
+        [["list_id"], ["occurred_on"]],
+        ({ list_id, occurred_on }) =>
+          occurred_on === undefined || list_id !== undefined,
+        "occurred_on requires list_id",
+      ),
+      ["occurred_on"],
     ),
     // Assignee/link operations and matter_id only apply to an existing task.
     v.partialCheck(
@@ -2301,6 +2384,9 @@ const handleCreateTask = async ({
         ...(input.description === undefined
           ? {}
           : { listDescription: input.description }),
+        ...(input.occurred_on === undefined
+          ? {}
+          : { occurredOn: input.occurred_on }),
         ...(assigneeUserId === null
           ? {}
           : { assigneeIds: [brandPersistedUserId(assigneeUserId)] }),
@@ -2373,7 +2459,12 @@ const handleSaveTaskTool: TypedMcpToolHandler<
     input.item_type !== undefined ||
     input.due_date !== undefined ||
     input.workflow_reason !== undefined;
-  const completionNotices: FlowRunCompletionNotice[] = [];
+  const expectedUpdatedAt = input.expected_updated_at;
+  if (hasTaskUpdate && !v.is(expectedUpdatedAtSchema, expectedUpdatedAt)) {
+    return errorResult(
+      "Read the task with list_tasks first and pass detail.updatedAt as expected_updated_at.",
+    );
+  }
   const saveTaskAndAssignee = async function* (safeDb: SafeDb) {
     if (hasTaskUpdate) {
       const updated = yield* updateTaskHandler({
@@ -2381,18 +2472,9 @@ const handleSaveTaskTool: TypedMcpToolHandler<
         workspaceId,
         userId: context.userId,
         recordAuditEvent,
-        // Standalone decisions commit before later field updates, so their notices must survive a later refusal.
-        decideGate:
-          assigneeUserId === null
-            ? decideGateForTask
-            : async (options) =>
-                await decideGateForTask(options, {
-                  notifyRunCompleted: (notice) => {
-                    completionNotices.push(notice);
-                  },
-                }),
         body: {
           taskId,
+          ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }),
           ...(input.name === undefined ? {} : { name: input.name }),
           ...(input.status === undefined ? {} : { status: input.status }),
           ...(input.priority === undefined ? {} : { priority: input.priority }),
@@ -2440,20 +2522,6 @@ const handleSaveTaskTool: TypedMcpToolHandler<
       "mcp.handleSaveTaskTool.updated_and_assigned_error",
     );
   }
-
-  // The owner connection files notices only after the combined write commits and releases its locks.
-  await Promise.all(
-    completionNotices.map(
-      async (notice) =>
-        await notifyFlowRunActorOfCompletion(notice).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "handleSaveTaskTool.notifyFlowRunActorOfCompletion",
-            ),
-          ),
-        ),
-    ),
-  );
 
   if (input.remove_assignee_user_id !== undefined) {
     const userId = brandPersistedUserId(input.remove_assignee_user_id);
@@ -3015,11 +3083,9 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List tasks. Pass matter_id to list one matter's tasks, or omit it to " +
-      "list tasks across every matter you can read; filter by status, due " +
-      "date, or assignee. Soonest due first, undated last. " +
-      'detail "full" adds the task\'s ' +
-      "fields, assignees, and linked entities.",
+      "List tasks. Omit matter_id to cover every matter you can read; filter " +
+      "by status, due date, or assignee. Soonest due first, undated last. " +
+      'detail "full" adds the task\'s fields, assignees, and linked entities.',
     inputSchema: listTasksArgsSchema,
     inputAbsence: {
       matter_id: AGENT_INPUT_ABSENCE.noFilter,
@@ -3041,18 +3107,13 @@ const MATTER_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Create or update a task and its assignees and links. " +
-      "Omit task_id to create (matter_id and name required). Pass task_id to " +
-      "update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; " +
-      "null clears). Assign a matter member by ID or email (assignee), or " +
-      "unassign by remove_assignee_user_id. Link with link_entity_id; unlink " +
-      "with unlink_link_id. Returns the task ID.",
+      "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Null clears due_date. Assign by ID or email, remove by user ID, link by entity ID or unlink by link ID.",
     featureInput: {
       featureId: LEGAL_LISTS_FEATURE_ID,
       usesFeature: nativeTaskInputUsesLegalLists,
       projectInputSchema: projectNativeTaskListInput,
       unavailableDescription:
-        "Create or update an ordinary task, manage its assignees and entity links. Omit task_id to create (matter_id and name required). Pass task_id to update name, status, priority or due_date, add or remove an assignee, or manage entity links. The assignee must be a member of the matter. Returns the task ID.",
+        "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Assignees need matter access. Link by entity ID or unlink by link ID.",
     },
     inputSchema: saveTaskArgsSchema,
     jsonSchemaProjectionWaiver: {

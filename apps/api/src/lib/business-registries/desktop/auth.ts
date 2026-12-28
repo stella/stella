@@ -1,7 +1,8 @@
 import { defaultKeyHasher } from "@better-auth/api-key";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import type { PermissionInput } from "@stll/permissions";
+import { Temporal } from "@stll/time";
 
 import { rlsDb } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -21,13 +22,11 @@ import type { VerifyApiKey } from "@/api/lib/auth/api-key-endpoints";
 import {
   API_KEY_REFUSAL_REASON,
   type ApiKeyRefusalReason,
-  apiKeyVerificationRefusalReason,
   logApiKeyRefusal,
 } from "@/api/lib/auth/api-key-refusal-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   DESKTOP_ACCOUNT_PERMISSION,
-  DESKTOP_REGISTRY_KEY_CONFIG,
   DESKTOP_REGISTRY_PERMISSION,
   parseDesktopRegistryMetadata,
 } from "@/api/lib/business-registries/desktop/config";
@@ -36,7 +35,10 @@ import {
   VerifiedDesktopDeviceProof,
 } from "@/api/lib/business-registries/desktop/proof";
 import { ConsumedDesktopDeviceProof } from "@/api/lib/business-registries/desktop/proof-store";
-import { probeDesktopCredential } from "@/api/lib/business-registries/desktop/renewal";
+import {
+  probeDesktopCredential,
+  verifyDesktopCredentialKey,
+} from "@/api/lib/business-registries/desktop/renewal";
 import {
   DESKTOP_REGISTRY_REQUEST_AUTHORIZATION_MAX_LENGTH,
   DESKTOP_REGISTRY_REQUEST_AUTHORIZATION_PREFIX,
@@ -61,6 +63,23 @@ const forbidden = () =>
   new HandlerError({
     status: 403,
     message: "Your role does not allow this desktop operation",
+  });
+
+const rateLimited = (retryAfterMs?: number) =>
+  new HandlerError({
+    status: 429,
+    code: "rate_limited",
+    message: "Too many desktop requests. Try again shortly.",
+    retryable: true,
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+  });
+
+const unavailable = (cause?: unknown) =>
+  new HandlerError({
+    status: 503,
+    code: "internal_error",
+    message: "Registry authorization is unavailable",
+    ...(cause === undefined ? {} : { cause }),
   });
 
 /**
@@ -100,7 +119,8 @@ type DesktopRegistryAuthorization = {
 // default to it, so production passes none and only the matrix substitutes.
 type DesktopCredentialOwnerDb = NonNullable<
   Parameters<typeof probeDesktopCredential>[0]["db"]
->;
+> &
+  NonNullable<Parameters<typeof verifyDesktopCredentialKey>[0]["db"]>;
 
 type DesktopCredentialInfrastructure = {
   ownerDb?: DesktopCredentialOwnerDb;
@@ -130,7 +150,7 @@ export const createDesktopCredentialAuthorizers = ({
     request: Request,
     permission: PermissionInput,
   ): Promise<
-    Result<DesktopRegistryAuthorization, HandlerError<401 | 403 | 503>>
+    Result<DesktopRegistryAuthorization, HandlerError<401 | 403 | 429 | 503>>
   > => {
     const authorization = request.headers.get("authorization");
     if (
@@ -141,50 +161,52 @@ export const createDesktopCredentialAuthorizers = ({
     ) {
       return Result.err(rejected());
     }
-    const verified = await Result.tryPromise({
-      try: async () =>
-        await verifyApiKey()({
-          body: {
-            configId: DESKTOP_REGISTRY_KEY_CONFIG,
-            key: authorization.slice(7),
-          },
-        }),
-      catch: () =>
-        new HandlerError({
-          status: 503,
-          code: "internal_error",
-          message: "Registry authorization is unavailable",
-        }),
+    const outcome = await verifyDesktopCredentialKey({
+      key: authorization.slice(7),
+      verifyApiKey,
+      now: () => Temporal.Now.instant().epochMilliseconds,
+      ...ownerDbOption,
     });
-    if (verified.isErr()) {
-      return Result.err(verified.error);
-    }
-    const { key, valid } = verified.value;
     const rejectKey = (
       reason: ApiKeyRefusalReason,
+      start: string | null | undefined,
       error: HandlerError<401 | 403> = rejected(),
     ) => {
       logApiKeyRefusal({
         reason,
         mode: "desktop",
-        ...(key ? { key: { start: key.start } } : {}),
+        ...(start === undefined ? {} : { key: { start } }),
       });
       return error;
     };
-    if (!valid || !key) {
-      return Result.err(
-        rejectKey(apiKeyVerificationRefusalReason(verified.value.error?.code)),
-      );
+    switch (outcome.status) {
+      case "valid":
+        break;
+      case "refused":
+        return Result.err(rejectKey(outcome.reason, undefined));
+      case "limited":
+        return Result.err(rateLimited(outcome.retryAfterMs));
+      case "undecided":
+        return Result.err(unavailable(outcome.cause));
+      default: {
+        outcome satisfies never;
+        return panic("Unhandled API key verification outcome");
+      }
     }
+    const { key } = outcome;
     if (!key.enabled) {
-      return Result.err(rejectKey(API_KEY_REFUSAL_REASON.disabled));
+      return Result.err(rejectKey(API_KEY_REFUSAL_REASON.disabled, key.start));
     }
     if (key.expiresAt !== null) {
-      return Result.err(rejectKey(API_KEY_REFUSAL_REASON.invalidMetadata));
+      return Result.err(
+        rejectKey(API_KEY_REFUSAL_REASON.invalidMetadata, key.start),
+      );
     }
     const metadata = parseDesktopRegistryMetadata(key.metadata);
     if (!metadata.success) {
-      return Result.err(rejectKey(API_KEY_REFUSAL_REASON.invalidMetadata));
+      return Result.err(
+        rejectKey(API_KEY_REFUSAL_REASON.invalidMetadata, key.start),
+      );
     }
     const proof = await VerifiedDesktopDeviceProof.verify({
       request,
@@ -248,24 +270,21 @@ export const createDesktopCredentialAuthorizers = ({
       if (revoked.isErr()) {
         return Result.err(revoked.error);
       }
-      return Result.err(rejectKey(API_KEY_REFUSAL_REASON.expired));
+      return Result.err(rejectKey(API_KEY_REFUSAL_REASON.expired, key.start));
     }
     const member = await Result.tryPromise({
       // The stella desktop app's own credential, never an AI assistant.
       try: async () =>
         await resolveMember({ ...identity, aiClient: "not_ai_client" }),
-      catch: () =>
-        new HandlerError({
-          status: 503,
-          code: "internal_error",
-          message: "Registry authorization is unavailable",
-        }),
+      catch: () => unavailable(),
     });
     if (member.isErr()) {
       return Result.err(member.error);
     }
     if (member.value === null) {
-      return Result.err(rejectKey(API_KEY_REFUSAL_REASON.inactiveMember));
+      return Result.err(
+        rejectKey(API_KEY_REFUSAL_REASON.inactiveMember, key.start),
+      );
     }
     const memberRole = authorizeDesktopMember(member.value, permission);
     if (memberRole.isErr()) {
@@ -274,6 +293,7 @@ export const createDesktopCredentialAuthorizers = ({
           memberRole.error.status === 401
             ? API_KEY_REFUSAL_REASON.inactiveMember
             : API_KEY_REFUSAL_REASON.rolePermissions,
+          key.start,
           memberRole.error,
         ),
       );

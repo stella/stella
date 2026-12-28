@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { SEARCH_PREVIEW_EXCERPT_MAX_LENGTH } from "@stll/api-contract/limits";
 import { readFailureBrand } from "@stll/errors";
 
 import {
@@ -21,6 +22,18 @@ describe("search preview request", () => {
         type: "document",
       }),
     ).toBe(true);
+  });
+
+  test("bounds the excerpt a client may send", () => {
+    const accepts = (length: number) =>
+      v.is(searchPreviewBodySchema, {
+        query: "motion",
+        resultId: "00000000-0000-4000-8000-000000000001",
+        type: "case-law",
+        excerpt: "a".repeat(length),
+      });
+    expect(accepts(SEARCH_PREVIEW_EXCERPT_MAX_LENGTH)).toBe(true);
+    expect(accepts(SEARCH_PREVIEW_EXCERPT_MAX_LENGTH + 1)).toBe(false);
   });
 });
 

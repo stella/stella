@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
+
 import en from "@/i18n/langs/en.json";
 import { APIError, toAPIError } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
@@ -46,20 +48,46 @@ test("an untyped failure caught the same way keeps the caller's fallback", async
   expect(userErrorFromThrown(result.error, FALLBACK)).toBe(FALLBACK);
 });
 
-test("a transport failure caught the same way keeps the caller's fallback", async () => {
-  const result = await Result.tryPromise(async () => {
-    await Promise.resolve();
-    throw new APIError({
-      message: "Network error",
-      status: 0,
-      transportKind: "network",
-    });
-  });
-  if (!Result.isError(result)) {
-    throw new TypeError("Expected the call to fail");
-  }
-  expect(userErrorFromThrown(result.error, FALLBACK)).toBe(FALLBACK);
+test("a request that ran out of time says so instead of the caller's fallback", () => {
+  expect(
+    userErrorFromThrown(
+      toAPIError({
+        status: 503,
+        value: {
+          code: REQUEST_OUT_OF_TIME_CODE,
+          message: "The request ran out of time before it was done.",
+        },
+      }),
+      FALLBACK,
+    ),
+  ).toBe(en.transportErrors.timeout);
 });
+
+test.each([
+  { reads: "itself", transportKind: "network" },
+  { reads: "itself", transportKind: "timeout" },
+  { reads: "fallback", transportKind: "protocol" },
+  { reads: "fallback", transportKind: "aborted" },
+] as const)(
+  "a caught $transportKind failure reads as $reads",
+  async ({ reads, transportKind }) => {
+    const failure = new APIError({
+      message: "The transport's own message",
+      status: 0,
+      transportKind,
+    });
+    const result = await Result.tryPromise(async () => {
+      await Promise.resolve();
+      throw failure;
+    });
+    if (!Result.isError(result)) {
+      throw new TypeError("Expected the call to fail");
+    }
+    expect(userErrorFromThrown(result.error, FALLBACK)).toBe(
+      reads === "itself" ? failure.message : FALLBACK,
+    );
+  },
+);
 
 test.each([
   {
@@ -105,4 +133,14 @@ test.each([
     value: { code: failure.code, message: "Server wording" },
   });
   expect(userErrorFromThrown(error, FALLBACK)).toBe(failure.message);
+});
+
+test("a request that was called off keeps the caller's words", () => {
+  const failure = toAPIError({
+    status: 0,
+    value: null,
+    kind: "aborted",
+    cause: null,
+  });
+  expect(userErrorFromThrown(failure, FALLBACK)).toBe(FALLBACK);
 });

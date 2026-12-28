@@ -60,7 +60,9 @@ import {
   surfaceFileAtBase,
 } from "@/api/mcp/surface-base-revision";
 import {
+  callsAnOutputNames,
   echoedSubtreeGaps,
+  idsAnEchoedCallTakes,
   inspectCapabilityInputs,
   inspectSurface,
   misnamedCapabilityInputs,
@@ -214,9 +216,17 @@ const outputProperties: readonly SchemaProperty[] = wireOutputProperties.filter(
 
 const ID_INPUT_NAMES = SURFACE_VOCABULARY.idInputNames;
 
+const capabilityInputs = capabilities.properties;
+
 /** What the surface uses of each table a name may wait in for its first use. */
 const USED_VOCABULARY = {
+  capabilityNonCalendarDateInputs: new Set(
+    nonCalendarDateCapabilityInputs(capabilityInputs, SURFACE_VOCABULARY),
+  ),
   idInputNames: new Set(inputProperties.map(({ name }) => name)),
+  nonCalendarDateInputs: new Set(
+    nonCalendarDateInputs(inputProperties, SURFACE_VOCABULARY),
+  ),
   outputIdNames: new Set(outputProperties.map(({ name }) => name)),
   toolVerbs: new Set(
     wireTools.flatMap((tool) => tool.name.split("_").slice(0, 1)),
@@ -263,7 +273,10 @@ const meantAndExcused = (
 };
 
 const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE = meantAndExcused(
-  SURFACE_VOCABULARY.nonCalendarDateInputs,
+  activeVocabularyNames({
+    vocabulary: SURFACE_VOCABULARY,
+    table: "nonCalendarDateInputs",
+  }),
   SURFACE_EXCEPTIONS.dateInputsThatAreNotACalendarDate,
 );
 
@@ -271,7 +284,6 @@ const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE = meantAndExcused(
 
 const INPUT_NAME_EXCEPTIONS = SURFACE_EXCEPTIONS.inputNameExceptions;
 const SEMANTIC_NAMES = SURFACE_VOCABULARY.semanticNames;
-const capabilityInputs = capabilities.properties;
 
 // --- output casing -------------------------------------------------------
 
@@ -288,6 +300,12 @@ const PUBLISHER_LINK_SYNONYMS: ReadonlySet<string> = new Set([
 ]);
 
 const ECHOED_INPUT_SUBTREES = SURFACE_ECHOES;
+
+/** Those the vocabulary lists, and those a payload names itself. */
+const EVERY_ECHOED_CALL = {
+  ...callsAnOutputNames(exactOutputs.properties),
+  ...ECHOED_INPUT_SUBTREES,
+};
 
 /** Snake_case keys spelled as a value, and the ones still to be renamed. */
 const SNAKE_CASE_OUTPUT_DEBT = Object.keys(
@@ -750,11 +768,15 @@ describe("MCP surface vocabulary", () => {
   ) => ({
     // In the ledger's order: awaitingFirstUse is its first table.
     awaitingFirstUse,
+    capabilityNonCalendarDateInputs: {},
+    nonCalendarDateInputs: {},
     idInputNames: { matter_id: "a matter" },
     outputIdNames,
     toolVerbs: { read: "returns one record" },
   });
   const usedBefore = {
+    capabilityNonCalendarDateInputs: new Set<string>(),
+    nonCalendarDateInputs: new Set<string>(),
     idInputNames: new Set(["matter_id"]),
     outputIdNames: new Set<string>(),
     toolVerbs: new Set(["read"]),
@@ -833,6 +855,7 @@ describe("MCP surface vocabulary", () => {
         depth: 0,
         schema: { type: "string" },
         documents: [],
+        beside: {},
       },
     ];
     const misnamedIn = (vocabulary: typeof parked) =>
@@ -842,6 +865,7 @@ describe("MCP surface vocabulary", () => {
           vocabulary,
           table: "idInputNames",
         }),
+        takenByEchoedCall: new Set(),
         outputOnlyIdNames: vocabulary.outputIdNames,
         publicReadTools: new Set(),
       });
@@ -853,6 +877,35 @@ describe("MCP surface vocabulary", () => {
     // Once an input takes it and its row goes, the output is that input's.
     expect(misnamedIn({ ...parked, awaitingFirstUse: {} })).toEqual([]);
   });
+
+  test.each([
+    {
+      table: "capabilityNonCalendarDateInputs",
+      path: "things.update.body.expectedUpdatedAt",
+    },
+    { table: "nonCalendarDateInputs", path: "save_thing.expected_updated_at" },
+  ] as const)(
+    "a parked date input in $table excuses nothing before its first use",
+    ({ table, path }) => {
+      const parked = {
+        ...awaitingVocabulary(
+          {},
+          { [`${table}.${path}`]: "the update that lands next" },
+        ),
+        [table]: { [path]: "a last update" },
+      };
+      expect(activeVocabularyNames({ vocabulary: parked, table })).toEqual({});
+      expect(
+        settledAwaitingFirstUse({ vocabulary: parked, used: usedBefore }),
+      ).toEqual([]);
+      expect(
+        settledAwaitingFirstUse({
+          vocabulary: parked,
+          used: { ...usedBefore, [table]: new Set([path]) },
+        }),
+      ).toEqual([`${table}.${path} (used)`]);
+    },
+  );
 
   test("a row goes once a tool uses its name", () => {
     expect(
@@ -1194,7 +1247,7 @@ describe("MCP surface consistency", () => {
         vocabulary: SURFACE_VOCABULARY,
         used: USED_VOCABULARY,
       }),
-      "An awaitingFirstUse row names a name a tool now uses, or no entry of idInputNames, outputIdNames or toolVerbs. Remove it.",
+      "An awaitingFirstUse row names a name a tool now uses, or no entry of a table a name may wait in. Remove it.",
     ).toEqual([]);
   });
 
@@ -1242,6 +1295,12 @@ describe("MCP surface consistency", () => {
         idInputNames: activeVocabularyNames({
           vocabulary: SURFACE_VOCABULARY,
           table: "idInputNames",
+        }),
+        takenByEchoedCall: idsAnEchoedCallTakes({
+          capabilityInputs,
+          echoes: EVERY_ECHOED_CALL,
+          inputs: inputProperties,
+          outputs: exactOutputs.properties,
         }),
         outputOnlyIdNames: SURFACE_VOCABULARY.outputIdNames,
         publicReadTools,
@@ -1439,7 +1498,10 @@ describe("MCP surface consistency", () => {
 
   test("a capability date input is an ISO calendar date", () => {
     const listed = meantAndExcused(
-      SURFACE_VOCABULARY.capabilityNonCalendarDateInputs,
+      activeVocabularyNames({
+        vocabulary: SURFACE_VOCABULARY,
+        table: "capabilityNonCalendarDateInputs",
+      }),
       SURFACE_EXCEPTIONS.capabilityDateInputsThatAreNotACalendarDate,
     );
     expect(
@@ -1466,7 +1528,7 @@ describe("MCP surface consistency", () => {
       echoedSubtreeGaps({
         senders: exactOutputTools,
         receivers: wireTools,
-        echoes: ECHOED_INPUT_SUBTREES,
+        echoes: EVERY_ECHOED_CALL,
       }),
       "An output subtree listed in the vocabulary's echoedInputSubtrees may hold a value the call it is copied into refuses. The caller sends the echo back as written, so the echo is typed as that input is: the same keys, every required one always present, no value the input does not name, every bound of the input kept to. An echoesLooserThanInput place excuses one keyword of the input at one place: the bound or the undecided keyword the answer names, or else type, enum or const, required, additionalProperties, items, anyOf or oneOf.",
     ).toEqual([]);

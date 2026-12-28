@@ -8,6 +8,7 @@ import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-avail
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import type { WorkspaceProperty } from "@/lib/types";
@@ -67,6 +68,7 @@ for (const triggerVariant of Object.values(triggerVariants)) {
       workspaceId: toSafeId<"workspace">("matter"),
       name: "Manual notes",
       createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-02T00:00:00.000Z",
       kinds: null,
       status: "fresh",
       content: { version: 1, type: "text" },
@@ -211,7 +213,7 @@ for (const triggerVariant of Object.values(triggerVariants)) {
     const save = screen.getByRole("button", {
       name: messages.common.saveChanges,
     });
-    expect(save.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(save)).toBe(false);
     await act(async () => {
       fireEvent.click(save);
     });
@@ -219,6 +221,7 @@ for (const triggerVariant of Object.values(triggerVariants)) {
       expect(updates).toEqual([
         {
           name: "Updated manual notes",
+          expectedUpdatedAt: property.updatedAt,
           content: property.content,
           tool: property.tool,
         },

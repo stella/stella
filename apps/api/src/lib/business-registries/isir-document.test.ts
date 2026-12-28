@@ -1,12 +1,5 @@
 import { panic, Result } from "better-result";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { deflateSync } from "node:zlib";
 
@@ -22,7 +15,6 @@ import { Temporal } from "@stll/time";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { PdfPage } from "@/api/lib/files/pdf-worker-protocol";
-import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import { encodePaginationCursor } from "@/api/lib/pagination";
 
 import { isirDocketPageHtml } from "./__fixtures__/isir-docket-page";
@@ -477,14 +469,6 @@ describe("readIsirDocument", () => {
   });
 
   describe("with the PDF worker", () => {
-    // Admission reads the process's real memory, which other suites share.
-    beforeEach(() => {
-      resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
-    });
-    afterEach(() => {
-      resetWorkAdmissionForTesting();
-    });
-
     test("reads a PDF page by page", async () => {
       const pdf = new PdfFixture();
       for (const text of ["Notice of the trustee's report", MARK]) {
@@ -501,12 +485,18 @@ describe("readIsirDocument", () => {
       });
     });
 
-    test("reads what was filled into a form", async () => {
+    test.each([
+      ["a page that shows all its text", ""],
+      [
+        "a page that hides some",
+        " 1 g BT /F1 14 Tf 50 500 Td (Text in the colour of the paper) Tj ET",
+      ],
+    ])("reads what was filled into a form, on %s", async (_page, hidden) => {
       const bytes = pdfObjects([
         "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>",
         "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents 4 0 R /Annots [5 0 R] >>",
-        pdfStream("BT /F1 14 Tf 50 700 Td (Name of the debtor) Tj ET"),
+        pdfStream(`BT /F1 14 Tf 50 700 Td (Name of the debtor) Tj ET${hidden}`),
         "<< /Type /Annot /Subtype /Widget /FT /Tx /T (debtor) /V (Bohdana Testovaci) /P 3 0 R /Rect [50 650 250 674] /AP << /N 6 0 R >> >>",
         pdfStream(
           "BT /F1 14 Tf 2 5 Td (Bohdana Testovaci) Tj ET",
@@ -522,7 +512,9 @@ describe("readIsirDocument", () => {
 
     test("counts a page's images, inside nested forms too", async () => {
       const text = "Received by the court";
-      const image = deflateSync(Buffer.alloc(1000 * 1000)).toString("latin1");
+      const image = deflateSync(Buffer.alloc(1000 * 1000, 0xff)).toString(
+        "latin1",
+      );
       const bytes = pdfObjects([
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",

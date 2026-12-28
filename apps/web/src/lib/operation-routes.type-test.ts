@@ -113,7 +113,23 @@ type Additions = Exclude<Codes, ReleasedCode>;
 // Each provider setup code added since the release is named here. A tab still
 // on the release reports an unreadable response for it until it reloads.
 type AddedDiagnosticCode = "ai_config_anthropic_retention_required";
-type Baseline = ReleasedOperations<Additions, OpenValue, AddedDiagnosticCode>;
+type AddedUnsavedText = { entityId: string; documentName: string } & (
+  | { kind: "own-draft" | "own-desktop-edit" | "shared-edit" }
+  | { kind: "colleague-draft"; editorName: string | null }
+  | { kind: "recovery-draft"; columnName: string }
+);
+// The optional refusal fields added since the release. A tab still on the
+// release ignores them and shows the refusal's message.
+type AddedRefusalFields = {
+  taskLinks?: { count: number };
+  unsavedText?: AddedUnsavedText;
+};
+type Baseline = ReleasedOperations<
+  Additions,
+  OpenValue,
+  AddedDiagnosticCode,
+  AddedRefusalFields
+>;
 expectTypeOf<string extends Codes ? true : false>().toEqualTypeOf<false>();
 expectTypeOf<Exclude<ReleasedCode, Codes>>().toEqualTypeOf<never>();
 expectTypeOf<never>().toEqualTypeOf<PilotDrift<Baseline, Client>>();
@@ -121,17 +137,41 @@ expectTypeOf<never>().toEqualTypeOf<PilotDrift<Baseline, Client>>();
 type ChangedCodes = ReleasedOperations<
   Additions | "unreleased_probe",
   OpenValue,
-  AddedDiagnosticCode
+  AddedDiagnosticCode,
+  AddedRefusalFields
 >;
 expectTypeOf<PilotDrift<ChangedCodes, Client>>().not.toEqualTypeOf<never>();
 
 type ChangedDiagnosticCodes = ReleasedOperations<
   Additions,
   OpenValue,
-  AddedDiagnosticCode | "unreleased_probe"
+  AddedDiagnosticCode | "unreleased_probe",
+  AddedRefusalFields
 >;
 expectTypeOf<
   PilotDrift<ChangedDiagnosticCodes, Client>
+>().not.toEqualTypeOf<never>();
+
+type ChangedUnsavedText = ReleasedOperations<
+  Additions,
+  OpenValue,
+  AddedDiagnosticCode,
+  Omit<AddedRefusalFields, "unsavedText"> & {
+    unsavedText?: AddedUnsavedText | { kind: "unreleased_probe" };
+  }
+>;
+expectTypeOf<
+  PilotDrift<ChangedUnsavedText, Client>
+>().not.toEqualTypeOf<never>();
+
+type MissingRefusalField = ReleasedOperations<
+  Additions,
+  OpenValue,
+  AddedDiagnosticCode,
+  Omit<AddedRefusalFields, "taskLinks">
+>;
+expectTypeOf<
+  PilotDrift<MissingRefusalField, Client>
 >().not.toEqualTypeOf<never>();
 
 type MissingExport = Omit<Contacts, "export">;

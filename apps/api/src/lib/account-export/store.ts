@@ -4,7 +4,7 @@ import { and, asc, desc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { Temporal } from "@stll/time";
 
 import { member, organization } from "@/api/db/auth-schema";
-import { SETTING_ORGANIZATION_ID } from "@/api/db/rls";
+import { SETTING_ORGANIZATION_ID, stella } from "@/api/db/rls";
 import type { rootDb, Transaction } from "@/api/db/root";
 import { accountExports, auditLogs } from "@/api/db/schema";
 import {
@@ -23,6 +23,7 @@ import type { AccountAuditEventType } from "@/api/lib/audit-log.constants";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockActiveAccountRow } from "@/api/lib/db/account-row";
 import {
+  transactionRole,
   withAggregateRowQuery,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
@@ -127,8 +128,9 @@ const resolveDatabase = async (db: AccountExportDb | undefined) => {
 };
 
 const scopeAccount = async (tx: Transaction, userId: SafeId<"user">) => {
-  await tx.execute(sql`SET LOCAL ROLE stella`);
-  await tx.execute(sql`SELECT set_config('app.user_id', ${userId}, true)`);
+  await tx.execute(
+    sql`SELECT ${transactionRole(tx, stella.name)}, set_config('app.user_id', ${userId}, true)`,
+  );
 };
 
 const claimable = () =>

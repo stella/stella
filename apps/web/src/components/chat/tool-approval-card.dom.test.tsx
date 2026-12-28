@@ -16,6 +16,7 @@ import type {
   ChatLocalRunToolNamedBy,
 } from "@stll/api-contract/chat-local-run-request";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
@@ -36,6 +37,10 @@ const { default: czech } = await import("@/i18n/langs/cs.json");
 const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
+const { SIGNED_OUT_QUERY_OWNER } =
+  await import("@/lib/account/auth-query-owner");
+const { workspacesNavigationOptions } =
+  await import("@/lib/workspaces/queries");
 const { askedLocalRunCall, awaitedLocalRunApproval } =
   await import("./local-run-request.logic");
 
@@ -48,7 +53,7 @@ afterAll(async () => {
 });
 
 const pendingWebSearch = {
-  approval: { id: "pending-approval", needsApproval: true },
+  approval: { id: engineApprovalId("pending-tool-call"), needsApproval: true },
   arguments: JSON.stringify({ query: "court fees" }),
   id: "pending-tool-call",
   input: { query: "court fees" },
@@ -82,6 +87,7 @@ const AnsweringChat = ({
   const answer = (how: string) => async (id: string) => {
     take(how, id);
     await answers.send({
+      attempt: "first",
       content: how,
       deliver,
       questionId: id,
@@ -173,7 +179,7 @@ test("a grant the API confirms answers the card", async () => {
 
   await act(async () => {
     await waitFor(() => {
-      expect(approved).toEqual(["pending-approval"]);
+      expect(approved).toEqual(["approval_pending-tool-call"]);
     });
   });
   queryClient.clear();
@@ -186,7 +192,7 @@ test("a card already waiting when the thread opened waits for the user, whatever
       confirmations.push("asked");
       return await Promise.resolve(true);
     },
-    { approvalIdsAwaitedAtOpen: new Set(["pending-approval"]) },
+    { approvalIdsAwaitedAtOpen: new Set(["approval_pending-tool-call"]) },
   );
 
   // An automatic answer starts with the grant confirmation, which the card
@@ -205,7 +211,7 @@ test("a card already waiting when the thread opened waits for the user, whatever
       .click();
   });
   await waitFor(() => {
-    expect(approved).toEqual(["pending-approval"]);
+    expect(approved).toEqual(["approval_pending-tool-call"]);
   });
   queryClient.clear();
 });
@@ -242,7 +248,10 @@ test("a browser card that asked before the ceiling was read answers itself once 
             isAwaitingUser
             isTurnActive={false}
             part={{
-              approval: { id: "browser-approval", needsApproval: true },
+              approval: {
+                id: engineApprovalId("browser-call"),
+                needsApproval: true,
+              },
               arguments: JSON.stringify(input),
               id: "browser-call",
               input,
@@ -269,7 +278,7 @@ test("a browser card that asked before the ceiling was read answers itself once 
     await Promise.resolve();
   });
   await waitFor(() => {
-    expect(approved).toEqual(["browser-approval"]);
+    expect(approved).toEqual(["approval_browser-call"]);
   });
   queryClient.clear();
 });
@@ -289,7 +298,9 @@ test("a card that waits on the member comes fully into view above the composer",
   const revealed = spyOnReveals();
   const { queryClient, view } = renderPendingCard(
     async () => await Promise.resolve(true),
-    { approvalIdsAwaitedAtOpen: new Set(["pending-approval"]) },
+    {
+      approvalIdsAwaitedAtOpen: new Set(["approval_pending-tool-call"]),
+    },
   );
   await act(async () => {
     await Promise.resolve();
@@ -317,7 +328,7 @@ test("a card answered on its own never pulls the view to it", async () => {
 
   await act(async () => {
     await waitFor(() => {
-      expect(approved).toEqual(["pending-approval"]);
+      expect(approved).toEqual(["approval_pending-tool-call"]);
     });
   });
   expect(revealed).toEqual([]);
@@ -328,13 +339,13 @@ test("a blocked card waiting when the thread opened is still denied, so it never
   const { approved, denied, queryClient } = renderPendingCard(
     async () => await Promise.resolve(true),
     {
-      approvalIdsAwaitedAtOpen: new Set(["pending-approval"]),
+      approvalIdsAwaitedAtOpen: new Set(["approval_pending-tool-call"]),
       blockedApprovalTools: new Set(["web_search"]),
     },
   );
 
   await waitFor(() => {
-    expect(denied).toEqual(["pending-approval"]);
+    expect(denied).toEqual(["approval_pending-tool-call"]);
   });
   expect(approved).toEqual([]);
   queryClient.clear();
@@ -384,7 +395,7 @@ test("a denied approval restored as an SDK error shows only its denial status", 
             part={{
               approval: {
                 approved: false,
-                id: "denied-approval",
+                id: engineApprovalId("denied-tool-call"),
                 needsApproval: true,
               },
               arguments: JSON.stringify(input),
@@ -427,7 +438,7 @@ test("an approved call its turn ended before it started shows as stopped, as its
             part={{
               approval: {
                 approved: true,
-                id: "unstarted-approval",
+                id: engineApprovalId("unstarted-tool-call"),
                 needsApproval: true,
               },
               arguments: JSON.stringify(input),
@@ -467,7 +478,10 @@ const renderDocxEditApproval = (
             isTurnActive={false}
             asked={null}
             part={{
-              approval: { id: "pending-docx-edit", needsApproval: true },
+              approval: {
+                id: engineApprovalId("pending-docx-edit-call"),
+                needsApproval: true,
+              },
               arguments: JSON.stringify(input),
               id: "pending-docx-edit-call",
               input,
@@ -535,7 +549,10 @@ test("a document edit approval says what changes, never a block id", () => {
             isTurnActive={false}
             asked={null}
             part={{
-              approval: { id: "pending-docx-edit", needsApproval: true },
+              approval: {
+                id: engineApprovalId("pending-docx-edit-call"),
+                needsApproval: true,
+              },
               arguments: JSON.stringify(input),
               id: "pending-docx-edit-call",
               input,
@@ -616,7 +633,11 @@ test("every kind of tool's card lists all the files its action touches, the firs
     { name: "web_search", input: { query: "court fees" } },
     { name: "request_permissions", input: { network: { enabled: true } } },
   ] as const) {
-    const step = { ...pendingWebSearch, id: "paths-call" };
+    const step = {
+      ...pendingWebSearch,
+      approval: undefined,
+      id: "paths-call",
+    };
     const request: ChatLocalRunRequest = {
       requestId: "00000000-0000-7000-8000-0000000000a1",
       toolCallId: "paths-call",
@@ -683,6 +704,8 @@ type RunAsk = {
   /** The harness's own reason. */
   reason?: string;
   deliver?: () => Promise<ChatAnswerDelivery>;
+  /** The matter the chat is in, and its name if the member's list has it. */
+  matter?: { id: string; name: string | null };
 };
 
 /** The card of a step a run asks about, its next request, and its answers. */
@@ -692,6 +715,19 @@ const renderRunAsk = (first: RunAsk) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { enabled: false } },
   });
+  const { threadRef } = testChatApprovalContextValue;
+  const { matter } = first;
+  if (matter !== undefined && matter.name !== null) {
+    queryClient.setQueryData(
+      [
+        ...workspacesNavigationOptions({
+          organizationId: testChatApprovalContextValue.activeOrganizationId,
+          userId: SIGNED_OUT_QUERY_OWNER,
+        }).queryKey,
+      ],
+      { workspaces: [{ color: null, id: matter.id, name: matter.name }] },
+    );
+  }
   const card = ({
     requestId = "00000000-0000-7000-8000-0000000000a2",
     scope = {
@@ -709,7 +745,11 @@ const renderRunAsk = (first: RunAsk) => {
     allowed = [],
     reason = null,
   }: Omit<RunAsk, "reason"> & { reason?: string | null }) => {
-    const step = { ...pendingWebSearch, id: "scope-call" };
+    const step = {
+      ...pendingWebSearch,
+      approval: undefined,
+      id: "scope-call",
+    };
     const request: ChatLocalRunRequest = {
       requestId,
       toolCallId: "scope-call",
@@ -739,6 +779,15 @@ const renderRunAsk = (first: RunAsk) => {
               answered.push(`${how} ${id}`);
             }}
             value={{
+              ...(matter === undefined
+                ? {}
+                : {
+                    threadRef: {
+                      scope: "workspace",
+                      threadId: threadRef.threadId,
+                      workspaceId: matter.id,
+                    },
+                  }),
               alwaysApprovedTools: new Set(allowed),
               confirmStoredApprovalGrant: async () =>
                 await Promise.resolve(true),
@@ -882,6 +931,67 @@ test("says that the agent decides what it remembers, under its own name for it",
   expect(once.queryByText(approvalAgentRemembers)).toBeNull();
 });
 
+test("a memory's card names its text, kind, place and what it replaces", () => {
+  const content = "Prefers short memos.\nWith a conclusion first.";
+  const replaces = "00000000-0000-4000-8000-0000000000b1";
+  const { kinds, tabs } = messages.memory;
+  const { noMatter, onlyYou } = messages.chat.approval.memory;
+  const own = renderRunAsk({
+    tool: { name: "remember", input: { content } },
+  }).view;
+  expect(own.container.textContent).toContain(content);
+  expect(own.getByText(kinds.preference)).toBeTruthy();
+  expect(own.getByText(onlyYou)).toBeTruthy();
+  expect(own.queryByText(messages.chat.approval.memory.replaces)).toBeNull();
+  cleanup();
+  const tool = {
+    name: "remember",
+    input: { content, kind: "decision", scope: "matter", replaces },
+  };
+  const id = "00000000-0000-4000-8000-0000000000a1";
+  const matters = renderRunAsk({
+    matter: { id, name: "Lease review" },
+    tool,
+  }).view;
+  expect(matters.getByText(kinds.decision)).toBeTruthy();
+  expect(matters.getByText("Lease review")).toBeTruthy();
+  expect(matters.queryByText(tabs.matter)).toBeNull();
+  expect(
+    matters.getByText(messages.chat.approval.memory.replaces),
+  ).toBeTruthy();
+  expect(matters.getByText(replaces)).toBeTruthy();
+  cleanup();
+  const unread = renderRunAsk({ matter: { id, name: null }, tool }).view;
+  expect(unread.getByText(tabs.matter)).toBeTruthy();
+  cleanup();
+  const matterless = renderRunAsk({ tool }).view;
+  expect(matterless.getByText(noMatter)).toBeTruthy();
+  expect(matterless.queryByText(tabs.matter)).toBeNull();
+});
+
+test("a memory's card offers no answer that outlasts the one call", () => {
+  const { view } = renderRunAsk({
+    tool: { name: "remember", input: { content: "Prefers short memos." } },
+  });
+  const offered = view
+    .getAllByRole("button")
+    .map((button) => button.textContent);
+  expect(offered).toContain(messages.chat.approval.allowOnce);
+  expect(offered).not.toContain(messages.chat.approval.alwaysAllow);
+  expect(offered).not.toContain(messages.chat.approval.allowInConversation);
+});
+
+test("a memory's card shows arguments it does not know as they came", () => {
+  const { view } = renderRunAsk({
+    tool: {
+      name: "remember",
+      input: { content: "Prefers short memos.", audience: "everyone" },
+    },
+  });
+  expect(view.getByText("everyone")).toBeTruthy();
+  expect(view.getByText("Prefers short memos.")).toBeTruthy();
+});
+
 test("an answer that did not go out leaves the card asking", async () => {
   const deliveries: ChatAnswerDelivery[] = ["not_sent", "sent"];
   const { answered, view } = renderRunAsk({
@@ -911,12 +1021,12 @@ test("a card whose own answer did not go out asks, and answers itself no more", 
     { deliver: async () => await Promise.resolve("not_sent") },
   );
   await waitFor(() => {
-    expect(approved).toEqual(["pending-approval"]);
+    expect(approved).toEqual(["approval_pending-tool-call"]);
     expect(
       view.getByRole("button", { name: ANSWER_NAMES.approve }),
     ).toBeDefined();
   });
-  expect(approved).toEqual(["pending-approval"]);
+  expect(approved).toEqual(["approval_pending-tool-call"]);
   queryClient.clear();
 });
 
@@ -932,7 +1042,7 @@ test("a blocked card whose denial did not go out offers a denial only", async ()
     expect(view.getByRole("button", { name: ANSWER_NAMES.deny })).toBeDefined();
   });
   expect(view.queryByRole("button", { name: ANSWER_NAMES.approve })).toBeNull();
-  expect(denied).toEqual(["pending-approval"]);
+  expect(denied).toEqual(["approval_pending-tool-call"]);
   queryClient.clear();
 });
 

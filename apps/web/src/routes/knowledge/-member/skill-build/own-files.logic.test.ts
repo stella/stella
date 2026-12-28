@@ -44,6 +44,13 @@ describe("files an author brings", () => {
     expect(packed).toEqual(kept);
   });
 
+  test("a folder brought again in another order is the same pack", async () => {
+    const reversed = Object.fromEntries(Object.entries(FOLDER).toReversed());
+    const first = (await readOwnFiles(tree(FOLDER))).unwrap();
+    const again = (await readOwnFiles(tree(reversed))).unwrap();
+    expect(await again.pack.bytes()).toEqual(await first.pack.bytes());
+  });
+
   test("a pack is described from its own list of files", async () => {
     const folder = (await readOwnFiles(tree(FOLDER))).unwrap();
     const read = (

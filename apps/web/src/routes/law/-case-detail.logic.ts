@@ -48,7 +48,6 @@ import {
   ensureRouteQueryData,
   prefetchNonCriticalInfiniteQuery,
   prefetchNonCriticalQuery,
-  routeQueryOptions,
 } from "@/lib/react-query";
 import type { SafeId } from "@/lib/safe-id";
 import { toSafeId } from "@/lib/safe-id";
@@ -170,7 +169,7 @@ const primeDecisionProvisions = (
   detached(
     prefetchNonCriticalInfiniteQuery(
       queryClient,
-      routeQueryOptions(decisionProvisionsInfiniteOptions(decisionId)),
+      decisionProvisionsInfiniteOptions(decisionId),
       captureError,
     ),
     "case-law.provisions-prefetch",
@@ -178,7 +177,7 @@ const primeDecisionProvisions = (
   detached(
     prefetchNonCriticalQuery(
       queryClient,
-      routeQueryOptions(decisionProvisionsForLinkingOptions(decisionId)),
+      decisionProvisionsForLinkingOptions(decisionId),
       captureError,
     ),
     "case-law.provision-links-prefetch",
@@ -186,7 +185,7 @@ const primeDecisionProvisions = (
   detached(
     prefetchNonCriticalQuery(
       queryClient,
-      routeQueryOptions(decisionCitationSummaryOptions(decisionId)),
+      decisionCitationSummaryOptions(decisionId),
       captureError,
     ),
     "case-law.citation-summary-prefetch",
@@ -194,9 +193,7 @@ const primeDecisionProvisions = (
   detached(
     prefetchNonCriticalInfiniteQuery(
       queryClient,
-      routeQueryOptions(
-        decisionCitationsInfiniteOptions(decisionId, "incoming"),
-      ),
+      decisionCitationsInfiniteOptions(decisionId, "incoming"),
       captureError,
     ),
     "case-law.citations-incoming-prefetch",
@@ -204,9 +201,7 @@ const primeDecisionProvisions = (
   detached(
     prefetchNonCriticalInfiniteQuery(
       queryClient,
-      routeQueryOptions(
-        decisionCitationsInfiniteOptions(decisionId, "outgoing"),
-      ),
+      decisionCitationsInfiniteOptions(decisionId, "outgoing"),
       captureError,
     ),
     "case-law.citations-outgoing-prefetch",
@@ -214,7 +209,7 @@ const primeDecisionProvisions = (
   detached(
     prefetchNonCriticalInfiniteQuery(
       queryClient,
-      routeQueryOptions(decisionInTextCitationsInfiniteOptions(decisionId)),
+      decisionInTextCitationsInfiniteOptions(decisionId),
       captureError,
     ),
     "case-law.citations-in-text-prefetch",

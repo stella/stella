@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { afterEach, expect, test } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -13,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import * as v from "valibot";
 
 import { REQUIRED_RECORD_KEYS } from "./ci-required-record";
-import { renderResultInputs } from "./ci-result-inputs";
+import { readOutcomeScript, renderResultInputs } from "./ci-result-inputs";
 
 // ci-result's outcome step, run as CI runs it, against a GitHub API served
 // from fixtures: a run whose required jobs were all cancelled is green only
@@ -51,7 +52,7 @@ if (!outcome?.run || !outcome.env || !Array.isArray(result?.needs)) {
   panic("Missing ci-result/Evaluate CI outcome");
 }
 const needs = result.needs;
-const script = outcome.run;
+const script = readOutcomeScript(outcome.run);
 const staticEnv = Object.fromEntries(
   Object.entries(outcome.env).filter(([, value]) => !value.includes("${{")),
 );
@@ -705,4 +706,26 @@ test("heavy infrastructure cancellations and code failures always record a failu
     expect(run.exitCode, run.log).toBe(1);
     expect(run.record?.verdict, run.log).toBe("failure");
   }
+});
+
+test("the rendered outcome script keeps its exit code and leaves no folder behind", () => {
+  const exitingScript = [
+    "trap 'echo trap ran' EXIT",
+    'cat "$RUNNER_TEMP/ci-result-needs.json" "$RUNNER_TEMP/ci-result-plan.json" > /dev/null',
+    'echo "$RUNNER_TEMP"',
+    "exit 3",
+  ].join("\n");
+  const child = Bun.spawnSync([
+    "bash",
+    "-e",
+    "-o",
+    "pipefail",
+    "-c",
+    renderResultInputs(exitingScript, { needs: "{}", plan: "{}" }),
+  ]);
+  const [folder, trap] = child.stdout.toString().trim().split("\n");
+  expect(child.exitCode).toBe(3);
+  expect(trap).toBe("trap ran");
+  expect(folder).toMatch(/^\//u);
+  expect(existsSync(folder ?? "")).toBe(false);
 });

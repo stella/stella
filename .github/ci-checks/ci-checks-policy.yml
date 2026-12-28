@@ -44,8 +44,10 @@ checks:
     # A rise fails; decreases require no committed baseline update. Both
     # trees use the current registry, including per-file ceilings.
     # The self-test proves counter and gate behavior before the comparison.
+    # The fixture clones of ratchet-derived-totals share four subprocess slots;
+    # a test started beyond them spends its time limit waiting for one.
     run: |
-      bun test scripts/ratchet-improvements.test.ts scripts/autofix-ratchet-boundary.test.ts scripts/ratchet-derived-totals.test.ts
+      bun test --max-concurrency=4 scripts/ratchet-improvements.test.ts scripts/autofix-ratchet-boundary.test.ts scripts/ratchet-derived-totals.test.ts
       bun scripts/ratchet.ts --self-test
       bun scripts/ratchet.ts --check
 

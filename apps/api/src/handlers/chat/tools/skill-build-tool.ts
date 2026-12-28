@@ -2,6 +2,7 @@ import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { wordSchemaRefusal } from "@stll/agent-input";
 import {
   SKILL_BUILD_BOOK_USES,
   SKILL_BUILD_LIMITS,
@@ -20,6 +21,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ReadWithdrawnCopies } from "@/api/lib/case-law/withdrawn-copy-read";
 import { ChatToolError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { toJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type {
@@ -33,6 +35,7 @@ import {
   type SkillBuildOwner,
   updateSkillBuild,
 } from "@/api/lib/skill-builds/store";
+import { extractValibotIssues } from "@/api/mcp/tool-utils";
 
 export const SKILL_BUILD_TOOL_NAME = "skill_build";
 
@@ -223,19 +226,24 @@ const toChanges = (
       ? {}
       : { checks: mergeChecks(stored, input.checks) }),
   });
-  return parsed.success
-    ? Result.ok(parsed.output)
-    : Result.err(
-        new ChatToolError({
-          kind: "invalid-input",
-          message: `Nothing was written. ${parsed.issues
-            .slice(0, 5)
-            .map(
-              (issue) => `${v.getDotPath(issue) ?? "build"}: ${issue.message}`,
-            )
-            .join("; ")}`,
-        }),
-      );
+  if (parsed.success) {
+    return Result.ok(parsed.output);
+  }
+  const jsonSchema = toJsonSchema(skillBuildChangesSchema, {
+    errorMode: "ignore",
+    target: "draft-07",
+    typeMode: "input",
+  });
+  const worded = wordSchemaRefusal(
+    { ...jsonSchema },
+    extractValibotIssues(parsed.issues),
+  );
+  return Result.err(
+    new ChatToolError({
+      kind: "invalid-input",
+      message: `Nothing was written. ${worded.message} ${worded.hint}`,
+    }),
+  );
 };
 
 /** What a call answers: checks are counted, never repeated in full. */
@@ -276,6 +284,9 @@ const UNPROJECTED_SKILL_BUILD_COLUMNS = [
   "userId",
   // `updatedAt` is what a change is based on; the start date decides nothing.
   "createdAt",
+  // The skill page dates the result. The tool works from the checks themselves.
+  "checkBasis",
+  "checkedAt",
 ] as const satisfies readonly (keyof SkillBuildRow)[];
 
 /** Picked out of `checks`, which itself carries only counts. */
@@ -397,6 +408,10 @@ export const createSkillBuildTool = ({
               readWithdrawnCopies,
               interfaceLanguage,
               changes: changes.value,
+              // A new check for one file cannot renew the other files.
+              keepsEarlierChecks: stored.checks.some(
+                ({ path }) => !input.checks?.some((file) => file.path === path),
+              ),
               expectedUpdatedAt: input.basedOn,
               id: stored.id,
               owner,

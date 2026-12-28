@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { afterEach, beforeEach, expect, expectTypeOf, test } from "bun:test";
+import { afterEach, expect, expectTypeOf, mock, spyOn, test } from "bun:test";
 
 import {
   type LogRecord,
@@ -17,11 +17,26 @@ import {
   WorkDeadlineError,
   WorkRefusal,
 } from "./work-admission";
+import { WORK_POOLS } from "./work-pools";
 
-beforeEach(() => resetWorkAdmissionForTesting({ readRssBytes: () => 0 }));
 afterEach(() => {
-  resetWorkAdmissionForTesting();
+  mock.restore();
   resetLogSinkForTesting();
+});
+
+test("a pool admits a test's work whatever the test process holds", async () => {
+  spyOn(process.memoryUsage, "rss").mockReturnValue(Number.MAX_SAFE_INTEGER);
+  const admitted = await Promise.all(
+    WORK_POOLS.map(
+      async (pool) =>
+        await admitWork({
+          pool,
+          kind: "crowded-process",
+          run: async () => await Promise.resolve(pool),
+        }),
+    ),
+  );
+  expect(admitted).toEqual(WORK_POOLS.map((pool) => Result.ok(pool)));
 });
 
 test("process admission uses the scoped memory reader and restores its default", async () => {

@@ -10,11 +10,7 @@ import type {
   PendingUploadPurposeData,
 } from "@/api/db/schema";
 import { pendingUploads } from "@/api/db/schema";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -25,13 +21,15 @@ import {
 import { withAggregateParentBatch } from "@/api/lib/db/aggregate-lock";
 import { UPLOAD_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
-import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
+import { SHARED_EDIT_REFUSAL_MESSAGES } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import type { WriteFileVersionResult } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  startFileDerivativeAfterCommit,
 } from "@/api/lib/file-derivative-queue";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import {
@@ -40,16 +38,19 @@ import {
 } from "@/api/lib/files/detect-file-encryption";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { createFileKey } from "@/api/lib/files/utils";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
+import { readSavedFolioCollabRooms } from "@/api/lib/folio-collab-rooms";
+import { oweWork, startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
-import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import {
   processExtraction,
   requestNativeExtractionRun,
 } from "@/api/lib/search/process-extraction";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object";
 import { finalizeErr, finalizeOk } from "@/api/lib/uploads/runtime";
@@ -92,7 +93,7 @@ export const validateEntityVersion = async function* ({
       new HandlerError({ status: 409, message: "Entity is read-only" }),
     );
   }
-  return Result.ok(undefined);
+  return Result.ok(entity.currentVersionId);
 };
 
 export type FinalizeEntityVersionProps = {
@@ -130,11 +131,29 @@ const versionWriteRejection = (
       rejectReason: status,
     });
   }
+  if (status === "current-version-changed") {
+    return finalizeErr({
+      status: 409,
+      code: "version_conflict",
+      message: "Reload the latest document and start the upload again.",
+      rejectReason: "current-version-changed",
+    });
+  }
   if (status === "entity-read-only") {
     return finalizeErr({
       status: 409,
       message: "Entity is read-only",
       rejectReason: status,
+    });
+  }
+  if (status === "edit-session-open" || status === "unsaved-shared-edit") {
+    const message = SHARED_EDIT_REFUSAL_MESSAGES[status];
+    return finalizeErr({
+      status: 409,
+      code: "edit_session_open",
+      message,
+      // A repeated finalize answers with the stored reason.
+      rejectReason: message,
     });
   }
   return finalizeErr({
@@ -147,7 +166,6 @@ const versionWriteRejection = (
 const EXTRACTION_KEY = "entityVersion.processExtraction";
 const THUMBNAIL_KEY = "entityVersion.enqueueThumbnail";
 const PDF_KEY = "entityVersion.enqueuePdfDerivative";
-const DIFF_KEY = "entityVersion.computeVersionDiff";
 
 type VersionFollowUpWork = Parameters<
   typeof enqueuePdfDerivativeOrMarkFailed
@@ -158,8 +176,10 @@ const startVersionFollowUpWork = ({
   versionId,
   ...file
 }: VersionFollowUpWork) => {
-  const { entityId, fieldId, mimeType, organizationId, userId, workspaceId } =
-    file;
+  const { entityId, fieldId, mimeType } = file;
+  // A file without a native parser has no run to hand over: its search repair
+  // and the document worker's structure census read the version themselves.
+  // recovered-by: documentProcessing.dispatchNativeExtraction
   detached(
     async () =>
       processExtraction(entityId).catch((error: unknown) => {
@@ -167,44 +187,18 @@ const startVersionFollowUpWork = ({
       }),
     "entity-version.process-extraction",
   );
-  afterCommit(() => {
-    detached(
-      async () =>
-        enqueuePdfDerivativeOrMarkFailed(file).catch((error: unknown) => {
-          const context = { entityId, fieldId, mimeType };
-          captureError(error, handlerErrorContext(PDF_KEY, context));
-        }),
-      "entity-version.enqueue-pdf-derivative-or-mark-failed",
-    );
+  const fileContext = { entityId, fieldId, mimeType };
+  startFileDerivativeAfterCommit({
+    enqueue: enqueuePdfDerivativeOrMarkFailed,
+    file,
+    context: handlerErrorContext(PDF_KEY, fileContext),
   });
-  afterCommit(() => {
-    detached(
-      async () =>
-        enqueueImageThumbnailOrMarkFailed(file).catch((error: unknown) => {
-          const context = { entityId, fieldId, mimeType };
-          captureError(error, handlerErrorContext(THUMBNAIL_KEY, context));
-        }),
-      "entity-version.enqueue-image-thumbnail-or-mark-failed",
-    );
+  startFileDerivativeAfterCommit({
+    enqueue: enqueueImageThumbnailOrMarkFailed,
+    file,
+    context: handlerErrorContext(THUMBNAIL_KEY, fileContext),
   });
-  detached(
-    async () =>
-      computeVersionDiffStats({
-        versionId,
-        entityId,
-        scopedDb: createRootScopedDb({
-          organizationId,
-          userId,
-          workspaceIds: [workspaceId],
-        }),
-        workspaceId,
-        organizationId,
-      }).catch((error: unknown) => {
-        const context = { versionId };
-        captureError(error, handlerErrorContext(DIFF_KEY, context));
-      }),
-    "entity-version.compute-version-diff-stats",
-  );
+  startOwedWork(versionDiffWork, { sourceId: versionId });
 };
 
 type DetectVersionEncryptionOptions = Pick<
@@ -242,13 +236,16 @@ export const finalizeEntityVersion = async function* ({
   declaredMime,
   declaredSize,
   declaredSha256Hex,
-  purposeData: { entityId },
+  purposeData: { entityId, expectedPropertyId, expectedCurrentVersionId },
   scanned,
   scanWarnings,
   uploadId,
   claimRequestId,
   promoteTmpObject,
 }: FinalizeEntityVersionProps) {
+  if (!expectedCurrentVersionId) {
+    return versionWriteRejection("current-version-changed");
+  }
   const fileName = sanitizeFilename(declaredName);
   // The new bytes decide the attribute: a version is a different file from
   // the one it replaces, and may be encrypted when that one was not.
@@ -274,6 +271,14 @@ export const finalizeEntityVersion = async function* ({
     mimeType: declaredMime,
   });
 
+  const savedRooms = yield* Result.await(
+    readSavedFolioCollabRooms({
+      safeDb,
+      organizationId,
+      workspaceId,
+      entityId,
+    }),
+  );
   const promoted = await promoteTmpObject(finalKey);
   if (Result.isError(promoted)) {
     return promoted;
@@ -325,9 +330,15 @@ export const finalizeEntityVersion = async function* ({
         sizeBytes: declaredSize,
         sha256Hex: declaredSha256Hex,
         source: UPLOAD_DOCUMENT_SOURCE,
-        writePolicy: { type: "replace-current-file" },
+        writePolicy: {
+          type: "replace-current-file-from-version",
+          uploaded: true,
+          expectedPropertyId,
+          expectedCurrentVersionId,
+        },
+        savedRooms,
         scanWarnings,
-        afterWrite: async ({ versionNumber }) => {
+        afterWrite: async ({ fileName: storedFileName, versionNumber }) => {
           await lockObjectCleanupIntentsForWriter(tx, [
             promoted.value.intentId,
           ]);
@@ -337,7 +348,7 @@ export const finalizeEntityVersion = async function* ({
             entityVersionId,
             versionNumber,
             fileId,
-            fileName,
+            fileName: storedFileName,
           };
           // audit: skip — FSM bookkeeping; entity/version events are recorded
           // by writeFileVersion in this same transaction.
@@ -369,6 +380,17 @@ export const finalizeEntityVersion = async function* ({
         // so it resolves the same source file: no property pin, same as there.
         await requestNativeExtractionRun({ entityId, tx });
         await enqueueEntitySearchRepairs(tx, [entityId]);
+        await oweWork(tx, {
+          kind: "version_diff",
+          sourceId: entityVersionId,
+          organizationId,
+          payload: {
+            entityId,
+            versionId: entityVersionId,
+            workspaceId,
+            userId,
+          },
+        });
       }
       return versionResult;
     });
@@ -389,16 +411,10 @@ export const finalizeEntityVersion = async function* ({
     const finalizedResult =
       finalized ??
       panic("Entity version write completed without finalize result");
-    afterCommit(() => {
-      detached(
-        async () =>
-          flushEntitySearchRepairs([entityId]).catch(
-            createErrorCapture(
-              handlerErrorContext("entityVersion.flushSearch"),
-            ),
-          ),
-        "entity-version.flush-entity-search-repairs",
-      );
+    flushSearchRepairsAfterCommit({
+      flush: flushEntitySearchRepairs,
+      ids: [entityId],
+      context: handlerErrorContext("entityVersion.flushSearch"),
     });
     const afterPromote = () => {
       startVersionFollowUpWork({

@@ -16,6 +16,7 @@ import { desktopPresenceSchema } from "@stll/api-contract/desktop-presence";
 import type { DesktopPresence } from "@stll/api-contract/desktop-presence";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
@@ -260,7 +261,7 @@ describe("desktop action gate uses observed presence", () => {
         const trigger = view.getByRole("button", {
           name: EXPECTED_ACTION_LABELS[presence][action],
         });
-        expect(trigger.hasAttribute("disabled")).toBe(false);
+        expect(isDisabledControl(trigger)).toBe(false);
         if (presence === "current") {
           fireEvent.click(trigger);
           expect(performed).toEqual([action]);
@@ -324,7 +325,7 @@ describe("desktop action gate uses observed presence", () => {
       ),
     );
     const trigger = view.getByRole("button", { name: gate.signCurrent });
-    expect(trigger.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(trigger)).toBe(false);
     fireEvent.click(trigger);
     expect(performed).toEqual(["sign-pdf"]);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -364,7 +365,7 @@ describe("desktop action gate uses observed presence", () => {
     const trigger = view.getByRole("button", {
       name: messages.workspaces.files.desktopEdit.openAction,
     });
-    expect(trigger.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(trigger)).toBe(false);
     fireEvent.click(trigger);
     expect(performed).toEqual(["edit-file"]);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -411,7 +412,7 @@ describe("desktop action gate uses observed presence", () => {
       expect(client.getQueryState(options.queryKey)?.status).toBe("error"),
     );
     const trigger = view.getByRole("button", { name: gate.signCurrent });
-    expect(trigger.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(trigger)).toBe(false);
     fireEvent.click(trigger);
     expect(performed).toEqual(["sign-pdf"]);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -435,9 +436,7 @@ describe("desktop action gate uses observed presence", () => {
       expect(client.getQueryData(options.queryKey)?.type).toBe("current"),
     );
     expect(
-      view
-        .getByRole("button", { name: gate.signCurrent })
-        .hasAttribute("disabled"),
+      isDisabledControl(view.getByRole("button", { name: gate.signCurrent })),
     ).toBe(false);
   });
 

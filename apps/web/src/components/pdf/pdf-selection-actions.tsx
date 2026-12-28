@@ -13,6 +13,7 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { PdfSignPlacementBar } from "@/components/inspector/pdf-sign-placement-viewer";
+import { isPageEscape } from "@/components/page-escape";
 import { SELECTION_REFUSAL } from "@/components/pdf/annotations/document-mark-anchor.logic";
 import type { SelectionRefusal } from "@/components/pdf/annotations/document-mark-anchor.logic";
 import {
@@ -28,6 +29,7 @@ import type {
   DocumentMark,
   DocumentMarks,
 } from "@/components/pdf/annotations/use-document-marks";
+import { HiddenTextSurface } from "@/components/pdf/hidden-text/hidden-text-surface";
 import {
   PDF_SELECTION_CHAT,
   PdfSelectionToolbar,
@@ -49,6 +51,8 @@ type PdfSelectionActionsProps = {
   file: { buffer: ArrayBuffer; fileId: string };
   fileFieldId: string;
   fileName: string;
+  /** The viewer's controls float over its top inline-end corner. */
+  underOverlayBar: boolean;
   workspaceId: string;
 };
 
@@ -192,6 +196,7 @@ export const PdfSelectionActions = ({
   file,
   fileFieldId,
   fileName,
+  underOverlayBar,
   workspaceId,
 }: PdfSelectionActionsProps) => {
   const t = useTranslations();
@@ -357,7 +362,7 @@ export const PdfSelectionActions = ({
       setHoveredId(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event, root)) {
         setActiveId(null);
       }
     };
@@ -398,27 +403,34 @@ export const PdfSelectionActions = ({
           workspaceId={workspaceId}
         >
           <PdfSignPlacementBar fieldId={fileFieldId} key={fileFieldId} />
-          <div className="relative h-full min-w-0" ref={rootRef}>
-            {children}
-            {marks.available && !panelOpen ? (
-              <div className="absolute end-3 top-2 z-10">
-                <Button
-                  aria-expanded={false}
-                  onClick={() => setPanelOpen(true)}
-                  size="sm"
-                  variant="outline"
-                >
-                  <AddCommentIcon className="size-3.5" />
-                  {t("folio.comments.visibility")}
-                  {commentCount === 0 ? null : (
-                    <span className="text-muted-foreground tabular-nums">
-                      {format.number(commentCount)}
-                    </span>
-                  )}
-                </Button>
-              </div>
-            ) : null}
-          </div>
+          <HiddenTextSurface
+            entityId={entityId}
+            fileFieldId={fileFieldId}
+            underOverlayBar={underOverlayBar}
+            workspaceId={workspaceId}
+          >
+            <div className="relative min-h-0 min-w-0 flex-1" ref={rootRef}>
+              {children}
+              {marks.available && !panelOpen ? (
+                <div className="absolute end-3 top-2 z-10">
+                  <Button
+                    aria-expanded={false}
+                    onClick={() => setPanelOpen(true)}
+                    size="sm"
+                    variant="outline"
+                  >
+                    <AddCommentIcon className="size-3.5" />
+                    {t("folio.comments.visibility")}
+                    {commentCount === 0 ? null : (
+                      <span className="text-muted-foreground tabular-nums">
+                        {format.number(commentCount)}
+                      </span>
+                    )}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </HiddenTextSurface>
         </FileViewerWithAI>
         {marks.available && panelOpen ? (
           <DocumentMarksPanel

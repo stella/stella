@@ -1,12 +1,20 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { courtSentenceRecordsSchema } from "@stll/api-contract/case-law-court-sentences";
+import type { CourtSentenceRecord } from "@stll/api-contract/case-law-court-sentences";
 import {
   createCaseLawDecisionPath,
   createCaseLawDecisionRouteParams,
 } from "@stll/api-contract/case-law-decision-route";
-import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
-import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
+import {
+  CASE_LAW_REGION_BY_COUNTRY,
+  PUBLIC_CASE_LAW_PAGE_COUNTRIES,
+} from "@stll/api-contract/case-law-launch-readiness";
+import type {
+  CaseLawBrowserCountry,
+  PublicCaseLawCountry,
+} from "@stll/api-contract/case-law-launch-readiness";
 import {
   DECISION_BODY_UNAVAILABLE_REASON,
   TEXT_ABSENCE_REASON,
@@ -50,6 +58,10 @@ const PAGE_SIZE = 25;
 export const CASE_LAW_COUNTRIES = PUBLIC_CASE_LAW_PAGE_COUNTRIES;
 
 export type CaseLawCountry = PublicCaseLawCountry;
+
+/** The region the catalogs name a jurisdiction by (`law.country`). */
+export const caseLawRegion = (country: CaseLawBrowserCountry) =>
+  CASE_LAW_REGION_BY_COUNTRY[country];
 
 /**
  * The jurisdiction a reader starts in, by the app's language: the web's
@@ -296,6 +308,23 @@ const textFieldsSchema = v.object({
   summary: v.optional(textFieldSchema, absentField),
 });
 
+/** A court's own legal sentences about a decision, as this app could read them. */
+type DecisionCourtSentences =
+  | { readonly type: "none" }
+  | {
+      readonly type: "records";
+      readonly records: readonly CourtSentenceRecord[];
+    }
+  | { readonly type: "unreadable" };
+
+const courtSentencesSchema = v.pipe(
+  courtSentenceRecordsSchema,
+  v.transform((records): DecisionCourtSentences => ({
+    type: "records",
+    records,
+  })),
+);
+
 const decisionSchema = v.object({
   id: v.pipe(v.string(), v.minLength(1)),
   caseNumber: v.string(),
@@ -318,6 +347,11 @@ const decisionSchema = v.object({
     v.nullable(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
   ),
   textFields: v.optional(textFieldsSchema, () => v.parse(textFieldsSchema, {})),
+  // An unreadable record never costs the decision, and never reads as none:
+  // the fallback sits inside, since outside it would answer an absent key too.
+  courtLegalSentences: v.optional(
+    v.fallback(courtSentencesSchema, { type: "unreadable" }),
+  ),
   fulltext: v.nullish(v.string()),
   sourceUrl: v.nullish(v.string()),
 });
@@ -337,6 +371,8 @@ export type Decision = {
   readonly blocks: readonly unknown[] | null;
   readonly caseNumberType: DecisionPrimaryReferenceType;
   readonly textFields: ReadDecisionTextFields;
+  /** A court's own legal sentences about the decision, with their source. */
+  readonly courtLegalSentences: DecisionCourtSentences;
   /** Plain judgment text when the structured document has no body. */
   readonly fulltext: string | null;
   readonly sourceUrl: string | null;
@@ -375,6 +411,7 @@ export const readDecision = async ({
     blocks: legacyDecisionBlocks(decision.documentAst),
     caseNumberType: decision.caseNumberType,
     textFields: decision.textFields,
+    courtLegalSentences: decision.courtLegalSentences ?? { type: "none" },
     fulltext: decision.fulltext ?? null,
     sourceUrl: decision.sourceUrl ?? null,
     webPath: createCaseLawDecisionPath(
@@ -410,15 +447,3 @@ function summarize(
     preview: headnoteText(decision.headnote),
   };
 }
-
-/** A jurisdiction's flag and short name, for the choice over the list. */
-const COUNTRY_LABELS: Readonly<Record<string, string>> = {
-  CZE: "🇨🇿 CZ",
-  EU: "🇪🇺 EU",
-  HUN: "🇭🇺 HU",
-  POL: "🇵🇱 PL",
-  SVK: "🇸🇰 SK",
-};
-
-export const countryLabel = (country: CaseLawCountry): string =>
-  COUNTRY_LABELS[country] ?? country;

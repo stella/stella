@@ -1,80 +1,21 @@
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_TOOL_SCOPE } from "@stll/api-contract";
-import { DOCX_SUGGESTION_SURFACE } from "@stll/api-contract/chat-docx-suggestions";
 import { SKILL_REQUIRED_TOOLS_METADATA_KEY } from "@stll/skills";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
-import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/counterparty-check-tools";
 import { DIRECT_ONLY_CHAT_READ_TOOLS } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
-import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
 import {
   type ChatSkillToolContext,
   chatToolNamesForSkills,
+  chatToolNamesForTurn,
 } from "@/api/handlers/chat/tools/skill-tool-availability";
+import { noModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import { resolveSkillToolAvailability } from "@/api/lib/agent-skills/required-tools";
-import type { AuditRecorder } from "@/api/lib/audit-log";
-import { toSafeId } from "@/api/lib/branded-types";
-import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
-import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
-import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { chatSkillToolContext } from "@/api/tests/helpers/chat-skill-tool-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-
-const organizationId = toSafeId<"organization">(
-  "11111111-1111-4111-8111-111111111111",
-);
-const userId = toSafeId<"user">("22222222-2222-4222-8222-222222222222");
-const workspaceId = toSafeId<"workspace">(
-  "33333333-3333-4333-8333-333333333333",
-);
-
-const unusedScopedDb: ScopedDb = async () => {
-  throw new Error("This test only constructs tool sets.");
-};
-const unusedSafeDb: SafeDb = async () => {
-  throw new Error("This test only constructs tool sets.");
-};
-const noopAuditRecorder: AuditRecorder = async () => undefined;
-
-const chatContext = (
-  overrides: Partial<ChatSkillToolContext> = {},
-): ChatSkillToolContext => ({
-  disabledNativeToolSlugs: [],
-  docxSuggestionSurface: DOCX_SUGGESTION_SURFACE.fileOverlay,
-  hasActiveDocxEditClient: false,
-  hasActiveDocxFileClient: false,
-  memberRole: sessionMemberRole("owner"),
-  organizationId,
-  orgAIConfig: null,
-  managedAIResidency: "eu" as const,
-  pastChatScope: { type: PAST_CHAT_SCOPE_TYPE.allChats },
-  pinServerValidatedWorkspaceId: () => true,
-  recordAuditEvent: noopAuditRecorder,
-  recordReadAuditEvent: noopAuditRecorder,
-  refRegistry: createChatRefRegistry(),
-  registryDispatch: BUSINESS_REGISTRY_DISPATCH,
-  requestWorkspaceId: null,
-  resolveMemorySourceWorkspaceIds: () => [],
-  safeDb: unusedSafeDb,
-  scopedDb: unusedScopedDb,
-  thirdPartyBoundary: { type: "raw" },
-  threadId: toSafeId<"chatThread">("55555555-5555-4555-8555-555555555555"),
-  toolDefectMemo: createChatToolDefectMemo(),
-  toolWorkspaceIds: resolveToolWorkspaceIds({
-    accessibleWorkspaceIds: [workspaceId],
-    pinnedIds: [],
-  }),
-  userId,
-  userEmail: "standard@example.test",
-  webSearchEnabled: false,
-  webSearchProviders: { urlFetcher: null, webSearchProvider: null },
-  workspaceId: null,
-  workspaceStatusById: new Map([[workspaceId, "active"]]),
-  ...overrides,
-});
 
 const availabilityIn = (
   required: string,
@@ -82,7 +23,7 @@ const availabilityIn = (
 ) =>
   resolveSkillToolAvailability({
     metadata: { [SKILL_REQUIRED_TOOLS_METADATA_KEY]: required },
-    offeredToolNames: chatToolNamesForSkills(chatContext(overrides)),
+    offeredToolNames: chatToolNamesForSkills(chatSkillToolContext(overrides)),
   });
 
 describe("chat skill availability", () => {
@@ -132,7 +73,7 @@ describe("chat skill availability", () => {
   });
 
   test("a direct-only read is offered exactly where its direct tool is", () => {
-    const offered = chatToolNamesForSkills(chatContext());
+    const offered = chatToolNamesForSkills(chatSkillToolContext());
     const directTools = Object.values(DIRECT_ONLY_CHAT_READ_TOOLS);
     expect(directTools.some((tool) => offered.has(tool))).toBe(true);
     for (const [read, directTool] of Object.entries(
@@ -140,5 +81,19 @@ describe("chat skill availability", () => {
     )) {
       expect(offered.has(read)).toBe(offered.has(directTool));
     }
+  });
+
+  test("turn tool names omit skill-gated tools unless a loaded skill declares them", () => {
+    const context = chatSkillToolContext();
+    const withoutSkills = chatToolNamesForTurn({
+      ...context,
+      skillMetadata: noModelOfferedSkills(),
+    });
+    expect(withoutSkills.has("save_skill_package")).toBe(false);
+    expect(withoutSkills.has("validate_skill_package")).toBe(false);
+    // Availability for skills still treats them as available to a declaring skill.
+    expect(availabilityIn("save_skill_package validate_skill_package")).toEqual(
+      { status: "available" },
+    );
   });
 });

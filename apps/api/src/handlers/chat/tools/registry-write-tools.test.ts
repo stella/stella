@@ -2,8 +2,10 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { createTestState } from "@stll/test-state";
 
 import type { ScopedDb } from "@/api/db/safe-db";
+import { env } from "@/api/env";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { getChatTools } from "@/api/handlers/chat/tools/chat-tools";
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
@@ -15,12 +17,19 @@ import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispat
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import {
+  createFeatureAccessSnapshot,
+  decideFeatureAccess,
+} from "@/api/lib/feature-access/policy";
+import {
+  AI_MEMORY_FEATURE_ID,
+  FEATURE_REGISTRY,
+} from "@/api/lib/feature-access/registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
   WRITE_TOOL_SCOPE,
   WRITE_TOOL_SCOPES,
 } from "@/api/mcp/matter-requirement";
-import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const organizationId = toSafeId<"organization">(
@@ -38,15 +47,30 @@ const unusedScopedDb: ScopedDb = async () => {
 // Only the execution audit row reaches the database, and its recorder below
 // discards it, so the transaction is never read.
 const { safeDb: auditOnlySafeDb } = createScopedDbMock({});
+const state = createTestState({ file: import.meta.path, config: env });
 const noopAuditRecorder: AuditRecorder = async () => undefined;
 
 const chatToolsFor = (
   turnWorkspaceIds: SafeId<"workspace">[],
   currentWorkspaceIds = turnWorkspaceIds,
 ) => {
-  const featureAccessSnapshot = enrolledTimeBillingSnapshot({
-    organizationId,
-    userId,
+  const principal = { organizationId, userId };
+  const featureAccessSnapshot = createFeatureAccessSnapshot({
+    ...principal,
+    decisions: new Map(
+      [AI_MEMORY_FEATURE_ID, "time-billing"].map((featureId) => [
+        featureId,
+        decideFeatureAccess({
+          ...principal,
+          registry: FEATURE_REGISTRY,
+          featureId,
+          membership: true,
+          user: { email: "standard@example.test", emailVerified: true },
+          grants: {},
+          enrolments: [{ ...principal, featureId }],
+        }),
+      ]),
+    ),
   });
   return getChatTools({
     featureAccessSnapshot,
@@ -54,6 +78,7 @@ const chatToolsFor = (
     hasActiveDocxEditClient: false,
     hasActiveDocxFileClient: false,
     memberRole: sessionMemberRole("owner"),
+    memoryEnabled: true,
     organizationId,
     orgAIConfig: null,
     managedAIResidency: "eu" as const,
@@ -63,6 +88,7 @@ const chatToolsFor = (
     refRegistry: createChatRefRegistry(),
     registryDispatch: BUSINESS_REGISTRY_DISPATCH,
     requestWorkspaceId: null,
+    resolveMemorySourceWorkspaceIds: () => [],
     resolveCurrentExecutionContext: async () =>
       await Promise.resolve(
         Result.ok({
@@ -105,6 +131,7 @@ const projectedWriteToolNames = Object.entries(WRITE_TOOL_REF_FIELD_MAP)
 
 describe("chat write tools and the caller's matter count", () => {
   test("offers the same write tools with or without a matter", () => {
+    state.setConfig("FEATURE_AI_MEMORY", true);
     // Both scopes must be in the projected set, or the comparison covers
     // only one of them.
     expect(projectedWriteToolNames).toContain("save_playbook");

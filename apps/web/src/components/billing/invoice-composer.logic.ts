@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { calculateDocumentTotals, standardVatRateOn } from "@stll/invoicing";
@@ -30,33 +30,77 @@ export type ComposerExpense = {
   currency: string;
 };
 
-/** What the person decided for one entry. Absent means "as recorded". */
+/** How one entry is billed. */
 export type EntryChoice = {
   included: boolean;
   billedMinutes: number;
   noCharge: boolean;
 };
 
+/**
+ * What was decided per entry, and only that: anything not decided follows the
+ * entry as recorded, also when it is changed elsewhere meanwhile. An entry
+ * without a decision is listed but not included.
+ */
+export type EntryChoices = ReadonlyMap<string, Partial<EntryChoice>>;
+
 type ComposerVat = {
   vatTreatment: VatTreatment;
   vatRateBps: number;
 };
 
-const initialEntryChoice = (entry: ComposerEntry): EntryChoice => ({
-  included: true,
-  billedMinutes: entry.billedMinutes,
-  noCharge: entry.noCharge,
-});
+/**
+ * The decisions a composer opens with: every entry offered then is included.
+ * Work a later refresh adds has none, so it waits for the person's tick.
+ */
+export const openingEntryChoices = (
+  entries: readonly ComposerEntry[],
+): EntryChoices =>
+  new Map(entries.map((entry) => [entry.id, { included: true }]));
 
 export const entryChoice = (
-  choices: ReadonlyMap<string, EntryChoice>,
+  choices: EntryChoices,
   entry: ComposerEntry,
-): EntryChoice => choices.get(entry.id) ?? initialEntryChoice(entry);
+): EntryChoice => ({
+  included: false,
+  billedMinutes: entry.billedMinutes,
+  noCharge: entry.noCharge,
+  ...choices.get(entry.id),
+});
+
+/** `choices` with one decision added for each of the entries. */
+export const withEntryChoice = (
+  choices: EntryChoices,
+  entries: readonly ComposerEntry[],
+  change: Partial<EntryChoice>,
+): EntryChoices => {
+  const next = new Map(choices);
+  for (const { id } of entries) {
+    next.set(id, { ...next.get(id), ...change });
+  }
+  return next;
+};
+
+/**
+ * The currency an invoice being prepared is in: the one it was opened in for
+ * as long as work in it is offered, so other work growing larger never
+ * switches the invoice.
+ */
+export const heldCurrency = <TPreferred extends string | null | undefined>({
+  held,
+  offered,
+  preferred,
+}: {
+  held: string | null;
+  offered: readonly string[];
+  preferred: TPreferred;
+}): string | TPreferred =>
+  held !== null && offered.includes(held) ? held : preferred;
 
 /** The amount an entry bills with the person's choices applied. */
 export const entryAmount = (
   entry: ComposerEntry,
-  choice: EntryChoice,
+  choice: Pick<EntryChoice, "billedMinutes" | "noCharge">,
 ): CentsAmount =>
   timeEntryAmount({
     billedMinutes: choice.billedMinutes,
@@ -72,7 +116,7 @@ export const expenseAmount = (expense: ComposerExpense): CentsAmount =>
 
 type ComposeOptions = {
   entries: readonly ComposerEntry[];
-  choices: ReadonlyMap<string, EntryChoice>;
+  choices: EntryChoices;
   expenses: readonly ComposerExpense[];
   includedExpenseIds: ReadonlySet<string>;
   vat: ComposerVat;
@@ -152,7 +196,7 @@ export const billableCurrencies = (
     amounts.set(currency, (amounts.get(currency) ?? 0) + amount);
   for (const { timeEntries, expenses } of prefills) {
     for (const entry of timeEntries) {
-      add(entry.currency, entryAmount(entry, initialEntryChoice(entry)));
+      add(entry.currency, entryAmount(entry, entry));
     }
     for (const expense of expenses) {
       add(expense.currency, expenseAmount(expense));
@@ -177,7 +221,7 @@ export const hasBillableItems = ({
 /** Billed minutes of the included entries. */
 export const includedMinutes = (
   entries: readonly ComposerEntry[],
-  choices: ReadonlyMap<string, EntryChoice>,
+  choices: EntryChoices,
 ) => {
   let total = 0;
   for (const entry of entries) {
@@ -216,12 +260,11 @@ export const lastIncludedWorkDate = ({
 /** The adjustments to send: only entries whose billing the person changed. */
 export const entryAdjustments = (
   entries: readonly ComposerEntry[],
-  choices: ReadonlyMap<string, EntryChoice>,
+  choices: EntryChoices,
 ) =>
   entries.flatMap((entry) => {
-    const choice = choices.get(entry.id);
+    const choice = entryChoice(choices, entry);
     if (
-      choice === undefined ||
       !choice.included ||
       (choice.billedMinutes === entry.billedMinutes &&
         choice.noCharge === entry.noCharge)
@@ -342,9 +385,30 @@ export const vatOnSupplyDate = <TReason extends string>(
 };
 
 /**
+ * What the composer ended with, once the draft exists. `invoice` is the
+ * invoice read back, null when only that read failed.
+ */
+export type ComposedInvoiceOutcome<TCreated, TInvoice> =
+  | { type: "draft"; created: TCreated; invoice: TInvoice | null }
+  | { type: "issued"; created: TCreated; invoice: TInvoice | null }
+  /** The API refused to issue it and named why. */
+  | { type: "refused"; created: TCreated; error: unknown }
+  /** Read back after an unclear reply, it is still a draft. */
+  | { type: "not_issued"; created: TCreated; error: unknown }
+  /** Nobody could say whether it was issued. */
+  | { type: "unconfirmed"; created: TCreated };
+
+type FinalizeOutcome<TInvoice> =
+  | { type: "applied"; invoice: TInvoice }
+  /** Issued, but not read back yet. */
+  | { type: "applied_unread" }
+  | { type: "not_applied"; error: unknown }
+  | { type: "unconfirmed" };
+
+/**
  * Creates the draft, then issues it when asked and reads it back. Once the
- * draft exists the composer is done with it: a failed issue or read returns
- * `savedDraft` instead of failing, so the person opens the saved draft rather
+ * draft exists the composer is done with it: a failed issue or read is an
+ * outcome instead of a failure, so the person opens the saved invoice rather
  * than submitting the composer again, which would create a second invoice or
  * leave later edits unsaved.
  */
@@ -356,25 +420,42 @@ export const submitComposedInvoice = async <
   create,
   finalize,
   read,
-  savedDraft,
 }: {
   issue: boolean;
   create: () => Promise<TCreated>;
-  finalize: (id: string) => Promise<void>;
+  finalize: (id: string) => Promise<FinalizeOutcome<TInvoice>>;
   read: (id: string) => Promise<TInvoice>;
-  savedDraft: (created: TCreated, error: unknown) => TInvoice;
-}): Promise<TInvoice> => {
+}): Promise<ComposedInvoiceOutcome<TCreated, TInvoice>> => {
   const created = await create();
-  const result = await Result.tryPromise({
-    try: async () => {
-      if (issue) {
-        await finalize(created.id);
-      }
-      return await read(created.id);
-    },
+  const readBack = async () => {
+    const result = await Result.tryPromise({
+      try: async () => await read(created.id),
+      catch: (cause) => cause,
+    });
+    return Result.isError(result) ? null : result.value;
+  };
+  if (!issue) {
+    return { type: "draft", created, invoice: await readBack() };
+  }
+  const finalized = await Result.tryPromise({
+    try: async () => await finalize(created.id),
     catch: (cause) => cause,
   });
-  return Result.isError(result)
-    ? savedDraft(created, result.error)
-    : result.value;
+  if (Result.isError(finalized)) {
+    return { type: "refused", created, error: finalized.error };
+  }
+  const outcome = finalized.value;
+  switch (outcome.type) {
+    case "applied":
+      return { type: "issued", created, invoice: outcome.invoice };
+    case "applied_unread":
+      return { type: "issued", created, invoice: await readBack() };
+    case "not_applied":
+      return { type: "not_issued", created, error: outcome.error };
+    case "unconfirmed":
+      return { type: "unconfirmed", created };
+    default:
+      outcome satisfies never;
+      return panic("Unknown invoice issue outcome");
+  }
 };

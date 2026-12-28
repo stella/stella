@@ -61,12 +61,6 @@ export const KILL_SWITCHES = {
     offHint:
       "Workflow generation is turned off. Do not retry until it is turned back on.",
   },
-  flows: {
-    default: KILL_SWITCH_STATE.on,
-    owner: "apps/api/src/handlers/flows",
-    offHint:
-      "Flows are turned off. Do not retry until they are turned back on.",
-  },
   "search-assist": {
     default: KILL_SWITCH_STATE.on,
     owner: "apps/api/src/handlers/search",
@@ -169,6 +163,12 @@ export const KILL_SWITCHES = {
     offHint:
       "Placement suggestions are turned off. Do not retry until they are turned back on.",
   },
+  "library-title-page": {
+    default: KILL_SWITCH_STATE.on,
+    owner: "apps/api/src/handlers/library/title-pages",
+    offHint:
+      "Reading a title page is turned off. Do not retry until it is turned back on.",
+  },
   "contact-extraction": {
     default: KILL_SWITCH_STATE.on,
     owner: "apps/api/src/handlers/contacts",
@@ -192,6 +192,12 @@ export const KILL_SWITCHES = {
     owner: "apps/api/src/handlers/reports",
     offHint:
       "Report export is turned off. Do not retry until it is turned back on.",
+  },
+  "sharepoint-writes": {
+    default: KILL_SWITCH_STATE.on,
+    owner: "apps/api/src/handlers/sharepoint/write-runs",
+    offHint:
+      "Saving to SharePoint is turned off. Do not retry until it is turned back on.",
   },
   "mcp-tools": {
     default: KILL_SWITCH_STATE.on,
@@ -223,11 +229,10 @@ export const ACTION_KIND_KILL_SWITCH = {
   "chat.thread-recap": "chat",
   "chat.background": "chat",
   "workflow.start": "workflows",
-  "flow.start": "flows",
   "workflow.background": "workflows",
-  "flow.background": "flows",
   "editor.autocomplete": "editor-autocomplete",
   "contacts.extract-power-of-attorney": "contact-extraction",
+  "library.read-title-page": "library-title-page",
   "clauses.rewrite": "clause-rewrite",
   "templates.prefill": "templates",
   "templates.suggest-fields": "templates",
@@ -237,6 +242,7 @@ export const ACTION_KIND_KILL_SWITCH = {
   "skills.draft-from-chat": "skills",
   "skills.propose-from-comments": "skills",
   "skills.suggest-improvements": "skills",
+  "skills.suggest-law-change": "skills",
   "skill-blind-tests.start": "skills",
   "skill-blind-tests.background": "skills",
   "time-entries.polish-narrative": "time-narratives",
@@ -276,6 +282,7 @@ export const ACTION_KIND_KILL_SWITCH = {
   "list-fact-extraction.background": "list-fact-extraction",
   "report-export.start": "report-export",
   "report-export.background": "report-export",
+  "sharepoint-write.background": "sharepoint-writes",
   "mcp.services/call": "mcp-tools",
   "mcp.data/call": "mcp-tools",
 } as const satisfies Record<ActionKind, KillSwitchId>;

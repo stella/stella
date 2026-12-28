@@ -336,14 +336,16 @@ times, makes the release unhealthy; an unavailable query makes it inconclusive.
 A healthy verdict also requires a fresh successful runtime check from the
 configured deployment repository. The check covers service readiness,
 deployment alarms and recent web errors. Missing evidence or a failed check
-makes an otherwise healthy result inconclusive (`runtime_unverified`).
-Inspect the private runtime run before retrying the health workflow.
+makes an otherwise healthy result inconclusive (`runtime_unverified`). A check
+that found no free runner within 45 minutes is inconclusive as
+`runtime_not_started`: it says nothing about the release, so dispatch the health
+workflow again. For `runtime_unverified`, inspect the private runtime run first.
 The workflow uploads `release-health.json` and alerts on a non-healthy verdict.
 It uses `POSTHOG_RELEASE_HEALTH_API_KEY` for query read and
 `POSTHOG_PROJECT_ID` to identify the project.
 
 The next production promotion refuses while the previous release is unhealthy,
-inconclusive or still inside its window without a verdict. After investigating,
+inconclusive or without a verdict, however old it is. After investigating,
 re-dispatch `release.yml` with `acknowledge_unhealthy_release` naming that previous
 release. Changing `packages/cli/package.json` on `main` does not publish the CLI;
 manual publication is recovery-only and requires the stable release currently

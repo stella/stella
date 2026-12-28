@@ -28,9 +28,13 @@ export const RESULT_CONVENTION_SOURCE_GLOBS = [
 // oxlint.config.ts spreads this list rather than restating it, so the lint
 // scope and the enrolment guard cannot drift apart.
 export const RESULT_CONVENTION_ENABLED_GLOBS = [
+  "apps/api/src/lib/db/member-admission/**/*.ts",
+  "apps/api/src/lib/entities/comments/**/*.ts",
   "apps/api/src/lib/file-delivery/**/*.ts",
+  "apps/api/src/lib/signals/inbox/**/*.ts",
   "apps/api/src/lib/openai-compatible/**/*.ts",
   "apps/api/src/lib/skill-blind-tests/**/*.ts",
+  "apps/api/src/handlers/inbox/**/*.ts",
   "apps/api/src/handlers/skill-blind-tests/**/*.ts",
   "apps/api/src/lib/skill-builds/**/*.ts",
   "apps/api/src/handlers/skill-builds/**/*.ts",
@@ -38,6 +42,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/registry-protocols/src/**/*.ts",
   "packages/normattiva/src/**/*.ts",
   "packages/png-encode/src/**/*.ts",
+  "packages/spreadsheet/src/**/*.ts",
   "packages/citations/src/**/*.ts",
   "packages/deadlines/src/**/*.ts",
   "packages/html/src/**/*.{ts,tsx}",
@@ -53,6 +58,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/desktop/src/activity/**/*.ts",
   "apps/desktop/src/activity/**/*.tsx",
   "apps/api/src/handlers/mobile-updates/**/*.ts",
+  "apps/mobile/src/app/chat-file/**/*.{ts,tsx}",
   "apps/mobile/src/app/matter/**/*.{ts,tsx}",
   "apps/mobile/src/connection/**/*.{ts,tsx}",
   "apps/mobile/src/i18n/**/*.{ts,tsx}",
@@ -115,7 +121,6 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/handlers/entity-views/**/*.ts",
   "apps/api/src/handlers/expenses/**/*.ts",
   "apps/api/src/handlers/files/**/*.ts",
-  "apps/api/src/handlers/flows/**/*.ts",
   "apps/api/src/handlers/folio-collab/**/*.ts",
   "apps/api/src/handlers/legal-resolve/**/*.ts",
   "apps/api/src/handlers/legal-reader/**/*.ts",
@@ -165,6 +170,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/conditions/**/*.ts",
   "apps/api/src/lib/data-export/**/*.ts",
   "apps/api/src/lib/dictation/**/*.ts",
+  "apps/api/src/lib/document-citations/**/*.ts",
   "apps/api/src/lib/document-review/**/*.ts",
   "apps/api/src/lib/document-translation/**/*.ts",
   "apps/api/src/lib/document-understanding/**/*.ts",
@@ -223,14 +229,15 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/components/billing/**/*.{ts,tsx}",
   "apps/web/src/components/breadcrumbs/**/*.{ts,tsx}",
   "apps/web/src/components/catalogue/**/*.{ts,tsx}",
+  "apps/web/src/components/comments/**/*.{ts,tsx}",
   "apps/web/src/components/conditions/**/*.{ts,tsx}",
   "apps/web/src/components/entity-views/**/*.{ts,tsx}",
   "apps/web/src/components/file-parts/**/*.{ts,tsx}",
   "apps/web/src/components/file-tree/**/*.{ts,tsx}",
-  "apps/web/src/components/flows/**/*.{ts,tsx}",
   "apps/web/src/components/inbox/**/*.{ts,tsx}",
   "apps/web/src/components/legal-reader/**/*.{ts,tsx}",
   "apps/web/src/components/letterhead/**/*.{ts,tsx}",
+  "apps/web/src/i18n/generated/**/*.ts",
   "packages/markdown-editor/src/**/*.{ts,tsx}",
   "apps/web/src/components/oauth-consent/**/*.{ts,tsx}",
   "apps/web/src/components/organization/**/*.{ts,tsx}",
@@ -238,17 +245,23 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/components/public-law-table/**/*.{ts,tsx}",
   "apps/web/src/components/references/**/*.{ts,tsx}",
   "apps/web/src/components/route-provider-scope/**/*.{ts,tsx}",
+  "apps/web/src/components/setup/**/*.{ts,tsx}",
   "apps/web/src/components/sidebar/**/*.{ts,tsx}",
+  "apps/web/src/components/skill-changes/**/*.{ts,tsx}",
+  "apps/web/src/components/skill-publishing/**/*.{ts,tsx}",
   "apps/web/src/components/viewer/**/*.{ts,tsx}",
   "apps/web/src/features/avt/**/*.{ts,tsx}",
   "apps/web/src/features/billing/**/*.{ts,tsx}",
   "apps/web/src/features/command-palette/**/*.{ts,tsx}",
   "apps/web/src/features/correspondence/**/*.{ts,tsx}",
   "apps/web/src/features/organization/**/*.{ts,tsx}",
+  "apps/web/src/features/data-room/**/*.{ts,tsx}",
   "apps/web/src/features/desktop/**/*.{ts,tsx}",
   "apps/web/src/features/guides/**/*.{ts,tsx}",
   "apps/web/src/features/inbox/**/*.{ts,tsx}",
   "apps/web/src/features/knowledge/**/*.{ts,tsx}",
+  "apps/web/src/features/law-suggestions/**/*.{ts,tsx}",
+  "apps/web/src/features/matter-import/**/*.{ts,tsx}",
   "apps/web/src/features/my-week/**/*.{ts,tsx}",
   "apps/web/src/features/sharepoint/**/*.{ts,tsx}",
   "apps/web/src/features/time-review/**/*.{ts,tsx}",
@@ -362,6 +375,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/rate-limit/rate-limit.ts",
   "apps/api/src/lib/auth/feature-access/route.ts",
   "apps/api/src/lib/deployment-feature-route.ts",
+  // folio's tool executor reads comments through a bridge that answers with a
+  // list; it is the boundary that turns the bridge's throw into a refused call.
+  "apps/web/src/components/docx/docx-agent-bridge.ts",
   // TanStack Query consumes read failures through queryFn Promise rejection;
   // this adapter translates typed Result errors at that framework boundary.
   "apps/web/src/lib/errors/query-result.ts",
@@ -381,7 +397,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/auth/review-account-plugin.ts",
   "apps/api/src/lib/auth/request-budget-hooks.ts",
   // Better Auth consumes adapter failures through Promise rejection.
+  "apps/api/src/lib/auth/organization-membership-writes.ts",
   "apps/api/src/lib/auth/registration-adapter.ts",
+  "apps/api/src/lib/auth/address-proof.ts",
   // The OAuth provider consumes a client discovery's refusal as a rejected
   // APIError, which the stale-if-error wrapper passes through unchanged.
   "apps/api/src/lib/auth/cimd-stale-if-error.ts",
@@ -427,7 +445,6 @@ export const RESULT_BOUNDARY_GLOBS = [
   // BullMQ retries an attempt only when its processor rejects.
   "apps/api/src/lib/push/push-delivery-worker.ts",
   "apps/api/src/lib/push/timer-activity-worker.ts",
-  "apps/api/src/lib/flows/flow-run-worker.ts",
   "apps/api/src/lib/document-deadline-scout-worker.ts",
   "apps/api/src/lib/style-set-package-cleanup-queue.ts",
   "apps/api/src/lib/email/inbound/upload-queue.ts",
@@ -459,6 +476,13 @@ export const RESULT_BOUNDARY_GLOBS = [
   // Drizzle rolls back transaction callbacks through rejection; returning a
   // Result would commit their writes instead of preserving the original refusal.
   "apps/api/src/lib/db/transaction-abort.ts",
+  // Wraps a script handle's `transaction`, whose callers consume a refused read
+  // only through rejection, as they do a failed one; a value would let a script
+  // carry on past it.
+  "apps/api/src/lib/case-law/read-brake.ts",
+  // A deadline around payload reads that reject, as `withTimeout` does: its
+  // refusal has to end the run a reader's caller would otherwise carry on.
+  "apps/api/src/lib/legal-search/payload-deadline.ts",
   "apps/api/src/lib/workflow-queue.ts",
   // Queue worker entry point: BullMQ consumes the job's rejection, and the
   // run turns every failure into the export row's state.
@@ -753,7 +777,6 @@ export const RESULT_CONVENTION_OPT_OUTS = [
   { reason: "unreviewed", unit: "apps/web/src/routes/auth" },
   { reason: "unreviewed", unit: "apps/web/src/routes/law" },
   { reason: "unreviewed", unit: "apps/web/src/routes/onboarding" },
-  { reason: "unreviewed", unit: "apps/web/src/routes/tools" },
   { reason: "unreviewed", unit: "packages/agent-engine/src" },
   { reason: "unreviewed", unit: "packages/anonymize-chat/src" },
   { reason: "unreviewed", unit: "packages/api-contract/src" },

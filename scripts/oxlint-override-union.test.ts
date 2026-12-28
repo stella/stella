@@ -69,6 +69,16 @@ const DELIBERATE_NARROWINGS = [
   },
   {
     rule: "no-restricted-imports",
+    scope:
+      "apps/web/src/hooks/use-permission-grant.ts, apps/web/src/lib/auth-queries.ts, apps/web/src/lib/organization/permissions/permission-grant.test-fixtures.ts",
+    drops: [
+      "path:@/lib/organization/permissions/permission-grant#permissionGrantFor",
+    ],
+    reason:
+      "These modules read the member's standing and issue its grants; the fixture issues an owner's grant to tests.",
+  },
+  {
+    rule: "no-restricted-imports",
     scope: "apps/web/src/i18n/message-locale.ts",
     drops: ["path:use-intl#useLocale"],
     reason:
@@ -529,7 +539,7 @@ test("new web and UI surfaces cannot import element registration outside an owne
     "apps/web/src/routes/_protected.settings/organization/-components/organization/document-types-card.tsx",
     "apps/web/src/components/pdf/page-organizer.tsx",
     "apps/web/src/components/workspaces/table/workspace-table/header-cells.tsx",
-    "apps/web/src/components/workspaces/kanban/use-kanban-drop-targets.ts",
+    "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/use-kanban-drop-targets.ts",
     "apps/web/src/lib/drag-and-drop/another-registration.ts",
     "apps/web/src/components/new-drag-surface.tsx",
     "packages/ui/src/new-drag-surface.tsx",

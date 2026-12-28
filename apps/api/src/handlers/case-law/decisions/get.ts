@@ -42,13 +42,6 @@ import {
 } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import {
-  preserveHostTopMatter,
-  resolveDecisionBodyPayload,
-  selectedDecisionBodyPayload,
-  withDecisionBodyFulltext,
-  withResolvedDecisionBody,
-} from "@/api/handlers/case-law/decisions/body-payload";
-import {
   isCaseFileCursor,
   listCaseFileDocuments,
 } from "@/api/handlers/case-law/decisions/case-file";
@@ -75,6 +68,13 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import {
+  preserveHostTopMatter,
+  resolveDecisionBodyPayload,
+  selectedDecisionBodyPayload,
+  withDecisionBodyFulltext,
+  withResolvedDecisionBody,
+} from "@/api/lib/case-law/decision-body-payload";
 import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
@@ -140,6 +140,7 @@ import {
   readCollectionBody,
   readCollectionPublications,
 } from "./collection-body";
+import { readDecisionCourtSentences } from "./court-sentences";
 
 const corpusReadEnabled = (): boolean => corpusStorageMode() !== "off";
 
@@ -615,7 +616,6 @@ const readHostDecisionBody = async ({
   let corpusPayloadUnavailable = astRead.unavailable || textRead.unavailable;
   const body = await resolveDecisionBodyPayload({
     ast: readerAst,
-    caseNumberType: decision.caseNumberType,
     textFields,
     unavailable: corpusPayloadUnavailable,
     readFulltext: () => textRead,
@@ -738,7 +738,6 @@ const resolveDecisionBodyBaseline = async ({
           : null;
         const collectionBody = await resolveDecisionBodyPayload({
           ast: usableAst,
-          caseNumberType: decision.caseNumberType,
           textFields,
           readFulltext: () => ({
             payload: collection.fulltext,
@@ -779,7 +778,6 @@ const resolveDecisionBodyBaseline = async ({
     selected: selectedBody,
     cleared: readerAst === null && documentAst === null && fulltext === null,
     unavailable: corpusPayloadUnavailable,
-    caseNumberType: decision.caseNumberType,
     textFields,
   });
   return {
@@ -839,7 +837,6 @@ const supplementCollectionBody = async (
   }
   const fallback = await resolveDecisionBodyPayload({
     ast: hasUsableAst(collection.documentAst) ? collection.documentAst : null,
-    caseNumberType: decision.caseNumberType,
     textFields,
     readFulltext: () => ({ payload: collection.fulltext, unavailable: false }),
   });
@@ -1203,6 +1200,39 @@ const decisionIdentifierFields = (
   };
 };
 
+type ReadDecisionCitationPagesOptions = {
+  tx: CaseLawPublicReadTransaction;
+  cursors: DecisionCitationCursorState;
+  work: Parameters<typeof listOutgoingDecisionCitations>[0]["work"];
+  countries: RedistributableDecisionSubject["countries"];
+};
+
+/** The next page of each citation stream; an exhausted one reads nothing. */
+const readDecisionCitationPages = async ({
+  tx,
+  cursors,
+  work,
+  countries,
+}: ReadDecisionCitationPagesOptions) =>
+  await Promise.all([
+    cursors.from.status === CITATION_STREAM_CURSOR_STATUS.EXHAUSTED
+      ? emptyCitationPage()
+      : listOutgoingDecisionCitations({
+          tx,
+          cursor: citationPageCursor(cursors.from),
+          work,
+          countries,
+        }),
+    cursors.to.status === CITATION_STREAM_CURSOR_STATUS.EXHAUSTED
+      ? emptyCitationPage()
+      : listIncomingDecisionCitations({
+          tx,
+          cursor: citationPageCursor(cursors.to),
+          work,
+          countries,
+        }),
+  ]);
+
 export const readDecisionHandler = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawDecisionRead,
   async ({
@@ -1257,10 +1287,10 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       courtWeights,
       languageAlternates,
       judges,
-      citationsFromPage,
-      citationsToPage,
+      [citationsFromPage, citationsToPage],
       caseFile,
       reviews,
+      courtLegalSentences,
     ] = await Promise.all([
       // Bounded and degraded to no badge: a slow registry read must cost the
       // decision its chip, not the reader its decision.
@@ -1272,24 +1302,21 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         countries: subject.countries,
       }),
       listDecisionJudges(tx, decisionId),
-      citationCursors.from.status === CITATION_STREAM_CURSOR_STATUS.EXHAUSTED
-        ? emptyCitationPage()
-        : listOutgoingDecisionCitations({
-            tx,
-            cursor: citationPageCursor(citationCursors.from),
-            work,
-            countries: subject.countries,
-          }),
-      citationCursors.to.status === CITATION_STREAM_CURSOR_STATUS.EXHAUSTED
-        ? emptyCitationPage()
-        : listIncomingDecisionCitations({
-            tx,
-            cursor: citationPageCursor(citationCursors.to),
-            work,
-            countries: subject.countries,
-          }),
+      readDecisionCitationPages({
+        tx,
+        cursors: citationCursors,
+        work,
+        countries: subject.countries,
+      }),
       listCaseFileDocuments({ tx, decision, cursor: caseFileCursor }),
       readOwnReviews({ tx, decisionId, countries: subject.countries }),
+      decisionTextShown(decision)
+        ? readDecisionCourtSentences({
+            tx,
+            decisionId,
+            jurisdiction: decision.country,
+          })
+        : [],
     ]);
 
     if (caseFile === false) {
@@ -1411,6 +1438,9 @@ export const readDecisionHandler = definePublicLawSharedQuery(
             metadata: shownMetadata,
           }),
         ),
+        // The court's words about the decision from a source of their own, so
+        // never among the fields its publisher states.
+        ...(courtLegalSentences.length === 0 ? {} : { courtLegalSentences }),
         createdAt: decision.createdAt,
         updatedAt: decision.updatedAt,
         source: {

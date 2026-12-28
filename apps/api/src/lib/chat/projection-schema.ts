@@ -41,6 +41,8 @@ export {
   passthroughId,
   publicUrl,
   projectionBranch,
+  strippedObject,
+  textWithRefs,
 } from "./projection-fields";
 export type { ChatProjectionSchema } from "./projection-fields";
 export type { ChatRefKind as RegistryRefKind } from "@/api/lib/chat/ref-registry";
@@ -174,6 +176,7 @@ const annotationSchema = v.variant("role", [
   v.strictObject({ role: v.literal("passthroughId") }),
   v.strictObject({ role: v.literal("publicUrl") }),
   v.strictObject({ role: v.literal("contentText") }),
+  v.strictObject({ role: v.literal("textWithRefs") }),
   v.strictObject({ role: v.literal("strip") }),
   v.strictObject({ role: v.literal("json") }),
 ]);
@@ -349,6 +352,30 @@ const UNION_TYPES = new Set(["union", "variant"]);
 const asSchemaNode = (value: unknown): Record<string, unknown> =>
   isRecord(value) ? value : panic("expected a valibot schema node");
 
+/**
+ * Whether a list holds `contentText`: the one annotation an array item may
+ * carry. Text is masked where it stands, so no path has to address it; an id
+ * needs one, and the path grammar cannot name a single item.
+ */
+const isContentTextItem = (item: Record<string, unknown>): boolean => {
+  const annotation = readFieldAnnotation(item);
+  if (annotation === undefined) {
+    return false;
+  }
+  return annotation.role === "contentText"
+    ? true
+    : panic(
+        "the ref path grammar cannot address annotated array items; annotate an object field instead",
+      );
+};
+
+/**
+ * Document or record text: a UUID inside it is content, not a handle, so it
+ * is masked in place and the rest of the text is kept.
+ */
+const projectContentText = (value: unknown): unknown =>
+  typeof value === "string" ? maskUuids(value) : value;
+
 type AnnotationVisitor = (
   path: string,
   annotation: ChatProjectionAnnotation,
@@ -380,10 +407,8 @@ const walkFieldSchema = (
   }
   if (node["type"] === "array") {
     const item = asSchemaNode(node["item"]);
-    if (readAnnotation(item) !== undefined) {
-      panic(
-        "the ref path grammar cannot address annotated array items; annotate an object field instead",
-      );
+    if (isContentTextItem(item)) {
+      return;
     }
     walkContainerSchema(item, [...segments, `${key}[]`], visit);
     return;
@@ -496,6 +521,7 @@ const buildMediationLists = (
         break;
       }
       case "json":
+      case "textWithRefs":
       case "contentText": {
         break;
       }
@@ -1016,9 +1042,12 @@ const projectField = ({
         return value;
       }
       case "contentText": {
-        // Document or record text: a UUID inside it is content, not a handle,
-        // so it is masked in place and the rest of the text is kept.
-        return typeof value === "string" ? maskUuids(value) : value;
+        return projectContentText(value);
+      }
+      case "textWithRefs": {
+        return typeof value === "string"
+          ? maskUuids(ctx.refRegistry.hydrateAssistantTextRefs(value))
+          : value;
       }
       case "json": {
         const segment = Array.isArray(value) ? `${key}[]` : key;
@@ -1067,10 +1096,8 @@ const projectField = ({
       panic("array projection schema admitted a non-array value");
     }
     const item = asSchemaNode(schemaNode["item"]);
-    if (readAnnotation(item) !== undefined) {
-      panic(
-        "the ref path grammar cannot address annotated array items; annotate an object field instead",
-      );
+    if (isContentTextItem(item)) {
+      return value.map(projectContentText);
     }
     const itemSegments = [...segments, `${key}[]`];
     // Items are never dropped: a data string is masked in place and a
@@ -1184,7 +1211,8 @@ export type ProjectForChatOptions<TPayload> = {
  *    `strippedField` leaves are omitted, `chatRef`/`chatEntityRef` leaves are
  *    hydrated into chat refs (entity workspaces resolved per their declared
  *    `EntityWorkspaceSource`, always against the raw parsed snapshot),
- *    `passthroughId` leaves pass through, and ids inside `contentText`
+ *    `passthroughId` leaves pass through, stella's own links inside
+ *    `textWithRefs` leaves become refs, and ids left inside them, `contentText`
  *    leaves and `unenumeratedJson` strings are masked.
  * 3. The terminal invariant, enforced in the same walk: no UUID survives at
  *    any position a `passthroughId` annotation does not license. The schema

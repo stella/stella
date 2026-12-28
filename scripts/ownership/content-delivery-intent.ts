@@ -18,6 +18,11 @@ export default {
           "Records delivery of generated CSV embedded in a structured capability response.",
       },
       {
+        path: "apps/api/src/handlers/entities/pdf-signing-preview.ts",
+        reason:
+          "Records delivery of the stored first-page picture embedded in a JSON response for the signer.",
+      },
+      {
         path: "apps/api/src/handlers/files/redeem-delivery.ts",
         reason:
           "Records intent when an issued file grant redirects to object storage.",

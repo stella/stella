@@ -9,6 +9,7 @@ import type { StoredRawReparseInput } from "@stll/case-law-ingestion-core/ingest
 import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import { sleep } from "@stll/concurrency/sleep";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import {
@@ -16,12 +17,13 @@ import {
   isValidCelex,
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
-import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { withPublisherPartSource } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
-import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import {
   type CaseLawIngestionHandle,
   openCaseLawReadOnlySession,
@@ -49,8 +51,11 @@ export class EcjFormexRefreshInputError extends TaggedError(
 const REFRESH_IDENTITY_LOOKUP_BATCH_SIZE = 500;
 
 /** Bind source discovery and the refresh's planning queries to the read-only door. */
-export const openEcjFormexRefreshSource = async () => {
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+export const openEcjFormexRefreshSource = async (signal: AbortSignal) => {
+  const { ingestionDb } = await openCaseLawReadOnlySession({
+    reads: "paged",
+    signal,
+  });
   const source = (
     await ingestionDb((tx) =>
       tx
@@ -75,6 +80,8 @@ const REPLAY_COLUMNS = {
   sourceUrl: caseLawDecisions.sourceUrl,
   documentUrl: caseLawDecisions.documentUrl,
   metadata: caseLawDecisions.metadata,
+  sourceHash: caseLawDecisions.sourceHash,
+  sourceHashVersion: caseLawDecisions.sourceHashVersion,
   sourceRaw: caseLawDecisions.sourceRaw,
   sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
   sourceRawContentType: caseLawDecisions.sourceRawContentType,
@@ -125,7 +132,7 @@ type RunEcjFormexRefreshOptions = {
   acquireBatch?: () => Promise<RefreshBatch | null>;
   readStoredRaw?: AdmittedPayloadReaders["readStoredRawFromS3"];
   refreshStoredFormex?: typeof refreshEcjStoredFormex;
-  writeDecision?: typeof processDecision;
+  writeDecision?: typeof processRecoveredDecision;
   leaseWaitMs?: number;
   now?: () => number;
   waitForLease?: (milliseconds: number) => Promise<void>;
@@ -381,6 +388,7 @@ type RefreshStoredRowOptions = {
     keyof typeof REPLAY_COLUMNS
   > & {
     updateToken: TimestampCasToken;
+    rowFingerprint: string;
   };
   sourceId: SafeId<"caseLawSource">;
   batch: RefreshBatch | null;
@@ -390,7 +398,7 @@ type RefreshStoredRowOptions = {
   readStoredRaw: AdmittedPayloadReaders["readStoredRawFromS3"] | undefined;
   publisherGate: RegisteredPublisherGate;
   refreshStoredFormex: typeof refreshEcjStoredFormex;
-  writeDecision: typeof processDecision;
+  writeDecision: typeof processRecoveredDecision;
   pending: RefreshIntent | null;
   persistIntent: (intent: RefreshIntent) => Promise<void>;
 };
@@ -586,20 +594,35 @@ const refreshStoredRow = async ({
     scopedDb: batch.ingestionDb,
     observedAt: new Date(),
     observationOrder,
-    refresh: DECISION_REFRESH.ALWAYS,
+    fence: {
+      scope: "formex",
+      decisionId: row.id,
+      sourceDocumentId:
+        row.sourceDocumentId ?? panic("resolved identity missing"),
+      sourceHash: row.sourceHash,
+      sourceHashVersion: row.sourceHashVersion,
+      sourceRawS3Key: row.sourceRawS3Key,
+      sourceObservationOrder: row.sourceObservationOrder,
+      rowFingerprint: row.rowFingerprint,
+    },
   });
   if (written.isErr()) {
     return { type: "terminal", outcome: "write-rejected", ...extra };
   }
-  return {
-    type: "terminal",
-    outcome:
-      written.value.status === PROCESS_DECISION_STATUS.RETRYABLE ||
-      !written.value.inserted
-        ? "write-rejected"
-        : "refreshed",
-    ...extra,
-  };
+  const writtenOutcome = written.value;
+  switch (writtenOutcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      return {
+        type: "terminal",
+        outcome: writtenOutcome.inserted ? "refreshed" : "write-rejected",
+        ...extra,
+      };
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return { type: "terminal", outcome: "write-rejected", ...extra };
+    default:
+      writtenOutcome satisfies never;
+      return panic("Unhandled decision write status");
+  }
 };
 
 const validateRunOptions = ({
@@ -839,11 +862,11 @@ export const runEcjFormexRefresh = async ({
   readStoredRaw,
   publisherGate,
   refreshStoredFormex = refreshEcjStoredFormex,
-  writeDecision = processDecision,
+  writeDecision = processRecoveredDecision,
   leaseWaitMs = 15 * 60_000,
   now = () => performance.now(),
   waitForLease = async (milliseconds) => {
-    await Bun.sleep(milliseconds);
+    await sleep(milliseconds, { signal });
   },
 }: RunEcjFormexRefreshOptions): Promise<EcjFormexRefreshSummary> => {
   validateRunOptions({
@@ -932,6 +955,7 @@ export const runEcjFormexRefresh = async ({
                 await tx
                   .select({
                     ...REPLAY_COLUMNS,
+                    rowFingerprint: decisionRecoveryRowFingerprint(),
                     updateToken: timestampCasToken(caseLawDecisions.updatedAt),
                   })
                   .from(caseLawDecisions)
@@ -944,6 +968,7 @@ export const runEcjFormexRefresh = async ({
                       ),
                       isNull(caseLawDecisions.redactedAt),
                       isNull(caseLawDecisions.textWithdrawnAt),
+                      loadableDecisionSql(),
                     ),
                   )
                   .limit(identities.length),
@@ -996,7 +1021,8 @@ export const runEcjFormexRefresh = async ({
             intentPath,
             append,
           },
-          ingestionDb,
+          // A writing batch reads through the handle that holds its lease.
+          batch?.ingestionDb ?? ingestionDb,
         );
       } finally {
         await batch?.release();

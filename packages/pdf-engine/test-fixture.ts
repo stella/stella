@@ -40,6 +40,8 @@ type TextOptions = {
   size: number;
   font?: string;
   rotate?: number;
+  /** How far the top leans to the right, by height: 0.2 makes italics. */
+  slant?: number;
 };
 class FixturePage {
   private readonly commands: string[] = [];
@@ -68,13 +70,14 @@ class FixturePage {
   }
   drawText(
     text: string,
-    { x, y, size, font = "Helvetica", rotate = 0 }: TextOptions,
+    { x, y, size, font = "Helvetica", rotate = 0, slant = 0 }: TextOptions,
   ) {
     const radians = (rotate * Math.PI) / 180;
     const c = +Math.cos(radians).toFixed(6);
     const s = +Math.sin(radians).toFixed(6);
+    const up = [slant * c - s, slant * s + c].map((part) => +part.toFixed(6));
     this.commands.push(
-      `BT /${font} ${size} Tf ${c} ${s} ${-s} ${c} ${x} ${y} Tm ${this.encode(text)} Tj ET`,
+      `BT /${font} ${size} Tf ${c} ${s} ${up.join(" ")} ${x} ${y} Tm ${this.encode(text)} Tj ET`,
     );
   }
   operators(commands: string) {
@@ -116,7 +119,8 @@ export class PdfFixture {
     this.files.set(name, bytes);
   }
   // Retain WinAnsi widths for Latin text. Map additional Central European
-  // characters through ToUnicode rather than losing them in a byte string.
+  // characters through ToUnicode rather than losing them in a byte string, and
+  // name their shapes, so that the page draws the letters its text holds.
   encode(text: string) {
     let out = "";
     for (const letter of text) {
@@ -134,9 +138,18 @@ export class PdfFixture {
   }
   bytes(info?: string) {
     const objects = ["", ""];
+    const shapes = Array.from(
+      this.extra,
+      ([char, code]) =>
+        // Glyph names take capital digits only.
+        `${code} /uni${hex(char.codePointAt(0) ?? panic("Empty glyph")).toUpperCase()}`,
+    );
+    const encoding = this.extra.size
+      ? `<< /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [${shapes.join(" ")}] >>`
+      : "/WinAnsiEncoding";
     for (const font of ["Helvetica", "Helvetica-Bold", "Courier"]) {
       objects.push(
-        `<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding ${this.extra.size ? "/ToUnicode 6 0 R" : ""} >>`,
+        `<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding ${encoding} ${this.extra.size ? "/ToUnicode 6 0 R" : ""} >>`,
       );
     }
     if (this.extra.size) {

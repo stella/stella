@@ -7,6 +7,8 @@ set -euo pipefail
 
 bash scripts/retry.sh bun ci --filter @stll/extension --ignore-scripts
 bun --filter @stll/extension zip
-# Check the packaged manifest, rather than only the build directory.
-unzip -p "apps/extension/.output/stella-extension-chrome-${VERSION}.zip" manifest.json > "$RUNNER_TEMP/extension-manifest.json"
-bun apps/extension/scripts/assert-manifest.ts production "$VERSION" "$RUNNER_TEMP/extension-manifest.json"
+# Check the packaged manifest and bundles, rather than only the build directory.
+unpack_dir="$(mktemp -d "${RUNNER_TEMP%/}/extension-package.XXXXXX")"
+trap 'rm -rf "$unpack_dir"' EXIT
+unzip -q "apps/extension/.output/stella-extension-chrome-${VERSION}.zip" -d "$unpack_dir"
+bun apps/extension/scripts/assert-manifest.ts production "$VERSION" "$unpack_dir/manifest.json"

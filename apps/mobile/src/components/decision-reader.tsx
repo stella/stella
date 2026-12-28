@@ -72,6 +72,7 @@ export const DecisionReader = ({
           }),
     labels: {
       headnote: t("headnote"),
+      courtSentencesReadFailed: t("courtSentencesReadFailed"),
       openSource: t("openSource"),
       textUnavailable: t("textUnavailable"),
       textPending: t("textPending"),

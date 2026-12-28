@@ -2,6 +2,7 @@ import { describe, expect, jest, test } from "bun:test";
 
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { toAPIError } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { UploadQueue } from "@/lib/upload-queue";
 import {
@@ -153,7 +154,10 @@ describe("file entity upload retries", () => {
   );
 
   test.each([
-    { name: "transport failure", error: new TypeError("Failed to fetch") },
+    {
+      name: "transport failure",
+      error: toAPIError({ kind: "network", status: 0, value: null }),
+    },
     { name: "request timeout", error: httpError(408) },
     { name: "plain request timeout", error: { status: 408 } },
   ])(
@@ -330,7 +334,19 @@ describe("file entity upload retries", () => {
   });
 
   test.each([
-    { status: 0, keeps: true },
+    { kind: "network", keeps: true },
+    { kind: "timeout", keeps: true },
+    { kind: "protocol", keeps: true },
+    { kind: "aborted", keeps: false },
+  ] as const)(
+    "a finalize without an answer ($kind) keeps the upload: $keeps",
+    ({ kind, keeps }) => {
+      const error = toAPIError({ kind, status: 0, value: null });
+      expect(finalizeFailureKeepsUpload(error)).toBe(keeps);
+    },
+  );
+
+  test.each([
     { status: 408, keeps: true },
     { status: 409, keeps: true },
     { status: 429, keeps: true },
@@ -342,8 +358,7 @@ describe("file entity upload retries", () => {
   ])(
     "a finalize failure with status $status keeps the upload: $keeps",
     ({ status, keeps }) => {
-      const error =
-        status === 0 ? new TypeError("Failed to fetch") : httpError(status);
+      const error = toAPIError({ status, value: null });
       expect(finalizeFailureKeepsUpload(error)).toBe(keeps);
     },
   );

@@ -79,6 +79,8 @@ export type BoundTextWindow =
   | { type: "invalid-cursor" }
   | {
       type: "window";
+      /** Where the window opens in the whole text. */
+      start: number;
       text: string;
       truncated: boolean;
       nextTextCursor: string | null;
@@ -92,7 +94,8 @@ export const windowBoundText = ({
   text,
 }: {
   cursor?: string | undefined;
-  limit: number;
+  /** The window's size, or the size of the window that opens at an offset. */
+  limit: number | ((start: number) => number);
   subject: string;
   text: string;
 }): BoundTextWindow => {
@@ -108,7 +111,8 @@ export const windowBoundText = ({
   }
 
   const offset = decoded?.offset ?? 0;
-  let end = Math.min(offset + limit, text.length);
+  const size = typeof limit === "number" ? limit : limit(offset);
+  let end = Math.min(offset + size, text.length);
   if (end < text.length && end > offset && splitsSurrogatePair(text, end)) {
     // Include the first code point rather than emitting an empty continuation.
     end = end === offset + 1 ? end + 1 : end - 1;
@@ -119,6 +123,7 @@ export const windowBoundText = ({
       : null;
   return {
     type: "window",
+    start: offset,
     text: text.slice(offset, end),
     truncated: nextTextCursor !== null,
     nextTextCursor,

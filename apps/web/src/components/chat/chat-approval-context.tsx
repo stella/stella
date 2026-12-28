@@ -13,6 +13,7 @@ import type {
   ToolApprovalGrant,
 } from "@/components/chat/chat-ui-tools-types";
 import type { ChatQuestionAnswers } from "@/features/chat/chat-question-answers";
+import type { QuestionPicks } from "@/features/chat/chat-question-drafts";
 import type {
   ChatBrowserGate,
   ChatSendMessageOptions,
@@ -55,6 +56,10 @@ type ChatApprovalContextValue = {
   /** Where the member's answers to the thread's questions are, as the
    *  runtime holds them (`ChatRuntimeSnapshot.questionAnswers`). */
   questionAnswers: ChatQuestionAnswers;
+  buildPicks?: {
+    toolCallId: string;
+    picks: QuestionPicks;
+  } | null;
   /**
    * The approvals the thread already waited on when the page opened it
    * (`ChatRuntime.approvalIdsAwaitedAtOpen`). A card among them never
@@ -72,16 +77,13 @@ type ChatApprovalContextValue = {
   handleAllowInConversation: (
     id: string,
     toolName: ApprovalToolName,
-  ) => void | PromiseLike<void>;
-  handleAlwaysAllow: (
-    id: string,
-    toolName: ApprovalToolName,
-  ) => void | PromiseLike<void>;
+  ) => unknown;
+  handleAlwaysAllow: (id: string, toolName: ApprovalToolName) => unknown;
   handleApprove: (
     id: string,
     toolName: ApprovalToolName,
     options?: ChatSendMessageOptions,
-  ) => void | PromiseLike<void>;
+  ) => unknown;
   handleDeny: (id: string) => void | PromiseLike<void>;
   /** Approves a step on the member's computer for the rest of its run. */
   handleApproveForRun: (id: string) => void | PromiseLike<void>;

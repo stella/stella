@@ -1,12 +1,7 @@
 import { toolDefinition } from "@tanstack/ai";
 
-import {
-  BROWSER_CONTROL_TOOL_NAME,
-  browserControlCommandSchema,
-  browserControlRetainedResultSchema,
-} from "@stll/api-contract/browser-control";
-
-import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
+import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
+import { CHAT_PAGE_TOOLS } from "@stll/api-contract/chat-page-tools";
 
 export { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 
@@ -17,7 +12,7 @@ export { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
  */
 export const createBrowserControlTool = () => ({
   [BROWSER_CONTROL_TOOL_NAME]: toolDefinition({
-    name: BROWSER_CONTROL_TOOL_NAME,
+    ...CHAT_PAGE_TOOLS[BROWSER_CONTROL_TOOL_NAME],
     description:
       "Operate a dedicated tab in the user's Chrome profile, where the user may already be signed in. " +
       "Use `open` to navigate (public HTTPS pages only), or `snapshot` first when the user refers to a page they " +
@@ -62,9 +57,5 @@ export const createBrowserControlTool = () => ({
       "chat's matter (kept with the chat when it has none), and a result's `downloads` names the document it " +
       "became, or one the matter already held, or says why a file was not filed; a download still arriving is " +
       "listed by a later result. In Plan mode nothing is filed. Other files are not saved. File uploads, cookies, hidden DOM, CAPTCHA solving, and arbitrary JavaScript are unavailable, so never claim them.",
-    inputSchema: toTanStackToolSchema(browserControlCommandSchema),
-    // Chat keeps an earlier page read as its superseded projection
-    // (`chat-tool-result-retention`), so a stored call holds either shape.
-    outputSchema: toTanStackToolSchema(browserControlRetainedResultSchema),
   }),
 });

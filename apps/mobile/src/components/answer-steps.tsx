@@ -9,10 +9,10 @@ import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { stepRowView } from "@/components/answer-steps.logic";
+import { DisclosureIcon } from "@/components/direction-icons";
 import { keyedBy } from "@/components/keyed";
 import { useLocalRunSubtitleText } from "@/components/local-run-subtitle";
 import { StepContentView } from "@/components/step-content";
-import { ChevronDownIcon, ChevronRightIcon } from "@/icons.gen";
 import type { AnswerBlock, AnswerStep } from "@/state/chat-answer";
 import { useAppColors } from "@/theme";
 
@@ -59,7 +59,6 @@ export const AnswerSteps = ({
     .map(({ phrase, count }) => t(SUMMARY_KEYS[phrase], { count }))
     .join(" · ");
   const summary = live && current !== undefined ? stepTitle(current) : done;
-  const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
 
   return (
     <View style={styles.run}>
@@ -79,7 +78,7 @@ export const AnswerSteps = ({
           >
             {summary}
           </Text>
-          <Chevron color={colors.muted} size={14} />
+          <DisclosureIcon open={open} color={colors.muted} size={14} />
         </View>
       </Button>
       {open ? <StepList steps={block.steps} /> : null}
@@ -139,10 +138,11 @@ export const AnswerSubagent = ({
     block.stepCount === 0 ? null : t("stepCount", { count: block.stepCount }),
     statusKey === null ? null : t(statusKey),
   ].filter((fact) => fact !== null);
-  const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
   const header = (
     <>
-      {opens ? <Chevron color={colors.muted} size={14} /> : null}
+      {opens ? (
+        <DisclosureIcon open={open} color={colors.muted} size={14} />
+      ) : null}
       <View style={styles.subagentText}>
         <Text numberOfLines={1} style={[styles.label, { color: colors.text }]}>
           {t("localRun.title.subagent")}
@@ -254,7 +254,6 @@ const StepRow = ({ step, title }: { step: AnswerStep; title: string }) => {
     subtitle: localRunSubtitleText,
   });
   const contentCallId = step.type === "local" ? step.contentCallId : null;
-  const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
   const label = (
     <Text
       style={[
@@ -283,7 +282,7 @@ const StepRow = ({ step, title }: { step: AnswerStep; title: string }) => {
           variant="link"
         >
           {label}
-          <Chevron color={colors.muted} size={14} />
+          <DisclosureIcon open={open} color={colors.muted} size={14} />
         </Button>
       )}
       {detail === null || detail === "" ? null : (

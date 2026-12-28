@@ -27,12 +27,13 @@ const { organizationSettingsOptions } =
 const { skillDetailOptions } = await import("@/lib/knowledge/queries");
 const { fileMetadataOptions } = await import("@/lib/files/file-metadata-query");
 const {
-  groupedChatThreadsOptions,
   chatThreadOptions,
   chatThreadTitleOptions,
   mergeGroupedChatThreadPages,
   nextChatThreadTick,
 } = await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { ContactBreadcrumb } = await import("./contact-breadcrumb");
 const { WorkspaceBreadcrumb } = await import("./workspace-breadcrumb");
@@ -97,6 +98,8 @@ const persistedThread = {
   context: null,
   model: null,
   reasoningEffort: null,
+  runTarget: { kind: "cloud", approvals: "ask" },
+  runTargetSource: "chat",
 } satisfies ChatThreadFetched;
 const seedGroupedMiss = (client: InstanceType<typeof QueryClient>) => {
   client.setQueryData(groupedKey, {
@@ -125,6 +128,8 @@ const organizationSettings = {
   matterNumberPadding: 3,
   matterNumberingEnabled: true,
   notificationDetailsHidden: false,
+  citationStyle: null,
+  myCitationStyle: null,
   practiceJurisdictions: [],
   promptCachingEnabled: true,
   managedAIResidency: "eu",
@@ -227,7 +232,7 @@ const cases = [
     component: () => (
       <FileChatTitleSlot
         activeOrganizationId={user.activeOrganizationId}
-        hasMessages
+        hasSentMessages
         persistedThread={persistedThread}
         threadRef={{ scope: "global", threadId: toChatThreadId("thread") }}
         usedAnonymization={false}

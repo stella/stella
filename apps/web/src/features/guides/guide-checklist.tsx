@@ -214,7 +214,7 @@ const GuideTourCard = ({
               size="sm"
               variant="ghost"
             >
-              {t("guides.action.skip")}
+              {t("common.skip")}
             </Button>
           </>
         );

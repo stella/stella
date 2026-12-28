@@ -5,6 +5,7 @@ import {
   CitationDocument,
   isDocumentAstInAnyBlockOrder,
 } from "@stll/legal-ast/document-ast";
+import { Temporal } from "@stll/time";
 
 import {
   type LoadBulkChunkOptions,
@@ -17,7 +18,10 @@ import {
   commitBulkChunk,
   type LoadedBulkChunk,
 } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-gate";
-import type { PriorDecision } from "@/api/handlers/case-law/ingestion/bulk-load/prior-save";
+import {
+  PRIOR_SAVE_SEND_WITHIN_MS,
+  type PriorDecision,
+} from "@/api/handlers/case-law/ingestion/bulk-load/prior-save";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import {
   type PlannedReplacement,
@@ -47,6 +51,8 @@ import {
   type DecisionAnchorMove,
   planDecisionAnchorMove,
 } from "@/api/lib/case-law/decision-anchor-redirects";
+import { recordCaseLawSavedStatesTx } from "@/api/lib/case-law/dropped-copies";
+import { shareUnredactedCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import {
@@ -115,11 +121,20 @@ type ReplacementStage = {
   refused: ReadonlySet<DecisionId>;
 };
 
-/** Keeps what one chunk is about to write over; throws where it could not. */
-type SavePriorDecisions = (
-  observation: { order: bigint },
-  decisions: readonly PriorDecision[],
-) => Promise<void>;
+/** Keeps what one chunk is about to write over. */
+type SavePriorDecisions = {
+  /** Where the save of a replacement under this order lies. */
+  keyOf: (observation: { order: bigint }) => string;
+  /**
+   * Throws where the save could not be stored, and sends nothing from
+   * `sendBeforeMs` on.
+   */
+  put: (
+    saveKey: string,
+    decisions: readonly PriorDecision[],
+    options: { sendBeforeMs: number },
+  ) => Promise<void>;
+};
 
 export type ReplaceBulkChunkOptions = LoadBulkChunkOptions & {
   savePrior: SavePriorDecisions;
@@ -163,6 +178,7 @@ const planReplacement = async (
       await precheckReplaceChunkTx(tx, {
         ...comparedRecords(options),
         lock: false,
+        grant: options.grant,
       }),
   );
   if (compared.isErr()) {
@@ -174,6 +190,7 @@ const planReplacement = async (
     decisionIds: replaceable.flatMap(({ decisionId, documentDiffers }) =>
       documentDiffers ? [decisionId] : [],
     ),
+    grant: options.grant,
     ...(signal === undefined ? {} : { signal }),
   });
   if (anchors.isErr()) {
@@ -290,6 +307,10 @@ const replacementOf = ({
 /**
  * Save the state of every decision the chunk is about to write over, before
  * it asks for the gate. A chunk that could not save it writes nothing.
+ *
+ * The transaction that reads the states records which save will hold them,
+ * and commits before the upload: an erasure either comes first and its
+ * decision is not saved, or finds the save on record.
  */
 const savePriorStates = async (
   options: ReplaceBulkChunkOptions,
@@ -306,21 +327,31 @@ const savePriorStates = async (
   if (writing.length === 0) {
     return Result.ok(new Map());
   }
-  const states = await scopedDb(
-    async (tx) =>
-      await readDecisionStatesTx(
-        tx,
-        writing.map(({ decisionId }) => decisionId),
-      ),
-  );
-  if (states.size !== writing.length) {
-    return Result.err(storedMoved(writing.length - states.size));
+  const decisionIds = writing.map(({ decisionId }) => decisionId);
+  const saveKey = savePrior.keyOf({ order });
+  // Read before the record is written, so the record is never older.
+  const sendBeforeMs =
+    Temporal.Now.instant().epochMilliseconds + PRIOR_SAVE_SEND_WITHIN_MS;
+  const read = await scopedDb(async (tx) => {
+    const live = await shareUnredactedCaseLawDecisionRows({ tx, decisionIds });
+    if (live.size !== writing.length) {
+      return { type: "moved" as const, decisions: writing.length - live.size };
+    }
+    await recordCaseLawSavedStatesTx(tx, { decisionIds, saveKey });
+    return {
+      type: "read" as const,
+      states: await readDecisionStatesTx(tx, decisionIds),
+    };
+  });
+  if (read.type === "moved") {
+    return Result.err(storedMoved(read.decisions));
   }
+  const { states } = read;
   const decisionAt = decisionsByLine(options);
   const saved = await Result.tryPromise({
     try: async () =>
-      await savePrior(
-        { order },
+      await savePrior.put(
+        saveKey,
         writing.map(({ line, decisionId, sourceDocumentId, incomingHash }) => {
           const { record, writes } = decisionAt(line);
           return {
@@ -336,6 +367,7 @@ const savePriorStates = async (
               panic("Every decision's state was read"),
           };
         }),
+        { sendBeforeMs },
       ),
     catch: (cause: unknown) => cause,
   });
@@ -379,6 +411,7 @@ const replaceInGate =
     const inside = await precheckReplaceChunkTx(tx, {
       ...comparedRecords(options),
       lock: true,
+      grant: options.grant,
     });
     const compared = clock();
     if (inside.isErr()) {

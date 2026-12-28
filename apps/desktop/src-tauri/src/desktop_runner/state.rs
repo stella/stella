@@ -1,30 +1,26 @@
-//! The runner's connection state, as the desktop UI reads it, and the delay
-//! between attempts.
+//! The runner's connection state and the delay between attempts.
 
 use std::time::Duration;
 
-use serde::Serialize;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "status", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RunnerState {
-  /// The local agents feature is off for this account.
+  /// No runner runs.
   Off,
   /// No linked account to connect with.
   SignedOut,
-  #[serde(rename_all = "camelCase")]
   Connecting {
     attempt: u32,
   },
+  /// The API took the socket; the runner says hello, waits for `welcome` and
+  /// resends what the API has not stored.
+  Resuming,
   Connected,
-  #[serde(rename_all = "camelCase")]
   Retrying {
     attempt: u32,
     retry_in_ms: u64,
   },
   /// The API no longer accepts this app's protocol; an app update is needed.
   /// The socket stays closed until then.
-  #[serde(rename_all = "camelCase")]
   UpgradeRequired {
     minimum_protocol: Option<u32>,
     current_protocol: Option<u32>,
@@ -57,10 +53,15 @@ impl Backoff {
 
   /// The delay before the next attempt; `unit` is uniform in `[0, 1)`.
   pub(crate) fn next_delay(&mut self, unit: f64) -> Duration {
+    self.next_delay_within(self.cap, unit)
+  }
+
+  /// As `next_delay`, with `cap` in place of its own.
+  pub(crate) fn next_delay_within(&mut self, cap: Duration, unit: f64) -> Duration {
     let ceiling = self
       .base
       .checked_mul(1_u32.checked_shl(self.attempt.min(31)).unwrap_or(u32::MAX))
-      .map_or(self.cap, |delay| delay.min(self.cap));
+      .map_or(cap, |delay| delay.min(cap));
     self.attempt = self.attempt.saturating_add(1);
     let half = ceiling / 2;
     half + half.mul_f64(unit.clamp(0.0, 1.0))
@@ -96,30 +97,22 @@ mod tests {
   }
 
   #[test]
+  fn a_wait_with_its_own_cap_grows_past_the_usual_one() {
+    let usual = Duration::from_secs(60);
+    let longer = Duration::from_secs(300);
+    let mut backoff = Backoff::new(Duration::from_secs(1), usual);
+    for _ in 0..10 {
+      backoff.next_delay_within(longer, 1.0);
+    }
+    assert_eq!(backoff.next_delay_within(longer, 1.0), longer);
+    assert_eq!(backoff.next_delay(1.0), usual);
+  }
+
+  #[test]
   fn a_long_outage_never_overflows() {
     let mut backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(300));
     for _ in 0..200 {
       assert!(backoff.next_delay(1.0) <= Duration::from_secs(300));
     }
-  }
-
-  #[test]
-  fn the_state_reads_as_the_ui_expects() {
-    assert_eq!(
-      serde_json::to_value(RunnerState::Retrying {
-        attempt: 2,
-        retry_in_ms: 1500
-      })
-      .unwrap(),
-      serde_json::json!({"status": "retrying", "attempt": 2, "retryInMs": 1500})
-    );
-    assert_eq!(
-      serde_json::to_value(RunnerState::UpgradeRequired {
-        minimum_protocol: Some(2),
-        current_protocol: Some(3)
-      })
-      .unwrap(),
-      serde_json::json!({"status": "upgradeRequired", "minimumProtocol": 2, "currentProtocol": 3})
-    );
   }
 }

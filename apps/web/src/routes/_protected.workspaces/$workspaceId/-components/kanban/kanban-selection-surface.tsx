@@ -6,17 +6,18 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMountEffect } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
-import type { KanbanSelection } from "@/components/workspaces/kanban/kanban-selection";
+import { isPageEscape } from "@/components/page-escape";
+import type { KanbanSelection } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection";
 import {
   getMarqueeRect,
   hasPassedMarqueeThreshold,
   isInsideClientArea,
   MARQUEE_MODE,
-} from "@/components/workspaces/kanban/kanban-selection.logic";
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 import type {
   ViewportPoint,
   ViewportRect,
-} from "@/components/workspaces/kanban/kanban-selection.logic";
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 import { KANBAN_SELECTION_SURFACE_CLASS } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending";
 
 /**
@@ -88,7 +89,15 @@ export const KanbanSelectionSurface = ({
   const gestureRef = useRef<AbortController | null>(null);
   const [overlay, setOverlay] = useState<ViewportRect | null>(null);
 
-  useHotkey("Escape", selection.clear, { ignoreInputs: true });
+  useHotkey(
+    "Escape",
+    (event) => {
+      if (isPageEscape(event)) {
+        selection.clear();
+      }
+    },
+    { ignoreInputs: true },
+  );
 
   useMountEffect(() => () => gestureRef.current?.abort());
 

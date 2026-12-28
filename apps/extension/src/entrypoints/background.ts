@@ -1,5 +1,4 @@
 import { panic } from "better-result";
-import { defineBackground } from "wxt/utils/define-background";
 
 import {
   BROWSER_CONTROL_ACTION,
@@ -630,7 +629,7 @@ const handlePopupRequest = async (
   }
 };
 
-export default defineBackground(() => {
+const startBackground = (): void => {
   onContainedTabsChanged(setDownloadScope);
   setDownloadReporter(desktopLink.downloadReporter);
   setShownPdfReader(createOffscreenShownPdfReader());
@@ -713,4 +712,6 @@ export default defineBackground(() => {
         .catch(() => undefined);
     });
   });
-});
+};
+
+startBackground();

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { CSSProperties } from "react";
 
 import { panic, Result } from "better-result";
@@ -7,12 +8,14 @@ import { readerPdfPageAnchorId } from "@stll/api-contract/legal-reader-annotatio
 import { DETACHED_REASON } from "@stll/api-contract/pdf-mark-placement";
 import type { DetachedReason } from "@stll/api-contract/pdf-mark-placement";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { XIcon } from "@stll/ui/icons";
 import { ReviewCommentCard } from "@stll/ui/review-comment-card";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { BlockingSubmissionGroup } from "@/components/blocking-form";
+import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { saveCommentEdit } from "@/components/legal-reader/annotations/comment-edit";
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import {
@@ -27,6 +30,7 @@ import type {
 } from "@/components/pdf/annotations/use-document-marks";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { detachedUserAction } from "@/lib/errors/user-toast";
 
 const MARK_TIME_FORMAT = {
   day: "numeric",
@@ -92,8 +96,9 @@ const commentItem = (
   id: mark.id,
   kind: "comment",
   mine: mark.mine,
-  onDelete: () => {
-    detached(marks.remove(mark.id), "document-annotations.remove");
+  deletion: {
+    type: "permanent",
+    run: async () => await marks.remove(mark.id),
   },
   onEdit: async (edit) =>
     saveCommentEdit({
@@ -166,9 +171,9 @@ export const DocumentMarksPanel = ({
         style={PANEL_TEXT_SCALE}
       >
         <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-          <h2 className="text-sm font-medium">
+          <Heading level={2} variant="label">
             {t("folio.comments.visibility")}
-          </h2>
+          </Heading>
           <Button
             aria-label={t("common.close")}
             onClick={onClose}
@@ -245,9 +250,14 @@ export const DocumentMarksPanel = ({
           )}
           {detachedMarks.length === 0 ? null : (
             <section className="border-t">
-              <h3 className="text-muted-foreground px-3 pt-2 text-xs font-medium">
+              <Heading
+                className="mx-3 mt-2"
+                level={3}
+                tone="muted"
+                variant="note"
+              >
                 {t("workspaces.pdf.annotations.detachedHeading")}
-              </h3>
+              </Heading>
               <ul className="divide-y">
                 {detachedMarks.map(({ body, mark }) => (
                   <DetachedMark
@@ -296,6 +306,7 @@ const DetachedMark = ({
   const createdAt = new Date(mark.createdAt);
   const reason =
     detachedReason(mark) ?? panic("A listed detached mark has no reason");
+  const [deleting, setDeleting] = useState(false);
   const removable = mark.mine && !isPendingAnnotationId(mark.id);
   return (
     <li>
@@ -312,13 +323,29 @@ const DetachedMark = ({
         formattedTime={format.dateTime(createdAt, MARK_TIME_FORMAT)}
         isStale
         onDelete={() => {
-          detached(marks.remove(mark.id), "document-annotations.remove");
+          if (mark.kind === "comment") {
+            setDeleting(true);
+            return;
+          }
+          detachedUserAction(marks.remove(mark.id), {
+            context: "document-annotations.remove",
+            failureMessage: t("legalReader.annotations.deleteFailed"),
+          });
         }}
         staleLabel={t(detachedLabelKey(reason), {
           page: String(mark.pageNumber),
           version: String(mark.versionNumber),
         })}
         timestamp={createdAt}
+      />
+      <DeleteCommentConfirm
+        failureFallback={t("legalReader.annotations.deleteFailed")}
+        onConfirm={async () => {
+          await marks.remove(mark.id);
+          return "done";
+        }}
+        onOpenChange={setDeleting}
+        open={deleting}
       />
     </li>
   );

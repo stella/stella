@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { iterateCursorPages, visitCursorPages } from "./infinite-query";
+import {
+  iterateCursorPages,
+  stringCursorSeed,
+  visitCursorPages,
+} from "./infinite-query";
 
 describe("cursor page traversal", () => {
   test("visits every page in cursor order before requesting its successor", async () => {
@@ -99,4 +105,59 @@ test("closing a cursor stream leaves its successor unread", async () => {
   await stream.next();
   await stream.return(undefined);
   expect(cursors).toEqual([0]);
+});
+
+// What a server may name as the page after each page: another page, itself,
+// the end, or nothing at all (an older server that does not page yet).
+const PAGE_COUNT = 5;
+const successor = fc.oneof(
+  fc.nat({ max: PAGE_COUNT - 1 }).map((page) => `page-${page}`),
+  fc.constant(null),
+  fc.constant(undefined),
+);
+
+test("a walk ends at null or fails, and never reads a page twice", async () => {
+  await assertProperty(
+    "a walk ends at null or fails, and never reads a page twice",
+    fc.asyncProperty(
+      fc.array(successor, { minLength: PAGE_COUNT, maxLength: PAGE_COUNT }),
+      successor,
+      async (successors, first) => {
+        const requested: (string | undefined)[] = [];
+        const walk = async () => {
+          for await (const _page of iterateCursorPages({
+            initialCursor: stringCursorSeed(),
+            getPage: async (cursor) => {
+              requested.push(cursor);
+              if (requested.length > PAGE_COUNT + 1) {
+                throw new RangeError("The walk read more pages than exist");
+              }
+              return cursor === undefined
+                ? first
+                : successors[Number(cursor.slice("page-".length))];
+            },
+            getNextCursor: (next) => next,
+          })) {
+            // Only the requests matter here.
+          }
+          return "ended";
+        };
+        const outcome = await walk().catch((error: unknown) => error);
+
+        expect(new Set(requested).size).toBe(requested.length);
+        const last = requested.at(-1);
+        const lastSuccessor =
+          last === undefined
+            ? first
+            : successors[Number(last.slice("page-".length))];
+        if (lastSuccessor === null) {
+          expect(outcome).toBe("ended");
+        } else {
+          expect(outcome).toMatchObject({
+            message: "Cursor page did not advance",
+          });
+        }
+      },
+    ),
+  );
 });

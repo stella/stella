@@ -9,10 +9,14 @@ import type {
   InvoiceExportRecord,
   InvoiceTableLanguage,
 } from "@stll/invoicing";
+import { escapeCSV } from "@stll/spreadsheet/csv";
 
-import { escapeCSV } from "@/api/lib/csv";
+import { headOf } from "@/api/lib/chat/text-head";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  fileNameWithExtension,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 
 import { exportAmountText } from "./export-amount";
 import {
@@ -21,6 +25,8 @@ import {
 } from "./invoice-export-file";
 
 const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
+/** How much of a seller's name or an invoice number a path in the ZIP takes. */
+const NAME_PART_MAX_CHARS = 48;
 
 const csv = (rows: readonly string[][]) =>
   new TextEncoder().encode(
@@ -86,7 +92,7 @@ export const buildAccountantArchive = async ({
     const amount = (minor: number) => exportAmountText(minor, currency);
     // Ordinals keep sanitized names unique even on case-insensitive filesystems.
     const folder = sanitizeFilename(
-      `${index + 1}-${sellerName.slice(0, 48)}-${currency}`,
+      `${index + 1}-${headOf(sellerName, NAME_PART_MAX_CHARS)}-${currency}`,
     );
     summary.push([
       report.month,
@@ -144,9 +150,10 @@ export const buildAccountantArchive = async ({
       if (pdf.isErr()) {
         return Result.err(pdf.error);
       }
-      const filename = sanitizeFilename(
-        `${position + 1}-${doc.number.slice(0, 48)}.pdf`,
-      );
+      const filename = fileNameWithExtension({
+        name: `${position + 1}-${headOf(doc.number, NAME_PART_MAX_CHARS)}`,
+        extension: ".pdf",
+      });
       if (!add(`${folder}/${filename}`, pdf.value)) {
         return tooLarge();
       }

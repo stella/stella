@@ -6,6 +6,7 @@ import {
 } from "@stll/api-contract/professional-use";
 
 import { E2E_API_ORIGIN } from "./api";
+import { postAuth } from "./people";
 
 /**
  * Signs `email` in on `api` through the email OTP flow, reading the code from
@@ -75,4 +76,13 @@ const signInWithEmailOtpState = async ({
     },
   );
   expect(signInResponse.ok(), await signInResponse.text()).toBe(true);
+};
+
+/** Gives a new user the name colleagues see, which a sign-in by code leaves out. */
+export const nameSignedInUser = async (
+  api: APIRequestContext,
+  name: string,
+): Promise<void> => {
+  const updated = await postAuth(api, "update-user", { name });
+  expect(updated.status, updated.body).toBe(200);
 };

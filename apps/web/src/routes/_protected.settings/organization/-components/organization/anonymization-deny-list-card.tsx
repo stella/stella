@@ -1,11 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { DEFAULT_CHAT_ANON_ENTITY_LABELS } from "@stll/anonymize-chat";
+import {
+  type ChatAnonEntityLabel,
+  GENERIC_CHAT_ANON_ENTITY_LABEL,
+  toChatAnonEntityLabel,
+} from "@stll/anonymize-chat";
 import { anonymizationTermKey } from "@stll/api-contract/anonymization-term";
 import {
   AlertDialog,
@@ -28,40 +32,42 @@ import {
 } from "@stll/ui/combobox";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Form } from "@stll/ui/form";
-import { Trash2Icon as Trash2, UploadIcon } from "@stll/ui/icons";
+import { PlusIcon, Trash2Icon as Trash2, UploadIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useFormatter } from "@/i18n/formatting-context";
-import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
+import {
+  ANONYMIZATION_LABEL_OPTIONS,
+  ANONYMIZATION_LABEL_TRANSLATION_KEY,
+} from "@/lib/anonymize/entity-label";
 import { api } from "@/lib/api";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
+import { SettingsDetails } from "@/routes/_protected.settings/-components/settings-fold";
 import {
-  ANONYMIZATION_FORM_ROW_CLASS,
-  ANONYMIZATION_IMPORT_HINT_CLASS,
+  ANONYMIZATION_KIND_CLASS,
+  ANONYMIZATION_TERM_CLASS,
   AnonymizationDenyListFrame,
-  AnonymizationEntriesHeading,
   AnonymizationEntriesPending,
-  AnonymizationEntryRow,
 } from "@/routes/_protected.settings/organization/-components/organization/anonymization-deny-list-card.pending";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 import { organizationAnonymizationBlacklistOptions } from "@/routes/_protected.settings/organization/-queries/anonymization-blacklist";
 
 type OrgAnonymizationBlacklistEntry = {
   canonical: string;
-  label: string;
+  label: ChatAnonEntityLabel;
   variants?: readonly string[];
 };
 
@@ -70,61 +76,6 @@ type DenyListChange = {
   /** Canonical forms of the terms to remove. */
   remove?: readonly string[];
 };
-
-// Entity labels come from the pipeline package so the firm-wide
-// catalog never drifts out of sync with the recogniser's known
-// kinds. The wasm matcher keys gazetteer hits on canonical text
-// only — the label is metadata for grouping/display — so we
-// prepend a generic "miscellaneous" bucket that paste-in lists
-// can land in without forcing the user to pick a category they
-// don't care about.
-const MISCELLANEOUS_LABEL = "miscellaneous" as const;
-const LABEL_OPTIONS = [
-  MISCELLANEOUS_LABEL,
-  ...DEFAULT_CHAT_ANON_ENTITY_LABELS,
-] as const;
-
-type LabelOption = (typeof LABEL_OPTIONS)[number];
-
-const DEFAULT_LABEL: LabelOption = MISCELLANEOUS_LABEL;
-
-// Saved values stay in their canonical English form (the
-// pipeline matches by string equality); the dropdown + sublabel
-// render via i18n. `as const satisfies` keeps the literal key
-// types so the typed `t()` accepts a single argument and the
-// `satisfies TranslationKey` check fails the build if a key
-// goes stale.
-const LABEL_TRANSLATION_KEY = {
-  miscellaneous: "common.anonymizationLabels.miscellaneous",
-  person: "common.anonymizationLabels.person",
-  organization: "common.anonymizationLabels.organization",
-  "phone number": "common.anonymizationLabels.phoneNumber",
-  address: "common.anonymizationLabels.address",
-  country: "common.country",
-  "email address": "common.anonymizationLabels.emailAddress",
-  date: "common.anonymizationLabels.date",
-  "date of birth": "common.anonymizationLabels.dateOfBirth",
-  "bank account number": "common.anonymizationLabels.bankAccountNumber",
-  iban: "common.anonymizationLabels.iban",
-  "tax identification number":
-    "common.anonymizationLabels.taxIdentificationNumber",
-  "identity card number": "common.anonymizationLabels.identityCardNumber",
-  "birth number": "common.anonymizationLabels.birthNumber",
-  "national identification number":
-    "common.anonymizationLabels.nationalIdentificationNumber",
-  "social security number": "common.anonymizationLabels.socialSecurityNumber",
-  "registration number": "common.anonymizationLabels.registrationNumber",
-  "case number": "caseLaw.columns.caseNumber",
-  "credit card number": "common.anonymizationLabels.creditCardNumber",
-  "passport number": "common.anonymizationLabels.passportNumber",
-  crypto: "common.anonymizationLabels.crypto",
-  "monetary amount": "common.anonymizationLabels.monetaryAmount",
-  "land parcel": "common.anonymizationLabels.landParcel",
-  misc: "common.anonymizationLabels.miscellaneous",
-} as const satisfies Record<LabelOption, TranslationKey>;
-
-const isKnownLabel = (label: string): label is LabelOption =>
-  LABEL_OPTIONS.some((option) => option === label);
 
 /**
  * Best-effort parse of an uploaded deny list. Supports:
@@ -161,7 +112,7 @@ const trimNonEmpty = (values: readonly string[]): string[] => {
 
 const parseJsonItem = (
   item: unknown,
-  defaultLabel: LabelOption,
+  defaultLabel: ChatAnonEntityLabel,
 ): OrgAnonymizationBlacklistEntry | null => {
   if (typeof item === "string") {
     const canonical = item.trim();
@@ -175,7 +126,7 @@ const parseJsonItem = (
   const rawLabel = readField(item, "label");
   const label =
     typeof rawLabel === "string" && rawLabel.trim().length > 0
-      ? rawLabel.trim()
+      ? toChatAnonEntityLabel(rawLabel)
       : defaultLabel;
   const rawVariants = readField(item, "variants");
   const variants = isStringArray(rawVariants)
@@ -190,7 +141,7 @@ const parseJsonItem = (
 
 const parseJson = (
   trimmed: string,
-  defaultLabel: LabelOption,
+  defaultLabel: ChatAnonEntityLabel,
 ): OrgAnonymizationBlacklistEntry[] | null => {
   const parsed = Result.try((): unknown => JSON.parse(trimmed));
   if (Result.isError(parsed) || !Array.isArray(parsed.value)) {
@@ -208,7 +159,7 @@ const parseJson = (
 
 const parseCsvLine = (
   line: string,
-  defaultLabel: LabelOption,
+  defaultLabel: ChatAnonEntityLabel,
 ): OrgAnonymizationBlacklistEntry | null => {
   // Naive split — quoted CSV values aren't expected for PII
   // canonicals, so the unquoted parser keeps the import short
@@ -220,7 +171,7 @@ const parseCsvLine = (
     return null;
   }
   const cellLabel = cells[1];
-  const label = cellLabel && cellLabel.length > 0 ? cellLabel : defaultLabel;
+  const label = cellLabel ? toChatAnonEntityLabel(cellLabel) : defaultLabel;
   const variantsCell = cells[2];
   const variants = variantsCell
     ? variantsCell
@@ -238,7 +189,7 @@ const parseCsvLine = (
 const parseImport = (
   text: string,
   fileName: string,
-  defaultLabel: LabelOption,
+  defaultLabel: ChatAnonEntityLabel,
 ): OrgAnonymizationBlacklistEntry[] | null => {
   const lower = fileName.toLowerCase();
   const trimmed = text.trim();
@@ -342,8 +293,11 @@ export const AnonymizationDenyListCard = () => {
   const canEdit = usePermissions({ organizationSettings: ["update"] });
   const { blacklistView, updateMutation } = useDenyList();
 
+  const termFieldRef = useRef<HTMLInputElement>(null);
   const [pendingCanonical, setPendingCanonical] = useState("");
-  const [pendingLabel, setPendingLabel] = useState<LabelOption>(DEFAULT_LABEL);
+  const [pendingLabel, setPendingLabel] = useState<ChatAnonEntityLabel>(
+    GENERIC_CHAT_ANON_ENTITY_LABEL,
+  );
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
 
   const entries =
@@ -356,6 +310,7 @@ export const AnonymizationDenyListCard = () => {
     }
     const canonical = pendingCanonical.trim();
     if (canonical.length === 0) {
+      termFieldRef.current?.focus();
       return;
     }
     const saved = await Result.tryPromise({
@@ -377,7 +332,7 @@ export const AnonymizationDenyListCard = () => {
       return;
     }
     setPendingCanonical("");
-    setPendingLabel(DEFAULT_LABEL);
+    setPendingLabel(GENERIC_CHAT_ANON_ENTITY_LABEL);
     stellaToast.add({
       title: t("settings.organization.anonymization.termAddedToast", {
         value: canonical,
@@ -442,43 +397,39 @@ export const AnonymizationDenyListCard = () => {
     });
   };
 
+  // A list that could not be read offers nothing to change.
   if (blacklistView.type === "error") {
     return <SettledQueryViewFeedback view={blacklistView} />;
   }
 
-  // While the list loads, the form already works and placeholder rows hold
-  // the list's place.
-  const resolveAddDenyListTermDisabledReason = () => {
-    if (!canEdit) {
-      return t("errors.api.forbidden");
-    }
-    if (updateMutation.isPending) {
-      return t("common.saving");
-    }
-    return t("common.enterTerm");
-  };
-
   return (
     <AnonymizationDenyListFrame
-      feedback={<SettledQueryViewFeedback view={blacklistView} />}
       addTerm={
-        <Form action={submitTerm} density="compact">
-          <Input
-            autoComplete="off"
-            disabled={!canEdit || updateMutation.isPending}
-            onChange={(event) => setPendingCanonical(event.target.value)}
-            placeholder={t(
-              "settings.organization.anonymization.addPlaceholder",
-            )}
-            value={pendingCanonical}
-          />
-          <div className={ANONYMIZATION_FORM_ROW_CLASS}>
-            <Combobox<LabelOption>
+        <Form action={submitTerm} density="compact" layout="inline">
+          <div className={ANONYMIZATION_TERM_CLASS}>
+            <Input
+              aria-label={t(
+                "settings.organization.anonymization.addPlaceholder",
+              )}
+              autoComplete="off"
+              disabled={!canEdit || updateMutation.isPending}
+              onChange={(event) => setPendingCanonical(event.target.value)}
+              placeholder={t(
+                "settings.organization.anonymization.addPlaceholder",
+              )}
+              ref={termFieldRef}
+              value={pendingCanonical}
+            />
+          </div>
+          <div className={ANONYMIZATION_KIND_CLASS}>
+            <Combobox<ChatAnonEntityLabel>
               autoHighlight
               disabled={!canEdit || updateMutation.isPending}
               filter={matchesComboboxItem}
-              items={[...LABEL_OPTIONS]}
-              itemToStringLabel={(option) => t(LABEL_TRANSLATION_KEY[option])}
+              items={[...ANONYMIZATION_LABEL_OPTIONS]}
+              itemToStringLabel={(option) =>
+                t(ANONYMIZATION_LABEL_TRANSLATION_KEY[option])
+              }
               onValueChange={(next) => {
                 if (next) {
                   setPendingLabel(next);
@@ -490,17 +441,14 @@ export const AnonymizationDenyListCard = () => {
                 aria-label={t(
                   "settings.organization.anonymization.labelPickerAriaLabel",
                 )}
-                className="h-9 min-w-0 flex-1 text-xs"
-                placeholder={t(
-                  "settings.organization.anonymization.labelPickerPlaceholder",
-                )}
+                className="w-full"
                 triggerLabel={t("common.showOptions")}
               />
               <ComboboxPopup>
                 <ComboboxList>
-                  {(option: LabelOption) => (
+                  {(option: ChatAnonEntityLabel) => (
                     <ComboboxItem key={option} value={option}>
-                      {t(LABEL_TRANSLATION_KEY[option])}
+                      {t(ANONYMIZATION_LABEL_TRANSLATION_KEY[option])}
                     </ComboboxItem>
                   )}
                 </ComboboxList>
@@ -509,67 +457,70 @@ export const AnonymizationDenyListCard = () => {
                 </ComboboxEmpty>
               </ComboboxPopup>
             </Combobox>
-            <AddTermSubmitButton
-              disabled={
-                !canEdit ||
-                pendingCanonical.trim().length === 0 ||
-                updateMutation.isPending
-              }
-              disabledReason={resolveAddDenyListTermDisabledReason()}
-              label={t("common.add")}
-            />
           </div>
-          <div className={ANONYMIZATION_FORM_ROW_CLASS}>
-            <Button
-              disabled={!canEdit || updateMutation.isPending}
-              disabledReason={
-                canEdit ? t("common.saving") : t("errors.api.forbidden")
-              }
-              onClick={() => {
-                openFilePicker({
-                  accept:
-                    ".csv,.txt,.json,text/csv,text/plain,application/json",
-                  onPick: ([file]) => {
-                    detached(
-                      handleImportFile(file),
-                      "anonymization-deny-list-card.import-file",
-                    );
-                  },
-                });
-              }}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              <UploadIcon className="size-3.5" />
-              {t("common.import")}
-            </Button>
-            <span className={ANONYMIZATION_IMPORT_HINT_CLASS}>
-              {t("settings.organization.anonymization.importHint")}
-            </span>
-          </div>
+          <AddTermSubmitButton
+            disabled={!canEdit || updateMutation.isPending}
+            disabledReason={
+              canEdit ? t("common.saving") : t("errors.api.forbidden")
+            }
+            label={t("common.add")}
+          />
         </Form>
       }
-      entries={
-        blacklistView.type === "pending" ? (
-          <AnonymizationEntriesPending />
-        ) : (
-          <DenyListEntries
-            canEdit={canEdit}
-            entries={renderedEntries}
-            pending={updateMutation.isPending}
-            pendingDelete={pendingDelete}
-            onCancelDelete={() => setPendingDelete(null)}
-            onConfirmDelete={() => {
-              if (pendingDelete !== null) {
-                removeEntry(pendingDelete);
-              }
-            }}
-            onRequestDelete={setPendingDelete}
-          />
-        )
+      details={
+        <SettingsDetails
+          details={[
+            {
+              text: t("settings.organization.anonymization.importHint"),
+              title: t("settings.organization.anonymization.importFiles"),
+            },
+          ]}
+        />
       }
-    />
+      importAction={
+        <Button
+          disabled={!canEdit || updateMutation.isPending}
+          disabledReason={
+            canEdit ? t("common.saving") : t("errors.api.forbidden")
+          }
+          onClick={() => {
+            openFilePicker({
+              accept: ".csv,.txt,.json,text/csv,text/plain,application/json",
+              onPick: ([file]) => {
+                detached(
+                  handleImportFile(file),
+                  "anonymization-deny-list-card.import-file",
+                );
+              },
+            });
+          }}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <UploadIcon />
+          {t("common.import")}
+        </Button>
+      }
+    >
+      <SettingsFeedbackRow view={blacklistView} />
+      {blacklistView.type === "pending" && <AnonymizationEntriesPending />}
+      {(blacklistView.type === "items" || blacklistView.type === "empty") && (
+        <DenyListEntries
+          canEdit={canEdit}
+          entries={renderedEntries}
+          pending={updateMutation.isPending}
+          pendingDelete={pendingDelete}
+          onCancelDelete={() => setPendingDelete(null)}
+          onConfirmDelete={() => {
+            if (pendingDelete !== null) {
+              removeEntry(pendingDelete);
+            }
+          }}
+          onRequestDelete={setPendingDelete}
+        />
+      )}
+    </AnonymizationDenyListFrame>
   );
 };
 
@@ -590,7 +541,9 @@ const AddTermSubmitButton = ({
       disabledReason={pending ? t("common.saving") : disabledReason}
       size="sm"
       type="submit"
+      variant="ghost"
     >
+      <PlusIcon />
       {label}
     </Button>
   );
@@ -669,50 +622,43 @@ const DenyListEntries = ({
   onRequestDelete,
 }: DenyListEntriesProps) => {
   const t = useTranslations();
-  const format = useFormatter();
 
   return (
     <>
-      <AnonymizationEntriesHeading>
-        {t("settings.organization.anonymization.entriesHeading", {
-          count: format.number(entries.length),
-        })}
-      </AnonymizationEntriesHeading>
       {entries.length === 0 && (
-        <div className="text-muted-foreground rounded-md border border-dashed py-6 text-center text-xs">
-          {t("settings.organization.anonymization.emptyState")}
-        </div>
+        <SettingsPanel>
+          <p className="text-muted-foreground text-sm">
+            {t("settings.organization.anonymization.emptyState")}
+          </p>
+        </SettingsPanel>
       )}
       {entries.map((entry) => (
-        <AnonymizationEntryRow
-          action={
-            <Button
-              aria-label={t("settings.organization.anonymization.deleteAction")}
-              disabled={!canEdit || pending}
-              disabledReason={
-                canEdit ? t("common.saving") : t("errors.api.forbidden")
-              }
-              onClick={() => onRequestDelete(entry.canonical)}
-              size="icon"
-              tooltip={t("settings.organization.anonymization.deleteAction")}
-              type="button"
-              variant="ghost"
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          }
-          canonical={
-            <TruncatedText className="text-sm font-medium">
-              <BidiText>{entry.canonical}</BidiText>
-            </TruncatedText>
-          }
+        <SettingsRow
+          description={t(
+            ANONYMIZATION_LABEL_TRANSLATION_KEY[
+              toChatAnonEntityLabel(entry.label)
+            ],
+          )}
           key={entry.canonical}
-          label={
-            isKnownLabel(entry.label)
-              ? t(LABEL_TRANSLATION_KEY[entry.label])
-              : entry.label
-          }
-        />
+          title={<BidiText>{entry.canonical}</BidiText>}
+        >
+          <Button
+            aria-label={t("settings.organization.anonymization.deleteAction")}
+            // The bin's edge under the words of the actions above it.
+            className="me-0.5"
+            disabled={!canEdit || pending}
+            disabledReason={
+              canEdit ? t("common.saving") : t("errors.api.forbidden")
+            }
+            onClick={() => onRequestDelete(entry.canonical)}
+            size="icon-sm"
+            tooltip={t("settings.organization.anonymization.deleteAction")}
+            type="button"
+            variant="ghost"
+          >
+            <Trash2 className="size-4" />
+          </Button>
+        </SettingsRow>
       ))}
       <DeleteDenyListEntryDialog
         pending={pending}

@@ -6,6 +6,7 @@ import { assertProperty } from "@stll/property-testing";
 import {
   bookPageNumberToken,
   continuesAcrossPageBreak,
+  isPageDocketHeader,
   isPageNumberLine,
   isRunningHeaderLine,
   withoutSoftHyphens,
@@ -140,4 +141,27 @@ test("a docket prefix before the page break still needs its number", () => {
       "1 As 23/2012-45 a navrhl zamítnutí žaloby.",
     ),
   ).toBe(true);
+});
+
+describe("a page number over the decision's docket", () => {
+  const docket = "3 Test/21/2026";
+
+  test.each(["3 3Test/21/2026", " 3  3 Test/21/2026 "])(
+    "%j heads page 3, however it is spaced",
+    (text) => {
+      expect(isPageDocketHeader({ text, pageNumber: 3, docket })).toBe(true);
+    },
+  );
+
+  test.each([
+    ["the number glued to the docket", "33Test/21/2026", 3],
+    ["another page", "4 3Test/21/2026", 3],
+    ["another docket", "3 3Test/22/2026", 3],
+    ["a longer line", "3 3Test/21/2026 zo dňa", 3],
+    ["the number alone", "3", 3],
+    ["the docket alone", "3Test/21/2026", 3],
+    ["the first page", "1 3Test/21/2026", 1],
+  ] as const)("%s is no header", (_, text, pageNumber) => {
+    expect(isPageDocketHeader({ text, pageNumber, docket })).toBe(false);
+  });
 });

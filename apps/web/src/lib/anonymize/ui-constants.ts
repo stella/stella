@@ -4,6 +4,8 @@
  * `@stll/anonymize` package.
  */
 
+import type { ChatAnonEntityLabel } from "@stll/anonymize-chat";
+
 // ── Entity colours ───────────────────────────────────
 
 type ColorTriple = [number, number, number];
@@ -23,24 +25,7 @@ const FALLBACK_COLOR: EntityColor = {
   text: [0.25, 0.25, 0.25],
 };
 
-type KnownAnonymizeEntityLabel =
-  | "person"
-  | "organization"
-  | "phone number"
-  | "address"
-  | "email address"
-  | "date"
-  | "bank account number"
-  | "iban"
-  | "tax identification number"
-  | "identity card number"
-  | "registration number"
-  | "case number"
-  | "credit card number"
-  | "passport number"
-  | "czech birth number";
-
-const ENTITY_COLORS: Record<KnownAnonymizeEntityLabel, EntityColor> = {
+const ENTITY_COLORS = {
   person: {
     fill: [0.74, 0.83, 0.95],
     border: [0.38, 0.56, 0.83],
@@ -101,6 +86,11 @@ const ENTITY_COLORS: Record<KnownAnonymizeEntityLabel, EntityColor> = {
     border: [0.13, 0.78, 0.85],
     text: [0.06, 0.41, 0.45],
   },
+  "reference number": {
+    fill: [0.65, 0.93, 0.97],
+    border: [0.13, 0.78, 0.85],
+    text: [0.06, 0.41, 0.45],
+  },
   "credit card number": {
     fill: [1, 0.79, 0.82],
     border: [0.98, 0.44, 0.52],
@@ -111,16 +101,23 @@ const ENTITY_COLORS: Record<KnownAnonymizeEntityLabel, EntityColor> = {
     border: [0.66, 0.55, 0.87],
     text: [0.36, 0.25, 0.6],
   },
-  "czech birth number": {
+  "birth number": {
     fill: [0.98, 0.76, 0.83],
     border: [0.96, 0.45, 0.58],
     text: [0.74, 0.12, 0.24],
   },
-};
+  country: FALLBACK_COLOR,
+  "date of birth": FALLBACK_COLOR,
+  "national identification number": FALLBACK_COLOR,
+  "social security number": FALLBACK_COLOR,
+  crypto: FALLBACK_COLOR,
+  "monetary amount": FALLBACK_COLOR,
+  "land parcel": FALLBACK_COLOR,
+  misc: FALLBACK_COLOR,
+} as const satisfies Record<ChatAnonEntityLabel, EntityColor>;
 
-const isKnownAnonymizeEntityLabel = (
-  key: string,
-): key is KnownAnonymizeEntityLabel => Object.hasOwn(ENTITY_COLORS, key);
+const isKnownAnonymizeEntityLabel = (key: string): key is ChatAnonEntityLabel =>
+  Object.hasOwn(ENTITY_COLORS, key);
 
 /** Normalized sRGB triple (0–1 per channel) to a CSS `rgb()` color string. */
 const normalizedSrgbTripleToCss = (triple: ColorTriple): string => {

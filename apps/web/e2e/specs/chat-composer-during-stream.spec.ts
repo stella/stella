@@ -27,7 +27,6 @@ test(
     const errorBoundary = page.getByRole("heading", {
       name: ROUTE_ERROR_HEADING,
     });
-    await expect(errorBoundary).toHaveCount(0);
 
     // The composer's contenteditable carries an explicit role and
     // aria-label (chat-editor-provider editorProps); the name filter
@@ -42,6 +41,7 @@ test(
     await expect(composer).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
+    await expect(errorBoundary).toHaveCount(0);
 
     await composer.click();
     const opening = "Summarize the notice provisions.";
@@ -86,7 +86,7 @@ test(
       exact: false,
     });
     await expect(answer).toBeVisible();
-    const beforeTyping = await answer.textContent();
+    const beforeTyping = (await answer.textContent()) ?? "";
 
     // The provider keeps emitting while keystrokes exercise chunk-driven renders.
     const draftText = "Which deadlines apply to the buyer?";
@@ -94,7 +94,7 @@ test(
     await threadComposer.pressSequentially(draftText, { delay: 30 });
     await expect(threadComposer).toContainText(draftText);
     await expect(stopButton).toBeVisible();
-    expect(await answer.textContent()).not.toBe(beforeTyping);
+    await expect(answer).not.toHaveText(beforeTyping);
 
     await stopButton.click();
     await expect(stopButton).toBeHidden({

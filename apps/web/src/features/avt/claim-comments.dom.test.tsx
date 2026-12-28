@@ -11,6 +11,10 @@ import {
   test,
 } from "bun:test";
 
+import {
+  RESOURCE_TYPE,
+  resourceSetUpdatedRealtimeEvent,
+} from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { toSafeId } from "@/lib/safe-id";
@@ -60,6 +64,7 @@ const { cleanup, fireEvent, render, screen, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { ClaimComments } = await import("./claim-comments");
@@ -69,6 +74,10 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { claimCommentsOptions } = await import("./claim-comments-query");
 const { makeClaim, noCover } = await import("./avt.test-fixtures");
+const { getWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-realtime");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
 const workspaceId = "0199a3c4-5b6d-7e8f-9a0b-000000009099";
@@ -180,6 +189,7 @@ const mount = (seeded: ReturnType<typeof comment>[]) => {
       </QueryClientProvider>
     </IntlProvider>,
   );
+  return client;
 };
 
 // The test harness switch, not product copy.
@@ -207,6 +217,31 @@ test("a colleague's shared comment reads without controls; the reviewer's own ca
   expect(
     screen.getAllByRole("button", { name: messages.common.delete }),
   ).toHaveLength(1);
+});
+
+test("a comment a colleague shares appears while the claim is open", async () => {
+  const client = mount([]);
+  answers.push(
+    page([
+      comment({
+        id: "comment-colleague",
+        body: "The minutes disagree.",
+        mine: false,
+        visibility: "shared",
+      }),
+    ]),
+  );
+  applyWorkspaceRealtimeQueryActions(
+    client,
+    getWorkspaceRealtimeQueryActions(
+      resourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.LEGAL_READER_ANNOTATION),
+      { queryClient: client, workspaceId },
+    ),
+  );
+  expect(await screen.findByText("The minutes disagree.")).toBeTruthy();
+  expect(requests.map(({ method, path }) => ({ method, path }))).toEqual([
+    { method: "GET", path: commentsPath },
+  ]);
 });
 
 test("a refused creation preserves the draft through rollback and retry", async () => {
@@ -315,6 +350,13 @@ test("a reviewer adds, edits and deletes a comment on the selected claim", async
   answers.push(Response.json({ ok: true }));
   answers.push(page([]));
   fireEvent.click(screen.getByRole("button", { name: messages.common.delete }));
+  await screen.findByRole("alertdialog", {
+    name: messages.common.deleteCommentTitle,
+  });
+  expect(requests).toEqual([]);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.deleteComment }),
+  );
   await waitFor(() => expect(requests).toHaveLength(2));
   expect(requests.at(0)).toMatchObject({
     method: "DELETE",
@@ -323,6 +365,35 @@ test("a reviewer adds, edits and deletes a comment on the selected claim", async
   await waitFor(() =>
     expect(screen.getByText(messages.folio.comments.noComments)).toBeTruthy(),
   );
+});
+
+test("a comment whose delete failed is back in its place, with a message that says so", async () => {
+  const kept = comment({
+    id: "comment-kept",
+    body: "Ask for the minutes.",
+    mine: true,
+  });
+  mount([kept]);
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  const refused = Promise.withResolvers<Response>();
+  answers.push(refused.promise, page([kept]));
+
+  fireEvent.click(screen.getByRole("button", { name: messages.common.delete }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.deleteComment }),
+  );
+  await waitFor(() =>
+    expect(screen.getByText(messages.folio.comments.noComments)).toBeTruthy(),
+  );
+
+  refused.resolve(Response.json({ message: "Unavailable" }, { status: 503 }));
+  await waitFor(() =>
+    expect(screen.getByText("Ask for the minutes.")).toBeTruthy(),
+  );
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(toast.mock.calls).toMatchObject([
+    [{ title: messages.legalReader.annotations.deleteFailed }],
+  ]);
 });
 
 test("editing and sharing a private comment stores its words before sharing them", async () => {

@@ -82,7 +82,7 @@ export const PublicLawSearch = ({
 
   return (
     <Form
-      className="mx-auto max-w-2xl"
+      className="mx-auto max-w-2xl group-data-[law-list]/results:w-full group-data-[law-list]/results:max-w-none"
       density="compact"
       layout="inline"
       onSubmit={(event) => {
@@ -93,7 +93,7 @@ export const PublicLawSearch = ({
     >
       <Input
         aria-label={searchLabel}
-        className="h-11 min-h-11 min-w-64 flex-1"
+        className="h-11 min-h-11 min-w-64 flex-1 group-data-[law-list]/results:min-w-32"
         maxLength={maxLength}
         onChange={(event) => onQueryChange(event.currentTarget.value)}
         placeholder={placeholder}
@@ -141,7 +141,11 @@ export const PublicLawRefine = ({
 
   return (
     <CapabilityAction
-      action={{ capability: user === null ? null : "ai" }}
+      action={
+        user === null
+          ? { capability: null }
+          : { capability: "ai", actionKind: "case-law.search-refine" }
+      }
       surface="control"
     >
       {(capabilityProps) => (
@@ -208,7 +212,7 @@ export const PublicLawAskInChat = ({
 
   return (
     <CapabilityAction
-      action={{ capability: user === null ? null : "ai" }}
+      action={user === null ? { capability: null } : { capability: "chat" }}
       surface="control"
     >
       {(capabilityProps) => (

@@ -4,7 +4,9 @@ import type {
   AiCellSettlement,
   ApiFileSecurityRejectionDetails,
 } from "@stll/api-contract";
+import type { EmailFilingRefusal } from "@stll/api-contract/correspondence";
 import { DESKTOP_HANDOFF_FAILURE_REASONS } from "@stll/api-contract/desktop-handoff";
+import { DOCUMENT_REFERENCE_MAX_LENGTH } from "@stll/api-contract/document-reference";
 import type { DocumentTranslationSourceLanguageCode } from "@stll/api-contract/document-translation";
 
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
@@ -404,8 +406,13 @@ export const entityVersions = p.pgTable(
     workspaceId: safeWorkspaceId("workspace_id").notNull(),
     entityId: safeUuid<"entity">("entity_id").notNull(),
     versionNumber: p.integer("version_number").notNull().default(1),
+    /** Refusal for the projected email file in this version, cleared on a successful replay. */
+    emailFilingRefusal: jsonb("email_filing_refusal").$type<{
+      sourceFileId: string;
+      reason: EmailFilingRefusal;
+    }>(),
     /** Frozen human-readable reference (e.g. "2026/001/015.v3"). */
-    stamp: p.varchar("stamp", { length: 128 }),
+    stamp: p.varchar("stamp", { length: DOCUMENT_REFERENCE_MAX_LENGTH }),
     /** User-assigned workflow label (e.g. "Internal draft", "Final version"). */
     label: p.varchar("label", { length: 128 }),
     /** Free-text note describing this version. */
@@ -560,6 +567,26 @@ const DESKTOP_EDIT_FILE_TYPE_SQL_VALUES = sql.raw(
   DESKTOP_EDIT_FILE_TYPES.map((fileType) => `'${fileType}'`).join(", "),
 );
 
+/** A person a comment names, before any stored version holds the comment. */
+export type CommentMentionIntent = {
+  /**
+   * One request of the author, as a comment's number can be used again. The
+   * mention it brings about is stored under it, so it tells of one comment.
+   */
+  id: SafeId<"documentCommentMention">;
+  authorId: SafeId<"user">;
+  /** The comment's `w:id` in the document being edited. */
+  commentId: number;
+  /** The mention as the comment must write it: `@Name`. */
+  label: string;
+  userId: SafeId<"user">;
+  /**
+   * The name a shared edit writes its author's comments under, which tells
+   * them from a colleague's. Null in a draft only its author writes in.
+   */
+  writtenAs: string | null;
+};
+
 export type FolioCollabTokenPermissions = {
   canEdit: boolean;
 };
@@ -598,6 +625,10 @@ export const desktopEditSessions = p.pgTable(
       string[] | null
     >(),
     checkpointUpdatedAt: timestamptz("checkpoint_updated_at"),
+    /** People named in comments of this draft, told once a version holds them. */
+    commentMentionIntents: jsonb("comment_mention_intents").$type<
+      CommentMentionIntent[]
+    >(),
     sessionTokenHash: p.varchar("session_token_hash", { length: 64 }).notNull(),
     tokenExpiresAt: timestamptz("token_expires_at").notNull(),
     takeoverRequestedBy: p
@@ -634,6 +665,8 @@ export const desktopEditSessions = p.pgTable(
       .uniqueIndex("desktop_edit_sessions_open_uidx")
       .on(table.createdBy, table.entityId, table.propertyId)
       .where(sql`${table.status} = 'open'`),
+    // Closed sessions stay too, and an account's end reads them all.
+    p.index("desktop_edit_sessions_created_by_idx").on(table.createdBy),
     // Selects the oldest live session per entity for table/window reads.
     p
       .index("desktop_edit_sessions_live_entity_created_id_idx")
@@ -738,6 +771,7 @@ export const desktopEditHandoffs = p.pgTable(
     p
       .index("desktop_edit_handoffs_workspace_created_by_idx")
       .on(table.workspaceId, table.createdBy),
+    p.index("desktop_edit_handoffs_created_by_idx").on(table.createdBy),
     p.uniqueIndex("desktop_edit_handoffs_token_hash_uidx").on(table.tokenHash),
     p
       .foreignKey({
@@ -823,13 +857,19 @@ export const folioCollabRooms = p.pgTable(
     /** Persisted snapshot hash captured with this checkpoint, before any normalization. */
     docxCheckpointSnapshotSha256Hex: p.varchar(
       "docx_checkpoint_snapshot_sha256_hex",
-      { length: 64 },
+      {
+        length: 64,
+      },
     ),
     docxCheckpointSizeBytes: p.integer("docx_checkpoint_size_bytes"),
     docxCheckpointScanWarnings: jsonb("docx_checkpoint_scan_warnings").$type<
       string[] | null
     >(),
     docxCheckpointUpdatedAt: timestamptz("docx_checkpoint_updated_at"),
+    /** People named in comments of this room, told once a version holds them. */
+    commentMentionIntents: jsonb("comment_mention_intents").$type<
+      CommentMentionIntent[]
+    >(),
     seedState: p
       .text("seed_state", { enum: FOLIO_COLLAB_ROOM_SEED_STATES })
       .notNull()
@@ -854,6 +894,10 @@ export const folioCollabRooms = p.pgTable(
     p
       .uniqueIndex("folio_collab_rooms_target_uidx")
       .on(table.workspaceId, table.entityId, table.propertyId),
+    p
+      .index("folio_collab_rooms_seed_claimed_by_idx")
+      .on(table.seedClaimedBy)
+      .where(sql`${table.seedClaimedBy} IS NOT NULL`),
     p
       .uniqueIndex("folio_collab_rooms_id_workspace_uidx")
       .on(table.id, table.workspaceId),
@@ -1281,6 +1325,9 @@ export type PendingUploadPurposeData =
     }
   | {
       type: "entity_version";
+      expectedPropertyId?: SafeId<"property"> | undefined;
+      /** Captured at presign. A reservation from before version pinning must be restarted. */
+      expectedCurrentVersionId?: SafeId<"entityVersion">;
       entityId: SafeId<"entity">;
       /**
        * Final object id reserved by trusted server-side writers. Persisting it
@@ -1370,6 +1417,7 @@ export const pendingUploads = p.pgTable(
     p
       .index("pending_uploads_org_created_idx")
       .on(table.organizationId, table.createdAt),
+    p.index("pending_uploads_user_idx").on(table.userId),
     p
       .index("pending_uploads_buffer_intent_recovery_idx")
       .on(table.claimedAt, table.id)
@@ -1533,6 +1581,10 @@ export const bufferObjectCleanupIntents = p.pgTable(
       AND NOT EXISTS (
         SELECT 1 FROM agent_skill_resources r
         WHERE r.original_s3_key = ${table.objectKey}
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM agent_skill_draft_files d
+        WHERE d.original_s3_key = ${table.objectKey}
       )
     )`;
     // Internal library source writers reserve cleanup intents for

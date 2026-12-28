@@ -33,6 +33,7 @@ import {
 } from "@stll/ui/select";
 import { Skeleton } from "@stll/ui/skeleton";
 import { stellaToast } from "@stll/ui/toast";
+import { cn } from "@stll/ui/utils";
 
 import { AiRewriteControl } from "@/components/ai-rewrite-control";
 import Tooltip from "@/components/tooltip";
@@ -89,7 +90,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import type { Capability } from "@/lib/organization/feature-access/action-capabilities.logic";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { toSafeId } from "@/lib/safe-id";
 import type { PropertyDependency } from "@/lib/types";
@@ -133,7 +134,7 @@ const draftDependencies = (
   return dependencies;
 };
 
-type TriggerVariant = "icon" | "labelled" | "rail" | "none";
+type TriggerVariant = "icon" | "labelled" | "primary" | "rail" | "none";
 
 /**
  * Which set of columns the dialog adds to.
@@ -194,7 +195,7 @@ export const BulkAddColumns = ({
       <BulkTrigger triggerVariant={triggerVariant} />
       <DialogPopup className="sm:max-w-[640px]">
         {dialogOpen && (
-          <Suspense fallback={<BulkBodyFallback />}>
+          <Suspense fallback={<BulkBodyFallback target={target} />}>
             <BulkBody onClose={() => setDialogOpen(false)} target={target} />
           </Suspense>
         )}
@@ -207,7 +208,7 @@ type BulkTriggerProps = { triggerVariant: TriggerVariant };
 
 const BulkTrigger = ({ triggerVariant }: BulkTriggerProps) => {
   const t = useTranslations();
-  if (triggerVariant === "labelled") {
+  if (triggerVariant === "labelled" || triggerVariant === "primary") {
     return (
       <DialogTrigger
         render={
@@ -217,13 +218,20 @@ const BulkTrigger = ({ triggerVariant }: BulkTriggerProps) => {
             size="xs"
             title={t("workspaces.properties.newColumn")}
             type="button"
-            variant="muted"
+            variant={triggerVariant === "primary" ? "default" : "muted"}
             {...guideAnchor(GUIDE_ANCHORS.tabularReviewAddColumn)}
           />
         }
       >
         <PlusIcon className="size-3" />
-        <span className="hidden sm:inline">
+        <span
+          className={cn(
+            "hidden",
+            triggerVariant === "primary"
+              ? "@min-[44rem]/view-chrome:inline"
+              : "sm:inline",
+          )}
+        >
           {t("workspaces.properties.newColumn")}
         </span>
       </DialogTrigger>
@@ -278,12 +286,19 @@ const BulkTrigger = ({ triggerVariant }: BulkTriggerProps) => {
   return null;
 };
 
-const BulkBodyFallback = () => (
-  <div className="space-y-3 p-5">
-    <Skeleton className="h-5 w-24" />
-    <Skeleton className="h-32 w-full" />
-  </div>
-);
+const BulkBodyFallback = ({ target }: { target: AddColumnsTarget }) => {
+  const t = useTranslations();
+  const copy = columnDialogCopy(
+    target.kind === "organisation" ? target.mode : { type: "add" },
+  );
+  return (
+    <div className="space-y-3 p-5">
+      <DialogTitle className="sr-only">{t(copy.title)}</DialogTitle>
+      <Skeleton className="h-5 w-24" />
+      <Skeleton className="h-32 w-full" />
+    </div>
+  );
+};
 
 type BulkBodyProps = {
   target: AddColumnsTarget;
@@ -370,7 +385,8 @@ const useColumnDrafts = (defaultFileIds: string[], seed?: Draft) => {
 type BulkColumnsFormProps = React.PropsWithChildren<{
   canSubmit: boolean;
   submitDisabledReason: string | undefined;
-  capability: Capability | null;
+  /** What the submitted columns need before they can be saved. */
+  action: ActionDescriptor;
   mode: ColumnDialogMode;
   /** The matter's document-type gate; the organization's columns have none. */
   footerExtra?: React.ReactNode;
@@ -385,7 +401,7 @@ type BulkColumnsFormProps = React.PropsWithChildren<{
 const BulkColumnsForm = ({
   canSubmit,
   submitDisabledReason,
-  capability,
+  action,
   dirty,
   children,
   footerExtra,
@@ -428,7 +444,7 @@ const BulkColumnsForm = ({
           <DialogClose render={<Button size="sm" variant="ghost" />}>
             {t("common.cancel")}
           </DialogClose>
-          <CapabilityAction action={{ capability }} surface="control">
+          <CapabilityAction action={action} surface="control">
             {(capabilityProps) => (
               <Button
                 disabled={!canSubmit}
@@ -619,12 +635,10 @@ const PropertyColumnsBody = ({
 
   return (
     <BulkColumnsForm
-      capability={
-        validDrafts.some(
-          (draft) => propertyToolAction(draft.tool).capability === "ai",
-        )
-          ? "ai"
-          : null
+      action={
+        validDrafts
+          .map((draft) => propertyToolAction(draft.tool))
+          .find((action) => action.capability === "ai") ?? { capability: null }
       }
       dirty={isDirty || scopeDocType !== null}
       canSubmit={canSubmit}
@@ -648,7 +662,11 @@ const PropertyColumnsBody = ({
               }
               value={scopeDocType ?? SCOPE_ALL_VALUE}
             >
-              <SelectTrigger className="h-7 min-h-0 w-auto min-w-36" size="sm">
+              <SelectTrigger
+                aria-label={classifier.name}
+                className="h-7 min-h-0 w-auto min-w-36"
+                size="sm"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>
@@ -771,7 +789,7 @@ const QuestionColumnsBody = ({
 
   return (
     <BulkColumnsForm
-      capability="ai"
+      action={{ capability: "ai", actionKind: "case-law.research-answers" }}
       dirty={isDirty}
       canSubmit={canSubmit}
       submitDisabledReason={
@@ -958,6 +976,11 @@ const DraftCard = ({
     <div className={COMPOSER_CARD_CLASS}>
       <div className="flex items-center gap-2">
         <Input
+          aria-label={
+            isWorkspace
+              ? t("workspaces.properties.newColumnName")
+              : t("knowledge.playbooks.askQuestionLabel")
+          }
           autoComplete="off"
           autoFocus
           className="w-full"
@@ -1077,7 +1100,7 @@ const DraftCard = ({
         {...guideAnchor(GUIDE_ANCHORS.tabularReviewAnswerType, draft.id === 0)}
       >
         <TypeChipsRow
-          capability={propertyToolAction(draft.tool).capability}
+          action={propertyToolAction(draft.tool)}
           chipDefs={chipDefs}
           contentType={draft.contentType}
           {...(isWorkspace ? { manualChip } : {})}

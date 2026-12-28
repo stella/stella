@@ -96,6 +96,7 @@ const createMemory = createSafeRootHandler(
               content: sanitized.value,
               language: language ?? null,
               sourceDataWorkspaceIds: [],
+              sourceMessageId: null,
               source: "user",
               pinned: pinned ?? false,
             },

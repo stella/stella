@@ -9,7 +9,7 @@ import type { PGlite } from "@electric-sql/pglite";
  * the text, and preview passages cut before the bound — is the property here,
  * not the refusal itself.
  */
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -52,7 +52,9 @@ const BOUNDED_SIGNATURE = "case_law.search_index.tsvector_bounded";
 let client: PGlite;
 let db: ReturnType<typeof drizzle>;
 
-const resolveConfig: Parameters<typeof indexDecision>[2] = async () => ({
+const resolveConfig: NonNullable<
+  Parameters<typeof indexDecision>[2]
+>["resolveConfig"] = async () => ({
   regconfig: "simple",
   useUnaccent: false,
 });
@@ -114,33 +116,6 @@ beforeAll(async () => {
   await db
     .insert(caseLawSources)
     .values(caseLawSourceRow({ id: sourceId, name: "tsvector ceiling" }));
-  await db.insert(caseLawDecisions).values([
-    {
-      caseNumber: SHORT_DECISION.caseNumber,
-      country: "CZE",
-      court: SHORT_DECISION.court,
-      ecli: SHORT_DECISION.ecli,
-      fulltext: SHORT_DECISION.fulltext,
-      id: shortId,
-      language: "cs",
-      sourceId,
-    },
-    {
-      caseNumber: "30 Cdo 99/2020",
-      country: "CZE",
-      court: "Nejvyšší soud",
-      fulltext: OVERSIZED_FULLTEXT,
-      id: oversizedId,
-      language: "cs",
-      sourceId,
-    },
-  ]);
-  await db.insert(caseLawDecisionIdentifiers).values({
-    decisionId: shortId,
-    normalizedValue: SHORT_DECISION.identifier,
-    type: DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION,
-    value: SHORT_DECISION.identifier,
-  });
 }, DB_TEST_TIMEOUT_MS);
 
 afterAll(async () => {
@@ -148,10 +123,26 @@ afterAll(async () => {
 });
 
 test("a decision within the tsvector ceiling indexes its whole searchable text", async () => {
+  await db.insert(caseLawDecisions).values({
+    caseNumber: SHORT_DECISION.caseNumber,
+    country: "CZE",
+    court: SHORT_DECISION.court,
+    ecli: SHORT_DECISION.ecli,
+    fulltext: SHORT_DECISION.fulltext,
+    id: shortId,
+    language: "cs",
+    sourceId,
+  });
+  await db.insert(caseLawDecisionIdentifiers).values({
+    decisionId: shortId,
+    normalizedValue: SHORT_DECISION.identifier,
+    type: DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION,
+    value: SHORT_DECISION.identifier,
+  });
   const warn = spyOn(logger, "warn");
   try {
     expect(
-      Result.isOk(await indexDecision(shortId, scopedDb, resolveConfig)),
+      Result.isOk(await indexDecision(shortId, scopedDb, { resolveConfig })),
     ).toBe(true);
 
     const projection = (
@@ -173,10 +164,21 @@ test("a decision within the tsvector ceiling indexes its whole searchable text",
 test(
   "a decision whose text outgrows the tsvector ceiling is still indexed",
   async () => {
+    await db.insert(caseLawDecisions).values({
+      caseNumber: "30 Cdo 99/2020",
+      country: "CZE",
+      court: "Nejvyšší soud",
+      fulltext: OVERSIZED_FULLTEXT,
+      id: oversizedId,
+      language: "cs",
+      sourceId,
+    });
     const warn = spyOn(logger, "warn");
     try {
       expect(
-        Result.isOk(await indexDecision(oversizedId, scopedDb, resolveConfig)),
+        Result.isOk(
+          await indexDecision(oversizedId, scopedDb, { resolveConfig }),
+        ),
       ).toBe(true);
 
       const projection = (
@@ -226,9 +228,35 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
+test("the corpus engine neither reads nor writes the projection", async () => {
+  const dependencies = {
+    provider: "corpus-index",
+    resolveConfig: async () => panic("The search configuration was read"),
+  } satisfies Parameters<typeof indexDecision>[2];
+  const refusingDb: typeof scopedDb = async () =>
+    panic("The database was opened");
+
+  expect(
+    Result.isOk(await indexDecision(shortId, refusingDb, dependencies)),
+  ).toBe(true);
+  expect(
+    await backfillSearchIndex(refusingDb, 16, dependencies, async () =>
+      panic("The projection connection was opened"),
+    ),
+  ).toEqual({
+    found: 0,
+    indexed: 0,
+    parked: { type: "parked", count: 0 },
+  });
+});
+
 test(
   "the backfill finds stale text and missing preview passages once each",
   async () => {
+    const staleId = await seedRetryDecision("cs");
+    expect(
+      (await indexDecision(staleId, scopedDb, { resolveConfig })).isOk(),
+    ).toBe(true);
     const previewId = createSafeId<"caseLawDecision">();
     await db.insert(caseLawDecisions).values({
       caseNumber: "31 Cdo 100/2023",
@@ -240,13 +268,13 @@ test(
       sourceId,
     });
     expect(
-      Result.isOk(await indexDecision(previewId, scopedDb, resolveConfig)),
+      Result.isOk(await indexDecision(previewId, scopedDb, { resolveConfig })),
     ).toBe(true);
 
     await db
       .update(caseLawSearchDocuments)
       .set({ updatedAt: new Date("2000-01-01T00:00:00Z") })
-      .where(eq(caseLawSearchDocuments.decisionId, shortId));
+      .where(eq(caseLawSearchDocuments.decisionId, staleId));
     await db
       .delete(caseLawSearchDocumentPreviewPassages)
       .where(eq(caseLawSearchDocumentPreviewPassages.decisionId, previewId));
@@ -254,7 +282,7 @@ test(
     const result = await backfillSearchIndex(
       scopedDb,
       4,
-      resolveConfig,
+      { resolveConfig },
       withTestProjectionDb,
     );
     expect(result).toMatchObject({ found: 2, indexed: 2 });
@@ -308,7 +336,7 @@ test(
       const result = await backfillSearchIndex(
         scopedDb,
         32,
-        failingConfig,
+        { resolveConfig: failingConfig },
         withTestProjectionDb,
       );
 
@@ -331,6 +359,9 @@ test(
         ),
       ).toHaveLength(1);
     } finally {
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, [...indexable, failing]));
       error.mockRestore();
     }
   },
@@ -363,7 +394,7 @@ test(
         const result = await backfillSearchIndex(
           scopedDb,
           2,
-          failingConfig,
+          { resolveConfig: failingConfig },
           withTestProjectionDb,
         );
         const failure = (
@@ -415,7 +446,7 @@ test(
       const progressed = await backfillSearchIndex(
         scopedDb,
         2,
-        failingConfig,
+        { resolveConfig: failingConfig },
         withTestProjectionDb,
       );
       expect(progressed).toMatchObject({
@@ -437,7 +468,7 @@ test(
       const retried = await backfillSearchIndex(
         scopedDb,
         2,
-        failingConfig,
+        { resolveConfig: failingConfig },
         withTestProjectionDb,
       );
       const reset = (
@@ -539,7 +570,7 @@ test(
       const failed = await backfillSearchIndex(
         scopedDb,
         2,
-        failingConfig,
+        { resolveConfig: failingConfig },
         withTestProjectionDb,
       );
       expect(failed).toMatchObject({ found: 1, indexed: 0 });
@@ -555,7 +586,7 @@ test(
       await backfillSearchIndex(
         scopedDb,
         2,
-        failingConfig,
+        { resolveConfig: failingConfig },
         withTestProjectionDb,
       );
       expect(
@@ -582,7 +613,7 @@ test(
       const indexed = await backfillSearchIndex(
         scopedDb,
         2,
-        resolveConfig,
+        { resolveConfig },
         withTestProjectionDb,
       );
       expect(indexed).toMatchObject({ found: 1, indexed: 1 });
@@ -629,7 +660,7 @@ test("infrastructure timeouts cool down without consuming the row's retry budget
       const result = await backfillSearchIndex(
         scopedDb,
         2,
-        resolveConfig,
+        { resolveConfig },
         unavailable,
       );
       const marker = (
@@ -679,8 +710,8 @@ test("overlapping failures count one attempt in the same window", async () => {
   };
   try {
     const results = await Promise.all([
-      backfillSearchIndex(scopedDb, 2, resolveConfig, failTogether),
-      backfillSearchIndex(scopedDb, 2, resolveConfig, failTogether),
+      backfillSearchIndex(scopedDb, 2, { resolveConfig }, failTogether),
+      backfillSearchIndex(scopedDb, 2, { resolveConfig }, failTogether),
     ]);
     expect(arrivals).toBe(2);
     expect(results.map(({ found }) => found)).toEqual([1, 1]);
@@ -706,7 +737,7 @@ test("a parked row becomes eligible after its expiry and restarts at one attempt
     throw new Error("row-specific failure");
   };
   try {
-    await backfillSearchIndex(scopedDb, 2, resolveConfig, fail);
+    await backfillSearchIndex(scopedDb, 2, { resolveConfig }, fail);
     await db
       .update(caseLawSearchBackfillFailures)
       .set({
@@ -717,7 +748,7 @@ test("a parked row becomes eligible after its expiry and restarts at one attempt
       })
       .where(eq(caseLawSearchBackfillFailures.decisionId, decisionId));
     expect(
-      (await backfillSearchIndex(scopedDb, 2, resolveConfig, fail)).found,
+      (await backfillSearchIndex(scopedDb, 2, { resolveConfig }, fail)).found,
     ).toBe(1);
     const marker = (
       await db
@@ -740,7 +771,7 @@ test("a failed stale candidate cools down and a changed source cannot leave a ma
   const decisionId = await seedRetryDecision("cs");
   try {
     expect(
-      Result.isOk(await indexDecision(decisionId, scopedDb, resolveConfig)),
+      Result.isOk(await indexDecision(decisionId, scopedDb, { resolveConfig })),
     ).toBe(true);
     await db
       .update(caseLawDecisions)
@@ -752,10 +783,10 @@ test("a failed stale candidate cools down and a changed source cannot leave a ma
       throw new Error("stale row failure");
     };
     expect(
-      (await backfillSearchIndex(scopedDb, 2, resolveConfig, fail)).found,
+      (await backfillSearchIndex(scopedDb, 2, { resolveConfig }, fail)).found,
     ).toBe(1);
     expect(
-      (await backfillSearchIndex(scopedDb, 2, resolveConfig, fail)).found,
+      (await backfillSearchIndex(scopedDb, 2, { resolveConfig }, fail)).found,
     ).toBe(0);
 
     await db
@@ -775,7 +806,7 @@ test("a failed stale candidate cools down and a changed source cannot leave a ma
         await backfillSearchIndex(
           scopedDb,
           2,
-          resolveConfig,
+          { resolveConfig },
           changeBeforeFailure,
         )
       ).found,
@@ -799,14 +830,20 @@ test("a success before failure recording leaves no orphan retry marker", async (
     Parameters<typeof backfillSearchIndex>[3]
   > = async () => {
     expect(
-      Result.isOk(await indexDecision(decisionId, scopedDb, resolveConfig)),
+      Result.isOk(await indexDecision(decisionId, scopedDb, { resolveConfig })),
     ).toBe(true);
     throw new Error("late failure from overlapping worker");
   };
   try {
     expect(
-      (await backfillSearchIndex(scopedDb, 2, resolveConfig, succeedThenFail))
-        .found,
+      (
+        await backfillSearchIndex(
+          scopedDb,
+          2,
+          { resolveConfig },
+          succeedThenFail,
+        )
+      ).found,
     ).toBe(1);
     expect(
       await db
@@ -829,7 +866,7 @@ test("removal clears markers and unpublished decisions do not inflate parked cou
     throw new Error("row-specific failure");
   };
   try {
-    await backfillSearchIndex(scopedDb, 2, resolveConfig, fail);
+    await backfillSearchIndex(scopedDb, 2, { resolveConfig }, fail);
     await removeDecisionFromIndex(decisionId, scopedDb);
     expect(
       await db
@@ -838,7 +875,7 @@ test("removal clears markers and unpublished decisions do not inflate parked cou
         .where(eq(caseLawSearchBackfillFailures.decisionId, decisionId)),
     ).toEqual([]);
 
-    await backfillSearchIndex(scopedDb, 2, resolveConfig, fail);
+    await backfillSearchIndex(scopedDb, 2, { resolveConfig }, fail);
     await db
       .update(caseLawSearchBackfillFailures)
       .set({
@@ -896,7 +933,7 @@ test("removal clears markers and unpublished decisions do not inflate parked cou
       })
       .where(eq(caseLawDecisions.id, decisionId));
     expect(
-      Result.isOk(await indexDecision(decisionId, scopedDb, resolveConfig)),
+      Result.isOk(await indexDecision(decisionId, scopedDb, { resolveConfig })),
     ).toBe(true);
     expect(
       await db
@@ -926,7 +963,8 @@ test("the ingestion role can record retry state while stella cannot read it", as
   };
   try {
     expect(
-      (await backfillSearchIndex(ingestionDb, 2, resolveConfig, fail)).found,
+      (await backfillSearchIndex(ingestionDb, 2, { resolveConfig }, fail))
+        .found,
     ).toBe(1);
     expect(
       await db
@@ -949,3 +987,36 @@ test("the ingestion role can record retry state while stella cannot read it", as
       .where(eq(caseLawDecisions.id, decisionId));
   }
 });
+
+test.each([
+  "case_law_search_documents",
+  "case_law_search_document_preview_passages",
+])(
+  "a refusal in %s rolls back the projection and skips the item",
+  async (table) => {
+    const id = await seedRetryDecision("cs");
+    await client.exec(`
+    CREATE FUNCTION pg_temp.refuse_projection() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'Projection unavailable' USING ERRCODE = 'CL001'; END $$;
+    CREATE TRIGGER refuse_projection AFTER INSERT ON ${table}
+      FOR EACH ROW WHEN (NEW.decision_id = '${id}')
+      EXECUTE FUNCTION pg_temp.refuse_projection();
+  `);
+    try {
+      expect(
+        (await indexDecision(id, scopedDb, { resolveConfig })).isOk(),
+      ).toBe(true);
+      expect(
+        await db
+          .select()
+          .from(caseLawSearchDocuments)
+          .where(eq(caseLawSearchDocuments.decisionId, id)),
+      ).toEqual([]);
+    } finally {
+      await client.exec(
+        `DROP TRIGGER refuse_projection ON ${table}; DROP FUNCTION pg_temp.refuse_projection()`,
+      );
+      await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, id));
+    }
+  },
+);

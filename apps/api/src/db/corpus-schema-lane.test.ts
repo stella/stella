@@ -1,17 +1,12 @@
 import { Panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import nodePath from "node:path";
 
 import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 
 import {
   CORPUS_SCHEMA_LANE,
-  CORPUS_SCHEMA_LANE_LOCK_SQL,
-  CORPUS_SCHEMA_LANE_LOCK_STATEMENTS,
   CORPUS_SCHEMA_LANE_RETRY_MS,
   CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL,
-  CORPUS_SCHEMA_LANE_UNLOCK_SQL,
   CorpusSchemaLaneUnavailableError,
   isCorpusSchemaLaneGranted,
   runUnderCorpusSchemaLane,
@@ -22,16 +17,11 @@ test("the schema lane is its own key, apart from the operator lane", () => {
   expect(CORPUS_SCHEMA_LANE.lane).not.toBe(CASE_LAW_MAINTENANCE_LANE.lane);
 });
 
-test("the shared side is a transaction-scoped try and the exclusive side is a session pair", () => {
-  const key = `hashtext('${CORPUS_SCHEMA_LANE.domain}'), hashtext('${CORPUS_SCHEMA_LANE.lane}')`;
-  // A try, never a wait: a transaction blocked on the lane would hold a
-  // snapshot that a concurrent index build in the upgrade waits on.
-  expect(CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL).toBe(
-    `SELECT pg_try_advisory_xact_lock_shared(${key}) AS "granted"`,
-  );
-  expect(CORPUS_SCHEMA_LANE_LOCK_SQL).toBe(`SELECT pg_advisory_lock(${key})`);
-  expect(CORPUS_SCHEMA_LANE_UNLOCK_SQL).toBe(
-    `SELECT pg_advisory_unlock(${key})`,
+// Read as text: only a second session shows a wait, and the suite that opens
+// one (`corpus-schema-lane.postgres.test.ts`) needs a real server.
+test("a batch tries the lane and never waits for it inside its transaction", () => {
+  expect(CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL).toStartWith(
+    "SELECT pg_try_advisory_xact_lock_shared(",
   );
 });
 
@@ -159,61 +149,6 @@ test("a budget that is not a multiple of the retry pause is honoured exactly", a
     .catch((error: unknown) => error);
   expect(rejection).toMatchObject({ waitedMs: 300 });
   expect(refused.attempts.filter((step) => step === "begin")).toHaveLength(3);
-});
-
-test("the exclusive wait runs with both timeouts off and restores them once held", () => {
-  const { lift, lock, restore } = CORPUS_SCHEMA_LANE_LOCK_STATEMENTS;
-  expect(lift).toEqual([
-    "SET statement_timeout = '0'",
-    "SET lock_timeout = '0'",
-  ]);
-  expect(lock).toBe(CORPUS_SCHEMA_LANE_LOCK_SQL);
-  expect(restore).toEqual(["RESET statement_timeout", "RESET lock_timeout"]);
-});
-
-// The entrypoint delegates to the runner, which owns migration SQL and the
-// lane's session lock. Pin the ordering and ensure release stays in finally.
-test("the migration runner takes the lane before SQL and releases it in finally", () => {
-  const source = readFileSync(
-    nodePath.resolve(import.meta.dir, "migration-runner.ts"),
-    "utf-8",
-  );
-  const expectSourceOrder = (needles: readonly string[]) => {
-    const positions = needles.map((needle) => {
-      const at = source.indexOf(needle);
-      expect(at, needle).toBeGreaterThan(-1);
-      return at;
-    });
-    expect(positions).toEqual([...positions].toSorted((a, b) => a - b));
-  };
-
-  expectSourceOrder([
-    "CORPUS_SCHEMA_LANE_LOCK_STATEMENTS;",
-    "for (const statement of lift) {",
-    "await connection.unsafe(lock);",
-    "onLaneAcquired();",
-    "for (const statement of restore) {",
-  ]);
-  expectSourceOrder(["onLaneAcquired: () => {", "laneHeld = true;"]);
-  expect(source).not.toContain("CORPUS_SCHEMA_LANE_LOCK_SQL");
-
-  const migrationAt = source.indexOf(
-    "await reportSchemaStep({",
-    source.indexOf("laneHeld = true;"),
-  );
-  expect(migrationAt).toBeGreaterThan(-1);
-  const errorRethrowAt = source.indexOf("throw error;", migrationAt);
-  const finallyAt = source.indexOf("} finally {", errorRethrowAt);
-  expect(errorRethrowAt).toBeGreaterThan(migrationAt);
-
-  expect(finallyAt).toBeGreaterThan(migrationAt);
-  expect(finallyAt).toBeGreaterThan(errorRethrowAt);
-  expect(source.slice(finallyAt)).toContain(
-    "if (migrationSessionCanUnlock(laneHeld, session.state)) {",
-  );
-  expect(source.slice(finallyAt)).toContain(
-    "await connection.unsafe(CORPUS_SCHEMA_LANE_UNLOCK_SQL);",
-  );
 });
 
 test("schema-lane budgets include time spent acquiring a transaction", async () => {

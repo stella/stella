@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -10,8 +11,10 @@ import {
 import {
   type LocatedGazetteCitation,
   locateGazetteCitations,
+  locateNumberedProvisions,
   PROVISION_CITATION_GRAMMARS,
 } from "./provision-citation-grammars";
+import { ADMITTED_PROVISION_PROFILES } from "./provision-citation-profiles";
 
 const czech = PROVISION_CITATION_GRAMMARS.CZE;
 const whitespace = fc.constantFrom(" ", "  ", "\t", "\n", "\u00a0", "\u202f");
@@ -93,6 +96,101 @@ const hostileText = fc.oneof(
         `${`§${gap}${number},${gap}`.repeat(count)}${closed ? "1 s. ř. s." : "odst."}`,
     ),
 );
+
+/** One more item of a list: what it prints, and how it is joined. */
+const listItem = (joints: readonly string[]) =>
+  fc.record({
+    joint: fc.constantFrom(...joints),
+    kind: fc.constantFrom("section", "subsection", "bare"),
+    subsection: fc.option(fc.integer({ min: 1, max: 9 }), { nil: null }),
+    value: fc.integer({ min: 1, max: 99 }),
+  });
+
+/**
+ * A printed list with the text and the anchor of each item. A bare number
+ * counts what the item before it counts; a range runs up.
+ */
+const numberedList = fc
+  .constantFrom("CZE" as const, "SVK" as const)
+  .chain((jurisdiction) => {
+    const {
+      actLeadIns,
+      citationTerms: { section: sign, subsection: term },
+      collections,
+      enumerationConnectors,
+      rangeConnectors,
+    } = ADMITTED_PROVISION_PROFILES[jurisdiction];
+    const grammar = PROVISION_CITATION_GRAMMARS[jurisdiction];
+    const ranges = ["–", "-", ...rangeConnectors.map((word) => ` ${word} `)];
+    const joints = [
+      ", ",
+      ...enumerationConnectors.map((word) => ` ${word} `),
+      ...ranges,
+    ];
+    return fc
+      .record({
+        first: listItem(joints),
+        rest: fc.array(listItem(joints), { maxLength: 6 }),
+        leadIn: fc.constantFrom(...actLeadIns),
+        number: fc.integer({ min: 1, max: 999 }),
+        collection: fc.constantFrom(
+          ...collections
+            .filter(({ canonical }) => ["Sb.", "Z. z."].includes(canonical))
+            .flatMap(({ spellings }) => spellings),
+        ),
+      })
+      .map(({ first, rest, leadIn, number, collection }) => {
+        let section = first.value;
+        let subsection = first.subsection;
+        const anchorOf = () => {
+          const reference = grammar.parseReference(
+            `${sign} ${String(section)}${subsection === null ? "" : ` ${term} ${String(subsection)}`}`,
+          );
+          return reference === null
+            ? panic("The grammar does not read its own reference")
+            : grammar.anchor(reference);
+        };
+        const printedSection = () =>
+          `${sign} ${String(section)}${subsection === null ? "" : ` ${term} ${String(subsection)}`}`;
+        const items = [
+          { joint: "", printed: printedSection(), anchor: anchorOf() },
+        ];
+        for (const { joint, kind, subsection: deeper, value } of rest) {
+          const isRange = ranges.includes(joint);
+          const isDeeper =
+            joint === ", " && kind === "subsection" && subsection === null;
+          if (kind === "section" || (kind === "bare" && subsection === null)) {
+            section = isRange ? section + value : value;
+            subsection = kind === "section" ? deeper : null;
+          } else {
+            subsection = isRange ? (subsection ?? 0) + value : value;
+          }
+          const bare = String(subsection ?? section);
+          const printed = {
+            section: printedSection(),
+            subsection: `${term} ${bare}`,
+            bare,
+          }[kind];
+          // A comma before a deeper level goes on with the same provision.
+          const parent = isDeeper ? items.pop() : undefined;
+          items.push(
+            parent === undefined
+              ? { joint, printed, anchor: anchorOf() }
+              : {
+                  joint: parent.joint,
+                  printed: `${parent.printed}${joint}${printed}`,
+                  anchor: anchorOf(),
+                },
+          );
+        }
+        return {
+          jurisdiction,
+          items,
+          text: items.map(({ joint, printed }) => joint + printed).join(""),
+          act: `${leadIn} č. ${String(number)}/2090 ${collection}`,
+        };
+      });
+  });
 
 type Span = { start: number; end: number };
 
@@ -214,6 +312,76 @@ describe("provision citation grammar properties", () => {
   );
 
   test(
+    "provision list before an act number gives each printed item that act",
+    () => {
+      assertProperty(
+        "provision list before an act number gives each printed item that act",
+        fc.property(
+          numberedList,
+          safePrefix,
+          hostileText,
+          ({ jurisdiction, items, text: list, act }, prefix, suffix) => {
+            const text = `${prefix}${list} ${act}; ${suffix}`;
+            const [first] = locateNumberedProvisions(text);
+            expect(first?.act).toEqual(
+              PROVISION_CITATION_GRAMMARS[jurisdiction]
+                .locateGazetteCitations(text)
+                .at(0),
+            );
+            expect(
+              first?.provisions.map(({ start, end, anchor }) => ({
+                printed: text.slice(start, end),
+                anchor,
+              })),
+            ).toEqual(
+              items.map(({ printed, anchor }) => ({ printed, anchor })),
+            );
+            expect(first?.provisions.at(0)?.start).toBe(prefix.length);
+          },
+        ),
+        { seed: propertySeed() },
+      );
+    },
+    propertyTestTimeout(10_000),
+  );
+
+  test(
+    "provision list gives its act nothing printed past a break",
+    () => {
+      assertProperty(
+        "provision list gives its act nothing printed past a break",
+        fc.property(
+          numberedList,
+          numberedList,
+          fc.constantFrom(
+            ". ",
+            "; ",
+            ": ",
+            " (",
+            " OSŘ, ",
+            " podle ",
+            " a podle ",
+          ),
+          (before, list, breaker) => {
+            const open = `${before.text}${breaker}`;
+            const located = locateNumberedProvisions(
+              `${open}${list.text} ${list.act}`,
+            );
+            expect(located).toHaveLength(1);
+            expect(located.at(0)?.provisions.at(0)?.start).toBe(open.length);
+            // Neither does an act that only follows in the sentence.
+            expect(
+              locateNumberedProvisions(`${list.text}${breaker}${list.act}`),
+            ).toEqual([]);
+          },
+        ),
+        { seed: propertySeed() },
+      );
+    },
+    propertyTestTimeout(10_000),
+  );
+
+  test(
     "adversarial text preserves bounded spans and prefix offset shifts within a runtime bound",
     () => {
       assertProperty(
@@ -223,6 +391,12 @@ describe("provision citation grammar properties", () => {
           const gazettes = locateGazetteCitations(text);
           expectSpans(text, provisions);
           expectSpans(text, gazettes);
+          expectSpans(
+            text,
+            czech
+              .locateNumberedProvisions(text)
+              .flatMap(({ provisions: listed }) => listed),
+          );
           const shiftedProvisions = [];
           for (const citation of provisions) {
             shiftedProvisions.push({

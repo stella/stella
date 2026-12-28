@@ -342,13 +342,14 @@ export const waiverEntryFields = (
       }
       return { expiresAt: match.expiresAt, call: semanticTree(ast, call) };
     }
-    case "guard-rollout": {
-      // One rollout per JSON file; the parsed file is the entry.
+    case "guard-rollout":
+    case "journey-exception": {
+      // One entry per JSON file; the parsed file is the entry.
       const parsed: unknown = Result.try(() => JSON.parse(source)).unwrapOr(
         undefined,
       );
       if (typeof parsed !== "object" || parsed === null || !("id" in parsed)) {
-        return panic(`Invalid guard rollout: ${entry.source}`);
+        return panic(`Invalid ${entry.kind}: ${entry.source}`);
       }
       return parsed.id === entry.id ? parsed : undefined;
     }

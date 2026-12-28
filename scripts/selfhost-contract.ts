@@ -16,6 +16,16 @@ export const SELFHOST_APPLICATION_IMAGE_EXPRESSION = `\${${SELFHOST_COMPOSE_ENV.
 export const SELFHOST_GOTENBERG_IMAGE =
   "gotenberg/gotenberg:9.16.0@sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d";
 
+export const GOTENBERG_NETWORK_ENV = {
+  API_DISABLE_DOWNLOAD_FROM: "true",
+  WEBHOOK_DISABLE: "true",
+  CHROMIUM_DENY_PRIVATE_IPS: "true",
+  CHROMIUM_DENY_PUBLIC_IPS: "true",
+  LIBREOFFICE_DENY_PRIVATE_IPS: "true",
+  LIBREOFFICE_DENY_PUBLIC_IPS: "true",
+  LIBREOFFICE_DENY_LIST: "(?i)^https?://",
+} as const;
+
 export const SELFHOST_SERVICE = {
   api: "api",
   documentProcessingWorker: "document-processing-worker",
@@ -173,13 +183,9 @@ ${WORKER_READINESS_COMPOSE}
     image: ${SELFHOST_GOTENBERG_IMAGE}
     environment:
       API_ENABLE_BASIC_AUTH: "true"
-      API_DISABLE_DOWNLOAD_FROM: "true"
-      WEBHOOK_DISABLE: "true"
-      CHROMIUM_DENY_PRIVATE_IPS: "true"
-      CHROMIUM_DENY_PUBLIC_IPS: "true"
-      LIBREOFFICE_DENY_PRIVATE_IPS: "true"
-      LIBREOFFICE_DENY_PUBLIC_IPS: "true"
-      LIBREOFFICE_DENY_LIST: "(?i)^https?://"
+${Object.entries(GOTENBERG_NETWORK_ENV)
+  .map(([key, value]) => `      ${key}: ${JSON.stringify(value)}`)
+  .join("\n")}
       GOTENBERG_API_BASIC_AUTH_USERNAME: \${${SELFHOST_COMPOSE_ENV.gotenbergUsername}:?set ${SELFHOST_COMPOSE_ENV.gotenbergUsername} in ${SELFHOST_ENV_PATH}}
       GOTENBERG_API_BASIC_AUTH_PASSWORD: \${${SELFHOST_COMPOSE_ENV.gotenbergPassword}:?set ${SELFHOST_COMPOSE_ENV.gotenbergPassword} in ${SELFHOST_ENV_PATH}}
     healthcheck:

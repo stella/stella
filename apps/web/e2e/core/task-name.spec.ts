@@ -1,5 +1,6 @@
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiGet, apiPut } from "../helpers/api";
+import { apiGet, apiWrite } from "../helpers/api";
+import { matterAgenda } from "../helpers/matter-page";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -14,18 +15,14 @@ test(
       const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
       const original = "Review the agreement";
       const edited = "Review the agreement before signing";
-      const task = await apiPut<ApiOk<"v1/tasks/:workspaceId", "put">>(
-        request,
-        `/tasks/${workspace.id}`,
-        { name: original },
-      );
-      await page.goto(`/workspaces/${workspace.id}`, { waitUntil: "commit" });
-      const upcoming = page.locator("section").filter({
-        has: page.getByRole("heading", {
-          name: "Upcoming agenda",
-          exact: true,
-        }),
+      const task = await apiWrite(request, {
+        method: "put",
+        path: "v1/tasks/:workspaceId",
+        params: { workspaceId: workspace.id },
+        body: { name: original },
       });
+      await page.goto(`/workspaces/${workspace.id}`, { waitUntil: "commit" });
+      const upcoming = matterAgenda(page);
       const pane = page.locator('[data-slot="inspector-dock-pane"]');
       const title = pane.locator('[data-slot="inspector-title"]');
       await upcoming

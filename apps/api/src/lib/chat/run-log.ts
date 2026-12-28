@@ -1,11 +1,12 @@
 import { EventType, uiMessagesToWire } from "@tanstack/ai";
 import type { StreamChunk, StreamDurability, UIMessage } from "@tanstack/ai";
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, eq, gt, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 
 import type { ChatTurnTiming } from "@stll/api-contract/chat";
 import { Temporal } from "@stll/time";
 
+import { lifecycleIs, lifecycleIsNot } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -1306,7 +1307,7 @@ const holdsRunLogFence = async ({
         eq(chatTurns.organizationId, organizationId),
         eq(chatTurns.runId, runId),
         eq(chatTurns.executionId, execution.executionId),
-        eq(chatTurns.status, "running"),
+        lifecycleIs(chatTurns.status, "running"),
       ),
     )
     .for("update")
@@ -1686,7 +1687,12 @@ export const sweepClosedChatRunLogs = async (db: SchedulerRunLogDb) =>
           eq(chatTurns.organizationId, chatRunLogs.organizationId),
         ),
       )
-      .where(and(isNull(chatRunLogs.closedAt), ne(chatTurns.status, "running")))
+      .where(
+        and(
+          isNull(chatRunLogs.closedAt),
+          lifecycleIsNot(chatTurns.status, "running"),
+        ),
+      )
       .orderBy(
         asc(chatRunLogs.createdAt),
         asc(chatRunLogs.organizationId),

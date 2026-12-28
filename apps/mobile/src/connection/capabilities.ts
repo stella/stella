@@ -1,5 +1,8 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
+
+import { SIGN_IN_OPTIONS } from "@stll/api-contract/sign-in-options";
+import type { SignInOption } from "@stll/api-contract/sign-in-options";
 
 import { fetchWithTimeout } from "./http";
 import type { Fetch } from "./http";
@@ -26,26 +29,54 @@ export type ServerAuthCapabilitiesOutcome =
   | { readonly status: "loaded"; readonly capabilities: ServerAuthCapabilities }
   | { readonly status: "unavailable" };
 
-export type MobileSignInProvider =
-  keyof ServerAuthCapabilities["social"] | "email" | "sso";
+const isOffered = (
+  option: SignInOption,
+  { emailOtp, localPassword, social }: ServerAuthCapabilities,
+) => {
+  switch (option) {
+    case "sso":
+      // The web page it opens asks for the work email and leads back to the
+      // other options.
+      return true;
+    case "email":
+      return emailOtp || localPassword;
+    case "apple":
+    case "google":
+    case "microsoft":
+      return social[option];
+    default:
+      option satisfies never;
+      return panic("Unknown sign-in option");
+  }
+};
 
-// The schema orders social buttons, with Apple first when available.
-const SOCIAL_PROVIDERS = v.keyof(authCapabilitiesSchema.entries.social).options;
-
+/** What the server offers, in the order every surface shows it: the first
+ *  is the screen's main action. */
 export const directProvidersFor = (
   capabilities: ServerAuthCapabilities | null,
-): MobileSignInProvider[] => {
-  if (capabilities === null) {
-    return [];
-  }
-  const providers: MobileSignInProvider[] = SOCIAL_PROVIDERS.filter(
-    (provider) => capabilities.social[provider],
+): SignInOption[] =>
+  capabilities === null
+    ? []
+    : SIGN_IN_OPTIONS.filter((option) => isOffered(option, capabilities));
+
+/** From this width on, a tablet's, three names stand side by side. */
+const THREE_COLUMNS_FROM_WIDTH = 600;
+
+/**
+ * The rows the quieter options stand in: two to a row, or three where the
+ * screen is wide enough, and what is left over has a row of its own, so no
+ * row ends in a hole. Rows follow from the count and the screen alone; a
+ * name's length changes nothing.
+ */
+export const quietSignInRows = (
+  options: readonly SignInOption[],
+  screenWidth: number,
+): SignInOption[][] => {
+  const columns =
+    options.length === 3 && screenWidth >= THREE_COLUMNS_FROM_WIDTH ? 3 : 2;
+  return Array.from({ length: Math.ceil(options.length / columns) }, (_, row) =>
+    options.slice(row * columns, (row + 1) * columns),
   );
-  if (capabilities.emailOtp || capabilities.localPassword) {
-    providers.push("email");
-  }
-  providers.push("sso");
-  return providers;
 };
 
 /**

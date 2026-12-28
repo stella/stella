@@ -8,11 +8,13 @@ import {
   keyboardTimerActionSchemaFor,
 } from "@stll/api-contract/timer-activity";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   BILLING_STATUS,
   TIME_ENTRY_SOURCE,
   timeEntries,
+  timeTimerConfirmations,
   timeTimers,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -22,7 +24,7 @@ import { announceTimerChange } from "@/api/lib/billing/timer-changes";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { readLeading } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   UnbackedProjectionKeys,
@@ -54,6 +56,10 @@ export const ownedTimers = ({ organizationId, userId }: TimerOwner) =>
     eq(timeTimers.organizationId, organizationId),
     eq(timeTimers.userId, userId),
   );
+
+/** The owner's running timer; at most one runs at a time. */
+export const runningTimers = (owner: TimerOwner) =>
+  and(ownedTimers(owner), lifecycleIs(timeTimers.state, "running"));
 
 export const timerNotFound = (caller: "owner" | "admin" = "owner") =>
   new HandlerError({
@@ -200,7 +206,7 @@ const changeLockedTimerState = async ({
         status: 409,
         code: "timer_original_entry_changed",
         message: "The original timer entry has changed",
-        hint: "The entry this timer runs on was submitted or approved. Confirm or discard the timer instead of resuming it.",
+        hint: "The entry this timer runs on was submitted or approved. Review that entry, then discard the timer.",
       }),
     );
   }
@@ -269,7 +275,7 @@ export const pauseRunningTimers = async ({
       lastResumedAt: null,
       updatedAt: now,
     })
-    .where(and(ownedTimers(owner), eq(timeTimers.state, "running")))
+    .where(runningTimers(owner))
     .returning();
   if (paused.length === 0) {
     return;
@@ -284,6 +290,51 @@ export const pauseRunningTimers = async ({
       changes: { state: { old: "running", new: "paused" } },
     })),
   );
+};
+
+type ConsumeTimerOptions = {
+  tx: Transaction;
+  owner: TimerOwner;
+  timer: Pick<typeof timeTimers.$inferSelect, "id" | "workspaceId">;
+  entryId: SafeId<"timeEntry">;
+  recordAuditEvent: AuditRecorder;
+  /** What the event says besides the entry. */
+  changes?: Record<string, { old: unknown; new: unknown }>;
+  metadata?: Record<string, unknown>;
+};
+
+/**
+ * Ends a timer whose time is in an entry now, unless it is gone already. The
+ * receipt has the timer's id as its key, so one timer becomes one entry.
+ */
+export const consumeTimer = async ({
+  tx,
+  owner,
+  timer,
+  entryId,
+  recordAuditEvent,
+  changes,
+  metadata,
+}: ConsumeTimerOptions): Promise<boolean> => {
+  await tx
+    .insert(timeTimerConfirmations)
+    .values({ ...owner, timerId: timer.id, timeEntryId: entryId });
+  const deleted = await tx
+    .delete(timeTimers)
+    .where(and(ownedTimers(owner), eq(timeTimers.id, timer.id)))
+    .returning({ id: timeTimers.id });
+  if (deleted.length !== 1) {
+    return false;
+  }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.DELETE,
+    resourceType: AUDIT_RESOURCE_TYPE.TIME_TIMER,
+    resourceId: timer.id,
+    workspaceId: timer.workspaceId,
+    changes: { confirmedEntryId: { old: null, new: entryId }, ...changes },
+    ...(metadata && { metadata }),
+  });
+  return true;
 };
 
 type DeleteLegacyTimerDraftOptions = {
@@ -313,7 +364,7 @@ export const deleteLegacyTimerDraft = async ({
         eq(timeEntries.id, entry.id),
         eq(timeEntries.organizationId, owner.organizationId),
         eq(timeEntries.userId, owner.userId),
-        eq(timeEntries.status, BILLING_STATUS.DRAFT),
+        lifecycleIs(timeEntries.status, BILLING_STATUS.DRAFT),
         eq(timeEntries.source, TIME_ENTRY_SOURCE.TIMER),
       ),
     )
@@ -391,7 +442,7 @@ export async function* quickOwnedTimer({
       await lockTimerOwner(tx, owner);
       // One running timer, then the keyboard's previous timer. A second
       // paused row is sufficient to detect an ambiguous choice.
-      const { rows } = await readCapped(
+      const rows = await readLeading(
         tx
           .select({ id: timeTimers.id, state: timeTimers.state })
           .from(timeTimers)

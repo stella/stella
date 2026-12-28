@@ -15,11 +15,13 @@
  */
 
 import type { Block } from "@stll/legal-ast/document-ast";
+import { blockGaps } from "@stll/legal-ast/text-gap";
 
 // Anchored plain text (`[anchor] text`) is what the decision section already
 // puts in front of the model, and the anchor is what the model quotes a
 // passage back by. Corpus-neutral despite the name.
 import { formatDecisionForPrompt } from "@/api/lib/case-law/analysis-prompt";
+import { servedBlockText } from "@/api/lib/legal-search/statute-text-gaps";
 
 type SelectedStatuteProvision = {
   /** The provision's own anchor, from the heading that opens it. */
@@ -43,6 +45,8 @@ export type StatuteProvisionSelection = {
   /** Something was left out or cut: the model is not reading the whole act. */
   partial: boolean;
   omittedProvisionCount: number;
+  /** Places where the source's words are missing: in `text`, or outside it. */
+  textGaps: { here: number; elsewhere: number };
 };
 
 type StatuteProvisionSelectionOptions = {
@@ -55,21 +59,29 @@ type StatuteProvisionSelectionOptions = {
 
 const PROVISION_SEPARATOR = "\n\n";
 
+type RenderedPassage = {
+  text: string;
+  gaps: number;
+};
+
 type StatuteProvisionGroup = {
   anchorId: string;
   /** Anchors of every block filed here, so a mark can find its provision. */
   blockAnchorIds: readonly string[];
   /** One rendered block each: the unit a clip is allowed to cut at. */
-  passages: readonly string[];
+  passages: readonly RenderedPassage[];
 };
 
-const joinPassages = (passages: readonly string[]): string =>
-  passages.join(PROVISION_SEPARATOR);
+const joinPassages = (passages: readonly RenderedPassage[]): string =>
+  passages.map(({ text }) => text).join(PROVISION_SEPARATOR);
+
+const passageGapCount = (passages: readonly RenderedPassage[]): number =>
+  passages.reduce((sum, { gaps }) => sum + gaps, 0);
 
 /** What the prompt prints: the wording, or the designation when none fit. */
 const renderProvision = (
   anchorId: string,
-  passages: readonly string[],
+  passages: readonly RenderedPassage[],
 ): string => (passages.length === 0 ? `[${anchorId}]` : joinPassages(passages));
 
 /**
@@ -96,7 +108,7 @@ const groupByHeading = (
   const groups: {
     anchorId: string;
     blockAnchorIds: string[];
-    passages: string[];
+    passages: RenderedPassage[];
   }[] = [];
   for (const block of blocks) {
     const open = groups.at(-1);
@@ -109,9 +121,11 @@ const groupByHeading = (
     }
     const group = groups.at(-1);
     group?.blockAnchorIds.push(block.anchorId);
-    const passage = formatDecisionForPrompt([block]);
+    const passage = formatDecisionForPrompt([
+      { ...block, plainText: servedBlockText(block) },
+    ]);
     if (passage.length > 0) {
-      group?.passages.push(passage);
+      group?.passages.push({ text: passage, gaps: blockGaps(block).length });
     }
   }
   return groups;
@@ -125,16 +139,16 @@ const groupByHeading = (
  * smallest unit that still says which provision it belongs to.
  */
 const clipPassages = (
-  passages: readonly string[],
+  passages: readonly RenderedPassage[],
   limit: number,
-): readonly string[] => {
-  const kept: string[] = [];
+): readonly RenderedPassage[] => {
+  const kept: RenderedPassage[] = [];
   let used = 0;
   for (const passage of passages) {
     const cost =
       kept.length === 0
-        ? passage.length
-        : passage.length + PROVISION_SEPARATOR.length;
+        ? passage.text.length
+        : passage.text.length + PROVISION_SEPARATOR.length;
     if (used + cost > limit) {
       break;
     }
@@ -147,7 +161,9 @@ const clipPassages = (
 /** A provision the reader marked, at its place in the act. */
 type AnnotatedProvision = { group: StatuteProvisionGroup; index: number };
 /** The same, once the budget has said how much of its wording it gets. */
-type BudgetedProvision = AnnotatedProvision & { kept: readonly string[] };
+type BudgetedProvision = AnnotatedProvision & {
+  kept: readonly RenderedPassage[];
+};
 
 /** What a provision costs when only its designation is printed. */
 const designationCost = (group: StatuteProvisionGroup): number =>
@@ -236,13 +252,19 @@ export const selectStatuteProvisions = ({
   );
   const { budgeted, remaining: afterMarks } = shareBudget(annotated, budget);
 
-  const selected = new Map<number, SelectedStatuteProvision>();
+  const selected = new Map<
+    number,
+    { provision: SelectedStatuteProvision; gaps: number }
+  >();
   for (const { group, index, kept } of budgeted) {
     selected.set(index, {
-      anchorId: group.anchorId,
-      text: renderProvision(group.anchorId, kept),
-      annotated: true,
-      clipped: kept.length < group.passages.length,
+      provision: {
+        anchorId: group.anchorId,
+        text: renderProvision(group.anchorId, kept),
+        annotated: true,
+        clipped: kept.length < group.passages.length,
+      },
+      gaps: passageGapCount(kept),
     });
   }
 
@@ -259,26 +281,38 @@ export const selectStatuteProvisions = ({
       break;
     }
     selected.set(index, {
-      anchorId: group.anchorId,
-      text,
-      annotated: false,
-      clipped: false,
+      provision: {
+        anchorId: group.anchorId,
+        text,
+        annotated: false,
+        clipped: false,
+      },
+      gaps: passageGapCount(group.passages),
     });
     remaining -= costOf(text);
   }
 
-  const provisions = groups.flatMap((_group, index) => {
-    const provision = selected.get(index);
-    return provision === undefined ? [] : [provision];
+  const chosen = groups.flatMap((_group, index) => {
+    const entry = selected.get(index);
+    return entry === undefined ? [] : [entry];
   });
+  const provisions = chosen.map(({ provision }) => provision);
   const omittedProvisionCount = groups.length - provisions.length;
+  // Within `budget` by construction: every provision was charged its
+  // rendered length plus one separator, and the join spends one fewer.
+  const text = provisions
+    .map((provision) => provision.text)
+    .join(PROVISION_SEPARATOR);
+  const gapsHere = chosen.reduce((sum, { gaps }) => sum + gaps, 0);
 
   return {
     provisions,
-    // Within `budget` by construction: every provision was charged its
-    // rendered length plus one separator, and the join spends one fewer.
-    text: provisions.map(({ text }) => text).join(PROVISION_SEPARATOR),
+    text,
     omittedProvisionCount,
+    textGaps: {
+      here: gapsHere,
+      elsewhere: blocks.flatMap(blockGaps).length - gapsHere,
+    },
     partial:
       omittedProvisionCount > 0 ||
       provisions.some((provision) => provision.clipped),

@@ -54,7 +54,7 @@ const CaseLawResultsSummaryText = ({
 
   if (order.type === "browse") {
     return (
-      <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+      <h2 className="text-muted-foreground text-xs font-medium">
         {page > 1
           ? t("common.page", { page: format.number(page) })
           : t(DECISION_LIST_HEADING_KEYS[order.sort])}

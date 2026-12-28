@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import { FEATURE_REGISTRY } from "../../src/lib/feature-access/registry";
@@ -635,103 +635,6 @@ export const ${name} = { run: { featureId: "fixture", ${target} } };`;
       },
     ]);
   });
-  test("real ordinary and verification handlers distinguish source ownership", async () => {
-    const apiDirectory = fileURLToPath(new URL("../../", import.meta.url));
-    const sources = new Map<string, string>();
-    for await (const file of new Bun.Glob("{src,scripts}/**/*.{ts,tsx}").scan({
-      cwd: apiDirectory,
-    })) {
-      if (file.includes(".test.") || file.startsWith("src/tests/")) {
-        continue;
-      }
-      sources.set(
-        `apps/api/${file}`,
-        await Bun.file(`${apiDirectory}${file}`).text(),
-      );
-    }
-    const ordinaryHandlers = [
-      "apps/api/src/handlers/account-exports/download.ts",
-      "apps/api/src/handlers/contacts/get.ts",
-    ];
-    for (const action of ["create", "list", "revoke"]) {
-      const file = `apps/api/src/handlers/invoices/sends/${action}.ts`;
-      expect(
-        validateFeatureAccessDeclarations({
-          registry: FEATURE_REGISTRY,
-          endpoints: [{ file, config: {} }],
-          sources,
-        }),
-      ).toContainEqual({
-        file,
-        message: "source ownership requires featureAccess invoice-links",
-      });
-      expect(
-        validateFeatureAccessDeclarations({
-          registry: FEATURE_REGISTRY,
-          endpoints: [
-            {
-              file,
-              config: {
-                featureAccess: { type: "required", featureId: "invoice-links" },
-              },
-            },
-          ],
-          sources,
-        }).filter((violation) => violation.file === file),
-      ).toEqual([]);
-      if (action !== "create") {
-        expect(
-          validateFeatureAccessDeclarations({
-            registry: FEATURE_REGISTRY,
-            endpoints: [{ file, config: {} }],
-            sources,
-            invoiceManagementFiles: new Set([file]),
-          }).filter((violation) => violation.file === file),
-        ).toEqual([]);
-      }
-    }
-    const featureFile = "apps/api/src/handlers/lists/verifications/create.ts";
-    for (const ordinary of ordinaryHandlers) {
-      expect(sources.has(ordinary)).toBe(true);
-    }
-    expect(sources.has(featureFile)).toBe(true);
-    const additional = "apps/api/src/handlers/lists/fixture/list.ts";
-    sources.set(additional, "export const list = () => true;");
-    expect(
-      validateFeatureAccessDeclarations({
-        registry: FEATURE_REGISTRY,
-        endpoints: [{ file: additional, config: {} }],
-        sources,
-      }),
-    ).toContainEqual({
-      file: additional,
-      message: "source ownership requires featureAccess legal-lists",
-    });
-
-    const violations = validateFeatureAccessDeclarations({
-      registry: FEATURE_REGISTRY,
-      endpoints: [
-        ...ordinaryHandlers.map((file) => ({ file, config: {} })),
-        { file: featureFile, config: {} },
-      ],
-      sources,
-    });
-    for (const ordinary of ordinaryHandlers) {
-      expect(
-        violations.filter((violation) => violation.file === ordinary),
-      ).toEqual([]);
-    }
-    expect(
-      violations.some(
-        (violation) =>
-          violation.file === featureFile &&
-          violation.message.includes(
-            "requires featureAccess list-verification",
-          ),
-      ),
-    ).toBe(true);
-  });
-
   test("every endpoint reaching a shared module receives its feature uses", () => {
     const declared = "apps/api/src/routes/declared.ts";
     const throughTable = "apps/api/src/routes/through-table.ts";
@@ -824,6 +727,124 @@ export const ${name} = { run: { featureId: "fixture", ${target} } };`;
     };
     const perEndpoint = (registryReads(9) - registryReads(1)) / 8;
     expect(perEndpoint).toBeLessThan(moduleCount);
+  });
+});
+
+// The first validation reads every module the handlers reach; the others reuse
+// its summaries. One test per question keeps each far below the time limit.
+describe("feature source declarations of the real handlers", () => {
+  const sources = new Map<string, string>();
+  beforeAll(async () => {
+    const apiDirectory = fileURLToPath(new URL("../../", import.meta.url));
+    for await (const file of new Bun.Glob("{src,scripts}/**/*.{ts,tsx}").scan({
+      cwd: apiDirectory,
+    })) {
+      if (file.includes(".test.") || file.startsWith("src/tests/")) {
+        continue;
+      }
+      sources.set(
+        `apps/api/${file}`,
+        await Bun.file(`${apiDirectory}${file}`).text(),
+      );
+    }
+  });
+
+  const ordinaryHandlers = [
+    "apps/api/src/handlers/account-exports/download.ts",
+    "apps/api/src/handlers/contacts/get.ts",
+  ];
+  test("ordinary handlers need no feature, verification handlers need theirs", () => {
+    const featureFile = "apps/api/src/handlers/lists/verifications/create.ts";
+    for (const file of [...ordinaryHandlers, featureFile]) {
+      expect(sources.has(file)).toBe(true);
+    }
+    const violations = validateFeatureAccessDeclarations({
+      registry: FEATURE_REGISTRY,
+      endpoints: [
+        ...ordinaryHandlers.map((file) => ({ file, config: {} })),
+        { file: featureFile, config: {} },
+      ],
+      sources,
+    });
+    for (const ordinary of ordinaryHandlers) {
+      expect(
+        violations.filter((violation) => violation.file === ordinary),
+      ).toEqual([]);
+    }
+    expect(
+      violations.some(
+        (violation) =>
+          violation.file === featureFile &&
+          violation.message.includes(
+            "requires featureAccess list-verification",
+          ),
+      ),
+    ).toBe(true);
+  });
+
+  const invoiceSendFile = (action: string) =>
+    `apps/api/src/handlers/invoices/sends/${action}.ts`;
+  test.each(["create", "list", "revoke"])(
+    "the invoice send handler %s requires its feature",
+    (action) => {
+      const file = invoiceSendFile(action);
+      expect(
+        validateFeatureAccessDeclarations({
+          registry: FEATURE_REGISTRY,
+          endpoints: [{ file, config: {} }],
+          sources,
+        }),
+      ).toContainEqual({
+        file,
+        message: "source ownership requires featureAccess invoice-links",
+      });
+      expect(
+        validateFeatureAccessDeclarations({
+          registry: FEATURE_REGISTRY,
+          endpoints: [
+            {
+              file,
+              config: {
+                featureAccess: { type: "required", featureId: "invoice-links" },
+              },
+            },
+          ],
+          sources,
+        }).filter((violation) => violation.file === file),
+      ).toEqual([]);
+    },
+  );
+
+  test.each(["list", "revoke"])(
+    "the reviewed invoice management handler %s needs no feature",
+    (action) => {
+      const file = invoiceSendFile(action);
+      expect(
+        validateFeatureAccessDeclarations({
+          registry: FEATURE_REGISTRY,
+          endpoints: [{ file, config: {} }],
+          sources,
+          invoiceManagementFiles: new Set([file]),
+        }).filter((violation) => violation.file === file),
+      ).toEqual([]);
+    },
+  );
+
+  test("a handler added to an owned directory requires its feature", () => {
+    const additional = "apps/api/src/handlers/lists/fixture/list.ts";
+    expect(
+      validateFeatureAccessDeclarations({
+        registry: FEATURE_REGISTRY,
+        endpoints: [{ file: additional, config: {} }],
+        sources: new Map([
+          ...sources,
+          [additional, "export const list = () => true;"],
+        ]),
+      }),
+    ).toContainEqual({
+      file: additional,
+      message: "source ownership requires featureAccess legal-lists",
+    });
   });
 });
 

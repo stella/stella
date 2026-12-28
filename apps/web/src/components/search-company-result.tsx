@@ -31,7 +31,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 export const useCompanyRegistrySearch = (
   query: string | null,
@@ -83,20 +83,17 @@ export const useCompanyRegistrySearch = (
     ) {
       return [];
     }
-    return [
-      {
-        registry,
-        options: businessRegistryQueryOptions({
-          organizationId,
-          registry: registry.slug,
-          query,
-        }),
-      },
-    ];
+    return [{ registry, query }];
   });
   // Removing a collapsed country's observer also cancels its in-flight request.
   const results = useQueries({
-    queries: requests.map((request) => request.options),
+    queries: requests.map((request) =>
+      businessRegistryQueryOptions({
+        organizationId,
+        registry: request.registry.slug,
+        query: request.query,
+      }),
+    ),
   });
   const resultsByRegistry = new Map(
     results.map((result, index) => {

@@ -15,7 +15,7 @@ import type { QueryView } from "@/lib/query-view.logic";
 
 type FileChatTitleSlotProps = {
   activeOrganizationId: string;
-  hasMessages: boolean;
+  hasSentMessages: boolean;
   /** The server's read of the thread; the title is read once it has a row. */
   persistedThread: ChatThreadFetched;
   threadRef: ChatThreadRef;
@@ -27,7 +27,7 @@ type FileChatTitleSlotProps = {
 // grouped-threads window) and mounts the shared rename affordance on it.
 export const FileChatTitleSlot = ({
   activeOrganizationId,
-  hasMessages,
+  hasSentMessages,
   persistedThread,
   threadRef,
   usedAnonymization,
@@ -61,7 +61,7 @@ export const FileChatTitleSlot = ({
       return (
         <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
           <ChatTitleRename
-            hasMessages={hasMessages}
+            hasSentMessages={hasSentMessages}
             ownsRenameCommand
             threadRef={threadRef}
             title={title.value}

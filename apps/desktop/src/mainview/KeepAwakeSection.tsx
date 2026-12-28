@@ -10,6 +10,7 @@ import {
 import { Switch } from "@stll/ui/switch";
 
 import { useSettingChanges } from "../shared/use-setting-changes";
+import { RUNNER_STATE_EVENT } from "./agents-phase";
 import { useNativeStatus } from "./AgentSubscriptionsSection";
 
 /**
@@ -41,10 +42,12 @@ const KeepAwakeRows = ({
     change,
     failed,
     values: settings,
-  } = useSettingChanges<KeepAwakeSettings, keyof KeepAwakeSettings>(stored);
+  } = useSettingChanges<KeepAwakeSettings, keyof KeepAwakeSettings>(stored, {
+    queueOf: () => "keep-awake",
+  });
 
-  // Each save sends both choices as shown when it is sent, so it carries
-  // the other switch's latest change too.
+  // Each save writes both choices, as shown when it is sent, so the two
+  // switches share one queue: a write never lands after a newer one.
   const save = async (shown: KeepAwakeSettings) => {
     const result = await Result.tryPromise(async () =>
       invoke("keep_awake_set_settings", { settings: shown }),
@@ -100,10 +103,6 @@ const KeepAwakeRows = ({
     </SettingsSection>
   );
 };
-
-/** Sent whenever the runner starts or stops, as the local agents feature
- *  turns on or off (`desktop_runner::STATE_EVENT`). */
-const RUNNER_STATE_EVENT = "desktop-runner-state-changed";
 
 /** The native side's settings (`keep_awake::KeepAwakeSettings`). */
 export type KeepAwakeSettings = {

@@ -16,6 +16,7 @@ import {
   ACCOUNT_ACCESS,
   authorizeHandlerRunSize,
   authorizeHandlerUsage,
+  authorizeHandlerUsageLane,
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { UsageMeteringConfig } from "@/api/lib/api-handlers";
@@ -267,14 +268,24 @@ describe.serial("registered conditional admission", () => {
           orgAIConfig: allowed ? ownConfig : null,
           safeDb,
         };
-        const result =
-          operation.checker === "authorizeHandlerUsage"
-            ? await authorizeHandlerUsage(input)
-            : await authorizeHandlerRunSize({
+        const check = async () => {
+          switch (operation.checker) {
+            case "authorizeHandlerUsage":
+              return await authorizeHandlerUsage(input);
+            case "authorizeHandlerUsageLane":
+              return await authorizeHandlerUsageLane(input);
+            case "authorizeHandlerRunSize":
+              return await authorizeHandlerRunSize({
                 ...input,
                 estimatedUnits: 1,
                 confirmedUnits: 1,
               });
+            default:
+              operation.checker satisfies never;
+              return panic("Unhandled conditional operation checker");
+          }
+        };
+        const result = await check();
         if (result.status === "ok") {
           await result.value.execute(async () => {
             executions += 1;

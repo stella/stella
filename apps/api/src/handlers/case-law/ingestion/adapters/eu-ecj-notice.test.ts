@@ -880,6 +880,7 @@ describe("notice publication outcomes", () => {
           ecli: refused.ecli ?? null,
           metadata: refused.metadata,
           sourceDescriptor: null,
+          courtSentences: [],
           provisionKeys: [],
           rankingSignals: {
             citationAuthorityBucket: 0,
@@ -1124,6 +1125,20 @@ describe("notice publication outcomes", () => {
     );
     expect(new Set(decisions.map((decision) => decision.rawHash)).size).toBe(3);
     expect(decisions.at(1)?.rawHash).toBe(decisions.at(3)?.rawHash);
+  });
+
+  test("a joined case's other numbers are identifiers of its one decision", async () => {
+    const joined = await decisionFrom(
+      noticeEn.replaceAll(
+        "Case C-128/22",
+        "Joined Cases C-128/22 and C-129/22",
+      ),
+    );
+    expect(String(joined.caseNumber)).toBe("C-128/22");
+    expect(
+      joined.identifiers?.map(({ type, value }) => `${type} ${value}`),
+    ).toEqual(["case-number C-129/22"]);
+    expect((await decisionFrom(noticeEn)).identifiers).toBeUndefined();
   });
 
   test("notice publication and content changes alter the source hash", async () => {

@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 
 import { apiPut } from "../../helpers/api";
+import { globalSearchInput } from "../../helpers/global-search";
 import { deleteTestWorkspace } from "../../helpers/workspace";
 import type { DriveScriptContext } from "../drive-context";
 import { createLegalMatter } from "./fixture-setup";
@@ -38,19 +39,16 @@ const runSearchCensus = async ({ page, measureAction }: DriveScriptContext) => {
     await expect(page.locator('[data-slot="sidebar"]')).toBeVisible();
     await measureAction("search: open in-app search", async () => {
       await page.keyboard.press("ControlOrMeta+k");
-      await expect(page.getByRole("combobox").first()).toBeVisible();
+      await expect(globalSearchInput(page)).toBeVisible();
     });
     await measureAction("search: find a matter", async () => {
-      await page
-        .getByRole("combobox")
-        .first()
-        .pressSequentially("smluvní podmínky");
+      await globalSearchInput(page).pressSequentially("smluvní podmínky");
       await expect(
         page.getByRole("listbox").getByText(name, { exact: true }),
       ).toBeVisible();
     });
     await measureAction("search: find a document", async () => {
-      const input = page.getByRole("combobox").first();
+      const input = globalSearchInput(page);
       await input.press("ControlOrMeta+a");
       await input.pressSequentially(documentName);
       await expect(

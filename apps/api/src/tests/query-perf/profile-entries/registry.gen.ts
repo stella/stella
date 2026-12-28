@@ -16,29 +16,35 @@ import entry14 from "./scheduled.caseLaw.reportFreshness";
 import entry15 from "./scheduled.chat.sendLimitReminders";
 import entry16 from "./scheduled.chat.sweepCommandReceipts";
 import entry17 from "./scheduled.chat.sweepSubagentRuns";
-import entry18 from "./scheduled.dataExports.maintain";
-import entry19 from "./scheduled.dictation.deleteKeptTranscripts";
-import entry20 from "./scheduled.legalHolds.finishMatterDeletions";
-import entry21 from "./scheduled.legislation.backfillExpressionIds";
-import entry22 from "./scheduled.library.recountUsage";
-import entry23 from "./scheduled.referenceRates.refresh";
-import entry24 from "./scheduled.requests.sweepReceipts";
-import entry25 from "./scheduled.sharepoint.syncPoll";
-import entry26 from "./scheduled.skillBlindTests.reconcileQueuedRuns";
-import entry27 from "./scheduled.skillBlindTests.sweepExpired";
-import entry28 from "./scheduled.softLaw.sync";
-import entry29 from "./scheduled.usage.eraseHostedCustomers";
-import entry30 from "./scheduled.usage.reconcilePolicySeeds";
-import entry31 from "./statement.caseLaw.backgroundReplayProbe";
-import entry32 from "./statement.caseLaw.courtCatalogPage";
-import entry33 from "./statement.caseLaw.coverageSources";
-import entry34 from "./statement.caseLaw.decisionResolutionSnapshot";
-import entry35 from "./statement.caseLaw.euCompletionPage";
-import entry36 from "./statement.caseLaw.quoteRecord";
-import entry37 from "./statement.caseLaw.servableCandidateRevisions";
-import entry38 from "./statement.documents.searchHits";
-import entry39 from "./statement.legislation.candidateRows";
-import entry40 from "./statement.legislation.sitemapSnapshot";
+import entry18 from "./scheduled.contacts.sweepExtractionUploads";
+import entry19 from "./scheduled.dataExports.maintain";
+import entry20 from "./scheduled.dictation.deleteKeptTranscripts";
+import entry21 from "./scheduled.legalHolds.finishAccountDeletions";
+import entry22 from "./scheduled.legalHolds.finishMatterDeletions";
+import entry23 from "./scheduled.legislation.backfillExpressionIds";
+import entry24 from "./scheduled.library.recountUsage";
+import entry25 from "./scheduled.owedWork.run";
+import entry26 from "./scheduled.referenceRates.refresh";
+import entry27 from "./scheduled.requests.sweepReceipts";
+import entry28 from "./scheduled.sharepoint.reconcileWriteRuns";
+import entry29 from "./scheduled.sharepoint.syncPoll";
+import entry30 from "./scheduled.skillBlindTests.reconcileQueuedRuns";
+import entry31 from "./scheduled.skillBlindTests.sweepExpired";
+import entry32 from "./scheduled.softLaw.sync";
+import entry33 from "./scheduled.usage.eraseHostedCustomers";
+import entry34 from "./scheduled.usage.reconcilePolicySeeds";
+import entry35 from "./statement.caseLaw.backgroundReplayProbe";
+import entry36 from "./statement.caseLaw.courtCatalogPage";
+import entry37 from "./statement.caseLaw.coverageSources";
+import entry38 from "./statement.caseLaw.decisionResolutionSnapshot";
+import entry39 from "./statement.caseLaw.euCompletionPage";
+import entry40 from "./statement.caseLaw.quoteRecord";
+import entry41 from "./statement.caseLaw.servableCandidateRevisions";
+import entry42 from "./statement.documents.searchHits";
+import entry43 from "./statement.legislation.candidateRows";
+import entry44 from "./statement.legislation.sitemapSnapshot";
+import entry45 from "./statement.timeEntries.approvalQueueCount";
+import entry46 from "./statement.timeEntries.approvalQueuePage";
 
 export default {
   "request.caseLaw.browseCalendar": entry0,
@@ -59,27 +65,33 @@ export default {
   "scheduled.chat.sendLimitReminders": entry15,
   "scheduled.chat.sweepCommandReceipts": entry16,
   "scheduled.chat.sweepSubagentRuns": entry17,
-  "scheduled.dataExports.maintain": entry18,
-  "scheduled.dictation.deleteKeptTranscripts": entry19,
-  "scheduled.legalHolds.finishMatterDeletions": entry20,
-  "scheduled.legislation.backfillExpressionIds": entry21,
-  "scheduled.library.recountUsage": entry22,
-  "scheduled.referenceRates.refresh": entry23,
-  "scheduled.requests.sweepReceipts": entry24,
-  "scheduled.sharepoint.syncPoll": entry25,
-  "scheduled.skillBlindTests.reconcileQueuedRuns": entry26,
-  "scheduled.skillBlindTests.sweepExpired": entry27,
-  "scheduled.softLaw.sync": entry28,
-  "scheduled.usage.eraseHostedCustomers": entry29,
-  "scheduled.usage.reconcilePolicySeeds": entry30,
-  "statement.caseLaw.backgroundReplayProbe": entry31,
-  "statement.caseLaw.courtCatalogPage": entry32,
-  "statement.caseLaw.coverageSources": entry33,
-  "statement.caseLaw.decisionResolutionSnapshot": entry34,
-  "statement.caseLaw.euCompletionPage": entry35,
-  "statement.caseLaw.quoteRecord": entry36,
-  "statement.caseLaw.servableCandidateRevisions": entry37,
-  "statement.documents.searchHits": entry38,
-  "statement.legislation.candidateRows": entry39,
-  "statement.legislation.sitemapSnapshot": entry40,
+  "scheduled.contacts.sweepExtractionUploads": entry18,
+  "scheduled.dataExports.maintain": entry19,
+  "scheduled.dictation.deleteKeptTranscripts": entry20,
+  "scheduled.legalHolds.finishAccountDeletions": entry21,
+  "scheduled.legalHolds.finishMatterDeletions": entry22,
+  "scheduled.legislation.backfillExpressionIds": entry23,
+  "scheduled.library.recountUsage": entry24,
+  "scheduled.owedWork.run": entry25,
+  "scheduled.referenceRates.refresh": entry26,
+  "scheduled.requests.sweepReceipts": entry27,
+  "scheduled.sharepoint.reconcileWriteRuns": entry28,
+  "scheduled.sharepoint.syncPoll": entry29,
+  "scheduled.skillBlindTests.reconcileQueuedRuns": entry30,
+  "scheduled.skillBlindTests.sweepExpired": entry31,
+  "scheduled.softLaw.sync": entry32,
+  "scheduled.usage.eraseHostedCustomers": entry33,
+  "scheduled.usage.reconcilePolicySeeds": entry34,
+  "statement.caseLaw.backgroundReplayProbe": entry35,
+  "statement.caseLaw.courtCatalogPage": entry36,
+  "statement.caseLaw.coverageSources": entry37,
+  "statement.caseLaw.decisionResolutionSnapshot": entry38,
+  "statement.caseLaw.euCompletionPage": entry39,
+  "statement.caseLaw.quoteRecord": entry40,
+  "statement.caseLaw.servableCandidateRevisions": entry41,
+  "statement.documents.searchHits": entry42,
+  "statement.legislation.candidateRows": entry43,
+  "statement.legislation.sitemapSnapshot": entry44,
+  "statement.timeEntries.approvalQueueCount": entry45,
+  "statement.timeEntries.approvalQueuePage": entry46,
 } as const;

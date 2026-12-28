@@ -78,6 +78,12 @@ const RUNTIME_ASSET_CONTRACTS = [
     sourceEntry: "src/workers/anonymize-chat-worker.ts",
   },
   {
+    expectedCount: 1,
+    label: "file comparison worker",
+    pattern: "dist/client/assets/compare-file-worker-????????.js",
+    sourceEntry: "src/workers/compare-file-worker.ts",
+  },
+  {
     expectedCount: 2,
     label: "Office render worker hosts",
     pattern: "dist/client/assets/render-worker-host-*.js",

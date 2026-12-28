@@ -26,6 +26,8 @@ pub(crate) const MAX_HELD_RUNS: usize = 1000;
 /// Beside a run's folder, the sidecar's checkpoints live under the folder's
 /// name with this suffix; removing a folder removes them too.
 pub(crate) const CHECKPOINT_STORE_SUFFIX: &str = ".checkpoints";
+/// Beside a run's folder, a file still arriving: this prefix and a UUID.
+pub(crate) const STAGED_FILE_PREFIX: &str = ".incoming-";
 /// Hex characters of the holder's secret.
 pub(crate) const SECRET_HEX_LENGTH: usize = 64;
 
@@ -399,6 +401,10 @@ pub(crate) enum HostMessage {
   FolderRestore(FolderRestore),
   #[serde(rename = "folder.diff")]
   FolderDiff(FolderDiff),
+  /// End what the run's completed turn left running in the background;
+  /// answered by its next [`SidecarMessage::BackgroundTasks`] of 0.
+  #[serde(rename = "background.stop")]
+  BackgroundStop(RunRef),
   #[serde(rename = "dictation.warm")]
   DictationWarm(DictationWarm),
   #[serde(rename = "dictation.cool")]
@@ -431,6 +437,7 @@ impl HostMessage {
     "harness.process_granted",
     "folder.restore",
     "folder.diff",
+    "background.stop",
     "dictation.warm",
     "dictation.cool",
     "dictation.clean_up",
@@ -809,6 +816,10 @@ mod tests {
     assert_eq!(
       fixtures["vocabulary"]["checkpointStoreSuffix"].as_str(),
       Some(CHECKPOINT_STORE_SUFFIX)
+    );
+    assert_eq!(
+      fixtures["vocabulary"]["stagedFilePrefix"].as_str(),
+      Some(STAGED_FILE_PREFIX)
     );
   }
 

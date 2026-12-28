@@ -8,8 +8,9 @@ import {
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
 
+import { BILLING_STATUS } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
-import { lockTimePolicy } from "@/api/lib/billing-time";
+import { lockTimePolicy, readTimePolicy } from "@/api/lib/billing-time";
 import { narrativeLanguageSchema } from "@/api/lib/billing/narrative-language";
 import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
 import {
@@ -17,7 +18,7 @@ import {
   lockInternalTimeEntryCapacity,
   prepareInternalTimeEntryInsert,
 } from "@/api/lib/billing/time-entry-insert";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
 
 const createInternalTimeEntry = createSafeRootHandler(
   {
@@ -79,6 +80,7 @@ const createInternalTimeEntry = createSafeRootHandler(
               prepared,
               recordAuditEvent,
               source: TIME_ENTRY_SOURCE.MANUAL,
+              status: BILLING_STATUS.DRAFT,
             });
             return Result.ok({
               id: entry.id,
@@ -89,6 +91,26 @@ const createInternalTimeEntry = createSafeRootHandler(
     );
     return outcome;
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    // Who approves time may record it outside the policy: the role of now counts.
+    authorize: authorizeOrganizationReplayWith(
+      async ({ body, memberRole, safeDb, session }) =>
+        await Result.gen(async function* () {
+          const policy = yield* Result.await(
+            readTimePolicy({
+              safeDb,
+              organizationId: session.activeOrganizationId,
+            }),
+          );
+          return Result.ok(
+            yield* prepareInternalTimeEntryInsert({
+              policy,
+              canApprove: canApproveTimeEntries(memberRole),
+              body,
+            }),
+          );
+        }),
+    ),
+  },
 );
 export default createInternalTimeEntry;

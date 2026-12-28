@@ -35,7 +35,7 @@ const { createPresentationPrefsSync } =
   await import("@/lib/account/presentation-prefs/sync");
 const { initializeBrowserPresentationPrefs } =
   await import("@/lib/account/presentation-prefs/provider");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { useMountEffect } = await import("@stll/ui/effects");
 
 afterAll(async () => {
@@ -138,7 +138,7 @@ test("a sibling commit cannot apply the account before the root route hydrates",
     ),
   );
   try {
-    expect(siblingCommits).toBe(1);
+    await waitFor(() => expect(siblingCommits).toBe(1));
     expect(selectLoadedLang(useI18nStore.getState())).toBe("en");
     expect(serverOutput.textContent).toBe("en");
 

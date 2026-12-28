@@ -1,0 +1,3 @@
+{
+  "create-policy": "Each policy is a catalog change on one small billing table that scans and rewrites no rows, under 1s lock and 5s statement timeouts."
+}

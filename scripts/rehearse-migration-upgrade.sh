@@ -237,7 +237,7 @@ api_env=(
 boot_api() {
   set -euo pipefail
   local image="$1" name="$2"
-  docker run -d --name "$name" --network host "${api_env[@]}" "$image" > /dev/null
+  docker run --pull=never -d --name "$name" --network host "${api_env[@]}" "$image" > /dev/null
   while true; do
     [[ "$(docker inspect -f '{{.State.Running}}' "$name")" == true ]] || return 1
     # Readiness belongs to an owned process that registered its real scheduler.
@@ -275,7 +275,7 @@ boot_until_ready() {
 }
 
 log "Applying the base schema from ${base_image}"
-docker run --rm --network host \
+docker run --pull=never --rm --network host \
   --env "DATABASE_URL=${base_database_url}" \
   --env DB_LOAD_GATE_EBS_SIGNAL --env DB_LOAD_GATE_BUSY_WINDOWS \
   "$base_image" \

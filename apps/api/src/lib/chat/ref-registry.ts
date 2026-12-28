@@ -72,6 +72,48 @@ const CELL_CITATION_REF_LINK_REGEX = createRefLinkRegex(
   CHAT_CELL_CITATION_REF_PREFIX,
 );
 
+const STELLA_REF_MARKER = "#stella-";
+
+/** Where a tail that may still grow into `#stella-` begins (`#st`, `#stella`). */
+const partialMarkerTailStart = (text: string): number => {
+  for (
+    let length = Math.min(STELLA_REF_MARKER.length - 1, text.length);
+    length > 0;
+    length -= 1
+  ) {
+    if (STELLA_REF_MARKER.startsWith(text.slice(-length))) {
+      return text.length - length;
+    }
+  }
+  return text.length;
+};
+
+/**
+ * An href followed only by spacing, or by a link title the closing paren has
+ * not ended yet (`"…`, `"…"`): the title may be the passage a document link
+ * quotes, which the stamp reads whole with its paren
+ * (`document-passage-citations.ts`).
+ */
+const OPEN_LINK_TITLE = /^[^\s)]*[ \t]+(?:"[^"\n]{0,2000}(?:"[ \t]*)?)?$/u;
+
+/**
+ * Prefix of a growing assistant text whose `#stella-` refs are complete:
+ * anything after it may still grow (`mat_1` -> `mat_12`, an anchor missing its
+ * `)`, an open link title, or a partial `#stella-` marker) and is left as it
+ * is until more text arrives or the turn ends.
+ */
+export const getCompleteRefTextPrefixLength = (text: string): number => {
+  const markerIndex = text.lastIndexOf(STELLA_REF_MARKER);
+  if (markerIndex === -1) {
+    return partialMarkerTailStart(text);
+  }
+
+  const markerSuffix = text.slice(markerIndex);
+  return /[\s)]/u.test(markerSuffix) && !OPEN_LINK_TITLE.test(markerSuffix)
+    ? partialMarkerTailStart(text)
+    : markerIndex;
+};
+
 /**
  * Text whose chat refs are durable: every ref this thread's registry bound is
  * a canonical link to its target, and every other ref-shaped token is
@@ -502,7 +544,10 @@ export type ChatRefRegistry = {
    */
   offerMatterRef: (workspaceId: SafeId<"workspace">) => string;
   hydrateAssistantTextRefs: (text: string) => string;
-  hydrateUserTextRefs: (text: string) => string;
+  hydrateUserTextRefs: (
+    text: string,
+    defaultWorkspaceId: SafeId<"workspace"> | null,
+  ) => string;
   hydrateAssistantValueRefs: (value: unknown) => unknown;
   /**
    * Mint (or reuse) this turn's ref for one already-resolved id, chosen by
@@ -519,6 +564,11 @@ export type ChatRefRegistry = {
    * the same target.
    */
   collectRefBindings: (written: ChatRefsWritten) => ChatRefBinding[];
+  /**
+   * Bindings for every ref the model was shown, written yet or not. A run
+   * that goes on in another task may still write any of them there.
+   */
+  getShownRefBindings: () => ChatRefBinding[];
   /** Resolve one declared model-facing ref without guessing from its text. */
   resolveRefId: (props: ResolveRefIdProps) => unknown;
   resolveAssistantTextRefs: (text: string) => string;
@@ -831,7 +881,10 @@ export const createChatRefRegistry = (
     );
   };
 
-  const hydrateUserTextRefs = (text: string) => {
+  const hydrateUserTextRefs = (
+    text: string,
+    defaultWorkspaceId: SafeId<"workspace"> | null,
+  ) => {
     // A user may paste a durable source href, but only normalized review
     // output may mint a model-facing source ref. Strip the locator's raw ids
     // while preserving ordinary entity and matter mentions.
@@ -850,16 +903,19 @@ export const createChatRefRegistry = (
             return `${CHAT_WORKSPACE_REF_PREFIX}${toMatterRef(
               brandPersistedWorkspaceId(target.resource.id),
             )}`;
-          case RESOURCE_TYPE.ENTITY:
-            if (target.location.type !== "workspace") {
+          case RESOURCE_TYPE.ENTITY: {
+            const entityWorkspaceId =
+              target.location.type === "workspace"
+                ? brandPersistedWorkspaceId(target.location.workspace.id)
+                : defaultWorkspaceId;
+            if (entityWorkspaceId === null) {
               return href;
             }
             return `${CHAT_ENTITY_REF_PREFIX}${toEntityRef({
               entityId: brandPersistedEntityId(target.resource.id),
-              workspaceId: brandPersistedWorkspaceId(
-                target.location.workspace.id,
-              ),
+              workspaceId: entityWorkspaceId,
             })}`;
+          }
           case RESOURCE_TYPE.CASE_LAW_DECISION:
           case RESOURCE_TYPE.USER:
             return href;
@@ -1199,6 +1255,19 @@ export const createChatRefRegistry = (
     return bindings;
   };
 
+  const getShownRefBindings = (): ChatRefBinding[] => {
+    const bindings: ChatRefBinding[] = [];
+    for (const { shown } of refStates) {
+      for (const ref of shown) {
+        const binding = toRefBinding(ref);
+        if (binding !== null) {
+          bindings.push(binding);
+        }
+      }
+    }
+    return bindings;
+  };
+
   const getRegisteredWorkspaceIds = (): SafeId<"workspace">[] => {
     const ids = new Set<SafeId<"workspace">>([
       ...matterState.refToTarget.values(),
@@ -1280,6 +1349,7 @@ export const createChatRefRegistry = (
     hydrateAssistantValueRefs,
     hydrateRefId,
     collectRefBindings,
+    getShownRefBindings,
     resolveAssistantTextRefs,
     resolveAssistantValueRefs,
     resolveRefId,

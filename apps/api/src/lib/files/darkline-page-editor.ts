@@ -1,10 +1,8 @@
 import { panic, Result } from "better-result";
 
-import { loadOnce } from "@stll/concurrency/load-once";
 import {
   DocumentEditor,
   encodedCopy,
-  initSync,
   PdfSources,
   PrintInspection,
   properties,
@@ -12,23 +10,17 @@ import {
   SignatureField,
   TextPdf,
 } from "@stll/pdf-engine/editor";
-import editorPath from "@stll/pdf-engine/editor.wasm" with { type: "file" };
+import {
+  createPdfSources,
+  initializePdfEditor,
+} from "@stll/pdf-engine/page-editor";
 
+import { pdfEngineFailure } from "@/api/lib/files/darkline-document";
 import { rawBytesCarrySignature } from "@/api/lib/files/pdf-signatures";
-
-const initialize = loadOnce(async () => {
-  initSync({ module: await Bun.file(editorPath).arrayBuffer() });
-});
-
-/** Caller owns the source set and releases it after assembly. */
-export const createPdfSources = async () => {
-  await initialize();
-  return new PdfSources();
-};
 
 /** Signing and annotation callers enforce the permitted incremental changes. */
 export const openSigningEditor = async (source: Uint8Array) => {
-  await initialize();
+  await initializePdfEditor();
   return new DocumentEditor(source);
 };
 
@@ -36,13 +28,13 @@ export type SigningEditor = InstanceType<typeof DocumentEditor>;
 export type SigningField = InstanceType<typeof SignatureField>;
 
 export const createSignatureField = async () => {
-  await initialize();
+  await initializePdfEditor();
   return new SignatureField();
 };
 
 /** Check both prior revisions and the active form before allowing any edit. */
 export const openPdfEditor = async (source: Uint8Array, pages?: number) => {
-  await initialize();
+  await initializePdfEditor();
   const opened = Result.try({
     try: () => new DocumentEditor(source, pages),
     catch: (cause) => cause,
@@ -59,20 +51,20 @@ export const openPdfEditor = async (source: Uint8Array, pages?: number) => {
 };
 
 export const createTextPdf = async () => {
-  await initialize();
+  await initializePdfEditor();
   return new TextPdf();
 };
 
 /** An opaque white page, sized in PDF points. */
 export const blankPagePdf = async (width: number, height: number) => {
-  await initialize();
+  await initializePdfEditor();
   using output = new RasterPdf();
   output.append(1, 1, width, height, new Uint8Array([255, 255, 255, 255]));
   return output.finish();
 };
 
 export const readDarklineProperties = async (bytes: Uint8Array) => {
-  await initialize();
+  await initializePdfEditor();
   return properties(bytes);
 };
 
@@ -139,9 +131,106 @@ export const labelPdfForModel = async (
   return { content: inputs.labelPages(source, labels), pageCount };
 };
 
+const copyPages = (
+  sources: PdfSources,
+  pages: Iterable<{ source: number; page: number }>,
+): Uint8Array => {
+  const output = sources.output();
+  let saving = false;
+  try {
+    for (const { source, page } of pages) {
+      output.page(
+        source,
+        page,
+        sources.geometry(source, page)[2] ?? panic("Missing PDF page rotation"),
+        new Float64Array(),
+        undefined,
+        new Float64Array(),
+      );
+    }
+    saving = true;
+    return output.save();
+  } finally {
+    if (!saving) {
+      output.free();
+    }
+  }
+};
+
+type RenderedPage = {
+  index: number;
+  raster: { width: number; height: number; rgba: Uint8Array };
+  pointWidth: number;
+  pointHeight: number;
+  lines: string[];
+  /** One box per line, as fractions of the page from its top left. */
+  boxes: Float64Array;
+};
+
+/**
+ * Swaps pages of a PDF for their own rendering with a text layer. The result
+ * is a transient model input: it drops signatures and form logic, so never
+ * persist or deliver it in place of the source file.
+ */
+export const openRenderedPages = async () => {
+  await initializePdfEditor();
+  const rasters = new RasterPdf();
+  const pages: Pick<RenderedPage, "index" | "lines" | "boxes">[] = [];
+  return {
+    [Symbol.dispose]: () => rasters.free(),
+    /** Keeps the compressed page, not the pixels. */
+    add: ({
+      index,
+      raster,
+      pointWidth,
+      pointHeight,
+      lines,
+      boxes,
+    }: RenderedPage) => {
+      rasters.append(
+        raster.width,
+        raster.height,
+        pointWidth,
+        pointHeight,
+        raster.rgba,
+      );
+      pages.push({ index, lines, boxes });
+    },
+    replaceIn: (bytes: Uint8Array) =>
+      Result.try({
+        try: (): Uint8Array => {
+          using sources = new PdfSources();
+          const original = sources.source(bytes);
+          const rendered = sources.source(rasters.finish());
+          const replaced = new Map(
+            pages.map(({ index }, page) => [index, page]),
+          );
+          const pageCount = sources.pageCount(original);
+          const assembled = copyPages(
+            sources,
+            Array.from({ length: pageCount }, (_, index) => {
+              const page = replaced.get(index);
+              return page === undefined
+                ? { source: original, page: index }
+                : { source: rendered, page };
+            }),
+          );
+          using editor = new DocumentEditor(assembled, pageCount);
+          for (const { index, lines, boxes } of pages) {
+            if (lines.length > 0) {
+              editor.layer(index, lines, boxes);
+            }
+          }
+          return editor.save();
+        },
+        catch: pdfEngineFailure("replace pages"),
+      }),
+  };
+};
+
 /** For the isolated reader only. Never persist or deliver the inspection copy. */
 export const inspectPrintedPdf = async (bytes: Uint8Array) => {
-  await initialize();
+  await initializePdfEditor();
   const inspection = new PrintInspection(bytes);
   try {
     const pages = Array.from({ length: inspection.pageCount }, (_, index) => {
@@ -169,7 +258,7 @@ export const readFontEncodingCopy = async (
   bytes: Uint8Array,
   pages: number[],
 ) => {
-  await initialize();
+  await initializePdfEditor();
   return encodedCopy(
     bytes,
     Uint32Array.from(pages, (n) => n - 1),

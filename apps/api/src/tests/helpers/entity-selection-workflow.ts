@@ -54,13 +54,15 @@ const readSelection = async ({
           ),
         ),
     ),
-    repairs: await tx
-      .select({
-        kind: searchProjectionRepairQueue.kind,
-        sourceId: searchProjectionRepairQueue.sourceId,
-      })
-      .from(searchProjectionRepairQueue)
-      .where(eq(searchProjectionRepairQueue.organizationId, organizationId)),
+    repairs: new Set(
+      await tx
+        .select({
+          kind: searchProjectionRepairQueue.kind,
+          sourceId: searchProjectionRepairQueue.sourceId,
+        })
+        .from(searchProjectionRepairQueue)
+        .where(eq(searchProjectionRepairQueue.organizationId, organizationId)),
+    ),
   }));
   return {
     ...details,

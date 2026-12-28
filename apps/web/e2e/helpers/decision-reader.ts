@@ -14,22 +14,8 @@ type OpenDecisionOptions = {
   path: string;
 };
 
-/**
- * Navigates the booted app on the client, for a route that is not a decision
- * reader; a decision opens through `openMemberDecision` or
- * `openVisitorDecision`. The router wraps pushState once it mounts; a push
- * before that is a bare URL change, so this waits for the wrapper first.
- */
-export const pushRouterPath = async (page: Page, path: string) => {
-  // A cold dev server hydrates slowly; this allows for the first compile.
-  await page.waitForFunction(
-    () => !history.pushState.toString().includes("[native code]"),
-    undefined,
-    { timeout: 30_000 },
-  );
-  // The router patches history before React hydrates the server document,
-  // and Suspense boundaries hydrate after the shell; a navigation before the
-  // page content is hydrated would hydrate it against another route.
+/** Waits until React has taken over everything the server drew in the page. */
+export const waitForHydratedPage = async (page: Page) => {
   await page.waitForFunction(
     () => {
       const isHydrated = (element: Element) =>
@@ -51,6 +37,25 @@ export const pushRouterPath = async (page: Page, path: string) => {
     undefined,
     { timeout: 30_000 },
   );
+};
+
+/**
+ * Navigates the booted app on the client, for a route that is not a decision
+ * reader; a decision opens through `openMemberDecision` or
+ * `openVisitorDecision`. The router wraps pushState once it mounts; a push
+ * before that is a bare URL change, so this waits for the wrapper first.
+ */
+export const pushRouterPath = async (page: Page, path: string) => {
+  // A cold dev server hydrates slowly; this allows for the first compile.
+  await page.waitForFunction(
+    () => !history.pushState.toString().includes("[native code]"),
+    undefined,
+    { timeout: 30_000 },
+  );
+  // The router patches history before React hydrates the server document,
+  // and Suspense boundaries hydrate after the shell; a navigation before the
+  // page content is hydrated would hydrate it against another route.
+  await waitForHydratedPage(page);
   await page.evaluate((target) => {
     history.pushState(null, "", target);
   }, path);

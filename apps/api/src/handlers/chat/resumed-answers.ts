@@ -123,7 +123,7 @@ export class ResumedAnswers {
       interaction: ChatMemberWait;
       owner: {
         execution: ChatTurnExecution;
-        indexThread: PersistMessageProps["indexThread"];
+        flushSearchRepairs: PersistMessageProps["flushSearchRepairs"];
         recordAuditEvent: AuditRecorder;
         safeDb: SafeDb;
         threadId: SafeId<"chatThread">;
@@ -135,7 +135,7 @@ export class ResumedAnswers {
     const restored = await persistRestoredAwaitingTurn(
       new CheckpointRestore(checkpoint, interaction),
       {
-        indexThread: owner.indexThread,
+        flushSearchRepairs: owner.flushSearchRepairs,
         execution: owner.execution,
         recordAuditEvent: owner.recordAuditEvent,
         safeDb: owner.safeDb,

@@ -72,6 +72,7 @@ export const resolveStatuteExpressionBatch = async (
         eli: legislationDocuments.eli,
         versionValidFrom: legislationDocuments.versionValidFrom,
         versionValidTo: legislationDocuments.versionValidTo,
+        windowDispositionBasis: legislationDocuments.windowDispositionBasis,
       })
       .from(
         sql`jsonb_to_recordset(${JSON.stringify(addresses.map(({ eli, country, asOf }, position) => ({ eli, country, asOf, position })))}::text::jsonb) AS requested(eli text, country text, "asOf" date, position integer)`,

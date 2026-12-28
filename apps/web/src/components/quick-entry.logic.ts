@@ -1,15 +1,4 @@
-import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
 import { APIError } from "@/lib/errors/api";
-
-export const emptyQuickEntryValues = (
-  dateWorked: string,
-): ManualTimeEntryValues => ({
-  dateWorked,
-  durationMinutes: 0,
-  narrative: "",
-  narrativeLanguage: null,
-  billable: true,
-});
 
 export const quickEntryRefusalKey = (error: unknown) => {
   if (!APIError.is(error)) {

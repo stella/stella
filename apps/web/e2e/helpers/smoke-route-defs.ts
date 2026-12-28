@@ -59,11 +59,12 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/knowledge/tools/skills/new", {
     expectation: { kind: "settles" },
   }),
-  staticRoute("/knowledge/workflows"),
   staticRoute("/settings", {
     expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
   }),
-  staticRoute("/settings/account/beta", { expectation: { kind: "settles" } }),
+  staticRoute("/settings/account/beta", {
+    expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
+  }),
   staticRoute("/settings/account/connections"),
   staticRoute("/settings/account/desktop", {
     expectation: { kind: "redirectsTo", to: "/settings/account/connections" },
@@ -80,9 +81,18 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
     },
   }),
   staticRoute("/settings/organization/general"),
-  staticRoute("/settings/organization/tools"),
-  staticRoute("/settings/organization/connections"),
   staticRoute("/settings/organization/ai"),
+  staticRoute("/settings/organization/matters"),
+  staticRoute("/settings/organization/security"),
+  staticRoute("/settings/organization/tools"),
+  staticRoute("/settings/organization/connections", {
+    expectation: {
+      kind: "redirectsTo",
+      to: "/settings/organization/sharepoint",
+    },
+  }),
+  staticRoute("/settings/organization/sharepoint"),
+  staticRoute("/settings/organization/models"),
   staticRoute("/settings/organization/anonymization"),
   staticRoute("/settings/organization/audit-logs"),
   staticRoute("/settings/organization/catalogue", {
@@ -96,7 +106,13 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/settings/organization/members"),
   staticRoute("/settings/organization/sso"),
   staticRoute("/settings/organization/two-factor"),
-  staticRoute("/settings/organization/usage"),
+  // The seeded deployment sells no plans.
+  staticRoute("/settings/organization/usage", {
+    expectation: {
+      kind: "redirectsTo",
+      to: "/settings/organization/general",
+    },
+  }),
   staticRoute("/admin", {
     expectation: {
       kind: "redirectsTo",
@@ -118,7 +134,7 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/admin/connections", {
     expectation: {
       kind: "redirectsTo",
-      to: "/settings/organization/connections",
+      to: "/settings/organization/sharepoint",
     },
   }),
   staticRoute("/admin/sso", {
@@ -131,7 +147,7 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
     },
   }),
   staticRoute("/admin/ai", {
-    expectation: { kind: "redirectsTo", to: "/settings/organization/ai" },
+    expectation: { kind: "redirectsTo", to: "/settings/organization/models" },
   }),
   staticRoute("/admin/anonymization", {
     expectation: {
@@ -175,7 +191,7 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/admin/usage", {
     expectation: {
       kind: "redirectsTo",
-      to: "/settings/organization/usage",
+      to: "/settings/organization/general",
     },
   }),
   staticRoute("/inbox"),
@@ -215,10 +231,6 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
     path: (world) => `/workspaces/${world.workspace.id}/timesheets`,
   },
   {
-    template: "/workspaces/$workspaceId/workflows",
-    path: (world) => `/workspaces/${world.workspace.id}/workflows`,
-  },
-  {
     template: "/workspaces/$workspaceId/$viewId",
     path: (world) =>
       `/workspaces/${world.workspace.id}/${world.workspace.viewId}`,
@@ -246,29 +258,16 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
       `/workspaces/${world.workspace.id}/correspondence/${world.correspondenceId}`,
   },
   staticRoute("/time"),
-  staticRoute("/settings/organization/time-policy"),
-  staticRoute("/settings/organization/vat-rates", {
-    expectation: { kind: "settles" },
-  }),
   staticRoute("/settings/organization/number-series", {
-    expectation: { kind: "settles" },
-  }),
-  staticRoute("/admin/time-policy", {
     expectation: {
       kind: "redirectsTo",
-      to: "/settings/organization/time-policy",
-    },
-  }),
-  staticRoute("/admin/vat-rates", {
-    expectation: {
-      kind: "redirectsTo",
-      to: "/settings/organization/vat-rates",
+      to: "/settings/organization/billing",
     },
   }),
   staticRoute("/admin/number-series", {
     expectation: {
       kind: "redirectsTo",
-      to: "/settings/organization/number-series",
+      to: "/settings/organization/billing",
     },
   }),
   {
@@ -307,6 +306,8 @@ export const INTENTIONALLY_NOT_SMOKED = new Set([
   // Opens one of the organization's skills; agent-skills.spec.ts creates one
   // and drives its editor there.
   "/knowledge/tools/skills/$skillId",
+  // Needs a published skill with a draft; agent-skills.spec.ts makes one.
+  "/knowledge/tools/skills/$skillId/changes",
   // Requires a served regulator guidance document; the smoke world has none.
   "/guidance/$guidanceId",
   "/workspaces/$workspaceId/invoices/$invoiceId",

@@ -65,6 +65,9 @@ const TEST_LOCALES = UI_LOCALES.filter(
 const mountCard = (
   locale: (typeof TEST_LOCALES)[number] = "en",
   cardPart: ComponentProps<typeof SpawnSubagentsCard>["part"] = part,
+  turnStatus: ComponentProps<
+    typeof SpawnSubagentsCard
+  >["turnStatus"] = "finished",
 ) =>
   render(
     <IntlProvider
@@ -78,6 +81,7 @@ const mountCard = (
           streamdownComponents={{
             a: ({ children, ...props }) => <a {...props}>{children}</a>,
           }}
+          turnStatus={turnStatus}
         />
       </FormattingProvider>
     </IntlProvider>,
@@ -179,7 +183,7 @@ test.each(TEST_LOCALES)(
   "%s running subagent keeps a pending indicator without a completed result",
   async (locale) => {
     const catalog = locale === "ar" ? arabic : english;
-    const view = mountCard(locale, runningPart);
+    const view = mountCard(locale, runningPart, "running");
     const row = view.getByRole("button", { name: new RegExp(title, "u") });
     expect(row.textContent).toContain(catalog.tasks.statusValues.in_progress);
     expect(row.querySelector('[data-slot="loader"]')).not.toBeNull();
@@ -303,7 +307,7 @@ test.each(TEST_LOCALES)(
       state: "input-streaming",
       input: { subagents: [{ title }] },
     } satisfies PersistedSpawnSubagentsPart;
-    const view = mountCard(locale, streamingPart);
+    const view = mountCard(locale, streamingPart, "running");
     const catalog = locale === "ar" ? arabic : english;
     expect(view.getByText(catalog.chat.tool.spawn_subagents).textContent).toBe(
       catalog.chat.tool.spawn_subagents,
@@ -368,3 +372,16 @@ test.each(TEST_LOCALES)(
     expect(text()).not.toContain(UNTRUSTED_CONTENT_OPEN);
   },
 );
+
+test("a subagent without a result stands still on a page that no longer follows its turn", () => {
+  const view = mountCard("en", runningPart, "finished");
+  expect(view.container.querySelector('[data-slot="loader"]')).toBeNull();
+  expect(view.container.textContent).not.toContain(
+    english.tasks.statusValues.in_progress,
+  );
+  expect(
+    view.container.querySelectorAll(
+      '[data-slot="status-mark"][data-status="pending"]',
+    ),
+  ).toHaveLength(1);
+});

@@ -1,9 +1,4 @@
 import {
-  checkpointDesktopEditSessionBodySchema,
-  checkpointDesktopEditSessionHandler,
-  checkpointDesktopEditSessionParamsSchema,
-} from "@/api/handlers/entities/checkpoint-desktop-edit-session";
-import {
   acknowledgeDesktopEditHandoffOpenedBodySchema,
   acknowledgeDesktopEditHandoffOpenedHandler,
   acknowledgeDesktopEditHandoffOpenedParamsSchema,
@@ -34,6 +29,8 @@ import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import { routes } from "@/api/http/route";
 import type { DesktopHandoffAuthorizationDependencies } from "@/api/lib/business-registries/desktop/handoff-auth";
 import { defineEndpoint } from "@/api/lib/endpoints";
+
+import checkpointSession from "./checkpoint-session";
 
 const acknowledgeHandoffOpened = defineEndpoint.public(
   {
@@ -73,21 +70,6 @@ const sessionEvents = defineEndpoint.public(
     await desktopEditSessionEventsHandler({
       headers,
       sessionId: params.sessionId,
-    }),
-);
-
-const checkpointSession = defineEndpoint.public(
-  {
-    effect: "write",
-    body: checkpointDesktopEditSessionBodySchema,
-    params: checkpointDesktopEditSessionParamsSchema,
-  },
-  async ({ body, params, request, server }) =>
-    await checkpointDesktopEditSessionHandler({
-      body,
-      sessionId: params.sessionId,
-      request,
-      server,
     }),
 );
 

@@ -5,8 +5,13 @@ import type { ChatSendMode } from "@stll/anonymize-chat";
 import type { BrowserExtensionStatus } from "./browser-control";
 import type { ChatConsultRequest } from "./chat-consult";
 import type { DocxEditSnapshot } from "./chat-docx-suggestions";
+import type { ExternalChatContext } from "./chat-external";
 import type { ChatRunTarget } from "./chat-run-target";
-import type { ChatRunMode, ChatTurnIntent } from "./chat-turn-request";
+import type {
+  ChatAnswerAgain,
+  ChatRunMode,
+  ChatTurnIntent,
+} from "./chat-turn-request";
 import type { SafeId } from "./safe-id";
 
 export type ChatTurnTiming =
@@ -175,15 +180,7 @@ type ChatSendRequestBase = {
   activeDecision?: {
     decisionId: SafeId<"caseLawDecision">;
   };
-  activeExternal?: {
-    connectorSlug?: string;
-    provider?: string;
-    snippet?: string;
-    sourceToolName?: string;
-    text?: string;
-    title: string;
-    url: string;
-  };
+  activeExternal?: ExternalChatContext;
   activeDraft?: {
     docxEditSnapshot: DocxEditSnapshot;
     fileName: string;
@@ -206,6 +203,8 @@ type ChatSendRequestBase = {
     /** Absent for a built-in skill, which has no row: `skillName` names it. */
     skillId?: SafeId<"agentSkill">;
     skillName: string;
+    /** `draft` reads the skill with its unpublished changes. */
+    state?: "draft" | "published";
   };
   activeStatute?: {
     documentId: SafeId<"legislationDocument">;
@@ -229,7 +228,8 @@ type ChatSendRequestBase = {
   docxEditRepresentation?: "tracked-changes" | "direct";
   editApplyMode?: "manual" | "auto";
   runMode?: ChatRunMode;
-  /** Where the turn runs; absent runs it where its thread runs. */
+  /** Where the turn runs; absent runs it where its thread runs, and a consult
+   *  on stella's own models (`cloudRunTargetWithinThread`). */
   runTarget?: ChatRunTarget;
   /** One-shot multi-model consult; never persisted as the thread's sticky target. */
   consult?: ChatConsultRequest;
@@ -237,6 +237,8 @@ type ChatSendRequestBase = {
   runId: string;
   sendMode: ChatSendMode;
   threadId: SafeId<"chatThread">;
+  /** Set exactly when `turnIntent` is `answer-again`. */
+  answerAgain?: ChatAnswerAgain<SafeId<"chatMessage">>;
   turnIntent?: ChatTurnIntent;
   toolScope?: (typeof CHAT_TOOL_SCOPE)["suggestTemplateFields"];
   truncateAfterMessageId?: SafeId<"chatMessage">;

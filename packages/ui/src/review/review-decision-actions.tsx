@@ -45,11 +45,17 @@ type ReviewDecisionActionsProps = {
   acceptLabel?: ReactNode;
   rejectLabel?: ReactNode;
   revertLabel?: ReactNode;
+  /** The buttons' accessible names where several rows offer the same
+   *  decision, each naming its own item; they start with the visible label. */
+  acceptName?: string | undefined;
+  rejectName?: string | undefined;
   /** Accessible name for the icon-only reopen control. */
   reopenLabel?: string | undefined;
   acceptTooltip?: ReactNode;
   rejectTooltip?: ReactNode;
   disabledReason?: string | undefined;
+  /** Why accepting alone is refused; the way out stays open. */
+  acceptDisabledReason?: string | undefined;
   className?: string;
 } & (
   | { state: Exclude<ReviewDecisionState, "applying">; applyingReason?: never }
@@ -65,8 +71,11 @@ export const ReviewDecisionActions = ({
   onReopen,
   size = "sm",
   emphasis = "primary",
+  acceptDisabledReason,
   acceptLabel,
+  acceptName,
   rejectLabel,
+  rejectName,
   revertLabel,
   reopenLabel,
   acceptTooltip,
@@ -76,7 +85,9 @@ export const ReviewDecisionActions = ({
   className,
 }: ReviewDecisionActionsProps) => {
   const controls = renderControls({
+    acceptDisabledReason,
     acceptLabel,
+    acceptName,
     acceptTooltip,
     disabledReason: state === "applying" ? applyingReason : disabledReason,
     emphasis,
@@ -85,6 +96,7 @@ export const ReviewDecisionActions = ({
     onReopen,
     onRevert,
     rejectLabel,
+    rejectName,
     rejectTooltip,
     reopenLabel,
     revertLabel,
@@ -114,7 +126,9 @@ type RenderControlsOptions = Required<
   >;
 
 const renderControls = ({
+  acceptDisabledReason,
   acceptLabel,
+  acceptName,
   acceptTooltip,
   disabledReason,
   emphasis,
@@ -123,6 +137,7 @@ const renderControls = ({
   onReopen,
   onRevert,
   rejectLabel,
+  rejectName,
   rejectTooltip,
   reopenLabel,
   revertLabel,
@@ -132,12 +147,14 @@ const renderControls = ({
   switch (state) {
     case "pending":
     case "applying": {
+      const acceptRefusal = disabledReason ?? acceptDisabledReason;
       return (
         <>
           {onAccept === undefined ? null : (
             <Button
-              disabled={disabledReason !== undefined}
-              disabledReason={disabledReason}
+              aria-label={acceptName}
+              disabled={acceptRefusal !== undefined}
+              disabledReason={acceptRefusal}
               onClick={onAccept}
               size={size}
               tooltip={acceptTooltip}
@@ -149,6 +166,7 @@ const renderControls = ({
           )}
           {onReject === undefined ? null : (
             <Button
+              aria-label={rejectName}
               disabled={disabledReason !== undefined}
               disabledReason={disabledReason}
               onClick={onReject}

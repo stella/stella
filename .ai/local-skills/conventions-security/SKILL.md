@@ -85,7 +85,7 @@ and document that reason in a comment.
 
 ### CSV and file exports
 
-- Use `escapeCSV` from `@/api/lib/csv` for all CSV cell values. Never
+- Use `escapeCSV` from `@stll/spreadsheet/csv` for all CSV cell values. Never
   hand-roll CSV escaping; the shared utility handles both delimiter
   quoting and spreadsheet formula neutralization (=, +, -, @, tab, CR
   prefixes). This prevents CSV injection attacks where user-controlled

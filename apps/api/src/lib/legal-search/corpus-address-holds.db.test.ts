@@ -127,6 +127,7 @@ beforeEach(async () => {
   fake.requests.length = 0;
   await db.delete(corpusAddressHolds).where(sql`true`);
   await db.delete(corpusAddressHoldReports).where(sql`true`);
+  await db.delete(caseLawCorpusPackRefs).where(sql`true`);
   await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);
   await db.delete(caseLawSources).where(sql`true`);
@@ -546,7 +547,9 @@ test("a hold another release ended while the store was asked is not held", async
 
 test("a settled hold that took the place of the one asked about is asked about itself", async () => {
   await hold(ADDRESS);
-  await endSettleTime(ADDRESS);
+  // The attempt timestamp identifies the hold. Keep the two settled
+  // attempts distinct even when the database clock has not advanced.
+  await age(ADDRESS, CORPUS_ADDRESS_HOLD_SETTLE_MS + MINUTE_MS);
   const answers: boolean[] = [];
   let stored = false;
   const exists = async () => {
@@ -859,6 +862,14 @@ const NOT_IN_USE_BY: Readonly<Record<string, readonly string[]>> = {
     "case_law_corpus_tombstones.location",
     "case_law_corpus_tombstones.pack_key",
     "corpus_address_holds.address",
+  ],
+  // An erasure removes what it names, so it must not keep that alive. Its
+  // record goes only once its own removal is done, whoever deleted the object
+  // first, so a delete from here loses no removal still owed.
+  "a former copy no row names any more": ["case_law_dropped_copies.address"],
+  // Holds are placed on documents and packs only; an erasure rewrites a save.
+  "a load's save of former rows, neither a document nor a pack": [
+    "case_law_saved_states.save_key",
   ],
   "a picture, outside the corpus's keys": ["case_law_judges.portrait_s3_key"],
   "no address: an identifier, a name or a text": [

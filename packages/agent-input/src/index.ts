@@ -32,6 +32,8 @@ export type {
   DateBoundOptions,
   DateValueOptions,
 } from "./date-value";
+export { itemsAt, propertyAt } from "./declared-property";
+export type { PropertyReading, SchemaPlace } from "./declared-property";
 export { normalizeEli } from "./eli";
 export type { EliOptions } from "./eli";
 export { normalizeEnumValue } from "./enum-value";
@@ -84,5 +86,17 @@ export {
   withModelPlaceholdersOmitted,
   withOptionalsNullable,
 } from "./null-optionals";
+export {
+  capHintParts,
+  formatRefusalMessage,
+  wordSchemaRefusal,
+} from "./refusal";
+export type {
+  RefusalInputIssue,
+  RefusalInputIssues,
+  WordedRefusal,
+  WordedRefusalIssue,
+  WordedRefusalIssues,
+} from "./refusal";
 export { EMAIL_ADDRESS_PATTERN } from "./email-address";
 export { DATA_BOX_ID_PATTERN } from "./data-box-id";

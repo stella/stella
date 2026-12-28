@@ -23,7 +23,8 @@ export const createTaskForFeatures = (features: TaskDeploymentFeatures) =>
         "status, priority, due date, assignees, calendar fields for an " +
         "agenda item (kind, start, end, occurrence, reminder, all-day, time " +
         "zone, location, meeting URL, attendees, recurrence), list " +
-        "placement, and, where the deployment enables governed work, its " +
+        "placement with, for a fact or an event, the date it happened on, " +
+        "and, where the deployment enables governed work, its " +
         "owner and target and deadline dates. Change one afterwards with " +
         "tasks.update.",
       featureAccess: LEGAL_LIST_TASK_FEATURE_ACCESS,

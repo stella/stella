@@ -1,12 +1,18 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
+import type { Result } from "better-result";
 import { eq } from "drizzle-orm";
 
+import { abortableTx } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatThreads } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { chatThreadNotFoundError } from "@/api/lib/chat/thread-access";
+import { assertChatRowBeforeMatterRows } from "@/api/lib/db/aggregate-lock";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 type ExpandThreadDataScopeInput = {
   safeDb: SafeDb;
@@ -16,22 +22,35 @@ type ExpandThreadDataScopeInput = {
   threadWorkspaceId: SafeId<"workspace"> | null;
 };
 
-type ExpandThreadDataScopeResult = Result<SafeId<"workspace">[], SafeDbError>;
+type ExpandThreadDataScopeResult = Result<
+  SafeId<"workspace">[],
+  HandlerError | SafeDbError
+>;
 
 type ExpandThreadDataScopeOnTxInput = Omit<
   ExpandThreadDataScopeInput,
   "safeDb"
 > & { tx: Transaction };
 
-type ReplaceThreadDataScopeOnTxInput = {
-  newDataWorkspaceIds: readonly SafeId<"workspace">[];
-  observedDataWorkspaceIds: readonly SafeId<"workspace">[];
+/** What a rewrite of a thread's history changes in its list of matters. */
+export type ThreadDataScopeRevision = {
+  added: readonly SafeId<"workspace">[];
+  /** Matters only the messages it removes named. */
+  leaving: readonly SafeId<"workspace">[];
+};
+
+type ReviseThreadDataScopeOnTxInput = {
   recordAuditEvent: AuditRecorder;
+  revision: ThreadDataScopeRevision;
   threadId: SafeId<"chatThread">;
   threadWorkspaceId: SafeId<"workspace"> | null;
   tx: Transaction;
 };
 
+/**
+ * The thread's matters, from the row this transaction holds. A thread that is
+ * gone, or no longer the caller's to write, aborts as not found.
+ */
 const lockThreadDataScopeOnTx = async ({
   threadId,
   tx,
@@ -39,6 +58,7 @@ const lockThreadDataScopeOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<SafeId<"workspace">[]> => {
+  assertChatRowBeforeMatterRows(tx, threadId);
   const lockedThread = (
     await tx
       .select({ dataWorkspaceIds: chatThreads.dataWorkspaceIds })
@@ -48,7 +68,7 @@ const lockThreadDataScopeOnTx = async ({
       .for("update")
   ).at(0);
   if (lockedThread === undefined) {
-    return panic("Cannot update data scope for a missing chat thread");
+    abortTransaction(chatThreadNotFoundError());
   }
   return lockedThread.dataWorkspaceIds;
 };
@@ -71,6 +91,21 @@ export const appendMissingWorkspaceIds = ({
     result.push(workspaceId);
   }
   return result;
+};
+
+/**
+ * The list of matters `held` becomes. Only a matter the revision names leaves
+ * it, so one nothing accounts for stays.
+ */
+export const reviseThreadDataScope = (
+  held: readonly SafeId<"workspace">[],
+  { added, leaving }: ThreadDataScopeRevision,
+): SafeId<"workspace">[] => {
+  const left = new Set(leaving);
+  return appendMissingWorkspaceIds({
+    additions: added,
+    base: held.filter((id) => !left.has(id)),
+  });
 };
 
 const workspaceIdsEqual = (
@@ -160,33 +195,27 @@ export const expandThreadDataScopeOnTx = async ({
 };
 
 /**
- * Replaces a replay's retained-message scope without erasing workspaces a
- * concurrent writer added after the replay read its thread snapshot. The
- * audit transition always comes from the locked row, never that snapshot.
+ * Applies a rewrite's revision to the locked row, so a matter a concurrent
+ * writer added stays, and the audit transition is the row's own.
  */
-export const replaceThreadDataScopeOnTx = async ({
-  newDataWorkspaceIds,
-  observedDataWorkspaceIds,
+export const reviseThreadDataScopeOnTx = async ({
   recordAuditEvent,
+  revision,
   threadId,
   threadWorkspaceId,
   tx,
-}: ReplaceThreadDataScopeOnTxInput): Promise<SafeId<"workspace">[]> => {
+}: ReviseThreadDataScopeOnTxInput): Promise<SafeId<"workspace">[]> => {
   const lockedDataWorkspaceIds = await lockThreadDataScopeOnTx({
     threadId,
     tx,
   });
-  const observedIds = new Set(observedDataWorkspaceIds);
-  const concurrentAdditions = lockedDataWorkspaceIds.filter(
-    (candidateId) => !observedIds.has(candidateId),
-  );
 
   return await updateThreadDataScopeOnTx({
     lockedDataWorkspaceIds,
-    newDataWorkspaceIds: appendMissingWorkspaceIds({
-      additions: concurrentAdditions,
-      base: newDataWorkspaceIds,
-    }),
+    newDataWorkspaceIds: reviseThreadDataScope(
+      lockedDataWorkspaceIds,
+      revision,
+    ),
     recordAuditEvent,
     threadId,
     threadWorkspaceId,
@@ -200,8 +229,9 @@ export const expandThreadDataScope = async ({
   newWorkspaceIds,
   recordAuditEvent,
   threadWorkspaceId,
-}: ExpandThreadDataScopeInput): Promise<ExpandThreadDataScopeResult> => {
-  const updateResult = await safeDb(
+}: ExpandThreadDataScopeInput): Promise<ExpandThreadDataScopeResult> =>
+  await abortableTx(
+    safeDb,
     async (tx) =>
       await expandThreadDataScopeOnTx({
         newWorkspaceIds,
@@ -211,9 +241,3 @@ export const expandThreadDataScope = async ({
         tx,
       }),
   );
-
-  if (Result.isError(updateResult)) {
-    return Result.err(updateResult.error);
-  }
-  return Result.ok(updateResult.value);
-};

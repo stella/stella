@@ -16,7 +16,6 @@ import {
   dateOfBirthToColumns,
   validatePersonDetails,
 } from "@/api/handlers/contacts/person-details";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -24,8 +23,7 @@ import { contactTaxIdentifiers } from "@/api/lib/billing/invoice-prefill.logic";
 import { contactMoneyResponse } from "@/api/lib/billing/response-schemas";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import {
   externalRefValues,
@@ -35,9 +33,13 @@ import { LIMITS } from "@/api/lib/limits";
 import { cents } from "@/api/lib/money";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
+import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { flushContactSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushContactSearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { lockOrgUserIdsForAssignment } from "@/api/lib/validated-org-user-id";
 
@@ -278,23 +280,33 @@ export const createContactHandler = async function* ({
 
   const created = outcome.row ?? panic("Contact insert returned no row");
 
-  afterCommit(() => {
-    detached(
-      async () =>
-        flushContactSearchRepairs([created.id]).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "createContactHandler.flushContactSearchRepairs",
-            ),
-          ),
-        ),
-      "contacts-create.flush-contact-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushContactSearchRepairs,
+    ids: [created.id],
+    context: handlerErrorContext(
+      "createContactHandler.flushContactSearchRepairs",
+    ),
   });
 
   announceContactSetChanged(organizationId);
   return Result.ok(created);
 };
+
+/** A contact's own rate is set by those who may read billing. */
+const authorizeRequestedRate = ({
+  body: { defaultHourlyRate },
+  memberRole,
+}: {
+  body: Pick<
+    v.InferOutput<typeof createContactBodySchema>,
+    "defaultHourlyRate"
+  >;
+  memberRole: AuthorizedMemberRole;
+}): Result<void, HandlerError> =>
+  defaultHourlyRate === undefined ||
+  hasMemberPermission(memberRole, BILLING_MATTER_READ_PERMISSION)
+    ? Result.ok(undefined)
+    : Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
 
 const createContact = createSafeRootHandler(
   {
@@ -320,14 +332,7 @@ const createContact = createSafeRootHandler(
     memberRole,
     recordAuditEvent,
   }) {
-    if (
-      body.defaultHourlyRate !== undefined &&
-      !hasMemberPermission(memberRole, BILLING_MATTER_READ_PERMISSION)
-    ) {
-      return Result.err(
-        new HandlerError({ status: 403, message: "Forbidden" }),
-      );
-    }
+    yield* authorizeRequestedRate({ body, memberRole });
     return yield* createContactHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
@@ -336,7 +341,11 @@ const createContact = createSafeRootHandler(
       body,
     });
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    authorize: authorizeOrganizationReplayWith(
+      async (context) => await Promise.resolve(authorizeRequestedRate(context)),
+    ),
+  },
 );
 
 export default createContact;

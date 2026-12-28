@@ -4,7 +4,10 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { SHAREPOINT_LINK_PUSH_RESULT } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_WRITE_RUN_OUTCOME,
+  type SharepointWriteRunOutcome,
+} from "@stll/api-contract/sharepoint";
 import { stellaToast } from "@stll/ui/toast";
 
 import { SHAREPOINT_ACCESS } from "@/features/sharepoint/sharepoint-access.logic";
@@ -25,6 +28,10 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import {
+  type IdempotentRequest,
+  useIdempotentSubmit,
+} from "@/lib/idempotency/use-idempotent-submit";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import type { SharepointConflictPromptState } from "./sharepoint-conflict-dialog";
@@ -36,48 +43,157 @@ import {
   sharepointPushRefusal,
 } from "./sharepoint-conflict-dialog.logic";
 import { holdSharepointSave } from "./sharepoint-save-underway";
+import {
+  SHAREPOINT_WRITE_WAIT,
+  waitForSharepointWriteRun,
+} from "./sharepoint-write-run";
+import { useUnconfirmedWriteNotice } from "./use-sharepoint-write-wait";
 
 export type SharepointPublishSync = {
   /**
-   * Writes a version just published to the document's SharePoint file.
+   * Writes the version just published to the document's SharePoint file.
    * `leaveRoom` runs when SharePoint's file changed first: its version
    * replaces the published one once nobody edits the document, so the
    * editor stops editing.
    */
-  pushPublishedVersion: (leaveRoom: () => void) => void;
+  pushPublishedVersion: (versionId: string, leaveRoom: () => void) => void;
   /**
    * Writes the document's current version on request, with the same
    * handling as after a save, and says when it landed.
    */
-  sendCurrentVersion: () => void;
+  sendCurrentVersion: (versionId: string) => void;
   /** Opened when SharePoint refused a version because its file changed. */
   conflictPrompt: SharepointConflictPromptState;
 };
 
+/** How a push can end; `created` is a new file's outcome. */
+type PushedOutcome = Exclude<
+  SharepointWriteRunOutcome,
+  typeof SHAREPOINT_WRITE_RUN_OUTCOME.created
+>;
+
 type PushVersionOptions = {
+  /** The version the member means to send. */
+  versionId: string;
   onConflict: () => void;
-  onResult?: (
-    result: (typeof SHAREPOINT_LINK_PUSH_RESULT)[keyof typeof SHAREPOINT_LINK_PUSH_RESULT],
-  ) => void;
+  onResult?: (result: PushedOutcome) => void;
 };
+
+type PushStanding = {
+  /** False once the member left the page or signed out. */
+  stillCurrent: () => boolean;
+  /** Whether this tab has another push of the document waiting. */
+  overtaken: () => boolean;
+};
+
+type QueuePushOptions = {
+  queryClient: QueryClient;
+  owner: NonNullable<ReturnType<typeof captureSessionQueryOwner>>;
+  document: SharepointDocumentRef;
+  run: (standing: PushStanding) => Promise<void>;
+};
+
+/**
+ * Runs one member's pushes of a document one after another. A concurrent push
+ * returns superseded while the first upload owns the link. The caller's plan
+ * is queued too: the first answer cancels older link reads.
+ */
+const queuePush = async ({
+  queryClient,
+  owner,
+  document: { workspaceId, entityId },
+  run,
+}: QueuePushOptions) => {
+  const mutations = queryClient.getMutationCache();
+  const scope = {
+    id: JSON.stringify([
+      "sharepoint-push",
+      owner.userId,
+      owner.organizationId,
+      workspaceId,
+      entityId,
+    ]),
+  };
+  const queued = mutations.build(queryClient, {
+    scope,
+    retry: false,
+    gcTime: 0,
+    mutationFn: async (): Promise<void> =>
+      await run({
+        stillCurrent: () => isCurrentSessionQueryOwner(queryClient, owner),
+        overtaken: () =>
+          mutations
+            .findAll({ status: "pending" })
+            .some(
+              (other) =>
+                other !== queued && other.options.scope?.id === scope.id,
+            ),
+      }),
+  });
+  await queued.execute(undefined);
+};
+
+type SharepointPush = SharepointDocumentRef & {
+  versionId: string;
+  /** Taken at the press, so a repeated press finds the first one's run. */
+  request: IdempotentRequest;
+};
+
+/** One submission per version of a document. */
+const pushSubmission = ({
+  workspaceId,
+  entityId,
+  versionId,
+}: Omit<SharepointPush, "request">) => ({
+  operation: `sharepoint-push:${workspaceId}:${entityId}`,
+  body: { versionId },
+});
 
 // A refusal resolves rather than rejects, so it refreshes the document
 // too: a refused push may have made SharePoint's file its current version.
-const createSharepointPush = (queryClient: QueryClient) =>
+const createSharepointPush = (
+  queryClient: QueryClient,
+  submit: ReturnType<typeof useIdempotentSubmit>,
+) =>
   resourceMutation({
     mutation: "pushSharepointLink",
     queryClient,
     mutationFn: async (
-      { workspaceId, entityId }: SharepointDocumentRef,
+      { workspaceId, entityId, versionId, request }: SharepointPush,
       stillCurrent: () => boolean,
     ) =>
-      await invokeCapability("sharepoint.links.push", async (request) => {
-        const { data, error } = await api.sharepoint
-          .links({ workspaceId })({ entityId })
-          .push.post(undefined, request);
-        if (error) {
-          return Result.err(toAPIError(error));
-        }
+      await Result.gen(async function* () {
+        const started = yield* Result.await(
+          submit.run({
+            ...pushSubmission({ workspaceId, entityId, versionId }),
+            request,
+            send: async (submitted, replay) =>
+              await invokeCapability(
+                "sharepoint.links.push",
+                async (capability) => {
+                  const { data, error } = await api.sharepoint
+                    .links({ workspaceId })({ entityId })
+                    .push.post(submitted, {
+                      ...capability,
+                      headers: {
+                        "Idempotency-Key": replay.headers["Idempotency-Key"],
+                        ...capability.headers,
+                      },
+                    });
+                  return error
+                    ? Result.err(toAPIError(error))
+                    : Result.ok(data);
+                },
+              ),
+          }),
+        );
+        const write = yield* Result.await(
+          waitForSharepointWriteRun({
+            workspaceId,
+            started,
+            stillWaiting: stillCurrent,
+          }),
+        );
         // The answer is the link as the push left it: a read
         // still on its way began before the write and would put the old
         // version back, so it gives way to the answer.
@@ -85,22 +201,41 @@ const createSharepointPush = (queryClient: QueryClient) =>
           workspaceId,
           entityId,
         }).queryKey;
-        if (!stillCurrent()) {
-          return Result.ok(data);
+        if (write.type !== SHAREPOINT_WRITE_WAIT.ended || !stillCurrent()) {
+          return Result.ok(write);
         }
         await queryClient.cancelQueries({ queryKey: linkKey, exact: true });
         if (!stillCurrent()) {
-          return Result.ok(data);
+          return Result.ok(write);
         }
         queryClient.setQueryData(
           linkKey,
-          data.link === null
+          write.link === null
             ? { type: SHAREPOINT_LINK_READ.notLinked }
-            : { type: SHAREPOINT_LINK_READ.linked, link: data.link },
+            : { type: SHAREPOINT_LINK_READ.linked, link: write.link },
         );
-        return Result.ok(data);
+        return Result.ok(write);
       }),
   });
+
+/**
+ * The document's sends without a confirmed start, shared by the editor and
+ * the document's status: a send after a publish whose answer was lost finds
+ * the run the publish started.
+ */
+const useSharepointPush = (document: SharepointDocumentRef) => {
+  const queryClient = useQueryClient();
+  const submit = useIdempotentSubmit([
+    "sharepoint-push",
+    document.workspaceId,
+    document.entityId,
+  ]);
+  return {
+    preparePush: (versionId: string) =>
+      submit.prepare(pushSubmission({ ...document, versionId })),
+    push: createSharepointPush(queryClient, submit),
+  };
+};
 
 /**
  * Writes versions published in the editor back to the document's SharePoint
@@ -116,7 +251,8 @@ export const useSharepointPushAfterPublish = (
   // The editor also renders on public routes without a member; nothing is
   // published there.
   const member = useMaybeAuthenticatedUser();
-  const push = createSharepointPush(queryClient);
+  const { preparePush, push } = useSharepointPush(document);
+  const notifyUnconfirmed = useUnconfirmedWriteNotice();
 
   const failed = (error: unknown) => {
     getAnalytics().captureError(error, {
@@ -137,8 +273,13 @@ export const useSharepointPushAfterPublish = (
   };
 
   const pushVersionNow = async (
-    { onConflict, onResult }: PushVersionOptions,
-    stillCurrent: () => boolean,
+    {
+      versionId,
+      request,
+      onConflict,
+      onResult,
+    }: PushVersionOptions & Pick<SharepointPush, "request">,
+    { stillCurrent, overtaken }: PushStanding,
   ) => {
     if (member === null || !stillCurrent()) {
       return;
@@ -174,7 +315,7 @@ export const useSharepointPushAfterPublish = (
       return;
     }
     const pushed = await Result.tryPromise(
-      async () => await push(document, stillCurrent),
+      async () => await push({ ...document, versionId, request }, stillCurrent),
     );
     if (!stillCurrent()) {
       return;
@@ -184,8 +325,31 @@ export const useSharepointPushAfterPublish = (
       return;
     }
     if (Result.isOk(pushed.value)) {
-      onResult?.(pushed.value.value.result);
-      return;
+      const write = pushed.value.value;
+      switch (write.type) {
+        case SHAREPOINT_WRITE_WAIT.ended:
+          if (write.outcome === SHAREPOINT_WRITE_RUN_OUTCOME.created) {
+            notifyUnconfirmed();
+            return;
+          }
+          // The newer version's own push says how the document stands.
+          if (
+            write.outcome === SHAREPOINT_WRITE_RUN_OUTCOME.superseded &&
+            overtaken()
+          ) {
+            return;
+          }
+          onResult?.(write.outcome);
+          return;
+        case SHAREPOINT_WRITE_WAIT.unconfirmed:
+          notifyUnconfirmed();
+          return;
+        case SHAREPOINT_WRITE_WAIT.left:
+          return;
+        default:
+          write satisfies never;
+          panic("Unhandled SharePoint push outcome");
+      }
     }
     const refusal = pushed.value.error;
     const reaction = sharepointPushRefusal(refusal.code);
@@ -228,62 +392,52 @@ export const useSharepointPushAfterPublish = (
       return;
     }
 
-    // A concurrent push returns superseded while the first upload owns
-    // the link. Queue the plan too: the first answer cancels older link
-    // reads. Capture the document here even if the editor unmounts.
-    const queued = queryClient.getMutationCache().build(queryClient, {
-      scope: {
-        id: JSON.stringify([
-          "sharepoint-push",
-          owner.userId,
-          owner.organizationId,
-          document.workspaceId,
-          document.entityId,
-        ]),
-      },
-      retry: false,
-      gcTime: 0,
-      mutationFn: async () =>
-        await pushVersionNow(options, () =>
-          isCurrentSessionQueryOwner(queryClient, owner),
-        ),
-    });
+    const request = preparePush(options.versionId);
     const release = holdSharepointSave(document.entityId);
-    await queued.execute(undefined).finally(release);
+    // Takes the document here, even if the editor unmounts.
+    await queuePush({
+      queryClient,
+      owner,
+      document,
+      run: async (standing) =>
+        await pushVersionNow({ ...options, request }, standing),
+    }).finally(release);
   };
 
   return {
     // The push runs after the publish answers: closing the editor need not
     // wait for SharePoint.
-    pushPublishedVersion: (leaveRoom) =>
+    pushPublishedVersion: (versionId, leaveRoom) =>
       detached(
         pushVersion({
+          versionId,
           onConflict: () => {
             leaveRoom();
             setConflictOpen(true);
           },
           onResult: (result) => {
-            if (result === SHAREPOINT_LINK_PUSH_RESULT.superseded) {
+            if (result === SHAREPOINT_WRITE_RUN_OUTCOME.superseded) {
               notSaved();
             }
           },
         }),
         "sharepoint.push-after-publish",
       ),
-    sendCurrentVersion: () =>
+    sendCurrentVersion: (versionId) =>
       detached(
         pushVersion({
+          versionId,
           onConflict: () => setConflictOpen(true),
           onResult: (result) => {
             switch (result) {
-              case SHAREPOINT_LINK_PUSH_RESULT.pushed:
-              case SHAREPOINT_LINK_PUSH_RESULT.inSync:
+              case SHAREPOINT_WRITE_RUN_OUTCOME.pushed:
+              case SHAREPOINT_WRITE_RUN_OUTCOME.inSync:
                 stellaToast.add({
                   type: "success",
                   title: t("sharepoint.link.sent"),
                 });
                 return;
-              case SHAREPOINT_LINK_PUSH_RESULT.superseded:
+              case SHAREPOINT_WRITE_RUN_OUTCOME.superseded:
                 notSaved();
                 return;
               default:

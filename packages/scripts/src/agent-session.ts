@@ -602,7 +602,11 @@ const up = async (root: string, args: readonly string[]) => {
   }
 };
 
-export const down = async (root: string) => {
+export const down = async (
+  root: string,
+  /** `graceMs`: how long the service groups may take to stop by themselves. */
+  options?: { graceMs: number },
+) => {
   // Its runs answer through the API, so it stops before the stack.
   await stopLocalRunner(root);
   const runtime = readDevRuntime(root);
@@ -657,7 +661,12 @@ export const down = async (root: string) => {
     }
   }
   processGroupValue(
-    await stopDevProcessGroups({ rootDir: root, runnerPid, sessionId }),
+    await stopDevProcessGroups({
+      rootDir: root,
+      runnerPid,
+      sessionId,
+      ...options,
+    }),
   );
   if (starting && readStartingRunner(root)?.sessionId === starting.sessionId) {
     rmSync(devStatePath(root, STARTING_FILE), { force: true });

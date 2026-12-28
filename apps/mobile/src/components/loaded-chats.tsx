@@ -6,11 +6,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTimeZone, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { ListGroupHeader, listPlace } from "@stll/ui/list";
 import { Text } from "@stll/ui/text";
 
 import { ChatThreadRow } from "@/components/chat-thread-row";
 import { EmptyCard } from "@/components/empty-state-screen";
+import { ChatsPreview, FirstUsePage } from "@/components/first-use-page";
 import { LoadFailedCard } from "@/components/load-failure";
+import { useNewChat } from "@/components/new-chat";
 import { PagingFooter } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
 import { listContentStyle } from "@/components/screen-content";
@@ -220,18 +223,26 @@ const ThreadTimeline = ({
       }
       renderItem={({ index, item, section }) => (
         <ChatThreadRow
-          last={index === section.data.length - 1}
+          place={listPlace(index, section.data.length)}
           row={item}
           source={source}
         />
       )}
-      renderSectionHeader={({ section }) => (
-        <View className={`${section.first ? "pt-1" : "pt-6"} pb-1.5`}>
-          <Text accessibilityRole="header" variant="section">
-            {t(`sections.${section.key}`)}
+      renderSectionHeader={({ section }) =>
+        section.key === "needsYou" ? (
+          <Text
+            accessibilityRole="header"
+            className="px-1 pt-3 pb-4"
+            variant="title"
+          >
+            {t("waitingForYou", { count: section.data.length })}
           </Text>
-        </View>
-      )}
+        ) : (
+          <ListGroupHeader first={section.first}>
+            {t(`sections.${section.key}`)}
+          </ListGroupHeader>
+        )
+      }
       sections={sections}
       stickySectionHeadersEnabled={false}
     />
@@ -259,9 +270,15 @@ const RunsFailedNotice = ({ onRetry }: { onRetry: () => void }) => {
 /** Nothing yet, or nothing that matches what was searched for. */
 const NoThreads = ({ search }: { search: string }) => {
   const t = useTranslations("chat");
+  const startChat = useNewChat();
   if (search === "") {
     return (
-      <EmptyCard description={t("emptyDescription")} title={t("emptyTitle")} />
+      <FirstUsePage
+        description={t("emptyDescription")}
+        preview={<ChatsPreview />}
+      >
+        <Button onPress={startChat}>{t("newChat")}</Button>
+      </FirstUsePage>
     );
   }
   return (

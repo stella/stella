@@ -6,9 +6,27 @@
 
 import { STATUTE_COLUMN_IDS } from "@stll/api-contract/public-law-table";
 import type { StatuteColumnId } from "@stll/api-contract/public-law-table";
+import { statuteEliParts } from "@stll/api-contract/statute-act-number";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 
 import type { StatuteListItem } from "@/features/statutes/queries/statutes";
+
+/**
+ * The lines of the act cell: the act's name, or its number where it has no
+ * name, then the number its badge stands for. Only Czech and Slovak acts are
+ * labelled by their number; elsewhere it is the one the badge prints.
+ */
+export const statuteActLines = (statute: StatuteListItem) => {
+  const { subject, identity } = statuteDisplayLabel(statute);
+  const name = subject?.trim() || null;
+  const { number: ordinal, year } = statuteEliParts(statute.eli);
+  const badge = ordinal === null || year === null ? null : `${ordinal}/${year}`;
+  const label = identity ?? badge;
+  return {
+    title: name ?? label ?? statute.eli,
+    number: name === null || badge === null ? null : label,
+  };
+};
 
 type StatuteFindText = (statute: StatuteListItem) => string;
 
@@ -21,8 +39,8 @@ type StatuteFindText = (statute: StatuteListItem) => string;
 const STATUTE_FIND_TEXT = {
   // Both lines of the cell, each marked on its own.
   act: (statute) => {
-    const { subject: name, identity: number } = statuteDisplayLabel(statute);
-    return [number, name].filter((part) => part !== null).join("\n");
+    const { title, number } = statuteActLines(statute);
+    return [title, number].filter((part) => part !== null).join("\n");
   },
   type: (statute) => statute.documentType ?? "",
   validity: null,

@@ -1,20 +1,13 @@
-import type { ComponentProps } from "react";
+import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { SettingsPanel } from "@stll/ui/settings";
 
 import {
   hasUsableOpenAIKey,
@@ -23,49 +16,66 @@ import {
 } from "@/components/ai-config-role-models.logic";
 import { CopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
+import { useFormatter } from "@/i18n/formatting-context";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { providerSetupGuidance } from "@/lib/errors/provider-setup-guidance";
-import {
-  aiAvailabilityOptions,
-  aiConfigOptions,
-} from "@/lib/organization/ai-config-queries";
+import { aiConfigOptions } from "@/lib/organization/ai-config-queries";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
-import { queryView } from "@/lib/query-view.logic";
-import { useQueryViewError } from "@/lib/use-query-view";
+import { SettingsSaveBar } from "@/routes/_protected.settings/-components/settings-save-bar";
 import { AIProviderRows } from "@/routes/_protected.settings/organization/-components/organization/ai-provider-rows";
 
 import { AIConfigAdvanced } from "./ai-config-advanced";
 import {
   AIConfigCardPending,
   AIConfigFormLayout,
+  HowAIWorksSection,
 } from "./ai-config-card.pending";
-import {
-  hasCustomAIModels,
-  resolveProviderKeyNeed,
-  sameProviderSet,
-} from "./ai-config-form.logic";
+import { hasCustomAIModels, sameProviderSet } from "./ai-config-form.logic";
 import type { AIConfigFeedback } from "./ai-config-form.logic";
+import { AIProviderRowsFrame } from "./ai-provider-rows.pending";
 import { AIProviderSettingsBoundary } from "./ai-provider-settings-boundary";
-import { AISettingsSectionFeedback } from "./ai-settings-section";
-import { DeepLKeyCard } from "./deepl-key-card";
+import {
+  DOCUMENT_PROCESSING_CARD,
+  MEMORY_EXTRACTION_CARD,
+  PROMPT_CACHING_CARD,
+} from "./ai-toggle-card.pending";
 import { DocumentProcessingCard } from "./document-processing-card";
+import { LawSuggestionsCard } from "./law-suggestions-card";
 import { MemoryExtractionCard } from "./memory-extraction-card";
 import { OrganizationInstructionsCard } from "./organization-instructions-card";
+import { OtherServicesSection } from "./other-services-section";
+import { DEEPL_KEY, WEB_SEARCH_KEYS } from "./other-services-section.pending";
 import { PromptCachingCard } from "./prompt-caching-card";
 import { useAIConfigForm } from "./use-ai-config-form";
 import type { AIConfigReadState } from "./use-ai-config-form";
+import { useProviderKeyNeed } from "./use-organization-models-source";
 import { VerificationDecisionModelCard } from "./verification-decision-model-card";
-import { WebSearchKeysCard } from "./web-search-keys-card";
+import { WhereAIRunsRows } from "./where-ai-runs-rows";
 
 export const AIConfigCard = () => (
-  <AIProviderSettingsBoundary pending={<AIConfigCardPending />}>
-    <AIConfigCardContent />
+  // Where AI runs is every administrator's to set, with or without the
+  // provider settings it stands among.
+  <AIProviderSettingsBoundary
+    pending={<AIConfigCardPending />}
+    withheld={
+      <HowAIWorksSection>
+        <WhereAIRunsRows />
+      </HowAIWorksSection>
+    }
+  >
+    {({ hidden }) => (
+      <AIConfigCardContent
+        whereAIRuns={hidden ? undefined : <WhereAIRunsRows />}
+      />
+    )}
   </AIProviderSettingsBoundary>
 );
 
-const AIConfigCardContent = () => {
+const AIConfigCardContent = ({ whereAIRuns }: { whereAIRuns: ReactNode }) => {
   const activeOrganizationId = useRouteContext({
     from: "/_protected",
     select: (ctx) => ctx.user.activeOrganizationId,
@@ -85,6 +95,7 @@ const AIConfigCardContent = () => {
           status: "unreadable",
           onRetry: () => detached(refetch(), "ai-config-card.refetch"),
         }}
+        whereAIRuns={whereAIRuns}
       />
     );
   }
@@ -98,6 +109,7 @@ const AIConfigCardContent = () => {
       readState={{ status: "ready", config }}
       key={activeOrganizationId}
       organizationId={activeOrganizationId}
+      whereAIRuns={whereAIRuns}
     />
   );
 };
@@ -105,6 +117,8 @@ const AIConfigCardContent = () => {
 type AIConfigFormProps = {
   readState: AIConfigReadState;
   organizationId: string;
+  /** The rows of where AI runs, among "How AI works". */
+  whereAIRuns?: ReactNode;
 };
 
 type AIConfigFormState = ReturnType<typeof useAIConfigForm>;
@@ -182,45 +196,41 @@ const SettingsError = ({ error }: SettingsErrorProps) => {
   );
 };
 
-type LeaveGuardProps = {
-  blocker: AIConfigFormState["blocker"];
-};
+type SaveBarState = AIConfigFormState["saveBar"];
+type UnsavedSectionName = Extract<
+  SaveBarState,
+  { type: "unsaved" }
+>["sections"][number];
 
-const LeaveGuard = ({ blocker }: LeaveGuardProps) => {
-  const common = useTranslations("common");
-  return (
-    <AlertDialog
-      open={blocker.status === "blocked"}
-      onOpenChange={(open) => {
-        if (!open && blocker.status === "blocked") {
-          blocker.reset();
-        }
-      }}
-    >
-      <AlertDialogPopup>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{common("confirmAction")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {common("unsavedLeaveConfirm")}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {common("goBackToEditing")}
-          </AlertDialogClose>
-          <Button
-            onClick={() => {
-              if (blocker.status === "blocked") {
-                blocker.proceed();
-              }
-            }}
-          >
-            {common("confirm")}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogPopup>
-    </AlertDialog>
-  );
+/** What the page's one save says: each section it covers goes by the name it
+ *  has on the page. */
+const useSaveBarStatus = () => {
+  const t = useTranslations();
+  const names = {
+    providers: t("organization.aiConfig.providersPanel"),
+    deepl: DEEPL_KEY.name,
+    search: WEB_SEARCH_KEYS.search.name,
+    fetch: WEB_SEARCH_KEYS.fetch.name,
+    promptCaching: t(PROMPT_CACHING_CARD.title),
+    documentProcessing: t(DOCUMENT_PROCESSING_CARD.title),
+    memoryExtraction: t(MEMORY_EXTRACTION_CARD.title),
+  } satisfies Record<UnsavedSectionName, string>;
+  const format = useFormatter();
+  return (state: Exclude<SaveBarState, { type: "hidden" }>) => {
+    switch (state.type) {
+      case "saving":
+        return t("common.saving");
+      case "refused":
+        return t("settings.organization.aiPage.saveIncomplete");
+      case "unsaved":
+        return t("settings.organization.aiPage.unsavedSections", {
+          sections: format.list(state.sections.map((name) => names[name])),
+        });
+      default:
+        state satisfies never;
+        return panic("Unhandled state of the page's save");
+    }
+  };
 };
 
 /** Shown only where Anchor Verification is offered to the organization. */
@@ -233,33 +243,22 @@ const VerificationDecisionModelSection = ({
     <VerificationDecisionModelCard setting={setting} />
   ) : null;
 
-/** Shown only where the organization has AI memory. */
-const MemoryExtractionSection = (
-  props: ComponentProps<typeof MemoryExtractionCard>,
-) =>
-  useCallerFeatureEnabled(CALLER_FEATURE.aiMemory) ? (
-    <MemoryExtractionCard {...props} />
-  ) : null;
-
 export const AIConfigForm = ({
   readState,
   organizationId,
+  whereAIRuns,
 }: AIConfigFormProps) => {
   const common = useTranslations("common");
-  const form = useAIConfigForm({ readState, organizationId });
+  const { id: userId } = useAuthenticatedUser();
+  const form = useAIConfigForm({ readState, organizationId, userId });
   const t = useTranslations("organization.aiConfig");
-  // A failed read keeps the providers' generic line; nothing else needs it.
-  const availabilityView = queryView(
-    useQuery(aiAvailabilityOptions({ organizationId })),
-  );
-  useQueryViewError(availabilityView, "AIConfigForm:availability");
+  const saveBarStatus = useSaveBarStatus();
+  // A failed read leaves the providers without their line.
   const settingsError = form.feedback.status === "error" ? form.feedback : null;
   const { keySections, saving, toggleSections } = form;
-  const keyNeed = resolveProviderKeyNeed({
-    configured: form.storedProviders.length > 0,
-    availability:
-      availabilityView.type === "items" ? availabilityView.items : undefined,
-  });
+  // Shown only where the organization has AI memory.
+  const memoryEnabled = useCallerFeatureEnabled(CALLER_FEATURE.aiMemory);
+  const keyNeed = useProviderKeyNeed(form.storedProviders.length > 0);
   // The effective model per mode, read only while the rows match what is
   // saved: the defaults of an unsaved provider set describe a future state.
   const roleSelections =
@@ -278,53 +277,44 @@ export const AIConfigForm = ({
     if (form.saving) {
       return common("saving");
     }
-    if (!form.hasChangesToSave) {
-      return common("noChangesToSave");
-    }
     return t("resolveErrorsBeforeSaving");
   };
 
+  const providerDetails = (
+    <>
+      {readState.status === "ready" &&
+        form.providers.length > 0 &&
+        (form.storedProviders.length > 0 || requiresRolePicks) && (
+          <AIConfigAdvanced
+            disabled={form.saving}
+            defaultOpen={requiresRolePicks}
+            providers={form.providers}
+            hasOpenAIKey={hasUsableOpenAIKey(form.providers)}
+            roleModels={form.roleModels}
+            defaultModels={form.defaultModels}
+            providerDefaultModels={form.providerDefaultModels}
+            defaultsFeedback={<QueryViewFeedback view={form.defaultsView} />}
+            onRoleChange={form.changeRole}
+            onRoleReset={form.resetRole}
+            decisionState={form.decisionState}
+            storedDecision={form.storedDecision}
+            onDecisionChange={form.changeDecision}
+            decisionInstanceProvisioned={
+              form.config?.decisionInstanceProvisioned ?? false
+            }
+            custom={hasCustomAIModels(form)}
+          />
+        )}
+      {settingsError && (
+        <SettingsPanel>
+          <SettingsError error={settingsError} />
+        </SettingsPanel>
+      )}
+    </>
+  );
+
   return (
     <AIConfigFormLayout
-      deepl={<DeepLKeyCard {...keySections.deepl} disabled={saving} />}
-      details={
-        <>
-          {readState.status === "ready" &&
-            form.providers.length > 0 &&
-            (form.storedProviders.length > 0 || requiresRolePicks) && (
-              <AIConfigAdvanced
-                disabled={form.saving}
-                defaultOpen={requiresRolePicks}
-                providers={form.providers}
-                hasOpenAIKey={hasUsableOpenAIKey(form.providers)}
-                roleModels={form.roleModels}
-                defaultModels={form.defaultModels}
-                providerDefaultModels={form.providerDefaultModels}
-                defaultsFeedback={
-                  <QueryViewFeedback view={form.defaultsView} />
-                }
-                onRoleChange={form.changeRole}
-                onRoleReset={form.resetRole}
-                decisionState={form.decisionState}
-                storedDecision={form.storedDecision}
-                onDecisionChange={form.changeDecision}
-                decisionInstanceProvisioned={
-                  form.config?.decisionInstanceProvisioned ?? false
-                }
-                custom={hasCustomAIModels(form)}
-              />
-            )}
-          {settingsError && <SettingsError error={settingsError} />}
-          {form.feedback.status !== "error" && (
-            <AISettingsSectionFeedback feedback={form.feedback} />
-          )}
-          {readState.status === "ready" && (
-            <VerificationDecisionModelSection
-              setting={readState.config.verificationDecisionModel}
-            />
-          )}
-        </>
-      }
       documentProcessing={
         <DocumentProcessingCard
           {...toggleSections.documentProcessing}
@@ -332,11 +322,18 @@ export const AIConfigForm = ({
         />
       }
       instructions={<OrganizationInstructionsCard />}
+      lawSuggestions={
+        readState.status === "ready" ? (
+          <LawSuggestionsCard setting={readState.config.lawSuggestions} />
+        ) : undefined
+      }
       memoryExtraction={
-        <MemoryExtractionSection
-          {...toggleSections.memoryExtraction}
-          disabled={saving}
-        />
+        memoryEnabled ? (
+          <MemoryExtractionCard
+            {...toggleSections.memoryExtraction}
+            disabled={saving}
+          />
+        ) : undefined
       }
       promptCaching={
         <PromptCachingCard
@@ -346,7 +343,12 @@ export const AIConfigForm = ({
       }
       providers={
         readState.status === "unreadable" ? (
-          <UnreadableRecovery form={form} onRetry={readState.onRetry} />
+          <AIProviderRowsFrame>
+            <SettingsPanel>
+              <UnreadableRecovery form={form} onRetry={readState.onRetry} />
+            </SettingsPanel>
+            {providerDetails}
+          </AIProviderRowsFrame>
         ) : (
           <AIProviderRows
             storedProviders={form.storedProviders}
@@ -357,16 +359,29 @@ export const AIConfigForm = ({
             setupErrorCode={settingsError?.code}
             onChange={form.changeProviders}
             onRemove={form.removeProvider}
-          />
+          >
+            {providerDetails}
+          </AIProviderRows>
         )
       }
-      saveAction={
-        <div className="flex items-center gap-3">
-          {form.hasChangesToSave && !form.saving && (
-            <p className="text-muted-foreground text-xs" role="status">
-              {common("unsavedChanges")}
-            </p>
-          )}
+      services={
+        <OtherServicesSection
+          deepl={{ ...keySections.deepl, disabled: saving }}
+          fetch={{ ...keySections.fetch, disabled: saving }}
+          search={{ ...keySections.search, disabled: saving }}
+        />
+      }
+      verification={
+        readState.status === "ready" ? (
+          <VerificationDecisionModelSection
+            setting={readState.config.verificationDecisionModel}
+          />
+        ) : undefined
+      }
+      whereAIRuns={whereAIRuns}
+    >
+      {form.saveBar.type !== "hidden" && (
+        <SettingsSaveBar status={saveBarStatus(form.saveBar)}>
           <Button
             size="sm"
             disabled={!form.canClickSave || form.saving}
@@ -378,16 +393,9 @@ export const AIConfigForm = ({
           >
             {common("saveChanges")}
           </Button>
-        </div>
-      }
-      webSearch={
-        <WebSearchKeysCard
-          search={{ ...keySections.search, disabled: saving }}
-          fetch={{ ...keySections.fetch, disabled: saving }}
-        />
-      }
-    >
-      <LeaveGuard blocker={form.blocker} />
+        </SettingsSaveBar>
+      )}
+      <UnsavedWorkDialog blocker={form.blocker} />
     </AIConfigFormLayout>
   );
 };

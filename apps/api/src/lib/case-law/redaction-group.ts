@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { caseLawDecisionAliases } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readDecisionIdsWithRetiredTx } from "@/api/lib/case-law/decision-alias";
 import { lockCaseLawRepublication } from "@/api/lib/db/aggregate-lock";
 import type { RemovalEvidence } from "@/api/lib/legal-search/removal-evidence";
 
@@ -43,11 +44,9 @@ export const resolveRedactionGroupTx = async (
   const canonicalId = detachIsirAlias
     ? decisionId
     : (aliasForRequestedId?.id ?? decisionId);
-  const aliases = await tx
-    .select({ id: caseLawDecisionAliases.retiredDecisionId })
-    .from(caseLawDecisionAliases)
-    .where(eq(caseLawDecisionAliases.canonicalDecisionId, canonicalId));
-  const decisionIds = [canonicalId, ...aliases.map(({ id }) => id)].toSorted();
+  const decisionIds = (
+    await readDecisionIdsWithRetiredTx(tx, canonicalId)
+  ).toSorted();
   return {
     canonicalId,
     decisionIds,

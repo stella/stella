@@ -79,15 +79,20 @@ const createClient = () => {
       queries: { retry: false, retryOnMount: false, staleTime: Infinity },
     },
   });
-  client.setQueryData(aiAvailabilityOptions({ organizationId }).queryKey, {
-    available: true,
-    unavailableReason: null,
-    providerConfiguration: "allowed",
-    deferredServiceTierAvailable: false,
-    instanceProvisioned: false,
-    mockAnswers: false,
-    orgConfigured: true,
-  });
+  client.setQueryData(
+    aiAvailabilityOptions({ organizationId, userId: user.id }).queryKey,
+    {
+      available: true,
+      unavailableReason: null,
+      providerConfiguration: "allowed",
+      deferredServiceTierAvailable: false,
+      instanceProvisioned: false,
+      mockAnswers: false,
+      computer: { status: "none" },
+      computerActionKinds: [],
+      orgConfigured: true,
+    },
+  );
   return client;
 };
 const markFailed = (

@@ -19,6 +19,7 @@ import {
   readBulkLoadPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/part";
 import {
+  leftOutDecision,
   mapObjects,
   pinnedExtractManifest,
   planRecordedClusters,
@@ -62,12 +63,14 @@ const RECORDS = () => shards.flat().length;
 const readPart = async (
   store: BulkPartObjects,
   extractManifest = testExtractManifest(RECORDS()),
+  leftOutSha256: string | null = null,
 ) =>
   await readBulkLoadPart({
     objects: store,
     outputPrefix: TEST_OUTPUT_PREFIX,
     extract: TEST_EXTRACT,
     part: TEST_PART,
+    leftOutSha256,
     readExtractManifest: pinnedExtractManifest(extractManifest),
   });
 
@@ -201,6 +204,7 @@ test("the record count is read only from the extract part manifest the claim pin
     outputPrefix: TEST_OUTPUT_PREFIX,
     extract: TEST_EXTRACT,
     part: TEST_PART,
+    leftOutSha256: null,
     readExtractManifest: async ({ manifestVersionId }) =>
       await pinnedExtractManifest(testExtractManifest(RECORDS()))({
         ...TEST_PART_INPUT,
@@ -352,6 +356,88 @@ test("the ledger binds shard contents even when counts agree", async () => {
   );
   objects.set(manifest, swapped.objects.get(manifest) ?? expect.unreachable());
   expect(await refusalOf(store)).toContain("durable ledger");
+});
+
+test("a part that leaves out planned decisions is admitted only with the digest of exactly their list", async () => {
+  const admitted = planned.filter(({ type }) => type === "admitted");
+  const first = admitted.at(0) ?? expect.unreachable();
+  const second = admitted.at(1) ?? expect.unreachable();
+  const rest = admitted.slice(2);
+  const written = async (leftOut: readonly PlannedBulkDecision[]) => {
+    const { objects, store, extractManifest } = await writeTestPart({
+      // A record no plan admitted stands beside them in the same ledger.
+      shards: [
+        [...rest, quarantinedCluster("9001234")],
+        leftOut.map(leftOutDecision),
+      ],
+    });
+    // Read as an operator reads it: from the ledger's own JSON.
+    const [, ledger] =
+      [...objects].find(([key]) => key.endsWith("/ledger.json")) ??
+      expect.unreachable();
+    const { rows } = v.parse(
+      v.looseObject({
+        rows: v.array(
+          v.looseObject({
+            sourceDocumentId: v.string(),
+            stage: v.string(),
+            message: v.string(),
+            raw: v.looseObject({ sha256: v.string() }),
+          }),
+        ),
+      }),
+      JSON.parse(new TextDecoder().decode(ledger)),
+    );
+    const list = rows
+      .filter(({ stage }) => stage === "payload")
+      .map(
+        ({ sourceDocumentId, message, raw }) =>
+          `["${sourceDocumentId}","${message}","${raw.sha256}"]\n`,
+      );
+    return {
+      list,
+      read: async (stated: string | null) => {
+        const part = await readPart(store, extractManifest, stated);
+        return part.isErr() ? part.error : part.value;
+      },
+    };
+  };
+
+  const both = await written([first, second]);
+  expect(both.list).toHaveLength(2);
+  const digest = sha256Hex(both.list.join(""));
+  expect(await both.read(digest)).toMatchObject({
+    decisions: rest.length,
+    quarantined: 3,
+  });
+
+  const one = await written([first]);
+  const refusals = {
+    unstated: await both.read(null),
+    anotherList: await both.read(sha256Hex(one.list.join(""))),
+    anotherOrder: await both.read(sha256Hex(both.list.toReversed().join(""))),
+    noDigest: await both.read("yes"),
+  };
+  for (const refusal of Object.values(refusals)) {
+    expect(refusal).toMatchObject({ refusal: { type: "part-unloadable" } });
+    // The digest wanted is for the reader of the list to find, not to copy.
+    expect(JSON.stringify(refusal)).not.toContain(digest);
+  }
+  expect(refusals.unstated).toMatchObject({
+    message: expect.stringContaining(
+      "leaves out 2 decisions and no list of them is stated as read",
+    ),
+  });
+  expect(refusals.anotherList).toMatchObject({
+    message: expect.stringContaining("is not that of the 2 decisions"),
+  });
+
+  // Nothing planned is left out: the quarantined record needs no list.
+  const none = await written([]);
+  expect(await none.read(null)).toMatchObject({ quarantined: 1 });
+  expect(await none.read(sha256Hex(""))).toMatchObject({
+    message: expect.stringContaining("leaves out no decision"),
+  });
 });
 
 test.each(["missing", "changed", "version", "part", "run"])(

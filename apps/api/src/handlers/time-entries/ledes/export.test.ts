@@ -1,23 +1,29 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { ScopedDb } from "@/api/db/safe-db";
+import { parseTimeZoneId, Temporal } from "@stll/time";
+
 import { BILLING_STATUS } from "@/api/db/schema";
+import type { TimeEntryExportRow } from "@/api/handlers/time-entries/export-query";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
+import { cents } from "@/api/lib/money";
 
-import { escapeLedesField, exportLedesHandler } from "./export";
+import { escapeLedesField, renderLedes } from "./export";
 
-const timeEntryRow = (overrides: Record<string, unknown> = {}) => ({
+const UTC = parseTimeZoneId("UTC") ?? panic("Runtime does not know UTC");
+
+const timeEntryRow = (
+  overrides: Partial<TimeEntryExportRow> = {},
+): TimeEntryExportRow => ({
   id: toSafeId<"timeEntry">("te_1"),
   activityGroup: "client",
   userId: "user_1",
-  matterId: toSafeId<"entity">("ent_1"),
+  workItemId: toSafeId<"entity">("ent_1"),
   dateWorked: "2026-06-14",
   durationMinutes: 60,
   billedMinutes: 60,
-  rateAtEntry: 10_000,
+  rateAtEntry: cents(10_000),
   currency: "USD",
   narrative: "Work",
   invoiceNarrative: null,
@@ -29,39 +35,23 @@ const timeEntryRow = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-// First scopedDb call returns the time-entry rows and the organization's
-// zone; the second returns the timekeeper name join. The SQL WHERE is not
-// executed by the mock, which is exactly why the handler also carries a
-// defensive in-loop billing guard.
-const scopedDbReturning = (rows: unknown[]): ScopedDb => {
-  let call = 0;
-  return scopedDbDouble(async () => {
-    call += 1;
-    return call === 1
-      ? { rows, timeZone: "UTC" }
-      : [{ id: "user_1", name: "Alice" }];
-  });
-};
-
-const runExportResult = async (rows: unknown[]) =>
-  await exportLedesHandler({
-    scopedDb: scopedDbReturning(rows),
+// The renderer carries its own billing guard, so the rows here are ones the
+// export's SQL conditions would never hand it.
+const runExportResult = (rows: TimeEntryExportRow[], userName = "Alice") =>
+  renderLedes({
+    rows,
+    userMap: new Map([["user_1", userName]]),
+    timeZone: UTC,
     workspaceId: toSafeId<"workspace">("ws_1"),
-    organizationId: toSafeId<"organization">("org_1"),
-    query: {},
+    at: Temporal.Instant.from("2026-06-30T12:00:00Z"),
   });
 
-const runExport = async (rows: unknown[]) => {
-  const result = await runExportResult(rows);
-  if (Result.isError(result)) {
-    throw result.error;
-  }
-  return result.value;
-};
+const runExport = (rows: TimeEntryExportRow[], userName?: string) =>
+  runExportResult(rows, userName).unwrap().body;
 
-describe("exportLedesHandler billing integrity", () => {
-  test("excludes non-billable, no-charge, and written-off entries from the LEDES file", async () => {
-    const output = await runExport([
+describe("renderLedes billing integrity", () => {
+  test("excludes non-billable, no-charge, and written-off entries from the LEDES file", () => {
+    const output = runExport([
       timeEntryRow({ narrative: "Billable work" }),
       timeEntryRow({ billable: false, narrative: "Internal non-billable" }),
       // The fake bypasses SQL and CHECKs: activity alone must refuse a charged row.
@@ -80,8 +70,8 @@ describe("exportLedesHandler billing integrity", () => {
     expect(output).not.toContain("Deleted approved time");
   });
 
-  test("emits one line item per billable charged entry", async () => {
-    const output = await runExport([
+  test("emits one line item per billable charged entry", () => {
+    const output = runExport([
       timeEntryRow({ narrative: "First" }),
       timeEntryRow({ narrative: "Second" }),
     ]);
@@ -95,12 +85,12 @@ describe("exportLedesHandler billing integrity", () => {
     expect(dataLines).toHaveLength(2);
   });
 
-  test("emits the batch total and billing period identically on every row, unaffected by a skipped line", async () => {
-    const output = await runExport([
+  test("emits the batch total and billing period identically on every row, unaffected by a skipped line", () => {
+    const output = runExport([
       timeEntryRow({
         dateWorked: "2026-06-10",
         billedMinutes: 60,
-        rateAtEntry: 10_000, // $100.00 line total
+        rateAtEntry: cents(10_000), // $100.00 line total
         narrative: "First",
       }),
       // Non-billable: must not contribute to the total or widen the period.
@@ -112,7 +102,7 @@ describe("exportLedesHandler billing integrity", () => {
       timeEntryRow({
         dateWorked: "2026-06-20",
         billedMinutes: 120,
-        rateAtEntry: 15_000, // $300.00 line total
+        rateAtEntry: cents(15_000), // $300.00 line total
         narrative: "Second",
       }),
     ]);
@@ -148,11 +138,15 @@ describe("exportLedesHandler billing integrity", () => {
     expect(secondFields[12]).toBe("300.00");
   });
 
-  test("scales rate, line total, and invoice total by the currency's own exponent", async () => {
+  test("scales rate, line total, and invoice total by the currency's own exponent", () => {
     // JPY has no minor unit: 10,000 stored units are 10,000 yen, not 100.00.
     // An hour at that rate is a 10,000 yen line and a 10,000 yen batch.
-    const output = await runExport([
-      timeEntryRow({ currency: "JPY", rateAtEntry: 10_000, narrative: "Yen" }),
+    const output = runExport([
+      timeEntryRow({
+        currency: "JPY",
+        rateAtEntry: cents(10_000),
+        narrative: "Yen",
+      }),
     ]);
 
     const line = output
@@ -173,10 +167,10 @@ describe("exportLedesHandler billing integrity", () => {
     expect(fields.at(20)).toBe("10000"); // LINE_ITEM_UNIT_COST
   });
 
-  test("fails fast on a mixed-currency batch instead of emitting a cross-currency total", async () => {
+  test("fails fast on a mixed-currency batch instead of emitting a cross-currency total", () => {
     // LEDES 1998B has no currency field: a batch spanning USD and EUR has
     // no representable INVOICE_TOTAL, so the export must refuse outright.
-    const result = await runExportResult([
+    const result = runExportResult([
       timeEntryRow({ currency: "USD", narrative: "Dollar work" }),
       timeEntryRow({ currency: "EUR", narrative: "Euro work" }),
     ]);
@@ -193,9 +187,9 @@ describe("exportLedesHandler billing integrity", () => {
     expect(result.error.message).toContain("single currency");
   });
 
-  test("rejects unpriced entries instead of emitting zero-value fee lines", async () => {
-    const result = await runExportResult([
-      timeEntryRow({ currency: "XXX", rateAtEntry: 0 }),
+  test("rejects unpriced entries instead of emitting zero-value fee lines", () => {
+    const result = runExportResult([
+      timeEntryRow({ currency: "XXX", rateAtEntry: cents(0) }),
     ]);
 
     expect(Result.isError(result)).toBe(true);
@@ -209,33 +203,11 @@ describe("exportLedesHandler billing integrity", () => {
     expect(result.error.message).toContain("without an effective rate");
   });
 
-  test("neutralizes delimiter injection in narrative and timekeeper name", async () => {
-    let call = 0;
-    const scopedDb = scopedDbDouble(async () => {
-      call += 1;
-      return call === 1
-        ? {
-            rows: [
-              timeEntryRow({
-                narrative: "first line\nspurious|F|999",
-                userId: "user_1",
-              }),
-            ],
-            timeZone: "UTC",
-          }
-        : [{ id: "user_1", name: "Eve|Hacker" }];
-    });
-
-    const result = await exportLedesHandler({
-      scopedDb,
-      workspaceId: toSafeId<"workspace">("ws_1"),
-      organizationId: toSafeId<"organization">("org_1"),
-      query: {},
-    });
-    if (Result.isError(result)) {
-      throw result.error;
-    }
-    const output = result.value;
+  test("neutralizes delimiter injection in narrative and timekeeper name", () => {
+    const output = runExport(
+      [timeEntryRow({ narrative: "first line\nspurious|F|999" })],
+      "Eve|Hacker",
+    );
 
     // One entry must remain exactly one record line: the narrative newline
     // must not inject a second line.

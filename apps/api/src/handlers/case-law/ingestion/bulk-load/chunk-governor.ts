@@ -10,6 +10,11 @@ import {
   type VerdictKind,
 } from "@stll/db-load-gate/health";
 
+import {
+  type BulkLoadRefusal,
+  rerunMayPass,
+} from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
+
 /** What the shared load governor needs from the process running a load. */
 export type BulkLoadGovernor = {
   /** The database's load verdict, read fresh before every chunk. */
@@ -47,10 +52,52 @@ export const sleepUnlessStopped = async (
   signal.throwIfAborted();
 };
 
+/**
+ * The governor's leave to read or write one chunk. Every function that reads
+ * a chunk's stored decisions takes one, and only the governor makes them (the
+ * class itself stays in this module), so a dry run cannot read unasked. It
+ * lasts for its chunk: once that ended, or the governor was asked again, it
+ * covers nothing.
+ */
+class ChunkGrant {
+  readonly #size: number;
+  readonly #isCurrent: (grant: ChunkGrant) => boolean;
+  constructor(size: number, isCurrent: (grant: ChunkGrant) => boolean) {
+    this.#size = size;
+    this.#isCurrent = isCurrent;
+  }
+  /** Panics on a chunk larger than the governor admitted, or on a later one. */
+  assertCovers(decisions: number): void {
+    if (!this.#isCurrent(this)) {
+      panic("A chunk was read under an earlier one's leave");
+    }
+    if (decisions > this.#size) {
+      panic(
+        `A chunk of ${decisions} was read under leave for ${this.#size}: ask the governor again`,
+      );
+    }
+  }
+}
+export type { ChunkGrant };
+
+/**
+ * How long reading one chunk should take, at most, for the next to grow. A
+ * read holds no graph gate, so the gate's target does not apply to it. A
+ * survey of 500 decisions takes 0.3 to 0.4 s next to its database and object
+ * store; the target leaves 25 times that for their distance and for long
+ * documents, and stays far below the chunk's statement timeout.
+ */
+const TARGET_CHUNK_READ_MS = 10_000;
+
+/** Time since `since`, at least 1 ms: the governor takes 0 for "unmeasured". */
+export const measuredMs = (clock: () => number, since: number): number =>
+  Math.max(1, clock() - since);
+
 /** The governor's answer before a chunk. */
 type ChunkAdmission =
   | {
       type: "run";
+      grant: ChunkGrant;
       /** Decisions the chunk may take, at most. */
       size: number;
       /** How long to wait after the chunk before asking again. */
@@ -83,7 +130,8 @@ export type ChunkGovernorHold = {
  * it; a degraded one halves the chunk and doubles the gap after it. The
  * chunk size follows the time the previous chunk held the exclusive graph
  * gate against the governor's target duration, so the load grows only while
- * online writers wait that little for the graph. Its state lives with the
+ * online writers wait that little for the graph; a chunk only read is sized
+ * by its read time against a target of its own. Its state lives with the
  * process: a new process starts from the initial size and the next verdict.
  */
 export const createChunkGovernor = ({
@@ -126,7 +174,21 @@ export const createChunkGovernor = ({
   let lastDurationMs: number | null = null;
   /** The state a run admission earned; it lasts once its chunk commits. */
   let admitted: BatchState | null = null;
+  /** The leave of the chunk under way; the next answer or its end voids it. */
+  let current: ChunkGrant | null = null;
+  const isCurrent = (grant: ChunkGrant) => grant === current;
+  const finished = (durationMs: number) => {
+    if (!Number.isFinite(durationMs) || durationMs <= 0) {
+      return panic(`A chunk took ${durationMs} ms, which measures nothing`);
+    }
+    state = admitted ?? panic("A chunk finished without an admission");
+    admitted = null;
+    current = null;
+    lastDurationMs = durationMs;
+    return undefined;
+  };
   const recheck = async () => {
+    current = null;
     const verdict = await governor.readVerdict();
     const decision = nextBatch({
       state,
@@ -137,8 +199,11 @@ export const createChunkGovernor = ({
     });
     if (decision.action === "run") {
       admitted = decision.state;
+      const grant = new ChunkGrant(decision.size, isCurrent);
+      current = grant;
       return {
         type: "run" as const,
+        grant,
         size: decision.size,
         sleepMs: decision.sleepMs,
       };
@@ -164,7 +229,9 @@ export const createChunkGovernor = ({
     recheck,
     admit: async (): Promise<ChunkAdmission> => {
       for (;;) {
+        signal?.throwIfAborted();
         const admission = await recheck();
+        signal?.throwIfAborted();
         if (admission.type !== "hold") {
           return admission;
         }
@@ -177,15 +244,52 @@ export const createChunkGovernor = ({
     },
     /** A chunk committed after holding the graph this long. */
     committed: (gateHoldMs: number) => {
-      state = admitted ?? panic("A chunk committed without an admission");
-      admitted = null;
-      lastDurationMs = gateHoldMs;
+      finished(gateHoldMs);
+    },
+    /**
+     * A chunk was read and wrote nothing. Its time is weighed against the
+     * read target, in the gate target's scale, so one run may do both.
+     */
+    surveyed: (readMs: number) => {
+      finished((readMs * config.targetDurationMs) / TARGET_CHUNK_READ_MS);
     },
     /** A chunk was refused: the state it was admitted from stays. */
     refused: () => {
       admitted = null;
+      current = null;
     },
   };
 };
 
 export type ChunkGovernor = ReturnType<typeof createChunkGovernor>;
+
+/** The exit code of a run a rerun resumes: the governor, or a stop, ended it. */
+const RETRYABLE_EXIT_CODE = 2;
+
+/** The exit code of a run whose same call is refused again. */
+const REFUSED_EXIT_CODE = 1;
+
+type GovernedRunOutcome = {
+  type: string;
+  /** Why a stopped run ended, with the refusal when one ended it. */
+  stop?: string | { type: string; refusal?: BulkLoadRefusal };
+};
+
+/** How a load, a restore or a twin run tells its launcher what became of it. */
+export const governedRunExitCode = ({
+  type,
+  stop,
+}: GovernedRunOutcome): number => {
+  switch (type) {
+    case "stopped":
+      return typeof stop === "object" &&
+        stop.refusal !== undefined &&
+        !rerunMayPass(stop.refusal)
+        ? REFUSED_EXIT_CODE
+        : RETRYABLE_EXIT_CODE;
+    case "refused":
+      return REFUSED_EXIT_CODE;
+    default:
+      return 0;
+  }
+};

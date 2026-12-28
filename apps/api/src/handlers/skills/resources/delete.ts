@@ -1,27 +1,25 @@
 import { Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
 import { SKILL_PACKAGE_LIMITS } from "@stll/skills/format";
 
-import { abortableTx, abortTransaction } from "@/api/db/safe-db";
-import { agentSkillResources } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
-  lockSkillForResourceWrite,
-  refreshSkillContentHash,
-} from "@/api/lib/agent-skills/content-hash";
-import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
-import { skillConflict } from "@/api/lib/agent-skills/write-base";
+  lockSkillFolder,
+  requireSkillFile,
+} from "@/api/lib/agent-skills/edit-skill";
+import {
+  auditEachFile,
+  writeSkillFolder,
+} from "@/api/lib/agent-skills/skill-folder-write";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 
 const deleteSkillResourceParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -34,11 +32,11 @@ const pathSchema = v.pipe(
 );
 const deleteSkillResourceBodySchema = v.union([
   v.strictObject({
-    expectedUpdatedAt: expectedUpdatedAtSchema,
+    expectedCopyVersion: expectedCopyVersionSchema,
     path: pathSchema,
   }),
   v.strictObject({
-    expectedUpdatedAt: expectedUpdatedAtSchema,
+    expectedCopyVersion: expectedCopyVersionSchema,
     paths: v.pipe(
       v.array(pathSchema),
       v.minLength(1),
@@ -51,7 +49,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
+    "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. " +
     "Delete one resource by path or a batch by paths in one save. The " +
     "skill and its other resources are untouched. Bundled skills are read-only " +
     "and are refused.",
@@ -92,78 +90,54 @@ const deleteSkillResource = createSafeRootHandler(
       loadManagedSkill({
         safeDb,
         skillId: params.skillId,
-        expectedUpdatedAt: body.expectedUpdatedAt,
+        expectedCopyVersion: body.expectedCopyVersion,
         organizationId: session.activeOrganizationId,
         memberRole,
         userId: user.id,
         action: "edit",
       }),
     );
-    yield* requireEditableSkillOrigin(skill.origin);
 
-    const updatedAt = yield* Result.await(
-      abortableTx(
-        safeDb,
+    const deleted = yield* Result.await(
+      safeDb(
         async (tx) =>
-          await withAggregateSavepoint(tx, async (innerTx) => {
-            const lockedSkill = await lockSkillForResourceWrite(
-              innerTx,
-              params.skillId,
+          await Result.gen(async function* () {
+            const folder = yield* Result.await(
+              lockSkillFolder(tx, {
+                expectedCopyVersion: body.expectedCopyVersion,
+                organizationId: session.activeOrganizationId,
+                skillId: params.skillId,
+              }),
             );
-            const conflict = skillConflict(
-              lockedSkill.updatedAt,
-              body.expectedUpdatedAt,
+            const files = yield* Result.all(
+              paths.map((path) => requireSkillFile(folder, path)),
             );
-            if (conflict) {
-              abortTransaction(conflict);
-            }
-
-            const deleted = await innerTx
-              .delete(agentSkillResources)
-              .where(
-                and(
-                  eq(
-                    agentSkillResources.organizationId,
-                    session.activeOrganizationId,
-                  ),
-                  eq(agentSkillResources.skillId, lockedSkill.skillId),
-                  inArray(agentSkillResources.path, paths),
+            const written = yield* Result.await(
+              writeSkillFolder(tx, folder, {
+                audit: {
+                  action: AUDIT_ACTION.DELETE,
+                  metadata: { slug: skill.slug },
+                },
+                recordAuditEvent: auditEachFile(
+                  recordAuditEvent,
+                  files.map(({ path, sizeBytes }) => ({
+                    changes: {
+                      resource: { old: { path, sizeBytes }, new: null },
+                    },
+                    metadata: { path },
+                  })),
                 ),
-              )
-              .returning({
-                path: agentSkillResources.path,
-                sizeBytes: agentSkillResources.sizeBytes,
-              });
-            if (deleted.length !== paths.length) {
-              abortTransaction(
-                new HandlerError({
-                  status: 404,
-                  message: "Resource not found",
-                }),
-              );
-            }
-            const nextBase = await refreshSkillContentHash(
-              innerTx,
-              lockedSkill,
-              user.id,
+                changes: { deletePaths: paths },
+                editorId: user.id,
+              }),
             );
-
-            await recordAuditEvent(
-              innerTx,
-              deleted.map((file) => ({
-                action: AUDIT_ACTION.DELETE,
-                resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-                resourceId: params.skillId,
-                changes: { resource: { old: file, new: null } },
-                metadata: { slug: skill.slug, path: file.path },
-              })),
-            );
-            return nextBase;
+            return Result.ok(written);
           }),
       ),
     );
+    const { copyVersion } = yield* deleted;
 
-    return Result.ok({ updatedAt, ok: true });
+    return Result.ok({ copyVersion, ok: true });
   },
 );
 

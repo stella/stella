@@ -8,6 +8,7 @@ import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { nullableStringCursorSeed } from "@/lib/infinite-query";
 import { unwrapPublicLawResponse } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /**
  * One provision's incoming case law, read on demand.
@@ -46,18 +47,21 @@ export const citingDecisionKeys = {
 export const statuteCitationCountsOptions = (
   key: Pick<CitingDecisionsKey, "eli" | "jurisdiction">,
 ) =>
-  queryOptions({
-    queryKey: citingDecisionKeys.countsForWork(key),
-    queryFn: async ({ signal }) => {
-      const response = await api.case.provisions["citation-counts"].get({
-        query: key,
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: citingDecisionKeys.countsForWork(key),
+      queryFn: async ({ signal }) => {
+        const response = await api.case.provisions["citation-counts"].get({
+          query: key,
+          fetch: { signal },
+        });
 
-      return unwrapPublicLawResponse(response, "readStatuteCitationCounts");
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return unwrapPublicLawResponse(response, "readStatuteCitationCounts");
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /** How many of the most authoritative citing decisions the view leads with. */
 const TOP_CITING_LIMIT = 5;
@@ -68,71 +72,77 @@ const TOP_CITING_LIMIT = 5;
  * prompt is seeded with.
  */
 export const topCitingDecisionsOptions = (key: CitingDecisionsKey) =>
-  queryOptions({
-    queryKey: [...citingDecisionKeys.forProvision(key), "top"],
-    queryFn: async ({ signal }) =>
-      await invokeAppOnlyWrite("case-law.citing-decisions.read", async () => {
-        const response = await api.case.provisions["citing-decisions"].post(
-          {
-            anchor: key.anchor,
-            eli: key.eli,
-            excerpt: "required",
-            jurisdiction: key.jurisdiction,
-            limit: TOP_CITING_LIMIT,
-            sort: "authority",
-          },
-          { fetch: { signal } },
-        );
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [...citingDecisionKeys.forProvision(key), "top"],
+      queryFn: async ({ signal }) =>
+        await invokeAppOnlyWrite("case-law.citing-decisions.read", async () => {
+          const response = await api.case.provisions["citing-decisions"].post(
+            {
+              anchor: key.anchor,
+              eli: key.eli,
+              excerpt: "required",
+              jurisdiction: key.jurisdiction,
+              limit: TOP_CITING_LIMIT,
+              sort: "authority",
+            },
+            { fetch: { signal } },
+          );
 
-        const data = unwrapPublicLawResponse(
-          response,
-          "listPublicTopCitingDecisions",
-        );
+          const data = unwrapPublicLawResponse(
+            response,
+            "listPublicTopCitingDecisions",
+          );
 
-        return data.items;
-      }),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+          return data.items;
+        }),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 export const citingDecisionsInfiniteOptions = (
   key: CitingDecisionsKey,
   filters: ProvisionCitingSearch,
 ) => {
   const queryKey = [...citingDecisionKeys.forProvision(key), filters];
-  return infiniteQueryOptions({
-    queryKey,
-    queryFn: async ({ pageParam, signal }) =>
-      await invokeAppOnlyWrite("case-law.citing-decisions.read", async () => {
-        const isCitationsSnapshot = filters.citingSort === "citations";
-        const response = await api.case.provisions["citing-decisions"].post(
-          {
-            anchor: key.anchor,
-            eli: key.eli,
-            jurisdiction: key.jurisdiction,
-            limit: isCitationsSnapshot
-              ? PROVISION_CITING_SNAPSHOT_LIMIT
-              : PAGE_SIZE,
-            sort: filters.citingSort,
-            ...(filters.citingCourt ? { court: filters.citingCourt } : {}),
-            ...(filters.citingYear === undefined
-              ? {}
-              : { year: filters.citingYear }),
-            ...(!isCitationsSnapshot &&
-              pageParam !== null && { cursor: pageParam }),
-          },
-          { fetch: { signal } },
-        );
+  return resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey,
+      queryFn: async ({ pageParam, signal }) =>
+        await invokeAppOnlyWrite("case-law.citing-decisions.read", async () => {
+          const isCitationsSnapshot = filters.citingSort === "citations";
+          const response = await api.case.provisions["citing-decisions"].post(
+            {
+              anchor: key.anchor,
+              eli: key.eli,
+              jurisdiction: key.jurisdiction,
+              limit: isCitationsSnapshot
+                ? PROVISION_CITING_SNAPSHOT_LIMIT
+                : PAGE_SIZE,
+              sort: filters.citingSort,
+              ...(filters.citingCourt ? { court: filters.citingCourt } : {}),
+              ...(filters.citingYear === undefined
+                ? {}
+                : { year: filters.citingYear }),
+              ...(!isCitationsSnapshot &&
+                pageParam !== null && { cursor: pageParam }),
+            },
+            { fetch: { signal } },
+          );
 
-        const data = unwrapPublicLawResponse(
-          response,
-          "listPublicCitingDecisions",
-        );
+          const data = unwrapPublicLawResponse(
+            response,
+            "listPublicCitingDecisions",
+          );
 
-        return data;
-      }),
-    initialPageParam: nullableStringCursorSeed(),
-    getNextPageParam: (lastPage) =>
-      filters.citingSort === "citations" ? null : lastPage.nextCursor,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+          return data;
+        }),
+      initialPageParam: nullableStringCursorSeed(),
+      getNextPageParam: (lastPage) =>
+        filters.citingSort === "citations" ? null : lastPage.nextCursor,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 };

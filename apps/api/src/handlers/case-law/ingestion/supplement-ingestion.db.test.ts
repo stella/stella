@@ -77,6 +77,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorption";
 import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
+import { createSealedRereadRunTx } from "@/api/lib/case-law/reread-store";
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
@@ -90,6 +91,7 @@ import {
 import { sweepCaseLawRawDecision } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import {
   eraseRawDocument,
@@ -109,11 +111,13 @@ import {
   selectDueAbsorptionHolds,
   withdrawalHoldCensusQuery,
 } from "@/api/lib/legal-search/withdrawal-hold-store";
+import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import {
   createReconcileAbsorptionHoldsTask,
   RECONCILE_ABSORPTION_HOLDS_TASK,
 } from "@/api/lib/scheduler/tasks/case-law-absorption-holds";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -327,6 +331,14 @@ const newSource = async (adapterKey?: string): Promise<Fixture> => {
   };
 };
 
+/** An adapter has one source: the one an earlier test registered gives way. */
+const freePlCourtsAdapter = async () => {
+  await db
+    .update(caseLawSources)
+    .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
+    .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.PL_COURTS));
+};
+
 const ingestDecision = async (
   { sourceId, nextObservationOrder }: Fixture,
   input: IngestionResult,
@@ -511,6 +523,196 @@ const UNRULED_REASONS = saosRow({
   caseNumber: "III Ca 512/18",
   body: REASONS_TEXT,
 });
+
+const recoveryCases = [
+  "newer observation",
+  "replay",
+  "sealed",
+  "seal during transfer",
+  "withdraw pending",
+  "withdraw settled",
+  "withdraw during transfer",
+] as const;
+
+const recoverMirror = async (scenario: (typeof recoveryCases)[number]) => {
+  const reader = db;
+  let boundaries = 0;
+  for (let cut = 0; cut <= boundaries; cut++) {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    const { id } = await decisionBy(fixture.sourceId, "339002");
+    const merged = { disposition: { type: "merged", judgmentId: id } };
+    const read = async () =>
+      (await reader.query.caseLawDecisions.findFirst({
+        where: { id: { eq: id } },
+        columns: {
+          corpusMirrorStatus: true,
+          textS3Key: scenario !== "replay",
+          normalizedS3Key: scenario !== "replay",
+          astS3Key: scenario !== "replay",
+          contentHash: scenario !== "replay",
+          fulltext: true,
+          sourceHash: true,
+          documentAst: true,
+          sections: true,
+          sourceObservationOrder: true,
+        },
+      })) ?? panic("missing judgment");
+    const status = async () => (await read()).corpusMirrorStatus;
+    let uploads = 0;
+    let duringTransfer: (() => Promise<unknown>) | undefined;
+    const visit = async (
+      connection: ScopedDb,
+      supplement = supplementOf(REASONS),
+      readRaw = readStoredRaw,
+    ) =>
+      (
+        await processSupplement({
+          ...fixture,
+          supplement,
+          scopedDb: connection,
+          observedAt: new Date("2026-09-23T10:00:00Z"),
+          reparseStoredRaw,
+          readStoredRaw: readRaw,
+          corpus: {
+            mode: "dual-write",
+            transfer: {
+              layout: "packs",
+              writeObjects: refuseObjectWrites,
+              putPacks: async (options) => {
+                uploads++;
+                await duringTransfer?.();
+                return await putCorpusPacks(options);
+              },
+            },
+          },
+        })
+      ).unwrap();
+    if (scenario === "newer observation") {
+      const correction = supplementOf({
+        ...REASONS,
+        textContent: "<p>Sąd oddalił apelację w całości.</p>",
+      });
+      duringTransfer = async () => {
+        const stopped = await rejectionOf(
+          visit(scopedDb, correction, async () => {
+            throw new TypeError("paused after placement");
+          }),
+        );
+        expect(String(stopped)).toContain("paused after placement");
+        expect(await supplementRow(fixture.sourceId, "339001")).toMatchObject({
+          decisionId: id,
+          mergedSourceHash: supplementOf(REASONS).document.rawHash,
+          sourceHash: correction.document.rawHash,
+        });
+      };
+      expect(await visit(scopedDb)).toMatchObject({
+        status: PROCESS_DECISION_STATUS.RETRYABLE,
+        reason: PROCESS_DECISION_RETRY_REASON.CONTENTION,
+      });
+      expect(uploads).toBe(1);
+      expect(await decisionRows(fixture.sourceId)).toHaveLength(1);
+      duringTransfer = undefined;
+      expect(await visit(scopedDb, correction)).toMatchObject(merged);
+      continue;
+    }
+    const lost = await rejectionOf(
+      visit(async (operation) => {
+        const value = await scopedDb(operation);
+        if ((await status()) === "pending") {
+          throw new TypeError("interrupted after commit");
+        }
+        return value;
+      }),
+    );
+    expect(uploads).toBe(0);
+    expect(String(lost)).toContain("interrupted after commit");
+    const pending = await read();
+    expect(pending.fulltext?.split(REASONS_TEXT)).toHaveLength(2);
+
+    const seal = async () =>
+      await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId: fixture.sourceId,
+            parserVersion: 1,
+            entries: [
+              {
+                decisionId: id,
+                inputDigest: "input",
+                outputDigest: "output",
+              },
+            ],
+          }),
+      );
+    if (scenario === "sealed" || scenario === "seal during transfer") {
+      if (scenario === "sealed") {
+        await seal();
+      } else {
+        duringTransfer = seal;
+      }
+      await visit(scopedDb);
+      expect(await read()).toEqual(pending);
+      expect(uploads).toBe(scenario === "sealed" ? 0 : 1);
+      continue;
+    }
+    if (scenario !== "replay") {
+      await ingestStandaloneReasons(fixture);
+      const corpusMirrorStatus =
+        scenario === "withdraw settled" ? "settled" : "pending";
+      const withdraw = async () =>
+        await reader
+          .update(caseLawDecisions)
+          .set({
+            textWithdrawnAt: new Date("2026-09-24T00:00:00Z"),
+            corpusMirrorStatus,
+          })
+          .where(eq(caseLawDecisions.id, id));
+      if (scenario === "withdraw during transfer") {
+        duringTransfer = withdraw;
+      } else {
+        await withdraw();
+      }
+      expect(await visit(scopedDb)).toMatchObject(merged);
+      expect(uploads).toBe(duringTransfer ? 1 : 0);
+      expect(await read()).toEqual({ ...pending, corpusMirrorStatus });
+      expect(
+        (await decisionBy(fixture.sourceId, "339001")).fulltext,
+      ).toBeNull();
+      expect(rawKeysUnder(fixture.sourceId, id)).toContain(
+        (await supplementRow(fixture.sourceId, "339001")).sourceRawS3Key ??
+          panic("missing reasons raw key"),
+      );
+      continue;
+    }
+    let step = 0;
+    const first = await visit(async (operation) => {
+      const value = await scopedDb(operation);
+      if (++step === cut) {
+        const second = await visit(scopedDb);
+        expect(second).toMatchObject(
+          (await status()) === "pending"
+            ? { reason: PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE }
+            : merged,
+        );
+      }
+      return value;
+    });
+    if (cut === 0) {
+      boundaries = step;
+    }
+    expect(step).toBeGreaterThanOrEqual(cut);
+    expect(first).toMatchObject(merged);
+    expect(await read()).toEqual({
+      ...pending,
+      corpusMirrorStatus: "settled",
+    });
+    expect(await decisionRows(fixture.sourceId)).toHaveLength(1);
+  }
+};
+
+// timeout: repeat the committed merge at every transaction boundary of recovery.
+test.each(recoveryCases)("merged mirror recovery %s", recoverMirror, 120_000);
 
 describe("reasons published apart from their ruling", () => {
   test("merge into a ruling already stored, and its citations become the ruling's", async () => {
@@ -1258,6 +1460,7 @@ test("reasons parked while their ruling is being written are composed by that wr
 
 test("the crawl places a page's reasons after its decisions, from the payload it just stored", async () => {
   const sourceId = createSafeId<"caseLawSource">();
+  await freePlCourtsAdapter();
   await db.insert(caseLawSources).values({
     id: sourceId,
     adapterKey: ADAPTER_KEYS.PL_COURTS,
@@ -1603,10 +1806,29 @@ describe("the reasons' stored payload", () => {
     const ownRawKey = `${rawDocumentPrefix({ family: RAW_SOURCE_FAMILY.CASE_LAW, sourceId: fixture.sourceId, documentId: absorbed.id })}payloads/retained`;
     fake.put(corpusBucket, ownCorpusKey, REASONS_TEXT);
     fake.put(envBase.S3_BUCKET, ownRawKey, REASONS_TEXT);
+    const absorbedMark = (
+      await db
+        .select({ textWithdrawnAt: caseLawDecisions.textWithdrawnAt })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, absorbed.id))
+        .limit(1)
+    ).at(0)?.textWithdrawnAt;
+    // Place the corpus key on an unwithdrawn row, then restore the withdrawal
+    // mark to simulate a stopped withdrawal before corpus emptying.
     await db
       .update(caseLawDecisions)
-      .set({ textS3Key: ownCorpusKey, sourceRawS3Key: ownRawKey })
+      .set({
+        textWithdrawnAt: null,
+        textS3Key: ownCorpusKey,
+        sourceRawS3Key: ownRawKey,
+      })
       .where(eq(caseLawDecisions.id, absorbed.id));
+    if (absorbedMark !== null && absorbedMark !== undefined) {
+      await db
+        .update(caseLawDecisions)
+        .set({ textWithdrawnAt: absorbedMark })
+        .where(eq(caseLawDecisions.id, absorbed.id));
+    }
     await db
       .insert(caseLawSearchDocuments)
       .values({ decisionId: absorbed.id, searchableText: REASONS_TEXT });
@@ -1818,7 +2040,7 @@ describe("the reasons' stored payload", () => {
       perKindLimit: 10,
     };
     const staleItem =
-      (await selectDueRemovalRetries(retryOptions)).at(0) ??
+      (await selectDueRemovalRetries(retryOptions)).items.at(0) ??
       panic("Missing prior retry");
     const interruption = await rejectionOf(
       redactCaseLawDecisionWithSupplementHolders({
@@ -1862,7 +2084,7 @@ describe("the reasons' stored payload", () => {
       ),
     ).toBe(false);
     const item =
-      (await selectDueRemovalRetries(retryOptions)).at(0) ??
+      (await selectDueRemovalRetries(retryOptions)).items.at(0) ??
       panic("Missing durable erasure retry");
     expect(item.id).toBe(priorRetryId);
     expect(item.attempts).toBe(priorAttempts + 1);
@@ -1907,7 +2129,10 @@ describe("the reasons' stored payload", () => {
     const count = withdrawals;
     expect((await resume()).unwrap().holders).toEqual([]);
     expect(withdrawals).toBe(count);
-    expect(await selectDueRemovalRetries(retryOptions)).toEqual([]);
+    expect(await selectDueRemovalRetries(retryOptions)).toEqual({
+      items: [],
+      invalid: [],
+    });
   });
 
   test("erased while their ruling composes them leave the ruling written in between", async () => {
@@ -2005,10 +2230,7 @@ describe("the reasons' stored payload", () => {
 
   test("supplement erasure persists the registered judgment URL spelling through the pipeline entry", async () => {
     const fixture = await newSource();
-    await db
-      .update(caseLawSources)
-      .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
-      .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.PL_COURTS));
+    await freePlCourtsAdapter();
     await db
       .update(caseLawSources)
       .set({ adapterKey: ADAPTER_KEYS.PL_COURTS })
@@ -2338,7 +2560,7 @@ describe("the reasons' stored payload", () => {
           now: new Date("2099-01-01T00:00:00.000Z"),
           perKindLimit: 10,
         })
-      ).at(0) ?? panic("Missing durable erasure retry");
+      ).items.at(0) ?? panic("Missing durable erasure retry");
     if (item.payload.type !== "pending" || item.payload.operation !== "erase") {
       return panic("The accepted erasure must retain its evidence");
     }
@@ -2562,7 +2784,7 @@ const erasureRetryOf = async (
       now: new Date("2099-01-01T00:00:00.000Z"),
       perKindLimit: 10,
     })
-  ).find((item) => item.decisionId === decisionId);
+  ).items.find((item) => item.decisionId === decisionId);
 
 /** Resume an erasure from its durable retry item. */
 const resumeErasure = async (
@@ -2989,7 +3211,7 @@ describe("an absorption stopped part way", () => {
     await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
   });
 
-  test("the scheduled absorption hold task completes a due hold and records its cursor", async () => {
+  test("the scheduled absorption hold task completes the one due hold and asks for no further run", async () => {
     const { fixture, ruling, standalone, absorb } = await standing();
     await absorb({
       eraseRaw: async () => {
@@ -2998,10 +3220,6 @@ describe("an absorption stopped part way", () => {
       },
     });
     await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
-    const [hold] = await db
-      .select({ id: caseLawWithdrawalHolds.id })
-      .from(caseLawWithdrawalHolds)
-      .where(eq(caseLawWithdrawalHolds.decisionId, standalone.id));
     const claimedAt = new Date("2099-01-01T00:00:00.000Z");
     const jobId = `absorption-holds-${fixture.sourceId}`;
     const job =
@@ -3012,7 +3230,6 @@ describe("an absorption stopped part way", () => {
             id: jobId,
             task: RECONCILE_ABSORPTION_HOLDS_TASK,
             schedule: { type: "interval", everyMs: 60_000 },
-            payload: { cursor: null },
             nextRunAt: claimedAt,
             lockedAt: claimedAt,
             lockedBy: "absorption-holds-fixture",
@@ -3046,6 +3263,8 @@ describe("an absorption stopped part way", () => {
           job,
           payload: job.payload,
           dueAt: DueSlot.of(job),
+          logger,
+          runId: createSafeId<"schedulerJobRun">(),
           signal: AbortSignal.timeout(30_000),
           scheduleContinuation: (at: Date) => continuations.push(at),
         }),
@@ -3053,12 +3272,12 @@ describe("an absorption stopped part way", () => {
 
       expect(result?.isOk()).toBe(true);
       await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
-      expect(continuations).toEqual([new Date(claimedAt.getTime() + 1000)]);
+      expect(continuations).toEqual([]);
       const [stored] = await db
         .select({ payload: schedulerJobs.payload })
         .from(schedulerJobs)
         .where(eq(schedulerJobs.id, jobId));
-      expect(stored?.payload).toEqual({ cursor: hold?.id });
+      expect(stored?.payload).toBeNull();
     } finally {
       await db.delete(schedulerJobs).where(eq(schedulerJobs.id, jobId));
     }

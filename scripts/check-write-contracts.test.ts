@@ -11,6 +11,7 @@ import type {
   WriteContractBaseline,
   WriteRoute,
 } from "./check-write-contracts";
+import { staleWriteTest } from "./stale-write-tests";
 
 const handler = "apps/api/src/handlers/example/update.ts";
 const owner = "apps/api/src/lib/write-contract/write-contract.ts";
@@ -677,6 +678,84 @@ describe("a replacement reaches the owner's enforcement", () => {
     ).toContainEqual(missing);
   });
 
+  test("a registered loader's revision counts while the loader locks its row first", () => {
+    const loaderFile = "apps/api/src/lib/agent-skills/edit-skill.ts";
+    const loader = `import {Result} from 'better-result';
+      import {agentSkills} from '@/api/db/schema';
+      import {withAggregateRowQuery} from '@/api/lib/db/aggregate-lock';
+      export const lockSkillFolder = async (tx, {organizationId, skillId}) => {
+        const acquired = await withAggregateRowQuery({aggregate:'agentSkill',id:{id:skillId,organizationId},tx,mode:'update',select:lockTx=>lockTx.select().from(agentSkills)});
+        return Result.ok(await readFolder(tx, acquired.rows.at(0)));
+      };`;
+    const source = `import {Result} from 'better-result';
+      import {createSafeRootHandler} from '@/api/lib/api-handlers';
+      import {lockSkillFolder} from '@/api/lib/agent-skills/edit-skill';
+      import {enforceWritePrecondition} from '@/api/lib/write-contract/write-contract';
+      export default createSafeRootHandler({contract:'replace'}, async function* ({body, params, safeDb}) {
+        const outcome = yield* Result.await(safeDb(async (tx) => {
+          const locked = await lockSkillFolder(tx, {organizationId:body.organizationId,skillId:params.skillId});
+          if (Result.isError(locked)) { return locked; }
+          const folder = locked.value;
+          const conflict = enforceWritePrecondition({type:'revision',field:'expectedCopyVersion',storedRevision:folder.copyVersion,expectedRevision:body.expectedCopyVersion});
+          if (conflict) { return Result.err(conflict); }
+          return await write(tx, folder);
+        }));
+        const written = yield* outcome;
+        return Result.ok(written);
+      });`;
+    const run = (text: string, loaderText = loader) =>
+      check({
+        routes: [
+          route({
+            contract: "replace",
+            precondition: { type: "revision", fields: ["expectedCopyVersion"] },
+          }),
+        ],
+        sources: new Map([
+          [handler, text],
+          [loaderFile, loaderText],
+          [
+            owner,
+            "const REVISION_PRECONDITIONS = {skillCopy: ['expectedCopyVersion']};",
+          ],
+        ]),
+      });
+    expect(run(source)).toEqual([]);
+    const refused =
+      "Replacement must reach owner enforcement for expectedCopyVersion: POST /existing";
+    const without = (text: string, part: string, other: string) => {
+      expect(text).toContain(part);
+      return text.replace(part, () => other);
+    };
+    for (const [part, other] of [
+      ["'@/api/lib/agent-skills/edit-skill'", "'./fake-loader'"],
+      ["lockSkillFolder(tx,", "lockSkillFolder(body.tx,"],
+      ["skillId:params.skillId", "skillId:writeBeforeCheck(tx)"],
+      ["Result.isError(locked)", "body.missing"],
+      ["return locked;", "return Result.ok(null);"],
+      ["locked.value", "body.folder"],
+      ["folder.copyVersion", "folder.body"],
+      ["folder.copyVersion", "body.expectedCopyVersion"],
+      [
+        "folder.copyVersion",
+        "body.text ? folder.copyVersion : body.expectedCopyVersion",
+      ],
+      ["const conflict =", "await tx.execute(body); const conflict ="],
+      ["return Result.err(conflict);", "return Result.ok(conflict);"],
+      ["const written = yield* outcome;", "const written = outcome;"],
+    ] as const) {
+      expect(run(without(source, part, other))).toContainEqual(refused);
+    }
+    for (const [part, other] of [
+      ["mode:'update'", "mode:'read'"],
+      ["'@/api/lib/db/aggregate-lock'", "'./fake-lock'"],
+      ["const acquired =", "await tx.execute(skillId); const acquired ="],
+      ["lockSkillFolder =", "lockAnotherFolder ="],
+    ] as const) {
+      expect(run(source, without(loader, part, other))).toContainEqual(refused);
+    }
+  });
+
   test("a returned Result refusal cannot credit writes or opaque effects before the comparison", () => {
     for (const statement of [
       "await tx.insert(savedSearches).values(body);",
@@ -791,6 +870,44 @@ describe("a replacement reaches the owner's enforcement", () => {
         "Replacement must reach owner enforcement for expectedUpdatedAt",
       ),
     );
+  });
+
+  test("a stale-write test of the same export proves what cannot be traced", () => {
+    const untraced = `import { createSafeHandler } from '@/api/lib/api-handlers'; import { save } from './opaque';
+      export default createSafeHandler({contract: 'replace'}, async ({body}) => await save(body));`;
+    const subject = handler
+      .replace("apps/api/src/", "@/api/")
+      .replace(".ts", "");
+    const proof = `import example from '${subject}';
+      import { testRefusesStaleWrite } from '@/api/tests/helpers/stale-write-proof';
+      testRefusesStaleWrite(example, 'title', async (verify) => { await verify({}); }, 'STELLA_RUN_POSTGRES_TESTS');`;
+    const proofFile = staleWriteTest(handler);
+    const run = (source: string | undefined) =>
+      check({
+        routes: [route(UPDATED_AT)],
+        sources: new Map([
+          [handler, untraced],
+          ...(source === undefined || proofFile === undefined
+            ? []
+            : [[proofFile, source] as const]),
+        ]),
+      });
+    expect(run(proof)).toEqual([]);
+    expect(run(undefined)).toContainEqual(missing);
+    expect(
+      run(`${proof}\nmock.module('${subject}', () => ({}));`),
+    ).toContainEqual(missing);
+    for (const [part, other] of [
+      [`'${subject}'`, "'@/api/handlers/another'"],
+      ["'@/api/tests/helpers/stale-write-proof'", "'./lookalike'"],
+      ["import example", "import type example"],
+      ["testRefusesStaleWrite(example", "void testRefusesStaleWrite(example"],
+      ["'STELLA_RUN_POSTGRES_TESTS'", "'ANOTHER_GATE'"],
+      ["testRefusesStaleWrite(example, ", "testRefusesStaleWrite(other, "],
+    ] as const) {
+      expect(proof).toContain(part);
+      expect(run(proof.replace(part, () => other))).toContainEqual(missing);
+    }
   });
 
   test("owner identity, field and invoked helper reachability are required", () => {

@@ -1,9 +1,8 @@
 import * as v from "valibot";
 
 import {
-  SKILL_BLIND_TEST_DECISIONS,
   SKILL_BLIND_TEST_LIMITS,
-  skillBlindTestPointIdSchema,
+  skillBlindTestDecisionChangeSchema,
   skillBlindTestPointsSchema,
 } from "@stll/api-contract/skill-blind-test";
 
@@ -39,8 +38,5 @@ export const confirmSkillBlindTestPointsBodySchema = v.strictObject({
   points: skillBlindTestPointsSchema,
 });
 
-export const decideSkillBlindTestBodySchema = v.strictObject({
-  pointId: skillBlindTestPointIdSchema,
-  /** Null takes an earlier decision back. */
-  decision: v.nullable(v.picklist(SKILL_BLIND_TEST_DECISIONS)),
-});
+export const decideSkillBlindTestBodySchema =
+  skillBlindTestDecisionChangeSchema;

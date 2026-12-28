@@ -7,6 +7,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { splitPng } from "@stll/pdf-engine/image-fixture";
+
 import { convertToPdf } from "@/api/lib/files/gotenberg";
 import {
   ebookFile,
@@ -16,7 +18,6 @@ import {
   webArchiveFile,
   wordPerfectFile,
 } from "@/api/tests/helpers/converted-document-fixtures";
-import { splitPng } from "@/api/tests/helpers/image-fixtures";
 import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 

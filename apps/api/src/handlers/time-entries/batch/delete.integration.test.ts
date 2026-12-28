@@ -15,7 +15,9 @@ import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
+import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -182,11 +184,13 @@ test("batch deletion writes off only selected unbilled entries and audits drafts
   expect(await readEntry(submitted)).toMatchObject({
     status: BILLING_STATUS.WRITTEN_OFF,
   });
-  expect(await readEntry(approved)).toMatchObject({
-    status: BILLING_STATUS.WRITTEN_OFF,
-    approvedByUserId: ids.userAdmin,
-    approvedAt: START,
-  });
+  expect(await readEntry(approved)).toEqual(
+    expect.objectContaining({
+      status: BILLING_STATUS.WRITTEN_OFF,
+      approvedByUserId: ids.userAdmin,
+      approvedAt: START,
+    }),
+  );
   expect(await readEntry(billed)).toEqual(beforeBilled);
   expect(await readEntry(writtenOff)).toEqual(beforeWrittenOff);
   expect(events).toHaveLength(3);
@@ -240,8 +244,8 @@ test("single write-off refuses a status changed after its initial read", async (
   const id = await createEntry(BILLING_STATUS.SUBMITTED);
   const base = context().safeDb;
   let changed = false;
-  const safeDb: typeof base = async (operation, retry) => {
-    const result = await base(operation, retry);
+  const safeDb = interceptSafeDb(base, (run) => async (operation, retry) => {
+    const result = await run(operation, retry);
     if (
       !changed &&
       Result.isOk(result) &&
@@ -257,11 +261,14 @@ test("single write-off refuses a status changed after its initial read", async (
         .where(eq(timeEntries.id, id));
     }
     return result;
-  };
+  });
   const events: AuditEvent[] = [];
   expect(await runSingle(id, events, safeDb)).toEqual({
     code: 409,
-    response: { message: "Time entry changed; reload and try again" },
+    response: {
+      code: VERSION_CONFLICT_ERROR_CODE,
+      message: "Time entry changed; reload and try again",
+    },
   });
   expect(changed).toBe(true);
   expect(await readEntry(id)).toMatchObject({

@@ -1,11 +1,13 @@
 import { Temporal } from "@stll/time";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { cleanRecapText } from "@/api/handlers/chat/thread-recap-text";
 import {
   buildRecapTranscript,
   type RecapMessage,
 } from "@/api/handlers/chat/thread-recap-transcript";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -16,10 +18,12 @@ import { captureError } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import type { ReadableStoredChat } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter, uncountedUsage } from "@/api/lib/usage/usage-attribution";
 
 /**
  * Bump when the recap prompt or output shape changes so cached
@@ -61,8 +65,12 @@ type GenerateThreadRecapTextArgs = {
   completion: CustomerCompletionDeps &
     Partial<Pick<CustomerTextDeps, "generateText">>;
   messages: readonly RecapMessage[];
+  safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
+  /** Which models may read the messages, as read together with them. */
+  storedChat: ReadableStoredChat;
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   threadId: SafeId<"chatThread">;
@@ -87,9 +95,12 @@ export type ThreadRecapGenerationOutcome =
 export const generateThreadRecapText = async ({
   admission,
   completion,
+  safeDb,
   messages,
   organizationId,
   orgAIConfig,
+  orgAIConfigStatus,
+  storedChat,
   managedAIResidency,
   promptCachingEnabled,
   threadId,
@@ -106,6 +117,11 @@ export const generateThreadRecapText = async ({
     modelTask: "short-text",
     orgAIConfig,
     modelTier: admission.modelTier,
+    usageMetering: uncountedUsage(
+      admission,
+      safeDb,
+      workspaceId ?? noMatter("unscoped_chat"),
+    ),
     properties: workspaceId ? { workspace_id: workspaceId } : {},
     traceId: Bun.randomUUIDv7(),
   });
@@ -121,6 +137,8 @@ export const generateThreadRecapText = async ({
         task: "short-text",
         serviceTier: "standard",
         orgAIConfig,
+        orgAIConfigStatus,
+        storedChat,
         managedAIResidency,
         organizationId,
         admission,

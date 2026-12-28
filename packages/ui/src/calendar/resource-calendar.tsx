@@ -111,7 +111,7 @@ export const ResourceCalendar = ({
         <CalendarHeaderRow role="row" style={gridStyle}>
           <CalendarHeaderCell
             aria-colindex={1}
-            className="bg-card sticky start-0 z-30 text-start font-semibold tracking-wide uppercase"
+            className="bg-card sticky start-0 z-30 text-start font-semibold"
             role="columnheader"
           >
             {resourceHeader}

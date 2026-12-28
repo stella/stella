@@ -14,6 +14,7 @@ import {
   setComputerOnline,
   transcript,
 } from "./computer";
+import { localRunTags } from "./scenarios";
 
 // What the stand-in CLIs' `native_tools` and `harness_items` scenarios do
 // (packages/agent-engine/scripts/fake-codex-app-server.ts and
@@ -118,75 +119,97 @@ test.beforeEach(async ({ request }) => {
 for (const agent of ["codex", "claude-code"] as const) {
   const { name } = AGENTS[agent];
 
-  test(`${name} steps show what they ran on, and their output as stella stored it`, async ({
-    page,
-  }) => {
-    const reads = await loopbackReads(page);
-    await openNewChat(page);
-    await chooseRunOn(page, {
-      place: "computer",
-      agent,
-      model: STEPS[agent].model,
-    });
-    await send(page, "Draft the notice");
-
-    await expectTurnsFinished(page, 1);
-    expect(await expandTranscript(page)).toBeGreaterThan(0);
-    await expectStepsAsStored(page, agent);
-
-    // The same after a reload, from what the server stored.
-    await page.reload({ waitUntil: "commit" });
-    await expectTurnsFinished(page, 1);
-    await expandTranscript(page);
-    await expectStepsAsStored(page, agent);
-    expect(reads).toEqual([]);
-  });
-
-  for (const decision of ["approved", "denied"] as const) {
-    test(`${name} runs a command only once it is approved (${decision})`, async ({
-      page,
-    }) => {
-      const log = agentLog(agent);
+  test(
+    `${name} steps show what they ran on, and their output as stella stored it`,
+    {
+      tag: localRunTags({
+        group: "chat",
+        scenario: "steps",
+        harnesses: [agent],
+      }),
+    },
+    async ({ page }) => {
+      const reads = await loopbackReads(page);
       await openNewChat(page);
       await chooseRunOn(page, {
         place: "computer",
         agent,
-        model: "approval_outcome",
+        model: STEPS[agent].model,
       });
-      await send(page, "Remove the draft");
+      await send(page, "Draft the notice");
 
-      const allow = transcript(page).getByRole("button", {
-        name: "Allow once",
-      });
-      await expect(allow).toBeVisible({
-        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-      });
-      await expect(transcript(page)).toContainText("Running a command");
-      // Nothing ran while the request waits.
-      await expect(transcript(page)).not.toContainText(
-        APPROVAL[agent].approved,
-      );
+      await expectTurnsFinished(page, 1);
+      expect(await expandTranscript(page)).toBeGreaterThan(0);
+      await expectStepsAsStored(page, agent);
 
-      if (decision === "approved") {
-        await allow.click();
-      } else {
-        await transcript(page).getByRole("button", { name: "Deny" }).click();
-      }
+      // The same after a reload, from what the server stored.
+      await page.reload({ waitUntil: "commit" });
+      await expectTurnsFinished(page, 1);
+      await expandTranscript(page);
+      await expectStepsAsStored(page, agent);
+      expect(reads).toEqual([]);
+    },
+  );
 
-      await expect(
-        transcript(page).getByRole("img", {
-          name: decision === "approved" ? "Allowed" : "Denied",
+  for (const decision of ["approved", "denied"] as const) {
+    test(
+      `${name} runs a command only once it is approved (${decision})`,
+      {
+        tag: localRunTags({
+          group: "capability",
+          scenario: "approvals",
+          harnesses: [agent],
+          case: decision,
         }),
-      ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
-      await expect(transcript(page)).toContainText(APPROVAL[agent][decision], {
-        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-      });
-      const other = decision === "approved" ? "denied" : "approved";
-      await expect(transcript(page)).not.toContainText(APPROVAL[agent][other]);
-      // The agent was told the member's decision.
-      await expect
-        .poll(() => log.entries().some((entry) => "decision" in entry))
-        .toBe(true);
-    });
+      },
+      async ({ page }) => {
+        const log = agentLog(agent);
+        await openNewChat(page);
+        await chooseRunOn(page, {
+          place: "computer",
+          agent,
+          model: "approval_outcome",
+        });
+        await send(page, "Remove the draft");
+
+        const allow = transcript(page).getByRole("button", {
+          name: "Allow once",
+        });
+        await expect(allow).toBeVisible({
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+        });
+        await expect(transcript(page)).toContainText("Running a command");
+        // Nothing ran while the request waits.
+        await expect(transcript(page)).not.toContainText(
+          APPROVAL[agent].approved,
+        );
+
+        if (decision === "approved") {
+          await allow.click();
+        } else {
+          await transcript(page).getByRole("button", { name: "Deny" }).click();
+        }
+
+        await expect(
+          transcript(page).getByRole("img", {
+            name: decision === "approved" ? "Allowed" : "Denied",
+          }),
+        ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+        await expect(transcript(page)).toContainText(
+          APPROVAL[agent][decision],
+          {
+            timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+          },
+        );
+        const other = decision === "approved" ? "denied" : "approved";
+        await expect(transcript(page)).not.toContainText(
+          APPROVAL[agent][other],
+        );
+        // The agent was told the member's decision.
+        await expect
+          .poll(() => log.entries().some((entry) => "decision" in entry))
+          .toBe(true);
+      },
+    );
   }
 }

@@ -1,9 +1,12 @@
+import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
+import { CatalogueRow } from "@/components/catalogue/catalogue-row";
 import { ToolDetailPanelView } from "@/features/knowledge/views/tools/tool-detail-panel-view";
 import { ToolsCatalogueView } from "@/features/knowledge/views/tools/tools-catalogue-view";
 import type {
@@ -50,31 +53,69 @@ const catalogue = (tools: readonly KnowledgeTool[]) =>
   );
 
 describe("tools catalogue", () => {
-  test("ranks tools under Recommended and Others where the source ranks them", () => {
+  test("groups tools by what a person comes for, each with its line", () => {
     const html = catalogue([
-      { ...TOOL, isRecommendedForOrg: true },
-      {
-        ...TOOL,
-        slug: "other",
-        displayName: "Other",
-        isRecommendedForOrg: false,
-      },
+      { ...TOOL, kind: "native-tool", slug: "ares" },
+      { ...TOOL, kind: "native-tool", slug: "create-docx" },
+      { ...TOOL, kind: "skill", slug: "summarise" },
     ]);
-    expect(html).toContain("Recommended");
-    expect(html).toContain("Others");
+    const { uses } = messages.catalogue;
+    for (const { title, description } of [uses.lookup, uses.document]) {
+      expect(html).toContain(title);
+      expect(html).toContain(description);
+    }
+    // No connected program, so no heading for one.
+    expect(html).not.toContain(uses.connection.title);
+    expect(html.indexOf("ares")).toBeLessThan(html.indexOf("create-docx"));
+    expect(html.indexOf(uses.document.title)).toBeLessThan(
+      html.indexOf("summarise"),
+    );
+  });
+});
+
+describe("tools catalogue controls", () => {
+  test("the jurisdiction filter is a closed disclosure before hydration", () => {
+    const name = messages.onboarding.stepJurisdiction;
+    // An early click is replayed only on a control that says it opens one.
+    const trigger = new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`, "u")
+      .exec(catalogue([TOOL]))
+      ?.at(0);
+    expect(trigger).toContain('aria-expanded="false"');
   });
 
-  // A source without an organization has no ranking; its tools are listed
-  // without a heading that would claim one.
-  test("lists unranked tools without ranking headings", () => {
-    const html = catalogue([TOOL]);
-    expect(html).toContain(`<p>${TOOL.slug}</p>`);
-    expect(html).not.toContain("Recommended");
-    expect(html).not.toContain("Others");
+  test("a row that links to its tool's page is a link, not a toggle", () => {
+    const html = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CatalogueRow
+          display={TOOL}
+          link={createElement("a", { href: "/knowledge/tools/registry" })}
+        />
+      </QueryClientProvider>,
+    );
+    const link = /<a[^>]*href="\/knowledge\/tools\/registry"[^>]*>/u
+      .exec(html)
+      ?.at(0);
+    expect(link).toBeDefined();
+    expect(link).not.toContain("aria-pressed");
+    expect(html).toContain(TOOL.displayName);
   });
 });
 
 describe("tool detail panel", () => {
+  test("names the tool once, at the level its place gives it", () => {
+    const titled = (titleLevel?: 1) =>
+      render(
+        <ToolDetailPanelView
+          onClose={() => undefined}
+          titleLevel={titleLevel}
+          tool={DETAIL}
+        />,
+      );
+    expect(titled()).toMatch(/<h2[^>]*>.*Registry.*<\/h2>/u);
+    expect(titled()).not.toContain("<h1");
+    expect(titled(1)).toMatch(/<h1[^>]*>.*Registry.*<\/h1>/u);
+  });
+
   test("shows long-form content and the footer only when given", () => {
     const bare = render(
       <ToolDetailPanelView onClose={() => undefined} tool={DETAIL} />,

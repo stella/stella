@@ -14,6 +14,7 @@ import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { testRequestBudget } from "@/api/tests/helpers/request-budget";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -121,6 +122,7 @@ describe("fillByIdLogic required fields", () => {
 
       const result = await Result.gen(() =>
         fillByIdLogic({
+          budget: testRequestBudget(),
           safeDb,
           scopedDb,
           organizationId,
@@ -169,6 +171,7 @@ describe("fillByIdLogic required fields", () => {
 
       const result = await Result.gen(() =>
         fillByIdLogic({
+          budget: testRequestBudget(),
           safeDb,
           scopedDb,
           organizationId,
@@ -210,6 +213,7 @@ describe("fillByIdLogic required fields", () => {
 
       const result = await Result.gen(() =>
         fillByIdLogic({
+          budget: testRequestBudget(),
           safeDb,
           scopedDb,
           organizationId,
@@ -254,6 +258,7 @@ describe("fillByIdLogic required fields", () => {
 
       const result = await Result.gen(() =>
         fillByIdLogic({
+          budget: testRequestBudget(),
           safeDb,
           scopedDb,
           organizationId,
@@ -283,6 +288,7 @@ test("stored-template download preserves the typed clause refusal", async () => 
     const { safeDb, scopedDb } = stubDb("terms.docx");
     const result = await Result.gen(() =>
       fillByIdLogic({
+        budget: testRequestBudget(),
         safeDb,
         scopedDb,
         organizationId,
@@ -368,6 +374,7 @@ describe("fillByIdLogic records the completion decision", () => {
       const db = recordingDb(fileName);
       const result = await Result.gen(() =>
         fillByIdLogic({
+          budget: testRequestBudget(),
           safeDb: db.safeDb,
           scopedDb: db.scopedDb,
           organizationId,

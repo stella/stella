@@ -9,6 +9,7 @@ import type {
 import type { Block } from "@stll/legal-ast/document-ast";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { MarginItem } from "@/components/legal-reader/margin-notes";
 import type { AnchoredNote } from "@/components/legal-reader/margin-notes.logic";
 import type { DecisionCitationMetadata } from "@/components/references/decision-citation-chip.logic";
@@ -187,7 +188,7 @@ const mount = (
   const handlers = {
     onFollowUp: mock((_question: string) => {}),
     onRegenerate: mock(() => undefined),
-    onDelete: mock(() => undefined),
+    onDelete: mock(async () => "done" as const),
     onVisibility: mock((_visibility: ReaderAnswer["visibility"]) => undefined),
     onCitation: mock((_citation: ReaderAnswerCitation) => undefined),
     onOpen: mock(() => undefined),
@@ -257,6 +258,13 @@ test("citations preserve both decision and paragraph identity and each action ca
   expect(queryByRole("button", { name: "Delete" })).toBeNull();
   fireEvent.click(getByRole("button", { name: messages.common.actions }));
   fireEvent.click(await findByRole("menuitem", { name: "Delete" }));
+  await findByRole("alertdialog", { name: messages.readerAnswers.deleteTitle });
+  expect(handlers.onDelete).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(
+      getByRole("button", { name: messages.readerAnswers.delete }),
+    );
+  });
   fireEvent.click(
     getByRole("button", {
       name: messages.readerAnswers.share,
@@ -851,7 +859,7 @@ test("streaming and failed partial replies remain visible, with typed errors and
   expect(getByRole("status").getAttribute("aria-label")).toBe(
     "Generating answer…",
   );
-  expect(getByRole("textbox").hasAttribute("disabled")).toBe(true);
+  expect(isDisabledControl(getByRole("textbox"))).toBe(true);
   rerender(
     tree({
       ...props,
@@ -886,9 +894,9 @@ test("a persisted timeout leaves actions available without a raw alert", () => {
   });
   expect(queryByRole("alert")).toBeNull();
   const composer = getByRole("textbox", { name: "Ask a follow-up" });
-  expect(composer.hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(composer)).toBe(false);
   const regenerate = getByRole("button", { name: "Regenerate answer" });
-  expect(regenerate.hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(regenerate)).toBe(false);
   fireEvent.change(composer, { target: { value: "Please continue" } });
   fireEvent.click(getByRole("button", { name: "Send follow-up" }));
   fireEvent.click(regenerate);
@@ -987,7 +995,7 @@ test("answer and comment share the canonical gutter placement without overlappin
       mine: false,
       targetType: "decision",
       visibility: "private",
-      onDelete: () => undefined,
+      deletion: { type: "undoable", run: () => undefined },
       onToggleVisibility: () => undefined,
     } as const;
     const notes: AnchoredNote<MarginItem>[] = [

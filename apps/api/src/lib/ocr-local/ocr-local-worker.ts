@@ -28,6 +28,7 @@ import {
  */
 import { maxOf } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import { readPngPixels } from "@stll/pdf-engine/png-pixels";
 
 import {
   type DocumentOcrLine,
@@ -38,7 +39,6 @@ import {
 } from "@/api/lib/document-processing-contract";
 import { buildOcrPage } from "@/api/lib/document-processing-ocr-result";
 import { openDarklineDocument } from "@/api/lib/files/darkline-document";
-import { readPngPixels } from "@/api/lib/files/png-pixels";
 import {
   buildCtcDecodeTable,
   compareReadingOrder,

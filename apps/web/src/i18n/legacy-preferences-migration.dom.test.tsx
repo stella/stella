@@ -38,7 +38,6 @@ const fixture = {
     version: 0,
   }),
   "stella-ui-theme": "dark",
-  "stella-ui-palette": "nord",
   sidebar_state: "collapsed",
   "reader_provision_mode:u:user-1": JSON.stringify("expanded"),
   reader_text_scale: JSON.stringify(1.4),
@@ -112,7 +111,6 @@ test.each(migrationLocales)(
       regionalFormat: "en-IN",
       weekStart: "saturday",
       theme: "dark",
-      palette: "nord",
       sidebarOpen: false,
       readerProvisionMode: "expanded",
       readerTextScale: 1.4,
@@ -145,7 +143,6 @@ test.each(migrationLocales)(
     expect(Object.keys(LEGACY_PRESENTATION_PREFERENCE_TABLE)).toEqual([
       "stella-i18n",
       "stella-ui-theme",
-      "stella-ui-palette",
       "sidebar_state",
       "reader_provision_mode",
       "reader_text_scale",

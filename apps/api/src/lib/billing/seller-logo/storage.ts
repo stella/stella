@@ -5,23 +5,18 @@ import {
   SELLER_LOGO_REFUSAL_CODE,
 } from "@stll/api-contract/seller-logo";
 import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
+import { readImageHeader } from "@stll/pdf-engine/image-header";
 
 import { envBase } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
-import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
-import { readImageHeader } from "@/api/lib/files/image-header";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import {
-  deleteS3ObjectWithSignal,
-  listS3ObjectKeys,
-  writeS3ObjectWithRetry,
-} from "@/api/lib/s3";
+import { listS3ObjectKeys, writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { readTenantS3ArrayBuffer } from "@/api/lib/s3-presign";
 
 import type { SellerLogo } from "../invoice-pdf/render-helpers";
@@ -103,16 +98,6 @@ export const storeSellerLogo = async ({
 const PRUNE_LIST_LIMIT = 50;
 const PRUNE_TIMEOUT_MS = 15_000;
 
-const deleteKeys = async (keys: string[], signal: AbortSignal) => {
-  if (isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
-    return await deleteOrganizationFilesWithSignal(keys, signal);
-  }
-  for (const key of keys) {
-    await deleteS3ObjectWithSignal(key, signal);
-  }
-  return Result.ok(undefined);
-};
-
 const CLEANUP_FAILED = failureSink({
   event: "seller_profiles.logo_cleanup_failed",
   expected: [],
@@ -170,7 +155,7 @@ export const pruneSellerLogos = async ({
         const stale = settled.filter((key) => key !== current.value);
         return stale.length === 0
           ? Result.ok(undefined)
-          : await deleteKeys(stale, signal);
+          : await deleteOrganizationFilesWithSignal(stale, signal);
       },
       catch: (cause) => cause,
     }),

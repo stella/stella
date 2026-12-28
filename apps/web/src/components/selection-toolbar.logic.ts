@@ -25,22 +25,36 @@ export type SelectionToolbarAnchor = {
 const clips = (overflow: string): boolean => overflow !== "visible";
 
 /**
- * Whether a scroll can have moved the selected words under the bar. A host
- * listens for scroll across the whole document to keep the bar on its words,
- * and re-reading the selection closes an open menu. A scroll inside the
- * bar's own surfaces (a copy menu's preview) moves none of the words, so it
- * must not close the menu being read.
+ * Whether a node is in the bar or in a menu opened from it. Menus are
+ * portalled out of the bar, so containment alone misses them: each names its
+ * popup by id, as `aria-controls` on its button or `aria-owns` on its wrapper.
  */
-export const scrollMovesSelection = (
-  event: Event,
-  surfaces: readonly (Node | null)[],
+export const isInSelectionToolbar = (
+  bar: Element | null,
+  target: EventTarget | null,
 ): boolean => {
-  const { target } = event;
-  return !(
-    target instanceof Node &&
-    surfaces.some((surface) => surface?.contains(target) === true)
-  );
+  if (bar === null || !(target instanceof Node)) {
+    return false;
+  }
+  if (bar.contains(target)) {
+    return true;
+  }
+  const popups = [...bar.querySelectorAll("[aria-controls], [aria-owns]")];
+  return popups.some((opener) => {
+    const id =
+      opener.getAttribute("aria-owns") ?? opener.getAttribute("aria-controls");
+    return (
+      id !== null &&
+      id !== "" &&
+      bar.ownerDocument
+        .querySelector(`#${CSS.escape(id)}`)
+        ?.contains(target) === true
+    );
+  });
 };
+
+export const selectionToolbarHasOpenMenu = (bar: Element | null): boolean =>
+  bar !== null && bar.querySelector('[aria-expanded="true"]') !== null;
 
 /** The reader's visible scroll area, in the selection document's coordinates. */
 export const selectionToolbarBounds = (root: HTMLElement): DOMRect | null => {

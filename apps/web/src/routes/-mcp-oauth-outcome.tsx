@@ -1,12 +1,16 @@
+import type { ComponentProps } from "react";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button, buttonVariants } from "@stll/ui/button";
-import { OutcomeScreen } from "@stll/ui/outcome-screen";
+import { OutcomeScreen, useCloseTab } from "@stll/ui/outcome-screen";
 import type { OutcomeCloseTab } from "@stll/ui/outcome-screen";
 import { cn } from "@stll/ui/utils";
 
+import { focusHeading } from "@/components/focus-heading";
+import { MessagePage } from "@/components/message-page";
 import { mcpConnectorConnection } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
@@ -89,7 +93,7 @@ const RetryActions = ({ slug }: { slug: string | undefined }) => {
         {t("common.tryAgain")}
       </Button>
       <Link
-        className={cn(buttonVariants({ variant: "outline" }))}
+        className={cn(buttonVariants({ variant: "ghost" }))}
         search={{ slug }}
         to={MCP_TOOLS_PATH}
       >
@@ -105,31 +109,66 @@ type McpOAuthOutcomeScreenProps = {
   closeTab?: OutcomeCloseTab;
 };
 
-/** The outcome's messages and the actions available for this connector. */
-export const useMcpOAuthOutcomeScreen = ({
+/**
+ * Where an integration's sign-in ends. A popup tells its opener and closes. A
+ * tab that stays open shows the connection just made, or why there is none and
+ * the way on.
+ */
+export const McpOAuthOutcomeScreen = ({
   outcome,
   slug,
   closeTab,
-}: McpOAuthOutcomeScreenProps) => {
+  surface = "page",
+}: McpOAuthOutcomeScreenProps & {
+  surface?: ComponentProps<typeof OutcomeScreen>["surface"];
+}) => {
   const t = useTranslations();
-  const connected = outcome.status === "connected";
   const labels = MCP_OAUTH_OUTCOME_LABELS[outcome.status];
   const title = t(labels.title);
-  return {
-    ...(connected ? {} : { actions: <RetryActions slug={slug} /> }),
-    ...(closeTab === undefined ? {} : { closeTab }),
-    description: t(labels.description),
-    documentTitle: pageTitleLiteral(title),
-    title,
-    tone: labels.tone,
-  };
+  const description = t(labels.description);
+  if (outcome.status === "connected") {
+    return (
+      <OutcomeScreen
+        {...(closeTab === undefined ? {} : { closeTab })}
+        description={description}
+        documentTitle={pageTitleLiteral(title)}
+        surface={surface}
+        title={title}
+        tone="success"
+      />
+    );
+  }
+  return (
+    <McpNotConnected
+      closeTab={closeTab}
+      description={description}
+      slug={slug}
+      title={title}
+    />
+  );
 };
 
-/**
- * Where an integration's sign-in ends. A popup tells its opener and closes;
- * a tab that stays open shows the outcome, and after a failure, the way on.
- */
-export const McpOAuthOutcomeScreen = (props: McpOAuthOutcomeScreenProps) => {
-  const screen = useMcpOAuthOutcomeScreen(props);
-  return <OutcomeScreen {...screen} />;
+const McpNotConnected = ({
+  closeTab,
+  description,
+  slug,
+  title,
+}: {
+  closeTab: OutcomeCloseTab | undefined;
+  description: string;
+  slug: string | undefined;
+  title: string;
+}) => {
+  useCloseTab(closeTab);
+  return (
+    <>
+      <title>{pageTitleLiteral(title)}</title>
+      <MessagePage
+        actions={<RetryActions slug={slug} />}
+        description={description}
+        headingRef={focusHeading}
+        title={title}
+      />
+    </>
+  );
 };

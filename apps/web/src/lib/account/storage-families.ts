@@ -12,6 +12,7 @@ import {
   MATTER_SKILL_PINS_PREFIX,
   MCP_OAUTH_REQUEST_STORAGE_KEY,
   READER_PROVISION_MODE_STORAGE_KEY,
+  SKILL_REVIEW_STORAGE_PREFIX,
 } from "@/lib/account/storage-keys";
 
 export type StorageArea = "local" | "session";
@@ -211,7 +212,8 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     owner: "scoped",
     retention: "kept-for-owner",
   },
-  // The last Run on choice a new chat starts from: a preference.
+  // The last Run on choice from before the server kept it, handed over once
+  // (`handOverBrowserChoice`): a preference.
   {
     area: "local",
     prefix: "stella.chat.runOnPreference",
@@ -330,6 +332,14 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     retention: "kept-for-owner",
     legacy: { keys: "bare", adopt: keepUnlessSet },
   },
+  // Tables that always show the page an answer was read from: a layout choice.
+  {
+    area: "local",
+    prefix: "stella:page-numbers",
+    restoration: "layout",
+    owner: "scoped",
+    retention: "kept-for-owner",
+  },
   // File tree column widths: layout choices.
   {
     area: "local",
@@ -338,6 +348,15 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     owner: "scoped",
     retention: "kept-for-owner",
     legacy: { keys: "base", adopt: keepUnlessSet },
+  },
+  // Files of a skill's draft the user ticked as viewed (ids and hashes only),
+  // and how they lay a review out.
+  {
+    area: "local",
+    prefix: SKILL_REVIEW_STORAGE_PREFIX,
+    restoration: "data",
+    owner: "scoped",
+    retention: "kept-for-owner",
   },
   // How the user starts a review of one document: a preference.
   {
@@ -426,6 +445,15 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     owner: "scoped",
     retention: "cleared",
   },
+  // Shared chat threads this tab opened as a participant, so reloading after
+  // sharing ends still announces that sharing ended instead of an empty draft.
+  {
+    area: "session",
+    prefix: "stella.chat.sharedThreadAccess:",
+    restoration: "data",
+    owner: "carried",
+    retention: "cleared",
+  },
 ];
 
 export const DEVICE_STORAGE_FAMILIES = [
@@ -461,4 +489,9 @@ export const DEVICE_STORAGE_FAMILIES = [
     restoration: "data",
   },
   { area: "session", prefix: "stella.storage-owner", restoration: "data" },
+  {
+    area: "session",
+    prefix: "stella.next-document-notice",
+    restoration: "data",
+  },
 ] as const satisfies readonly StorageFamilyBase[];

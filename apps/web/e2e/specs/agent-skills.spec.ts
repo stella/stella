@@ -11,6 +11,7 @@ import { CORE_WORKFLOW } from "../core/workflows";
 import { apiDelete, apiGet, apiStatus } from "../helpers/api";
 import { test } from "../helpers/member-test";
 import type { ApiOk } from "../helpers/route-mock";
+import { openSkillText } from "../helpers/skill-page";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -48,12 +49,13 @@ type CreateFromBlueprintOptions = {
 // Opens the new-skill page from the Tools catalogue and its blueprint gallery.
 const openBlueprintGallery = async (page: Page): Promise<Locator> => {
   await page.goto("/knowledge/tools?kind=skill", { waitUntil: "commit" });
-  const addCustom = page.getByRole("button", { name: "Add custom" });
-  await expect(addCustom).toBeVisible({
+  const newSkill = page
+    .locator('[data-slot="tools-toolbar"]')
+    .getByRole("button", { name: "New skill", exact: true });
+  await expect(newSkill).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
-  await addCustom.click();
-  await page.getByRole("menuitem", { name: "Add skill" }).click();
+  await newSkill.click();
   await page.getByRole("button", { name: "Start from a template" }).click();
   const gallery = page.getByRole("dialog", {
     name: "How should your skill work?",
@@ -95,8 +97,10 @@ type CommitFieldOptions = {
 
 // The editor saves a metadata field on blur.
 const openSkillSettings = async (page: Page) => {
-  await page.getByRole("combobox", { name: "Configure" }).click();
-  await page.getByRole("option", { name: "How it runs" }).click();
+  await page
+    .locator('[data-slot="skill-overview"]')
+    .getByRole("button", { exact: true, name: "Settings" })
+    .click();
 };
 
 const commitSkillField = async ({
@@ -132,7 +136,7 @@ test(
 
     try {
       // 1. The owner starts a team skill from a blueprint, describes it, and
-      //    enables it with the editor's one enable control.
+      //    publishes it, which also switches it on.
       const createdTeamSkillId = await createSkillFromBlueprint({
         blueprint: "Check against rules",
         page,
@@ -144,19 +148,20 @@ test(
         name: "Description",
         exact: true,
       });
-      const enableSkill = page.getByRole("button", { name: "Enable skill" });
-      const disableSkill = page.getByRole("button", { name: "Disable skill" });
-      await expect(name).toBeEditable({
+      const publish = page.getByRole("button", {
+        name: "Publish",
+        exact: true,
+      });
+      const disableSkill = page.getByRole("button", {
+        exact: true,
+        name: "Switch off",
+      });
+      await openSkillText(page);
+      await expect(description).toBeEditable({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
       // The description sits in the instructions card, so it is committed
-      // before the settings view replaces that card.
-      await commitSkillField({
-        field: name,
-        page,
-        skillId: teamSkillId,
-        value: teamSkillName,
-      });
+      // before the settings view, which holds the name, replaces that card.
       await commitSkillField({
         field: description,
         page,
@@ -164,13 +169,16 @@ test(
         value: teamSkillDescription,
       });
       await openSkillSettings(page);
-      await expect(page.getByText("Everyone in the team")).toBeVisible();
-
-      const enabled = page.waitForResponse(isSkillPatch(teamSkillId));
-      await enableSkill.click();
-      expect((await enabled).ok()).toBe(true);
+      await commitSkillField({
+        field: name,
+        page,
+        skillId: teamSkillId,
+        value: teamSkillName,
+      });
+      await publish.click();
+      await expect(publish).toHaveCount(0);
+      await expect(page.getByText("Everyone in the firm")).toBeVisible();
       await expect(disableSkill).toBeVisible();
-      await expect(enableSkill).toHaveCount(0);
 
       const expectedSkill = {
         id: createdTeamSkillId,
@@ -184,11 +192,12 @@ test(
       expect(saved).toMatchObject(expectedSkill);
 
       await page.reload({ waitUntil: "commit" });
-      await expect(name).toHaveValue(teamSkillName, {
+      await openSkillText(page);
+      await expect(description).toHaveValue(teamSkillDescription, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
-      await expect(description).toHaveValue(teamSkillDescription);
       await openSkillSettings(page);
+      await expect(name).toHaveValue(teamSkillName);
       await expect(disableSkill).toBeVisible();
 
       // 2. The owner picks the skill from the composer's slash menu. The sent
@@ -287,29 +296,30 @@ test(
           waitUntil: "commit",
         });
         await memberRoleLoaded;
+        await openSkillText(memberPage);
         const memberName = memberPage.getByRole("textbox", {
           name: "Name",
           exact: true,
         });
-        await expect(memberName).toHaveValue(teamSkillName, {
-          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-        });
-        await expect(memberName).not.toBeEditable();
         const memberDescription = memberPage.getByRole("textbox", {
           name: "Description",
           exact: true,
         });
-        await expect(memberDescription).toHaveValue(teamSkillDescription);
+        await expect(memberDescription).toHaveValue(teamSkillDescription, {
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+        });
         await expect(memberDescription).not.toBeEditable();
         expect(await apiGet<SkillPayload>(memberApi, skillPath)).toMatchObject(
           expectedSkill,
         );
         await openSkillSettings(memberPage);
+        await expect(memberName).toHaveValue(teamSkillName);
+        await expect(memberName).not.toBeEditable();
         await expect(
-          memberPage.getByText("Everyone in the team"),
+          memberPage.getByText("Everyone in the firm"),
         ).toBeVisible();
         await expect(
-          memberPage.getByRole("button", { name: /^(Enable|Disable) skill$/u }),
+          memberPage.getByRole("button", { name: /^Switch (?:on|off)$/u }),
         ).toHaveCount(0);
 
         // 4. The member starts a private skill from a blueprint; the gallery
@@ -332,17 +342,13 @@ test(
           name: "Name",
           exact: true,
         });
+        await openSkillSettings(memberPage);
         await expect(privateName).toBeEditable({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
-        await openSkillSettings(memberPage);
-        // The visibility badge and the availability summary both say "Only me"
-        // for a private, unbound skill; assert the summary itself.
         await expect(
-          memberPage
-            .getByText("Available in", { exact: true })
-            .locator("xpath=following-sibling::div[1]"),
-        ).toContainText("Only me");
+          memberPage.getByText("Only me", { exact: true }).first(),
+        ).toBeVisible();
         await commitSkillField({
           field: privateName,
           page: memberPage,
@@ -371,7 +377,8 @@ test(
       await expect(teamSkillRow).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
-      await teamSkillRow.getByRole("button", { name: "Remove" }).click();
+      await teamSkillRow.getByRole("button", { name: "Actions" }).click();
+      await page.getByRole("menuitem", { name: "Remove" }).click();
       const confirmation = page.getByRole("alertdialog");
       await expect(confirmation).toContainText(teamSkillName);
       await confirmation.getByRole("button", { name: "Remove" }).click();

@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { caseLawDecisionSupplements } from "@/api/db/schema";
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { finishMergedMirror } from "@/api/handlers/case-law/ingestion/pipeline/decision-corpus";
 import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   PROCESS_DECISION_RETRY_REASON,
@@ -117,8 +118,19 @@ const leaveFormerHolder = async (
   if (rewritten.isErr()) {
     return rewritten;
   }
-  if (rewritten.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-    return Result.ok(rewritten.value);
+  const rewrittenOutcome = rewritten.value;
+  switch (rewrittenOutcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      break;
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+    case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+      // The former holder was not rewritten; leave the supplement attached
+      // where it is rather than detaching it from a judgment that still holds
+      // its text.
+      return Result.ok(rewrittenOutcome);
+    default:
+      rewrittenOutcome satisfies never;
+      return panic("Unhandled stored decision status");
   }
   // The rewrite parks a supplement it leaves out; one still naming the
   // former holder is detached here.
@@ -192,6 +204,43 @@ const leaveFormerHolder = async (
     },
     placement.resolveSourceContract,
   );
+};
+
+const merged = async (
+  placement: SupplementPlacement,
+  judgmentId: SafeId<"caseLawDecision">,
+) =>
+  (await finishMergedMirror(placement, judgmentId)) ??
+  Result.ok(
+    (await judgmentOwnsSupplementRaw(placement, judgmentId)) ??
+      (await absorbSupplementIntoJudgment(placement, judgmentId, {
+        type: "merged",
+        judgmentId,
+      })),
+  );
+
+const resolvePlacement = async (
+  placement: SupplementPlacement,
+  judgmentId: SafeId<"caseLawDecision">,
+  row: Pick<
+    typeof caseLawDecisionSupplements.$inferSelect,
+    "decisionId" | "sourceHash" | "mergedSourceHash"
+  >,
+) => {
+  if (row.decisionId !== judgmentId) {
+    return null;
+  }
+  // A newer observation owns the rebuild, even if it already merged.
+  if (row.sourceHash !== placement.document.rawHash) {
+    return Result.ok({
+      status: PROCESS_DECISION_STATUS.RETRYABLE,
+      reason: PROCESS_DECISION_RETRY_REASON.CONTENTION,
+    } as const);
+  }
+  if (row.mergedSourceHash !== row.sourceHash) {
+    return null;
+  }
+  return await merged(placement, judgmentId);
 };
 
 /**
@@ -320,18 +369,9 @@ export const processSupplement = async (
     );
   }
 
-  const merged = async (): Promise<ProcessSupplementResult> =>
-    (await judgmentOwnsSupplementRaw(placement, judgment.id)) ??
-    (await absorbSupplementIntoJudgment(placement, judgment.id, {
-      type: "merged",
-      judgmentId: judgment.id,
-    }));
-
-  if (
-    row.decisionId === judgment.id &&
-    row.mergedSourceHash === row.sourceHash
-  ) {
-    return Result.ok(await merged());
+  const existing = await resolvePlacement(placement, judgment.id, row);
+  if (existing) {
+    return existing;
   }
 
   const rebuilt = await rebuildStoredJudgment({
@@ -385,8 +425,16 @@ export const processSupplement = async (
   if (written.isErr()) {
     return written;
   }
-  if (written.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-    return Result.ok(written.value);
+  const writtenOutcome = written.value;
+  switch (writtenOutcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      break;
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+    case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+      return Result.ok(writtenOutcome);
+    default:
+      writtenOutcome satisfies never;
+      return panic("Unhandled stored decision status");
   }
 
   const after = (
@@ -407,16 +455,17 @@ export const processSupplement = async (
         .limit(1),
     )
   ).at(0);
-  if (
-    after?.decisionId === judgment.id &&
-    after.mergedSourceHash === after.sourceHash
-  ) {
-    // The judgment's write absorbed the row already, or reported that it
-    // could not; asking again settles which.
-    return Result.ok(await merged());
+  if (!after) {
+    return Result.ok({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+      disposition: { type: "removed", formerJudgmentId: judgment.id },
+    });
   }
-  return await keepSupplementStandalone(
-    placement,
-    SUPPLEMENT_STANDALONE_REASON.JUDGMENT_WITHOUT_DOCUMENT,
+  return (
+    (await resolvePlacement(placement, judgment.id, after)) ??
+    (await keepSupplementStandalone(
+      placement,
+      SUPPLEMENT_STANDALONE_REASON.JUDGMENT_WITHOUT_DOCUMENT,
+    ))
   );
 };

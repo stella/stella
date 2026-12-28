@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -14,6 +15,7 @@ import {
 } from "@/connection/session";
 import { ExpoFormData } from "@/connection/test-support/expo-form-data";
 
+import { ApiRequestError } from "./api-request";
 import type { StreamFetch } from "./chat-stream";
 import {
   type EditLeaseLoss,
@@ -27,6 +29,7 @@ import {
   type EditSession,
   finishEditSession,
   openEditSession,
+  saveEditCheckpoint,
   sessionTakenOver,
 } from "./edit-session";
 
@@ -345,10 +348,31 @@ describe("closing the session that owns the working copy", () => {
     const caller = { fetch, source: sourceFor(fetch), session: EDITING };
     expect(await finishEditSession(caller)).toBe("closeUnconfirmed");
     expect(active.size).toBe(0);
-    expect(sent.map(({ url }) => url)).toEqual([finalizeUrl]);
-    expect(JSON.parse(String(sent.at(0)?.body))).toEqual({
-      sessionToken: EDITING.sessionToken,
+    expect(sent.map(({ url }) => url)).toEqual([finalizeUrl, finalizeUrl]);
+    for (const { body } of sent) {
+      expect(JSON.parse(String(body))).toEqual({
+        sessionToken: EDITING.sessionToken,
+      });
+    }
+  });
+
+  test("a finish whose reply is lost learns the stored version", async () => {
+    let calls = 0;
+    const { fetch, sent } = server(() => {
+      calls++;
+      if (calls === 1) {
+        throw new TypeError("Connection lost after the version was stored");
+      }
+      return Response.json({ outcome: "finalized" });
     });
+    expect(
+      await finishEditSession({
+        fetch,
+        source: sourceFor(fetch),
+        session: { ...EDITING, draft: "stored" },
+      }),
+    ).toBe("finalized");
+    expect(sent).toHaveLength(2);
   });
 
   test("an unconfirmed finish cannot discard stored or uncertain edits", async () => {
@@ -384,9 +408,93 @@ describe("closing the session that owns the working copy", () => {
           reason: "finish",
         }),
       ).toBe("failed");
-      expect(sent.map(({ url }) => url)).toEqual([finalizeUrl]);
+      // Only an answer that says nothing about the work is asked for again.
+      expect(sent.map(({ url }) => url)).toEqual(
+        status === 503 || status === 200
+          ? [finalizeUrl, finalizeUrl]
+          : [finalizeUrl],
+      );
     },
   );
+});
+
+describe("saving after a lost reply", () => {
+  const OLDER = new Uint8Array([1]);
+  const NEWER = new Uint8Array([2]);
+  const refused = (status: number | undefined, code?: string) =>
+    Result.err(new ApiRequestError({ message: "refused", status, code }));
+
+  type Answer = Awaited<
+    ReturnType<Parameters<typeof saveEditCheckpoint>[0]["send"]>
+  >;
+  const save = async (
+    unanswered: Uint8Array | null,
+    bytes: Uint8Array | null,
+    answers: Answer[],
+  ) => {
+    const sent: [string, Uint8Array][] = [];
+    const result = await saveEditCheckpoint({
+      session: EDITING,
+      unanswered,
+      bytes,
+      send: async (session, upload) => {
+        sent.push([session.sessionToken, upload]);
+        return answers.shift() ?? panic("Unexpected upload");
+      },
+    });
+    return { result, sent };
+  };
+  const rotated = (sessionToken: string) =>
+    Result.ok({ ...EDITING, sessionToken, draft: "stored" as const });
+
+  test("sends the unanswered bytes first, and newer ones under the recovered token", async () => {
+    const { result, sent } = await save(OLDER, NEWER, [
+      rotated("recovered"),
+      rotated("newest"),
+    ]);
+    expect(sent).toEqual([
+      [EDITING.sessionToken, OLDER],
+      ["recovered", NEWER],
+    ]);
+    expect(result).toMatchObject({
+      outcome: "stored",
+      session: { sessionToken: "newest" },
+    });
+  });
+
+  test("keeps the exact bytes of a save that may have been stored", async () => {
+    for (const status of [undefined, 408, 503]) {
+      const { result } = await save(null, NEWER, [refused(status)]);
+      expect(result).toMatchObject({ outcome: "failed", unanswered: NEWER });
+    }
+    const { result } = await save(null, NEWER, [refused(422)]);
+    expect(result).toMatchObject({ outcome: "failed", unanswered: null });
+  });
+
+  test("never sends newer bytes while the older ones are unsettled", async () => {
+    for (const status of [undefined, 401, 429, 503]) {
+      const { result, sent } = await save(OLDER, NEWER, [refused(status)]);
+      expect(sent).toHaveLength(1);
+      expect(result).toMatchObject({ outcome: "failed", unanswered: OLDER });
+    }
+  });
+
+  test("lets newer bytes replace ones the server refused for their content", async () => {
+    const { result, sent } = await save(OLDER, NEWER, [
+      refused(422),
+      rotated("newest"),
+    ]);
+    expect(sent.at(1)).toEqual([EDITING.sessionToken, NEWER]);
+    expect(result.outcome).toBe("stored");
+  });
+
+  test("a real take-over ends the save before newer bytes go out", async () => {
+    const { result, sent } = await save(OLDER, NEWER, [
+      refused(409, "desktop_edit_session_taken_over"),
+    ]);
+    expect(sent).toHaveLength(1);
+    expect(result).toEqual({ outcome: "takenOver" });
+  });
 });
 
 describe("foreground document lease", () => {
@@ -437,6 +545,7 @@ describe("foreground document lease", () => {
         onLost: (reason) => {
           losses.push(reason);
         },
+        onUnanswered: () => {},
       });
       try {
         foreground.sync("active");
@@ -553,7 +662,36 @@ describe("foreground document lease", () => {
         ...follow(async () => new Response(null, { status: 409 })),
         session: beginEditCheckpoint(EDITING),
       }),
-    ).toBe("leaseLost");
+    ).toBe("checkpointUnanswered");
+  });
+
+  test("an unanswered save pauses typing and is settled, not reported lost", async () => {
+    const pending = beginEditCheckpoint(EDITING);
+    const settling = Promise.withResolvers<undefined>();
+    const accepted: (EditSession | null)[] = [];
+    const losses: EditLeaseLoss[] = [];
+    const foreground = foregroundEditLease({
+      source: sourceFor(async () => Response.json({})),
+      fetch: async () => new Response(null, { status: 409 }),
+      session: pending,
+      currentSession: () => pending,
+      onAccepted: (owner) => {
+        accepted.push(owner);
+      },
+      onRequest: () => {},
+      onLost: (reason) => {
+        losses.push(reason);
+      },
+      onUnanswered: () => settling.resolve(undefined),
+    });
+    try {
+      foreground.sync("active");
+      await settling.promise;
+      expect(accepted).toEqual([null]);
+      expect(losses).toEqual([]);
+    } finally {
+      foreground.close();
+    }
   });
 
   test("corrupt UTF-8 cannot turn into a takeover prompt", async () => {
@@ -642,6 +780,7 @@ test("an edit opened in the background stays paused until renewed, then expiry p
       }
     },
     onLost: denied.resolve,
+    onUnanswered: () => {},
     onRequest: () => {},
   });
   try {

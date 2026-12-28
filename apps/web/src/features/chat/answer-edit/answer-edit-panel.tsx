@@ -8,6 +8,7 @@ import * as v from "valibot";
 
 import type { CHAT_ANSWER_EDIT_STATES } from "@stll/api-contract/chat-message-revisions";
 import { CHAT_MESSAGE_EDIT_INSTRUCTION_MAX_LENGTH } from "@stll/api-contract/chat-message-revisions";
+import { withCleanup } from "@stll/concurrency/with-cleanup";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -23,6 +24,7 @@ import { ReviewDiffText } from "@stll/ui/review-diff-text";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
+import { classifyAPIFailureNotice } from "@/lib/errors/user-safe";
 import { schemaFormOptions } from "@/lib/schema";
 
 import { acceptAnswerEdit, requestAnswerEdit } from "./answer-edit-api";
@@ -91,14 +93,19 @@ export const AnswerEditPanel = ({
     const controller = new AbortController();
     requestController.current = controller;
     setState({ status: "requesting" });
-    const result = await request({
-      threadId,
-      anchor,
-      instruction,
-      signal: controller.signal,
-    });
-    busy.current = false;
-    requestController.current = null;
+    const result = await withCleanup(
+      async () =>
+        await request({
+          threadId,
+          anchor,
+          instruction,
+          signal: controller.signal,
+        }),
+      () => {
+        busy.current = false;
+        requestController.current = null;
+      },
+    );
     if (!active.current || controller.signal.aborted) {
       return;
     }
@@ -106,16 +113,34 @@ export const AnswerEditPanel = ({
       setState({ status: "proposal", proposal: result.value });
       return;
     }
-    getAnalytics().captureError(result.error, {
-      fingerprintKey: "AnswerEditPanel:failure",
-      scope: { type: "handler", handlerId: "AnswerEditPanel:failure" },
-    });
-    if (APIError.is(result.error) && result.error.status === 409) {
-      setState({ status: "stale" });
-      await refreshAnswer();
-      return;
+    const failure = classifyAPIFailureNotice(result.error);
+    switch (failure.type) {
+      case "expected_refusal":
+        setState({ status: "instruction", error: failure.message });
+        return;
+      case "reported_failure":
+        getAnalytics().captureError(result.error, {
+          fingerprintKey: "AnswerEditPanel:failure",
+          scope: { type: "handler", handlerId: "AnswerEditPanel:failure" },
+        });
+        setState({ status: "instruction", error: failure.message });
+        return;
+      case "unexpected":
+        getAnalytics().captureError(result.error, {
+          fingerprintKey: "AnswerEditPanel:failure",
+          scope: { type: "handler", handlerId: "AnswerEditPanel:failure" },
+        });
+        if (APIError.is(result.error) && result.error.status === 409) {
+          setState({ status: "stale" });
+          await refreshAnswer();
+          return;
+        }
+        setState({ status: "instruction", error: t("chat.answerEdit.failed") });
+        return;
+      default:
+        failure satisfies never;
+        panic(`Unhandled answer edit failure notice: ${String(failure)}`);
     }
-    setState({ status: "instruction", error: t("chat.answerEdit.failed") });
   });
   const form = useForm(
     schemaFormOptions({
@@ -138,8 +163,12 @@ export const AnswerEditPanel = ({
     }
     busy.current = true;
     setState({ status: "accepting", proposal });
-    const result = await accept({ threadId, anchor, proposal });
-    busy.current = false;
+    const result = await withCleanup(
+      async () => await accept({ threadId, anchor, proposal }),
+      () => {
+        busy.current = false;
+      },
+    );
     if (Result.isOk(result)) {
       if ((await refreshAnswer()) && active.current) {
         onCancel();

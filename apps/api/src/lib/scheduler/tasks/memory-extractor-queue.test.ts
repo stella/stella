@@ -69,6 +69,7 @@ describe("memory extraction tenant queue", () => {
         "INNER JOIN chat_threads AS thread ON thread.id = compaction.thread_id",
       );
       expect(sql).toContain("thread.used_anonymization = false");
+      expect(sql).toContain("thread.chat_local_run_target IS NULL");
     }
   });
 
@@ -119,6 +120,9 @@ describe("memory extraction tenant queue", () => {
     );
 
     expect(query.sql).toContain("settings.memory_extraction_scheduled_at = $3");
+    expect(query.sql).toContain(
+      "settings.memory_extraction_scheduled_at > pg_catalog.clock_timestamp()",
+    );
     expect(query.sql).toContain(
       "compaction.memory_extraction_organization_id = settings.organization_id",
     );

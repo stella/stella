@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
@@ -27,15 +27,14 @@ import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
-import { useInvalidateSession } from "@/hooks/use-invalidate-session";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { MEMBER_HOME, openOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { authClient } from "@/lib/auth-client";
 import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutation";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { toAuthClientError } from "@/lib/errors/auth";
 import { transformUnknownError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import {
@@ -55,14 +54,12 @@ export const CreateOrganizationDialog = ({
   userId: string;
 }) => {
   const t = useTranslations();
-  const navigate = useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
   const owner = getOrganizationCreationOwner(queryClient, toSafeId(userId));
   const state = useStore(owner.state);
   const view = organizationCreationView(state);
   const analytics = useAnalytics();
-  const invalidateSession = useInvalidateSession();
   const singleFlight = useSingleFlight();
   const create = useCapabilityMutation({
     capability: "organizations.create",
@@ -113,45 +110,39 @@ export const CreateOrganizationDialog = ({
       organization: NonNullable<ReturnType<typeof owner.beginSwitch>>,
     ) => {
       const location = router.state.location.href;
-      const selected = await Result.tryPromise({
-        try: async () =>
-          await authClient.organization.setActive({
-            organizationId: organization.organizationId,
-          }),
-        catch: transformUnknownError,
-      });
-      const result = await selected.andThenAsync(async ({ error }) => {
-        if (error) {
-          return Result.err(toAuthClientError(error));
-        }
-        return await Result.tryPromise({
-          try: async () => {
-            await invalidateSession.mutateAsync();
-            const navigateHome = router.state.location.href === location;
-            if (navigateHome) {
-              await navigate({ to: "/", replace: true });
-            }
-            return navigateHome;
-          },
+      const outcome = await settleBeforeSessionChange(async (left) => {
+        const opened = await Result.tryPromise({
+          try: async () =>
+            await openOrganization({
+              left,
+              organizationId: organization.organizationId,
+              // A page the person went on to meanwhile stays the one they see.
+              href: () => {
+                const { href } = router.state.location;
+                return href === location ? MEMBER_HOME : href;
+              },
+            }),
           catch: transformUnknownError,
         });
+        return opened.andThen((refused) => refused);
       });
-      if (result.isErr()) {
-        owner.switchFailed();
-        analytics.captureError(result.error, {
-          fingerprintKey: "CreateOrganizationDialog:switch",
-          scope: {
-            type: "handler",
-            handlerId: "CreateOrganizationDialog:switch",
-          },
-        });
-        return readQueryResult(result);
+      if (outcome.type === "stayed") {
+        owner.switchCancelled();
+        return;
       }
-      owner.switched();
-      if (result.value) {
-        onOpenChange(false);
+      const { result } = outcome;
+      if (Result.isOk(result)) {
+        return;
       }
-      return result.value;
+      owner.switchFailed();
+      analytics.captureError(result.error, {
+        fingerprintKey: "CreateOrganizationDialog:switch",
+        scope: {
+          type: "handler",
+          handlerId: "CreateOrganizationDialog:switch",
+        },
+      });
+      readQueryResult(result);
     },
   });
 

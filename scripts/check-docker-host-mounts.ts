@@ -483,6 +483,7 @@ const runValueFlags = new Set([
   "--name",
   "--network",
   "--publish",
+  "--pull",
   "--volume",
   "--volume-driver",
   "--workdir",

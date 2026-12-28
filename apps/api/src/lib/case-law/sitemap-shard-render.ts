@@ -460,13 +460,17 @@ export const renderSitemapShardBody = async <
       return alternatesRead;
     }
     const batch = alternatesRead.value;
+    if (batch.type === "complete") {
+      pushEach(alternateRows, batch.rows);
+      continue;
+    }
     for (const groupKey of batch.overflowed) {
       logger.warn("case_law.sitemap.language_group_overflow", {
         groupKey: String(groupKey),
         limit: MAX_LANGUAGES_PER_ALTERNATE_GROUP,
       });
     }
-    pushEach(alternateRows, batch.rows);
+    pushEach(alternateRows, batch.shown);
   }
 
   const alternatesByGroupKey = new Map<string, SitemapDecisionAlternate[]>();

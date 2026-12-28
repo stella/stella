@@ -1276,6 +1276,7 @@ const recoveryCases = {
   "guard-rollout": "changed-source",
   "flaky-test-quarantine": "changed-source",
   "pending-contract-migration": "changed-source",
+  "journey-exception": "changed-source",
 } as const satisfies Record<
   DatedWaiver["kind"],
   "later-green" | "changed-source"

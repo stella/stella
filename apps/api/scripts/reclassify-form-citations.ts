@@ -14,71 +14,82 @@ import {
   previewFormRepairs,
 } from "@/api/handlers/case-law/polarity/form-repair";
 import { loadRules } from "@/api/handlers/case-law/polarity/rule-engine";
-import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import {
+  enterCaseLawMaintenanceLane,
+  openCaseLawReadOnlySession,
+} from "@/api/lib/case-law/maintenance-lane";
 
 class FormRepairArgumentError extends TaggedError("FormRepairArgumentError")<{
   message: string;
 }> {}
 
-const args = v.parse(
-  v.variant("mode", [
-    v.object({
-      mode: v.literal("preview"),
-      language: v.pipe(v.string(), v.minLength(1)),
-      output: v.pipe(v.string(), v.minLength(1)),
-      limit: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1000)),
-      after: v.nullable(v.pipe(v.string(), v.uuid())),
-    }),
-    v.object({
-      mode: v.literal("apply"),
-      plan: v.pipe(v.string(), v.minLength(1)),
-    }),
-  ]),
-  (() => {
-    const values = new Map<string, string>();
-    for (let index = 2; index < Bun.argv.length; index += 2) {
-      const key = Bun.argv[index];
-      const value = Bun.argv[index + 1];
-      if (
-        key === undefined ||
-        value === undefined ||
-        !["--language", "--output", "--limit", "--after", "--apply"].includes(
-          key,
-        ) ||
-        values.has(key)
-      ) {
-        throw new FormRepairArgumentError({
-          message:
-            "Use --language LANGUAGE --output PLAN [--limit 1..1000] [--after UUID], or --apply PLAN",
-        });
+const parseArgs = (argv: readonly string[]) =>
+  v.parse(
+    v.variant("mode", [
+      v.object({
+        mode: v.literal("preview"),
+        language: v.pipe(v.string(), v.minLength(1)),
+        output: v.pipe(v.string(), v.minLength(1)),
+        limit: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1000)),
+        after: v.nullable(v.pipe(v.string(), v.uuid())),
+      }),
+      v.object({
+        mode: v.literal("apply"),
+        plan: v.pipe(v.string(), v.minLength(1)),
+      }),
+    ]),
+    (() => {
+      const values = new Map<string, string>();
+      for (let index = 0; index < argv.length; index += 2) {
+        const key = argv[index];
+        const value = argv[index + 1];
+        if (
+          key === undefined ||
+          value === undefined ||
+          !["--language", "--output", "--limit", "--after", "--apply"].includes(
+            key,
+          ) ||
+          values.has(key)
+        ) {
+          throw new FormRepairArgumentError({
+            message:
+              "Use --language LANGUAGE --output PLAN [--limit 1..1000] [--after UUID], or --apply PLAN",
+          });
+        }
+        values.set(key, value);
       }
-      values.set(key, value);
-    }
-    const plan = values.get("--apply");
-    if (plan !== undefined) {
-      if (values.size !== 1) {
-        throw new FormRepairArgumentError({
-          message: "--apply takes only an inspected preview file",
-        });
+      const plan = values.get("--apply");
+      if (plan !== undefined) {
+        if (values.size !== 1) {
+          throw new FormRepairArgumentError({
+            message: "--apply takes only an inspected preview file",
+          });
+        }
+        return { mode: "apply", plan };
       }
-      return { mode: "apply", plan };
-    }
-    return {
-      mode: "preview",
-      language: values.get("--language"),
-      output: values.get("--output"),
-      limit: Number(values.get("--limit") ?? 1000),
-      after: values.get("--after") ?? null,
-    };
-  })(),
-);
+      return {
+        mode: "preview",
+        language: values.get("--language"),
+        output: values.get("--output"),
+        limit: Number(values.get("--limit") ?? 1000),
+        after: values.get("--after") ?? null,
+      };
+    })(),
+  );
 
-const main = async () => {
+export const runFormCitationRepair = async (
+  argv: readonly string[],
+): Promise<void> => {
+  const args = parseArgs(argv);
   const plan =
     args.mode === "apply"
       ? v.parse(formRepairPlanSchema, await Bun.file(args.plan).json())
       : null;
-  const { ingestionDb: scopedDb, rootDb } = await enterCaseLawMaintenanceLane();
+  // A preview only reads, so it takes no lane and cannot block a writer.
+  const { ingestionDb: scopedDb, rootDb } =
+    args.mode === "apply"
+      ? await enterCaseLawMaintenanceLane()
+      : await openCaseLawReadOnlySession({ reads: "paged" });
   switch (args.mode) {
     case "preview": {
       const rules = await loadRules(args.language, scopedDb);
@@ -126,5 +137,7 @@ const main = async () => {
   }
 };
 
-await main();
-process.exit(0);
+if (import.meta.main) {
+  await runFormCitationRepair(Bun.argv.slice(2));
+  process.exit(0);
+}

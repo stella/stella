@@ -1,5 +1,15 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq, isNotNull, isNull, lte, not, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  not,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -14,9 +24,11 @@ import type {
   SkillBlindTestComparison,
   SkillBlindTestContamination,
   SkillBlindTestDecision,
+  SkillBlindTestDecisionChange,
   SkillBlindTestErrorCode,
   SkillBlindTestPoint,
 } from "@stll/api-contract/skill-blind-test";
+import { blindTestDecisionKey } from "@stll/api-contract/skill-blind-test-score";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { skillBlindTests, workspaces } from "@/api/db/schema";
@@ -259,7 +271,7 @@ export const listSkillBlindTests = async (
     userId,
   }: BlindTestOwner & { skillId: SafeId<"agentSkill"> },
 ) => {
-  const { rows, truncated } = await readCapped(
+  const read = await readCapped(
     tx
       .select({
         ...SUMMARY,
@@ -278,6 +290,7 @@ export const listSkillBlindTests = async (
       .orderBy(desc(skillBlindTests.id)),
     SKILL_BLIND_TEST_LIMITS.listed,
   );
+  const rows = read.type === "complete" ? read.rows : read.shown;
   const refusals = await matterRefusals(tx, {
     organizationId,
     userId,
@@ -293,7 +306,7 @@ export const listSkillBlindTests = async (
           : null,
     })),
   );
-  return { tests, truncated };
+  return { tests, truncated: read.type === "partial" };
 };
 
 const HAS_STEP = {
@@ -576,6 +589,29 @@ export const failBlindTest = async (
   return changed.type === "transitioned";
 };
 
+/** Fails a test whose queue gave no answer. False only when a worker has taken
+ *  it all the same and works on it or has got through its part. */
+export const failUnqueuedBlindTest = async (
+  tx: Transaction,
+  key: WorkerKey,
+): Promise<boolean> => {
+  if (await failBlindTest(tx, key, "enqueue_failed", ["queued"])) {
+    return true;
+  }
+  const taken = await tx.$count(
+    skillBlindTests,
+    and(
+      ownBlindTest(key),
+      inArray(skillBlindTests.status, [
+        "running",
+        "awaiting_points",
+        "completed",
+      ]),
+    ),
+  );
+  return taken === 0;
+};
+
 const requestAudit =
   (
     key: BlindTestKey,
@@ -684,16 +720,14 @@ export const stopBlindTest = async (
 export const decideBlindTestPoint = async (
   tx: Transaction,
   key: BlindTestKey,
-  {
-    decision,
-    pointId,
-  }: { decision: SkillBlindTestDecision | null; pointId: string },
+  { answer, decision, pointId }: SkillBlindTestDecisionChange,
   recordAuditEvent: AuditRecorder,
 ): Promise<Record<string, SkillBlindTestDecision> | null> => {
+  const decisionKey = blindTestDecisionKey({ answer, pointId });
   const decisions: SQL =
     decision === null
-      ? sql`${skillBlindTests.decisions} - ${pointId}::text`
-      : sql`${skillBlindTests.decisions} || jsonb_build_object(${pointId}::text, ${decision}::text)`;
+      ? sql`${skillBlindTests.decisions} - ${decisionKey}::text`
+      : sql`${skillBlindTests.decisions} || jsonb_build_object(${decisionKey}::text, ${decision}::text)`;
   const updated = (
     await tx
       .update(skillBlindTests)
@@ -708,7 +742,7 @@ export const decideBlindTestPoint = async (
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.SKILL_BLIND_TEST,
     resourceId: key.id,
-    metadata: { pointId, decision },
+    metadata: { answer, pointId, decision },
   });
   return updated.decisions;
 };

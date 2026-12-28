@@ -26,7 +26,8 @@ import { printError } from "@stll/errors";
  *   --language cs  Only process citations in this language; required with
  *                  --recheck, which walks a language's rules
  *   --seed         Seed initial polarity rules before classifying
- *   --dry-run      Classify but don't persist results
+ *   --dry-run      Classify but don't persist results; it writes nothing, so it
+ *                  does not take --seed
  *   --ids FILE     Only the citation ids in FILE (a JSON array), all of them:
  *                  the set `seed-polarity-rules.ts` writes when it retires a
  *                  rule. Overrides --limit.
@@ -56,7 +57,10 @@ import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { SEED_RULES } from "@/api/handlers/case-law/polarity/seed-rules";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import {
+  enterCaseLawMaintenanceLane,
+  openCaseLawReadOnlySession,
+} from "@/api/lib/case-law/maintenance-lane";
 import type {
   CaseLawIngestionHandle,
   CaseLawRootHandle,
@@ -74,8 +78,7 @@ type Args = {
   after: string | null;
 };
 
-const parseArgs = (): Args => {
-  const args = process.argv.slice(2);
+const parseArgs = (args: readonly string[]): Args => {
   const result: Args = {
     limit: 1000,
     language: null,
@@ -123,6 +126,10 @@ const parseArgs = (): Args => {
     }
   }
 
+  if (result.dryRun && result.seed) {
+    console.error("--seed writes rules; it does not go with --dry-run");
+    process.exit(1);
+  }
   if (result.recheck && result.language === null) {
     console.error("--recheck needs --language: the rule tier is per language");
     process.exit(1);
@@ -209,13 +216,18 @@ const recheck = async (
   }
 };
 
-const main = async () => {
-  const args = parseArgs();
+export const runCitationClassification = async (
+  argv: readonly string[],
+): Promise<void> => {
+  const args = parseArgs(argv);
 
-  // Every pass holds the maintenance lane, so it never overlaps another
+  // A writing pass holds the maintenance lane, so it never overlaps another
   // operator pass over the same rows. Its writes go through the corpus
   // writer role: the request role may read citations but not write them.
-  const { rootDb, ingestionDb: scopedDb } = await enterCaseLawMaintenanceLane();
+  // A dry run only reads, so it keeps nobody waiting.
+  const { rootDb, ingestionDb: scopedDb } = args.dryRun
+    ? await openCaseLawReadOnlySession({ reads: "paged" })
+    : await enterCaseLawMaintenanceLane();
 
   if (args.seed) {
     await seedRules(rootDb);
@@ -353,7 +365,9 @@ const main = async () => {
   process.exit(0);
 };
 
-main().catch((error: unknown) => {
-  printError("Classification failed:", error);
-  process.exit(1);
-});
+if (import.meta.main) {
+  runCitationClassification(process.argv.slice(2)).catch((error: unknown) => {
+    printError("Classification failed:", error);
+    process.exit(1);
+  });
+}

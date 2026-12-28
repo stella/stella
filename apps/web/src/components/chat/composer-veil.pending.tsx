@@ -43,6 +43,7 @@ export const ComposerVeil = ({
   return (
     <div
       aria-hidden="true"
+      data-slot="composer-veil"
       className={cn(
         "pointer-events-none absolute -z-10",
         variant === "tray" &&

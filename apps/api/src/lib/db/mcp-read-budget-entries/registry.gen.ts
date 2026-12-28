@@ -6,17 +6,22 @@ import entry4 from "./preview_case_law_results";
 import entry5 from "./read_document_review";
 import entry6 from "./read_file_delivery_text";
 import entry7 from "./read_guidance";
-import entry8 from "./read_site_notes";
-import entry9 from "./reformat_into_template";
-import entry10 from "./reformat_into_template_download";
-import entry11 from "./run_document_review";
-import entry12 from "./save_site_notes";
-import entry13 from "./search";
-import entry14 from "./search_across_matters";
-import entry15 from "./search_case_law";
-import entry16 from "./search_guidance";
-import entry17 from "./search_legislation";
-import entry18 from "./verify_quote";
+import entry8 from "./read_library_section";
+import entry9 from "./read_site_notes";
+import entry10 from "./reformat_into_template";
+import entry11 from "./reformat_into_template_download";
+import entry12 from "./remember";
+import entry13 from "./run_document_review";
+import entry14 from "./save_site_notes";
+import entry15 from "./search";
+import entry16 from "./search_across_matters";
+import entry17 from "./search_case_law";
+import entry18 from "./search_guidance";
+import entry19 from "./search_legislation";
+import entry20 from "./search_library";
+import entry21 from "./search_memory";
+import entry22 from "./suggest_changes";
+import entry23 from "./verify_quote";
 
 export default {
   "compare_documents_download": entry0,
@@ -27,15 +32,20 @@ export default {
   "read_document_review": entry5,
   "read_file_delivery_text": entry6,
   "read_guidance": entry7,
-  "read_site_notes": entry8,
-  "reformat_into_template": entry9,
-  "reformat_into_template_download": entry10,
-  "run_document_review": entry11,
-  "save_site_notes": entry12,
-  "search": entry13,
-  "search_across_matters": entry14,
-  "search_case_law": entry15,
-  "search_guidance": entry16,
-  "search_legislation": entry17,
-  "verify_quote": entry18,
+  "read_library_section": entry8,
+  "read_site_notes": entry9,
+  "reformat_into_template": entry10,
+  "reformat_into_template_download": entry11,
+  "remember": entry12,
+  "run_document_review": entry13,
+  "save_site_notes": entry14,
+  "search": entry15,
+  "search_across_matters": entry16,
+  "search_case_law": entry17,
+  "search_guidance": entry18,
+  "search_legislation": entry19,
+  "search_library": entry20,
+  "search_memory": entry21,
+  "suggest_changes": entry22,
+  "verify_quote": entry23,
 } as const;

@@ -36,7 +36,7 @@ type HttpMethod = "delete" | "get" | "patch" | "post" | "put";
 
 /** The node of a route tree at a slash-separated path such as
  *  `v1/lists/:workspaceId/verifications/:runId`. */
-type RouteNode<
+export type RouteNode<
   Tree,
   Path extends string,
 > = Path extends `${infer Head}/${infer Rest}`
@@ -191,4 +191,14 @@ export const respond = async (
 ): Promise<void> => {
   observeFulfillment(route.request?.());
   await route.fulfill({ ...options, ...answer[REPLY] });
+};
+
+/** Hand the page the server's own response, unchanged. A spec that needs the
+ *  body reads it first: the browser drops it once the page navigates. */
+export const relay = async (
+  route: Pick<Route, "fulfill" | "request">,
+  response: APIResponse,
+): Promise<void> => {
+  observeFulfillment(route.request());
+  await route.fulfill({ response });
 };

@@ -70,6 +70,9 @@ export const parseApiValidationIssues = (
 /** A member removal met concurrent work on the same rows; retry shortly. */
 export const MEMBER_REMOVAL_BUSY_CODE = "member_removal_busy" as const;
 
+/** A matter's deletion met a chat of it that is being written; retry shortly. */
+export const MATTER_DELETION_BUSY_CODE = "matter_deletion_busy" as const;
+
 /** Why a member cannot leave the organization yet. */
 export const ORGANIZATION_LEAVE_REFUSAL_CODE = {
   /** The auth server's own code for the same refusal of a removal. */
@@ -92,17 +95,20 @@ export const CHAT_MESSAGE_EMPTY_ERROR_CODE = "chat_message_empty" as const;
 
 /**
  * Why a chat turn was refused before its stream began, for a reason the person
- * can act on: change the model, the open file or the attachment.
+ * can act on: change the model, the permission level, the open file or the
+ * attachment.
  */
 export const CHAT_INPUT_REFUSAL_CODE = {
   activeFileNoText: "chat_active_file_no_text",
   activeFileTooLarge: "chat_active_file_too_large",
+  agentRunAtPlan: "chat_agent_run_at_plan",
   agentRunsDisabled: "chat_agent_runs_disabled",
   attachmentNoText: "chat_attachment_no_text",
   attachmentUnsupported: "chat_attachment_unsupported",
   documentUnsupported: "chat_document_unsupported",
   imageInvalid: "bedrock_image_invalid",
   imageUnsupported: "image_input_unsupported",
+  pdfHiddenText: "chat_pdf_hidden_text",
   toolsUnsupported: "chat_tools_unsupported",
 } as const;
 
@@ -144,6 +150,32 @@ export const CHAT_MESSAGE_EDIT_ERROR_CODE = {
 
 export type ChatMessageEditErrorCode =
   (typeof CHAT_MESSAGE_EDIT_ERROR_CODE)[keyof typeof CHAT_MESSAGE_EDIT_ERROR_CODE];
+
+/**
+ * Why the server refused to answer a question of the chat again. The stored
+ * chat is unchanged after any of them. Only `turnRunning` and
+ * `historyChanged` pass by waiting or reloading.
+ * - `targetMissing`: no such question in this thread and organization
+ *   (another user's, another thread's, one already dropped, or one a
+ *   sub-agent asked).
+ * - `notAnswered`: the question has no answer to replace.
+ * - `answerInvalid`: the answer does not fit the questions as stored.
+ * - `messageIdTaken`: the id for the answered message names a stored one.
+ * - `turnRunning`: a turn of the thread still runs.
+ * - `historyChanged`: another turn changed the thread while the answer was
+ *   being saved.
+ */
+export const CHAT_ANSWER_AGAIN_ERROR_CODE = {
+  answerInvalid: "chat_answer_again_answer_invalid",
+  historyChanged: "chat_answer_again_history_changed",
+  messageIdTaken: "chat_answer_again_message_id_taken",
+  notAnswered: "chat_answer_again_not_answered",
+  targetMissing: "chat_answer_again_target_missing",
+  turnRunning: "chat_answer_again_turn_running",
+} as const;
+
+export type ChatAnswerAgainErrorCode =
+  (typeof CHAT_ANSWER_AGAIN_ERROR_CODE)[keyof typeof CHAT_ANSWER_AGAIN_ERROR_CODE];
 
 /**
  * A request needed an encrypted (password-protected) file's content: an
@@ -320,9 +352,6 @@ export const normalizeApiError = ({
 
 export const IDEMPOTENCY_IN_PROGRESS_CODE = "idempotency_in_progress" as const;
 
-/** The review step a decision names is not the one the run waits on. */
-export const FLOW_REVIEW_STEP_CHANGED_CODE =
-  "flow_review_step_changed" as const;
 export const IDEMPOTENCY_KEY_REUSED_CODE = "idempotency_key_reused" as const;
 
 export const SAVED_SEARCH_NOT_FOUND_ERROR_CODE =

@@ -30,14 +30,19 @@ type CounterpartyNoteTitleKey = Extract<
   | "inspector.review.noteNotAdded"
 >;
 
-type CounterpartyNoteDescriptionKey = Extract<
-  TranslationKey,
-  | "folio.unsupportedDocxEditDescription"
-  | "inspector.review.noteBlockedChecking"
-  | "inspector.review.noteBlockedCollaboration"
-  | "inspector.review.noteBlockedOpening"
-  | "inspector.review.noteBlockedReadOnly"
->;
+type CounterpartyNoteDescriptionKey =
+  | Extract<
+      TranslationKey,
+      | "folio.editSessionReleased"
+      | "folio.unsupportedDocxEditDescription"
+      | "inspector.review.noteBlockedChecking"
+      | "inspector.review.noteBlockedCollaboration"
+      | "inspector.review.noteBlockedOpening"
+      | "inspector.review.noteBlockedReadOnly"
+    >
+  // The editor's own messages, merged into the app's.
+  | "folio.loadDocumentFailedTitle"
+  | "folio.readOnlyReason.reviewDisplayMode";
 
 type CounterpartyNoteMessage = {
   tone: "error" | "info" | "success" | "warning";
@@ -71,7 +76,7 @@ export const COUNTERPARTY_NOTE_BLOCKED_MESSAGES = {
     title: "inspector.review.noteNotAdded",
     description: "inspector.review.noteBlockedCollaboration",
   },
-  collaborationReadOnly: {
+  readOnly: {
     tone: "warning",
     title: "inspector.review.noteNotAdded",
     description: "inspector.review.noteBlockedReadOnly",
@@ -80,6 +85,21 @@ export const COUNTERPARTY_NOTE_BLOCKED_MESSAGES = {
     tone: "info",
     title: "inspector.review.noteNotAdded",
     description: "inspector.review.noteBlockedOpening",
+  },
+  released: {
+    tone: "info",
+    title: "inspector.review.noteNotAdded",
+    description: "folio.editSessionReleased",
+  },
+  reviewView: {
+    tone: "info",
+    title: "inspector.review.noteNotAdded",
+    description: "folio.readOnlyReason.reviewDisplayMode",
+  },
+  unreadable: {
+    tone: "info",
+    title: "inspector.review.noteNotAdded",
+    description: "folio.loadDocumentFailedTitle",
   },
 } as const satisfies Record<DocxEditModeBlockReason, CounterpartyNoteMessage>;
 

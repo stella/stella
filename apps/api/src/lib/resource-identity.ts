@@ -90,6 +90,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     type: "non_resource",
     reason: "workflow",
   },
+  caseLawRereadRun: { type: "non_resource", reason: "workflow" },
   // Which owner holds a withdrawn decision's text back; never addressed by a client.
   caseLawWithdrawalHold: { type: "non_resource", reason: "workflow" },
   // Which run owns a pending answer cell; a lease, never addressed by a client.
@@ -155,8 +156,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   conflictCheck: { type: "non_resource", reason: "workflow" },
   conflictCheckMatter: { type: "non_resource", reason: "association" },
   contact: { type: "resource", resourceType: RESOURCE_TYPE.CONTACT },
-  // Correspondence is matter-scoped; it has no portable ResourceRef kind.
-  correspondence: { type: "non_resource", reason: "subresource" },
+  correspondence: {
+    type: "resource",
+    resourceType: RESOURCE_TYPE.CORRESPONDENCE,
+  },
   correspondenceFiler: { type: "non_resource", reason: "association" },
   correspondenceAttachment: { type: "non_resource", reason: "association" },
   matterInboundAddress: { type: "non_resource", reason: "credential" },
@@ -279,6 +282,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     type: "non_resource",
     reason: "association",
   },
+  comment: { type: "non_resource", reason: "subresource" },
+  commentMention: { type: "non_resource", reason: "association" },
+  documentCommentMention: { type: "non_resource", reason: "association" },
+  inboxItemMark: { type: "non_resource", reason: "association" },
   legalListItemComment: { type: "non_resource", reason: "subresource" },
   legalListItemReview: { type: "non_resource", reason: "subresource" },
   legalListItemSource: { type: "non_resource", reason: "subresource" },
@@ -287,7 +294,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     reason: "subresource",
   },
   legalListSection: { type: "non_resource", reason: "subresource" },
-  legalReaderAnnotation: { type: "non_resource", reason: "subresource" },
+  legalReaderAnnotation: {
+    type: "resource",
+    resourceType: RESOURCE_TYPE.LEGAL_READER_ANNOTATION,
+  },
   // Passage-bound conversations and their messages have no portable ResourceRef.
   legalReaderAnswer: { type: "non_resource", reason: "subresource" },
   legalReaderAnswerMessage: { type: "non_resource", reason: "subresource" },
@@ -300,6 +310,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   mcpOAuthClient: { type: "non_resource", reason: "credential" },
   mcpUserConnection: { type: "non_resource", reason: "credential" },
   notification: { type: "non_resource", reason: "event" },
+  notificationMute: { type: "non_resource", reason: "association" },
   organization: {
     type: "resource",
     resourceType: RESOURCE_TYPE.ORGANIZATION,
@@ -361,6 +372,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   sharepointOAuthState: { type: "non_resource", reason: "credential" },
   sharepointPushAttempt: { type: "non_resource", reason: "job" },
   sharepointSyncConflict: { type: "non_resource", reason: "workflow" },
+  sharepointWriteRun: { type: "non_resource", reason: "job" },
   styleSet: { type: "resource", resourceType: RESOURCE_TYPE.STYLE_SET },
   taskAssignee: { type: "non_resource", reason: "association" },
   task: { type: "alias", resourceType: RESOURCE_TYPE.ENTITY },
@@ -386,6 +398,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   timeEntry: { type: "resource", resourceType: RESOURCE_TYPE.TIME_ENTRY },
   timeEntrySuggestion: { type: "non_resource", reason: "workflow" },
   timeTimer: { type: "resource", resourceType: RESOURCE_TYPE.TIME_TIMER },
+  unsavedDocumentCopy: { type: "non_resource", reason: "workflow" },
   user: { type: "resource", resourceType: RESOURCE_TYPE.USER },
   userFile: { type: "resource", resourceType: RESOURCE_TYPE.USER_FILE },
   workspace: { type: "resource", resourceType: RESOURCE_TYPE.WORKSPACE },
@@ -403,7 +416,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   entityLink: { type: "non_resource", reason: "association" },
   folioCollabContribution: { type: "non_resource", reason: "association" },
   folioCollabPublication: { type: "non_resource", reason: "workflow" },
-  signal: { type: "non_resource", reason: "workflow" },
+  signal: { type: "resource", resourceType: RESOURCE_TYPE.SIGNAL },
   legalHold: { type: "non_resource", reason: "policy" },
   signalEvent: { type: "non_resource", reason: "event" },
   skillBlindTest: { type: "non_resource", reason: "job" },

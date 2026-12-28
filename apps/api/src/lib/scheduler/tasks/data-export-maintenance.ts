@@ -23,11 +23,15 @@ import {
   enqueueDataExport,
 } from "@/api/lib/data-export/queue";
 import {
+  createTimestampIdCursorCodec,
   parsePgTimestampCursorValue,
   pgTimestampCursorBoundary,
   pgTimestampCursorValue,
 } from "@/api/lib/db-pagination";
-import type { ParsedPgTimestampCursor } from "@/api/lib/db-pagination";
+import type {
+  ParsedPgTimestampCursor,
+  TimestampIdCursor,
+} from "@/api/lib/db-pagination";
 import {
   lockStaleDataExportRun,
   withAggregateTransaction,
@@ -40,7 +44,12 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
-import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
+import { readStoredCursor } from "@/api/lib/scheduler/due-row-walk";
+import type {
+  SchedulerDb,
+  SchedulerTask,
+  SchedulerTaskContext,
+} from "@/api/lib/scheduler/types";
 import {
   schedulerFailureCause,
   SchedulerTaskFailure,
@@ -85,12 +94,23 @@ type MaintenanceSummary = {
   errors: unknown[];
 };
 
+type StoredQueuedCursor = { createdAt: string; id: string };
+
+type MaintenanceCursors = {
+  expiryCursor: string | null;
+  heartbeatCursor: string | null;
+  abandonedCursor: StoredQueuedCursor | null;
+  queuedCursor: StoredQueuedCursor | null;
+};
+
 type StepArgs = {
   db: SchedulerDb;
   deps: DataExportMaintenanceDependencies;
   summary: MaintenanceSummary;
   /** The slot this run was due for; every cutoff derives from it. */
   now: Date;
+  /** Store where the next run starts. Called before a page is worked on. */
+  storeCursor: (cursor: Partial<MaintenanceCursors>) => Promise<void>;
 };
 
 // Cutoffs are compared in the database at timestamptz precision.
@@ -103,42 +123,75 @@ type DatabasePrecisionTimestamp = ParsedPgTimestampCursor & {
   precision: "microseconds";
 };
 type QueuedCursor = { createdAt: DatabasePrecisionTimestamp; id: string };
+type QueuedLaps = {
+  abandoned: QueuedCursor | null;
+  queued: QueuedCursor | null;
+};
+
+const parseDatabasePrecisionTimestamp = (
+  value: unknown,
+): DatabasePrecisionTimestamp | null => {
+  const timestamp = parsePgTimestampCursorValue(value);
+  return timestamp?.precision === "microseconds"
+    ? {
+        type: "pgTimestampCursor",
+        value: timestamp.value,
+        precision: "microseconds",
+      }
+    : null;
+};
 
 const databasePrecisionTimestamp = (
   value: unknown,
-): DatabasePrecisionTimestamp => {
-  const timestamp = parsePgTimestampCursorValue(value);
-  if (timestamp?.precision !== "microseconds") {
-    return panic("Data-export maintenance cursor timestamp is invalid");
-  }
-  return {
-    type: "pgTimestampCursor",
-    value: timestamp.value,
-    precision: "microseconds",
-  };
-};
+): DatabasePrecisionTimestamp =>
+  parseDatabasePrecisionTimestamp(value) ??
+  panic("Data-export maintenance cursor timestamp is invalid");
 
-const queuedCursor = (
-  payload: Record<string, unknown> | null,
-): QueuedCursor | null => {
-  const cursor = payload?.["queuedCursor"];
-  if (cursor === undefined || cursor === null) {
+const decodeQueuedCursor = (stored: unknown): QueuedCursor | null => {
+  if (
+    typeof stored !== "object" ||
+    stored === null ||
+    !("createdAt" in stored) ||
+    !("id" in stored) ||
+    typeof stored.id !== "string" ||
+    !isUuid(stored.id)
+  ) {
     return null;
   }
-  if (typeof cursor !== "object" || Array.isArray(cursor)) {
-    return panic("Data-export maintenance cursor must be an object");
-  }
-  const cursorCreatedAt = "createdAt" in cursor ? cursor.createdAt : undefined;
-  const createdAt = databasePrecisionTimestamp(cursorCreatedAt);
-  if (
-    !("id" in cursor) ||
-    typeof cursor.id !== "string" ||
-    !isUuid(cursor.id)
-  ) {
-    return panic("Data-export maintenance cursor is invalid");
-  }
-  return { createdAt, id: cursor.id };
+  const createdAt = parseDatabasePrecisionTimestamp(stored.createdAt);
+  return createdAt === null ? null : { createdAt, id: stored.id };
 };
+
+// The status probes go through their due rows in laps, like
+// `walkDueRows`, so a row whose move fails every time does not keep the ones
+// behind it. Like there, each cursor is stored before its page is worked on.
+const expiryCursor = createTimestampIdCursorCodec({
+  column: organizationDataExports.expiresAt,
+  brandId: brandPersistedDataExportId,
+});
+const heartbeatCursor = createTimestampIdCursorCodec({
+  column: organizationDataExports.heartbeatAt,
+  brandId: brandPersistedDataExportId,
+});
+
+type LapCursor = TimestampIdCursor<SafeId<"dataExport">>;
+
+const decodeLapCursor =
+  ({ decode }: typeof expiryCursor) =>
+  (stored: unknown): LapCursor | null =>
+    typeof stored === "string" ? decode(stored) : null;
+
+const afterLapCursor = (
+  { keysetAfter }: typeof expiryCursor,
+  cursor: LapCursor | null,
+): SQL | undefined =>
+  cursor === null
+    ? undefined
+    : keysetAfter({
+        cursor,
+        idColumn: organizationDataExports.id,
+        direction: "ascending",
+      });
 
 // Keyset position after `cursor` in (createdAt, id) order.
 const afterQueued = (cursor: QueuedCursor | null) =>
@@ -225,30 +278,42 @@ const moveEach = async (
 // no object of the export predates, so a row turns `expired` no later than
 // the lifecycle could remove its files and no link is ever signed for a
 // removed object.
-const expireReady = async ({ db, summary, now }: StepArgs) => {
+const expireReady = async (
+  { db, storeCursor, summary, now }: StepArgs,
+  after: LapCursor | null,
+): Promise<void> => {
   const duePage = await withAggregateTransaction(db, async (tx) => {
     await setSharedStatementTimeout(
       tx,
       DATA_EXPORT_MAINTENANCE_STATEMENT_TIMEOUT_MS,
     );
+    // due-rows: the job stores the cursor the next run starts at
     return await readCursorPage(
       tx
-        .select(sweepColumns)
+        .select({
+          ...sweepColumns,
+          cursor: expiryCursor.cursorValue.as("expires_at_cursor"),
+        })
         .from(organizationDataExports)
         .where(
           and(
             eq(organizationDataExports.status, "ready"),
             atOrBefore(organizationDataExports.expiresAt, now),
+            afterLapCursor(expiryCursor, after),
           ),
         )
         .orderBy(
           asc(organizationDataExports.expiresAt),
           asc(organizationDataExports.id),
         ),
-      { limit: BATCH_SIZE, cursorForItem: (row) => row.id },
+      {
+        limit: BATCH_SIZE,
+        cursorForItem: (row) => expiryCursor.encode(row.cursor, row.id),
+      },
     );
   });
 
+  await storeCursor({ expiryCursor: duePage.nextCursor });
   const due = duePage.items;
   summary.hasMore ||= duePage.nextCursor !== null;
   summary.expired += await moveEach(
@@ -266,31 +331,44 @@ const expireReady = async ({ db, summary, now }: StepArgs) => {
   );
 };
 
-const resumeStaleRuns = async ({ db, summary, now }: StepArgs) => {
+const resumeStaleRuns = async (
+  { db, storeCursor, summary, now }: StepArgs,
+  after: LapCursor | null,
+): Promise<void> => {
   const staleBefore = new Date(now.getTime() - DATA_EXPORT_HEARTBEAT_STALE_MS);
   const stalePage = await withAggregateTransaction(db, async (tx) => {
     await setSharedStatementTimeout(
       tx,
       DATA_EXPORT_MAINTENANCE_STATEMENT_TIMEOUT_MS,
     );
+    // due-rows: the job stores the cursor the next run starts at
     return await readCursorPage(
       tx
-        .select({ ...sweepColumns, failures: organizationDataExports.failures })
+        .select({
+          ...sweepColumns,
+          cursor: heartbeatCursor.cursorValue.as("heartbeat_at_cursor"),
+          failures: organizationDataExports.failures,
+        })
         .from(organizationDataExports)
         .where(
           and(
             eq(organizationDataExports.status, "running"),
             before(organizationDataExports.heartbeatAt, staleBefore),
+            afterLapCursor(heartbeatCursor, after),
           ),
         )
         .orderBy(
           asc(organizationDataExports.heartbeatAt),
           asc(organizationDataExports.id),
         ),
-      { limit: BATCH_SIZE, cursorForItem: (row) => row.id },
+      {
+        limit: BATCH_SIZE,
+        cursorForItem: (row) => heartbeatCursor.encode(row.cursor, row.id),
+      },
     );
   });
 
+  await storeCursor({ heartbeatCursor: stalePage.nextCursor });
   const stale = stalePage.items;
   summary.hasMore ||= stalePage.nextCursor !== null;
   // A worker that vanished (crash, killed deploy) leaves its checkpoints:
@@ -385,6 +463,7 @@ const readQueuedPage = async ({
 }: ReadQueuedPageOptions) => {
   // Fetch keys from the covering queue index before reading row payloads:
   // owner RLS selectivity can otherwise favor a growing requester scan and sort.
+  // due-rows: the job stores the cursor the next run starts at
   const candidates = tx
     .select({
       id: organizationDataExports.id,
@@ -416,6 +495,7 @@ const readQueuedPage = async ({
     .where(eq(organizationDataExports.id, candidates.id))
     .limit(1)
     .as("queued_export_detail");
+  // due-rows: the job stores the cursor the next run starts at
   return await readCursorPage(
     tx
       .select({
@@ -434,10 +514,28 @@ const readQueuedPage = async ({
   );
 };
 
+type QueuedPage = Awaited<ReturnType<typeof readQueuedPage>>;
+
+/** Where the next run starts, or null when the page completed the lap. */
+const storedQueuedCursor = ({
+  items,
+  nextCursor,
+}: Pick<QueuedPage, "items" | "nextCursor">): StoredQueuedCursor | null => {
+  if (nextCursor === null) {
+    return null;
+  }
+  const last =
+    items.at(-1) ?? panic("Queued export continuation has no last row");
+  return {
+    createdAt: databasePrecisionTimestamp(last.createdAt).value,
+    id: String(last.id),
+  };
+};
+
 const requeueQueued = async (
-  { db, deps, summary, now }: StepArgs,
-  initialCursor: QueuedCursor | null,
-): Promise<QueuedCursor | null> => {
+  { db, deps, storeCursor, summary, now }: StepArgs,
+  after: QueuedLaps,
+): Promise<void> => {
   const settledBefore = new Date(now.getTime() - QUEUED_HANDOFF_SETTLE_MS);
   const settled = and(
     eq(organizationDataExports.status, "queued"),
@@ -452,11 +550,12 @@ const requeueQueued = async (
     return await readQueuedPage({
       tx,
       settled,
-      cursor: null,
+      cursor: after.abandoned,
       pageSize: BATCH_SIZE,
       requester: "absent",
     });
   });
+  await storeCursor({ abandonedCursor: storedQueuedCursor(abandonedPage) });
   const abandoned = abandonedPage.items;
   summary.hasMore ||= abandonedPage.nextCursor !== null;
   await moveEach(
@@ -485,8 +584,8 @@ const requeueQueued = async (
       tx,
       DATA_EXPORT_MAINTENANCE_STATEMENT_TIMEOUT_MS,
     );
-    const pages: Awaited<ReturnType<typeof readQueuedPage>>[] = [];
-    let cursor = initialCursor;
+    const pages: QueuedPage[] = [];
+    let cursor = after.queued;
     for (let page = 0; page < DATA_EXPORT_MAX_HANDOFF_PAGES; page += 1) {
       // db-await-in-loop: the fixed maximum of keyset pages advances inside one transaction with a statement deadline.
       const batch = await readQueuedPage({
@@ -514,6 +613,8 @@ const requeueQueued = async (
       nextCursor: last.nextCursor,
     };
   });
+  summary.hasMore ||= queuedPage.nextCursor !== null;
+  await storeCursor({ queuedCursor: storedQueuedCursor(queuedPage) });
   for (const handoffRows of chunk(queuedPage.items, deps.handoffPageSize)) {
     const handoffs = await Promise.all(
       handoffRows.flatMap((row) => {
@@ -543,16 +644,50 @@ const requeueQueued = async (
       summary.requeued += 1;
     }
   }
-  if (queuedPage.nextCursor === null) {
-    return null;
-  }
-  const last =
-    queuedPage.items.at(-1) ??
-    panic("Queued export continuation has no last row");
-  summary.hasMore = true;
-  return {
-    createdAt: databasePrecisionTimestamp(last.createdAt),
-    id: String(last.id),
+};
+
+/** Writes a run's cursors into its job row, one checkpoint per change. */
+const cursorStore = ({
+  db,
+  job,
+  runId,
+}: Pick<SchedulerTaskContext, "db" | "job" | "runId">) => {
+  const leaseToken =
+    job.lockedBy ?? panic("Data-export maintenance requires a scheduler lease");
+  let payload = job.payload ?? {};
+  return async (cursor: Partial<MaintenanceCursors>): Promise<void> => {
+    const stored = payload;
+    if (
+      Object.entries(cursor).every(
+        ([key, value]) => value === null && (stored[key] ?? null) === null,
+      )
+    ) {
+      return;
+    }
+    payload = { ...stored, ...cursor };
+    await withAggregateTransaction(db, async (tx: Transaction) => {
+      await setSharedStatementTimeout(
+        tx,
+        DATA_EXPORT_MAINTENANCE_STATEMENT_TIMEOUT_MS,
+      );
+      const checkpointed = await tx
+        .update(schedulerJobs)
+        .set({ payload })
+        .where(
+          and(
+            eq(schedulerJobs.id, job.id),
+            eq(schedulerJobs.lockedBy, leaseToken),
+          ),
+        )
+        .returning({ id: schedulerJobs.id });
+      if (checkpointed.length === 0) {
+        return;
+      }
+      await recordSystemAudit(tx, "system:data-export-maintenance", {
+        subject: runId,
+        counts: { checkpointedJobs: checkpointed.length },
+      });
+    });
   };
 };
 
@@ -578,48 +713,37 @@ export const createMaintainDataExportsTask =
       hasMore: false,
       errors: [],
     };
-    const step = { db, deps, summary, now: dueAt.toDate() };
-    await expireReady(step);
-    await resumeStaleRuns(step);
-    const nextQueuedCursor = await requeueQueued(
+    const step = {
+      db,
+      deps,
+      storeCursor: cursorStore({ db, job, runId }),
+      summary,
+      now: dueAt.toDate(),
+    };
+    const owner = { job, logger };
+    await expireReady(
       step,
-      queuedCursor(job.payload),
+      readStoredCursor(owner, {
+        stored: job.payload?.["expiryCursor"],
+        decode: decodeLapCursor(expiryCursor),
+      }),
     );
-    const leaseToken =
-      job.lockedBy ??
-      panic("Data-export maintenance requires a scheduler lease");
-    await withAggregateTransaction(db, async (tx: Transaction) => {
-      await setSharedStatementTimeout(
-        tx,
-        DATA_EXPORT_MAINTENANCE_STATEMENT_TIMEOUT_MS,
-      );
-      const checkpointed = await tx
-        .update(schedulerJobs)
-        .set({
-          payload: {
-            queuedCursor:
-              nextQueuedCursor === null
-                ? null
-                : {
-                    createdAt: nextQueuedCursor.createdAt.value,
-                    id: nextQueuedCursor.id,
-                  },
-          },
-        })
-        .where(
-          and(
-            eq(schedulerJobs.id, job.id),
-            eq(schedulerJobs.lockedBy, leaseToken),
-          ),
-        )
-        .returning({ id: schedulerJobs.id });
-      if (checkpointed.length === 0) {
-        return;
-      }
-      await recordSystemAudit(tx, "system:data-export-maintenance", {
-        subject: runId,
-        counts: { checkpointedJobs: checkpointed.length },
-      });
+    await resumeStaleRuns(
+      step,
+      readStoredCursor(owner, {
+        stored: job.payload?.["heartbeatCursor"],
+        decode: decodeLapCursor(heartbeatCursor),
+      }),
+    );
+    await requeueQueued(step, {
+      abandoned: readStoredCursor(owner, {
+        stored: job.payload?.["abandonedCursor"],
+        decode: decodeQueuedCursor,
+      }),
+      queued: readStoredCursor(owner, {
+        stored: job.payload?.["queuedCursor"],
+        decode: decodeQueuedCursor,
+      }),
     });
     // Transitions remove handled rows from the next scan; queue workers
     // remove handed-off rows when they claim them. The sentinel requests

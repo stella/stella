@@ -119,6 +119,7 @@ export const SkillAvailabilityField = ({
       {availability === "matter" && (
         <div className="w-full">
           <MatterCombobox
+            aria-label={t("common.matter")}
             activeOrganizationId={activeOrganizationId}
             id="skill-availability-matter"
             onChange={onMatterChange}
@@ -137,6 +138,7 @@ export const SkillAvailabilityField = ({
             />
           )}
           <ContactPicker
+            aria-label={t("workspaces.parties.searchContacts")}
             onSelect={(contact) =>
               onClientChange({
                 displayName: contact.displayName,
@@ -220,18 +222,8 @@ export const SkillAvailabilitySummary = ({
   })();
 
   return (
-    <>
-      <span className="text-muted-foreground pt-0.5 text-xs">
-        {tSkills("availabilityLabel")}
-      </span>
-      <div className="flex flex-col gap-1">
-        <BidiText as="span" className="text-sm">
-          {label}
-        </BidiText>
-        <p className="text-muted-foreground text-xs">
-          {tSkills("availabilityFixedHelp")}
-        </p>
-      </div>
-    </>
+    <BidiText as="span" className="text-sm">
+      {label}
+    </BidiText>
   );
 };

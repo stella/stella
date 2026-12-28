@@ -51,6 +51,7 @@ const ast = (body: boolean): DocumentAst => ({
 });
 const labels = {
   headnote: "Headnote",
+  courtSentencesReadFailed: "Sentences unreadable",
   openSource: "Source",
   textUnavailable: "Body unavailable",
 };

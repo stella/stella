@@ -1,8 +1,21 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import {
+  declaredPng,
+  heicFixture,
+  splitBmp,
+  splitGif,
+  splitJpeg,
+  splitPng,
+  splitTiffPage,
+  splitWebp,
+  tiffFile,
+  withHeifRotation,
+} from "@stll/pdf-engine/image-fixture";
+import { readImageHeader } from "@stll/pdf-engine/image-header";
+
 import { openDarklineDocument } from "@/api/lib/files/darkline-document";
-import { readImageHeader } from "@/api/lib/files/image-header";
 import { previewText, renderPdf } from "@/api/lib/files/pdf-render";
 import {
   FULL_PDF_RENDER_BUDGET,
@@ -16,18 +29,6 @@ import {
 } from "@/api/lib/files/text-preview-pdf";
 import { readTiffPages } from "@/api/lib/files/tiff-pages";
 import { LIMITS } from "@/api/lib/limits";
-import {
-  declaredPng,
-  heicFixture,
-  splitBmp,
-  splitGif,
-  splitJpeg,
-  splitPng,
-  splitTiffPage,
-  splitWebp,
-  tiffFile,
-  withHeifRotation,
-} from "@/api/tests/helpers/image-fixtures";
 
 /** The first index of `needle` in `haystack`, or -1. */
 const indexOfBytes = (haystack: Uint8Array, needle: Uint8Array) => {

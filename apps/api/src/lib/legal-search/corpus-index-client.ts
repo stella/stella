@@ -345,7 +345,34 @@ export type CorpusIndexAggregateInput = {
  */
 export type CorpusIndexAggregations = Record<string, unknown>;
 
-/** One search of an aggregation batch, as `aggregate` takes it unfiltered. */
+/**
+ * An aggregation's query on the ES-compatible endpoint. A filter narrows the
+ * documents beside the query, in a clause of its own, so neither string is
+ * parsed into the other.
+ */
+const aggregationQueryDsl = (query: string, filter: string | undefined) => {
+  const matching = {
+    query_string: { query, default_operator: "AND" },
+  };
+  return filter === undefined
+    ? matching
+    : {
+        bool: {
+          must: [matching],
+          filter: [
+            {
+              query_string: {
+                query: filter,
+                default_operator: "AND",
+                lenient: true,
+              },
+            },
+          ],
+        },
+      };
+};
+
+/** One search of an aggregation batch, as `aggregate` takes it. */
 export type CorpusIndexBatchedAggregation = {
   /** Full corpus index query string the aggregation runs over. */
   query: string;
@@ -359,6 +386,8 @@ export type CorpusIndexAggregateBatchInput<
   observer: RegistryRequestObservation;
   indexId: string;
   aggregations: readonly TAggregation[];
+  /** Applied to every search of the batch, as `aggregate` applies it to one. */
+  filter?: string | undefined;
   timeoutMs?: number | undefined;
   signal?: AbortSignal | undefined;
 };
@@ -2671,27 +2700,7 @@ const buildClient = (
                     : {
                         size: 0,
                         track_total_hits: false,
-                        query: {
-                          bool: {
-                            must: [
-                              {
-                                query_string: {
-                                  query,
-                                  default_operator: "AND",
-                                },
-                              },
-                            ],
-                            filter: [
-                              {
-                                query_string: {
-                                  query: filter,
-                                  default_operator: "AND",
-                                  lenient: true,
-                                },
-                              },
-                            ],
-                          },
-                        },
+                        query: aggregationQueryDsl(query, filter),
                         aggs,
                       },
                 ),
@@ -2720,6 +2729,7 @@ const buildClient = (
   aggregateBatch: async ({
     indexId,
     aggregations,
+    filter,
     observer,
     timeoutMs = CORPUS_INDEX_AGGREGATION_TIMEOUT_MS,
     signal,
@@ -2730,9 +2740,7 @@ const buildClient = (
       line: `${header}\n${JSON.stringify({
         size: 0,
         track_total_hits: false,
-        query: {
-          query_string: { query: aggregation.query, default_operator: "AND" },
-        },
+        query: aggregationQueryDsl(aggregation.query, filter),
         aggs: aggregation.aggs,
       })}\n`,
     }));
@@ -2902,10 +2910,10 @@ const searchAdmissions = new Map<QuickwitCluster, CorpusSearchAdmissionGate>();
  */
 export const corpusSearchHasRoomFor = (
   cluster: QuickwitCluster,
-  reads: number,
+  requests: readonly number[],
 ): boolean => {
   getCorpusIndexClient(cluster);
-  return searchAdmissions.get(cluster)?.hasRoomFor(reads) ?? true;
+  return searchAdmissions.get(cluster)?.hasRoomFor(requests) ?? true;
 };
 
 export const estimatedCorpusSearchWaitMs = (): number =>

@@ -24,6 +24,7 @@ import {
   nextSourceOwingDeclarationWithdrawalTx,
   withdrawWithheldSourceDeclarationsStep,
 } from "@/api/lib/scheduler/tasks/case-law-source-redistribution-declarations";
+import { deriveCourtSentenceHostsStep } from "@/api/lib/scheduler/tasks/case-law-source-redistribution-sentences";
 import {
   schedulerFailureCause,
   type SchedulerTask,
@@ -47,7 +48,9 @@ const SOURCE_REDISTRIBUTION_MIRROR_BATCH = {
 /**
  * A walk over one source's decisions in id order, toward the policy of one
  * epoch, and then over the identifiers its attachments declared on hosts, which
- * a policy that withholds redistribution withdraws. `writers` are the
+ * a policy that withholds redistribution withdraws, and over the decisions the
+ * source's legal sentences are about, whose search documents are derived again.
+ * `writers` are the
  * transactions that held a write lock on the decisions table when the walk
  * began, after the policy changed: a row one of them derived under the previous
  * policy may still commit behind the walk, so the walk reads nothing until all
@@ -62,7 +65,10 @@ const walkSchema = v.object({
   writers: v.array(v.string()),
   // Checkpoints written before the declarations stage existed hold none;
   // required once no such checkpoint can remain.
-  stage: v.optional(v.picklist(["decisions", "declarations"]), "decisions"),
+  stage: v.optional(
+    v.picklist(["decisions", "declarations", "sentences"]),
+    "decisions",
+  ),
 });
 type Walk = v.InferOutput<typeof walkSchema>;
 
@@ -85,6 +91,8 @@ type MirrorStep = {
   reopenedCitations: number;
   /** Hosts past the write's budget, queued for the host reopen drain. */
   queuedHosts: number;
+  /** Decisions whose search document was derived again for their sentences. */
+  derivedSentenceHosts: number;
 };
 
 /** Transactions holding or awaiting a write lock on the decisions table. */
@@ -150,6 +158,7 @@ const startWalk = async (tx: Transaction): Promise<MirrorStep> => {
         withdrawnIdentifiers: 0,
         reopenedCitations: 0,
         queuedHosts: 0,
+        derivedSentenceHosts: 0,
       };
     }
     return {
@@ -160,6 +169,7 @@ const startWalk = async (tx: Transaction): Promise<MirrorStep> => {
       withdrawnIdentifiers: 0,
       reopenedCitations: 0,
       queuedHosts: 0,
+      derivedSentenceHosts: 0,
     };
   }
   return {
@@ -170,6 +180,7 @@ const startWalk = async (tx: Transaction): Promise<MirrorStep> => {
     withdrawnIdentifiers: 0,
     reopenedCitations: 0,
     queuedHosts: 0,
+    derivedSentenceHosts: 0,
   };
 };
 
@@ -197,10 +208,14 @@ const walkBatch = async (
       withdrawnIdentifiers: 0,
       reopenedCitations: 0,
       queuedHosts: 0,
+      derivedSentenceHosts: 0,
     };
   }
   if (walk.stage === "declarations") {
     return await withdrawDeclarations(tx, walk, size);
+  }
+  if (walk.stage === "sentences") {
+    return await deriveSentenceHosts(tx, walk, size);
   }
   // A policy change during the walk needs no restart: the trigger derives
   // each rewritten row from the policy current at that moment, and the walk
@@ -244,6 +259,7 @@ const walkBatch = async (
       withdrawnIdentifiers: 0,
       reopenedCitations: 0,
       queuedHosts: 0,
+      derivedSentenceHosts: 0,
     };
   }
   const walked = locked.rows;
@@ -272,6 +288,7 @@ const walkBatch = async (
       withdrawnIdentifiers: 0,
       reopenedCitations: 0,
       queuedHosts: 0,
+      derivedSentenceHosts: 0,
     };
   }
   return {
@@ -282,12 +299,13 @@ const walkBatch = async (
     withdrawnIdentifiers: 0,
     reopenedCitations: 0,
     queuedHosts: 0,
+    derivedSentenceHosts: 0,
   };
 };
 
 /**
  * Withdraws one batch of what the source declared on hosts, when its policy
- * withholds redistribution, and settles the walk once none is left. An
+ * withholds redistribution, and moves on once none is left. An
  * attachment writer reads the policy under a share lock on the source row,
  * so one that read the previous policy committed before this walk began; a
  * declaration that still lands later is found by the next idle pass's sweep.
@@ -303,6 +321,61 @@ const withdrawDeclarations = async (
   });
   switch (step.type) {
     case "settled":
+      return {
+        walk: { ...walk, after: null, stage: "sentences" },
+        phase: "walked",
+        rewrittenDecisions: 0,
+        withdrawnDeclarations: 0,
+        withdrawnIdentifiers: 0,
+        reopenedCitations: 0,
+        queuedHosts: 0,
+        derivedSentenceHosts: 0,
+      };
+    // A busy graph is looked at again on the next run.
+    case "busy":
+      return {
+        walk,
+        phase: "waiting",
+        rewrittenDecisions: 0,
+        withdrawnDeclarations: 0,
+        withdrawnIdentifiers: 0,
+        reopenedCitations: 0,
+        queuedHosts: 0,
+        derivedSentenceHosts: 0,
+      };
+    case "withdrawn":
+      return {
+        walk,
+        phase: "walked",
+        rewrittenDecisions: 0,
+        withdrawnDeclarations: step.attachments,
+        withdrawnIdentifiers: step.identifiers,
+        reopenedCitations: step.reopenedCitations,
+        queuedHosts: step.queuedHosts,
+        derivedSentenceHosts: 0,
+      };
+    default:
+      step satisfies never;
+      return panic("Unhandled declaration withdrawal step");
+  }
+};
+
+/**
+ * Derives one batch of the search documents that hold, or held, the source's
+ * legal sentences, and settles the walk once none is left.
+ */
+const deriveSentenceHosts = async (
+  tx: Transaction,
+  walk: Walk,
+  size: number,
+): Promise<MirrorStep> => {
+  const step = await deriveCourtSentenceHostsStep(tx, {
+    walkedSourceId: walk.sourceId,
+    after: walk.after ?? NIL_UUID,
+    size,
+  });
+  switch (step.type) {
+    case "settled":
       return await settleWalk(tx, walk);
     // A busy graph is looked at again on the next run.
     case "busy":
@@ -314,20 +387,22 @@ const withdrawDeclarations = async (
         withdrawnIdentifiers: 0,
         reopenedCitations: 0,
         queuedHosts: 0,
+        derivedSentenceHosts: 0,
       };
-    case "withdrawn":
+    case "derived":
       return {
-        walk,
+        walk: { ...walk, after: step.after },
         phase: "walked",
         rewrittenDecisions: 0,
-        withdrawnDeclarations: step.attachments,
-        withdrawnIdentifiers: step.identifiers,
-        reopenedCitations: step.reopenedCitations,
-        queuedHosts: step.queuedHosts,
+        withdrawnDeclarations: 0,
+        withdrawnIdentifiers: 0,
+        reopenedCitations: 0,
+        queuedHosts: 0,
+        derivedSentenceHosts: step.hosts,
       };
     default:
       step satisfies never;
-      return panic("Unhandled declaration withdrawal step");
+      return panic("Unhandled sentence host step");
   }
 };
 
@@ -350,6 +425,7 @@ const settleWalk = async (tx: Transaction, walk: Walk): Promise<MirrorStep> => {
     withdrawnIdentifiers: 0,
     reopenedCitations: 0,
     queuedHosts: 0,
+    derivedSentenceHosts: 0,
   };
 };
 
@@ -375,7 +451,8 @@ type SourceRedistributionMirrorOptions = {
  * Follows every change of a source's redistribution policy into its
  * decisions' `source_redistribution` and, when the policy withholds
  * redistribution, withdraws the identifiers its attachments declared on
- * hosts, in bounded batches under the load governor. A walk waits for the
+ * hosts; the search documents its legal sentences are part of are derived
+ * again either way. Runs in bounded batches under the load governor. A walk waits for the
  * decision writers that were open when it began, so a decision written under
  * the old policy is visible to it.
  */
@@ -444,6 +521,7 @@ export const createCaseLawSourceRedistributionMirrorTask =
                     withdrawnIdentifiers: step.withdrawnIdentifiers,
                     reopenedCitations: step.reopenedCitations,
                     queuedHosts: step.queuedHosts,
+                    derivedSentenceHosts: step.derivedSentenceHosts,
                     mirroredSources: step.phase === "mirrored" ? 1 : 0,
                   },
                 },
@@ -466,6 +544,8 @@ export const createCaseLawSourceRedistributionMirrorTask =
                 result.value.reopenedCitations,
               "caseLawSourceRedistribution.queuedHosts":
                 result.value.queuedHosts,
+              "caseLawSourceRedistribution.derivedSentenceHosts":
+                result.value.derivedSentenceHosts,
             });
             switch (result.value.phase) {
               case "idle":

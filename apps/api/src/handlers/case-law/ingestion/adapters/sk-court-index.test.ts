@@ -2,11 +2,14 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { publisherGateClosedPageError } from "@stll/case-law-ingestion-core/publisher-page";
+import { PublisherGateClosedError } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import { createSkCollectionConnector } from "@/api/handlers/case-law/ingestion/adapters/sk-collections";
 import {
-  advanceSkCourtIndexRun,
+  advanceSkCourtIndexRun as advanceSkCourtIndexRunOn,
   joinSkCourtIndex,
   nextSkCourtIndexPage,
   readSavedSkCourtIndexRun,
@@ -19,6 +22,7 @@ import {
   readAbsent,
   type ReadOutcome,
   readPresent,
+  readRefused,
   readUnavailable,
 } from "@/api/lib/errors/read-outcome";
 import type {
@@ -98,6 +102,13 @@ const answer = (list: readonly PublisherRecord[], page: number) => ({
   timed_out: false,
 });
 
+const READ_ON = "2026-01-02";
+
+const advanceSkCourtIndexRun = (
+  run: SkCourtIndexRun,
+  page: Parameters<typeof advanceSkCourtIndexRunOn>[1],
+) => advanceSkCourtIndexRunOn(run, page, { readOn: READ_ON });
+
 const pageOf = (value: unknown) =>
   readSkCourtIndexPage(value) ?? panic("The synthetic page must be readable");
 
@@ -134,15 +145,22 @@ const heldOf = (index: number): SkCourtIndexHeldDecision => {
     docket: spis,
     fileNumber: ics,
     decisionDate: "2024-02-29",
+    corpusMirrorStatus: "settled",
   };
 };
 
 describe("court index records", () => {
   test("reads the stated fields and names the source of each sentence", () => {
     const run = completeRun(records(1));
+    const {
+      pdf_url: _pdf,
+      pdf_zr_url: _collectionPdf,
+      ...row
+    } = publisherRecord(1);
     expect(run.entries).toEqual([
       {
         status: "read",
+        row,
         record: {
           ecli: "ECLI:SK:NSSSR:2024:9600000001.1",
           docket: "7Ssk/1/2024",
@@ -180,6 +198,34 @@ describe("court index records", () => {
     const report = JSON.stringify(reportSkCourtIndex(run, []));
     expect(report).not.toContain(OWN_SENTENCE);
     expect(report).not.toContain(COLLECTION_SENTENCE);
+  });
+
+  test("keeps every field of a read row but its signed links", () => {
+    const signed =
+      "https://www.nssud.sk/wp-json/nssud/v1/rozhodnutia/pdf/synthetic.signature";
+    const stated = {
+      ...publisherRecord(1),
+      votum_anonymizovane: "Separate opinion marker A",
+      nove_pole: { hodnota: "A", zoznam: [1, null, "B"] },
+    };
+    const run = completeRun([
+      {
+        ...stated,
+        nove_pole: {
+          ...stated.nove_pole,
+          odkaz: signed,
+          zoznam: [1, null, signed, "B"],
+        },
+        pdf_novy_url: signed,
+      },
+    ]);
+    const { pdf_url: _pdf, pdf_zr_url: _collectionPdf, ...row } = stated;
+    expect(run.entries).toMatchObject([{ status: "read" }]);
+    expect(run.entries.map((entry) => "row" in entry && entry.row)).toEqual([
+      row,
+    ]);
+    expect(run.unknownFields).toEqual(["nove_pole", "pdf_novy_url"]);
+    expect(JSON.stringify(run)).not.toContain("signature");
   });
 
   test("names unreadable and unknown fields without their values", () => {
@@ -247,7 +293,11 @@ describe("court index walk", () => {
   test("a reordering with the same members loses nothing and completes", () => {
     // Between the passes, so both list every member once.
     const run = walk((request) => (request <= 3 ? LIST : LIST.toReversed()));
-    expect(run).toMatchObject({ status: "complete", total: LIST.length });
+    expect(run).toMatchObject({
+      status: "complete",
+      total: LIST.length,
+      completedOn: READ_ON,
+    });
   });
 
   test("a repeated or unidentified record ends incomplete", () => {
@@ -337,6 +387,13 @@ describe("saved court index run", () => {
       const broken: unknown[] = [
         { ...run, entries: run.entries.slice(1) },
         { ...run, entries: [first, ...run.entries.slice(0, -1)] },
+        {
+          ...run,
+          entries: [
+            { ...first, row: { ...publisherRecord(1), forma: "Uznesenie" } },
+            ...run.entries.slice(1),
+          ],
+        },
       ];
       if (run.status !== "complete") {
         broken.push(
@@ -580,6 +637,291 @@ describe("court index connector", () => {
       expect((await connector.readIndexPage({ run: start })).isErr()).toBe(
         true,
       );
+    }
+  });
+});
+
+describe("court index documents", () => {
+  type Request = NonNullable<
+    Parameters<typeof createSkCollectionConnector>[0]["request"]
+  >;
+  const NOW = Date.UTC(2026, 11, 22, 12);
+  const PDF_PATH = "/wp-json/nssud/v1/rozhodnutia/pdf/";
+  const linkFor = (ecli: string, expiresAt: number, signature: string) =>
+    `https://www.nssud.sk${PDF_PATH}${Buffer.from(
+      JSON.stringify({ ecli, exp: Math.floor(expiresAt / 1000) }),
+    ).toString("base64url")}.${signature}`;
+  const linked = (index: number, signature = "synthetic") => {
+    const record = publisherRecord(index);
+    return {
+      ...record,
+      pdf_url: linkFor(record.ecli, NOW + 3_600_000, signature),
+    };
+  };
+  const ecliAt = (index: number) => publisherRecord(index).ecli;
+  const run = completeRun(records(SK_COURT_INDEX_PAGE_SIZE + 2));
+
+  /** Serves the list's pages and every signed document it is asked for. */
+  const serve =
+    (list: () => readonly PublisherRecord[], requested: string[]): Request =>
+    async (options) => {
+      if (options.method === "POST") {
+        const { page } = v.parse(
+          v.object({ page: v.number() }),
+          JSON.parse(options.body),
+        );
+        requested.push(`page ${page}`);
+        return readPresent(Response.json(answer(list(), page)));
+      }
+      const { pathname } = new URL(options.url);
+      if (pathname === "/robots.txt") {
+        requested.push("robots");
+        return readAbsent("http-404");
+      }
+      requested.push("document");
+      return readPresent(
+        new Response(`%PDF-${pathname.split(".").at(-1) ?? "unsigned"}`),
+      );
+    };
+  const list = (signature?: string) =>
+    Array.from({ length: SK_COURT_INDEX_PAGE_SIZE + 2 }, (_, index) =>
+      linked(index + 1, signature),
+    );
+  const textOf = (outcome: { status: string; bytes?: Uint8Array }) =>
+    new TextDecoder().decode(outcome.bytes);
+
+  test("takes the link from the record's own page and keeps it for that page", async () => {
+    const requested: string[] = [];
+    const connector = createSkCollectionConnector({
+      status: "enabled",
+      now: () => NOW,
+      request: serve(() => list(), requested),
+    });
+    for (const index of [SK_COURT_INDEX_PAGE_SIZE + 1, 202]) {
+      const read = await connector.readDecisionPdf({
+        run,
+        ecli: ecliAt(index),
+      });
+      expect(textOf(read.unwrap())).toBe("%PDF-synthetic");
+    }
+    expect(requested).toEqual(["robots", "page 2", "document", "document"]);
+  });
+
+  test("asks for a fresh link once the held one is about to expire", async () => {
+    let now = NOW;
+    let signature = "first";
+    const requested: string[] = [];
+    const connector = createSkCollectionConnector({
+      status: "enabled",
+      now: () => now,
+      request: serve(
+        () =>
+          list(signature).map((record) => ({
+            ...record,
+            pdf_url: linkFor(record.ecli, now + 3_600_000, signature),
+          })),
+        requested,
+      ),
+    });
+    const read = async () =>
+      textOf(
+        (await connector.readDecisionPdf({ run, ecli: ecliAt(1) })).unwrap(),
+      );
+    expect(await read()).toBe("%PDF-first");
+    now += 3_500_000;
+    signature = "second";
+    expect(await read()).toBe("%PDF-second");
+    expect(requested.filter((entry) => entry === "page 1")).toHaveLength(2);
+  });
+
+  test("a record without a document, or moved, is not read", async () => {
+    const requested: string[] = [];
+    const [first, second, ...rest] = list();
+    const connector = createSkCollectionConnector({
+      status: "enabled",
+      now: () => NOW,
+      request: serve(
+        () => [
+          { ...first, pdf_url: null },
+          { ...second, ecli: ecliAt(900), pdf_url: null },
+          ...rest,
+        ],
+        requested,
+      ),
+    });
+    const statusOf = async (ecli: string) =>
+      (await connector.readDecisionPdf({ run, ecli })).unwrap().status;
+    expect(await statusOf(ecliAt(1))).toBe("no-document");
+    expect(await statusOf(ecliAt(2))).toBe("not-listed");
+    expect(await statusOf("ECLI:SK:NSSSR:2024:1.1")).toBe("not-listed");
+    expect(requested).not.toContain("document");
+  });
+
+  test.each([
+    ["no link", "not a link"],
+    ["a link whose claims cannot be read", `${LINK}-other-form`],
+    ["a link to another decision", linkFor(ecliAt(3), NOW + 3_600_000, "x")],
+  ])("a record given %s is a failed read", async (_, pdfUrl) => {
+    const requested: string[] = [];
+    const [first, second, ...rest] = list();
+    const connector = createSkCollectionConnector({
+      status: "enabled",
+      now: () => NOW,
+      request: serve(
+        () => [first ?? {}, { ...second, pdf_url: pdfUrl }, ...rest],
+        requested,
+      ),
+    });
+    const read = async (index: number) =>
+      await connector.readDecisionPdf({ run, ecli: ecliAt(index) });
+    expect((await read(2)).isErr()).toBe(true);
+    expect((await read(1)).unwrap().status).toBe("read");
+    expect(requested.filter((entry) => entry === "document")).toHaveLength(1);
+  });
+
+  test("requests nothing when disabled and no document when robots disallows it", async () => {
+    const disabled = createSkCollectionConnector({
+      status: "disabled",
+      request: () => panic("Network must not be reached"),
+    });
+    expect(
+      (await disabled.readDecisionPdf({ run, ecli: ecliAt(1) })).unwrap(),
+    ).toEqual({ status: "disabled" });
+    const denied = createSkCollectionConnector({
+      status: "enabled",
+      request: async ({ method }) =>
+        method === "GET"
+          ? readPresent(new Response(`User-agent: *\nDisallow: ${PDF_PATH}`))
+          : panic("A disallowed document must not be looked up"),
+    });
+    expect(
+      (await denied.readDecisionPdf({ run, ecli: ecliAt(1) })).unwrap(),
+    ).toEqual({ status: "robots-denied" });
+  });
+
+  test("asks robots about the search and about each document's own path", async () => {
+    const readUnder = async (
+      disallowed: string,
+      indexes: readonly number[],
+    ) => {
+      const requested: string[] = [];
+      const answerWith = serve(() => list(), requested);
+      const connector = createSkCollectionConnector({
+        status: "enabled",
+        now: () => NOW,
+        request: async (options) =>
+          options.url.endsWith("/robots.txt")
+            ? readPresent(
+                new Response(`User-agent: *\nDisallow: ${disallowed}`),
+              )
+            : await answerWith(options),
+      });
+      const statuses: string[] = [];
+      for (const index of indexes) {
+        const read = await connector.readDecisionPdf({
+          run,
+          ecli: ecliAt(index),
+        });
+        statuses.push(read.unwrap().status);
+      }
+      return { requested, statuses };
+    };
+    expect(
+      await readUnder("/wp-json/nssud/v1/rozhodnutia/search", [1]),
+    ).toEqual({ requested: [], statuses: ["robots-denied"] });
+    // The second link comes from the page the first one was read on.
+    const own = new URL(linkFor(ecliAt(2), NOW + 3_600_000, "synthetic"));
+    expect(await readUnder(own.pathname, [1, 2])).toEqual({
+      requested: ["page 1", "document"],
+      statuses: ["read", "robots-denied"],
+    });
+  });
+
+  test.each(["/robots.txt", "/search", PDF_PATH])(
+    "a refusal at %s stays a refusal and names no link",
+    async (refusedPath) => {
+      const SECRET = "synthetic-signature";
+      const refusals: {
+        httpStatus: number | null;
+        answer: (url: string) => ReadOutcome<Response>;
+      }[] = [
+        ...([401, 403, 451] as const).map((status) => ({
+          httpStatus: status,
+          answer: () =>
+            readRefused<Response>({
+              status,
+              scope: "document",
+              cause: { kind: "http-status", retryAfter: null },
+            }),
+        })),
+        {
+          httpStatus: 429,
+          answer: (url) => {
+            throw new AdapterFetchError({
+              message: `Refused ${url}`,
+              adapterKey: ADAPTER_KEYS.SK_COURTS,
+              cursor: null,
+              httpStatus: 429,
+            });
+          },
+        },
+        {
+          httpStatus: null,
+          // The hold an earlier refusal left; the request was not sent.
+          answer: () => {
+            throw publisherGateClosedPageError(
+              ADAPTER_KEYS.SK_COURTS,
+              new PublisherGateClosedError({
+                message: "Held",
+                gateId: "ris-bka",
+                opensAtEpochMs: NOW,
+                reason: "refusal-pause",
+              }),
+            );
+          },
+        },
+      ];
+      for (const { answer: refuse, httpStatus } of refusals) {
+        const requested: string[] = [];
+        const answerWith = serve(() => list(SECRET), requested);
+        const connector = createSkCollectionConnector({
+          status: "enabled",
+          now: () => NOW,
+          request: async (options) =>
+            options.url.includes(refusedPath)
+              ? refuse(options.url)
+              : await answerWith(options),
+        });
+        const read = await connector.readDecisionPdf({ run, ecli: ecliAt(1) });
+        expect(read.unwrap()).toEqual({
+          status: "publisher-refused",
+          httpStatus,
+        });
+      }
+    },
+  );
+
+  test("a failed read never names the signed link", async () => {
+    const SECRET = "synthetic-signature";
+    const failures: ((url: string) => ReadOutcome<Response>)[] = [
+      () => readUnavailable({ kind: "status", status: 503 }),
+      () => readPresent(new Response("<html></html>")),
+      (url) => panic(`refused ${url}`),
+    ];
+    for (const fail of failures) {
+      const requested: string[] = [];
+      const answerPage = serve(() => list(SECRET), requested);
+      const connector = createSkCollectionConnector({
+        status: "enabled",
+        now: () => NOW,
+        request: async (options) =>
+          options.url.includes(PDF_PATH)
+            ? fail(options.url)
+            : await answerPage(options),
+      });
+      const read = await connector.readDecisionPdf({ run, ecli: ecliAt(1) });
+      expect(read.isErr()).toBe(true);
+      expect(Bun.inspect(read, { depth: 10 })).not.toContain(SECRET);
     }
   });
 });

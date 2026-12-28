@@ -51,7 +51,9 @@ await runScriptWithErrorOutput(async () => {
     panic(USAGE);
   }
   const { rootDb } = dryRun
-    ? await openCaseLawReadOnlySession()
+    ? await openCaseLawReadOnlySession({
+        reads: { listedFor: "src/scripts/link-republished-decisions.ts" },
+      })
     : await enterCaseLawMaintenanceLane();
 
   // The page's one transaction: the graph is admitted in it before the
@@ -72,6 +74,9 @@ await runScriptWithErrorOutput(async () => {
         ),
     );
     const reversed = outcomes.filter(({ type }) => type === "reversed").length;
+    const refusedWithdrawn = outcomes.filter(
+      ({ type }) => type === "refused_withdrawn",
+    ).length;
     const refusedErased = outcomes.filter(
       ({ type }) => type === "refused_erased",
     ).length;
@@ -79,6 +84,7 @@ await runScriptWithErrorOutput(async () => {
       ({ type }) => type === "refused_unrestorable",
     ).length;
     console.info(`reversed=${String(reversed)}`);
+    console.info(`refused_withdrawn=${String(refusedWithdrawn)}`);
     console.info(`refused_erased=${String(refusedErased)}`);
     console.info(`refused_unrestorable=${String(refusedUnrestorable)}`);
     return;

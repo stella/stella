@@ -11,6 +11,10 @@
     "answer": "Žalobce v této části nevymezil důvod ani přípustnost dovolání podle § 241a odst. 2 o. s. ř. a vadu v zákonné lhůtě neodstranil. Odvolací soud mu navíc přiznal celých požadovaných 100 000 Kč.",
     "followUp": "Mohl žalobce napadnout i výroky, které vyzněly v jeho prospěch?",
     "followUpAnswer": "Ne. Dovolání může podat jen účastník, jemuž rozhodnutí odvolacího soudu způsobilo újmu odstranitelnou jeho zrušením či změnou. Proti výrokům III a V bylo proto subjektivně nepřípustné.",
+    "nextSteps": [
+      "Proč otázka „zlého úmyslu“ státu nezaložila přípustnost dovolání?",
+      "Kdy dovolací soud přihlíží k vadám řízení?"
+    ],
     "highlightNumber": 6,
     "underlineNumber": 5
   },
@@ -26,6 +30,10 @@
     "answer": "Ano. Byla formálně účastnicí řízení o žalobě pro zmatečnost a rozhodnutí odvolacího soudu se bezprostředně dotklo její právní sféry. Subjektivní podmínky přípustnosti dovolání tak splnila.",
     "followUp": "Proč nelze závěr o žalobě pro zmatečnost přenést na dovolání?",
     "followUpAnswer": "Jde o dva odlišné mimořádné opravné prostředky s jiným účelem i okruhem oprávněných osob. Závěr o nedostatku aktivní legitimace k jednomu proto nelze mechanicky přenášet na druhý.",
+    "nextSteps": [
+      "Proč o dovolání neměl rozhodnout sám předseda senátu?",
+      "Co musí Nejvyšší soud v dalším řízení posoudit?"
+    ],
     "highlightNumber": 20,
     "underlineNumber": 19
   },
@@ -41,6 +49,10 @@
     "answer": "Nejvyšší správní soud jej vztáhl nejen na napadený rozsudek, ale i na rozhodnutí rady žalovaného, jehož účinky se tím pozastavují. Rozhodnutí ve věci samé tím nepředjímá.",
     "followUp": "Nebránil přiznání odkladného účinku veřejný zájem na podpoře obnovitelných zdrojů?",
     "followUpAnswer": "Ne. Soud zájem na tom, aby podpora plynula jen oprávněným subjektům, zvážil, ale ten nepřevážil nad dopady do majetkové sféry stěžovatelky. Újma jiným osobám přitom nehrozila.",
+    "nextSteps": [
+      "Jaké podmínky musí být splněny pro přiznání odkladného účinku?",
+      "Jakou hrozící újmu stěžovatelka osvědčila?"
+    ],
     "highlightNumber": 12,
     "underlineNumber": 11
   }

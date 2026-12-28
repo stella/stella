@@ -23,6 +23,7 @@ import {
   withDescription,
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 import { lockClauseCapacity } from "./capacity";
@@ -183,6 +184,7 @@ export const createClauseHandler = async function* ({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay" },
   description:
     "Create a clause in the organization's clause library: a title and an " +
     "ordered body of paragraphs, plus optional category, language, " +
@@ -206,6 +208,12 @@ const createClause = createSafeRootHandler(
       body,
       recordAuditEvent,
     });
+  },
+  {
+    // The metadata is kept as it is sent and names nothing that is read. The
+    // category may be gone by the time of a repeat: the clause outlives it.
+    authorize: async (context) =>
+      await authorizeOrganizationPermissionReplay(context, config.permissions),
   },
 );
 

@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -5,6 +7,7 @@ import * as v from "valibot";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import {
+  INVOICE_HOUR_UNIT,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_QUANTITY_PATTERN,
 } from "@stll/api-contract";
@@ -16,19 +19,23 @@ import {
   parseLocaleDecimal,
   parseLocaleMinorUnits,
 } from "@stll/money";
-import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Field, FieldError } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import {
+  InvoiceActionButton,
+  InvoiceConfirm,
+  useInvoiceBlock,
+} from "@/features/billing/invoice-transition";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import {
   allExpensesQueryRoot,
   allInvoicesQueryRoot,
@@ -36,7 +43,11 @@ import {
 } from "@/lib/resource-query-roots.logic";
 import { schemaFormOptions } from "@/lib/schema";
 import { useResourceMutation } from "@/lib/workspace-realtime";
+import { formatHours } from "@/lib/workspaces/format-duration";
 import type { invoiceByIdOptions } from "@/lib/workspaces/queries/invoices";
+
+import { takeStoredValues } from "./invoice-line-editor.logic";
+import type { LineValues } from "./invoice-line-editor.logic";
 
 type InvoiceLine = Awaited<
   ReturnType<NonNullable<ReturnType<typeof invoiceByIdOptions>["queryFn"]>>
@@ -44,6 +55,8 @@ type InvoiceLine = Awaited<
 
 type InvoiceLineEditorProps = {
   line: InvoiceLine;
+  /** When the invoice was last read, also where the line came back the same. */
+  readAt: number;
   workspaceId: string;
   invoiceId: string;
   currency: string;
@@ -55,19 +68,22 @@ type InvoiceLineWritesOptions = {
   workspaceId: string;
   invoiceId: string;
   lineId: InvoiceLine["id"];
+  /** The server stored what was saved from the fields holding this now. */
+  onSaved: (typed: LineValues) => void;
 };
 
 const useInvoiceLineWrites = ({
   workspaceId,
   invoiceId,
   lineId,
+  onSaved,
 }: InvoiceLineWritesOptions) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   // An invoice can bill several matters, each holding its own lists. Awaiting
   // the refresh keeps the line locked until the saved values arrive: they
-  // remount this editor, which would drop an edit begun in between. Joining the
-  // fetch the resource mutation already started avoids a second request.
+  // replace what was typed. Joining the fetch the resource mutation already
+  // started avoids a second request.
   const refreshInvoice = async (_data: unknown, error: unknown) => {
     if (error !== null && !isUnconfirmedWriteError(error)) {
       return;
@@ -86,8 +102,6 @@ const useInvoiceLineWrites = ({
       ),
     );
   };
-  const onError = (error: unknown) =>
-    notifyUserError(error, t("billing.failedToSave"));
   const endpoint = api
     .invoices({ workspaceId })({ invoiceId })
     .lines({ lineId });
@@ -98,14 +112,22 @@ const useInvoiceLineWrites = ({
     }: {
       workspaceId: string;
       body: Parameters<typeof endpoint.patch>[0];
+      /** Reads the fields, where they are what is saved: a newer value can
+       *  reach one of them before the reply does. */
+      readFields?: () => LineValues;
     }) =>
       unwrapApiResponse(
         await invokeCapability("invoices.lines.update", async (request) =>
           endpoint.patch(body, request),
         ),
       ),
+    onSuccess: (_line, { readFields }) => {
+      if (readFields !== undefined) {
+        onSaved(readFields());
+      }
+    },
     onSettled: refreshInvoice,
-    onError,
+    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
   });
   const remove = useResourceMutation({
     resource: { mutation: "deleteInvoiceLine" },
@@ -116,13 +138,88 @@ const useInvoiceLineWrites = ({
         ),
       ),
     onSettled: refreshInvoice,
-    onError,
   });
   return { update, remove };
 };
 
+type LineValuesSchemaOptions = {
+  currency: string;
+  locale: string;
+  invalidNumber: string;
+};
+
+const lineValuesSchema = ({
+  currency,
+  locale,
+  invalidNumber,
+}: LineValuesSchemaOptions) =>
+  v.strictObject({
+    description: v.pipe(
+      v.string(),
+      v.minLength(INVOICE_LINE_INPUT_LIMITS.descriptionMinChars),
+      v.maxLength(INVOICE_LINE_INPUT_LIMITS.descriptionMaxChars),
+    ),
+    quantity: v.pipe(
+      v.string(),
+      v.rawTransform(({ dataset, addIssue, NEVER }) => {
+        const parsed = parseLocaleDecimal({
+          amount: dataset.value,
+          locale,
+          maximumFractionDigits: INVOICE_LINE_INPUT_LIMITS.quantityScale,
+        });
+        if (
+          parsed.isErr() ||
+          !new RegExp(INVOICE_LINE_QUANTITY_PATTERN, "u").test(parsed.value)
+        ) {
+          addIssue({ message: invalidNumber });
+          return NEVER;
+        }
+        return parsed.value;
+      }),
+    ),
+    unitPrice: v.pipe(
+      v.string(),
+      v.rawTransform(({ dataset, addIssue, NEVER }) => {
+        const parsed = parseLocaleMinorUnits({
+          amount: dataset.value,
+          currency,
+          locale,
+        });
+        if (
+          parsed.isErr() ||
+          parsed.value < INVOICE_LINE_INPUT_LIMITS.unitPriceMinMinor
+        ) {
+          addIssue({ message: invalidNumber });
+          return NEVER;
+        }
+        return parsed.value;
+      }),
+    ),
+  });
+
+type ChangedLineOptions = {
+  line: InvoiceLine;
+  value: { description: string; quantity: string; unitPrice: number };
+  isFlatFeeLine: boolean;
+};
+
+const changedLineBody = ({
+  line,
+  value: { description, quantity, unitPrice },
+  isFlatFeeLine,
+}: ChangedLineOptions) => ({
+  ...(description === line.description ? {} : { description }),
+  ...(!isFlatFeeLine && quantityText(quantity) !== quantityText(line.quantity)
+    ? { quantity }
+    : {}),
+  ...(!isFlatFeeLine && unitPrice !== line.unitPrice
+    ? { unitPriceMinor: unitPrice }
+    : {}),
+});
+
 export const InvoiceLineEditor = ({
   line,
+  readAt,
   workspaceId,
   invoiceId,
   currency,
@@ -135,81 +232,45 @@ export const InvoiceLineEditor = ({
   const t = useTranslations();
   const format = useFormatter();
   const locale = useFormattingLocale();
+  const stored = {
+    description: line.description,
+    quantity: formatLocaleDecimalInput({ amount: line.quantity, locale }),
+    unitPrice: formatLocaleMinorUnitsInput({
+      amountCents: line.unitPrice,
+      currency,
+      locale,
+    }),
+  };
+  // What the fields hold unless somebody edits them.
+  const unedited = useRef<LineValues>(stored);
   const { update, remove } = useInvoiceLineWrites({
     workspaceId,
     invoiceId,
     lineId: line.id,
+    onSaved: (typed) => {
+      unedited.current = typed;
+    },
   });
   const form = useForm(
     schemaFormOptions({
-      schema: v.strictObject({
-        description: v.pipe(
-          v.string(),
-          v.minLength(INVOICE_LINE_INPUT_LIMITS.descriptionMinChars),
-          v.maxLength(INVOICE_LINE_INPUT_LIMITS.descriptionMaxChars),
-        ),
-        quantity: v.pipe(
-          v.string(),
-          v.rawTransform(({ dataset, addIssue, NEVER }) => {
-            const parsed = parseLocaleDecimal({
-              amount: dataset.value,
-              locale,
-              maximumFractionDigits: INVOICE_LINE_INPUT_LIMITS.quantityScale,
-            });
-            if (
-              parsed.isErr() ||
-              !new RegExp(INVOICE_LINE_QUANTITY_PATTERN, "u").test(parsed.value)
-            ) {
-              addIssue({ message: t("billing.invalidNumberFormat") });
-              return NEVER;
-            }
-            return parsed.value;
-          }),
-        ),
-        unitPrice: v.pipe(
-          v.string(),
-          v.rawTransform(({ dataset, addIssue, NEVER }) => {
-            const parsed = parseLocaleMinorUnits({
-              amount: dataset.value,
-              currency,
-              locale,
-            });
-            if (
-              parsed.isErr() ||
-              parsed.value < INVOICE_LINE_INPUT_LIMITS.unitPriceMinMinor
-            ) {
-              addIssue({ message: t("billing.invalidNumberFormat") });
-              return NEVER;
-            }
-            return parsed.value;
-          }),
-        ),
+      schema: lineValuesSchema({
+        currency,
+        locale,
+        invalidNumber: t("billing.invalidNumberFormat"),
       }),
-      defaultValues: {
-        description: line.description,
-        quantity: formatLocaleDecimalInput({ amount: line.quantity, locale }),
-        unitPrice: formatLocaleMinorUnitsInput({
-          amountCents: line.unitPrice,
-          currency,
-          locale,
-        }),
-      },
+      defaultValues: stored,
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
+        const body = changedLineBody({ line, value, isFlatFeeLine });
+        if (Object.keys(body).length === 0) {
+          // The same amount written another way, such as 1.50 for 1.5.
+          form.reset();
+          return;
+        }
         await update.mutateAsync({
           workspaceId,
-          body: {
-            description: value.description,
-            ...(!isFlatFeeLine &&
-            quantityText(value.quantity) !== quantityText(line.quantity)
-              ? { quantity: value.quantity }
-              : {}),
-            ...(!isFlatFeeLine && value.unitPrice !== line.unitPrice
-              ? {
-                  unitPriceMinor: value.unitPrice,
-                }
-              : {}),
-          },
+          body,
+          readFields: () => form.state.values,
         });
       },
     }),
@@ -224,6 +285,25 @@ export const InvoiceLineEditor = ({
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
   const isDirty = useSelector(form.store, (state) => !state.isDefaultValue);
   const isBusy = isSubmitting || update.isPending || remove.isPending;
+  const block = useInvoiceBlock();
+  const isLocked = isBusy || block !== undefined;
+  const { description, quantity, unitPrice } = stored;
+  useExternalSyncEffect(() => {
+    // The form takes newer stored values itself, but only while untouched.
+    const newer = { description, quantity, unitPrice };
+    const next = takeStoredValues({
+      typed: form.state.values,
+      unedited: unedited.current,
+      stored: newer,
+      currency,
+      locale,
+    });
+    unedited.current = newer;
+    const keepMeta = { dontUpdateMeta: true };
+    form.setFieldValue("description", next.description, keepMeta);
+    form.setFieldValue("quantity", next.quantity, keepMeta);
+    form.setFieldValue("unitPrice", next.unitPrice, keepMeta);
+  }, [currency, description, form, locale, quantity, readAt, unitPrice]);
   const busyReason = remove.isPending
     ? t("common.removing")
     : t("common.saving");
@@ -239,20 +319,17 @@ export const InvoiceLineEditor = ({
   }, [editable, isDirtyOrSaving, line.id, onDirtyChange]);
 
   if (!editable) {
+    const rate = formatCurrencyAmount(line.unitPrice, currency);
     return (
-      <div className="grid grid-cols-1 gap-2 border-b p-4 last:border-0 sm:grid-cols-[1fr_7rem_9rem_9rem]">
-        <p dir="auto">{line.description}</p>
-        <p className="text-end tabular-nums">
-          {format.number(
-            parseDecimalToken(line.quantity, { sign: "unsigned" }).unwrap(
-              "Stored invoice quantity must be a finite non-negative decimal",
-            ),
-          )}{" "}
-          {line.unit}
+      <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 border-b px-4 py-3 text-sm last:border-0 sm:grid-cols-[1fr_7rem_9rem_9rem]">
+        <p className="col-span-2 sm:col-span-1" dir="auto">
+          {line.description}
         </p>
-        <p className="text-end tabular-nums">
-          {formatCurrencyAmount(line.unitPrice, currency)}
+        <p className="tabular-nums sm:text-end">
+          <BilledQuantity line={line} />
+          <span className="text-muted-foreground sm:hidden"> × {rate}</span>
         </p>
+        <p className="hidden text-end tabular-nums sm:block">{rate}</p>
         <p className="text-end tabular-nums">
           {formatCurrencyAmount(line.grossAmount, currency)}
         </p>
@@ -262,6 +339,7 @@ export const InvoiceLineEditor = ({
   return (
     <div className="border-b p-4 last:border-0">
       <Form
+        aria-label={line.description}
         onSubmit={(event) => {
           event.preventDefault();
           detached(form.handleSubmit(), "invoice-lines.save-override");
@@ -273,7 +351,7 @@ export const InvoiceLineEditor = ({
               <Field name={field.name}>
                 <Input
                   aria-label={t("common.description")}
-                  disabled={isBusy}
+                  disabled={isLocked}
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}
@@ -288,7 +366,7 @@ export const InvoiceLineEditor = ({
                 <Input
                   aria-label={t("billing.invoices.lineOverrides.quantity")}
                   dir="ltr"
-                  disabled={isBusy}
+                  disabled={isLocked}
                   inputMode="decimal"
                   readOnly={isFlatFeeLine}
                   value={field.state.value}
@@ -307,7 +385,7 @@ export const InvoiceLineEditor = ({
                 <Input
                   aria-label={t("billing.invoiceComposer.rate")}
                   dir="ltr"
-                  disabled={isBusy}
+                  disabled={isLocked}
                   inputMode="decimal"
                   readOnly={isFlatFeeLine}
                   value={field.state.value}
@@ -320,7 +398,7 @@ export const InvoiceLineEditor = ({
               </Field>
             )}
           </form.Field>
-          <p className="self-center text-end tabular-nums">
+          <p className="self-center text-end text-sm tabular-nums">
             {formatCurrencyAmount(line.grossAmount, currency)}
           </p>
         </div>
@@ -344,30 +422,54 @@ export const InvoiceLineEditor = ({
             </p>
           )}
           {!isFlatFeeLine && (
-            <Button
-              disabled={isBusy}
-              disabledReason={busyReason}
-              onClick={() => remove.mutate({ workspaceId })}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t("common.remove")}
-            </Button>
+            <InvoiceConfirm
+              cancelLabel={t("common.cancel")}
+              confirmLabel={t("billing.invoices.removeLine")}
+              description={t(
+                line.recordedDescription === null
+                  ? "common.cannotBeUndone"
+                  : "billing.invoices.removeRecordedLineConsequence",
+              )}
+              describeFailure={(error) =>
+                describeUserError(error, t("errors.actionFailed"))
+              }
+              onConfirm={async () => {
+                await remove.mutateAsync({ workspaceId });
+                return "done";
+              }}
+              title={t("billing.invoices.removeLineTitle", {
+                description: line.description,
+              })}
+              trigger={
+                <InvoiceActionButton
+                  disabled={isBusy}
+                  disabledReason={busyReason}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("common.remove")}
+                </InvoiceActionButton>
+              }
+            />
           )}
           {edited && (
-            <Button
+            <InvoiceActionButton
               disabled={isBusy}
               disabledReason={busyReason}
               onClick={() =>
-                update.mutate({ workspaceId, body: { resetToRecorded: true } })
+                update.mutate(
+                  { workspaceId, body: { resetToRecorded: true } },
+                  // The recorded values replace unsaved edits too.
+                  { onSuccess: () => form.reset() },
+                )
               }
               size="sm"
               type="button"
               variant="ghost"
             >
               {t("billing.invoices.lineOverrides.resetRecorded")}
-            </Button>
+            </InvoiceActionButton>
           )}
           <form.Subscribe
             selector={(state) => ({
@@ -377,7 +479,7 @@ export const InvoiceLineEditor = ({
           >
             {({ dirty, pending }) =>
               dirty && (
-                <Button
+                <InvoiceActionButton
                   disabled={isBusy && !pending}
                   disabledReason={busyReason}
                   loading={pending}
@@ -385,7 +487,7 @@ export const InvoiceLineEditor = ({
                   type="submit"
                 >
                   {t("common.save")}
-                </Button>
+                </InvoiceActionButton>
               )
             }
           </form.Subscribe>
@@ -393,4 +495,22 @@ export const InvoiceLineEditor = ({
       </Form>
     </div>
   );
+};
+
+/** How much was billed, as exactly as the invoice stores it. */
+const BilledQuantity = ({
+  line,
+}: {
+  line: Pick<InvoiceLine, "quantity" | "unit">;
+}) => {
+  const format = useFormatter();
+  const quantity = parseDecimalToken(line.quantity, {
+    sign: "unsigned",
+  }).unwrap("Stored invoice quantity must be a finite non-negative decimal");
+  const maximumFractionDigits = INVOICE_LINE_INPUT_LIMITS.quantityScale;
+  return line.unit === INVOICE_HOUR_UNIT
+    ? formatHours(quantity, maximumFractionDigits)
+    : [format.number(quantity, { maximumFractionDigits }), line.unit]
+        .filter((part) => part !== null)
+        .join(" ");
 };

@@ -29,6 +29,7 @@ describe("skill package name warnings", () => {
           resources: [{ content: "Text.", path: "references/b.md" }],
           skillMd: undefined,
         },
+        expectedCopyVersion: "working-1.0",
         skillId: toSafeId<"agentSkill">("44444444-4444-4444-8444-444444444444"),
       }),
     ).toEqual(["references/b.md", "Text."]);

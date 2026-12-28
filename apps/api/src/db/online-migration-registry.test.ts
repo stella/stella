@@ -204,6 +204,7 @@ describe("online migration entry contract", () => {
   });
 
   test("all lists derive from entries and refuse inline additions", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a list written beside the entries has the same value today, so only the text tells them apart
     const source = readFileSync(
       new URL("online-migrations.ts", import.meta.url),
       "utf-8",

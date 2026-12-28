@@ -27,7 +27,8 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -62,6 +63,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { InlineEdit } from "@/components/inline-edit";
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useTimedSave } from "@/hooks/use-timed-save";
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -87,6 +89,9 @@ import type { ClauseBodyWrite } from "@/routes/knowledge/-components/use-clause-
 import { useClauseBodySave } from "@/routes/knowledge/-components/use-clause-body-save";
 import {
   clauseFieldsScopeId,
+  type ClauseRevision,
+  type ClauseVersion,
+  createClauseVersion,
   useUpdateClause,
 } from "@/routes/knowledge/-components/use-clause-mutations";
 import { useSubmittedValue } from "@/routes/knowledge/-components/use-submitted-value";
@@ -120,6 +125,7 @@ type VariantItem = {
   body: unknown;
   sortOrder: number;
   createdAt: string;
+  updatedAt: string;
 };
 
 type VersionItem = {
@@ -251,10 +257,8 @@ export const ClauseDetailView = ({
 
 // ── Detail Content ───────────────────────────────────
 
-export type ClauseHead = {
-  body: ClauseParagraph[];
+export type ClauseHead = ClauseRevision & {
   currentVersion: number;
-  updatedAt: string;
 };
 
 const postClauseBody = async (
@@ -289,7 +293,7 @@ type ClauseVersionRestore = {
 
 export type ClauseDetailTransport = {
   save: (write: ClauseBodyWrite) => Promise<ClauseHead>;
-  read: () => Promise<ClauseParagraph[]>;
+  read: () => Promise<ClauseRevision>;
   restore: (
     versionId: string,
     expectedBody: ClauseParagraph[],
@@ -327,6 +331,10 @@ export const DetailContent = ({
   const queryClient = useQueryClient();
   const options = clauseDetailOptions(organizationId, clauseId);
   const [directiveRefusal, setDirectiveRefusal] = useState(false);
+  // Field and text saves share the revision adopted by the editor.
+  const [version] = useState(() =>
+    createClauseVersion({ body: detail.body, updatedAt: detail.updatedAt }),
+  );
   const cacheHead = async (head: ClauseHead) => {
     setDirectiveRefusal(false);
     await queryClient.cancelQueries({
@@ -368,12 +376,11 @@ export const DetailContent = ({
       mutation: "publishClauseVersion",
       queryClient,
       scope: { type: "organization" },
-      mutationFn: async ({ body, expectedBody }: ClauseBodyWrite) => {
+      mutationFn: async (write: ClauseBodyWrite) => {
         const head = transport
-          ? await transport.promote(body, expectedBody)
+          ? await transport.promote(write.body, write.expectedBody)
           : await postClauseBody(clauseId, {
-              body,
-              expectedBody,
+              ...write,
               snapshotVersion: true,
             });
         await cacheHead(head);
@@ -395,7 +402,7 @@ export const DetailContent = ({
       },
     }),
   });
-  const updateClause = useUpdateClause(clauseId);
+  const updateClause = useUpdateClause(clauseId, version);
   const shownLanguage = useSubmittedValue(detail.language, {
     scopeId: clauseFieldsScopeId(clauseId),
     field: "language",
@@ -417,19 +424,26 @@ export const DetailContent = ({
     });
   };
   const bodySave = useClauseBodySave({
-    initialBody: detail.body,
+    clauseId,
+    initialHead: detail,
+    version,
     persist: async (write) =>
       write.snapshotVersion === true
         ? await publishBody(write)
         : await saveBody(write),
     readHead: async () => {
-      const body = transport
-        ? await transport.read()
-        : unwrapApiResponse(await api.clauses({ clauseId }).get()).body;
+      if (!transport) {
+        const detailAfterConflict = unwrapApiResponse(
+          await api.clauses({ clauseId }).get(),
+        );
+        queryClient.setQueryData(options.queryKey, detailAfterConflict);
+        return detailAfterConflict;
+      }
+      const head = await transport.read();
       queryClient.setQueryData(options.queryKey, (previous) =>
-        previous ? { ...previous, body } : previous,
+        previous ? { ...previous, ...head } : previous,
       );
-      return body;
+      return head;
     },
     onError: reportBodyError,
   });
@@ -449,23 +463,25 @@ export const DetailContent = ({
     if (!bodyActionAllowed()) {
       return false;
     }
-    return bodySave.sequenceHead(async (expectedBody) => {
-      const head = await promoteVariant.mutateAsync({ body, expectedBody });
-      return head.body;
-    });
+    return bodySave.sequenceHead(
+      async ({ body: expectedBody, updatedAt: expectedUpdatedAt }) =>
+        await promoteVariant.mutateAsync({
+          body,
+          expectedBody,
+          expectedUpdatedAt,
+        }),
+      "promotion",
+    );
   };
 
   const restoreBody = async (versionId: string) => {
     if (!bodyActionAllowed()) {
       return false;
     }
-    return bodySave.sequenceHead(async (expectedBody) => {
-      const head = await restoreVersion.mutateAsync({
-        versionId,
-        expectedBody,
-      });
-      return head.body;
-    });
+    return bodySave.sequenceHead(
+      async ({ body: expectedBody }) =>
+        await restoreVersion.mutateAsync({ versionId, expectedBody }),
+    );
   };
 
   // The clause language autosaves on pick; clearing it saves `null`.
@@ -485,6 +501,7 @@ export const DetailContent = ({
   return (
     <div className="mx-auto w-full max-w-2xl p-6">
       <ClauseHeader
+        version={version}
         canDelete={canDelete}
         canEdit={canEdit}
         categories={categories}
@@ -531,6 +548,7 @@ export const DetailContent = ({
 
       <div className="mt-3 grid gap-3">
         <ClauseInlineTextField
+          version={version}
           canEdit={canEdit}
           clauseId={clauseId}
           field="description"
@@ -567,6 +585,7 @@ export const DetailContent = ({
             </p>
           )}
           <ClauseUsageNotesField
+            version={version}
             canEdit={canEdit}
             clauseId={clauseId}
             value={detail.usageNotes}
@@ -716,6 +735,7 @@ const ClauseTitleText = ({
 };
 
 const ClauseHeader = ({
+  version,
   detail,
   clauseId,
   categories,
@@ -728,6 +748,7 @@ const ClauseHeader = ({
   onSaveVersion,
   onFlushBody,
 }: {
+  version: ClauseVersion;
   detail: ClauseDetail;
   clauseId: string;
   categories: CategoryOption[];
@@ -742,7 +763,7 @@ const ClauseHeader = ({
 }) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const updateClause = useUpdateClause(clauseId);
+  const updateClause = useUpdateClause(clauseId, version);
   const [editingTitle, setEditingTitle] = useState(false);
   const scopeId = clauseFieldsScopeId(clauseId);
   const title =
@@ -897,6 +918,7 @@ const ClauseHeader = ({
     <div className="flex items-center gap-2">
       {editingTitle && canEdit ? (
         <InlineEdit
+          inputAriaLabel={t("common.name")}
           className="min-w-0 flex-1 text-lg font-semibold"
           maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
           onCancel={() => setEditingTitle(false)}
@@ -925,7 +947,10 @@ const ClauseHeader = ({
           }}
           value={category ?? ""}
         >
-          <SelectTrigger className="h-8 w-40 text-sm">
+          <SelectTrigger
+            aria-label={t("common.category")}
+            className="h-8 w-40 text-sm"
+          >
             <SelectValue placeholder={t("common.uncategorized")} />
           </SelectTrigger>
           <SelectPopup>
@@ -1049,6 +1074,7 @@ const ClauseBodyEditor = ({
  *  Commits the trimmed value on blur, sending `null` when empty,
  *  mirroring the modal's `field.trim() || null` shape. */
 const ClauseInlineTextField = ({
+  version,
   field,
   value,
   label,
@@ -1056,6 +1082,7 @@ const ClauseInlineTextField = ({
   clauseId,
   canEdit,
 }: {
+  version: ClauseVersion;
   field: "description";
   value: string | null;
   label: string;
@@ -1064,7 +1091,7 @@ const ClauseInlineTextField = ({
   canEdit: boolean;
 }) => {
   const t = useTranslations();
-  const updateClause = useUpdateClause(clauseId);
+  const updateClause = useUpdateClause(clauseId, version);
   const draft = useTextFieldSave({
     value,
     field,
@@ -1106,16 +1133,18 @@ const ClauseInlineTextField = ({
 /** Multi-line usage notes field. Autosaves on a debounce while
  *  typing and flushes on blur, matching the body editor's pattern. */
 const ClauseUsageNotesField = ({
+  version,
   value,
   clauseId,
   canEdit,
 }: {
+  version: ClauseVersion;
   value: string | null;
   clauseId: string;
   canEdit: boolean;
 }) => {
   const t = useTranslations();
-  const updateClause = useUpdateClause(clauseId);
+  const updateClause = useUpdateClause(clauseId, version);
   const draft = useTextFieldSave({
     value,
     field: "usageNotes",
@@ -1125,9 +1154,10 @@ const ClauseUsageNotesField = ({
     failureTitle: t("clauses.saveFailed"),
   });
 
-  const debouncedSave = useDebouncedCallback((text: string) => {
-    draft.save(text);
-  }, 1200);
+  const debouncedSave = useTimedSave({
+    save: async (text: string) => await draft.submit(text),
+    waitMs: 1200,
+  });
 
   if (!canEdit) {
     if (!value) {
@@ -1309,7 +1339,10 @@ const VariantRow = ({
           api
             .clauses({ clauseId })
             .variants({ variantId: variant.id })
-            .post({ sortOrder: place }, request),
+            .post(
+              { sortOrder: place, expectedUpdatedAt: variant.updatedAt },
+              request,
+            ),
         ),
       ),
   });
@@ -1366,7 +1399,13 @@ const VariantRow = ({
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button size="icon-xs" variant="ghost" />}
+              render={
+                <Button
+                  aria-label={t("common.actions")}
+                  size="icon-xs"
+                  variant="ghost"
+                />
+              }
             >
               <MoreHorizontalIcon />
             </DropdownMenuTrigger>
@@ -1498,7 +1537,8 @@ const VariantFormDialogBody = ({
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const isEdit = !!variant;
+  const [openedVariant] = useState(variant);
+  const isEdit = !!openedVariant;
   const [label, setLabel] = useState(() => variant?.label ?? "");
   const [bodyText, setBodyText] = useState(() =>
     variant ? variantBodyToText(variant.body) : "",
@@ -1512,18 +1552,22 @@ const VariantFormDialogBody = ({
         label: string;
         body: { text: string }[];
       }) =>
-        variant === undefined
+        openedVariant === undefined
           ? unwrapApiResponse(
               await idempotentSubmit.run({
                 operation: `clauses.${clauseId}.variants.create`,
                 body: payload,
-                send: async (creationPayload) =>
+                send: async (creationPayload, replay) =>
                   await invokeCapability(
                     "clauses.variants.create",
                     async (request) =>
-                      api
-                        .clauses({ clauseId })
-                        .variants.put(creationPayload, request),
+                      api.clauses({ clauseId }).variants.put(creationPayload, {
+                        ...request,
+                        headers: {
+                          "Idempotency-Key": replay.headers["Idempotency-Key"],
+                          ...request.headers,
+                        },
+                      }),
                   ),
               }),
             )
@@ -1533,8 +1577,14 @@ const VariantFormDialogBody = ({
                 async (request) =>
                   api
                     .clauses({ clauseId })
-                    .variants({ variantId: variant.id })
-                    .post(payload, request),
+                    .variants({ variantId: openedVariant.id })
+                    .post(
+                      {
+                        ...payload,
+                        expectedUpdatedAt: openedVariant.updatedAt,
+                      },
+                      request,
+                    ),
               ),
             ),
     }),
@@ -1727,9 +1777,9 @@ const HistoryTab = ({
 
       {diffResult && (
         <div className="rounded-lg border p-4">
-          <h4 className="mb-3 text-sm font-medium">
+          <Heading className="mb-3" level={4} variant="label">
             {t("clauses.compareWithCurrent")}
-          </h4>
+          </Heading>
           {diffResult.every((d) => d.status === "equal") ? (
             <p className="text-muted-foreground text-sm">
               {t("clauses.noChanges")}

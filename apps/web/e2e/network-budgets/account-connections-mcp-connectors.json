@@ -1,6 +1,6 @@
 {
   "route": "/settings/account/connections",
-  "reason": "Prefetch MCP connectors so pending authorization reviews render with the connection list; load professional-use acceptance before protected route data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The list of websites chat may act on without asking loads with the page (one bounded list of the member's own website approvals), beside the research notes the agent keeps about those websites (one bounded list of the member's own notes). The SharePoint and OneDrive row reads the member's own connection once, warmed by the loader (answered 404 where the deployment does not offer it). The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The stella desktop row reads the account's desktop presence once to show its link state. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
+  "reason": "Prefetch MCP connectors so pending authorization reviews render with the connection list; load professional-use acceptance before protected route data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, the count alone); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The list of websites chat may act on without asking loads with the page (one bounded list of the member's own website approvals), beside the research notes the agent keeps about those websites (one bounded list of the member's own notes). The SharePoint and OneDrive row reads the member's own connection once, warmed by the loader (answered 404 where the deployment does not offer it). The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The stella desktop row reads the account's desktop presence once to show its link state. The switch for law suggestions written on the member's own computer reads their answer once. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The preview replaces the signals badge with one shared personal Inbox count.",
   "budget": {
     "depth": 6,
     "requests": [
@@ -15,6 +15,7 @@
       "GET /v1/chat/runs/active",
       "GET /v1/chat/threads",
       "GET /v1/desktop/presence",
+      "GET /v1/inbox/count",
       "GET /v1/mcp/connections",
       "GET /v1/mcp/connectors",
       "GET /v1/me/oauth-connections",
@@ -25,9 +26,9 @@
       "GET /v1/organization-settings",
       "GET /v1/organization-settings/ai-availability",
       "GET /v1/organization-settings/deployment-features",
+      "GET /v1/organization-settings/my-law-suggestions",
       "GET /v1/sharepoint/connection",
-      "GET /v1/signals/count",
-      "GET /v1/time-entries/approval-queue",
+      "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/workspaces/navigation"
     ],
@@ -43,6 +44,7 @@
       "GET /v1/chat/runs/active": 1,
       "GET /v1/chat/threads": 1,
       "GET /v1/desktop/presence": 1,
+      "GET /v1/inbox/count": 1,
       "GET /v1/mcp/connections": 1,
       "GET /v1/mcp/connectors": 1,
       "GET /v1/me/oauth-connections": 1,
@@ -53,9 +55,9 @@
       "GET /v1/organization-settings": 1,
       "GET /v1/organization-settings/ai-availability": 1,
       "GET /v1/organization-settings/deployment-features": 1,
+      "GET /v1/organization-settings/my-law-suggestions": 1,
       "GET /v1/sharepoint/connection": 1,
-      "GET /v1/signals/count": 1,
-      "GET /v1/time-entries/approval-queue": 1,
+      "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/workspaces/navigation": 1
     },
@@ -70,6 +72,7 @@
       "GET /v1/chat/browser-site-notes": 5,
       "GET /v1/chat/threads": 6,
       "GET /v1/desktop/presence": 5,
+      "GET /v1/inbox/count": 4,
       "GET /v1/mcp/connections": 5,
       "GET /v1/mcp/connectors": 7,
       "GET /v1/me/oauth-connections": 3,
@@ -80,9 +83,9 @@
       "GET /v1/organization-settings": 5,
       "GET /v1/organization-settings/ai-availability": 4,
       "GET /v1/organization-settings/deployment-features": 5,
+      "GET /v1/organization-settings/my-law-suggestions": 5,
       "GET /v1/sharepoint/connection": 4,
-      "GET /v1/signals/count": 5,
-      "GET /v1/time-entries/approval-queue": 10,
+      "GET /v1/time-entries/approval-queue/count": 9,
       "GET /v1/time-timers": 7,
       "GET /v1/workspaces/navigation": 7
     },
@@ -97,6 +100,7 @@
       "GET /v1/chat/browser-site-notes": 1024,
       "GET /v1/chat/threads": 4096,
       "GET /v1/desktop/presence": 1024,
+      "GET /v1/inbox/count": 1024,
       "GET /v1/mcp/connections": 1024,
       "GET /v1/mcp/connectors": 6144,
       "GET /v1/me/oauth-connections": 1024,
@@ -106,11 +110,14 @@
       "GET /v1/organization-settings": 1024,
       "GET /v1/organization-settings/ai-availability": 1024,
       "GET /v1/organization-settings/deployment-features": 1024,
+      "GET /v1/organization-settings/my-law-suggestions": 1024,
       "GET /v1/sharepoint/connection": 1024,
-      "GET /v1/signals/count": 1024,
-      "GET /v1/time-entries/approval-queue": 1024,
+      "GET /v1/time-entries/approval-queue/count": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/workspaces/navigation": 20480
+    },
+    "dbTransactions": {
+      "GET /v1/inbox/count": 2
     }
   }
 }

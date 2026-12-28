@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, or } from "drizzle-orm";
 import * as v from "valibot";
 
 import { organizationSettings } from "@/api/db/schema";
@@ -31,10 +31,21 @@ const deleteWebSearchKey = createSafeRootHandler(
   async function* ({ safeDb, session, body, recordAuditEvent }) {
     const { kind } = body;
     const columns = webSearchKeyColumns(kind, null);
+    const isStored =
+      kind === "search"
+        ? or(
+            isNotNull(organizationSettings.webSearchApiKeyEncrypted),
+            isNotNull(organizationSettings.webSearchApiKeyIv),
+          )
+        : or(
+            isNotNull(organizationSettings.urlFetchApiKeyEncrypted),
+            isNotNull(organizationSettings.urlFetchApiKeyIv),
+          );
 
     yield* Result.await(
       safeDb(async (tx) => {
-        await tx
+        // Only a stored key is cleared, so only that is logged.
+        const cleared = await tx
           .update(organizationSettings)
           .set({
             ...(columns.webSearchApiKeyEncrypted !== undefined
@@ -60,11 +71,18 @@ const deleteWebSearchKey = createSafeRootHandler(
             updatedAt: new Date(),
           })
           .where(
-            eq(
-              organizationSettings.organizationId,
-              session.activeOrganizationId,
+            and(
+              eq(
+                organizationSettings.organizationId,
+                session.activeOrganizationId,
+              ),
+              isStored,
             ),
-          );
+          )
+          .returning({ id: organizationSettings.id });
+        if (cleared.length === 0) {
+          return;
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,

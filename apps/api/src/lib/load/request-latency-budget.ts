@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 
-import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { classifyFailure } from "@stll/errors";
 
 import { contextStore } from "@/api/lib/async-context/context-stores";
@@ -95,6 +95,23 @@ export const runWithinRequestLatencyBudget = <T>(
     }),
     fn,
   );
+
+/** Pause only the work clock for caller admission. Keep prior work charged. */
+export const runAfterSlotWait = <T>(waitedMs: number, fn: () => T): T => {
+  const scope = requestLatencyScope.getStore();
+  if (scope === undefined || waitedMs === 0) {
+    return fn();
+  }
+  const { deadlineAtMs, answerAtMs } = scope;
+  return requestLatencyScope.run(
+    {
+      ...scope,
+      deadlineAtMs: deadlineAtMs + waitedMs,
+      answerAtMs: answerAtMs === undefined ? undefined : answerAtMs + waitedMs,
+    },
+    fn,
+  );
+};
 
 /**
  * Run `fn` with at most `budgetMs` from now: under a scope of that budget, or
@@ -377,7 +394,7 @@ type BoundedRequestStepOptions = {
   label: RequestStepLabel;
   budgetMs: number;
   /** The deadline's timer; tests pass one they drive. */
-  scheduleTimeout?: WithTimeoutScheduler | undefined;
+  scheduleTimeout?: ScheduleTimeout | undefined;
 };
 
 /** How a step that ran under `withTimeout` ended, as a bounded step. */

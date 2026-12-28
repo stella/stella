@@ -15,6 +15,7 @@ import { cn } from "@stll/ui/utils";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const CONNECTING_POLL_INTERVAL_MS = 1000;
 
@@ -34,14 +35,17 @@ const readPublicLawConnection = async (signal: AbortSignal) => {
 
 type PublicLawConnection = Awaited<ReturnType<typeof readPublicLawConnection>>;
 
-const publicLawConnectionOptions = queryOptions({
-  queryKey: ["dev", "public-law-connection"],
-  queryFn: async ({ signal }) => await readPublicLawConnection(signal),
-  refetchInterval: (query) =>
-    query.state.data?.status === "connecting"
-      ? CONNECTING_POLL_INTERVAL_MS
-      : false,
-});
+const publicLawConnectionOptions = resourceQueryOptions(
+  queryOptions({
+    queryKey: ["dev", "public-law-connection"],
+    queryFn: async ({ signal }) => await readPublicLawConnection(signal),
+    refetchInterval: (query) =>
+      query.state.data?.status === "connecting"
+        ? CONNECTING_POLL_INTERVAL_MS
+        : false,
+  }),
+  { type: "independent" },
+);
 
 type ItemView = {
   icon: ReactNode;

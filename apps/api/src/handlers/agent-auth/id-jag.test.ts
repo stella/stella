@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { and, count, eq, sql } from "drizzle-orm";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import type { CryptoKey, JWK } from "jose";
+import type { JWK } from "jose";
 import * as v from "valibot";
 
 import {
@@ -64,18 +64,17 @@ import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
-import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { answerOutboundStreams } from "@/api/tests/helpers/outbound-stream-answers";
 import { serveForTest } from "@/api/tests/helpers/test-server";
-import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
-const testFetchState = createTestFetch();
+let restoreOutbound: () => void;
 
 // These tests drive the ID-JAG path end to end against the same
 // better-auth instance + database the API uses at runtime. The external
 // issuer is local: a jose-minted ES256 keypair whose JWKS is served by a
-// stubbed `globalThis.fetch` for the issuer's well-known URL. A
+// stubbed outbound request for the issuer's well-known URL. A
 // trusted-issuer row is inserted so the (empty-by-default) allow-list
 // accepts it; every other issuer stays rejected.
 
@@ -89,7 +88,9 @@ const readJson = async (res: Response): Promise<Json> =>
 const asJson = (value: unknown): Json => v.parse(jsonObjectSchema, value);
 
 const BASE = "http://localhost";
-const ISSUER = "https://idp.test.stella.dev";
+// An issuer of this run's own, with the keys made beside it: the API keeps an
+// issuer's keys, and a file may run twice in one process.
+const ISSUER = `https://idp-${Bun.randomUUIDv7()}.test.stella.dev`;
 const JWKS_URL = `${ISSUER}/.well-known/jwks.json`;
 const CLIENT_ID = "test-agent-client";
 
@@ -101,10 +102,12 @@ const server = serveForTest(
   }),
 );
 
-let issuerKid: string;
-let issuerPrivateKey: CryptoKey;
-let issuerPublicJwk: JWK;
-const realFetch = globalThis.fetch;
+const issuerKid = "test-issuer-key";
+const issuerKeys = await generateKeyPair("ES256", { extractable: true });
+const issuerPublicJwk: JWK = {
+  ...(await exportJWK(issuerKeys.publicKey)),
+  kid: issuerKid,
+};
 
 const enableFeature = () => {
   testState.setConfig("FEATURE_AGENT_ID_JAG", true);
@@ -115,37 +118,14 @@ const disableFeature = () => {
 
 testState.beforeAll(async () => {
   await initAgentAuthTestDb();
-  const { privateKey, publicKey } = await generateKeyPair("ES256", {
-    extractable: true,
-  });
-  issuerPrivateKey = privateKey;
-  issuerKid = "test-issuer-key";
-  issuerPublicJwk = { ...(await exportJWK(publicKey)), kid: issuerKid };
 });
 
 beforeEach(() => {
   testState.setConfig("AGENT_CLIENT_STORAGE_V1_ENABLED", true);
-  // Stub only the issuer JWKS URL; everything else hits the real fetch.
-  const resolveUrl = (input: Parameters<typeof fetch>[0]): string => {
-    if (typeof input === "string") {
-      return input;
-    }
-    return input instanceof URL ? input.href : input.url;
-  };
-  const fetchStub = async (
-    input: Parameters<typeof fetch>[0],
-    init?: Parameters<typeof fetch>[1],
-  ): Promise<Response> => {
-    const url = resolveUrl(input);
-    if (url === JWKS_URL) {
-      return new Response(JSON.stringify({ keys: [issuerPublicJwk] }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    }
-    return await realFetch(input, init);
-  };
-  testFetchState.set(asFetchMock(fetchStub));
+  // Stands in for the issuer's key set only.
+  restoreOutbound = answerOutboundStreams((url) =>
+    url === JWKS_URL ? Response.json({ keys: [issuerPublicJwk] }) : undefined,
+  );
 });
 
 afterAll(async () => {
@@ -154,7 +134,7 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
-  testFetchState.restore();
+  restoreOutbound();
   await rootDb
     .delete(agentTrustedIssuer)
     .where(eq(agentTrustedIssuer.issuer, ISSUER));
@@ -207,7 +187,7 @@ const mintIdJag = async (overrides: IdJagOverrides = {}): Promise<string> => {
     .setJti(overrides.jti ?? Bun.randomUUIDv7())
     .setIssuedAt(now)
     .setExpirationTime(now + 300);
-  return await builder.sign(issuerPrivateKey);
+  return await builder.sign(issuerKeys.privateKey);
 };
 
 const postIdentity = async (body: Json) =>

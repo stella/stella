@@ -20,6 +20,8 @@ export const INGESTION_FAILURE_IDENTITY_KINDS = [
 export const INGESTION_PARK_KIND = {
   /** A declared record's publisher identity names no consistent host. */
   HELD_IDENTITY_CONFLICT: "held-identity-conflict",
+  /** A record about a decision no source holds yet; it waits for that one. */
+  HELD_UNMATCHED: "held-unmatched",
   /** The listing identifies the record, but its unread detail names the court. */
   UNREAD_DETAIL: "unread-detail",
   /**

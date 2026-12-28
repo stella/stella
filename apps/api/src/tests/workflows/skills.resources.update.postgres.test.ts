@@ -16,8 +16,7 @@ testPostgresWriteWorkflow(
         skillId,
         resourceId,
         target,
-        start,
-        next,
+        copy,
         conflict,
         read,
         before,
@@ -30,7 +29,7 @@ testPostgresWriteWorkflow(
           content,
           sizeBytes: Buffer.byteLength(content),
         };
-        const edit = (base: Date) =>
+        const edit = (base: string) =>
           createTestHandlerContext<
             Parameters<typeof updateResource.handler>[0]
           >({
@@ -38,10 +37,15 @@ testPostgresWriteWorkflow(
             body: {
               path: file.path,
               content,
-              expectedUpdatedAt: base.toISOString(),
+              expectedCopyVersion: base,
             },
           });
-        const success = { id: resourceId, skillId, ...file, updatedAt: next };
+        const success = {
+          id: resourceId,
+          skillId,
+          ...file,
+          copyVersion: copy.edited,
+        };
         const after = saved({
           file,
           changes: {
@@ -54,14 +58,17 @@ testPostgresWriteWorkflow(
         await verify({
           read,
           before,
-          refused: edit(new Date(start.getTime() - 1)),
+          refused: edit(copy.unread),
           refusal: conflict,
-          retry: () => edit(start),
+          retry: () => edit(copy.first),
           replay: conflict,
           success,
           after,
         });
-        deepStrictEqual(await updateResource.handler(edit(next)), success);
+        deepStrictEqual(
+          await updateResource.handler(edit(copy.edited)),
+          success,
+        );
         deepStrictEqual(await read(), after);
       },
     );

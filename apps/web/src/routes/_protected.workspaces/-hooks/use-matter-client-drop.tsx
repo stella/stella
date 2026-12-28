@@ -3,7 +3,6 @@ import { useTranslations } from "use-intl";
 import { BidiText } from "@stll/ui/bidi-text";
 import { stellaToast } from "@stll/ui/toast";
 
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 import type { AcceptedMatterClientDrop } from "@/routes/_protected.workspaces/-components/matter-client-drop.logic";
 
@@ -47,28 +46,18 @@ export const useMatterClientDropState = (
                 ? {
                     label: t("common.undo"),
                     onClick: () => {
-                      updateWorkspace.mutate(
-                        {
-                          workspaceId: drop.matterId,
-                          update: {
-                            type: "clientId",
-                            value: drop.previousClientId,
-                            expectedClientId: drop.clientId,
-                          },
+                      updateWorkspace.mutate({
+                        workspaceId: drop.matterId,
+                        update: {
+                          type: "clientId",
+                          value: drop.previousClientId,
+                          expectedClientId: drop.clientId,
                         },
-                        {
-                          onError: (error) => {
-                            notifyUserError(error, t("errors.actionFailed"));
-                          },
-                        },
-                      );
+                      });
                     },
                   }
                 : undefined,
           });
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
         },
       },
     );

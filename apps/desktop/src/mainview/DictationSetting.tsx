@@ -15,6 +15,7 @@ import type {
   DesktopDictationTranslationLanguage,
 } from "@stll/api-contract/desktop-dictation-cleanup";
 import type { DictationCustomWord } from "@stll/api-contract/dictation-vocabulary";
+import { withCleanup } from "@stll/concurrency/with-cleanup";
 import { displayLanguageName } from "@stll/locales";
 import type { DictationCitationForm } from "@stll/transcript/citations";
 import { Button } from "@stll/ui/button";
@@ -26,6 +27,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useMountEffect } from "@stll/ui/effects";
 import { Kbd } from "@stll/ui/kbd";
 import {
@@ -48,11 +50,12 @@ import {
   SettingsSection,
 } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
-import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { isDictationAccess } from "../shared/dictation-access";
 import type { DictationAccess } from "../shared/dictation-access";
+import { dictationFailureText } from "../shared/dictation-failure";
+import type { DictationFailure } from "../shared/dictation-failure";
 import { formatHoldKey, holdKeyCaps, isHoldKey } from "../shared/hold-key";
 import type { HoldKey, KeyMode, LockGestures } from "../shared/hold-key";
 import { Keycaps } from "../shared/Keycaps";
@@ -179,18 +182,7 @@ export type DictationSnapshot = DictationCleanupPlaceState & {
    *  the speaker's edits, and for how many seconds at most. */
   learnFromEdits: LearnFromEditsState;
   learnFromEditsSeconds: number;
-  failure:
-    | "accessibility"
-    | "cloudTranscription"
-    | "focusChanged"
-    | "focusUnconfirmed"
-    | "microphone"
-    | "modelMissing"
-    | "nothingHeard"
-    | "passwordField"
-    | "shortcutHeld"
-    | "transcription"
-    | null;
+  failure: DictationFailure | null;
   /** Whether the failed dictation's text is in clipboard history. */
   failureKeptInHistory: boolean;
   /** Whether a shortcut opens the panel that fixes a dictation's words,
@@ -437,9 +429,12 @@ const DictationPage = ({
       return false;
     }
     savingWords.current = true;
-    const saved = await change("dictation_set_custom_words", { words });
-    savingWords.current = false;
-    return saved;
+    return await withCleanup(
+      async () => await change("dictation_set_custom_words", { words }),
+      () => {
+        savingWords.current = false;
+      },
+    );
   };
 
   const setAppSettings = async (settings: DictationAppSetting[]) =>
@@ -491,7 +486,7 @@ const DictationPage = ({
       )}
       {snapshot.failure !== null && (
         <p className="text-destructive-foreground text-sm" role="status">
-          {t(`failure.${snapshot.failure}`)}
+          {t(dictationFailureText(snapshot.failure))}
           {/* Two sentences, each translated whole. */}
           {snapshot.failureKeptInHistory && ` ${t("failureKeptInHistory")}`}
         </p>
@@ -997,11 +992,11 @@ const DictationCleanupSection = ({
   const placed = offersCleanupPlace(snapshot);
   const description = () => {
     if (placed) {
-      return t("cleanup.description");
+      return `${t("cleanup.description")} ${t("cleanup.toldAppKind")}`;
     }
     return snapshot.destination === "cloud"
-      ? t("cleanup.descriptionCloud")
-      : `${t("cleanup.description")} ${t("cleanupPlace.cloudDescription")}`;
+      ? `${t("cleanup.descriptionCloud")} ${t("cleanup.toldAppKind")}`
+      : `${t("cleanup.description")} ${t("cleanup.toldAppKind")} ${t("cleanupPlace.cloudDescription")}`;
   };
 
   return (
@@ -1371,12 +1366,9 @@ const DictationModelRow = ({
       }
       id="dictation-model"
       title={
-        <Tooltip>
-          <TooltipFactTrigger>{t("speechModel")}</TooltipFactTrigger>
-          <TooltipPopup className="max-w-72">
-            {t("modelAttribution")}
-          </TooltipPopup>
-        </Tooltip>
+        <DottedDetail detail={t("modelAttribution")} title={t("speechModel")}>
+          {t("speechModel")}
+        </DottedDetail>
       }
     >
       <DictationModelAction

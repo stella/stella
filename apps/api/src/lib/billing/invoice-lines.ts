@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
+  INVOICE_HOUR_UNIT,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_QUANTITY_PATTERN,
   INVOICE_LINE_SOURCE,
@@ -97,7 +98,12 @@ export const tVatTreatment = v.picklist([
  * whitespace-only value cannot stand in for the basis finalize requires.
  */
 export const tExemptionReason = v.nullable(
-  v.pipe(v.string(), v.minLength(1), v.maxLength(500), v.regex(/\S/u)),
+  v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(INVOICE_LINE_INPUT_LIMITS.exemptionReasonMaxChars),
+    v.regex(/\S/u),
+  ),
 );
 
 true satisfies [VatTreatment] extends [v.InferOutput<typeof tVatTreatment>]
@@ -125,11 +131,11 @@ export type LineVat = {
 };
 
 /**
- * Lines created by attaching entries (invoice create with entries,
- * invoices.entries.add) carry no VAT until the caller sets the rate on the
- * line, which keeps those invoices' totals where they were.
+ * Invoices written before invoice lines existed stored one total without VAT.
+ * Lines derived from such a total state 0 %, so the total stays as stored. A
+ * line for newly billed work takes its VAT from `invoiceLineVat` instead.
  */
-export const ATTACHED_ENTRY_LINE_VAT = {
+const LEGACY_INVOICE_LINE_VAT = {
   vatRateBps: 0,
   vatTreatment: "domestic_vat",
   exemptionReason: null,
@@ -256,7 +262,7 @@ export const timeEntryLineDraft = (
   ),
   recordedDescription: lineDescription(entry.invoiceNarrative, entry.narrative),
   quantity: hoursQuantity(entry.billedMinutes),
-  unit: "h",
+  unit: INVOICE_HOUR_UNIT,
   unitPrice: entry.noCharge ? cents(0) : entry.rateAtEntry,
   netAmount: timeEntryAmount(entry),
   ...vat,
@@ -723,9 +729,9 @@ export const checkInvoiceLineCapacity = async (
  * expenses but no lines, and their stored total is the sum of those entries.
  * Totals now come from lines alone, so a line edit on such a draft would
  * silently drop the entries from the total. This gives every attached entry
- * without an unreleased line the line create-from-entries would have written
- * (same builders, same 0 % VAT), appended after existing lines: time entries
- * by date then id, then expenses the same way. An entry that already holds an
+ * without an unreleased line one at the 0 % VAT its stored total was written
+ * with, appended after existing lines: time entries by date then id, then
+ * expenses the same way. An entry that already holds an
  * unreleased line (here, or anywhere the partial unique indexes would refuse
  * a second one) is skipped, so a second call writes nothing.
  * Runs in the caller's transaction under the invoice row lock; returns how
@@ -826,10 +832,10 @@ const materialiseAttachedEntryLines = async (
     scope,
     [
       ...unlinedEntries.map((entry) =>
-        timeEntryLineDraft(entry, ATTACHED_ENTRY_LINE_VAT),
+        timeEntryLineDraft(entry, LEGACY_INVOICE_LINE_VAT),
       ),
       ...unlinedExpenseRows.map((expense) =>
-        expenseLineDraft(expense, ATTACHED_ENTRY_LINE_VAT),
+        expenseLineDraft(expense, LEGACY_INVOICE_LINE_VAT),
       ),
     ],
     { recordAuditEvent, metadata: { materialisedFromAttachedEntries: true } },
@@ -875,12 +881,7 @@ export const lockDraftInvoiceForLines = async (
     return Result.err(materialised.error);
   }
   if (materialised.value > 0) {
-    const totals = await recalculateInvoiceTotals(
-      tx,
-      scope,
-      new Date(),
-      recordAuditEvent,
-    );
+    const totals = await recalculateInvoiceTotals(tx, scope, recordAuditEvent);
     if (totals.isErr()) {
       return Result.err(totals.error);
     }
@@ -1010,16 +1011,16 @@ const readInvoiceSourceLines = (
           entry.invoiceAttachment === INVOICE_ATTACHMENT.CHARGED &&
           !linedTimeEntries.has(entry.id),
       )
-      .map((entry) => timeEntryLineDraft(entry, ATTACHED_ENTRY_LINE_VAT)),
+      .map((entry) => timeEntryLineDraft(entry, LEGACY_INVOICE_LINE_VAT)),
     ...invoice.expenses
       .filter((expense) => !linedExpenses.has(expense.id))
-      .map((expense) => expenseLineDraft(expense, ATTACHED_ENTRY_LINE_VAT)),
+      .map((expense) => expenseLineDraft(expense, LEGACY_INVOICE_LINE_VAT)),
   ];
   if (lines.length === 0 && invoice.totalAmount !== 0) {
     lines.push({
       description: "-",
       netAmount: invoice.totalAmount,
-      ...ATTACHED_ENTRY_LINE_VAT,
+      ...LEGACY_INVOICE_LINE_VAT,
     });
   }
   return lines;
@@ -1088,7 +1089,6 @@ export const recalculateInvoiceTotals = async (
   scope: Omit<InvoiceScope, "organizationId"> & {
     lineChange?: "changed" | "unchanged";
   },
-  now: Date,
   recordAuditEvent: AuditRecorder,
 ): Promise<Result<InvoiceTotals, HandlerError>> => {
   const invoiceScope = and(
@@ -1231,10 +1231,7 @@ export const recalculateInvoiceTotals = async (
   if (scope.lineChange === "unchanged" && changeEntries.size === 0) {
     return Result.ok(totals);
   }
-  await tx
-    .update(invoices)
-    .set({ ...next, updatedAt: now })
-    .where(invoiceScope);
+  await tx.update(invoices).set(next).where(invoiceScope);
   const changes: FieldDiffs = Object.fromEntries(changeEntries);
   if (changeEntries.size > 0) {
     await recordAuditEvent(tx, {

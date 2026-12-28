@@ -7,18 +7,21 @@ import {
   dismissBodySchema,
   signalParamsSchema,
 } from "@/api/handlers/signals/schema";
-import {
-  SIGNAL_EVENT_TYPE,
-  transitionSignal,
-} from "@/api/handlers/signals/transition";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
+import { authorizeSignalReplay } from "@/api/lib/signals/replay-authorization";
+import {
+  SIGNAL_EVENT_TYPE,
+  transitionSignal,
+} from "@/api/lib/signals/transition";
 
 const config = {
   effect: "write",
   contract: "patch",
+  // A repeated request, sent after a lost reply, gets the stored answer.
+  idempotency: { type: "replay" },
   description:
     "Dismiss an inbox signal with an optional reason; the reason is kept " +
     "for tuning the producer that emitted it.",
@@ -91,6 +94,7 @@ const dismissSignal = createSafeRootHandler(
     });
     return Result.ok(serializeSignal(row));
   },
+  { authorize: authorizeSignalReplay },
 );
 
 export default dismissSignal;

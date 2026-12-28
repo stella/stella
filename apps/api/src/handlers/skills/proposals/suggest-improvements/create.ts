@@ -3,10 +3,11 @@ import { and, asc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract";
+import { SKILL_PROPOSAL_GENERATION_TIMEOUT_MS } from "@stll/api-contract/agent-skills";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 import { classifyFailure } from "@stll/errors";
 
-import { abortableTx, resultTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkillProposals, agentSkillResources } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -14,14 +15,13 @@ import { aiRevisionSchema } from "@/api/handlers/skills/proposals/from-comments/
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { authorizeSkillWrite } from "@/api/lib/agent-skills/replay-authorization";
 import {
   loadLatestSkillRevision,
   lockSkillForAnchor,
 } from "@/api/lib/agent-skills/revisions";
 import { checkSkillPackage } from "@/api/lib/agent-skills/skill-package-check";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -30,6 +30,7 @@ import {
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
 import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import {
   generateArtefact,
   readUnsourcedArtefact,
@@ -44,11 +45,13 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import { preservesFrontmatter } from "../frontmatter-guard";
 
@@ -56,12 +59,12 @@ const GENERATOR =
   "apps/api/src/handlers/skills/proposals/suggest-improvements/create.ts";
 const FOCUS_MAX_CHARS = 2000;
 const SUMMARY_MAX_CHARS = 600;
-const GENERATION_TIMEOUT_MS = 90_000;
 const GENERATION_MAX_OUTPUT_TOKENS = 8192;
 
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay", commit: "handler" },
   actionAdmission: {
     type: "handler",
     actionKind: "skills.suggest-improvements",
@@ -167,17 +170,9 @@ export const createSuggestSkillImprovements = (
       session,
       user,
       getOrgAISettings,
+      requestReceipt,
     }) {
-      const orgAISettings = await getOrgAISettings();
-      if (orgAISettings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAISettings.orgAIConfigStatus,
-        orgConfig: orgAISettings.orgAIConfig,
-        task: "short-text",
-      });
+      const orgAISettings = aiWorkSettings(await getOrgAISettings());
 
       const source = yield* Result.await(
         resultTx(safeDb, async (tx) => {
@@ -243,7 +238,7 @@ export const createSuggestSkillImprovements = (
           safeDb,
           serviceTier: "flex",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("organization"),
         },
         feature: "skills.suggest_improvements",
         modelTask: "short-text",
@@ -260,11 +255,13 @@ export const createSuggestSkillImprovements = (
               userId: user.id,
               dataClass: "customer",
               admission: configuredModelAdmission({ modelAdmission }),
-              deadlineMs: GENERATION_TIMEOUT_MS,
+              deadlineMs: SKILL_PROPOSAL_GENERATION_TIMEOUT_MS,
               maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
               task: "short-text",
               serviceTier: "flex",
               orgAIConfig: orgAISettings.orgAIConfig,
+              orgAIConfigStatus: orgAISettings.orgAIConfigStatus,
+              storedChat: null,
               managedAIResidency: orgAISettings.managedAIResidency,
               organizationId: session.activeOrganizationId,
               tenantWorkspaceIds: [],
@@ -287,7 +284,9 @@ export const createSuggestSkillImprovements = (
           ),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
-          return suggestionUnavailable(cause);
+          return cause instanceof ActionUnavailableError
+            ? cause
+            : suggestionUnavailable(cause);
         },
       });
       if (Result.isError(generation)) {
@@ -310,10 +309,10 @@ export const createSuggestSkillImprovements = (
         return Result.err(validated.error);
       }
       const markdown = validated.value;
-      const summary = buildSummary(generated.summary);
+      const summary = generated.summary.trim().slice(0, SUMMARY_MAX_CHARS);
 
       const created = yield* Result.await(
-        abortableTx(safeDb, async (tx) => {
+        resultTx(safeDb, async (tx) => {
           const [row] = await tx
             .insert(agentSkillProposals)
             .values({
@@ -345,15 +344,23 @@ export const createSuggestSkillImprovements = (
               source: "suggest_improvements",
             },
           });
-          return row;
+          const answer = {
+            id: row.id,
+            summary,
+            ranOn: ranOnOf(ranOn),
+          } satisfies OwnedResult<{ id: typeof row.id; summary: string }>;
+          const completed = await completeHandlerReceipt(tx, {
+            requestReceipt,
+            body: answer,
+          });
+          return completed.isErr() ? completed : Result.ok(answer);
         }),
       );
 
-      return Result.ok({
-        id: created.id,
-        summary,
-        ranOn: ranOnOf(ranOn),
-      } satisfies OwnedResult<{ id: typeof created.id; summary: string }>);
+      return Result.ok(created);
+    },
+    {
+      authorize: authorizeSkillWrite,
     },
   );
 
@@ -403,15 +410,6 @@ const validateSuggestedMarkdown = ({
     );
   }
   return Result.ok(markdown);
-};
-
-const buildSummary = (generated: string): string => {
-  const prefix = "Suggested improvements: ";
-  const trimmed = generated.trim();
-  const room = Math.max(0, SUMMARY_MAX_CHARS - prefix.length);
-  return trimmed.length === 0
-    ? "Suggested improvements to instructions."
-    : `${prefix}${trimmed.slice(0, room)}`;
 };
 
 const buildPrompt = ({

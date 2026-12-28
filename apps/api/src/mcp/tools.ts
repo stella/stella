@@ -7,6 +7,7 @@ import { Panic, panic, Result } from "better-result";
 import {
   AGENT_INPUT_REFUSAL_REASON,
   readFlatEntryAsBatch,
+  wordSchemaRefusal,
 } from "@stll/agent-input";
 import { DOCUMENT_VERSION_UPLOAD_CAPABILITY_IDS } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
@@ -34,6 +35,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
+import { admitAgentRunCall } from "@/api/mcp/agent-run-calls";
 import type { McpMode } from "@/api/mcp/constants";
 import {
   bindApprovedMcpAuditContext,
@@ -57,10 +59,10 @@ import {
 } from "@/api/mcp/gateway/list-tools";
 import {
   EXTERNAL_MCP_SCOPE,
+  type McpToolSession,
   modeAllowsGatewayTools,
   modeAllowsSkillTools,
   SKILL_TOOL_SCOPE,
-  type SkillToolSession,
 } from "@/api/mcp/gateway/mode-policy";
 import { hasGrantedScope } from "@/api/mcp/gateway/static-tool-visibility";
 import {
@@ -71,9 +73,12 @@ import {
 } from "@/api/mcp/input-normalization";
 import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { observeMcpToolCall } from "@/api/mcp/observe-tool-call";
-import type { BoundaryTool } from "@/api/mcp/opaque-cursor-markers";
 import {
-  getStaticMcpToolDefinition,
+  boundaryInputSchema,
+  type BoundaryTool,
+} from "@/api/mcp/opaque-cursor-markers";
+import {
+  getServedMcpToolDefinition,
   getStaticMcpToolHandler,
   type RegisteredMcpToolInput,
   type RegisteredMcpToolName,
@@ -105,6 +110,7 @@ import {
   searchIndexUnavailableResult,
   serializeToolResult,
   structuredErrorResult,
+  wordToolResponse,
 } from "@/api/mcp/tool-utils";
 import {
   authorizeMcpToolContext,
@@ -259,11 +265,6 @@ const confirmationGate = ({
       };
 };
 
-const undeclaredArgumentMessage = ({ key, suggestion }: UndeclaredArgument) =>
-  suggestion === undefined
-    ? `Unknown parameter: ${key}`
-    : `Unknown parameter: ${key} (did you mean ${suggestion}?)`;
-
 export const isDocumentsMcpCapabilityAllowed = (
   args: Record<string, unknown>,
 ): boolean => {
@@ -284,10 +285,10 @@ export const getMcpToolDefinition = async (
 export const getMcpToolRequiredScopesHint = (
   toolName: string,
   mode: McpMode = "default",
-  /** The caller's credential; without it, only the advanced surface serves skills. */
-  session: SkillToolSession = {},
+  /** The caller's credential; without it, the tools every client is served. */
+  session: McpToolSession = {},
 ): readonly ToolScope[] | undefined => {
-  const staticTool = getStaticMcpToolDefinition(toolName, mode);
+  const staticTool = getServedMcpToolDefinition(toolName, { mode, session });
   if (staticTool) {
     if (staticTool.additionalScopes === undefined) {
       return [staticTool.scope];
@@ -340,7 +341,10 @@ const isStaticToolCallable = ({
   mode: McpMode;
   toolName: string;
 }): boolean => {
-  const definition = getStaticMcpToolDefinition(toolName, mode);
+  const definition = getServedMcpToolDefinition(toolName, {
+    mode,
+    session: context,
+  });
   if (
     !definition ||
     !isMcpToolFeatureEnabled(definition.feature) ||
@@ -360,18 +364,59 @@ const isStaticToolCallable = ({
 
 type McpToolSurface = { context: McpRequestResources; mode: McpMode };
 
-const createSurfaceSerializer =
-  ({ context, mode }: McpToolSurface) =>
-  (
-    result: InternalToolResult,
-    outputContract?: RuntimeMcpToolOutputContract,
-    toolName?: string,
-  ): CallToolResult =>
-    serializeToolResult(
-      scopeToolResultToSurface(result, { mode, context }),
-      outputContract,
-      toolName,
-    );
+/** What can answer a call instead of the egress of its handler's result. */
+export type DispatchRefusal =
+  | "admission"
+  | "arguments"
+  | "authority"
+  | "confirmation"
+  | "failure"
+  | "feature"
+  | "reference"
+  | "unknownTool";
+
+type RefuseCall = (refusal: InternalToolErrorResult) => CallToolResult;
+
+/**
+ * The answers composed here, before or in place of a handler's. They hold
+ * fixed words and the call's own arguments, so they skip `finalizeToolEgress`;
+ * an answer that repeats anything a handler read belongs there instead.
+ */
+const createSurfaceRefusals = ({
+  context,
+  mode,
+}: McpToolSurface): Record<DispatchRefusal, RefuseCall> => {
+  const refuse: RefuseCall = (refusal) =>
+    serializeToolResult(scopeToolResultToSurface(refusal, { mode, context }));
+  return {
+    admission: refuse,
+    arguments: refuse,
+    authority: refuse,
+    confirmation: refuse,
+    failure: refuse,
+    feature: refuse,
+    reference: refuse,
+    unknownTool: refuse,
+  };
+};
+
+const serializeForSurface = (
+  result: InternalToolResult,
+  {
+    context,
+    mode,
+    outputContract,
+    toolName,
+  }: McpToolSurface & {
+    outputContract: RuntimeMcpToolOutputContract | undefined;
+    toolName: string;
+  },
+): CallToolResult =>
+  serializeToolResult(
+    scopeToolResultToSurface(result, { mode, context }),
+    outputContract,
+    toolName,
+  );
 
 const featureUnavailableToolResult = ({
   context,
@@ -380,7 +425,10 @@ const featureUnavailableToolResult = ({
   args,
 }: McpToolSurface & { toolName: string; args: Record<string, unknown> }):
   CallToolResult | undefined => {
-  const definition = getStaticMcpToolDefinition(toolName, mode);
+  const definition = getServedMcpToolDefinition(toolName, {
+    mode,
+    session: context,
+  });
   if (
     isMcpDescriptorFeatureEnabled({
       context,
@@ -393,13 +441,13 @@ const featureUnavailableToolResult = ({
       definition !== undefined &&
       !isMcpFeatureInputEnabled({ context, definition, args })
     ) {
-      return createSurfaceSerializer({ context, mode })(
+      return createSurfaceRefusals({ context, mode }).feature(
         notFoundResult("Not found"),
       );
     }
     return undefined;
   }
-  return createSurfaceSerializer({ context, mode })(
+  return createSurfaceRefusals({ context, mode }).unknownTool(
     structuredErrorResult({
       code: "unknown_tool",
       message: `Unknown tool: ${toolName}`,
@@ -432,7 +480,6 @@ const callGatewayTool = async ({
   toolName,
   dependencies,
 }: McpToolCallArgs): Promise<CallToolResult | undefined> => {
-  const serializeForSurface = createSurfaceSerializer({ context, mode });
   const gatewayResult = await (
     dependencies?.dispatchGatewayToolCall ?? dispatchGatewayToolCall
   )({
@@ -450,10 +497,12 @@ const callGatewayTool = async ({
     // violation answers with the same internal_error envelope.
     const serialized = Result.try({
       try: () =>
-        serializeForSurface(
-          gatewayResult.result,
-          resolveMcpToolOutputContract(toolName),
-        ),
+        serializeForSurface(gatewayResult.result, {
+          context,
+          mode,
+          outputContract: resolveMcpToolOutputContract(toolName),
+          toolName,
+        }),
       catch: (error) => error,
     });
     if (Result.isError(serialized)) {
@@ -531,33 +580,42 @@ const staticToolReferenceRefusal = async ({
 const undeclaredToolArgumentsResult = ({
   args,
   inputSchema,
-  toolName,
 }: {
   args: Record<string, unknown>;
   inputSchema: McpToolInputSchema;
-  toolName: string;
-}): InternalToolResult | undefined => {
+}): InternalToolErrorResult | undefined => {
   const unknownArgs = findUndeclaredArguments({ args, inputSchema });
   if (unknownArgs === undefined) {
     return undefined;
   }
-  const keys = unknownArgs.undeclared.map((entry) => entry.key);
+  const [first, ...rest] = unknownArgs.undeclared;
+  if (first === undefined) {
+    return undefined;
+  }
+  const worded = wordSchemaRefusal(inputSchema, [
+    {
+      path: first.key,
+      unknownKey: first.key,
+      parentPath: "",
+      reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+    },
+    ...rest.map((entry) => ({
+      path: entry.key,
+      unknownKey: entry.key,
+      parentPath: "",
+      reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+    })),
+  ]);
   return structuredErrorResult({
     code: "validation_error",
-    message: `Unknown parameter${keys.length === 1 ? "" : "s"}: ${keys.join(", ")}`,
-    issues: refusalIssues(
-      unknownArgs.undeclared.map((entry) => ({
-        path: entry.key,
-        message: undeclaredArgumentMessage(entry),
-        reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
-      })),
-    ),
-    hint: `Remove ${keys.map((key) => `'${key}'`).join(", ")}. ${toolName} accepts only: ${unknownArgs.declared.join(", ")}.`,
+    message: worded.message,
+    issues: worded.issues,
+    hint: worded.hint,
   });
 };
 
 type ToolArgumentsReading =
-  | { type: "refused"; result: InternalToolResult }
+  | { type: "refused"; result: InternalToolErrorResult }
   | { type: "read"; args: Record<string, unknown>; notes: readonly string[] };
 
 /**
@@ -589,7 +647,6 @@ const readToolArguments = ({
   const undeclared = undeclaredToolArgumentsResult({
     args: callArgs,
     inputSchema,
-    toolName,
   });
   if (undeclared !== undefined) {
     return { type: "refused", result: undeclared };
@@ -690,8 +747,11 @@ const dispatchCurrentMcpToolCall = async ({
   argumentRefusal?: ArgumentRefusal;
   singleRead?: McpDeprecatedSingleRead;
 }): Promise<CallToolResult> => {
-  const serializeForSurface = createSurfaceSerializer({ context, mode });
-  const staticTool = getStaticMcpToolDefinition(toolName, mode);
+  const refuse = createSurfaceRefusals({ context, mode });
+  const staticTool = getServedMcpToolDefinition(toolName, {
+    mode,
+    session: context,
+  });
   if (staticTool) {
     // Role and credential refusals are independent of the caller's enrolment.
     const toolRefusal = mcpToolAuthorityRefusal({
@@ -701,7 +761,7 @@ const dispatchCurrentMcpToolCall = async ({
       userEmail: context.userEmail,
     });
     if (toolRefusal !== null) {
-      return serializeForSurface(structuredErrorResult(toolRefusal));
+      return refuse.authority(structuredErrorResult(toolRefusal));
     }
   }
   const unavailableResult = featureUnavailableToolResult({
@@ -723,7 +783,7 @@ const dispatchCurrentMcpToolCall = async ({
   };
   if (!staticTool) {
     const gatewayResult = await callGatewayTool(gatewayCall);
-    return gatewayResult ?? serializeForSurface(unknownToolResult(toolName));
+    return gatewayResult ?? refuse.unknownTool(unknownToolResult(toolName));
   }
   const outputContract = resolveMcpToolOutputContract(toolName, mode);
   if (outputContract === undefined) {
@@ -732,14 +792,14 @@ const dispatchCurrentMcpToolCall = async ({
 
   const documentsRefusal = documentsCapabilityRefusal(mode, toolName, args);
   if (documentsRefusal !== undefined) {
-    return serializeForSurface(documentsRefusal);
+    return refuse.feature(documentsRefusal);
   }
 
   // Reject a gated-off tool even when the caller names it directly: the list
   // surface hides it, and this closes the guess-the-name bypass so the gate
   // holds on both the advertisement and the dispatch path.
   if (!isMcpToolFeatureEnabled(staticTool.feature)) {
-    return serializeForSurface(
+    return refuse.feature(
       structuredErrorResult({
         code: "feature_disabled",
         message: FEATURE_DISABLED_MESSAGE,
@@ -749,11 +809,11 @@ const dispatchCurrentMcpToolCall = async ({
   }
 
   if (argumentRefusal !== undefined) {
-    return serializeForSurface(argumentRefusal);
+    return refuse.arguments(argumentRefusal);
   }
   const read = readToolArguments({ args, tool: staticTool, toolName });
   if (read.type === "refused") {
-    return serializeForSurface(read.result);
+    return refuse.arguments(read.result);
   }
   const { args: normalizedArgs, notes: inputNotes } = read;
   const authorization = authorizeMcpToolContext({
@@ -764,12 +824,12 @@ const dispatchCurrentMcpToolCall = async ({
     toolName,
   });
   if (!authorization.authorized) {
-    return serializeForSurface(structuredErrorResult(authorization.refusal));
+    return refuse.authority(structuredErrorResult(authorization.refusal));
   }
   const authorizedContext = authorization.context;
   const handler = getStaticMcpToolHandler(toolName, mode);
   if (!handler) {
-    return serializeForSurface(unknownToolResult(toolName));
+    return refuse.unknownTool(unknownToolResult(toolName));
   }
 
   return await runToolHandlerCall({
@@ -796,7 +856,7 @@ const dispatchCurrentMcpToolCall = async ({
             toolName,
           });
           if (referenceRefusal !== null) {
-            return serializeForSurface(referenceRefusal);
+            return refuse.reference(referenceRefusal);
           }
 
           const gate = confirmationGate({
@@ -806,22 +866,35 @@ const dispatchCurrentMcpToolCall = async ({
             toolName,
           });
           if (gate.type === "refused") {
-            return serializeForSurface(gate.refusal);
+            return refuse.confirmation(gate.refusal);
+          }
+          const admission = await admitAgentRunCall({
+            args,
+            context: authorizedContext,
+            definition: staticTool,
+          });
+          if (admission.type === "refused") {
+            return refuse.admission(admission.refusal);
           }
           const executionContext =
             gate.approval === "confirmed"
-              ? bindApprovedMcpAuditContext(authorizedContext)
-              : authorizedContext;
-          const response = await runToolWithRealtime({
-            args: normalizedArgs,
-            context: executionContext,
-            handler,
-            toolName,
-          });
+              ? bindApprovedMcpAuditContext(admission.context)
+              : admission.context;
+          const response = wordToolResponse(
+            await runToolWithRealtime({
+              args: normalizedArgs,
+              context: executionContext,
+              handler,
+              toolName,
+            }),
+            boundaryInputSchema(staticTool),
+          );
           const finalized = await finalizeToolEgress(
             {
               context: executionContext,
               mode,
+              exposure: staticTool.anonymized.exposure,
+              args: normalizedArgs,
               response,
               outputSchema: outputContract.outputSchemaSource,
             },
@@ -839,7 +912,12 @@ const dispatchCurrentMcpToolCall = async ({
           return withInputNotes(
             withDeprecatedOutputAliases(
               toolName,
-              serializeForSurface(finalized, outputContract, toolName),
+              serializeForSurface(finalized, {
+                context,
+                mode,
+                outputContract,
+                toolName,
+              }),
               singleRead,
             ),
             inputNotes,
@@ -897,18 +975,16 @@ const internalErrorResult = ({
     Panic.is(error) && McpOutputContractError.is(error.cause)
       ? error.cause
       : undefined;
+  const refuse = createSurfaceRefusals({ context, mode });
   if (ActionAdmissionError.is(error)) {
-    return serializeToolResult(
-      scopeToolResultToSurface(
-        structuredErrorResult(actionAdmissionRefusal(error)),
-        { mode, context },
-      ),
+    return refuse.admission(
+      structuredErrorResult(actionAdmissionRefusal(error)),
     );
   }
   // A read the request's budget ended is a timeout, not the index being
   // unavailable, whatever the read was waiting on.
   if (publicReadTimeoutError(error) !== null) {
-    return serializeToolResult(
+    return refuse.failure(
       internalFailureResult(error, "mcp.internalErrorResult"),
     );
   }
@@ -917,16 +993,12 @@ const internalErrorResult = ({
     const refusal = isSearchIndexUnavailableBody(error)
       ? searchIndexUnavailableEnvelope()
       : searchIndexUnavailableResult(error);
-    return serializeToolResult(
-      scopeToolResultToSurface(refusal, { mode, context }),
-    );
+    return refuse.failure(refusal);
   }
   const timeout =
     toolName === "search_case_law" ? caseLawSearchTimeoutResult(error) : null;
   if (timeout !== null) {
-    return serializeToolResult(
-      scopeToolResultToSurface(timeout, { mode, context }),
-    );
+    return refuse.failure(timeout);
   }
   if (contractViolation !== undefined) {
     observeFailure(contractViolation, {
@@ -942,15 +1014,12 @@ const internalErrorResult = ({
       }),
     );
   }
-  return serializeToolResult(
-    scopeToolResultToSurface(
-      structuredErrorResult({
-        code: "internal_error",
-        message: "Tool execution failed",
-        hint: MCP_INTERNAL_ERROR_HINT,
-      }),
-      { mode, context },
-    ),
+  return refuse.failure(
+    structuredErrorResult({
+      code: "internal_error",
+      message: "Tool execution failed",
+      hint: MCP_INTERNAL_ERROR_HINT,
+    }),
   );
 };
 

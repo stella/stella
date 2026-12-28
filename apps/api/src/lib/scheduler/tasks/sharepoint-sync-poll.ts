@@ -26,6 +26,11 @@ import {
   withAggregateTransaction,
   withSkipLockedBatch,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  LINK_REVISION_COLUMNS,
+  type LinkRevision,
+  linksAtRevisions,
+} from "@/api/lib/db/sharepoint-link-revision";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -69,7 +74,8 @@ const RETRY_DOUBLINGS_MAX = Math.ceil(
 );
 
 type ClaimedLink = {
-  id: SafeId<"sharepointFileLink">;
+  /** The link as the claim left it. */
+  revision: LinkRevision;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
   syncUserId: SafeId<"user">;
@@ -183,7 +189,7 @@ const claimDueLinks = async (
         return [];
       }
       // audit: skip - schedules the link's next check; what the check finds is audited
-      await tx
+      const claimed = await tx
         .update(sharepointFileLinks)
         .set({
           nextCheckAt: new Date(
@@ -195,9 +201,12 @@ const claimDueLinks = async (
             sharepointFileLinks.id,
             due.map(({ id }) => id),
           ),
-        );
+        )
+        .returning(LINK_REVISION_COLUMNS);
+      const revisions = new Map(claimed.map((link) => [link.id, link]));
       return due.map((link) => ({
-        id: link.id,
+        revision:
+          revisions.get(link.id) ?? panic("A claim updates every due link"),
         organizationId: brandPersistedOrganizationId(link.organizationId),
         workspaceId: brandPersistedWorkspaceId(link.workspaceId),
         syncUserId: brandPersistedUserId(
@@ -242,8 +251,10 @@ const deferMember = async ({
  * Schedules the checked links' next check: a link the check could not read,
  * or held off for its member, waits twice as long as after its last such
  * check, up to {@link SHAREPOINT_SYNC_POLL.retryMaxMs}; a link it read keeps
- * the claim's one interval and its count starts over. One statement per
- * member's group.
+ * the claim's one interval and its count starts over. A link written since
+ * the check last read or wrote it (its member asked for a check meanwhile,
+ * or a push or an import moved it) keeps the newer record and is due when the
+ * claim or that write said. One statement per member's group.
  */
 const scheduleNextChecks = async ({
   db,
@@ -262,7 +273,12 @@ const scheduleNextChecks = async ({
     return;
   }
   const isMissed =
-    missed.length === 0 ? sql`false` : inArray(sharepointFileLinks.id, missed);
+    missed.length === 0
+      ? sql`false`
+      : inArray(
+          sharepointFileLinks.id,
+          missed.map(({ id }) => id),
+        );
   const failures = sharepointFileLinks.checkFailures;
   const waitMs = sql`least(
     ${SHAREPOINT_SYNC_POLL.intervalMs}::double precision
@@ -281,7 +297,7 @@ const scheduleNextChecks = async ({
       })
       .where(
         and(
-          inArray(sharepointFileLinks.id, [...missed, ...checked]),
+          linksAtRevisions([...missed, ...checked]),
           // A link made a snapshot, or handed to another member, since the
           // claim is not this check's to schedule.
           eq(sharepointFileLinks.mode, SHAREPOINT_FILE_LINK_MODE.synced),
@@ -296,7 +312,7 @@ type CheckGroup = {
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
-  linkIds: SafeId<"sharepointFileLink">[];
+  links: LinkRevision[];
 };
 
 /** One group per member and matter, in claim order. */
@@ -310,10 +326,10 @@ const groupClaimed = (claimed: readonly ClaimedLink[]): CheckGroup[] => {
         organizationId: link.organizationId,
         workspaceId: link.workspaceId,
         userId: link.syncUserId,
-        linkIds: [link.id],
+        links: [link.revision],
       });
     } else {
-      group.linkIds.push(link.id);
+      group.links.push(link.revision);
     }
   }
   return [...groups.values()];
@@ -377,7 +393,7 @@ const checkGroup = async ({
     async () =>
       await checkMemberLinks({
         actor,
-        linkIds: group.linkIds,
+        links: group.links,
         now,
         execution,
         pullBudget,
@@ -410,11 +426,11 @@ const checkGroup = async ({
     await scheduleNextChecks({
       db,
       userId: group.userId,
-      results: { checked: [], failed: [...group.linkIds], paused: [] },
+      results: { checked: [], failed: [...group.links], paused: [] },
       now,
     });
     return {
-      tally: { ...empty, failed: group.linkIds.length },
+      tally: { ...empty, failed: group.links.length },
       end: LINK_CHECK_END.done,
     };
   }

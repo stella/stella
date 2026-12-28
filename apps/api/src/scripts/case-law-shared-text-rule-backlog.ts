@@ -48,6 +48,7 @@ const target = {
   [rule]: proposedVersion,
 };
 const { rootDb } = await openCaseLawReadOnlySession({
+  reads: "interactive",
   boundedRead: {
     laneWaitMs: 2000,
     statementTimeoutMs: 5000,

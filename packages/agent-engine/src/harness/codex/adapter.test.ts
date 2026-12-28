@@ -39,7 +39,9 @@ import * as v from "valibot";
 
 import { createDetached } from "@stll/errors";
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { waitFor } from "@stll/test-kit";
 
+import { backgroundTasksReach } from "../../../scripts/background-count";
 import {
   FAKE_CODEX_VERSION,
   FAKE_COMPLETION_VERSION,
@@ -49,8 +51,11 @@ import {
   FAKE_FUTURE_RESET,
   FAKE_LONG_COMMAND,
   FAKE_MCP_CALL,
+  FAKE_NESTED_THREAD_ID,
   FAKE_PRIVATE_TEXT,
   FAKE_RESUMED_THREAD_ID,
+  FAKE_SUBAGENT_REQUESTS,
+  FAKE_SUBAGENT_THREAD_ID,
   FAKE_TEXT_ONLY_MODEL,
   FAKE_THREAD_ID,
   type FakeScenario,
@@ -65,6 +70,16 @@ import {
   FAKE_STELLA_SERVER,
   FAKE_STELLA_STEPS,
 } from "../../../scripts/fake-stella-turn";
+import { createHeldDeadlines } from "../../../scripts/held-deadlines";
+import {
+  codexEnvironment,
+  codexOnPath as codex,
+  codexRequired,
+  installedForTests,
+  LOCAL_MODEL,
+  runCodex,
+  writeLocalCodexConfig,
+} from "../../../scripts/real-codex";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import {
@@ -83,6 +98,7 @@ import {
   CODEX_NOTIFICATIONS,
   CODEX_SERVER_REQUESTS,
   InitializeResponseSchema,
+  METHOD_NOT_FOUND,
   ThreadResponseSchema,
 } from "./protocol";
 import { CODEX_APPROVAL_MODES, openThread } from "./thread";
@@ -129,11 +145,13 @@ const capacityRetryRecording = () => {
 
 const FAST_CAPACITY_RETRY = capacityRetryRecording().capacityRetry;
 
+const REQUEST_TIMEOUT_MS = 10_000;
+const STARTUP_REQUEST_TIMEOUT_MS = 20_000;
+
 const harnessFor = (
   scenario: FakeScenario,
   capacityRetry = FAST_CAPACITY_RETRY,
   environment: Readonly<Record<string, string>> = {},
-  requestTimeoutMs = 10_000,
 ) => {
   const root = mkdtempSync(path.join(tmpdir(), "stella-codex-adapter-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -142,6 +160,7 @@ const harnessFor = (
   const logPath = path.join(root, "fake.log");
   mkdirSync(codexHome);
   mkdirSync(workspaceDir);
+  const deadlines = createHeldDeadlines();
   const adapter = createCodexHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_SERVER, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
@@ -154,7 +173,9 @@ const harnessFor = (
     },
     clientVersion: "0.0.1",
     gracePeriodMs: 1000,
-    requestTimeoutMs,
+    requestTimeoutMs: REQUEST_TIMEOUT_MS,
+    startupRequestTimeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
+    scheduleRequestTimeout: deadlines.schedule,
     capacityRetry,
     onBackgroundError: (error) => {
       backgroundErrors.push(error);
@@ -173,6 +194,13 @@ const harnessFor = (
       const entry: { received?: ReceivedMessage } = JSON.parse(line);
       return entry.received === undefined ? [] : [entry.received];
     });
+  /** See `createHeldDeadlines`. */
+  const missDeadline = async (request: string, timesRead: number) =>
+    await deadlines.miss(request, timesRead, () =>
+      received().flatMap(({ id, method }) =>
+        id === undefined || method === undefined ? [] : [method],
+      ),
+    );
   const startup = () => {
     const first: {
       startup: {
@@ -197,6 +225,7 @@ const harnessFor = (
     workspaceDir,
     logPath,
     received,
+    missDeadline,
     startup,
     launches,
   };
@@ -340,12 +369,31 @@ describe("Codex adapter over a stdio app-server", () => {
     },
   );
 
+  // timeout: six launches of the fake, each a real process.
   test("a start too slow for its deadline is tried once more, and the turn runs", async () => {
-    for (const scenario of ["slow_first_start", "slow_first_thread"] as const) {
-      const harness = harnessFor(scenario, FAST_CAPACITY_RETRY, {}, 2000);
-      const started = await harness.adapter.startTurn(
+    for (const { scenario, unanswered, timeoutMs } of [
+      {
+        scenario: "slow_first_start",
+        unanswered: "initialize",
+        timeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
+      },
+      {
+        scenario: "slow_first_account",
+        unanswered: "account/read",
+        timeoutMs: REQUEST_TIMEOUT_MS,
+      },
+      {
+        scenario: "slow_first_thread",
+        unanswered: "thread/start",
+        timeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
+      },
+    ] as const) {
+      const harness = harnessFor(scenario);
+      const starting = harness.adapter.startTurn(
         turnInput(harness.workspaceDir),
       );
+      expect(await harness.missDeadline(unanswered, 1)).toBe(timeoutMs);
+      const started = await starting;
       if (Result.isError(started)) {
         throw started.error;
       }
@@ -358,7 +406,7 @@ describe("Codex adapter over a stdio app-server", () => {
         harness.received().filter(({ method }) => method === "turn/start"),
       ).toHaveLength(1);
     }
-  });
+  }, 30_000);
 
   test("runs with the stella-owned CODEX_HOME in the workspace and sends the MCP bearer only over stdio", async () => {
     const { events, received, startup, codexHome, workspaceDir } =
@@ -1416,6 +1464,7 @@ describe("Codex adapter over a stdio app-server", () => {
     ).toEqual({
       threadId: FAKE_THREAD_ID,
       expectedTurnId: "turn-1",
+      clientUserMessageId: inputId,
       input: [
         { type: "text", text: "Also check the annex.", text_elements: [] },
       ],
@@ -1426,7 +1475,11 @@ describe("Codex adapter over a stdio app-server", () => {
       inputId,
       status: "accepted",
     });
-    // What the turn did after it took the message follows the settlement.
+    // What the turn did before it took the message precedes the settlement,
+    // and what it did after follows it.
+    expect(
+      events.findIndex(({ type }) => type === "tool.completed"),
+    ).toBeLessThan(settled);
     expect(
       events.findIndex(
         (event) =>
@@ -1459,6 +1512,113 @@ describe("Codex adapter over a stdio app-server", () => {
       { type: "input.settled", inputId, status: "accepted" },
     ]);
     expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  /** Runs a scenario steered at its first word; the text and steers it told. */
+  const runSteeredAtFirstWord = async (scenario: FakeScenario) => {
+    const inputId = crypto.randomUUID();
+    const { events } = await run(scenario, {
+      onEvent: async (event, turn) => {
+        if (event.type === "text.delta") {
+          await turn.steer({ inputId, text: "Only the garage." });
+        }
+      },
+    });
+    return {
+      events,
+      told: events.flatMap((event) => {
+        if (event.type === "text.delta") {
+          return [`${event.messageId} writes ${event.delta}`];
+        }
+        if (event.type === "text.completed") {
+          return [`${event.messageId} ended: ${event.text}`];
+        }
+        return event.type === "input.settled" && event.inputId === inputId
+          ? [`message ${event.status}`]
+          : [];
+      }),
+    };
+  };
+
+  test("a reply Codex leaves for a steer ends with the words it wrote, before the message", async () => {
+    const { events, told } = await runSteeredAtFirstWord("steered_mid_message");
+    expect(told).toEqual([
+      "m-1 writes Reading ",
+      "m-1 writes every lea",
+      "m-1 ended: Reading every lea",
+      "message accepted",
+      "m-2 writes Only",
+      "m-2 ended: Only the garage.",
+    ]);
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("a reply that ends before Codex reads the steer is told once, whole, before the message", async () => {
+    const { told } = await runSteeredAtFirstWord("steered_as_message_ends");
+    expect(told).toEqual([
+      "m-1 writes Reading ",
+      "m-1 writes every lease.",
+      "m-1 ended: Reading every lease.",
+      "message accepted",
+      "m-2 ended: Only the garage.",
+    ]);
+  });
+
+  test("a steer the turn ends without reading settles rejected, so the message is still to be sent", async () => {
+    const inputId = crypto.randomUUID();
+    const { events } = await run("steer_never_read", {
+      onEvent: async (event, turn) => {
+        if (event.type === "tool.started") {
+          await turn.steer({ inputId, text: "Also check the annex." });
+        }
+      },
+    });
+    expect(events.slice(-2)).toEqual([
+      { type: "input.settled", inputId, status: "rejected" },
+      { type: "turn.interrupted" },
+    ]);
+  });
+
+  test("a turn at capacity after a steer ended the reply it was writing continues", async () => {
+    const { events, told } = await runSteeredAtFirstWord(
+      "capacity_after_steer",
+    );
+    expect(told).toEqual([
+      "m-1 writes Reading ",
+      "m-1 writes every lea",
+      "m-1 ended: Reading every lea",
+      "message accepted",
+      "m-r ended: Only the garage.",
+    ]);
+    expect(events).toContainEqual({
+      type: "notice",
+      notice: { kind: "retrying", attempt: 1, maxAttempts: 5 },
+    });
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("a steer the model's capacity ended the turn without reading is handed back before the turn continues", async () => {
+    const inputId = crypto.randomUUID();
+    const { events } = await run("capacity_before_steer_is_read", {
+      onEvent: async (event, turn) => {
+        if (event.type === "tool.started") {
+          await turn.steer({ inputId, text: "Also check the annex." });
+        }
+      },
+    });
+    expect(events.slice(-4)).toEqual([
+      { type: "input.settled", inputId, status: "rejected" },
+      {
+        type: "notice",
+        notice: { kind: "retrying", attempt: 1, maxAttempts: 5 },
+      },
+      {
+        type: "text.completed",
+        messageId: "m-r",
+        text: "Every lease is read.",
+      },
+      expect.objectContaining({ type: "turn.completed" }),
+    ]);
   });
 
   test("a steer the server refuses settles rejected and the turn goes on", async () => {
@@ -2432,6 +2592,32 @@ describe("Codex items as chat parts", () => {
     );
   });
 
+  test("a turn summary cannot replay a question, tool or progress report as an answer", async () => {
+    const { events } = await run("summary_no_answer");
+    expect(events.map((event) => event.type)).toEqual([
+      "session.started",
+      "turn.completed",
+    ]);
+  });
+  for (const scenario of [
+    "summary_only",
+    "summary_repeated",
+    "summary_partial",
+    "summary_mixed",
+    "summary_unphased",
+  ] as const) {
+    test(`the turn summary delivers the answer exactly once (${scenario})`, async () => {
+      const { events } = await run(scenario);
+      expect(terminal(events)?.type).toBe("turn.completed");
+      const messages = storedMessages(await localChunks(events));
+      expect(
+        messages.flatMap(({ parts }) =>
+          parts.flatMap((part) => (part.type === "text" ? [part.content] : [])),
+        ),
+      ).toEqual(["The lease expires in May."]);
+    });
+  }
+
   test("the answer's markdown reaches the stored text unchanged", async () => {
     const { events } = await run("stella_tools");
     const parts = storedMessages(await localChunks(events)).flatMap(
@@ -2986,6 +3172,153 @@ describe("Codex background terminals after a turn", () => {
   });
 });
 
+describe("Codex subagents after a turn", () => {
+  const released = async (turn: HarnessTurn) => {
+    const collected = collect(turn);
+    await collected.done;
+    expect(terminal(collected.events)).toMatchObject({
+      type: "turn.completed",
+    });
+    return await turn.release();
+  };
+
+  const keptBy = async (scenario: FakeScenario) => {
+    const started = await start(scenario);
+    const live =
+      (await released(started.turn)) ??
+      panic("The turn did not keep its process.");
+    onTestFinished(async () => {
+      await live.end();
+    });
+    const nextTurn = async (
+      session = live,
+      overrides: Partial<HarnessTurnInput> = {},
+    ) =>
+      await started.adapter.startTurn(
+        turnInput(started.workspaceDir, {
+          threadId: session.sessionId,
+          continuation: { type: "live", session },
+          ...overrides,
+        }),
+      );
+    return { ...started, live, nextTurn };
+  };
+
+  test.each([
+    "subagent_outlives_turn",
+    "subagent_activity_outlives_turn",
+  ] as const)(
+    "%s: the process stays until a turn has read the report",
+    async (scenario) => {
+      const { live, nextTurn, launches, received } = await keptBy(scenario);
+      await backgroundTasksReach(live, 0);
+      expect(live.status).toBe("open");
+
+      const unread = await released((await nextTurn()).unwrap());
+      if (unread === null) {
+        panic("The report was given up before a turn read it.");
+      }
+      expect(unread.backgroundTasks).toBe(0);
+      expect(await released((await nextTurn(unread)).unwrap())).toBeNull();
+
+      expect(launches()).toBe(1);
+      expect(received().map(({ method }) => method)).not.toContain(
+        "thread/resume",
+      );
+    },
+  );
+
+  test("a report that comes while the turn ends still waits for the next turn", async () => {
+    const { live } = await keptBy("subagent_ends_with_turn");
+    await backgroundTasksReach(live, 0);
+    expect(live.status).toBe("open");
+  });
+
+  test("a report its own turn read keeps nothing", async () => {
+    const { turn } = await start("subagent_report_read");
+    expect(await released(turn)).toBeNull();
+  });
+
+  test("what a subagent asks for with no turn to answer is refused", async () => {
+    const { live, received } = await keptBy("subagent_asks_past_turn");
+    const answers = () =>
+      received().filter(({ method, id }) =>
+        method === undefined
+          ? Object.values<unknown>(FAKE_SUBAGENT_REQUESTS).includes(id)
+          : false,
+      );
+    await waitFor(() => (answers().length === 3 ? true : undefined), {
+      description: "an answer to each of the subagent's requests",
+    });
+    for (const id of Object.values(FAKE_SUBAGENT_REQUESTS)) {
+      expect(answers()).toContainEqual(
+        expect.objectContaining({
+          id,
+          error: expect.objectContaining({ code: METHOD_NOT_FOUND }),
+        }),
+      );
+    }
+    // The refusals are the subagent's to work with; it goes on.
+    expect(live.backgroundTasks).toBe(1);
+  });
+
+  test("a subagent's own subagent counts, and ending the process ends both", async () => {
+    const { live, received } = await keptBy("nested_subagent_outlives_turn");
+    expect(live.backgroundTasks).toBe(1);
+    await live.end();
+    const threadsOf = (wanted: string) =>
+      received().flatMap(({ method, params }) =>
+        method === wanted
+          ? [v.parse(v.object({ threadId: v.string() }), params).threadId]
+          : [],
+      );
+    expect(threadsOf("turn/interrupt")).toEqual([FAKE_NESTED_THREAD_ID]);
+    expect(new Set(threadsOf("thread/backgroundTerminals/clean"))).toEqual(
+      new Set([FAKE_THREAD_ID, FAKE_SUBAGENT_THREAD_ID, FAKE_NESTED_THREAD_ID]),
+    );
+  });
+
+  const interrupts = (received: { method?: string }[]) =>
+    received.filter(({ method }) => method === "turn/interrupt").length;
+
+  test("a turn the main thread starts itself is interrupted, and the next turn runs after it", async () => {
+    const { nextTurn, received, launches } = await keptBy("own_turn_ends");
+    await waitFor(() => (interrupts(received()) === 1 ? true : undefined), {
+      description: "the interrupt of the thread's own turn",
+    });
+    expect(await released((await nextTurn()).unwrap())).toBeNull();
+    expect(launches()).toBe(1);
+  });
+
+  test("one it starts while the next turn's images are prepared holds that turn back too", async () => {
+    const { live, nextTurn, received } = await keptBy(
+      "own_turn_during_model_list",
+    );
+    await backgroundTasksReach(live, 0);
+    const next = await nextTurn(live, {
+      inputFiles: [
+        { type: "image", mediaType: "image/png", base64: "iVBORw0K" },
+      ],
+    });
+    expect(Result.isError(next)).toBe(true);
+    expect(interrupts(received())).toBe(1);
+    expect(
+      received().filter(({ method }) => method === "turn/start"),
+    ).toHaveLength(1);
+  });
+
+  test("no turn starts beside one of the main thread's own that goes on", async () => {
+    const { nextTurn, received } = await keptBy("own_turn_goes_on");
+    await waitFor(() => (interrupts(received()) === 1 ? true : undefined), {
+      description: "the interrupt of the thread's own turn",
+    });
+    expect(Result.isError(await nextTurn())).toBe(true);
+    expect(
+      received().filter(({ method }) => method === "turn/start"),
+    ).toHaveLength(1);
+  });
+});
+
 /**
  * Checks against a real `codex` CLI when one is installed. Nothing here
  * signs in or reaches a model provider: the handshake is `initialize` only,
@@ -2997,29 +3330,23 @@ describe("Codex background terminals after a turn", () => {
  * says so in `STELLA_REAL_HARNESS_CLIS`, which makes the suite required.
  */
 
-const codex = Bun.which("codex");
-
 const PINS_PATH = path.join(
   import.meta.dir,
   "../../../../../apps/desktop/src-tauri/harness/pins.json",
 );
-const installedForTests = process.env["STELLA_REAL_HARNESS_CLIS"] ?? "";
 
-describe.skipIf(!installedForTests.includes("codex@"))(
-  "the codex CLI CI installed",
-  () => {
-    test("is on PATH at the pinned version, so the installed-CLI suite runs", async () => {
-      const pins = v.parse(
-        v.looseObject({ codex: v.string() }),
-        await Bun.file(PINS_PATH).json(),
-      );
-      expect(installedForTests).toContain(`codex@${pins.codex}`);
-      expect(codex).not.toBeNull();
-      const version = Bun.spawnSync([codex ?? "", "--version"]);
-      expect(version.stdout.toString().trim()).toBe(`codex-cli ${pins.codex}`);
-    });
-  },
-);
+describe.skipIf(!codexRequired)("the codex CLI CI installed", () => {
+  test("is on PATH at the pinned version, so the installed-CLI suite runs", async () => {
+    const pins = v.parse(
+      v.looseObject({ codex: v.string() }),
+      await Bun.file(PINS_PATH).json(),
+    );
+    expect(installedForTests).toContain(`codex@${pins.codex}`);
+    expect(codex).not.toBeNull();
+    const version = runCodex("--version");
+    expect(version.stdout.toString().trim()).toBe(`codex-cli ${pins.codex}`);
+  });
+});
 
 /** Client methods the adapter calls. */
 const CLIENT_METHODS = [
@@ -3492,11 +3819,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       }),
       deadlines: { requestMs: 30_000, terminateMs: 5000 },
       cwd: root,
-      env: {
-        PATH: process.env["PATH"] ?? "",
-        HOME: process.env["HOME"] ?? "",
-        CODEX_HOME: codexHome,
-      },
+      env: codexEnvironment({ home: root, codexHome }),
       handlers: {
         notification: () => undefined,
         request: () => undefined,
@@ -3523,13 +3846,12 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
 
   test("the protocol still has every method, item kind and decision the adapter relies on", async () => {
     const out = path.join(root, "schema");
-    const generated = Bun.spawnSync([
-      codex ?? "",
+    const generated = runCodex(
       "app-server",
       "generate-json-schema",
       "--out",
       out,
-    ]);
+    );
     expect(generated.exitCode).toBe(0);
 
     const serverRequests = await methodsIn(out, "ServerRequest.json");
@@ -3549,14 +3871,13 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       expect(clientMethods.has(method)).toBe(true);
     }
     const experimentalOut = path.join(root, "experimental-schema");
-    const experimental = Bun.spawnSync([
-      codex ?? "",
+    const experimental = runCodex(
       "app-server",
       "generate-json-schema",
       "--experimental",
       "--out",
       experimentalOut,
-    ]);
+    );
     expect(experimental.exitCode).toBe(0);
     const experimentalMethods = new Set(
       await methodsIn(experimentalOut, "ClientRequest.json"),
@@ -3651,17 +3972,9 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
     const workspaceDir = path.join(root, "interrupt-workspace");
     mkdirSync(codexHome);
     mkdirSync(workspaceDir);
-    writeFileSync(
-      path.join(codexHome, "config.toml"),
-      [
-        'model = "stella-stub"',
-        'model_provider = "stub"',
-        "[model_providers.stub]",
-        'name = "stub"',
-        `base_url = "http://127.0.0.1:${String(provider.port)}/v1"`,
-        'wire_api = "responses"',
-        "requires_openai_auth = false",
-      ].join("\n"),
+    writeLocalCodexConfig(
+      codexHome,
+      `http://127.0.0.1:${String(provider.port)}/v1`,
     );
     const session = new CodexTurnSession({
       workspaceDir: "/tmp/chat",
@@ -3695,15 +4008,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         }),
         deadlines: { requestMs: 30_000, terminateMs: 5000 },
         cwd: workspaceDir,
-        env: {
-          PATH: process.env["PATH"] ?? "",
-          HOME: root,
-          CODEX_HOME: codexHome,
-          // Any host but the local provider is refused.
-          HTTPS_PROXY: "http://127.0.0.1:9",
-          HTTP_PROXY: "http://127.0.0.1:9",
-          NO_PROXY: "127.0.0.1,localhost",
-        },
+        env: codexEnvironment({ home: root, codexHome }),
         handlers: {
           ...session.handlers,
           notification: (method, params) => {
@@ -3761,7 +4066,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       const cacheDir = path.join(root, "interrupt-cache");
       mkdirSync(cacheDir);
       const input = turnInput(workspaceDir, {
-        model: "stella-stub",
+        model: LOCAL_MODEL,
         cacheDir,
         unreadablePaths: [root],
         mcp: {
@@ -3884,17 +4189,9 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
     const workspaceDir = path.join(root, "mismatch-workspace");
     mkdirSync(codexHome);
     mkdirSync(workspaceDir);
-    writeFileSync(
-      path.join(codexHome, "config.toml"),
-      [
-        'model = "stella-stub"',
-        'model_provider = "stub"',
-        "[model_providers.stub]",
-        'name = "stub"',
-        `base_url = "http://127.0.0.1:${String(provider.port)}/v1"`,
-        'wire_api = "responses"',
-        "requires_openai_auth = false",
-      ].join("\n"),
+    writeLocalCodexConfig(
+      codexHome,
+      `http://127.0.0.1:${String(provider.port)}/v1`,
     );
     const turnStartedSignal = Promise.withResolvers<undefined>();
     const started = startAppServer({
@@ -3905,14 +4202,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       }),
       deadlines: { requestMs: 30_000, terminateMs: 5000 },
       cwd: workspaceDir,
-      env: {
-        PATH: process.env["PATH"] ?? "",
-        HOME: process.env["HOME"] ?? "",
-        CODEX_HOME: codexHome,
-        HTTPS_PROXY: "http://127.0.0.1:9",
-        HTTP_PROXY: "http://127.0.0.1:9",
-        NO_PROXY: "127.0.0.1,localhost",
-      },
+      env: codexEnvironment({ home: root, codexHome }),
       handlers: {
         notification: (method) => {
           if (method === "turn/started") {

@@ -17,7 +17,12 @@ import type { CitationStyleId } from "./citation-style";
 import { italic, joinPresent } from "./citation-text";
 import type { CitationPart } from "./citation-text";
 import { czechDate, englishDate } from "./decision-citation";
-import { formatNationalStatute } from "./national-statute";
+import {
+  formatGazetteAct,
+  formatNationalStatute,
+  gazetteCountryOf,
+} from "./national-statute";
+import type { GazetteCountry } from "./national-statute";
 
 /** An act cited without a day is cited as such, and says no more than that. */
 const UNDATED = "an act may be cited without a day";
@@ -30,44 +35,39 @@ type StatuteCitation = {
   style: CitationStyleId;
 };
 
-const CZECH_KINDS_GENITIVE = {
-  act: "zákona",
-  "constitutional-act": "ústavního zákona",
-  decree: "vyhlášky",
-  "government-regulation": "nařízení vlády",
-} as const satisfies Record<StatuteKind, string>;
-
-const CZECH_KINDS = {
-  act: "zákon",
-  "constitutional-act": "ústavní zákon",
-  decree: "vyhláška",
-  "government-regulation": "nařízení vlády",
-} as const satisfies Record<StatuteKind, string>;
+const KIND_NAMES = {
+  CZ: {
+    act: "zákon",
+    "constitutional-act": "ústavní zákon",
+    decree: "vyhláška",
+    "government-regulation": "nařízení vlády",
+  },
+  SK: {
+    act: "zákon",
+    "constitutional-act": "ústavný zákon",
+    decree: "vyhláška",
+    "government-regulation": "nariadenie vlády",
+  },
+} as const satisfies Record<GazetteCountry, Record<StatuteKind, string>>;
 
 /** "§ 2913 odst. 1 zákona č. 89/2012 Sb., občanský zákoník". */
-const czechStatute = ({
-  gaps,
-  note,
-  pinpoint,
-  source,
-}: StatuteCitation): string => {
+const gazetteStatute = (
+  { gaps, note, pinpoint, source }: StatuteCitation,
+  country: GazetteCountry,
+): string => {
   const kind = gaps.require(source.kind, "act-kind");
   const number = gaps.require(source.number, "act-number");
-  const kinds = pinpoint === null ? CZECH_KINDS : CZECH_KINDS_GENITIVE;
-  const act = joinPresent(
-    [
-      pinpoint?.label ?? null,
-      kind === null ? null : kinds[kind],
-      number === null ? null : `č. ${number}`,
-    ],
-    " ",
+  return formatGazetteAct(
+    {
+      asOf: gaps.allow(source.asOf, UNDATED),
+      kind: kind === null ? null : KIND_NAMES[country][kind],
+      // The number identifies the act; its name is said once, in the first note.
+      name: note.type === "first" || number === null ? source.title : null,
+      number,
+      provision: pinpoint?.label ?? null,
+    },
+    country,
   );
-  // The number identifies the act; its name is said once, in the first note.
-  const title = note.type === "first" || number === null ? source.title : null;
-  const day = gaps.allow(source.asOf, UNDATED);
-  const asOf =
-    day === null ? null : `ve znění účinném ke dni ${czechDate(day)}`;
-  return joinPresent([act, title, asOf], ", ");
 };
 
 /** OSCOLA 2.4: short title and year, then the part after a comma. */
@@ -219,7 +219,7 @@ const euAct = ({
       const day = gaps.allow(source.asOf, UNDATED);
       return day === null
         ? cited
-        : `${cited}, ve znění účinném ke dni ${czechDate(day)}`;
+        : `${cited}, ve znění účinném k ${czechDate(day)}`;
     }
     default:
       style satisfies never;
@@ -230,10 +230,11 @@ const euAct = ({
 /** An act is cited as its own country cites it, whatever the style. */
 const statuteOf = (citation: StatuteCitation): string => {
   const { gaps, pinpoint, source } = citation;
+  const gazetteCountry = gazetteCountryOf(source.country);
+  if (gazetteCountry !== null) {
+    return gazetteStatute(citation, gazetteCountry);
+  }
   switch (source.country.toUpperCase()) {
-    case "CZ":
-    case "CZE":
-      return czechStatute(citation);
     case "GB":
     case "GBR":
       return britishStatute(citation);
@@ -244,6 +245,8 @@ const statuteOf = (citation: StatuteCitation): string => {
       return euAct(citation);
     default:
       return formatNationalStatute({
+        country: source.country,
+        documentType: null,
         eli: source.eli,
         provision: pinpoint?.label ?? null,
         title: source.title,

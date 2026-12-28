@@ -1,5 +1,12 @@
 import type { ReactNode } from "react";
 
+import {
+  SignInChoices,
+  SignInHeading,
+  SignInStepShell,
+} from "@/components/auth/sign-in-panel-face.pending";
+
+/** The step that signs a second device in: as whom, and where. */
 export const HandoffShell = ({
   title,
   account,
@@ -11,12 +18,16 @@ export const HandoffShell = ({
   confirm: ReactNode;
   cancel: ReactNode;
 }) => (
-  <div className="flex w-full max-w-md flex-col gap-4">
-    <h1 className="text-xl font-semibold">{title}</h1>
-    <p>{account}</p>
-    <div className="flex flex-wrap gap-2">
-      {confirm}
-      {cancel}
-    </div>
-  </div>
+  <SignInStepShell
+    heading={
+      <SignInHeading
+        line={account}
+        lineState="visible-reserved"
+        title={title}
+      />
+    }
+  >
+    {confirm}
+    <SignInChoices>{cancel}</SignInChoices>
+  </SignInStepShell>
 );

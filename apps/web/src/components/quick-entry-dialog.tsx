@@ -30,9 +30,9 @@ import { ExpenseForm } from "@/components/billing/expense-form";
 import type { ExpenseFormValues } from "@/components/billing/expense-form";
 import { ManualTimeEntryForm } from "@/components/billing/manual-time-entry-form";
 import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
-import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
+import { emptyTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
+import { todayIn } from "@/components/billing/work-week.logic";
 import { QuickEntryRefusal } from "@/components/quick-entry-refusal";
-import { emptyQuickEntryValues } from "@/components/quick-entry.logic";
 import { useQuickEntryMatter } from "@/components/use-quick-entry-matter";
 import { MatterCombobox } from "@/components/workspaces/matter-combobox";
 import type { MatterOption } from "@/components/workspaces/matter-combobox";
@@ -40,13 +40,13 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { localISODate } from "@/lib/local-iso-date";
-import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { useCreateExpense } from "@/lib/workspaces/mutations/expenses";
 import { useCreateTimeEntry } from "@/lib/workspaces/mutations/time-entries";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import { useQuickEntryStore } from "@/lib/workspaces/quick-entry-store";
+import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 type EntryStep =
   | { type: "time"; defaults: ManualTimeEntryValues; revision: number }
@@ -73,15 +73,14 @@ const QuickEntryDialog = () => {
   const createExpense = useCreateExpense();
   const submitOnce = useSingleFlight();
   const matterId = useId();
-  const [error, setError] = useState<unknown>(null);
-  const selection = useQuickEntryMatter(() => setError(null));
+  const selection = useQuickEntryMatter();
   const { matter } = selection;
   const [matterBaseline, setMatterBaseline] = useState<MatterOption | null>(
     null,
   );
   const [step, setStep] = useState<EntryStep>({
     type: "time",
-    defaults: emptyQuickEntryValues(localISODate()),
+    defaults: emptyTimeEntryValues(todayIn(user.timezoneId)),
     revision: 0,
   });
   const pending = createTime.isPending || createExpense.isPending;
@@ -93,7 +92,6 @@ const QuickEntryDialog = () => {
     if (matter === null || step.type !== "time") {
       return undefined;
     }
-    setError(null);
     const result = await Result.tryPromise(async () =>
       createTime.mutateAsync({
         ...values,
@@ -102,11 +100,10 @@ const QuickEntryDialog = () => {
       }),
     );
     if (Result.isError(result)) {
-      if (isTimeEntryRateRequired(result.error)) {
-        return Result.err(result.error);
-      }
-      setError(result.error);
-      return undefined;
+      // The write reports every refusal but a missing rate, which the form asks for.
+      return isTimeEntryRateRequired(result.error)
+        ? Result.err(result.error)
+        : undefined;
     }
     detached(
       Promise.all([
@@ -137,7 +134,7 @@ const QuickEntryDialog = () => {
         setMatterBaseline(matter);
         setStep({
           type: "time",
-          defaults: emptyQuickEntryValues(values.dateWorked),
+          defaults: emptyTimeEntryValues(values.dateWorked),
           revision: step.revision + 1,
         });
         return undefined;
@@ -163,7 +160,6 @@ const QuickEntryDialog = () => {
     if (step.type !== "expense") {
       return;
     }
-    setError(null);
     const result = await Result.tryPromise(async () =>
       createExpense.mutateAsync({
         ...values,
@@ -172,7 +168,6 @@ const QuickEntryDialog = () => {
       }),
     );
     if (Result.isError(result)) {
-      setError(result.error);
       return;
     }
     stellaToast.add({
@@ -213,7 +208,6 @@ const QuickEntryDialog = () => {
           </DialogTitle>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4">
-          {error !== null && <QuickEntryRefusal error={error} />}
           {settingsError !== null && (
             <QuickEntryRefusal error={settingsError} />
           )}
@@ -269,6 +263,8 @@ const QuickEntryDialog = () => {
                 )}
               {matter !== null && (
                 <ManualTimeEntryForm
+                  recordedDay={null}
+                  timezoneId={user.timezoneId}
                   key={`${matter.id}:${step.revision}`}
                   workspaceId={matter.id}
                   userId={user.id}
@@ -292,6 +288,7 @@ const QuickEntryDialog = () => {
             <Suspense fallback={<p>{t("common.loading")}</p>}>
               <ExpenseForm
                 workspaceId={step.matter.id}
+                timezoneId={user.timezoneId}
                 defaultValues={{ dateIncurred: step.date }}
                 onSubmit={saveExpense}
                 onCancel={closeDialog}

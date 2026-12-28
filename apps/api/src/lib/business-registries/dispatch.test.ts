@@ -200,12 +200,14 @@ describe("executeRegistryLookup — details channel", () => {
       query: "99000008",
     });
 
-    expect(result).toMatchObject({
-      code: "upstream_unavailable",
-      status: 502,
-      message: "ARES is temporarily unavailable",
-      cause,
-    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        code: "upstream_unavailable",
+        status: 502,
+        message: "ARES is temporarily unavailable",
+        cause,
+      }),
+    );
     if (!(result instanceof Error)) {
       throw new TypeError("expected a mapped HandlerError");
     }
@@ -271,6 +273,180 @@ describe("ARES lookup detail", () => {
             path.endsWith(`/ekonomicke-subjekty-rzp/${ico}`),
           ),
         ).toBe(detail === "full");
+      } finally {
+        testFetchState.restore();
+      }
+    },
+  );
+});
+
+describe("PRH lookup detail", () => {
+  test.each([
+    { detail: "standard", query: "1234567-1", expected: "not_requested" },
+    { detail: "full", query: "Esimerkkipuu", expected: "not_requested" },
+    { detail: "full", query: "1234567-1", expected: "unavailable" },
+    { detail: "full", query: "1234567-1", expected: "ok" },
+  ] as const)(
+    "reads notices only for an exact full lookup ($query, $detail, $expected)",
+    async ({ detail, query, expected }) => {
+      const paths: string[] = [];
+      testFetchState.set(
+        Object.assign(
+          async (input: URL | Request | string) => {
+            const path = new URL(input instanceof Request ? input.url : input)
+              .pathname;
+            paths.push(path);
+            if (path === "/opendata-ytj-api/v3/companies") {
+              return Response.json({
+                totalResults: 1,
+                companies: [
+                  {
+                    businessId: { value: "1234567-1" },
+                    names: [{ name: "Esimerkkipuu Oyj", type: "1" }],
+                  },
+                ],
+              });
+            }
+            if (expected === "ok") {
+              return Response.json({
+                businessId: { value: query },
+                lastModified: "2026-11-10 17:07:58",
+                publicNotices: [
+                  {
+                    registrationDate: "2026-10-22",
+                    recordNumber: "2026/000001",
+                  },
+                ],
+              });
+            }
+            return new Response(null, { status: 503 });
+          },
+          { preconnect: globalThis.fetch.preconnect },
+        ),
+      );
+      try {
+        const result = await executeRegistryLookup({
+          loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+          organizationId: TEST_ORGANIZATION_ID,
+          observer: "unobserved",
+          permit,
+          handler: BUSINESS_REGISTRY_DISPATCH.prh,
+          query,
+          detail,
+        });
+        expect(paths).toHaveLength(expected === "not_requested" ? 1 : 2);
+        if (expected !== "not_requested") {
+          expect(paths[1]).toBe("/opendata-registerednotices-api/v3/1234567-1");
+          expect(result).toMatchObject({
+            type: "lookup",
+            hit: {
+              id: query,
+              details: {
+                registry: "prh",
+                company: { name: "Esimerkkipuu Oyj" },
+                full: {
+                  registrationHistory:
+                    expected === "ok"
+                      ? {
+                          status: "ok",
+                          notices: [
+                            {
+                              registrationDate: "2026-10-22",
+                              recordNumber: "2026/000001",
+                            },
+                          ],
+                        }
+                      : { status: "unavailable", asOf: null },
+                },
+              },
+            },
+          });
+        } else {
+          expect(result).toMatchObject({
+            type: query === "Esimerkkipuu" ? "search" : "lookup",
+          });
+        }
+      } finally {
+        testFetchState.restore();
+      }
+    },
+  );
+});
+
+describe("French lookup detail", () => {
+  const SIREN = "407333996";
+
+  test.each([
+    { detail: "standard", expected: "not_requested" },
+    { detail: "full", expected: "ok" },
+    { detail: "full", expected: "unavailable" },
+  ] as const)(
+    "reads BODACC notices only for a full lookup ($detail, $expected)",
+    async ({ detail, expected }) => {
+      const company: unknown = await Bun.file(
+        new URL(
+          "../../../../../packages/business-registries/src/recherche-entreprises/__fixtures__/lookup-siren.json",
+          import.meta.url,
+        ),
+      ).json();
+      const hosts: string[] = [];
+      testFetchState.set(
+        Object.assign(
+          async (input: URL | Request | string) => {
+            const { host } = new URL(
+              input instanceof Request ? input.url : input,
+            );
+            hosts.push(host);
+            if (host === "recherche-entreprises.api.gouv.fr") {
+              return Response.json(company);
+            }
+            return expected === "ok"
+              ? Response.json({
+                  total_count: 1,
+                  results: [
+                    {
+                      id: "B2026000001",
+                      dateparution: "2026-12-01",
+                      familleavis: "modification",
+                      registre: [SIREN],
+                    },
+                  ],
+                })
+              : new Response(null, { status: 503 });
+          },
+          { preconnect: globalThis.fetch.preconnect },
+        ),
+      );
+      try {
+        const result = await executeRegistryLookup({
+          loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+          organizationId: TEST_ORGANIZATION_ID,
+          observer: "unobserved",
+          permit,
+          handler: BUSINESS_REGISTRY_DISPATCH["recherche-entreprises"],
+          query: SIREN,
+          detail,
+        });
+        expect(hosts).toEqual(
+          expected === "not_requested"
+            ? ["recherche-entreprises.api.gouv.fr"]
+            : [
+                "recherche-entreprises.api.gouv.fr",
+                "bodacc-datadila.opendatasoft.com",
+              ],
+        );
+        expect(result).toMatchObject({
+          type: "lookup",
+          hit: {
+            id: SIREN,
+            details: {
+              registry: "recherche-entreprises",
+              ...(expected !== "not_requested" && {
+                full: { registrationChanges: { status: expected } },
+              }),
+            },
+          },
+        });
       } finally {
         testFetchState.restore();
       }
@@ -1196,11 +1372,13 @@ describe("executeRegistryLookup — verified web candidates", () => {
     if (!(result instanceof HandlerError)) {
       throw new TypeError("expected a handler error");
     }
-    expect(result).toMatchObject({
-      status: 502,
-      code: "upstream_unavailable",
-      cause,
-    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        status: 502,
+        code: "upstream_unavailable",
+        cause,
+      }),
+    );
   });
 
   test("deduplicates candidates and verifies no more than the cap", async () => {

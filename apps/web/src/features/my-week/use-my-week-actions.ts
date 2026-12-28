@@ -5,10 +5,11 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useTranslations } from "use-intl";
+import { isPanic, panic } from "better-result";
 
 import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
 import { changedTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
+import { useMissingRateMessage } from "@/components/billing/use-time-entry-rate";
 import type {
   MySuggestion,
   MySuggestionMatter,
@@ -21,7 +22,7 @@ import {
   queryResultWithExpectedRefusal,
   readQueryResult,
 } from "@/lib/errors/query-result";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
@@ -32,6 +33,7 @@ import {
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
+import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 
 export type SuggestionTarget = {
   matter: MySuggestionMatter["matter"];
@@ -66,7 +68,7 @@ export const useMyWeekActions = ({
   editedEntryId: string | null;
   timezoneId: string;
 }) => {
-  const tErrors = useTranslations("errors");
+  const missingRateMessage = useMissingRateMessage();
   const queryClient = useQueryClient();
   const decideSuggestion = useDecideTimeSuggestion();
   const updateEntry = useUpdateTimeEntry(editedEntryId);
@@ -183,7 +185,7 @@ export const useMyWeekActions = ({
       async () =>
         await updateEntry.mutateAsync({
           workspaceId: from,
-          id: entry.id,
+          seen: { id: entry.id, updatedAt: entry.updatedAt },
           timezoneId,
           ...changed,
           ...(to === null ? {} : { moveTo: to }),
@@ -213,13 +215,20 @@ export const useMyWeekActions = ({
     );
   };
 
-  const reportFailure = (error: unknown) => {
-    notifyUserError(error, tErrors("actionFailed"));
-  };
-
-  /** Runs a write from a row and tells the person when it fails. */
+  /**
+   * Runs a write from a row. The write reports its own failure; a row has no
+   * form to say that the rate is missing, so that is said here.
+   */
   const fromRow = async (write: Promise<void>) => {
-    await write.catch(reportFailure);
+    await write.catch((error: unknown) => {
+      if (isTimeEntryRateRequired(error)) {
+        notifyUserProblem("expected", missingRateMessage);
+        return;
+      }
+      if (isPanic(error)) {
+        panic("The row could not be written", error);
+      }
+    });
   };
 
   return {
@@ -235,6 +244,5 @@ export const useMyWeekActions = ({
     editEntry,
     createEntry,
     fromRow,
-    reportFailure,
   };
 };

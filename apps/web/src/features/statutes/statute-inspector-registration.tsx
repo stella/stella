@@ -1,10 +1,13 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { DocumentRailReference } from "@stll/ui/document-identity-badge";
 
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import type {
   InspectorRailIconProps,
   InspectorViewRenderProps,
@@ -40,18 +43,17 @@ const StatuteRailIcon = ({
 };
 
 const StatuteView = (props: InspectorViewRenderProps<StatuteViewPayload>) => (
-  <Suspense fallback={<div className="bg-background flex-1" />}>
-    <LazyStatuteInspectorView
-      {...props}
-      key={`${props.tab.id}:${props.tab.payload.findSessionId ?? props.tab.payload.searchQuery ?? ""}`}
-    />
-  </Suspense>
+  <LazyStatuteInspectorView
+    {...props}
+    key={`${props.tab.id}:${props.tab.payload.findSessionId ?? props.tab.payload.searchQuery ?? ""}`}
+  />
 );
 
 // An act tab outlives the decision it was opened from: a reader who follows
 // the citation and comes back finds the wording where it was.
 registerInspectorView<StatuteViewPayload>({
   type: STATUTE_VIEW,
+  audience: INSPECTOR_VIEW_AUDIENCE.public,
   render: StatuteView,
   railIcon: StatuteRailIcon,
   railIconInactive: "legible",

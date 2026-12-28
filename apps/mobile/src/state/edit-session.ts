@@ -1,11 +1,12 @@
-import { panic, type Result } from "better-result";
+import { panic, type Result, type UnhandledException } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { checkpointNeverStored } from "@stll/api-contract/request-delivery";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
-import { requestApi } from "@/state/api-request";
+import { mayHaveArrived, requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import { partOfType } from "@/state/form-part";
 import type { FormPart } from "@/state/form-part";
@@ -43,7 +44,10 @@ export type EditSession = {
   readonly sessionId: string;
   readonly sessionToken: string;
   readonly fileName: string;
-  /** A lost upload response may hide a committed checkpoint and a rotated token. */
+  /**
+   * `uncertain` until an upload is answered: its lost reply may hide a stored
+   * checkpoint and a rotated token, which sending the same bytes recovers.
+   */
   readonly draft: "clean" | "uncertain" | "stored";
 };
 
@@ -138,6 +142,75 @@ export const checkpointEditSession = async ({
   }));
 };
 
+type SettledCheckpoint =
+  | { readonly outcome: "stored"; readonly session: EditSession }
+  | { readonly outcome: "takenOver" }
+  | {
+      readonly outcome: "failed";
+      readonly session: ReturnType<typeof beginEditCheckpoint>;
+      readonly unanswered: Uint8Array | null;
+    };
+
+/**
+ * Stores a save. The server may already hold the `unanswered` bytes, whose
+ * token then only answers those same bytes, so they are sent again before
+ * anything newer. Without `bytes` only the unanswered save is settled.
+ */
+export const saveEditCheckpoint = async ({
+  session,
+  unanswered,
+  bytes,
+  send,
+}: {
+  readonly session: EditSession;
+  readonly unanswered: Uint8Array | null;
+  readonly bytes: Uint8Array | null;
+  readonly send: (
+    session: ReturnType<typeof beginEditCheckpoint>,
+    bytes: Uint8Array,
+  ) => Promise<Result<EditSession, ApiError | UnhandledException>>;
+}): Promise<SettledCheckpoint> => {
+  let current = session;
+  if (unanswered !== null) {
+    const settled = await send(beginEditCheckpoint(current), unanswered);
+    if (settled.isOk()) {
+      current = settled.value;
+    } else {
+      const { error } = settled;
+      if (error._tag === "ApiRequestError" && sessionTakenOver(error)) {
+        return { outcome: "takenOver" };
+      }
+      const neverStored =
+        error._tag === "ApiRequestError" && checkpointNeverStored(error.status);
+      if (!neverStored || bytes === null) {
+        return {
+          outcome: "failed",
+          session: beginEditCheckpoint(current),
+          unanswered: neverStored ? null : unanswered,
+        };
+      }
+    }
+  }
+  if (bytes === null) {
+    return { outcome: "stored", session: current };
+  }
+  const pending = beginEditCheckpoint(current);
+  const stored = await send(pending, bytes);
+  if (stored.isOk()) {
+    return { outcome: "stored", session: stored.value };
+  }
+  const { error } = stored;
+  if (error._tag === "ApiRequestError" && sessionTakenOver(error)) {
+    return { outcome: "takenOver" };
+  }
+  return {
+    outcome: "failed",
+    session: pending,
+    unanswered:
+      error._tag === "ApiRequestError" && mayHaveArrived(error) ? bytes : null,
+  };
+};
+
 /** Only a token can close the exact edit we opened. An interrupted
  * screen must never publish an unseen draft or race a checkpoint. */
 export const closeEditSession = async ({
@@ -155,17 +228,22 @@ export const closeEditSession = async ({
   if (session.draft === "uncertain") {
     return "failed";
   }
-  const finalized = await requestApi({
-    fetch,
-    source,
-    path: sessionPath(session.sessionId, "finalize"),
-    body: { sessionToken: session.sessionToken },
-    schema: v.object({ outcome: v.picklist(["no_changes", "finalized"]) }),
-  });
+  const finish = async () =>
+    await requestApi({
+      fetch,
+      source,
+      path: sessionPath(session.sessionId, "finalize"),
+      body: { sessionToken: session.sessionToken },
+      schema: v.object({ outcome: v.picklist(["no_changes", "finalized"]) }),
+    });
+  const first = await finish();
+  // The server answers a repeated finish with the version it stored.
+  const finalized =
+    first.isErr() && mayHaveArrived(first.error) ? await finish() : first;
   return finalized.isOk() ? finalized.value.outcome : "failed";
 };
 
-/** A clean close can have cancelled the token even if the reply was lost.
+/** A close can have consumed the token even if every reply was lost.
  * Never reopen that token for writing. Stored work still needs a publication
  * decision, while an uncertain upload still belongs to the viewer. */
 export const finishEditSession = async (

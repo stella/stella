@@ -14,7 +14,6 @@ import {
 } from "@stll/api-contract/professional-use";
 import { AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE } from "@stll/auth-model";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
-import { fetchWithTimeout } from "@stll/fetch";
 import { AppleIcon, GoogleIcon, MicrosoftIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
 import { useDebouncedValue, useMountEffect } from "@stll/ui/effects";
@@ -27,11 +26,13 @@ import { env } from "@/env";
 import { ssoEmailProvidersQueryOptions } from "@/features/sso/sso-sign-in";
 import { ssoLookupEmail } from "@/features/sso/sso-sign-in.logic";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { browserAuthBaseUrl } from "@/lib/api-url";
 import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
-import { authClient, HTTP_TOO_MANY_REQUESTS } from "@/lib/auth-client";
+import { authClient } from "@/lib/auth-client";
 import { detached } from "@/lib/detached";
+import { HTTP_TOO_MANY_REQUESTS } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
@@ -92,6 +93,8 @@ type SignInPanelProps = {
   redirectTo: string;
   reserveInvitationHint?: boolean;
   showHeading?: boolean;
+  /** The quiet line under the title: why this page asks for a sign-in. */
+  reason?: string;
   /**
    * `offered`: the panel leads with the single sign-on entry and sends a work
    * email whose domain signs in through its organization to that provider.
@@ -830,11 +833,10 @@ const signUpWithSelfhostBootstrap = async (
 ) => {
   let response: Response;
   try {
-    response = await fetchWithTimeout(
+    response = await sessionFetch(
       `${browserAuthBaseUrl()}${BETTER_AUTH_SIGN_UP_EMAIL_PATH}`,
       {
         method: "POST",
-        credentials: "include",
         timeoutMs: 10_000,
         headers: {
           "Content-Type": "application/json",
@@ -918,6 +920,7 @@ export const SignInPanel = (props: SignInPanelProps) => {
           redirectTo={props.redirectTo}
           reserveInvitationHint={props.reserveInvitationHint}
           showHeading={props.showHeading ?? true}
+          reason={props.reason}
           singleSignOn={props.singleSignOn}
           professionalUse={props.professionalUse ?? "panel"}
         />
@@ -928,18 +931,16 @@ export const SignInPanel = (props: SignInPanelProps) => {
     return <QueryViewFeedback view={capabilitiesView} />;
   }
   const showInvitationHint = isAcceptInvitationRedirect(props.redirectTo);
-  const invitationState = showInvitationHint
-    ? "visible-reserved"
-    : "hidden-reserved";
+  const lineState = showInvitationHint ? "visible-reserved" : "hidden-reserved";
   const reserveInvitationHint = props.reserveInvitationHint ?? false;
   const heading = (props.showHeading ?? true) && (
     <SignInHeading
       title={t("session.signIn")}
-      invitationState={reserveInvitationHint ? invitationState : "visible"}
-      invitation={
+      lineState={reserveInvitationHint ? lineState : "visible"}
+      line={
         showInvitationHint || reserveInvitationHint
           ? t("auth.signInBeforeInvitation")
-          : undefined
+          : props.reason
       }
     />
   );

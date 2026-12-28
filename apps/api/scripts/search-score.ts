@@ -4,7 +4,7 @@
  * planted-answer engine; the run prints `shape | stage | base | branch |
  * delta | verdict` for every row that is not unchanged, writes the
  * machine-readable result to `--output <dir>`, and exits non-zero on any
- * failing row (`search-score-judge.ts`).
+ * failing row (`score-judge.ts`).
  *
  *   --write           re-anchor the baseline at this run (owner-reviewed)
  *   --only <prefix>   score only the shapes whose key starts with it
@@ -20,10 +20,8 @@ import * as v from "valibot";
 
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 
-import {
-  samePage,
-  searchScoreBaselineSchema,
-} from "@/api/tests/query-perf/search-score-judge";
+import { samePage } from "@/api/tests/query-perf/score-judge";
+import { searchScoreBaselineSchema } from "@/api/tests/query-perf/search-score-judge";
 
 import { API_TEST_PRELOADS } from "./test-preloads";
 

@@ -263,6 +263,8 @@ pub async fn set_desktop_language(
   if locale != previous {
     let snapshot = state.lock().await.get_snapshot();
     crate::tray::refresh(&app, &snapshot);
+    #[cfg(target_os = "macos")]
+    crate::macos_quit::rename(&app);
   }
 
   Ok(locale.to_string())

@@ -4,14 +4,15 @@ import {
   importContactRows,
   importContactsBodySchema,
 } from "@/api/handlers/contacts/import-contacts";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { announceContactSetChanged } from "@/api/lib/resource-realtime";
-import { flushContactSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushContactSearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 
 const config = {
   effect: "write",
@@ -66,16 +67,12 @@ const importContacts = createSafeRootHandler(
         : [],
     );
     if (writtenContactIds.length > 0) {
-      afterCommit(() => {
-        detached(
-          async () =>
-            flushContactSearchRepairs(writtenContactIds).catch(
-              createErrorCapture(
-                handlerErrorContext("importContacts.flushContactSearchRepairs"),
-              ),
-            ),
-          "contacts-import.flush-contact-search-repairs",
-        );
+      flushSearchRepairsAfterCommit({
+        flush: flushContactSearchRepairs,
+        ids: writtenContactIds,
+        context: handlerErrorContext(
+          "importContacts.flushContactSearchRepairs",
+        ),
       });
       announceContactSetChanged(session.activeOrganizationId);
     }

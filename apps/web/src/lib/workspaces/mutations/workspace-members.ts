@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
@@ -22,10 +23,13 @@ export const useAddWorkspaceMember = () => {
     mutationFn: resourceMutation({
       mutation: "addWorkspaceMember",
       queryClient,
-      mutationFn: async ({ workspaceId, userId }: AddMemberVars) => {
+      mutationFn: async (
+        { workspaceId, userId }: AddMemberVars,
+        request: IdempotentRequest,
+      ) => {
         const response = await api
           .workspaces({ workspaceId })
-          .members.put({ userId: toSafeId<"user">(userId) });
+          .members.put({ userId: toSafeId<"user">(userId) }, request);
 
         return unwrapApiResponse(response);
       },

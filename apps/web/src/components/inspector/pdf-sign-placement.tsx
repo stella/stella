@@ -35,6 +35,7 @@ import {
   type StampSizeCheck,
   stampSizeCheck,
 } from "@/components/inspector/pdf-signing-stamp.logic";
+import { isPageEscape } from "@/components/page-escape";
 import { type BoxDragAdjustment, useBoxDrag } from "@/hooks/use-box-drag";
 import { getLangDir, selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { resolveAppTimeZone } from "@/i18n/time-zone";
@@ -330,7 +331,7 @@ export const PdfSignPlacementControls = ({
     document.addEventListener(
       "keydown",
       (event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) {
+        if (isPageEscape(event) && !event.defaultPrevented) {
           endPdfSignPlacement();
         }
       },

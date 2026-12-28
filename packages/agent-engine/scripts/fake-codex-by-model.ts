@@ -37,6 +37,7 @@ export const BY_MODEL_SCENARIOS = [
   "approval",
   "approval_outcome",
   "writes_file",
+  "writes_output",
   "blocking_question",
   "async_question",
   "steered",

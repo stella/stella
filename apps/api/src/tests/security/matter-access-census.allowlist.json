@@ -42,7 +42,6 @@
       "createAuth.requireAssignableMemberRole.actor#rootDb": 1,
       "createAuth.sessionLifetime.store#rootDb": 1,
       "getSessionAndMemberAuthorization.memberAuthorizationResult.authorization#rootDb": 1,
-      "isActiveOrganizationMember.authorization#rootDb": 1,
       "issueDesktopAccountGrant.db#rootDb": 1,
       "readAccountProfessionalUse#rootDb": 1,
       "realtimeAuthorizers.user#rootDb": 1,
@@ -52,17 +51,6 @@
       "resolveValidateAuth.getActiveWorkspaceIds.activeWorkspaceIds": 1,
       "resolveValidateAuth.getWorkspaceAccess#rootDb": 1,
       "resolveValidateAuth.orgSettings#rootDb": 1
-    }
-  },
-  "apps/api/src/lib/delete-account.ts::owner-connection-workspace-set": {
-    "reason": "Account deletion reassigns work among the remaining members of the departing user's matters; a system operation, not a reader's allowlist.",
-    "sites": {
-      "checkUserOrganizationOwnership.try.orgIdsWithOtherOwners#rootDb": 1,
-      "checkUserOrganizationOwnership.try.ownedOrgs#rootDb": 1,
-      "enqueueStorageCleanupOrLog#rootDb": 1,
-      "getPendingTasksAndMembers.try.otherMembers": 1,
-      "getPendingTasksAndMembers.try.otherMembers#rootDb": 1,
-      "getPendingTasksAndMembers.try.userAssignments#rootDb": 1
     }
   },
   "apps/api/src/lib/search/index-entity.ts::owner-connection-workspace-set": {

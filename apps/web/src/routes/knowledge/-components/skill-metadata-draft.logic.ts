@@ -1,5 +1,9 @@
+import { panic } from "better-result";
+
 import { slugify } from "@stll/text-normalize";
 import { Temporal } from "@stll/time";
+
+import { keysOf } from "@/lib/arrays";
 
 // A skill is invoked in chat via /its-command; suggest the skill's name as that
 // command by default (lowercase, hyphenated) so the field reads as /skill-name.
@@ -49,12 +53,50 @@ export const skillMetadataDraft = (
   name: snapshot.name,
 });
 
-export type SkillTextWrite = { raw: string } & (
+/** What a field showed when typing in it began, and in which copy. */
+export type SkillTextBase = { copyVersion: string; text: string | null };
+
+export type SkillTextWrite = {
+  /** Undefined when nothing was typed. */
+  base?: SkillTextBase | undefined;
+  raw: string;
+} & (
   | { field: "name" | "description"; value: string }
   | { field: "command"; value: string | null }
 );
 
-type TextField = SkillTextWrite["field"];
+export type SkillTextField = SkillTextWrite["field"];
+
+/** What each text field is called on the page. */
+export const SKILL_TEXT_FIELD_LABELS = {
+  command: "knowledge.skills.commandLabel",
+  description: "common.description",
+  name: "common.name",
+} as const satisfies Record<SkillTextField, string>;
+
+export const SKILL_TEXT_FIELDS = keysOf(SKILL_TEXT_FIELD_LABELS);
+
+const COMMAND_PATTERN = /^[a-z0-9][a-z0-9_-]{0,48}$/u;
+
+/** What a field's text comes to when it is saved. */
+export const skillTextWrite = (
+  field: SkillTextField,
+  { base, raw }: { base: SkillTextBase | undefined; raw: string },
+): SkillTextWrite => {
+  if (field !== "command") {
+    return { base, field, raw, value: raw.trim() };
+  }
+  const command = raw.trim().toLowerCase().replaceAll(/\s/gu, "");
+  return { base, field, raw, value: command === "" ? null : command };
+};
+
+export const isSavableSkillText = ({
+  field,
+  value,
+}: SkillTextWrite): boolean =>
+  field === "command"
+    ? value === null || COMMAND_PATTERN.test(value)
+    : value !== "";
 type TextWriteStatus =
   | { type: "pending" }
   | { type: "failed"; outcome: "refused" | "uncertain" }
@@ -63,7 +105,7 @@ type TextWriteStatus =
 
 export type SkillTextWrites = Partial<
   Record<
-    TextField,
+    SkillTextField,
     {
       write: SkillTextWrite;
       status: TextWriteStatus;
@@ -81,6 +123,44 @@ export const settleSkillTextWrite = (
   writes[write.field]?.write === write
     ? { ...writes, [write.field]: { write, status } }
     : writes;
+
+type HeldSkillText = {
+  stored: SkillMetadataSnapshot;
+  writes: SkillTextWrites;
+};
+
+/** Whether the skill holds this text, or will once a write lands. */
+export const holdsSkillText = (
+  { field, value }: SkillTextWrite,
+  { stored, writes }: HeldSkillText,
+): boolean => {
+  const isStored = stored[field] === value;
+  const entry = writes[field];
+  if (entry === undefined) {
+    return isStored;
+  }
+  const { status, write } = entry;
+  switch (status.type) {
+    case "pending":
+    case "saved":
+      return write.value === value;
+    case "failed":
+      return status.outcome === "refused" && isStored;
+    case "reconciled":
+      return isStored;
+    default:
+      status satisfies never;
+      return panic("Unknown state of a skill text write");
+  }
+};
+
+/** Whether text typed into a field would be lost with the page. */
+export const isSkillTextUnsaved = (
+  write: SkillTextWrite,
+  held: HeldSkillText,
+): boolean =>
+  held.writes[write.field]?.status.type === "pending" ||
+  (write.base !== undefined && !holdsSkillText(write, held));
 
 const observed = (status: TextWriteStatus, snapshot: SkillMetadataSnapshot) =>
   status.type === "saved" &&
@@ -129,7 +209,7 @@ export const rebaseSkillMetadataDraft = ({
   }
   const shown = skillMetadataDraft(previous);
   const incoming = skillMetadataDraft(next);
-  const text = (field: TextField) => {
+  const text = (field: SkillTextField) => {
     const entry = writes?.[field];
     if (!entry) {
       return draft[field] === shown[field] ? incoming[field] : draft[field];
@@ -156,3 +236,73 @@ export const rebaseSkillMetadataDraft = ({
     name: text("name"),
   };
 };
+
+export type SkillTextBases = Partial<Record<SkillTextField, SkillTextBase>>;
+
+/**
+ * The bases still needed once `next` is shown. A field that shows what the
+ * skill holds has nothing typed in it; the next typing starts from there.
+ */
+const keepSkillTextBases = (
+  bases: SkillTextBases,
+  { draft, next }: { draft: SkillMetadataDraft; next: SkillMetadataSnapshot },
+): SkillTextBases => {
+  const stored = skillMetadataDraft(next);
+  const typed = (field: SkillTextField) => draft[field] !== stored[field];
+  return {
+    ...(bases.command && typed("command") ? { command: bases.command } : {}),
+    ...(bases.description && typed("description")
+      ? { description: bases.description }
+      : {}),
+    ...(bases.name && typed("name") ? { name: bases.name } : {}),
+  };
+};
+
+export type SkillMetadataBaseline<T extends SkillMetadataSnapshot> = {
+  bases: SkillTextBases;
+  /** The skill as last shown. */
+  snapshot: T | undefined;
+  writes: SkillTextWrites;
+};
+
+/** The baseline and the draft once `next` is read; the same when nothing is new. */
+export const followSkillMetadata = <T extends SkillMetadataSnapshot>(
+  baseline: SkillMetadataBaseline<T>,
+  { draft, next }: { draft: SkillMetadataDraft; next: T | undefined },
+): { baseline: SkillMetadataBaseline<T>; draft: SkillMetadataDraft } => {
+  const { bases, snapshot: previous, writes } = baseline;
+  const snapshot = next ?? previous;
+  if (snapshot === undefined) {
+    return { baseline, draft };
+  }
+  const outstanding =
+    snapshot.id === previous?.id
+      ? outstandingSkillTextWrites(writes, snapshot)
+      : {};
+  // A read can overtake its PATCH response. Reconcile the submitted raw
+  // input against that snapshot when the acknowledgement releases it.
+  if (snapshot === previous && outstanding === writes) {
+    return { baseline, draft };
+  }
+  const rebased =
+    previous === undefined
+      ? skillMetadataDraft(snapshot)
+      : rebaseSkillMetadataDraft({ draft, next: snapshot, previous, writes });
+  return {
+    baseline: {
+      bases: keepSkillTextBases(bases, { draft: rebased, next: snapshot }),
+      snapshot,
+      writes: outstanding,
+    },
+    draft: rebased,
+  };
+};
+
+/** The fields' entries with one of them taken out. */
+export const withoutSkillTextField = <T>(
+  entries: Partial<Record<SkillTextField, T>>,
+  field: SkillTextField,
+): Partial<Record<SkillTextField, T>> =>
+  Object.fromEntries(
+    Object.entries(entries).filter(([name]) => name !== field),
+  );

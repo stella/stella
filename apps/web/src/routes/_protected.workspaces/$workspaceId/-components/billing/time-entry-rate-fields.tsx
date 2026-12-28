@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { useTranslations } from "use-intl";
 
 import type { RateTableScope } from "@stll/api-contract/billing";
@@ -49,11 +51,12 @@ export const TimeEntryRateFields = ({
   onCurrencyChange,
 }: TimeEntryRateFieldsProps) => {
   const t = useTranslations();
+  const rateId = useId();
   const locale = useFormattingLocale();
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between">
-        <Label>{t("billing.rates.hourlyRate")}</Label>
+        <Label htmlFor={rateId}>{t("billing.rates.hourlyRate")}</Label>
         {!override && (
           <Button onClick={onOverride} size="inline" variant="muted">
             <span className="text-xs underline">
@@ -66,6 +69,7 @@ export const TimeEntryRateFields = ({
         <div className="flex flex-col gap-1">
           <div className="flex gap-2">
             <Input
+              id={rateId}
               aria-invalid={invalid}
               className="flex-1"
               dir="ltr"
@@ -95,6 +99,7 @@ export const TimeEntryRateFields = ({
               value={draft}
             />
             <Input
+              aria-label={t("common.currency")}
               className="w-20"
               dir="ltr"
               maxLength={CURRENCY_CODE_LENGTH}

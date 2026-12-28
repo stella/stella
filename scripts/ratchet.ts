@@ -40,13 +40,16 @@ import {
   isPublicReadPathModule,
   retainsPromise,
 } from "../.oxlint-plugins/retained-promise-sites.ts";
+import { MODEL_OPERATION_NAMES } from "../apps/api/src/lib/ai-generation/model-operation-registry";
 import { GRADED_HANDLER_CODE_REASON } from "../apps/api/src/lib/errors/graded-handler-codes";
 import { VALIDATION_ERROR_STATUSES } from "../apps/api/src/mcp/validation-statuses";
+import { GENERIC_FAILURE_TEXT_KEYS } from "../apps/web/src/lib/errors/generic-failure-texts";
 import * as mimeTypeOwner from "../packages/api-contract/src/mime-types";
 import { MCP_CONNECT_WEIGHT_DIRECTORY } from "../packages/scripts/src/generated-files";
 import {
   listCommitBlobs,
   readBlobs,
+  readRevisionFiles,
 } from "../packages/scripts/src/git-objects";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
@@ -54,6 +57,7 @@ import {
   type EcmaScriptModule,
   type Expression,
   isObjectLiteralProperty,
+  isTypeSyntax,
   type JSXAttributeName,
   type Node,
   type ObjectExpression,
@@ -86,6 +90,7 @@ import {
   ROOT_CONNECTION_DOORS,
   STATUS_TRANSITION_OWNERSHIP,
 } from "./ownership";
+import modelRequestSendMode from "./ownership/model-request-send-mode";
 import {
   memoizeRecent,
   parseSyntax,
@@ -120,6 +125,7 @@ import {
   isExcludedSkipSource,
   UNSIGNALLED_SKIP_SOURCE_GLOBS,
 } from "./unsignalled-skip";
+import { countWaitsInsideAct } from "./waits-inside-act";
 
 const SCRIPTS_DIR = import.meta.dir;
 const REPO_ROOT = path.resolve(SCRIPTS_DIR, "..");
@@ -155,10 +161,15 @@ const isExcludedFromResultConventionMetrics = (file: string): boolean =>
 // Every metric scans the same checkout, so each distinct glob is walked once
 // and each file is read once, however many metrics select it.
 
+// A disk scan skips hidden entries; `Bun.Glob.match` does not.
+const HIDDEN_PATH = /(?:^|\/)\./u;
+
 type SourceTree = {
   readonly root: string;
   readonly role: MeasurementRole;
   readonly trackedFiles?: ReadonlySet<string> | undefined;
+  /** The only files of the tree: globs match these and never walk the disk. */
+  readonly onlyFiles?: readonly string[] | undefined;
   readonly globs: Map<string, readonly string[]>;
   readonly contents: Map<string, string>;
 };
@@ -179,9 +190,16 @@ const globFiles = (tree: SourceTree, glob: string): readonly string[] => {
   if (cached !== undefined) {
     return cached;
   }
-  const files = [...new Bun.Glob(glob).scanSync(tree.root)].filter(
-    (rel) => tree.trackedFiles === undefined || tree.trackedFiles.has(rel),
-  );
+  const matcher = new Bun.Glob(glob);
+  const files =
+    tree.onlyFiles === undefined
+      ? [...matcher.scanSync(tree.root)].filter(
+          (rel) =>
+            tree.trackedFiles === undefined || tree.trackedFiles.has(rel),
+        )
+      : tree.onlyFiles.filter(
+          (rel) => !HIDDEN_PATH.test(rel) && matcher.match(rel),
+        );
   tree.globs.set(glob, files);
   return files;
 };
@@ -2649,6 +2667,50 @@ const stringLiteralLikeValue = (node: Node): string | null => {
   return stringLiteralValue(node);
 };
 
+// The notices of `apps/web/src/lib/errors/user-toast.ts` that take their title
+// as the second argument.
+const FAILURE_NOTICES: ReadonlySet<string> = new Set([
+  "describeUserError",
+  "notifyAuthClientError",
+  "notifyUserError",
+  "notifyUserProblem",
+]);
+// A translator bound to a namespace is called with the last part alone.
+const GENERIC_FAILURE_KEY_TEXTS: ReadonlySet<string> = new Set(
+  GENERIC_FAILURE_TEXT_KEYS.flatMap((key) => [
+    key,
+    key.slice(key.lastIndexOf(".") + 1),
+  ]),
+);
+
+/** One per failure notice titled with a text that names no action. */
+const countGenericFailureTitles: FileCounter = (content, { file }) => {
+  if (![...FAILURE_NOTICES].some((name) => content.includes(name))) {
+    return 0;
+  }
+  let count = 0;
+  walk(parseSyntax({ fileName: file, text: content }).program, (node) => {
+    if (
+      node.type !== "CallExpression" ||
+      node.callee.type !== "Identifier" ||
+      !FAILURE_NOTICES.has(node.callee.name)
+    ) {
+      return;
+    }
+    const title = node.arguments.at(1);
+    if (
+      title !== undefined &&
+      holdsLiteral(title, {
+        literal: "string",
+        values: GENERIC_FAILURE_KEY_TEXTS,
+      })
+    ) {
+      count += 1;
+    }
+  });
+  return count;
+};
+
 const isProcessStreamWrite = (call: CallExpression): boolean => {
   const callee = call.callee;
   const target = call.arguments.at(0);
@@ -2949,6 +3011,323 @@ const countIssuelessValidationRefusals: FileCounter = (content, { file }) => {
     }
   });
   return count;
+};
+
+const MODEL_DISPATCH_NAMES: ReadonlySet<string> = new Set(
+  MODEL_OPERATION_NAMES,
+);
+
+// `ns.name` or `ns["name"]`, or the name itself.
+const namesModelDispatch = (node: Node): boolean => {
+  if (node.type === "Identifier") {
+    return MODEL_DISPATCH_NAMES.has(node.name);
+  }
+  if (node.type !== "MemberExpression") {
+    return false;
+  }
+  const name = node.computed
+    ? stringLiteralValue(node.property)
+    : keyText(node.property);
+  return name !== null && MODEL_DISPATCH_NAMES.has(name);
+};
+
+// An import or export of a type only, which reaches nothing at runtime.
+const isTypeOnlyModuleEntry = (node: Node): boolean =>
+  ((node.type === "ImportDeclaration" || node.type === "ImportSpecifier") &&
+    node.importKind === "type") ||
+  ((node.type === "ExportNamedDeclaration" ||
+    node.type === "ExportSpecifier") &&
+    node.exportKind === "type");
+
+// Syntax that reaches nothing at runtime. A name in it, a parameter's
+// included, neither calls a dispatch function nor binds one.
+const isErasedSyntax = (node: Node, parent: Node | undefined): boolean =>
+  isTypeSyntax(node, parent) ||
+  isTypeOnlyModuleEntry(node) ||
+  node.type === "TSInterfaceDeclaration" ||
+  node.type === "TSDeclareFunction" ||
+  node.type === "TSEmptyBodyFunctionExpression";
+
+// Local names a dispatch function is bound to: a renamed import, a renamed
+// destructured entry, or a copy of the function or of another such name.
+const modelDispatchAliases = (program: Program): ReadonlySet<string> => {
+  const aliases = new Set<string>();
+  const copies: { name: string; source: string }[] = [];
+  walk(program, (node, ancestors) => {
+    if (isErasedSyntax(node, ancestors.at(-1))) {
+      return "skip-children";
+    }
+    if (node.type === "ImportSpecifier" && namesModelDispatch(node.imported)) {
+      aliases.add(node.local.name);
+    }
+    if (node.type === "ObjectPattern") {
+      for (const property of node.properties) {
+        const name =
+          property.type === "Property" && namesModelDispatch(property.key)
+            ? boundName(property.value)
+            : null;
+        if (name !== null) {
+          aliases.add(name);
+        }
+      }
+    }
+    if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.init !== null
+    ) {
+      if (namesModelDispatch(node.init)) {
+        aliases.add(node.id.name);
+      } else if (node.init.type === "Identifier") {
+        copies.push({ name: node.id.name, source: node.init.name });
+      }
+    }
+    return undefined;
+  });
+  for (let known = -1; known !== aliases.size;) {
+    known = aliases.size;
+    for (const { name, source } of copies) {
+      if (aliases.has(source)) {
+        aliases.add(name);
+      }
+    }
+  }
+  return aliases;
+};
+
+// Where an identifier only spells a name: a declared member or literal key, or
+// the binding of an alias, whose source is what counts.
+const isNameOnly = (node: Node, ancestors: readonly Node[]): boolean => {
+  const parent = ancestors.at(-1);
+  if (parent?.type === "Property") {
+    return ancestors.at(-2)?.type === "ObjectPattern"
+      ? parent.value === node && !parent.shorthand
+      : parent.key === node && !parent.computed && !parent.shorthand;
+  }
+  if (
+    parent?.type === "MethodDefinition" ||
+    parent?.type === "PropertyDefinition" ||
+    parent?.type === "TSMethodSignature" ||
+    parent?.type === "TSPropertySignature"
+  ) {
+    return parent.key === node && !parent.computed;
+  }
+  return (
+    (parent?.type === "ImportSpecifier" && parent.imported !== node) ||
+    (parent?.type === "VariableDeclarator" && parent.id === node)
+  );
+};
+
+// Value references to a dispatch function: imports, re-exports, calls and
+// hand-ons, under its own name or an alias. Strings, comments and types name
+// it without reaching it.
+const countModelDispatchReferences: FileCounter = (content, { file }) => {
+  if (!MODEL_OPERATION_NAMES.some((name) => mayNameIdentifier(content, name))) {
+    return 0;
+  }
+  const { program } = parseSyntax({ fileName: file, text: content });
+  const aliases = modelDispatchAliases(program);
+  // A shorthand holds two nodes at one position.
+  const references = new Set<number>();
+  walk(program, (node, ancestors) => {
+    const parent = ancestors.at(-1);
+    if (isErasedSyntax(node, parent)) {
+      return "skip-children";
+    }
+    if (node.type === "MemberExpression" && namesModelDispatch(node)) {
+      references.add(node.property.start);
+    } else if (
+      node.type === "Identifier" &&
+      !isNameOnly(node, ancestors) &&
+      (MODEL_DISPATCH_NAMES.has(node.name) ||
+        (aliases.has(node.name) &&
+          !(
+            parent?.type === "MemberExpression" &&
+            parent.property === node &&
+            !parent.computed
+          )))
+    ) {
+      references.add(node.start);
+    }
+    return undefined;
+  });
+  return references.size;
+};
+
+const reachesModelDispatch: FileCounter = (content, measurement) =>
+  Math.min(1, countModelDispatchReferences(content, measurement));
+
+const MODEL_DISPATCH_OWNERS: ReadonlySet<string> = new Set(
+  modelRequestSendMode.owner,
+);
+const isExcludedModelDispatchSource = (file: string): boolean =>
+  isExcludedSource(file) || MODEL_DISPATCH_OWNERS.has(file);
+
+const LOCAL_RUN_BACKLOG_REL =
+  "apps/api/src/lib/ai-execution/local-run-backlog.ts";
+// The constant's name and value: an entry may state either.
+const CLOUD_ONLY_MARKER = "CLOUD_ONLY_CHAT_TOOL";
+const CLOUD_ONLY_CHAT_TOOL = "cloud_only";
+
+const withoutTypeAssertion = (
+  node: Node | null | undefined,
+): Node | null | undefined =>
+  node?.type === "TSAsExpression" || node?.type === "TSSatisfiesExpression"
+    ? withoutTypeAssertion(node.expression)
+    : node;
+
+/** What a module's top level declares as `name`, exported or not. */
+const declaredValueOf = (
+  { program }: ReturnType<typeof parseSyntax>,
+  name: string,
+) =>
+  withoutTypeAssertion(
+    program.body
+      .flatMap((statement) => {
+        const declaration =
+          statement.type === "ExportNamedDeclaration"
+            ? statement.declaration
+            : statement;
+        return declaration?.type === "VariableDeclaration"
+          ? declaration.declarations
+          : [];
+      })
+      .find(({ id }) => isIdentifierNamed(id, name))?.init,
+  );
+
+// The backlog names a source text declares. Anything but literal entries
+// fails: a list this cannot read must not pass for an empty one.
+const localRunBacklogNames = (
+  content: string,
+  role: MeasurementRole,
+): readonly string[] => {
+  const parsed = parseSyntax({
+    fileName: LOCAL_RUN_BACKLOG_REL,
+    text: content,
+  });
+  const unreadable = (name: string): never =>
+    panic(`${LOCAL_RUN_BACKLOG_REL}: ${name} is not a list of literal entries`);
+  const listed = (name: string) => declaredValueOf(parsed, name);
+  const strings = (name: string): readonly string[] => {
+    const list = listed(name);
+    return list?.type === "ArrayExpression"
+      ? list.elements.map(
+          (element) =>
+            (element === null ? null : stringLiteralValue(element)) ??
+            unreadable(name),
+        )
+      : unreadable(name);
+  };
+  // A kind that runs by its own path keeps its backlog name, so moving one
+  // there lowers nothing: only the owner's completion takes a name away.
+  const ownPathKinds = (): readonly string[] => {
+    const list = listed("OWN_PATH_KINDS");
+    if (list === undefined && role === "base") {
+      return [];
+    }
+    return list?.type === "ArrayExpression"
+      ? list.elements.map((element) => {
+          const kind =
+            element?.type === "ObjectExpression"
+              ? element.properties.find(
+                  (property) =>
+                    property.type === "Property" &&
+                    propertyNameText(property) === "kind",
+                )
+              : undefined;
+          return (
+            (kind?.type === "Property"
+              ? stringLiteralValue(kind.value)
+              : null) ?? unreadable("OWN_PATH_KINDS")
+          );
+        })
+      : unreadable("OWN_PATH_KINDS");
+  };
+  const tools = listed("HAND_WRITTEN_CHAT_TOOLS");
+  if (tools?.type !== "ObjectExpression") {
+    return unreadable("HAND_WRITTEN_CHAT_TOOLS");
+  }
+  return [
+    ...[...strings("NOT_YET_OWNED_KINDS"), ...ownPathKinds()].map(
+      (kind) => `kind:${kind}`,
+    ),
+    ...strings("CLOUD_ONLY_DECISIONS").map((id) => `decision:${id}`),
+    ...tools.properties.flatMap((property) => {
+      const tool =
+        property.type === "Property" ? propertyNameText(property) : null;
+      if (property.type !== "Property" || tool === null) {
+        return unreadable("HAND_WRITTEN_CHAT_TOOLS");
+      }
+      // A tool may gain a harness feature, never lose it or join the map.
+      const answer = isIdentifierNamed(property.value, CLOUD_ONLY_MARKER)
+        ? CLOUD_ONLY_CHAT_TOOL
+        : stringLiteralValue(property.value);
+      if (answer === null) {
+        return unreadable("HAND_WRITTEN_CHAT_TOOLS");
+      }
+      return answer === CLOUD_ONLY_CHAT_TOOL
+        ? [`tool:${tool}`, `cloud-only-tool:${tool}`]
+        : [`tool:${tool}`];
+    }),
+  ];
+};
+
+const countLocalRunBacklog: RepoCounter = (tree) => {
+  const present =
+    existsSync(path.join(tree.root, LOCAL_RUN_BACKLOG_REL)) &&
+    tree.trackedFiles?.has(LOCAL_RUN_BACKLOG_REL) !== false;
+  if (!present && tree.role === "head") {
+    return panic(`${LOCAL_RUN_BACKLOG_REL} is missing`);
+  }
+  // A base older than the file has every gap this checkout lists.
+  const names = localRunBacklogNames(
+    present
+      ? readSource(tree, LOCAL_RUN_BACKLOG_REL)
+      : readFileSync(path.join(REPO_ROOT, LOCAL_RUN_BACKLOG_REL), "utf-8"),
+    tree.role,
+  );
+  const files = Object.fromEntries(
+    names.map((name) => [`${LOCAL_RUN_BACKLOG_REL}#${name}`, 1]),
+  );
+  return { count: Object.keys(files).length, files };
+};
+
+const CHAT_PAGE_ACTION_GAPS_REL =
+  "apps/api/src/tests/helpers/chat-page-action-gaps.ts";
+
+const countChatPageActionGaps: RepoCounter = (tree) => {
+  const present =
+    existsSync(path.join(tree.root, CHAT_PAGE_ACTION_GAPS_REL)) &&
+    tree.trackedFiles?.has(CHAT_PAGE_ACTION_GAPS_REL) !== false;
+  if (!present && tree.role === "head") {
+    return panic(`${CHAT_PAGE_ACTION_GAPS_REL} is missing`);
+  }
+  // A base older than the file has every gap this checkout lists.
+  const list = declaredValueOf(
+    parseSyntax({
+      fileName: CHAT_PAGE_ACTION_GAPS_REL,
+      text: present
+        ? readSource(tree, CHAT_PAGE_ACTION_GAPS_REL)
+        : readFileSync(
+            path.join(REPO_ROOT, CHAT_PAGE_ACTION_GAPS_REL),
+            "utf-8",
+          ),
+    }),
+    "CHAT_PAGE_ACTION_GAPS",
+  );
+  if (list?.type !== "ArrayExpression") {
+    return panic(`${CHAT_PAGE_ACTION_GAPS_REL} holds no list`);
+  }
+  const files = Object.fromEntries(
+    list.elements.map((element) => [
+      `${CHAT_PAGE_ACTION_GAPS_REL}#${
+        (element === null ? null : stringLiteralValue(element)) ??
+        panic(`${CHAT_PAGE_ACTION_GAPS_REL} is not a list of literal entries`)
+      }`,
+      1,
+    ]),
+  );
+  return { count: Object.keys(files).length, files };
 };
 
 const FAILURE_SINK_SOURCE_GLOBS = [
@@ -3514,7 +3893,9 @@ const countLockfilePackageEntries: RepoCounter = (context) => {
 // below the floor on purpose — short repeated shapes are idiom, not debt.
 
 const CLONE_WINDOW_TOKENS = 60;
-const CLONE_FILES_PER_COLLECTION = 64;
+// Collecting every 256 files instead of 64 cut mean indexing time across
+// both trees from 30.7 s to 18.6 s with a 33 MiB increase in peak RSS.
+const CLONE_FILES_PER_COLLECTION = 256;
 const CLONE_MIN_DISTINCT_TOKENS = CLONE_WINDOW_TOKENS / 4;
 // Past this size a file is vendored, packed, or a data blob: tokenising it
 // costs more than the copies it could reveal.
@@ -3885,6 +4266,45 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
   },
   {
     scope: "file",
+    id: "model-dispatch-callers",
+    description:
+      "API files outside the owners in scripts/ownership/model-request-send-mode.ts that reference a model dispatch function; new AI work goes through lib/ai-execution/customer-completion.ts, which runs it on the member's computer or in the cloud, so files only leave",
+    include: ["apps/api/src/**/*.{ts,tsx}"],
+    exclude: isExcludedModelDispatchSource,
+    perFile: true,
+    growth: "shrink-only",
+    count: reachesModelDispatch,
+  },
+  {
+    scope: "file",
+    id: "model-dispatch-references",
+    description:
+      "value references to a model dispatch function in a file that already has some; a new model call goes through lib/ai-execution/customer-completion.ts, and a refactor that needs another reference funds it",
+    include: ["apps/api/src/**/*.{ts,tsx}"],
+    exclude: isExcludedModelDispatchSource,
+    perFile: true,
+    count: countModelDispatchReferences,
+  },
+  {
+    scope: "repo",
+    id: "local-run-backlog",
+    description:
+      "action kinds, typed decisions and hand-written chat tools a member's own coding agent does not serve (apps/api/src/lib/ai-execution/local-run-backlog.ts), each name shrink-only; put a new chat tool in the MCP registry and new model work through lib/ai-execution",
+    perFile: true,
+    growth: "shrink-only",
+    count: countLocalRunBacklog,
+  },
+  {
+    scope: "repo",
+    id: "chat-page-action-gaps",
+    description:
+      "chat page actions no test drives through the web client against the server (apps/api/src/tests/helpers/chat-page-action-gaps.ts), each name shrink-only; give a new action a command in live-reload-parity-suite.ts",
+    perFile: true,
+    growth: "shrink-only",
+    count: countChatPageActionGaps,
+  },
+  {
+    scope: "file",
     id: "direct-status-writes",
     description:
       "lifecycle keys in direct/conflict Drizzle updates and visible raw SQL assignments outside the transition owner; opaque handles/payloads count conservatively and each file's debt can only shrink",
@@ -4065,6 +4485,16 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     include: ["scripts/diff-scoped-steps.ts"],
     exclude: isExcludedSource,
     count: countDiffScopeGaps,
+  },
+  {
+    scope: "file",
+    id: "generic-failure-titles",
+    description:
+      "failure notices in apps/web titled with a text of GENERIC_FAILURE_TEXT_KEYS; a new notice says what could not be done; per file",
+    include: ["apps/web/src/**/*.{ts,tsx}"],
+    exclude: isExcludedSource,
+    perFile: true,
+    count: countGenericFailureTitles,
   },
   {
     scope: "file",
@@ -4348,6 +4778,22 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     growth: "shrink-only",
     count: ((content, { file }) =>
       countUnboundedScalingAssertions(content, file)) satisfies FileCounter,
+  },
+  {
+    scope: "file",
+    id: "waits-inside-act",
+    description:
+      "Testing Library waits (`waitFor`, `waitForElementToBeRemoved`, `findBy*`) inside a React `act()` scope: React logs a warning for every update the wait is waiting for, which buries the failing test. Close the `act()` first, then wait: `const button = await view.findByRole(...); await act(async () => fireEvent.click(button)); await waitFor(...)`; each file's count can only shrink",
+    include: [
+      "apps/desktop/src/**/*.test.{ts,tsx}",
+      "apps/web/src/**/*.test.{ts,tsx}",
+      "packages/*/src/**/*.test.{ts,tsx}",
+    ],
+    exclude: isExcludedTestInclusiveSource,
+    perFile: true,
+    growth: "shrink-only",
+    count: ((content, { file }) =>
+      countWaitsInsideAct(content, file)) satisfies FileCounter,
   },
   {
     scope: "file",
@@ -5051,9 +5497,6 @@ const scanMergeBase = ({ ref, previous }: ScanMergeBaseOptions): Baseline =>
       }).snapshot,
   );
 
-// A disk scan skips hidden entries; `Bun.Glob.match` does not.
-const HIDDEN_PATH = /(?:^|\/)\./u;
-
 // The affected lint planner shares the ratchet's exact debt measurement;
 // no committed allowlist can exempt a newly introduced violation. Its metrics
 // count each file alone, so it reads just the files they select from Git's
@@ -5460,14 +5903,18 @@ type CheckAllowancesOptions = {
   base: string;
   head: string;
   diffs: readonly MetricDiff[];
+  /** The metrics `diffs` holds, in its order. */
+  metrics?: readonly RatchetMetric[];
 };
 
 const checkAllowances = ({
   base,
   head,
   diffs,
+  metrics = RATCHET_METRICS,
 }: CheckAllowancesOptions): string[] => {
   const errors: string[] = [];
+  const measured = new Set(metrics.map(({ id }) => id));
   const filesAt = (ref: string) =>
     readGit([
       "ls-tree",
@@ -5492,6 +5939,9 @@ const checkAllowances = ({
       continue;
     }
     const { allowance } = parsed;
+    if (!measured.has(allowance.metric)) {
+      continue;
+    }
     const key = allowanceKey({
       metric: allowance.metric,
       file: allowance.file,
@@ -5506,8 +5956,7 @@ const checkAllowances = ({
   }
 
   for (const [index, diff] of diffs.entries()) {
-    const metric =
-      RATCHET_METRICS.at(index) ?? panic("ratchet diff has no metric");
+    const metric = metrics.at(index) ?? panic("ratchet diff has no metric");
     const increases =
       metricGate(metric).perFile === true
         ? diff.regressedFiles.map(({ file, from, to }) => ({
@@ -5582,6 +6031,100 @@ const scanCheckedHead = (headRef: string | undefined): TreeScan => {
   const tree = openSourceTree(REPO_ROOT, { trackedFiles });
   printReportOnlyMetrics(tree);
   return scanTree({ tree, metrics: RATCHET_METRICS });
+};
+
+const isFileMetric = (metric: RatchetMetric): metric is FileMetric =>
+  metric.scope === "file";
+
+type ScanChangedFilesOptions = {
+  base: string;
+  metrics: readonly FileMetric[];
+};
+
+/**
+ * The file metrics of the files that differ from `base`, on both sides. A file
+ * metric counts each file alone, so the unchanged files add the same number to
+ * both totals and the difference is the one a scan of the two trees gives.
+ */
+const scanChangedFiles = ({ base, metrics }: ScanChangedFilesOptions) => {
+  const renamedFrom = renamedFiles(base, undefined);
+  const changed = readGit(["diff", "--no-renames", "--name-only", "-z", base])
+    .split("\0")
+    .filter(Boolean);
+  const before = readRevisionFiles({
+    repository: REPO_ROOT,
+    revision: base,
+    files: changed,
+    missingObjects: "fetch",
+  });
+  if (before.type === "failed") {
+    return panic(`Cannot read the files of ${base}: ${before.detail}`);
+  }
+  const decoder = new TextDecoder();
+  const baseTree: SourceTree = {
+    ...openSourceTree(REPO_ROOT, { role: "base" }),
+    onlyFiles: [...before.contents.keys()],
+    contents: new Map(
+      [...before.contents].map(([file, bytes]) => [
+        file,
+        decoder.decode(bytes),
+      ]),
+    ),
+  };
+  const headTree: SourceTree = {
+    ...openSourceTree(REPO_ROOT),
+    onlyFiles: changed.filter((file) => existsSync(path.join(REPO_ROOT, file))),
+  };
+  return {
+    changed,
+    renamedFrom,
+    current: scanTree({ tree: headTree, metrics }).snapshot,
+    baseline: scanTree({ tree: baseTree, metrics }).snapshot,
+  };
+};
+
+const runChangedCheck = (): number => {
+  const base = comparisonBase();
+  const metrics = RATCHET_METRICS.filter(isFileMetric);
+  const { changed, renamedFrom, current, baseline } = scanChangedFiles({
+    base,
+    metrics,
+  });
+  const { diffs } = assessMeasurements({
+    current,
+    baseline,
+    metrics,
+    renamedFrom,
+  });
+  const scope = `${metrics.length} of ${RATCHET_METRICS.length} metrics on ${changed.length} changed file(s)`;
+  const unread =
+    "Not checked: metrics that read the whole tree. CI runs them with `--check`.";
+  const errors = checkAllowances({ base, head: "HEAD", diffs, metrics });
+  if (errors.length === 0) {
+    console.log(`ratchet --check --changed: OK. ${scope}. ${unread}`);
+    return 0;
+  }
+  console.error(`\nratchet --check --changed: ${scope}. ${unread}\n`);
+  for (const error of errors) {
+    console.error(`  ${error}`);
+  }
+  for (const { id, regressedFiles, status } of diffs) {
+    if (status === "regressed") {
+      console.error(`  ${id}:`);
+      for (const { file, from, to } of regressedFiles) {
+        console.error(`      ${file}: ${from} -> ${to}`);
+      }
+    }
+  }
+  for (const [index, metric] of metrics.entries()) {
+    if (
+      metric.allowlist !== undefined &&
+      diffs.at(index)?.status === "regressed"
+    ) {
+      console.error(`\n${metric.allowlist}`);
+    }
+  }
+  return 1;
 };
 
 const runCheck = (): number => {
@@ -5896,6 +6439,14 @@ const SELF_TEST_NULLISH = `${NULLISH_FIXTURE_LINES.join("\n")}\n`;
 // Expected: a(1) + b(1) + d(2) + h(1) = 5; `?? {}`, the comment, and the
 // string/template false positives (e, f, g) are excluded.
 const EXPECTED_NULLISH = 5;
+
+const SELF_TEST_GENERIC_FAILURE_TITLES = `
+notifyUserError(error, t("${GENERIC_FAILURE_TEXT_KEYS[0]}"));
+notifyUserProblem("x", ok ? t("a.b") : tCommon("somethingWentWrong"));
+notifyUserError(error, t("matters.archiveFailed"), { description: t("errors.actionFailed") });
+report(error, t("errors.actionFailed"));
+`;
+const EXPECTED_GENERIC_FAILURE_TITLES = 2;
 
 // Two disabled Buttons that say nothing (the bare flag, and one with only a
 // tooltip); a reasoned one, a never-disabled one, another control, and the
@@ -6269,6 +6820,7 @@ const EXPECTED_NAMED_FIXTURE_SUPPRESSIONS = {
   "no-awaited-builder-union/no-awaited-builder-union": 0,
   "require-exhaustive-panic/require-exhaustive-panic": 0,
   "no-vacuous-throw-assertion/no-vacuous-throw-assertion": 0,
+  "no-source-text-assertion/no-source-text-assertion": 0,
   "no-internal-module-mock/no-internal-module-mock": 0,
   "no-asserted-transaction/no-asserted-transaction": 0,
 } as const satisfies Record<TrackedRule, number>;
@@ -6673,10 +7225,10 @@ const EXPECTED_CROSS_APP_LIB_PATH_COPIES = 2;
 // them adds anything.
 const EXPECTED_CROSS_WORKSPACE_DUPLICATE_EXPORT_NAMES = 3;
 // apps/api/src/lib children: api-handlers.ts, result-catches.ts,
-// result-throws.ts, shared/ (from the earlier fixtures), plus alpha/, copied/,
+// result-throws.ts, ai-execution/, shared/ (from the earlier fixtures), plus alpha/, copied/,
 // api-only-helper.ts, shared-names.ts and db/ (the corpus membership fixture). The two `.test.ts` files, the
 // `.type-test.ts` file, __fixtures__/, tests/ and __tests__/ are excluded.
-const EXPECTED_API_LIB_TOP_LEVEL_ENTRIES = 10;
+const EXPECTED_API_LIB_TOP_LEVEL_ENTRIES = 11;
 // apps/web/src/lib children: index.tsx (from the earlier fixtures), plus
 // beta/, copied/, mirrored-names.ts and second-definition.ts. The `.test.ts`
 // companion is excluded.
@@ -7714,6 +8266,16 @@ const runSelfTest = (): number => {
   try {
     writeFixture(
       root,
+      LOCAL_RUN_BACKLOG_REL,
+      "export const NOT_YET_OWNED_KINDS = [] as const; export const OWN_PATH_KINDS = [] as const; export const CLOUD_ONLY_DECISIONS = [] as const; export const HAND_WRITTEN_CHAT_TOOLS = {} as const;",
+    );
+    writeFixture(
+      root,
+      CHAT_PAGE_ACTION_GAPS_REL,
+      'const CHAT_PAGE_ACTION_GAPS = ["copy"] as const satisfies readonly ChatUserAction[];',
+    );
+    writeFixture(
+      root,
       "scripts/ownership.ts",
       'export const SCHEMA_INTROSPECTION = [{ path: "scripts/inventory-a.test.ts", reason: "Table metadata." }, { path: "scripts/inventory-b.test.ts", reason: "Column metadata." }];',
     );
@@ -7777,6 +8339,11 @@ const runSelfTest = (): number => {
       SELF_TEST_LEGACY_PAINT_TRANSITIONS_CSS,
     );
     writeFixture(root, "apps/web/src/nullish.ts", SELF_TEST_NULLISH);
+    writeFixture(
+      root,
+      "apps/web/src/generic-failure-titles.ts",
+      SELF_TEST_GENERIC_FAILURE_TITLES,
+    );
     writeFixture(
       root,
       "apps/api/src/legacy-realtime-invalidations.ts",
@@ -8196,6 +8763,13 @@ const runSelfTest = (): number => {
       );
     }
 
+    const genericTitles = requireSnapshot(snapshot, "generic-failure-titles");
+    if (genericTitles.count !== EXPECTED_GENERIC_FAILURE_TITLES) {
+      failures.push(
+        `generic-failure-titles counted ${genericTitles.count}, expected ${EXPECTED_GENERIC_FAILURE_TITLES}`,
+      );
+    }
+
     const legacyRealtimeMetric = requireSnapshot(
       snapshot,
       "legacy-realtime-invalidation-producers",
@@ -8574,6 +9148,8 @@ Modes:
   --self-test     Run the ratchet's counter and gate checks.
 
 Options:
+  --changed       With --check: only the changed files, and only the metrics
+                  that count each file alone. Seconds instead of minutes.
   --base <commit> Compare against this revision instead of the merge base.
   --head <commit> Measure this revision instead of the working tree.
   --details       Include per-file counts in report mode.
@@ -8592,6 +9168,7 @@ const printUsage = (write: (message: string) => void = console.log): void => {
 const main = (): number => {
   const supportedFlags = new Set([
     "--check",
+    "--changed",
     "--self-test",
     "--base",
     "--head",
@@ -8610,6 +9187,14 @@ const main = (): number => {
   }
   if (process.argv.includes("--self-test")) {
     return runSelfTest();
+  }
+  if (process.argv.includes("--changed")) {
+    if (!process.argv.includes("--check") || process.argv.includes("--head")) {
+      console.error("--changed needs --check and takes no --head\n");
+      printUsage(console.error);
+      return 1;
+    }
+    return runChangedCheck();
   }
   if (process.argv.includes("--check")) {
     return runCheck();

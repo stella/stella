@@ -2,10 +2,10 @@ import type { RefObject } from "react";
 
 import type { EditorView } from "@tiptap/pm/view";
 
-import { fetchWithTimeout } from "@stll/fetch";
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { apiUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
@@ -182,9 +182,8 @@ export const useAutocompleteStream = ({
         controller,
         dispatchStart: () => live()?.start({ requestId }) === requestId,
         fetchResponse: async () =>
-          await fetchWithTimeout(apiUrl("/ai-autocomplete/stream"), {
+          await sessionFetch(apiUrl("/ai-autocomplete/stream"), {
             method: "POST",
-            credentials: "include",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
               prefix,

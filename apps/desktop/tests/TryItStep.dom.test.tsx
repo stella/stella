@@ -27,15 +27,23 @@ const messages = defaultMessages.onboarding;
 
 const TRY_IT_STEP = {
   activityAvailable: false,
+  clipboardAvailable: true,
   activityPermissions: [],
   dictationAvailable: false,
   dictationPermissions: [],
-  documentApp: null,
   linked: true,
   mode: { type: "tour" },
   step: "tryIt",
-  steps: ["welcome", "howItWorks", "tryIt", "done"],
+  steps: ["welcome", "connect", "tryIt", "done"],
   trayLocation: null,
+  trayMenu: [],
+  menuBarIcons: {
+    battery: null,
+    controlCenter: null,
+    search: null,
+    wifi: null,
+  },
+  taskbarDate: null,
 } satisfies OnboardingSnapshot;
 
 const settle = async () => {

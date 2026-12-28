@@ -8,8 +8,6 @@ import { CHAT_PROMPT_IMPROVEMENT_STRATEGIES } from "@stll/api-contract/chat-prom
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { buildPromptImprovementModelInput } from "@/api/handlers/chat/improve-prompt-instructions";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -18,6 +16,7 @@ import {
   generateCustomerText,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -27,6 +26,7 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const config = {
   effect: "write",
@@ -76,10 +76,7 @@ export const createImprovePrompt = (
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+      } = aiWorkSettings(await getOrgAISettings());
 
       if (body.sendMode === CHAT_SEND_MODE.anonymized) {
         return Result.err(
@@ -109,7 +106,7 @@ export const createImprovePrompt = (
           safeDb,
           serviceTier: "standard",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("unscoped_chat"),
         },
         feature: "chat.improve_prompt",
         modelTask: "short-text",
@@ -144,6 +141,8 @@ export const createImprovePrompt = (
                 organizationId: session.activeOrganizationId,
                 admission: configuredModelAdmission({ modelAdmission }),
                 orgAIConfig,
+                orgAIConfigStatus,
+                storedChat: null,
                 managedAIResidency,
                 task: "short-text",
                 serviceTier: "standard",

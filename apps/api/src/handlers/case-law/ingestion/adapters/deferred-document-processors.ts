@@ -37,9 +37,11 @@ import { withExceptionScope } from "@/api/lib/observability/exception-scope";
 const skCourtsDocumentRetention: SkDocumentRetentionCheck = ({
   blocks,
   decision,
-  omittedMetadataRows,
+  omittedLines,
   pdfBytes,
 }) => {
+  // loss-ok: the check only reports; the stored document stays as it is and is
+  // checked again when it is next stored
   detached(
     async () =>
       startProjectedRetentionCheck({
@@ -51,7 +53,7 @@ const skCourtsDocumentRetention: SkDocumentRetentionCheck = ({
         },
         project: async () =>
           await projectSkCourtsDocument(pdfBytes, {
-            omittedMetadataRows,
+            omittedLines,
             decision,
           }),
         blocks,

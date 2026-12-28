@@ -255,7 +255,6 @@ test("chat composer sends a message and renders the assistant reply", async ({
   const errorBoundary = page.getByRole("heading", {
     name: ROUTE_ERROR_HEADING,
   });
-  await expect(errorBoundary).toHaveCount(0);
 
   // The composer's contenteditable carries an explicit role and
   // aria-label (chat-editor-provider editorProps); the name filter
@@ -270,6 +269,7 @@ test("chat composer sends a message and renders the assistant reply", async ({
   await expect(composer).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
+  await expect(errorBoundary).toHaveCount(0);
 
   const messageText =
     "Hello from the stella e2e chat spec. This deliberately long prompt wraps across several lines so the sticky user header has a different natural and compact height. "
@@ -375,6 +375,19 @@ test("chat composer sends a message and renders the assistant reply", async ({
     hasText: messageText,
   });
   await expect(stickyHeader).toHaveCount(1);
+  await stickyHeader.evaluate((header) => {
+    const viewport = header.closest('[data-slot="scroll-area-viewport"]');
+    if (viewport) {
+      viewport.scrollTop = 0;
+    }
+  });
+  const expand = stickyHeader.getByRole("button", {
+    name: messages.common.showMore,
+  });
+  await expand.press("Enter");
+  await expect(
+    stickyHeader.getByRole("button", { name: messages.common.showLess }),
+  ).toHaveAttribute("aria-expanded", "true");
   const availableScroll = await stickyHeader.evaluate((header) => {
     const viewport = header.closest('[data-slot="scroll-area-viewport"]');
     if (!(viewport instanceof HTMLElement)) {

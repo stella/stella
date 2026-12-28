@@ -3,12 +3,12 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { OAuthAccountRowFace } from "@/components/oauth-consent/consent-control-faces.pending";
-import { signOutAndRelease } from "@/hooks/use-sign-out";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
+import type { SettledWork } from "@/hooks/settle-open-work";
+import { signOutAndRelease } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { getOauthAccountSwitchHref } from "@/lib/oauth-provider";
 
@@ -20,9 +20,11 @@ import { getOauthAccountSwitchHref } from "@/lib/oauth-provider";
 export const useOAuthAccountSwitch = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  return async (): Promise<Result<void, unknown>> => {
+  const leaveAccount = async (
+    left: SettledWork,
+  ): Promise<Result<void, unknown>> => {
     const outcome = await Result.tryPromise(
-      async () => await signOutAndRelease(),
+      async () => await signOutAndRelease(left),
     );
     // A failed request may still have ended the session; show what the
     // server now holds before the user retries.
@@ -46,46 +48,40 @@ export const useOAuthAccountSwitch = () => {
     );
     return Result.ok(undefined);
   };
+  return async () => await settleBeforeSessionChange(leaveAccount, "sign-out");
 };
 
-type OAuthAccountRowProps = {
-  disabled: boolean;
-  email: string;
-  onAccountSwitch: () => void;
-};
-
-/** The signed-in account, with the way out to a different one. */
-export const OAuthAccountRow = ({
-  disabled,
-  email,
-  onAccountSwitch,
-}: OAuthAccountRowProps) => {
+/** Whose account a step is about, in the step's quiet line. */
+export const SignedInAs = ({ email }: { email: string }) => {
   const t = useTranslations("consent");
-  const tAccount = useTranslations("settings.account");
   return (
-    <OAuthAccountRowFace
-      label={tAccount("title")}
-      email={
-        <TruncatedText
-          className="max-w-full"
-          render={<bdi />}
-          tooltip={<bdi>{email}</bdi>}
-        >
-          {email}
-        </TruncatedText>
-      }
-      switchAccount={
-        <Button
-          variant="link"
-          size="xs"
-          className="-ms-2 -mt-3 min-h-11 self-start"
-          disabled={disabled}
-          disabledReason={t("savingDecision")}
-          onClick={onAccountSwitch}
-        >
-          {t("useAnotherAccount")}
-        </Button>
-      }
-    />
+    <>
+      {t.rich("signedInAs", {
+        accountEmail: email,
+        email: (chunks) => <bdi className="break-all">{chunks}</bdi>,
+      })}
+    </>
+  );
+};
+
+/** The quiet way out to a different account. */
+export const UseAnotherAccount = ({
+  disabled,
+  onAccountSwitch,
+}: {
+  disabled: boolean;
+  onAccountSwitch: () => void;
+}) => {
+  const t = useTranslations("consent");
+  return (
+    <Button
+      disabled={disabled}
+      disabledReason={t("savingDecision")}
+      onClick={onAccountSwitch}
+      type="button"
+      variant="ghost"
+    >
+      {t("useAnotherAccount")}
+    </Button>
   );
 };

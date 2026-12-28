@@ -19,7 +19,7 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import type { Capability } from "@/lib/organization/feature-access/action-capabilities.logic";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import {
   contentTypeValueKind,
@@ -92,7 +92,7 @@ type TypeChipsRowProps<TType extends string> = {
   showSeparator?: boolean;
   typeChanged: boolean;
   manualChip?: ManualChipOption;
-  capability: Capability | null;
+  action: ActionDescriptor;
 };
 
 const CHIP_BASE_CLASS =
@@ -109,7 +109,7 @@ export const TypeChipsRow = <TType extends string>({
   showSeparator = false,
   typeChanged,
   manualChip,
-  capability,
+  action,
 }: TypeChipsRowProps<TType>) => {
   const t = useTranslations();
   return (
@@ -130,11 +130,7 @@ export const TypeChipsRow = <TType extends string>({
           // together; they're orthogonal axes (mode vs shape).
           const active = contentType === type;
           return (
-            <CapabilityAction
-              action={{ capability }}
-              surface="control"
-              key={type}
-            >
+            <CapabilityAction action={action} surface="control" key={type}>
               {(capabilityProps) => (
                 <Button
                   className="shrink-0"

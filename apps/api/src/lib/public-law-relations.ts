@@ -23,6 +23,7 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   caseLawWithdrawalStatus: "case_law_withdrawal_status",
   caseLawVisibilityRevision: "case_law_visibility_revision",
   caseLawCorpusTombstones: "case_law_corpus_tombstones",
+  caseLawCourtSentences: "case_law_court_sentences",
   caseLawCourtDirectoryRanks: "case_law_court_directory_ranks",
   caseLawCourtWeights: "case_law_court_weights",
   caseLawCoverageSlices: "case_law_coverage_slices",
@@ -147,6 +148,11 @@ export const DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION = {
  */
 export const LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION = {
   legislation_documents: { wording_publication: "permitted" },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/** The first day a stated version claim needs renewal. */
+const LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION = {
+  legislation_documents: { claim_cutoff: "required" },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
 /**
@@ -297,6 +303,22 @@ export const CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION = {
   case_law_decision_retired_slugs: {
     slug: "permitted",
     decision_id: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
+ * A court's own legal sentences and keywords for a decision, permitted by the
+ * release before the one that creates, grants and requires the view.
+ */
+export const CASE_LAW_COURT_SENTENCES_COLUMN_GRANTS_BY_RELATION = {
+  case_law_court_sentences: {
+    host_decision_id: "permitted",
+    source_id: "permitted",
+    source_document_id: "permitted",
+    source_url: "permitted",
+    retrieved_at: "permitted",
+    sentences: "permitted",
+    keywords: "permitted",
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
@@ -679,6 +701,18 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     | keyof typeof COLLECTION_PART_COLUMN_GRANTS_BY_RELATION.case_law_collection_bodies,
     "required"
   >,
+  case_law_court_sentences: {
+    host_decision_id: "required",
+    source_id: "required",
+    source_document_id: "required",
+    source_url: "required",
+    retrieved_at: "required",
+    sentences: "required",
+    keywords: "required",
+  } satisfies Record<
+    keyof typeof CASE_LAW_COURT_SENTENCES_COLUMN_GRANTS_BY_RELATION.case_law_court_sentences,
+    "required"
+  >,
   case_law_decision_citation_stats: {
     decision_id: "required",
     direction: "required",
@@ -966,6 +1000,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   },
   legislation_documents: {
     ...LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION.legislation_documents,
+    ...LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     ...LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     id: "required",
     source_id: "required",

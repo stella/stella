@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
@@ -15,6 +15,7 @@ import {
 import { createSafeDb } from "@/api/db/scoped";
 import { createApproveMcpAuthorizationHandler } from "@/api/handlers/mcp-connectors/approve-authorization";
 import { createConnectMcpConnectorHandler } from "@/api/handlers/mcp-connectors/connect";
+import listMcpConnections from "@/api/handlers/mcp-connectors/list-connections";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -30,6 +31,11 @@ import {
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { TABLE_POLICY_SETTINGS_BASELINE } from "@/api/tests/security/table-policy-settings-baseline";
@@ -209,6 +215,31 @@ const approveAuthorization = async ({
         "/v1/mcp/connectors/:slug/approve-authorization" satisfies ApiRoutePath,
     }),
   );
+};
+
+type ListedToolSupplyOptions = {
+  connectionId: SafeId<"mcpUserConnection">;
+  userId: SafeId<"user">;
+};
+
+/** Whether the person's connection list says the connection supplies tools. */
+const listedToolSupply = async ({
+  connectionId: listedId,
+  userId,
+}: ListedToolSupplyOptions) => {
+  const listed = await listMcpConnections.handler(
+    createTestHandlerContext<Parameters<typeof listMcpConnections.handler>[0]>({
+      audit: NO_AUDIT,
+      safeDb: createSafeDb(testDb, [], organizationId, userId),
+      scopedDb: NO_DB,
+      session: { activeOrganizationId: organizationId },
+      user: { id: userId },
+      memberRole: sessionMemberRole("owner"),
+    }),
+  );
+  return "connections" in listed
+    ? listed.connections.find(({ id }) => id === listedId)?.suppliesTools
+    : panic("The connection list was refused");
 };
 
 type MemberConnectOptions = {
@@ -423,6 +454,12 @@ describe("MCP connector authorization reviews", () => {
         }),
       ).toEqual({ status: "loaded", connections: [] });
       expect(connectionReads).toBe(1);
+      expect(
+        await listedToolSupply({
+          connectionId: connection.id,
+          userId: connection.userId,
+        }),
+      ).toBe(false);
     }
     await testDb
       .update(mcpConnectorAuthorizationReviews)
@@ -502,6 +539,12 @@ describe("MCP connector authorization reviews", () => {
           )
         : [],
     ).toEqual([memberConnectionId]);
+    expect(
+      await listedToolSupply({
+        connectionId: memberConnectionId,
+        userId: memberId,
+      }),
+    ).toBe(true);
     await testDb.insert(mcpOAuthClients).values({
       organizationId,
       connectorId: sharedConnectorId,

@@ -2,11 +2,18 @@ import { panic, Result } from "better-result";
 import { and, eq, ne } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
-import { roundToBillingIncrement } from "@stll/api-contract/billing";
+import {
+  roundToBillingIncrement,
+  TIME_ENTRY_BILLABLE_DEFAULT,
+} from "@stll/api-contract/billing";
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { TIME_ENTRY_SOURCE, timeEntries } from "@/api/db/schema";
+import {
+  BILLING_STATUS,
+  TIME_ENTRY_SOURCE,
+  timeEntries,
+} from "@/api/db/schema";
 import type { TimeEntrySource } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -152,7 +159,9 @@ export const prepareTimeEntryInsert = async function* ({
         })));
   const billable =
     body.billable ??
-    (dateWindow === "timer_completion" ? resolvedRate !== null : true);
+    (dateWindow === "timer_completion"
+      ? resolvedRate !== null
+      : TIME_ENTRY_BILLABLE_DEFAULT);
   if (billable && !resolvedRate) {
     return yield* Result.err(
       new HandlerError({
@@ -224,12 +233,17 @@ export const lockTimeEntryCapacity = async ({
   return Result.ok(undefined);
 };
 
+/** An entry starts with its timekeeper, or already waits for approval. */
+type InitialTimeEntryStatus =
+  typeof BILLING_STATUS.DRAFT | typeof BILLING_STATUS.SUBMITTED;
+
 type InsertPreparedTimeEntryOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
   source: TimeEntrySource;
+  status: InitialTimeEntryStatus;
   prepared: PreparedTimeEntry;
   recordAuditEvent: AuditRecorder;
 };
@@ -245,6 +259,7 @@ export const insertPreparedTimeEntry = async ({
   workspaceId,
   userId,
   source,
+  status,
   prepared,
   recordAuditEvent,
 }: InsertPreparedTimeEntryOptions): Promise<{ id: SafeId<"timeEntry"> }> => {
@@ -281,6 +296,7 @@ export const insertPreparedTimeEntry = async ({
       taskCode: prepared.taskCode,
       activityCode: prepared.activityCode,
       source,
+      status,
     })
     .returning({ id: timeEntries.id });
 
@@ -305,6 +321,7 @@ export const insertPreparedTimeEntry = async ({
           currency: prepared.currency,
           billable: prepared.billable,
           source,
+          status,
         },
       },
     },
@@ -379,6 +396,7 @@ export const lockInternalTimeEntryCapacity = async ({
 
 type InsertInternalTimeEntryOptions = InternalEntryOwner & {
   source: TimeEntrySource;
+  status: InitialTimeEntryStatus;
   prepared: InternalTimeEntryInput;
   recordAuditEvent: AuditRecorder;
 };
@@ -388,6 +406,7 @@ export const insertPreparedInternalTimeEntry = async ({
   organizationId,
   userId,
   source,
+  status,
   prepared,
   recordAuditEvent,
 }: InsertInternalTimeEntryOptions) => {
@@ -415,6 +434,7 @@ export const insertPreparedInternalTimeEntry = async ({
       invoiceId: null,
       invoiceNarrative: null,
       source,
+      status,
     })
     .returning({ id: timeEntries.id });
   if (!entry) {
@@ -435,6 +455,7 @@ export const insertPreparedInternalTimeEntry = async ({
           billedMinutes: 0,
           billable: false,
           source,
+          status,
         },
       },
     },
@@ -491,6 +512,7 @@ export const createTimeEntryHandler = async function* ({
           workspaceId,
           userId,
           source,
+          status: BILLING_STATUS.DRAFT,
           prepared,
           recordAuditEvent,
         }),

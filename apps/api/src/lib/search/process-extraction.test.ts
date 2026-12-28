@@ -128,7 +128,7 @@ const transactionMock = mock(
 const extractFileTextResultMock = mock(
   async (
     _file: ScannedFile,
-    _options?: { signal?: AbortSignal; timeoutMs?: number },
+    _options: Parameters<ExecuteNativeExtractionDependencies["extractText"]>[1],
   ): Promise<Result<string | null, ExtractionWorkerError>> =>
     Result.ok("native text"),
 );
@@ -205,6 +205,12 @@ const recordSignatureMock = mock(
   ) => Result.ok(undefined),
 );
 
+const recordPdfCheckMock = mock(
+  async (
+    ..._args: Parameters<ExecuteNativeExtractionDependencies["recordPdfCheck"]>
+  ) => undefined,
+);
+
 const readStructureMock = mock(
   async (
     ..._args: Parameters<ExecuteNativeExtractionDependencies["readStructure"]>
@@ -237,6 +243,7 @@ const executeDependencies = {
   persistProjection: persistProjectionSpy,
   recordLanguage: recordLanguageMock,
   readStructure: readStructureMock,
+  recordPdfCheck: recordPdfCheckMock,
   recordSignature: recordSignatureMock,
   recordStructure: recordStructureMock,
   requestAutomaticOcr: requestAutomaticDocumentOcrMock,
@@ -356,6 +363,7 @@ beforeEach(() => {
   restoreManualOcrRunAfterProjectionLossMock.mockClear();
   recordLanguageMock.mockClear();
   readZipNameCodePageMock.mockClear();
+  recordPdfCheckMock.mockClear();
   recordSignatureMock.mockClear();
   readStructureMock.mockReset();
   readStructureMock.mockImplementation(async () =>
@@ -616,6 +624,7 @@ describe("processExtraction", () => {
     // from storage rather than handed in by the test.
     expect(objectReadKeys()).toEqual([key]);
     expect(extractFileTextResultMock).toHaveBeenCalledWith(expect.anything(), {
+      onPdfCheck: expect.any(Function),
       signal: lifecycleSignal,
       timeoutMs: LIMITS.documentProcessingExtractionTimeoutMs, // timeout: asserted call argument, not a deadline
       zipNameCodePage: "ibm852",
@@ -1169,6 +1178,37 @@ describe("the extraction's database", () => {
     ]);
   });
 
+  test("hands what the PDF check found to its recorder on the same connection", async () => {
+    seedSource("pdf");
+    extractFileTextResultMock.mockImplementationOnce(
+      async (_file, { onPdfCheck }) => {
+        onPdfCheck?.({ status: "refused", reason: "too_complex" });
+        return await Promise.resolve(Result.ok("native text"));
+      },
+    );
+
+    const outcome = await executeNativeExtraction({
+      fileField: fileContent,
+      lifecycleSignal: new AbortController().signal,
+      run,
+    });
+
+    expect(outcome).toBe("persisted");
+    expect(recordPdfCheckMock.mock.calls).toEqual([
+      [
+        extractionDatabase,
+        {
+          check: { status: "refused", reason: "too_complex" },
+          entityId,
+          entityVersionId,
+          organizationId,
+          sourceSha256Hex: run.sourceSha256Hex,
+          workspaceId,
+        },
+      ],
+    ]);
+  });
+
   test("records the file's structure from the worker reading and the text", async () => {
     seedSource("pdf");
 
@@ -1281,7 +1321,10 @@ describe("the extraction's database", () => {
 
     expect(outcome).toBe("persisted");
     expect(recordLanguageMock.mock.calls).toEqual([
-      [extractionDatabase, { entityVersionId, workspaceId, language: "CS" }],
+      [
+        extractionDatabase,
+        { entityId, entityVersionId, workspaceId, language: "CS" },
+      ],
     ]);
     // A DOCX needs no OCR, so the language stamp is its only other write.
     expect(restoreManualOcrRunAfterProjectionLossMock).not.toHaveBeenCalled();

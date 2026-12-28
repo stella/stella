@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -10,7 +11,53 @@ import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { cn } from "@stll/ui/utils";
 
+import { PermanentMarkDeleteButton } from "@/components/legal-reader/annotations/permanent-mark-delete-button";
 import type { OrphanedReaderAnnotation } from "@/components/legal-reader/annotations/reader-annotation-placement.logic";
+
+/**
+ * Whether the reader can bring a removed mark back. Where it cannot, removing
+ * a comment asks first and a failure is shown here.
+ */
+type MarkRemoval =
+  | { type: "undoable"; run: (id: string) => void }
+  | { type: "permanent"; run: (id: string) => Promise<unknown> };
+
+type RemoveMarkButtonProps = {
+  annotation: OrphanedReaderAnnotation["annotation"];
+  removal: MarkRemoval;
+};
+
+const RemoveMarkButton = ({ annotation, removal }: RemoveMarkButtonProps) => {
+  const t = useTranslations();
+  switch (removal.type) {
+    case "undoable":
+      return (
+        <Button
+          className="shrink-0"
+          onClick={() => removal.run(annotation.id)}
+          size="sm"
+          variant="outline"
+        >
+          {t("common.remove")}
+        </Button>
+      );
+    case "permanent":
+      return (
+        <PermanentMarkDeleteButton
+          className="shrink-0"
+          mark={annotation}
+          onDelete={removal.run}
+          size="sm"
+          variant="outline"
+        >
+          {t("common.remove")}
+        </PermanentMarkDeleteButton>
+      );
+    default:
+      removal satisfies never;
+      return panic("Unhandled mark removal");
+  }
+};
 
 /**
  * The marks the document's current text has no place for: its text was
@@ -22,12 +69,12 @@ import type { OrphanedReaderAnnotation } from "@/components/legal-reader/annotat
  */
 export const OrphanedAnnotationsNotice = ({
   className,
-  onRemove,
   orphaned,
+  removal,
 }: {
   className?: string | undefined;
-  onRemove: (id: string) => void;
   orphaned: readonly OrphanedReaderAnnotation[];
+  removal: MarkRemoval;
 }) => {
   const t = useTranslations();
 
@@ -73,14 +120,10 @@ export const OrphanedAnnotationsNotice = ({
                     )}
                   </div>
                   {annotation.mine && (
-                    <Button
-                      className="shrink-0"
-                      onClick={() => onRemove(annotation.id)}
-                      size="sm"
-                      variant="outline"
-                    >
-                      {t("common.remove")}
-                    </Button>
+                    <RemoveMarkButton
+                      annotation={annotation}
+                      removal={removal}
+                    />
                   )}
                 </li>
               ))}

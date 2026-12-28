@@ -1,49 +1,80 @@
-import { Link } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { Button, buttonVariants } from "@stll/ui/button";
-import { FrameDescription } from "@stll/ui/frame";
-import { cn } from "@stll/ui/utils";
+import { SetupHeading } from "@stll/ui/setup-frame";
+import { SetupFooter } from "@stll/ui/setup-screen";
+import type { SetupAction } from "@stll/ui/setup-screen";
 
 import { useSignOut } from "@/hooks/use-sign-out";
+import { detached } from "@/lib/detached";
 
-import { InvitationShell } from "./-accept-invitation.pending";
 import { INVITATION_REFUSALS } from "./-invitation-view.logic";
 import type { InvitationRefusalCode } from "./-invitation-view.logic";
 
-type InvitationRefusalProps = {
-  code: InvitationRefusalCode;
-  email: string;
+const useGoToMatters = (): SetupAction => {
+  const t = useTranslations();
+  const navigate = useNavigate();
+  return {
+    label: t("navigation.goToMatters"),
+    onAct: () => {
+      detached(
+        navigate({ to: "/workspaces", replace: true }),
+        "invitation.go-to-matters",
+      );
+    },
+  };
 };
 
-export const InvitationRefusal = ({ code, email }: InvitationRefusalProps) => {
+/** The invitation is there, for another way of signing in. */
+export const InvitationRefusal = ({
+  code,
+  email,
+}: {
+  code: InvitationRefusalCode;
+  email: string;
+}) => {
   const t = useTranslations();
   const { isPending, mutate: signOut } = useSignOut();
-  const { nextStep, reason } = INVITATION_REFUSALS[code];
-
+  const goToMatters = useGoToMatters();
+  const { nextStep, title } = INVITATION_REFUSALS[code];
   return (
-    <InvitationShell
-      title={t("auth.invitation.title")}
-      description={t(reason)}
-      guidance={<FrameDescription>{t(nextStep, { email })}</FrameDescription>}
-      primaryAction={
-        <Button
-          className="w-full"
-          loading={isPending}
-          onClick={() => signOut()}
-          type="button"
-        >
-          {t("common.signOut")}
-        </Button>
-      }
-      secondaryAction={
-        <Link
-          className={cn(buttonVariants({ variant: "outline" }), "w-full")}
-          to="/workspaces"
-        >
-          {t("navigation.goToMatters")}
-        </Link>
-      }
-    />
+    <>
+      <SetupHeading reason={t(nextStep, { email })} title={t(title)} />
+      <SetupFooter
+        primary={{
+          busy: isPending,
+          label: t("common.signOut"),
+          onAct: () => signOut(),
+        }}
+        secondary={goToMatters}
+      />
+    </>
+  );
+};
+
+/** Nothing is left to answer: it was declined, used or has expired. */
+export const InvitationClosed = ({
+  because,
+}: {
+  because: "declined" | "missing";
+}) => {
+  const t = useTranslations();
+  const goToMatters = useGoToMatters();
+  return (
+    <>
+      <SetupHeading
+        reason={
+          because === "declined"
+            ? t("auth.invitation.declinedDescription")
+            : t("auth.invitation.closedReason")
+        }
+        title={
+          because === "declined"
+            ? t("auth.invitation.declined")
+            : t("auth.invitation.closedTitle")
+        }
+      />
+      <SetupFooter primary={goToMatters} />
+    </>
   );
 };

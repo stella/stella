@@ -4,8 +4,13 @@ import { flushSync } from "react-dom";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source";
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type {
+  LibraryImportPlannedPart,
+  LibraryImportWarning,
+} from "@stll/api-contract/library-import-plan";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -32,13 +37,10 @@ import {
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
 
-type StagedPart = {
-  fileIndex: number;
-  logicalPartId: string;
-  filename: string;
-  partLabel: string;
-  warnings: { kind: string; message: string }[];
-};
+type StagedPart = Pick<
+  LibraryImportPlannedPart,
+  "fileIndex" | "logicalPartId" | "filename" | "partLabel" | "warnings"
+>;
 
 /** The payload of a dragged row: the file, which keeps its number for good. */
 const PART_DRAG_TYPE = "stella/library-import-part";
@@ -46,11 +48,39 @@ const PART_DRAG_TYPE = "stella/library-import-part";
 const nameOfPart = ({ partLabel, filename }: StagedPart) =>
   partLabel.trim() || filename;
 
+const keyOfWarning = (warning: LibraryImportWarning) =>
+  warning.kind === "duplicate_file"
+    ? `${warning.kind}:${warning.existingWorkTitle}`
+    : `${warning.kind}:${String(warning.number)}`;
+
+const WarningText = ({ warning }: { warning: LibraryImportWarning }) => {
+  const t = useTranslations();
+  switch (warning.kind) {
+    case "duplicate_file":
+      return t("internalLibrary.importWarningDuplicateFile", {
+        title: warning.existingWorkTitle,
+      });
+    case "duplicate_number":
+      return t("internalLibrary.importWarningDuplicateNumber", {
+        number: warning.number,
+      });
+    case "missing_number":
+      return t("internalLibrary.importWarningMissingNumber", {
+        number: warning.number,
+      });
+    default:
+      warning satisfies never;
+      return panic("Unhandled import warning");
+  }
+};
+
 const PartWarnings = ({ warnings }: { warnings: StagedPart["warnings"] }) =>
   warnings.length > 0 ? (
     <div className="flex flex-wrap gap-1">
-      {warnings.map(({ kind, message }) => (
-        <Badge key={`${kind}:${message}`}>{message}</Badge>
+      {warnings.map((warning) => (
+        <Badge key={keyOfWarning(warning)}>
+          <WarningText warning={warning} />
+        </Badge>
       ))}
     </div>
   ) : null;
@@ -195,7 +225,7 @@ const StagedPartRow = ({
 
 type StagingPartsSectionProps = {
   parts: readonly StagedPart[];
-  warnings: readonly { kind: string; message: string }[];
+  warnings: readonly LibraryImportWarning[];
   /** What stands after the parts; it takes the focus when the list goes. */
   followingRef: RefObject<HTMLElement | null>;
   onMovePart: (from: number, to: number) => void;
@@ -263,11 +293,13 @@ export const StagingPartsSection = ({
         <div className="bg-muted/40 flex flex-col gap-1 rounded-md border px-3 py-2 text-xs">
           {warnings.slice(0, 4).map((warning) => (
             <div
-              key={`${warning.kind}:${warning.message}`}
+              key={keyOfWarning(warning)}
               className="flex items-center gap-1.5"
             >
               <AlertTriangleIcon className="text-muted-foreground size-3.5 shrink-0" />
-              <span>{warning.message}</span>
+              <span>
+                <WarningText warning={warning} />
+              </span>
             </div>
           ))}
         </div>

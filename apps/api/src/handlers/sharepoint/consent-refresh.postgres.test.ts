@@ -354,6 +354,15 @@ const expiredCalendarConnection = async ({
     purpose: "sharepoint_refresh_token",
     secret: "refresh-token",
   });
+  // A member has one connection; one an earlier test left would refuse this.
+  await testDb
+    .delete(sharepointConnections)
+    .where(
+      and(
+        eq(sharepointConnections.organizationId, organizationId),
+        eq(sharepointConnections.userId, userId),
+      ),
+    );
   const id = createSafeId<"sharepointConnection">();
   await testDb.insert(sharepointConnections).values({
     id,
@@ -587,9 +596,10 @@ test("a file grant given again resumes the member's backed-off link checks", asy
   expect(
     new URL(response.headers.get("Location") ?? "").searchParams.get("status"),
   ).toBe("connected");
-  // The member's link is due at once and its missed checks are forgiven.
+  // The member's link is due at once, its backoff cut to the one miss that
+  // still says the file is unread.
   const resumed = await readSchedule(backedOff);
-  expect(resumed.checkFailures).toBe(0);
+  expect(resumed.checkFailures).toBe(1);
   expect(resumed.nextCheckAt?.getTime()).toBeLessThanOrEqual(systemClock.now());
   expect(await readSchedule(colleagues)).toEqual({
     checkFailures: 4,
@@ -931,14 +941,6 @@ test.each([
 ] as const)(
   "a refresh that fails with $error.status leaves the connection $status",
   async ({ error, status }) => {
-    await testDb
-      .delete(sharepointConnections)
-      .where(
-        and(
-          eq(sharepointConnections.organizationId, ids.orgA),
-          eq(sharepointConnections.userId, ids.userA1),
-        ),
-      );
     const connection = await expiredCalendarConnection({
       organizationId: ids.orgA,
       userId: ids.userA1,
@@ -977,14 +979,6 @@ const oauthConfig = () =>
 
 /** An expired calendar grant of `userId` in organization B, alone. */
 const soleExpiredConnection = async (userId: SafeId<"user">) => {
-  await testDb
-    .delete(sharepointConnections)
-    .where(
-      and(
-        eq(sharepointConnections.organizationId, ids.orgB),
-        eq(sharepointConnections.userId, userId),
-      ),
-    );
   await testDb
     .update(organizationSettings)
     .set({ sharepointConnectionEnabled: true })

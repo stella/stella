@@ -91,13 +91,12 @@ describe("bulk rejecting pending docx suggestions", () => {
     );
 
     expect(result).toEqual({
-      rejectedIds: expect.arrayContaining([pendingA, pendingB]),
+      rejectedIds: [pendingA, pendingB].toSorted(),
+      refused: [
+        { id: alreadyAccepted, reason: "decided" },
+        { id: otherEntity, reason: "not_found" },
+      ],
     });
-    for (const skipped of [alreadyAccepted, otherEntity]) {
-      expect(result).not.toEqual({
-        rejectedIds: expect.arrayContaining([skipped]),
-      });
-    }
 
     for (const suggestionId of [pendingA, pendingB]) {
       const row = await readSuggestion(suggestionId);
@@ -127,14 +126,17 @@ describe("bulk rejecting pending docx suggestions", () => {
       workspaceAContext(),
       request,
     );
-    expect(first).toEqual({ rejectedIds: [suggestionId] });
+    expect(first).toEqual({ rejectedIds: [suggestionId], refused: [] });
 
     const second = await runHandler(
       rejectPendingDocxSuggestions,
       workspaceAContext(),
       request,
     );
-    expect(second).toEqual({ rejectedIds: [] });
+    expect(second).toEqual({
+      rejectedIds: [],
+      refused: [{ id: suggestionId, reason: "decided" }],
+    });
   });
 
   test("a workspace cannot reject another workspace's suggestions", async () => {

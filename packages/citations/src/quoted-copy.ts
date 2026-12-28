@@ -3,19 +3,40 @@ import { panic } from "better-result";
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
 
 import { escapeHtml } from "./citation-text";
+import type { CitationRun } from "./citation-text";
 import { quoteIn } from "./quotation";
 import type { QuotationMarks } from "./quotation";
 
-/** A citation as it closes a sentence and as it sits inside one. */
-export type SelectionCitation = { inline: string; sentence: string };
-
-// A date or docket can already supply the citation's terminal period.
-export const punctuateCitation = (citation: string): SelectionCitation => ({
-  inline: citation,
-  sentence: citation.endsWith(".") ? citation : `${citation}.`,
-});
-
 type SelectionCopySegment = { text: string; emphasis: boolean };
+
+/** A citation as it closes a sentence and as it sits inside one. */
+export type SelectionCitation = {
+  inline: readonly SelectionCopySegment[];
+  sentence: readonly SelectionCopySegment[];
+};
+
+/** A citation in one face throughout, or in runs that set titles in italics. */
+export const punctuateCitation = (
+  citation: string | readonly CitationRun[],
+): SelectionCitation => {
+  const inline =
+    typeof citation === "string"
+      ? [{ text: citation, emphasis: false }]
+      : citation.map(({ style, text }) => ({
+          text,
+          emphasis: style === "italic",
+        }));
+  // A date or docket can already supply the citation's terminal period.
+  const isClosed = inline.at(-1)?.text.endsWith(".") === true;
+  return {
+    inline,
+    sentence: isClosed ? inline : [...inline, { text: ".", emphasis: false }],
+  };
+};
+
+/** The citation as a sentence around it writes it, without its faces. */
+export const inlineCitationText = ({ inline }: SelectionCitation): string =>
+  inline.map(({ text }) => text).join("");
 
 export type SelectionCopyText = {
   html: string;
@@ -51,7 +72,8 @@ export const selectionCopyText = ({
       return copyTextFromSegments(
         [
           { text: quoted, emphasis: true },
-          { text: ` ${citation.sentence}`, emphasis: false },
+          { text: " ", emphasis: false },
+          ...citation.sentence,
         ],
         false,
       );
@@ -59,7 +81,8 @@ export const selectionCopyText = ({
     case "citationWithQuote": {
       return copyTextFromSegments(
         [
-          { text: `${citation.inline} (`, emphasis: false },
+          ...citation.inline,
+          { text: " (", emphasis: false },
           { text: quoted, emphasis: true },
           { text: ").", emphasis: false },
         ],
@@ -70,7 +93,8 @@ export const selectionCopyText = ({
       return copyTextFromSegments(
         [
           { text: quote, emphasis: true },
-          { text: `\n\n${citation.sentence}`, emphasis: false },
+          { text: "\n\n", emphasis: false },
+          ...citation.sentence,
         ],
         true,
       );
@@ -79,10 +103,7 @@ export const selectionCopyText = ({
       return copyTextFromSegments([{ text: quote, emphasis: true }], false);
     }
     case "citationOnly": {
-      return copyTextFromSegments(
-        [{ text: citation.sentence, emphasis: false }],
-        false,
-      );
+      return copyTextFromSegments(citation.sentence, false);
     }
     default: {
       mode satisfies never;
@@ -94,6 +115,27 @@ export const selectionCopyText = ({
 const renderLineBreaks = (text: string): string =>
   escapeHtml(text).replaceAll("\n", "<br>");
 
+const renderSegment = ({ emphasis, text }: SelectionCopySegment): string => {
+  const rendered = renderLineBreaks(text);
+  return emphasis ? `<em>${rendered}</em>` : rendered;
+};
+
+/** Neighbours in one face as one segment. */
+const joinedSegments = (
+  segments: readonly SelectionCopySegment[],
+): SelectionCopySegment[] => {
+  const joined: SelectionCopySegment[] = [];
+  for (const { emphasis, text } of segments) {
+    const previous = joined.at(-1);
+    if (previous?.emphasis === emphasis) {
+      joined[joined.length - 1] = { emphasis, text: previous.text + text };
+    } else {
+      joined.push({ emphasis, text });
+    }
+  }
+  return joined;
+};
+
 const renderParagraphs = (
   segments: readonly SelectionCopySegment[],
 ): string[] => {
@@ -104,31 +146,33 @@ const renderParagraphs = (
       if (index > 0) {
         paragraphs.push("");
       }
-      const rendered = renderLineBreaks(part);
-      paragraphs[paragraphs.length - 1] += emphasis
-        ? `<em>${rendered}</em>`
-        : rendered;
+      paragraphs[paragraphs.length - 1] += renderSegment({
+        emphasis,
+        text: part,
+      });
     }
   }
   return paragraphs;
 };
 
 const copyTextFromSegments = (
-  segments: SelectionCopySegment[],
+  parts: readonly SelectionCopySegment[],
   blockQuote: boolean,
 ): SelectionCopyText => {
+  const segments = joinedSegments(parts);
   const plain = segments.map(({ text }) => text).join("");
   if (blockQuote) {
-    const quote = segments[0];
-    const citation = segments
-      .slice(1)
-      .map(({ text }) => text)
-      .join("")
-      .trim();
+    const [quote, separator, ...rest] = segments;
+    const citation = [
+      ...(separator === undefined
+        ? []
+        : [{ ...separator, text: separator.text.trimStart() }]),
+      ...rest,
+    ];
     return {
       html: `<blockquote>${renderParagraphs(quote === undefined ? [] : [quote])
         .map((paragraph) => `<p>${paragraph}</p>`)
-        .join("")}</blockquote><p>${renderLineBreaks(citation)}</p>`,
+        .join("")}</blockquote><p>${citation.map(renderSegment).join("")}</p>`,
       plain,
       segments,
     };

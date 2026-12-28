@@ -14,9 +14,12 @@ import { RESOURCE_TYPE, resourceRef, toResourceName } from "@stll/api-contract";
 import { BILLING_CODE_MAX_LENGTH } from "@stll/api-contract/billing";
 import type { BillingCodeScope } from "@stll/api-contract/billing";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
+import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
+import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { PlusIcon, TrashIcon } from "@stll/ui/icons";
@@ -31,6 +34,7 @@ import {
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import Tooltip from "@/components/tooltip";
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -41,7 +45,7 @@ import {
   isUnconfirmedWriteError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
@@ -54,7 +58,10 @@ import {
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { billingCodesManagementOptions } from "@/lib/workspaces/queries/billing-codes";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
-import type { BillingCodeListOwner } from "@/lib/workspaces/queries/rate-owner";
+import type {
+  BillingCodeListOwner,
+  BillingCodeSource,
+} from "@/lib/workspaces/queries/rate-owner";
 
 type CodeType = "task" | "activity";
 
@@ -185,6 +192,7 @@ const TeamBillingCodesDialog = ({
 }) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
+  const access = usePermissionGrant(RATE_CARD_READ_PERMISSION);
   const endpoint = api["firm-billing-codes"];
   const captureError = (error: Error) => {
     analytics.captureError(error, {
@@ -213,11 +221,18 @@ const TeamBillingCodesDialog = ({
     }),
     onError: captureError,
   });
+  if (access.type !== "granted") {
+    return null;
+  }
   return (
     <BillingCodesPanel
       onOpenChange={onOpenChange}
       open={open}
-      owner={{ scope: RATE_OWNER_SCOPE.ORGANIZATION, organizationId }}
+      owner={{
+        scope: RATE_OWNER_SCOPE.ORGANIZATION,
+        organizationId,
+        grant: access.grant,
+      }}
       createCode={async (values) => await createCode.mutateAsync(values)}
     />
   );
@@ -231,7 +246,7 @@ const BillingCodesPanel = ({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  owner: BillingCodeListOwner;
+  owner: BillingCodeSource;
   createCode: (values: CreateCodeVars) => Promise<unknown>;
 }) => {
   const t = useTranslations();
@@ -257,13 +272,16 @@ const BillingCodesPanel = ({
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-lg">
+      <DialogPopup
+        aria-label={t(CODE_DIALOG_HEADINGS[owner.scope])}
+        className="max-w-lg"
+      >
         <BlockingSubmissionGroup>
           <div className="flex flex-col gap-4 p-4">
             <div className="flex items-center justify-between pe-6">
-              <h3 className="text-sm font-medium">
+              <DialogTitle size="sm">
                 {t(CODE_DIALOG_HEADINGS[owner.scope])}
-              </h3>
+              </DialogTitle>
             </div>
 
             <Tabs
@@ -328,12 +346,12 @@ type CodeEdits = {
   /** What was last chosen, until the list shows it. */
   active: boolean;
   setActive: (active: boolean) => void;
-  remove: () => void;
+  remove: () => Promise<DestructiveConfirmOutcome>;
 };
 
 type CodeEditsOptions = {
   code: BillingCode;
-  owner: BillingCodeListOwner;
+  owner: BillingCodeSource;
   handlerId: `${string}:${string}`;
   save: (active: boolean) => Promise<unknown>;
   drop: () => Promise<unknown>;
@@ -369,7 +387,6 @@ const useCodeEdits = ({
         fingerprintKey: handlerId,
         scope: { type: "handler", handlerId },
       });
-      notifyUserError(error, t("common.somethingWentWrong"));
     },
   };
   // The choice belongs to the code: a row mounted again during a save, after a
@@ -379,12 +396,23 @@ const useCodeEdits = ({
     filters: { mutationKey, exact: true, status: "pending" },
     select: ({ variables }) => variables,
   }).at(-1);
-  const update = useMutation({ ...lifecycle, mutationKey, mutationFn: save });
+  const update = useMutation({
+    ...lifecycle,
+    mutationKey,
+    mutationFn: save,
+    onError: (error) => {
+      lifecycle.onError(error);
+      notifyUserError(error, t("common.somethingWentWrong"));
+    },
+  });
   const remove = useMutation({ ...lifecycle, mutationFn: drop });
   return {
     active: typeof chosen === "boolean" ? chosen : code.active,
     setActive: (active) => update.mutate(active),
-    remove: () => remove.mutate(),
+    remove: async () => {
+      await remove.mutateAsync();
+      return "done";
+    },
   };
 };
 
@@ -393,7 +421,7 @@ const BillingCodeRow = ({
   owner,
 }: {
   code: BillingCode;
-  owner: BillingCodeListOwner;
+  owner: BillingCodeSource;
 }) => {
   // A matter shows the team's codes but changes only its own.
   if (code.scope !== owner.scope) {
@@ -411,7 +439,7 @@ const MatterBillingCodeRow = ({
   owner,
 }: {
   code: BillingCode;
-  owner: Extract<BillingCodeListOwner, { scope: "matter" }>;
+  owner: Extract<BillingCodeSource, { scope: "matter" }>;
 }) => {
   const queryClient = useQueryClient();
   const { workspaceId } = owner;
@@ -454,7 +482,7 @@ const TeamBillingCodeRow = ({
   owner,
 }: {
   code: BillingCode;
-  owner: Extract<BillingCodeListOwner, { scope: "organization" }>;
+  owner: Extract<BillingCodeSource, { scope: "organization" }>;
 }) => {
   const queryClient = useQueryClient();
   const endpoint = api["firm-billing-codes"];
@@ -538,15 +566,28 @@ const BillingCodeRowView = ({
               />
             </Label>
           </Tooltip>
-          <Button
-            aria-label={t("common.delete")}
-            className="size-7"
-            onClick={edits.remove}
-            size="icon"
-            variant="destructive-ghost"
-          >
-            <TrashIcon className="size-3.5" />
-          </Button>
+          <DestructiveConfirm
+            cancelLabel={t("common.cancel")}
+            confirmLabel={t("billing.codes.deleteCode")}
+            description={t("common.cannotBeUndone")}
+            describeFailure={(error) =>
+              describeUserError(error, t("common.somethingWentWrong"))
+            }
+            onConfirm={edits.remove}
+            title={t("common.deleteNamedTitle", {
+              name: `${code.code} ${code.label}`,
+            })}
+            trigger={
+              <Button
+                aria-label={t("billing.codes.deleteCode")}
+                className="size-7"
+                size="icon"
+                variant="destructive-ghost"
+              >
+                <TrashIcon className="size-3.5" />
+              </Button>
+            }
+          />
         </div>
       )}
     </div>

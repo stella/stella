@@ -14,9 +14,10 @@ import { getChatTurnDurationMs } from "@stll/api-contract/chat-turn-duration";
 import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { getChatAssistantTurnError } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
-import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import { findChatRequestError } from "@/features/chat/chat-request-error";
 import {
   createChatRuntime,
@@ -34,9 +35,12 @@ import { chatRefusal } from "@/lib/errors/api";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
 import { toSafeId } from "@/lib/safe-id";
 
+const previousFetch = globalThis.fetch;
+
 // Spies created in a test stay attached if it fails before restoring them.
 afterEach(() => {
   mock.restore();
+  globalThis.fetch = previousFetch;
 });
 
 // How often subscribers hear about a streaming response: messages that change
@@ -50,7 +54,6 @@ const ANSWER_ID = "11111111-1111-4111-8111-111111111111";
 const CALL_ID = "call-draft";
 const BURST = 50;
 
-const previousFetch = globalThis.fetch;
 const encoder = new TextEncoder();
 
 type ServerStream = {
@@ -116,7 +119,7 @@ type Page = {
   scheduler: ManualScheduler;
 };
 
-const openPage = (context?: ChatThreadOptionsContext): Page => {
+const openPage = (context: ChatSurfaceContext = CLOUD_CHAT_SURFACE): Page => {
   const errors: Error[] = [];
   const heard: Snapshot[] = [];
   const scheduler = createManualScheduler();
@@ -208,9 +211,6 @@ const openStreamingPage = async () => {
 describe("chat runtime emits while a response streams", () => {
   beforeEach(() => {
     resetChatRequestStateForTests();
-  });
-  afterEach(() => {
-    globalThis.fetch = previousFetch;
   });
 
   test("anchors timing when received before a deferred render and preserves it across snapshots", async () => {
@@ -369,6 +369,7 @@ describe("chat runtime emits while a response streams", () => {
       { preconnect: previousFetch.preconnect },
     );
     const page = openPage({
+      ...CLOUD_CHAT_SURFACE,
       getActiveDecision: () => {
         if (!contextReady) {
           throw failure;

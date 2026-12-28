@@ -1,16 +1,23 @@
 import { panic } from "better-result";
 
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
+import { NATIONAL_CITATION_STYLE } from "@stll/citations/citation-style";
+import type {
+  ActiveCitationStyle,
+  CitationStyleName,
+} from "@stll/citations/citation-style";
+import { jurisdictionQuotationMarks } from "@stll/citations/national-decision";
 import {
-  formatNationalDecision,
-  jurisdictionQuotationMarks,
-} from "@stll/citations/national-decision";
-import { formatNationalStatute } from "@stll/citations/national-statute";
+  citationStyleChoice,
+  citePrimarySource,
+} from "@stll/citations/primary-citation";
+import type { PrimarySource } from "@stll/citations/primary-citation";
 import {
   punctuateCitation,
   selectionCopyText,
 } from "@stll/citations/quoted-copy";
 import type { SelectionCopyText } from "@stll/citations/quoted-copy";
+import { GAP_ELLIPSIS } from "@stll/legal-ast/text-gap";
 
 import { readerSpansParagraphs } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
@@ -18,6 +25,7 @@ import { parseDecisionDate } from "@/lib/decision-date";
 
 /** Chrome that must never leak into a quotation. */
 const QUOTE_CHROME_SELECTOR = "[data-reader-chrome], .reader-note-ref";
+const TEXT_GAP_SELECTOR = "[data-reader-gap]";
 
 const BLOCK_BOUNDARY_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, blockquote";
 
@@ -28,6 +36,23 @@ export const cleanSelectionText = (range: Range): string => {
     return "";
   }
   holder.append(range.cloneContents());
+  // A gap first: a selection may hold only the notice drawn in it, which is chrome.
+  const ancestor = range.commonAncestorContainer;
+  const element =
+    ancestor instanceof Element ? ancestor : ancestor.parentElement;
+  const insideGap =
+    element !== null && element.closest(TEXT_GAP_SELECTOR) !== null;
+  if (insideGap) {
+    if (holder.textContent.length > 0) {
+      holder.textContent = GAP_ELLIPSIS;
+    }
+  } else {
+    for (const gap of holder.querySelectorAll(TEXT_GAP_SELECTOR)) {
+      if (gap.textContent.length > 0) {
+        gap.textContent = GAP_ELLIPSIS;
+      }
+    }
+  }
   for (const el of holder.querySelectorAll(QUOTE_CHROME_SELECTOR)) {
     el.remove();
   }
@@ -43,20 +68,22 @@ export const cleanSelectionText = (range: Range): string => {
     .trim();
 };
 
-/** The citation a copied quotation carries. */
-export const readerTargetCitation = ({
-  locator,
-  spans,
-  target,
-}: {
+type ReaderPassage = {
   locator: string | null;
   /** The paragraphs the passage covers, first one first. */
   spans: readonly { blockAnchorId: string }[];
   target: ReaderAnnotationTarget;
-}) => {
+};
+
+const primarySourceOf = ({
+  locator,
+  spans,
+  target,
+}: ReaderPassage): PrimarySource => {
   switch (target.type) {
-    case "decision": {
-      const citation = formatNationalDecision({
+    case "decision":
+      return {
+        type: "decision",
         caseNumber: target.caseNumber,
         caseNumberType: target.caseNumberType,
         country: target.country,
@@ -67,48 +94,59 @@ export const readerTargetCitation = ({
         name: target.name,
         paragraph: readerSpansParagraphs({ spans, target }),
         pincite: locator,
-      });
-      return citation === null ? null : punctuateCitation(citation);
-    }
-    case "statute": {
-      return punctuateCitation(
-        formatNationalStatute({
-          eli: target.eli,
-          provision: locator,
-          title: target.title,
-          versionValidFrom: target.versionValidFrom,
-        }),
-      );
-    }
-    default: {
+      };
+    case "statute":
+      return {
+        type: "statute",
+        country: target.country,
+        documentType: target.documentType,
+        eli: target.eli,
+        provision: locator,
+        title: target.officialTitle,
+        versionValidFrom: target.versionValidFrom,
+      };
+    default:
       target satisfies never;
       return panic(`Unhandled reader target: ${String(target)}`);
-    }
   }
 };
 
+/** The passage's citation in the national form, whatever style is in use. */
+export const readerTargetCitation = (passage: ReaderPassage) => {
+  const citation = citePrimarySource(
+    primarySourceOf(passage),
+    NATIONAL_CITATION_STYLE,
+  );
+  return citation === null ? null : punctuateCitation(citation);
+};
+
+/** The styles offered beside the passage's copy; null where none matters. */
+export const readerStyleChoice = (
+  passage: ReaderPassage,
+  active: ActiveCitationStyle<CitationStyleName>,
+) => citationStyleChoice(primarySourceOf(passage), active);
+
 type CopyTextOptions = {
   mode: ReaderCopyMode;
-  selected: {
-    cleanText: string;
-    locator: string | null;
-    spans: readonly { blockAnchorId: string }[];
-  };
+  selected: Omit<ReaderPassage, "target"> & { cleanText: string };
+  style: CitationStyleName;
   target: ReaderAnnotationTarget;
 };
 
 export const copyTextFor = ({
   mode,
-  selected,
+  selected: { cleanText, ...place },
+  style,
   target,
-}: CopyTextOptions): SelectionCopyText =>
-  selectionCopyText({
-    citation: readerTargetCitation({
-      locator: selected.locator,
-      spans: selected.spans,
-      target,
-    }),
+}: CopyTextOptions): SelectionCopyText => {
+  const citation = citePrimarySource(
+    primarySourceOf({ ...place, target }),
+    style,
+  );
+  return selectionCopyText({
+    citation: citation === null ? null : punctuateCitation(citation),
     marks: jurisdictionQuotationMarks(target.country),
     mode,
-    quote: selected.cleanText,
+    quote: cleanText,
   });
+};

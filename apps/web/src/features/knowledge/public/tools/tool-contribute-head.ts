@@ -1,4 +1,4 @@
-import { publicToolsContributePath } from "@/lib/knowledge/public-tools-path";
+import { PUBLIC_TOOLS_CONTRIBUTE_PATH } from "@/lib/knowledge/public-tools-path";
 import { pageTitle } from "@/lib/page-title";
 import { createPublicToolsHead } from "@/lib/public-tools-seo";
 
@@ -9,7 +9,7 @@ import { createPublicToolsHead } from "@/lib/public-tools-seo";
 export const createToolContributeHead = () =>
   createPublicToolsHead({
     description: "",
-    path: publicToolsContributePath(),
+    path: PUBLIC_TOOLS_CONTRIBUTE_PATH,
     title: pageTitle("publicTools.contribute.title"),
     type: "article",
   });

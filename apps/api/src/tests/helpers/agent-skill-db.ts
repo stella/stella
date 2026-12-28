@@ -5,23 +5,25 @@ import type { roles } from "@stll/permissions";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
+  agentSkillDrafts,
   agentSkillProposals,
   agentSkillRevisions,
   agentSkills,
 } from "@/api/db/schema";
 import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { isHttpStatusResponse } from "@/api/http/status";
+import { type SkillBinding, UNBOUND } from "@/api/lib/agent-skills/binding";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
-import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 /**
@@ -35,11 +37,14 @@ type SkillHandlerContextOptions = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   role?: keyof typeof roles;
+  /** The matters the caller can open. */
+  workspaceIds?: SafeId<"workspace">[];
   auditEvents?: AuditEvent[];
+  featureAccessSnapshot?: FeatureAccessSnapshot;
   body?: unknown;
   params?: unknown;
   query?: unknown;
-  /** Left out, a handler that opens it fails. */
+  /** Left out, the same caller's scope as `safeDb`. */
   scopedDb?: ScopedDb;
 };
 
@@ -50,6 +55,7 @@ export const skillHandlerContext = <TContext>({
   role = "owner",
   testDb,
   userId,
+  workspaceIds = [],
   ...fields
 }: SkillHandlerContextOptions): TContext => {
   // Keeps the production delivery contract, so an audited download works.
@@ -57,11 +63,15 @@ export const skillHandlerContext = <TContext>({
     auditEvents.push(...events);
   });
   return createTestHandlerContext<TContext>({
-    scopedDb: NO_DB,
+    scopedDb: driverScopedDb(
+      createScopedDb(testDb, workspaceIds, organizationId, userId),
+    ),
     ...fields,
     memberRole: sessionMemberRole(role),
     audit: recordAuditEvent,
-    safeDb: asTestRaw<SafeDb>(createSafeDb(testDb, [], organizationId, userId)),
+    safeDb: asTestRaw<SafeDb>(
+      createSafeDb(testDb, workspaceIds, organizationId, userId),
+    ),
     session: { activeOrganizationId: organizationId },
     user: { id: userId },
   });
@@ -104,6 +114,9 @@ type InsertTestSkillOptions = {
   userId: SafeId<"user">;
   scope?: AgentSkillScope;
   origin?: AgentSkillOrigin;
+  binding?: SkillBinding;
+  /** Edits of an unpublished skill write its own rows, not a draft. */
+  publication?: (typeof agentSkills.$inferSelect)["publication"];
   slug?: string;
   name?: string;
   description?: string;
@@ -121,6 +134,8 @@ export const insertTestSkill = async (
     edit,
     scope = "private",
     origin = "authored",
+    binding = UNBOUND,
+    publication = "published",
     slug = `skill-${Bun.randomUUIDv7()}`,
     name = slug,
     description = "Agent skill test fixture",
@@ -137,13 +152,15 @@ export const insertTestSkill = async (
     userId,
     scope,
     origin,
+    ...binding,
+    publication,
     slug,
     name,
     description,
     metadata: {},
     contentHash,
     body,
-    enabled: true,
+    enabled: publication === "published",
     ...edit,
     command,
     sourceUrl,
@@ -168,12 +185,22 @@ export const latestTestSkillRevisionId = async (
   return row.id;
 };
 
+/** The version an editor who has just read the skill holds. */
 export const skillBase = async (db: TestDatabase, id: SafeId<"agentSkill">) => {
   const [row] = await db
-    .select({ updatedAt: agentSkills.updatedAt })
+    .select({
+      draftWrites: agentSkillDrafts.copyWrites,
+      skillWrites: agentSkills.copyWrites,
+    })
     .from(agentSkills)
+    .leftJoin(agentSkillDrafts, eq(agentSkillDrafts.skillId, agentSkills.id))
     .where(eq(agentSkills.id, id));
-  return row?.updatedAt.toISOString() ?? panic("Missing skill fixture");
+  return row === undefined
+    ? panic("Missing skill fixture")
+    : workingCopyVersion({
+        draftWrites: row.draftWrites ?? 0,
+        skillWrites: row.skillWrites,
+      });
 };
 
 export const proposalBase = async (

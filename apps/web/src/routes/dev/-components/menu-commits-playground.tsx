@@ -40,10 +40,10 @@ const OPENED_BY_FOCUS =
   "trigger-focus" satisfies TooltipPrimitive.Root.ChangeEventReason;
 
 /**
- * The `tooltip` bench with one difference: focus on the trigger, from the
- * keyboard or returned by a closing menu, does not open the tooltip; the
- * pointer still does. It exists to measure what that opening commits, and
- * is not how the shared menu behaves.
+ * The `tooltip` bench with one difference: focus never opens the tooltip, not
+ * even when the reader tabs to the trigger; the pointer still does. It exists
+ * to measure what that opening commits, and is not how the shared menu
+ * behaves.
  */
 const TooltipQuietOnFocusMenu = () => {
   const [open, setOpen] = useState(false);

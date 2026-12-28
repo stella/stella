@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { SEARCH_PREVIEW_EXCERPT_MAX_LENGTH } from "@stll/api-contract/limits";
 import {
   DOCX_MIME_TYPE,
   isEmailMimeType,
@@ -82,6 +83,23 @@ type GetSearchHighlightTextOptions = {
   query: string;
 };
 
+/**
+ * A hit's excerpt as the plain text it was cut from, so its preview can find
+ * the place again. `undefined` when the hit shows none.
+ */
+export const getSearchHitExcerpt = (
+  headline: string | null,
+): string | undefined => {
+  const excerpt = decodeSearchHeadlineEntities(
+    (headline ?? "").replaceAll("<mark>", "").replaceAll("</mark>", ""),
+  )
+    .slice(0, SEARCH_PREVIEW_EXCERPT_MAX_LENGTH)
+    // Half of a character the limit cut would match nothing.
+    .replace(/[\uD800-\uDBFF]$/u, "")
+    .trim();
+  return excerpt.length === 0 ? undefined : excerpt;
+};
+
 export const getSearchHighlightText = ({
   headline,
   previewLocatorCandidates = [],
@@ -131,6 +149,11 @@ type SearchPreviewContent =
       type: "chat-messages";
     }
   | {
+      /** Opens a text whose searched part does not hold the query's words. */
+      content: string;
+      type: "beginning-only";
+    }
+  | {
       content: string;
       type: "highlighted-html";
     }
@@ -158,7 +181,7 @@ type SearchPreviewRenderContent =
   | {
       directionText: string;
       text: string;
-      type: "plain-text";
+      type: "beginning-only" | "plain-text";
     };
 
 export const getSearchPreviewRenderContent = (
@@ -173,6 +196,7 @@ export const getSearchPreviewRenderContent = (
         directionText: stripSearchMarkup(preview.content),
         html: preview.content,
       };
+    case "beginning-only":
     case "plain-text":
       return {
         type: preview.type,

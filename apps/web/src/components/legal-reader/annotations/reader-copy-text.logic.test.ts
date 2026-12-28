@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { READER_COPY_MODES } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
+import { NATIONAL_CITATION_STYLE } from "@stll/citations/citation-style";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
@@ -58,7 +59,12 @@ for (const { decisionDate, caseNumber, inlineCitation, citation } of [
       test.each(READER_COPY_MODES)(
         `%s formats the passage with locator ${locator ?? "none"}`,
         (mode) => {
-          const text = copyTextFor({ mode, selected, target });
+          const text = copyTextFor({
+            mode,
+            selected,
+            style: NATIONAL_CITATION_STYLE,
+            target,
+          });
           expect(text.plain).toBe(expected[mode]);
           expect(text.plain).not.toContain("..");
           if (mode === "citationOnly") {
@@ -77,7 +83,9 @@ describe("rich reader copy", () => {
     type: "statute",
     id: "00000000-0000-4000-8000-000000000892",
     country: "cze",
+    documentType: "zákon",
     eli: "eli/cz/sb/2012/89",
+    officialTitle: "89/2012 Sb., občanský zákoník",
     provisionByAnchorId: new Map<string, string>(),
     title: "Občanský zákoník",
     versionValidFrom: null,
@@ -91,7 +99,12 @@ describe("rich reader copy", () => {
   test.each(READER_COPY_MODES)(
     "%s derives matching plain and HTML forms",
     (mode) => {
-      const text = copyTextFor({ mode, selected, target: statute });
+      const text = copyTextFor({
+        mode,
+        selected,
+        style: NATIONAL_CITATION_STYLE,
+        target: statute,
+      });
       expect(text.plain).not.toContain("&lt;");
       expect(text.html).not.toContain("<tag>");
       if (mode !== "citationOnly") {
@@ -109,11 +122,13 @@ describe("rich reader copy", () => {
 
   test("uses Czech marks for alpha-2 decisions and statutes", () => {
     const statuteText = copyTextFor({
+      style: NATIONAL_CITATION_STYLE,
       mode: "textOnly",
       selected: { cleanText: "ustanovení", locator: null, spans: [] },
       target: statute,
     });
     const decisionText = copyTextFor({
+      style: NATIONAL_CITATION_STYLE,
       mode: "textOnly",
       selected: { cleanText: "ustanovení", locator: null, spans: [] },
       target: {
@@ -135,6 +150,7 @@ describe("rich reader copy", () => {
     expect(decisionText.html).toBe("<em>ustanovení</em>");
     expect(
       copyTextFor({
+        style: NATIONAL_CITATION_STYLE,
         mode: "quoteWithCitation",
         selected: { cleanText: "ustanovení", locator: null, spans: [] },
         target: statute,
@@ -142,6 +158,7 @@ describe("rich reader copy", () => {
     ).toStartWith("„ustanovení“");
     expect(
       copyTextFor({
+        style: NATIONAL_CITATION_STYLE,
         mode: "quoteWithCitation",
         selected: { cleanText: "provision", locator: null, spans: [] },
         target: { ...statute, country: "unknown" },
@@ -158,6 +175,7 @@ describe("rich reader copy", () => {
     "%s preserves paragraph and line boundaries in rich passages",
     (mode) => {
       const text = copyTextFor({
+        style: NATIONAL_CITATION_STYLE,
         mode,
         selected: {
           cleanText: "first line\nsecond line\n\nthird line",
@@ -203,6 +221,7 @@ describe("a Czech decision passage cites the paragraph the court numbered", () =
     "rozhodnutí Úřadu pro ochranu hospodářské soutěže ze dne 4. 11. 2025, sp. zn. ÚOHS-S0412/2025/VZ";
   const citationOver = (blockAnchorIds: readonly string[]) =>
     copyTextFor({
+      style: NATIONAL_CITATION_STYLE,
       mode: "citationOnly",
       selected: {
         cleanText: "nabídková cena",
@@ -215,6 +234,7 @@ describe("a Czech decision passage cites the paragraph the court numbered", () =
   test("a passage in one numbered paragraph carries its number, quoted once", () => {
     expect(
       copyTextFor({
+        style: NATIONAL_CITATION_STYLE,
         mode: "citationWithQuote",
         selected: {
           cleanText: "„Zadavatel u posuzované nabídky posoudil nabídkovou cenu",
@@ -243,6 +263,7 @@ test.each(READER_COPY_MODES)(
   "a source-only decision copies only the selected words in %s",
   (mode) => {
     const copied = copyTextFor({
+      style: NATIONAL_CITATION_STYLE,
       mode,
       selected: { cleanText: "Petition denied.", locator: null, spans: [] },
       target: {

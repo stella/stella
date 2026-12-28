@@ -3,14 +3,16 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { createHttpApp } from "@/api/http/app";
+import { createResponseSet } from "@/api/http/context";
 import { routes } from "@/api/http/route";
+import { unwrapStatus } from "@/api/http/status";
 import {
   ACCOUNT_ACCESS,
   createSafeHandler,
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUTH_REJECTION_BODY } from "@/api/lib/auth";
+import { AUTH_REJECTION_BODY, createMemberAuthenticator } from "@/api/lib/auth";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
@@ -115,9 +117,10 @@ describe("access rejections", () => {
     });
   }
 
-  // The 403, 404 and 500 branches need a signed-in member or a failing auth
-  // backend; this guard keeps every branch in the module on a JSON body.
+  // The 403 and 404 branches need a signed-in member; this guard keeps every
+  // branch in the module, also a new one, on a JSON body.
   test("auth.ts never answers with a bodiless status", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by requests of a signed-in member that the 403 and 404 branches refuse
     const source = readFileSync(new URL("auth.ts", import.meta.url), "utf-8");
     const code = source
       .split("\n")
@@ -125,5 +128,37 @@ describe("access rejections", () => {
       .join("\n");
 
     expect(code.match(/\bstatus\(\s*[^,()]+\)/gu) ?? []).toEqual([]);
+  });
+
+  test("a session that cannot be read answers a member route with a JSON 500", async () => {
+    const authenticate = createMemberAuthenticator({
+      getSession: async () =>
+        await Promise.reject(new TypeError("session store unreachable")),
+    });
+    const outcome = await authenticate(
+      {
+        request: new Request("http://localhost/member/protected", {
+          headers: { cookie: "session=unreadable" },
+        }),
+        route: "/member/protected",
+        routeEntry: undefined,
+        server: null,
+        set: createResponseSet(),
+        params: {},
+        query: {},
+      },
+      {},
+    );
+
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(unwrapStatus(outcome.answer)).toEqual({
+        code: 500,
+        value: {
+          code: "internal_error",
+          message: "Could not verify your session.",
+        },
+      });
+    }
   });
 });

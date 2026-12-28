@@ -1,12 +1,22 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { LEGISLATION_BINDING_NOT_STATED } from "@stll/api-contract/legislation-expression";
+import {
+  LEGISLATION_BINDING_NOT_STATED,
+  openClaimCutoff,
+} from "@stll/api-contract/legislation-expression";
 import type { LegislationBindingStatus } from "@stll/api-contract/legislation-expression";
+import { allowsClaimCutoff } from "@stll/api-contract/legislation-publication";
 import { legislationWordingPublicationSchema } from "@stll/api-contract/legislation-wording-publication";
 import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import { createStatuteSlug } from "@stll/api-contract/statute-route";
 import { compareCodeUnit } from "@stll/collation";
+import { hasDocumentBlocks } from "@stll/legal-ast/document-types";
+import {
+  blocksHoldTextGap,
+  holdsTextGap,
+  textSignsMatchBlocks,
+} from "@stll/legal-ast/text-gap";
 import { createSha256 } from "@stll/sha256/bun";
 
 import { corpusStorageMode } from "@/api/env-base";
@@ -23,6 +33,7 @@ import {
   reclaimCorpusUpload,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { LEGISLATION_AMENDMENT_LEGACY_CHANNEL } from "@/api/lib/legal-search/legislation-amendment-observations";
 import {
   admitLegislationAmendmentTarget,
@@ -89,6 +100,13 @@ const sanitizeInput = (
     input.fulltext === null || input.fulltext === undefined
       ? null
       : stripDangerousChars(input.fulltext),
+  documentAbsence:
+    input.documentAbsence === undefined
+      ? undefined
+      : {
+          ...input.documentAbsence,
+          reason: stripDangerousChars(input.documentAbsence.reason),
+        },
   sourceRaw:
     input.sourceRaw === undefined
       ? undefined
@@ -185,6 +203,12 @@ export const legislationSourceHash = (
       ...(bindingStatusOf(input) === LEGISLATION_BINDING_NOT_STATED
         ? []
         : [{ bindingStatus: input.bindingStatus }]),
+      ...(window.versionValidTo !== null || input.claimCutoff === undefined
+        ? []
+        : [{ claimCutoff: input.claimCutoff }]),
+      ...(input.documentAbsence === undefined
+        ? []
+        : [{ documentAbsence: input.documentAbsence }]),
     ]),
   );
   return hasher.digest("hex");
@@ -274,13 +298,30 @@ type RevisionSourceRaw = {
   sourceRawContentType: string | null;
 };
 
+export class LegislationCutoffRefused extends TaggedError(
+  "LegislationCutoffRefused",
+)<{ message: string; country: string }> {}
+
 /** One fetched revision owns both its database fields and corpus payload. */
 export class LegislationRevision {
   readonly #input: SanitizedLegislationDocumentInput;
   readonly #contentHash: string;
   readonly #amendmentObservation: LegislationAmendmentObservation;
 
-  constructor(input: LegislationDocumentInput) {
+  static create(input: LegislationDocumentInput) {
+    const country = input.country.trim().toUpperCase();
+    if (input.claimCutoff !== undefined && !allowsClaimCutoff(country)) {
+      return Result.err(
+        new LegislationCutoffRefused({
+          message: "This jurisdiction does not allow a wording cutoff",
+          country,
+        }),
+      );
+    }
+    return Result.ok(new LegislationRevision({ ...input, country }));
+  }
+
+  private constructor(input: LegislationDocumentInput) {
     const observed = input.amendments;
     const amendments =
       observed === undefined
@@ -344,6 +385,40 @@ export class LegislationRevision {
   get contentHash() {
     return this.#contentHash;
   }
+  // One field each: a copy of `input` copies the whole text.
+  get origin() {
+    return this.#input.origin;
+  }
+  get documentAbsence() {
+    return structuredClone(this.#input.documentAbsence);
+  }
+  /** Whether the observation brought anything a reader could open. */
+  get carriesDocument() {
+    return payloadCarriesDocument({
+      text: this.#input.fulltext ?? null,
+      sections: this.#input.sections ?? null,
+      ast: this.#input.ast ?? null,
+    });
+  }
+
+  /** Whether the text marks a place where words of its source are missing. */
+  get marksMissingText() {
+    const ast = this.#input.ast ?? null;
+    return ast !== null && hasDocumentBlocks(ast) && holdsTextGap(ast);
+  }
+
+  /** Whether a supplied fulltext disagrees with the signs of the act's blocks. */
+  get hasMismatchedTextGapSigns() {
+    const ast = this.#input.ast ?? null;
+    const text = this.#input.fulltext ?? null;
+    return (
+      text !== null &&
+      ast !== null &&
+      hasDocumentBlocks(ast) &&
+      blocksHoldTextGap(ast.blocks) &&
+      !textSignsMatchBlocks(text, ast.blocks)
+    );
+  }
 
   sourceHash(classification: LegislationExpressionClassification) {
     return legislationSourceHash(this.#input, this.window, classification);
@@ -365,6 +440,10 @@ export class LegislationRevision {
       language: input.language,
       documentType: input.documentType ?? null,
       status: storedLegislationStatus(input.status, classification),
+      claimCutoff: openClaimCutoff({
+        ...window,
+        claimCutoff: input.claimCutoff ?? null,
+      }),
       effectiveDate: input.effectiveDate ?? null,
       ...window,
       wordingPublication: input.wordingPublication ?? null,

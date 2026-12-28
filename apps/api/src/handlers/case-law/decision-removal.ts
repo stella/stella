@@ -199,6 +199,12 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
       "A tenant's copy names the decision without a foreign key, so no delete reaches it: the row and its content stay, read as withdrawn through the recorded removal.",
   })),
   {
+    table: "case_law_reread_items",
+    type: "kept",
+    reason:
+      "Listed decision ids in sealed re-read runs outlive a deleted decision without a foreign key; a trigger clears kept prior_state on delete.",
+  },
+  {
     table: "case_law_held_decision_attachments",
     type: "refused-while-present",
     reason:
@@ -288,6 +294,18 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     reason: "Erased or tombstoned by `eraseCorpusObjects` before removal.",
   },
   {
+    table: "case_law_dropped_copies",
+    type: "kept",
+    reason:
+      "The erasure denied what it could; a row left names an object whose removal is still owed.",
+  },
+  {
+    table: "case_law_saved_states",
+    type: "kept",
+    reason:
+      "A row left names a saved state the erased decision is still to be taken out of.",
+  },
+  {
     table: "case_law_raw_sweeps",
     type: "kept",
     reason: "The raw sweep ledger names objects, not the row.",
@@ -326,6 +344,12 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
       "A change log; its fold reads the row through a left join and treats a missing row as unpublished.",
   },
   {
+    table: "document_citations",
+    type: "kept",
+    reason:
+      "The citation text belongs to the matter document; reads left-join published decisions by nullable decision_id so withdrawn decisions yield no link or id.",
+  },
+  {
     table: "library_citation_occurrences",
     type: "kept",
     reason:
@@ -346,12 +370,14 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
   {
     table: "case_law_replay_blocked",
     type: "kept",
-    reason: "Joined to the row by id; a missing row matches nothing.",
+    reason:
+      "The raw key suppresses retries of that exact generation. Replay reads only the shown decision's current key.",
   },
   {
     table: "case_law_replay_batches",
     type: "kept",
-    reason: "Walk bounds, not references.",
+    reason:
+      "The raw key binds the reservation to its input. Replay requires a shown decision with the same current key.",
   },
   {
     table: "eu_completion_receipts",
@@ -535,6 +561,7 @@ const deleteErasedDecisionTx = async ({
         // The trail keeps the erasure's rows, and records the removal beside
         // them: the run and the erasure it relied on.
         await recordCaseLawDecisionRemovalAuditEvent(removalTx, {
+          operation: "remove",
           decisionId,
           runId,
           erasureJobId,

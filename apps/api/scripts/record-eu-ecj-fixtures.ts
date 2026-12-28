@@ -664,7 +664,9 @@ const recordFixtures = async () => {
 
 if (import.meta.main) {
   registerSharedPublisherGate();
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+  const { ingestionDb } = await openCaseLawReadOnlySession({
+    reads: "interactive",
+  });
   await withPublisherPartSourceKey(
     ingestionDb,
     ADAPTER_KEYS.EU_ECJ,

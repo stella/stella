@@ -147,10 +147,13 @@ type ApplyChatToolPoliciesOptions<TTools extends ChatToolMap> =
       tools: TTools;
     }
   | {
-      /** Without a default, every tool key must carry an explicit policy. */
+      /**
+       * Without a default, every tool key must carry an explicit policy, so
+       * a map that has lost its tools' names is refused.
+       */
       defaultPolicyKind?: never;
       policyKinds: Record<keyof TTools & string, ChatToolPolicyKind>;
-      tools: TTools;
+      tools: string extends keyof TTools ? never : TTools;
     };
 
 export const applyChatToolPolicies = <TTools extends ChatToolMap>({

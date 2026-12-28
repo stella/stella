@@ -1,5 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { escapeCSV } from "@stll/spreadsheet/csv";
+
 import { member, user } from "@/api/db/auth-schema";
 import { auditLogs } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -11,7 +13,6 @@ import {
 import type { AuditReadContext } from "@/api/lib/audit-log-details";
 import { auditLogMatterReadable } from "@/api/lib/audit-log-matter-access";
 import type { SafeId } from "@/api/lib/branded-types";
-import { escapeCSV } from "@/api/lib/csv";
 
 /**
  * The one projection of audit rows into a downloadable table: the admin

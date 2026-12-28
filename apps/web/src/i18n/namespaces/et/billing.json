@@ -21,13 +21,18 @@
       "approveAll": "{count, plural, one {Kinnita # kanne} other {Kinnita kõik # kannet}}",
       "approveSelected": "Kinnita {count, plural, one {# valitud kanne} other {# valitud kannet}}",
       "billedTotal": "Arveldatud {duration}",
-      "empty": "Selles toimikus ei oota midagi kinnitamist.",
+      "changedFrom": "{field}, enne: <bdi>{value}</bdi>",
+      "changedTo": "enne <bdi>{before}</bdi>, nüüd <bdi>{now}</bdi>",
+      "choiceLeft": "Valitud kandeid ei ole enam selles loendis.",
+      "empty": "Selles toimikus ei oota midagi kinnitamist",
       "emptyWeek": "Sel nädalal ei oota midagi kinnitamist. Esitatud aeg ilmub siia.",
+      "entryChanged": "Kanne on muutunud",
       "everyone": "Kõik",
-      "failed": "Muudatust ei salvestatud. Proovige uuesti.",
+      "loggedDuration": "Kirja pandud {duration}",
       "myTime": "Minu aeg",
       "pending": "{count, plural, one {# kanne kinnitamiseks} other {# kannet kinnitamiseks}}",
       "refusals": {
+        "changed": "Kanne on muutunud. Vaadake see üle ja kinnitage uuesti.",
         "invalidEntry": "Lisage kirjeldus ja kontrollige töö kuupäeva, seejärel kinnitage kanne.",
         "notApprover": "Seda kannet saab kinnitada ainult määratud kinnitaja või administraator.",
         "notFound": "Seda kannet enam ei ole. Värskendage loendit.",
@@ -36,9 +41,11 @@
         "unpriced": "Sellel kandel pole määra. Seadistage selle toimiku määr ja kinnitage seejärel kanne.",
         "wrongStatus": "See kanne pole enam mustand. Värskendage loendit."
       },
+      "return": "Tagasta",
       "returnComment": "Tagastamise põhjus",
       "returnCommentRequired": "Sisestage ajakirje tagastamise põhjus.",
       "returnRefusals": {
+        "changed": "Kanne on muutunud. Vaadake see üle ja tagastage uuesti.",
         "invalidEntry": "Kontrollige kande töö kuupäeva ja tagastage see seejärel.",
         "notApprover": "Seda kannet saab tagastada ainult määratud kinnitaja või administraator.",
         "notFound": "Seda kannet enam ei ole, seega ei saa seda tagastada. Värskendage loendit.",
@@ -48,6 +55,7 @@
         "wrongStatus": "Arveldatud või maha kantud aega ei saa kande tegijale tagastada."
       },
       "returnSelected": "Tagasta {count, plural, one {# valitud kanne} other {# valitud kannet}}",
+      "roundedUpFrom": "Ümardatud üles: {duration}",
       "selectEntry": "Vali kanne",
       "timeEntries": "Ajakanded",
       "title": "Kinnitamine"
@@ -84,6 +92,7 @@
       "codeLabelField": "Silt",
       "codePlaceholder": "L110",
       "createCode": "Loo kood",
+      "deleteCode": "Kustuta kood",
       "inactive": "Mitteaktiivne",
       "labelPlaceholder": "Uurimine",
       "manageCodes": "Halda koode",
@@ -94,14 +103,21 @@
       "teamCodes": "Meeskonna arvelduskoodid",
       "teamCodesDescription": "Pakutakse igas toimikus toimiku enda koodide kõrval."
     },
-    "decimalHours": "({hours} h)",
     "deleteSelected": "Kustuta valitud",
     "duration": "Kestus",
+    "durationField": {
+      "hint": "Näiteks 1:30, 1,5 või 90 min",
+      "notWhole": "See ei anna täisminuteid.",
+      "pick": "Vali tunnid ja minutid",
+      "tooLong": "Üks kirje võib olla kuni 24 tundi.",
+      "unclear": "Kirjutage kestus, näiteks 1:30, 1,5 või 90 min."
+    },
     "editEntry": "Muuda kannet",
     "elapsed": "Kulunud",
     "enterNarrative": "Sisestage esmalt kirjeldus.",
     "enterNarrativeName": "Sisestage kirjelduse nimi.",
     "expenses": {
+      "addExpense": "Lisa kulu",
       "categories": {
         "courier": "Kullerpost",
         "expert_witness": "Ekspertarvamus",
@@ -111,10 +127,12 @@
         "travel": "Reisikulud"
       },
       "dateIncurred": "Kulu kuupäev",
+      "deleteConsequence": "Kulu summas {amount} kustutatakse. Seda toimingut ei saa tagasi võtta.",
+      "deleteExpense": "Kustuta kulu",
       "descriptionPlaceholder": "Kirjeldage kulu…",
+      "editExpense": "Muuda kulu",
       "invoiceDescription": "Arve kirjeldus",
-      "markup": "Juurdehindlus (%)",
-      "noExpenses": "Selle perioodi kulusid pole"
+      "markup": "Juurdehindlus (%)"
     },
     "exportLEDES": "Ekspordi LEDES",
     "exportPDF": "Ekspordi PDF",
@@ -132,6 +150,7 @@
       "durationSummary": "Töötatud {elapsed} · arveldatav {billedMinutes} min",
       "matterInaccessible": "Valige toimik, millele teil on juurdepääs.",
       "narrativeRequired": "Enne aja kinnitamist lisage kirjeldus.",
+      "originalEntryChanged": "Selle taimeriga seotud ajakanne on muutunud. Vaadake kanne üle ja seejärel loobuge taimerist.",
       "pause": "Peata",
       "periodLocked": "See kuu on lukustatud. Paluge administraatoril see avada.",
       "resume": "Jätka",
@@ -144,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Lisage vähemalt üks arverida.",
       "addSellerProfile": "Lisage müüja profiil arvelduse seadetes",
+      "aiNote": {
+        "anonymization": "anonüümimine",
+        "assistant": "assistendi ülesanded",
+        "background": "taustülesanded",
+        "chat": "vestlus",
+        "count": "{kind} {count, plural, one {# kord} other {# korda}}",
+        "privateLine": "Ainult Teile nähtav: {details} ({month})",
+        "research": "uurimistöö",
+        "subtotal": "Vahesumma enne makse",
+        "title": "Märkus tehisintellekti kohta",
+        "transcription": "transkriptsioon"
+      },
       "billedHours": "Arveldatavad tunnid",
       "buyer": "Klient (ostja)",
       "continueToDetails": "Jätka andmetega",
@@ -159,12 +190,11 @@
       "issueFailed": "Mustand salvestati, kuid arvet ei õnnestunud väljastada.",
       "issueInvoice": "Väljasta arve",
       "issuedTitle": "Arve {number} väljastatud",
+      "issuedWithoutNumberTitle": "Arve väljastatud",
       "lines": "Arve read",
-      "loggedHours": "{hours} h kirjendatud",
+      "loggedHours": "{hours} kirjendatud",
       "noCharge": "Tasuta",
       "noClient": "Sellel toimikul pole klienti, seega pole arvel veel ostjat.",
-      "noExpenses": "Selles toimikus pole kinnitatud ja arveldamata kulusid.",
-      "noTime": "Selles toimikus pole kinnitatud ja arveldamata aega.",
       "noVat": "Käibemaksuta",
       "notReadyDescription": "Saate mustandi kohe salvestada ja selle väljastada, kui see on seadistatud.",
       "notReadyTitle": "Pole veel väljastamiseks valmis",
@@ -172,7 +202,7 @@
       "openInvoice": "Ava arve",
       "otherCurrency": "{count, plural, one {# rida on} other {# rida on}} kirjendatud muus valuutas kui {currency} ja jääb eraldi arve jaoks.",
       "outsideScope": "Ei kuulu käibemaksu kohaldamisalasse, 0 %",
-      "pendingApprovals": "{count, plural, one {# kirje ootab} other {# kirjet ootab}} kinnitamist. Vaata kinnitamisi.",
+      "pendingApprovals": "Vaata üle {count, plural, one {# ootel kirje} other {# ootel kirjet}}",
       "rate": "Tunnihind",
       "readyDescription": "Väljastamisel saab arve teie numbriseeria järgmise numbri ja lukustatakse. Mustandit saab edasi muuta.",
       "readyTitle": "Valmis väljastamiseks",
@@ -193,9 +223,8 @@
       "tax": "Maks ja valuuta",
       "taxableSupplyDate": "Teenuse osutamise kuupäev",
       "timeEntries": "Ajakanded",
-      "timeSummary": "{count, plural, one {# kanne} other {# kannet}} · {hours} h",
+      "timeSummary": "{count, plural, one {# kanne} other {# kannet}} · {hours}",
       "title": "Uus arve",
-      "totalsSummary": "Käibemaksuta {net} · Käibemaks {vat} · Kokku {total}",
       "vat": "Käibemaksu käsitlus",
       "vatRate": "Käibemaks {rate} %",
       "vatReasons": {
@@ -207,7 +236,8 @@
         "outsideScope": "Kliendi KMKR number on registreeritud väljaspool ELi, seega on teenuse osutamise koht välismaal",
         "reverseCharge": "Kliendi käibemaksukohustuslase number on registreeritud teises riigis",
         "sellerNotVatPayer": "Müüja ei ole käibemaksukohustuslane"
-      }
+      },
+      "vatSummary": "Käibemaksuta {net} · Käibemaks {vat}"
     },
     "invoiceNarrative": "Arve selgitus",
     "invoiceNarrativePlaceholder": "Kliendile nähtav kirjeldus (vabatahtlik)",
@@ -219,8 +249,10 @@
         "fillIn": "Sisestage kirjeldus ja summa"
       },
       "allDocuments": "Kõik dokumendiliigid",
-      "confirmDelete": "See kustutab selle arvemustandiga jäädavalt ja tühistab kõigi kirjete sidumise. Toimingut ei saa tagasi võtta.",
-      "confirmVoid": "Arve tühistamine eemaldab kõik seotud ajakirjed ja kulud ning taastab nende eelmise oleku.",
+      "amountInclVat": "Summa koos käibemaksuga",
+      "changedMeanwhile": "Arve on muutunud. Vaadake see üle ja proovige uuesti.",
+      "confirmDelete": "See kustutab selle arvemustandiga jäädavalt. Toimingut ei saa tagasi võtta.",
+      "confirmVoid": "Tühistatud arvet ei saa taastada.",
       "createInvoice": "Loo arve",
       "credit": {
         "amount": "Osaline summa",
@@ -231,14 +263,18 @@
         "full": "Täies ulatuses",
         "none": "Ei krediteerita"
       },
+      "creditExcess": "Enammakse {amount}",
       "creditFor": "Kreeditarve arvele {invoiceNumber}",
       "creditNotes": "Kreeditarved",
+      "creditPreview": "Algne arve praegu · {current}. Pärast kreeditarve väljastamist · {projected}.",
+      "creditPreviewUnavailable": "Selle mustandi mõju algsele arvele ei saa arvutada.",
       "creditedInFull": "Täies ulatuses krediteeritud",
       "deduction": {
         "advanceDeducted": "Selle ettemaksu arvab maha üks arve. Tühista esmalt see arve või eemalda mahaarvamine selle mustandist.",
         "advanceMeta": "Väljastatud {date} · tasutud {paid} · mujal maha arvatud {deducted}",
         "amountDue": "Tasuda pärast ettemakse: {amount}",
         "amountTooHigh": "Maha saab arvata kuni {amount}",
+        "checkOnVoid": "Siin ei saa kuvada kõiki mahaarvamisi. Server kontrollib neid enne makse tühistamist.",
         "deduct": "Arvesta maha",
         "deductAdvance": "Arvesta ettemaks maha",
         "deductedAdvances": "Mahaarvatud ettemaksud",
@@ -246,14 +282,19 @@
         "description": "Tasutud ettemaksud, mille sama müüja on sellele kliendile väljastanud valuutas {currency}. Iga mahaarvamine arvab maha ettemaksul näidatud käibemaksu.",
         "exportUnsupported": "See vorming ei saa ettemaksude mahaarvamisi edasi anda. Ekspordi arve ISDOC- või UBL-vormingus või laadi alla PDF.",
         "none": "Mahaarvamiseks ei ole jäänud ühtegi tasutud ettemaksu.",
+        "overTotal": "Mahaarvamised ületavad arve kogusummat {amount} võrra.",
+        "projected": "Tasuda nende mahaarvamiste kinnitamisel: {amount}",
         "refused": "Ettemaksu mahaarvamine lükati tagasi. Kontrolli summasid ning arve müüjat ja valuutat.",
         "save": "Salvesta mahaarvamised",
         "skip": "Ära arvesta maha",
         "title": "Arvesta tasutud ettemaksud maha",
-        "tooMany": "Tasutud ettemakse on rohkem, kui see aken näitab."
+        "tooMany": "Tasutud ettemakse on rohkem, kui see aken näitab.",
+        "unlisted": "Salvestamine eemaldab olemasolevad mahaarvamised, mis selles loendis puuduvad."
       },
+      "deleteDraftTitle": "Kas kustutada see arvemustand?",
       "dueDate": "Tähtaeg",
       "editInvoice": "Muuda arvet",
+      "emptyDescription": "Tehke selles toimikus kirja pandud ajast arve.",
       "export": {
         "accounting": "Raamatupidamise import",
         "eBilling": "E-arveldus",
@@ -267,8 +308,8 @@
         "xlsxLines": "Arveread (XLSX)"
       },
       "finalize": "Lõpeta",
+      "finalizedHere": "Arve {number} on lõpetatud. Kui tagastate selle mustandiks, jääb number samaks.",
       "invoiceDate": "Arve kuupäev",
-      "invoiceDetail": "Arve detailid",
       "invoiceNumber": "Arve number",
       "issueCreditNote": "Koosta kreeditarve",
       "lineOverrides": {
@@ -279,15 +320,25 @@
       "linkedExpenses": "Seotud kulud",
       "linkedTimeEntries": "Seotud ajakirjed",
       "markSent": "Märgi saadetuks",
+      "markSentConsequence": "stella ei saada midagi. Pärast seda ei saa arvet enam mustandiks tagastada.",
+      "markSentTitle": "Kas märkida see arve saadetuks?",
       "newAdvance": "Uus ettemaksuarve",
       "noEntries": "Selle arvega pole kirjeid seotud",
-      "noInvoices": "Arveid pole veel",
+      "noNumberYet": "Number veel puudub",
+      "nothingOutstanding": "Tasumata arveid ei ole",
+      "overdue": "Tähtaja ületanud",
+      "overdueByAge": {
+        "over90": "Tähtaeg ületatud üle 90 päeva",
+        "through30": "Tähtaeg ületatud 1–30 päeva",
+        "through60": "Tähtaeg ületatud 31–60 päeva",
+        "through90": "Tähtaeg ületatud 61–90 päeva"
+      },
+      "overdueCount": "{count, plural, one {# arve on üle tähtaja} other {# arvet on üle tähtaja}}",
       "paidAt": "Tasutud",
       "payments": {
         "amountTooHigh": "Summa ületab tasumata jäägi {amount}.",
         "confirmVoid": "Makse jääb arvele tühistatuna ega lähe enam selle arve tasumise arvestusse.",
         "credited": "Krediteeritud",
-        "empty": "Makseid pole veel registreeritud",
         "method": "Makseviis",
         "methods": {
           "bank_transfer": "Pangaülekanne",
@@ -296,15 +347,19 @@
           "other": "Muu viis"
         },
         "outstandingAmount": "Tasumata {amount}",
+        "outstandingOf": "Tasumata {amount} summast {total}",
+        "paidAmount": "Makstud {amount}",
         "paidOn": "Makse kuupäev",
         "partiallyPaid": "Osaliselt makstud",
         "record": "Registreeri makse",
         "refundAmount": "Tagastamisele {amount}",
         "refundDue": "Tagastamisele",
-        "summary": "Makstud {paid}, tasumata {outstanding}",
+        "remainingAfter": "Pärast seda makset jääks tasuda {amount}.",
         "title": "Maksed",
         "unconfirmed": "Makse võib olla juba registreeritud. Enne uuesti proovimist kontrollige selle arve makseid.",
         "void": "Tühista makse",
+        "voidPreview": "Pärast makse tühistamist · {balance}.",
+        "voidTitle": "Kas tühistada makse summas {amount}?",
         "voided": "Tühistatud"
       },
       "removal": {
@@ -315,9 +370,9 @@
         "correctTitle": "Kas parandada arve {number}?",
         "correctsInvoice": "Parandab arvet {number}",
         "deleteInvoice": "Kustuta arve",
-        "deleteSentDescription": "Arve {number} on kliendile juba saadetud. Kustutamine ei võta seda kliendilt ära, seega teatage kliendile, et arve on tühistatud. Selle ajakanded ja kulud muutuvad uuesti arveldamata.",
+        "deleteSentDescription": "Arve {number} on kliendile juba saadetud. Kustutamine ei võta seda kliendilt ära, seega teatage kliendile, et arve on tühistatud.",
         "deleteSentTitle": "Kas kustutada arve, mis kliendil juba on?",
-        "deleteUnsentDescription": "Rakenduses stella pole selle arve saatmist registreeritud; kui saatsite selle muul viisil, on see kliendil endiselt olemas. See kustutatakse koos ridadega ning selle ajakanded ja kulud muutuvad uuesti arveldamata.",
+        "deleteUnsentDescription": "Rakenduses stella pole selle arve saatmist registreeritud; kui saatsite selle muul viisil, on see kliendil endiselt olemas. See kustutatakse koos ridadega.",
         "deleteUnsentTitle": "Kas kustutada arve {number}?",
         "numberGap": "Numbrit {number} uuesti ei väljastata, seega jääb seeriasse lünk.",
         "numberManual": "Number {number} sisestati käsitsi, seega seeriast numbrit ei vabane.",
@@ -325,14 +380,23 @@
         "reasonHint": "Säilitatakse tegevuslogis.",
         "reasonPlaceholder": "Miks see arve tühistatakse?",
         "reasonRequired": "Sisestage põhjus",
-        "sentAcknowledge": "Saan aru, et klient on selle arve juba kätte saanud"
+        "replacementLive": "Seda arvet asendab teine arve. Kustutage või tühistage esmalt see teine arve.",
+        "sentAcknowledge": "Saan aru, et klient on selle arve juba kätte saanud",
+        "workFreed": "Selle arve ajakanded ja kulud muutuvad uuesti arveldamata.",
+        "workFreedWhenCredited": "Ajakanded ja kulud jäävad arveldatuks arvel {number}. Need muutuvad uuesti arveldamata, kui selle kreeditarve on väljastatud.",
+        "workFreedWhenReissued": "Arve {number} kreeditarve on taas mustand. Kui väljastate selle enne käesoleva arve eemaldamist, muutuvad täies ulatuses krediteeritud ajakanded ja kulud uuesti arveldamata. Et need jääksid arveldatuks arvel {number}, väljastage kreeditarve ja seejärel tühistage see.",
+        "workPartlyFreed": "Osa ajakandeid ja kulusid jääb arveldatuks arvel {number}. Ülejäänud muutuvad uuesti arveldamata, kui need on täies ulatuses krediteeritud.",
+        "workStaysBilled": "Ajakanded ja kulud jäävad arveldatuks arvel {number}."
       },
       "removeEntries": "Eemalda kirjed",
+      "removeEntryConsequence": "Salvestatud aeg või kulu jääb alles ja selle saab uuesti arveldada.",
+      "removeLine": "Eemalda rida",
+      "removeLineTitle": "Kas eemaldada \"{description}\" arvelt?",
+      "removeRecordedLineConsequence": "Salvestatud aeg või kulu jääb alles ja selle saab uuesti arveldada. Sellel real tehtud muudatused lähevad kaotsi.",
       "send": "Saada",
       "sendByEmail": "Saada e-postiga",
       "sending": {
         "failed": "Arvet ei õnnestunud saata",
-        "historyEmpty": "Seda arvet pole veel e-postiga saadetud.",
         "historyTitle": "Saadetud e-postiga",
         "linkInfo": "Saajad saavad turvalise lingi arve vaatamiseks ja allalaadimiseks. E-kirjale ei lisata midagi.",
         "linkStatus": {
@@ -360,12 +424,13 @@
         "revokeConfirm": "Saajad ei saa selle lingiga enam arvet avada. Uue lingi andmiseks saatke arve uuesti.",
         "revokeTitle": "Kas tühistada see link?",
         "revoked": "Link tühistati",
-        "sendAgain": "Saada uuesti",
         "sent": "Arve saadetud",
         "sentBy": "{date}, saatja {name}",
         "sentPartial": "Arve saadetud, kuid neile aadressidele ei õnnestunud seda toimetada: {addresses}",
         "title": "Saada arve {number}"
       },
+      "statusOutOfDate": "Muudatus tehti, kuid see leht ei ole ajakohane",
+      "statusUnconfirmed": "Arve olekut ei õnnestunud kinnitada",
       "statuses": {
         "draft": "Mustand",
         "finalized": "Lõpetatud",
@@ -376,18 +441,34 @@
       "totalAmount": "Kogusumma",
       "totalEntries": "{count, plural, one {# kirje} other {# kirjet}}",
       "unsavedLineEdits": "Salvestage või lähtestage enne lõplikku vormistamist salvestamata rea muudatused.",
-      "void": "Tühista"
+      "void": "Tühista",
+      "voidInvoice": "Tühista arve",
+      "voidTitle": "Kas tühistada see arve?"
     },
     "loading": "Laadimine…",
     "markBillableSelected": "Märgi arveldatavaks",
     "markNonBillableSelected": "Märgi mittearveldatavaks",
     "matterRequired": "Palun valige toimik",
     "minutes": "Minutid",
+    "month": {
+      "addExpenseOn": "Lisa kulu: {date}",
+      "closed": "Suletud kuu",
+      "expensesDescription": "Pange kirja, mille eest selles toimikus maksate, näiteks riigilõiv või sõidukulu, ja esitage see kliendile",
+      "lastExpense": "Viimane kulu: {date}",
+      "lastLogged": "Viimane kanne: {date}",
+      "logTimeOn": "Salvesta aeg: {date}",
+      "loggedByYou": "Teie salvestatud aeg",
+      "noExpenses": "Sel kuul pole kulusid",
+      "noTime": "Sel kuul pole aega salvestatud",
+      "notBillable": "{amount} mittearveldatav",
+      "timeDescription": "Salvestage selle toimikuga tehtud töö aeg, et arvelt midagi ei puuduks",
+      "tooOld": "Muutmiseks liiga vana"
+    },
     "moveEntryHint": "Salvestamisel liigub kanne sellesse toimikusse ja seda hinnatakse toimiku määrade järgi.",
     "narrative": "Selgitus",
     "narrativePlaceholder": "Kirjeldage tehtud tööd…",
     "noActiveTimer": "Aktiivset taimerit pole",
-    "noEntries": "Selle perioodi ajakandeid pole",
+    "noEntries": "Sellel päeval pole aega salvestatud",
     "nonBillable": "Mittearveldatav",
     "numberSeries": {
       "add": "Lisa numbriseeria",
@@ -417,27 +498,43 @@
       "title": "Numbriseeriad"
     },
     "quickEntry": {
+      "changed": "Kanne on muutunud. Vaadake see üle ja proovige uuesti.",
+      "editWindowLimit": "Aega saab märkida kuni {days, plural, one {# päev} other {# päeva}} tagasi, varaseim kuupäev on {date}. Varasema kuupäeva korral pöörduge administraatori poole.",
       "entrySaved": "Aja kanne salvestatud",
       "expenseSaved": "Kulu salvestatud",
       "expenseTitle": "Lisa kulu",
       "futureDate": "Valige tänane või varasem kuupäev.",
+      "gone": "See kanne kustutati või teisaldati mujale. Teie sisestatu on siin kopeerimiseks alles.",
       "invalidDate": "Valige kehtiv töö kuupäev.",
+      "lockedThroughLimit": "Aeg on lukustatud kuni {date} (kaasa arvatud). Valige hilisem kuupäev.",
       "minimumUnit": "Aeg ümardatakse üles väikseima arveldusühikuni.",
       "narrativeRequired": "Enne aja salvestamist lisage kirjeldus.",
-      "outsideEditWindow": "See kuupäev jääb muutmise tähtajast välja.",
+      "noLongerDraft": "Seda kannet ei saa enam muuta. Teie sisestatu on siin kopeerimiseks alles.",
+      "notReadAgain": "Muudetud kannet ei õnnestunud lugeda. Teie sisestatu on siin alles. Salvestage uuesti.",
+      "outsideEditWindow": "See kuupäev jääb muutmise tähtajast välja. Paluge muudatus teha administraatoril.",
       "periodLocked": "See kuu on lukustatud.",
       "positiveDurationRequired": "Sisestage nullist pikem kestus.",
       "rateReadFailed": "Proovige enne salvestamist arveldusmäär uuesti laadida.",
+      "recordedInLockedPeriod": "See kuu on lukustatud. Paluge administraatoril see avada.",
+      "recordedOutsideWindow": "See kanne on vanem kui {days, plural, one {# päev} other {# päeva}}, seega ei saa te seda muuta ega teisele päevale tõsta. Paluge seda teha administraatoril.",
       "saveAndAddExpense": "Salvesta ja lisa kulu",
       "saveAndNew": "Salvesta ja lisa järgmine",
+      "storedNow": "Vahepeal muudetud: <bdi>{value}</bdi>",
+      "unopenedItem": "üksus, mida te ei saa avada",
+      "useStored": "Kasuta seda",
       "viewDay": "Vaata päeva"
     },
     "rates": {
       "addRate": "Lisa määr",
+      "askForRate": "Selle toimiku, isiku ja kuupäeva jaoks pole tunnihinda määratud. Paluge administraatoril see määrata või registreerige aeg mittearveldatavana.",
       "createRateCard": "Loo hinnakiri",
       "createRateTable": "Loo määratabel",
       "defaultRate": "Vaikemäär",
+      "deleteRate": "Kustuta määr",
+      "deleteRateCard": "Kustuta hinnakiri",
+      "deleteRateConsequence": "Määr: {rate}, kehtiv alates {date}. Seda toimingut ei saa tagasi võtta.",
       "deleteRateTable": "Kustuta määratabel",
+      "deleteRateTableConsequence": "{count, plural, =0 {Selles pole ühtegi määra.} one {Koos sellega kustutatakse # määr.} other {Koos sellega kustutatakse # määra.}} Seda toimingut ei saa tagasi võtta.",
       "editRateTable": "Muuda määratabelist",
       "effectiveFrom": "Kehtiv alates",
       "effectiveRateRequired": "Selle toimiku, isiku ja kuupäeva jaoks pole kehtivat tunnihinda määratud. Lisage tunnihind või registreerige aeg mittearveldatavana.",
@@ -452,7 +549,6 @@
       "firstTableIsDefault": "Toimiku esimene määratabel on vaiketabel.",
       "hourlyRate": "Tunnimäär",
       "logNonBillable": "Registreeri mittearveldatavana",
-      "manageRateCards": "Halda hinnakirju",
       "noRateCards": "Hinnakirju pole veel",
       "noRateEntries": "Määrakandeid pole veel",
       "noRateFound": "Määr seadistamata",
@@ -478,16 +574,19 @@
       "tableNamePlaceholder": "nt Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Kas tühistada tagasimakse kirje? Summa märgitakse taas tagastamata summaks.",
+      "confirmVoid": "Tagasimakse jääb kirja tühistatuna. Raha ei kanta üle.",
       "date": "Tagasimakse kuupäev",
-      "empty": "Tagasimakseid pole registreeritud",
+      "historical": "Varasema kuupäeva korral sõltub tagasimakse ülempiir selle päeva saldost ja hiljem registreeritud tagasimaksetest.",
       "record": "Registreeri tagasimakse",
+      "remainingAfter": "Pärast seda tagasimakset saaks veel tagasi maksta kuni {amount}.",
       "summary": "Tagastatud {amount}",
       "title": "Tagasimaksed",
       "unavailable": "Kontrollige, et tagasimakse kuupäev ei oleks kreeditarve väljastamise kuupäevast varasem ja summa ei ületaks tagastatavat jääki.",
       "unconfirmed": "Kontrollige enne uuesti proovimist ajalugu. Tagasimakse võib juba kirjas olla.",
       "void": "Tühista tagasimakse",
-      "voidFirst": "Enne selle makse tühistamist tühistage seotud tagasimaksete kirjed."
+      "voidFirst": "Enne selle makse tühistamist tühistage seotud tagasimaksete kirjed.",
+      "voidPreview": "Pärast tühistamist on sellel kreeditarvel registreeritud tagasimaksete kogusumma {amount}.",
+      "voidTitle": "Kas tühistada tagasimakse summas {amount}?"
     },
     "revertToDraft": "Tagasta mustandiks",
     "savedNarratives": {
@@ -532,6 +631,9 @@
       "logoSet": "Logo on määratud. See trükitakse selle profiili arvete ülaossa.",
       "registerEntry": "Registrikanne",
       "registrationId": "Registrikood",
+      "removeLogo": "Eemalda logo",
+      "removeLogoConsequence": "Fail kustutatakse. Logo uuesti kasutamiseks laadige see uuesti üles.",
+      "removeLogoTitle": "Kas eemaldada arvete logo?",
       "replaceLogo": "Asenda logo",
       "replyEmail": "E-post vastuste jaoks",
       "setDefault": "Määra vaikimisi",
@@ -539,7 +641,6 @@
       "vatPayerHelp": "Selle müüja arved sisaldavad käibemaksu. Lülitage välja registreeritud isiku puhul, kellel on käibemaksukohustuslase number, kuid kes ei ole maksukohustuslane.",
       "vatPayerRequiresVatId": "Sisestage käibemaksukohustuslase number, et väljastada arveid käibemaksukohustuslasena."
     },
-    "settingsTitle": "Arveldus",
     "split": {
       "addSplit": "Lisa jagamine",
       "percentValue": "{value}%",
@@ -560,37 +661,55 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# toiming} other {# toimingut}}",
       "activeVsLogged": "Tegevus {active} · Kirjendatud {logged}",
+      "activityTitle": "Ettepanekud <detail>teie tegevuse</detail> põhjal",
       "alreadyCovered": "Juba kaetud salvestatud ajaga",
-      "chatEvidence": "{count, plural, one {# sõnum} other {# sõnumit}} vestluses „{title}“",
       "engagedTime": "{duration} aktiivset aega",
+      "engagedTimeRounded": "{duration} aktiivset aega, ümardatud üles kestuseni {rounded}",
       "keyboardHint": "Enter võtab vastu, E muudab enne vastuvõtmist, Delete jätab kõrvale",
+      "noneThisDay": "Selle päeva kohta pole ettepanekuid.",
+      "nothingRecorded": "Midagi ei kirjendata enne, kui te ettepaneku vastu võtate.",
+      "onlyYou": "Neid näete ainult teie",
       "privacyNote": "Neid näete ainult teie. Midagi ei kirjendata enne, kui te ettepaneku vastu võtate.",
       "title": "Ettepanekud teie tegevuse põhjal",
       "unnamedRecord": "Toimiku kirje"
     },
-    "time": {
-      "selectEligibleWorkDate": "Valige töökuupäev, millele saab lisada uusi ajakandeid."
-    },
+    "timeAndExpenses": "Aeg ja kulud",
     "timeEntry": {
       "checkRate": "Kontrollige tunnitasu ja valuutat."
     },
     "timeReport": {
-      "billableHours": "Arveldatavad tunnid",
-      "billableShare": "Arveldatava aja osakaal",
-      "change": "Muutus: {value}",
-      "changePoints": "Muutus protsendipunktides: {value}",
+      "billableShare": "{share} arveldatav",
+      "buckets": {
+        "month": "Kuud",
+        "week": "Nädalad"
+      },
       "collapse": "Ahenda {name}",
-      "empty": "Lisa aega, et see aruanne täituks.",
+      "columns": "Aja jaotus",
+      "comparison": {
+        "custom": {
+          "less": "{duration} vähem kui eelnenud päevadel",
+          "more": "{duration} rohkem kui eelnenud päevadel"
+        },
+        "week": {
+          "less": "{duration} vähem kui eelmisel nädalal",
+          "more": "{duration} rohkem kui eelmisel nädalal"
+        }
+      },
+      "empty": "Sel perioodil pole keegi aega kirja pannud.",
       "expand": "Laienda {name}",
+      "groupBy": "Rühmita aeg",
       "internal": "Ettevõttesisene",
-      "pendingEntries": "Kinnitamise ootel",
+      "notInvoiced": "veel arveldamata",
       "period": "Periood",
-      "privacy": "See aruanne kasutab ainult salvestatud ajakirjeid. Töölaua tegevus jääb igasse seadmesse.",
+      "privacy": "Kuvatakse ainult salvestatud aega. Töölauarakenduse tegevus jääb iga inimese arvutisse.",
+      "recordedBy": "{count, plural, one {salvestas # inimene} other {salvestas # inimest}}",
+      "review": "{count, plural, one {Vaata üle # ootel kanne} other {Vaata üle # ootel kannet}}",
       "title": "Meeskonna ajaülevaade",
       "tooLargeToLoad": "See aruanne on laadimiseks liiga suur. Lühenda vahemikku või kuva veergudena nädalaid või kuid.",
       "tooManyCells": "See aruanne on siin kuvamiseks liiga suur. Lühenda vahemikku, kuva veergudena nädalaid või kuid või ekspordi see CSV-failina.",
       "total": "Kokku",
-      "unbilledValue": "Arveldamata arveldatav väärtus"
+      "waiting": "{count, plural, one {# kanne ootab kinnitamist} other {# kannet ootab kinnitamist}}",
+      "waitingForOthers": "{count, plural, one {# kanne ootab kellegi teise kinnitust} other {# kannet ootab kellegi teise kinnitust}}"
     },
     "timerActive": "Taimer käib",
     "timesheets": "Tööajatabelid",
@@ -601,19 +720,21 @@
       "addSlovakia": "Lisa Slovakkia määrad",
       "archiveConfirm": "Kas arhiveerida see käibemaksumäär? Seda ei saa enam uute dokumentide jaoks kasutada.",
       "code": "Määra kood",
-      "current": "Praegune määr",
-      "description": "Hallake määrasid ja nende kehtivusaegu.",
+      "description": "Käibemaksumäärad, mida saate arvetel kasutada.",
       "edit": "Muuda käibemaksumäära",
-      "empty": "Käibemaksumäärasid pole.",
-      "future": "Tulevane määr",
+      "empty": "Lisage oma riigi tavapärased määrad või sisestage enda omad.",
       "invalidPeriod": "Valige kehtivad kuupäevad, mille lõpp on pärast algust.",
       "invalidRate": "Sisestage mittenegatiivne protsent kuni kahe komakohaga.",
       "name": "Määra nimetus",
-      "openEnded": "Lõppkuupäev puudub",
       "overlap": "Sama määra koodi kehtivusajad ei tohi kattuda.",
-      "past": "Varasem määr",
+      "period": {
+        "current": "Kehtib alates {from}",
+        "ending": "Kehtib alates {from}, alates {to} enam mitte",
+        "future": "Hakkab kehtima {from}",
+        "past": "Ei kehti enam alates {to}"
+      },
       "periodHelp": "Alguskuupäev on kaasatud; lõppkuupäev ei ole kaasatud. Jätke lõppkuupäev tühjaks, kui periood on avatud.",
-      "presetResult": "Lisatud: {added}; vahele jäetud: {skipped}.",
+      "presetResult": "{added, plural, one {# määr lisatud.} other {# määra lisatud.}} {skipped, plural, =0 {} one {# oli juba olemas.} other {# oli juba olemas.}}",
       "rate": "Käibemaksuprotsent",
       "title": "Käibemaksumäärad",
       "validFrom": "Kehtib alates",
@@ -622,6 +743,8 @@
     "writeOff": "Mahakandmine"
   },
   "contacts": {
+    "addDetails": "Lisa andmeid",
+    "addNote": "Lisa märkus",
     "alsoPartyIn": "Esineb osapoolena ka {count, plural, one {# teises toimikus} other {# teises toimikus}}",
     "attorneys": {
       "none": "Määramata",
@@ -632,10 +755,12 @@
     "billing": {
       "addBankAccount": "Lisa pangakonto",
       "noBillingData": "Arveldusandmed puuduvad.",
+      "ratePerHour": "{amount} tunnis",
       "removeBankAccount": "Eemalda pangakonto",
       "selectCurrencyForRate": "Tunnihinna määramiseks valige valuuta.",
       "title": "Arveldusandmed"
     },
+    "changedMeanwhile": "Seda muudeti teie muutmise ajal, seega teie versiooni ei salvestatud. Vaadake, mida leht nüüd näitab, ja proovige uuesti.",
     "columns": {
       "phone": "Telefon"
     },
@@ -647,13 +772,10 @@
       "addresses": "Aadressid",
       "alreadyExists": "See kontaktiviis on juba olemas.",
       "dataBoxPlaceholder": "Andmepostkasti ID",
-      "dataBoxes": "Andmepostkastid",
       "emailPlaceholder": "nimi@example.com",
-      "emails": "E-postid",
       "invalidDataBox": "Andmepostkasti ID peab koosnema 7 tähest või numbrist.",
       "invalidEmail": "Sisestage kehtiv e-posti aadress.",
       "phonePlaceholder": "+372…",
-      "phones": "Telefonid",
       "title": "Suhtlus"
     },
     "create": {
@@ -666,13 +788,13 @@
       "displayNameOrganizationHint": "Valikuline asendus; muul juhul luuakse organisatsiooni nimest.",
       "displayNamePersonHint": "Valikuline asendus; muul juhul luuakse ees- ja perekonnanimest.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Sisesta 8-kohaline IČO."
+      "invalidIco": "Sisesta 8-kohaline IČO.",
+      "personNameRequired": "Sisesta ees- või perekonnanimi."
     },
     "createOrganization": "Loo \"{name}\" organisatsioonina",
     "createPerson": "Loo \"{name}\" isikuna",
     "customFields": {
       "addField": "Lisa väli",
-      "empty": "Kohandatud välju veel ei ole.",
       "label": "Välja nimi",
       "labelPlaceholder": "Välja nimi",
       "labelRequired": "Välja nimi on kohustuslik.",
@@ -697,7 +819,7 @@
       "personal": "Isiklik",
       "work": "Töö"
     },
-    "emptyDescription": "Looge kontaktid üks kord ja kasutage neid seejärel toimikutes, osapooltes ja arveldusandmetes.",
+    "emptyDescription": "Inimesed ja ettevõtted, kellega töötate. Sisestage andmed üks kord ning kasutage neid seejärel toimikutes ja arvetel.",
     "emptyTitle": "Looge esimene kontakt",
     "emptyVideoLabel": "Kontaktide ülevaade",
     "exportFailed": "Kontaktide eksportimine ebaõnnestus.",
@@ -762,7 +884,6 @@
         "semicolon": "Semikoolonitega eraldatud",
         "tab": "Tabeldusmärkidega eraldatud"
       },
-      "description": "Seo veerud stella väljadega, kontrolli kõiki ridu ja impordi seejärel kõik kehtivad kontaktid.",
       "dropFile": "Lohista kontaktifail siia",
       "fields": {
         "address_line_1": "Aadressirida 1",
@@ -834,10 +955,9 @@
     },
     "invalidDateOfBirth": "Sisestage kehtiv sünnikuupäev.",
     "invalidNationalityCodes": "Sisestage kehtivad kodakondsuskoodid.",
-    "mattersAsClient": "Toimikud kliendina",
     "newContact": "Uus klient",
+    "noActiveMatters": "Aktiivseid toimikuid pole",
     "noContactsFound": "Kliente ei leitud",
-    "noMattersAsClient": "See kontakt ei ole ühegi toimiku klient.",
     "personalDetails": "Isikuandmed",
     "phoneTypes": {
       "fax": "Faks",
@@ -862,7 +982,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "See arve on täielikult krediteeritud; tasuda pole midagi.",
+    "credited": "See arve on täielikult krediteeritud",
+    "creditedDescription": "Tasuda pole midagi.",
     "downloadEInvoice": {
       "isdoc": "Laadi alla ISDOC",
       "peppol_sk": "Laadi alla e-arve (Peppol)",
@@ -883,8 +1004,9 @@
         "title": "See link pole enam saadaval"
       }
     },
-    "overpaid": "Olete tasunud {amount} rohkem kui tasuda tuli; saatja võlgneb teile selle summa.",
-    "paid": "See arve on tasutud.",
+    "overpaid": "Olete tasunud {amount} rohkem kui tasuda tuli",
+    "overpaidDescription": "Saatja võlgneb teile selle summa.",
+    "paid": "See arve on tasutud",
     "paymentQr": "Makse QR-kood",
     "validUntil": "See link kehtib kuni {date}."
   }

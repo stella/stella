@@ -11,7 +11,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import {
   REALTIME_EVENT_TYPE,
@@ -36,6 +36,9 @@ import {
   entities,
   entityVersions,
   fields,
+  folioCollabRooms,
+  legalHolds,
+  notifications,
   properties,
   workspaceMembers,
   workspaces,
@@ -49,9 +52,11 @@ import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import * as auditInsertionOwner from "@/api/lib/db/audit-recording";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import * as enqueueOwner from "@/api/lib/document-processing-enqueue";
-import * as diffOwner from "@/api/lib/entity-versions/compute-version-diff";
-import * as derivativeOwner from "@/api/lib/file-derivative-queue";
+import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
+import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { createFileKey } from "@/api/lib/files/utils";
+import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
+import { runOwedWork } from "@/api/lib/idempotency/owed-work";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   createBullMqConnection,
@@ -71,8 +76,12 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { commentedDocx } from "@/api/tests/helpers/commented-docx";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { observeFinishTails } from "@/api/tests/helpers/finish-tails";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
   responseByteFile,
@@ -429,7 +438,8 @@ const prepareDesktopClose = async (
       baseVersionId: document.entityVersionId,
       createdBy: f.userId,
       fileType: "docx",
-      fileName: "Review.docx",
+      // The name the document had when the session opened.
+      fileName: "Earlier review.docx",
       checkpointFileId,
       checkpointSha256Hex:
         kind === "no_checkpoint" ? null : sha256Hex(checkpoint),
@@ -527,19 +537,23 @@ const prepareDesktopClose = async (
           versions: await rootDb
             .select({ id: entityVersions.id })
             .from(entityVersions)
-            .where(eq(entityVersions.entityId, document.entityId)),
+            .where(eq(entityVersions.entityId, document.entityId))
+            .orderBy(entityVersions.versionNumber),
           audits: await rootDb
             .select()
             .from(auditLogs)
-            .where(eq(auditLogs.workspaceId, f.workspaceId)),
+            .where(eq(auditLogs.workspaceId, f.workspaceId))
+            .orderBy(auditLogs.id),
           native: await rootDb
             .select()
             .from(documentProcessingRuns)
-            .where(eq(documentProcessingRuns.entityId, document.entityId)),
+            .where(eq(documentProcessingRuns.entityId, document.entityId))
+            .orderBy(documentProcessingRuns.id),
           intents: await rootDb
             .select()
             .from(bufferObjectCleanupIntents)
-            .where(eq(bufferObjectCleanupIntents.workspaceId, f.workspaceId)),
+            .where(eq(bufferObjectCleanupIntents.workspaceId, f.workspaceId))
+            .orderBy(bufferObjectCleanupIntents.id),
         };
       },
       dispose: async () => {
@@ -677,54 +691,18 @@ const expectedDesktopPublications = (
 
 /** Observe real background work through its existing callable boundary. */
 const finalizeWithObservedTails = async (fixture: DesktopCloseFixture) => {
-  type TailOutcome = { type: "success" } | { type: "failure"; error: unknown };
-  const derivativeDone = Promise.withResolvers<TailOutcome>();
-  const diffDone = Promise.withResolvers<TailOutcome>();
-  const derivative = derivativeOwner.enqueuePdfDerivativeOrMarkFailed;
-  const diff = diffOwner.computeVersionDiffStats;
-  const derivativeSpy = spyOn(
-    derivativeOwner,
-    "enqueuePdfDerivativeOrMarkFailed",
-  ).mockImplementation(async (options) => {
-    try {
-      await derivative(options);
-      derivativeDone.resolve({ type: "success" });
-    } catch (error) {
-      derivativeDone.resolve({ type: "failure", error });
-      throw error;
-    }
-  });
-  const diffSpy = spyOn(
-    diffOwner,
-    "computeVersionDiffStats",
-  ).mockImplementation(async (options) => {
-    try {
-      await diff(options);
-      diffDone.resolve({ type: "success" });
-    } catch (error) {
-      diffDone.resolve({ type: "failure", error });
-      throw error;
-    }
-  });
+  const tails = observeFinishTails();
   try {
     const result = await fixture.finalize();
     if (
       !(result instanceof HttpStatusResponse) &&
       result.outcome === "finalized"
     ) {
-      const outcomes = await settledWithin(
-        Promise.all([derivativeDone.promise, diffDone.promise]),
-        {
-          description: "desktop finalized background completion",
-          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
-        },
-      );
-      expect(outcomes).toEqual([{ type: "success" }, { type: "success" }]);
+      await tails.settled(1);
     }
     return result;
   } finally {
-    derivativeSpy.mockRestore();
-    diffSpy.mockRestore();
+    tails.restore();
   }
 };
 
@@ -750,10 +728,12 @@ const observeDesktopEnqueues = (fixture: DesktopCloseFixture) => {
   const spy = spyOn(
     enqueueOwner,
     "enqueueDocumentProcessingRun",
-  ).mockImplementation(async (runId) => {
-    calls.push(runId);
-    await enqueue(runId);
-  });
+  ).mockImplementation(
+    committedEnqueue("enqueueDocumentProcessingRun", async (runId) => {
+      calls.push(runId);
+      await enqueue(runId);
+    }),
+  );
   const assertJob = async (runId: Parameters<typeof enqueue>[0]) => {
     const job = await queue.getJob(
       createBullMqJobId(enqueueOwner.DOCUMENT_PROCESSING_QUEUE_NAME, runId),
@@ -809,6 +789,67 @@ const observeDesktopEnqueues = (fixture: DesktopCloseFixture) => {
   };
 };
 
+const SHARED_TEXT = new TextEncoder().encode("edited together");
+
+/** A shared edit nobody has been in for an hour, on the document's version. */
+const addSharedEdit = async (
+  { f, propertyId, store }: DesktopCloseFixture,
+  document: Pick<
+    DesktopCloseFixture["document"],
+    "entityId" | "entityVersionId"
+  >,
+  text: "saved" | "unsaved",
+) => {
+  const storedAt = sql`now() - interval '1 hour'`;
+  const snapshotFileId = createSafeId<"userFile">();
+  if (text === "unsaved") {
+    // The version is older than the text stored over it.
+    await rootDb
+      .update(entityVersions)
+      .set({ createdAt: sql`now() - interval '2 hours'` })
+      .where(eq(entityVersions.id, document.entityVersionId));
+    store.put(
+      envBase.S3_BUCKET,
+      createFileKey({
+        fileId: snapshotFileId,
+        mimeType: FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+        organizationId: f.organizationId,
+        workspaceId: f.workspaceId,
+      }),
+      SHARED_TEXT,
+      FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+    );
+  }
+  await rootDb.insert(folioCollabRooms).values({
+    id: createSafeId<"folioCollabRoom">(),
+    workspaceId: f.workspaceId,
+    entityId: document.entityId,
+    propertyId,
+    baseVersionId: document.entityVersionId,
+    sourceVersionId: document.entityVersionId,
+    fileName: "Review.docx",
+    docxCheckpointFileId: createSafeId<"userFile">(),
+    yjsSnapshotFileId: snapshotFileId,
+    ...(text === "unsaved" && {
+      seedClaimedAt: storedAt,
+      seedClaimedBy: f.userId,
+      // Text was stored after the room took over its version's text.
+      seededAt: sql`now() - interval '2 hours'`,
+      seedState: "seeded",
+      yjsSnapshotRevision: 1,
+      yjsSnapshotSizeBytes: SHARED_TEXT.byteLength,
+      yjsSnapshotUpdatedAt: storedAt,
+    }),
+  });
+};
+
+const readSharedEdit = async (
+  entityId: DesktopCloseFixture["document"]["entityId"],
+) =>
+  (await rootDb.query.folioCollabRooms.findFirst({
+    where: { entityId: { eq: entityId } },
+  })) ?? panic("The document has a shared edit");
+
 describe.skipIf(!enabled)("desktop close transition ownership", () => {
   beforeEach(() => setSystemTime(new Date(clock.now())));
   afterEach(() => setSystemTime());
@@ -837,7 +878,7 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
         );
         expect(state.session.closedAt).toEqual(new Date(clock.now()));
         expect(state.intents).toEqual(
-          kind === "base_version_diverged"
+          kind === "base_version_diverged" || kind === "released"
             ? [
                 expect.objectContaining({
                   nextAttemptAt: new Date(
@@ -869,6 +910,12 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
           expect(result).toMatchObject({
             outcome: kind === "finalized" ? "finalized" : "no_changes",
           });
+          // Object and record go together: `intents` is empty above.
+          expect(
+            fixture.store.objects.has(
+              `${envBase.S3_BUCKET}/${fixture.checkpointKey}`,
+            ),
+          ).toBe(false);
         }
         if (kind === "finalized") {
           expect(state.versions).toHaveLength(2);
@@ -887,6 +934,7 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
           await enqueues.assertJob(runId);
           expect(state.file?.content).toMatchObject({
             type: "file",
+            fileName: state.entity.name,
             mimeType: DOCX_MIME_TYPE,
             encrypted: false,
             pdfFileId: null,
@@ -959,6 +1007,9 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
             : await fixture.finalize();
         if (kind === "released") {
           expect(again).toEqual({ released: false });
+        } else if (kind !== "base_version_diverged") {
+          // A finish whose reply was lost learns the result it already had.
+          expect(again).toEqual(result);
         } else {
           expect(again).toBeInstanceOf(HttpStatusResponse);
           if (again instanceof HttpStatusResponse) {
@@ -1034,6 +1085,223 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
     }
   });
 
+  test.each([
+    { kind: "base_version_diverged", caller: "browser", discard: true },
+    { kind: "checkpoint_matches_base", caller: "client", discard: false },
+    { kind: "finalized", caller: "client", discard: false },
+  ] as const)(
+    "a $kind draft of a held matter stays until the hold ends",
+    async ({ caller, discard, kind }) => {
+      const fixture = await prepareDesktopClose(kind, caller);
+      const stored = () =>
+        fixture.store.objects.has(
+          `${envBase.S3_BUCKET}/${fixture.checkpointKey}`,
+        );
+      const holdId = createSafeId<"legalHold">();
+      await rootDb.insert(legalHolds).values({
+        id: holdId,
+        organizationId: fixture.f.organizationId,
+        scopeType: "matter",
+        workspaceId: fixture.f.workspaceId,
+        placedBy: fixture.f.userId,
+        reason: "Preserve matter evidence",
+      });
+      try {
+        const closed = await fixture.finalize(discard ? "discard" : undefined);
+        expect(closed).toMatchObject({
+          outcome: kind === "finalized" ? "finalized" : "no_changes",
+        });
+        expect(stored()).toBe(true);
+        expect((await fixture.read()).intents).toEqual([
+          expect.objectContaining({
+            objectKey: fixture.checkpointKey,
+            status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+          }),
+        ]);
+        await rootDb
+          .update(legalHolds)
+          .set({
+            releasedAt: new Date(clock.now()),
+            releasedBy: fixture.f.userId,
+            releaseReason: "The matter is closed",
+          })
+          .where(eq(legalHolds.id, holdId));
+        expect(
+          Result.isOk(
+            await deleteOrganizationFileWithSignal(
+              fixture.checkpointKey,
+              new AbortController().signal,
+            ),
+          ),
+        ).toBe(true);
+        expect(stored()).toBe(false);
+      } finally {
+        await rootDb.delete(legalHolds).where(eq(legalHolds.id, holdId));
+        await fixture.dispose();
+      }
+    },
+  );
+
+  test.each(["client", "browser", "expiry"] as const)(
+    "a %s draft saved over a saved shared edit takes it along",
+    async (caller) => {
+      const fixture = await prepareDesktopClose("finalized", caller);
+      const enqueues = observeDesktopEnqueues(fixture);
+      try {
+        await addSharedEdit(fixture, fixture.document, "saved");
+        const neighbour = await fixture.f.addDocument({
+          fileName: "Neighbour.docx",
+          mimeType: DOCX_MIME_TYPE,
+        });
+        await addSharedEdit(fixture, neighbour, "saved");
+        const neighbourRoom = await readSharedEdit(neighbour.entityId);
+        await rootDb
+          .update(entities)
+          .set({ name: "Agreement 2026" })
+          .where(eq(entities.id, fixture.document.entityId));
+
+        await finalizeWithObservedTails(fixture);
+
+        const state = await fixture.read();
+        expect(state.session.status).toBe("finalized");
+        expect(state.versions).toHaveLength(2);
+        expect(await readSharedEdit(fixture.document.entityId)).toMatchObject({
+          baseVersionId: state.entity.currentVersionId,
+          fileName: "Agreement 2026.docx",
+          generation: 1,
+          seedState: "empty",
+          sourceVersionId: state.entity.currentVersionId,
+        });
+        expect(await readSharedEdit(neighbour.entityId)).toEqual(neighbourRoom);
+      } finally {
+        try {
+          await enqueues.close();
+        } finally {
+          await fixture.dispose();
+        }
+      }
+    },
+  );
+
+  test.each([
+    {
+      state: "holds unsaved text",
+      text: "unsaved",
+      lastActivityAt: sql`now() - interval '1 hour'`,
+      message: "has changes that are in no version",
+      reason: "shared_edit_unsaved",
+    },
+    {
+      state: "is saved but in use",
+      text: "saved",
+      lastActivityAt: sql`now()`,
+      message: "Someone is working in the shared edit",
+      reason: "shared_edit_open",
+    },
+  ] as const)(
+    "a Word draft saved while the shared edit $state keeps both",
+    async ({ text, lastActivityAt, message, reason }) => {
+      const fixture = await prepareDesktopClose("finalized");
+      try {
+        await addSharedEdit(fixture, fixture.document, text);
+        await rootDb
+          .update(folioCollabRooms)
+          .set({ lastActivityAt })
+          .where(eq(folioCollabRooms.entityId, fixture.document.entityId));
+        const room = await readSharedEdit(fixture.document.entityId);
+
+        const refused = await fixture.finalize();
+        expect(refused).toMatchObject({
+          code: 409,
+          response: { message: expect.stringContaining(message) },
+        });
+        expect(refused).toMatchObject({
+          response: {
+            message: expect.stringContaining("Your local copy is preserved."),
+          },
+        });
+
+        const state = await fixture.read();
+        // Closed, so the shared edit can be opened and saved.
+        expect(state.session.status).toBe("cancelled");
+        expect(state.audits.at(-1)?.metadata).toMatchObject({ reason });
+        expect(state.versions).toEqual([
+          { id: fixture.document.entityVersionId },
+        ]);
+        expect(await readSharedEdit(fixture.document.entityId)).toEqual(room);
+      } finally {
+        await fixture.dispose();
+      }
+    },
+  );
+
+  test.each(["browser", "expiry"] as const)(
+    "a %s draft is retained while the shared edit holds unsaved text",
+    async (caller) => {
+      const fixture = await prepareDesktopClose("finalized", caller);
+      const enqueues = observeDesktopEnqueues(fixture);
+      const key = `${envBase.S3_BUCKET}/${fixture.checkpointKey}`;
+      try {
+        await addSharedEdit(fixture, fixture.document, "unsaved");
+        const room = await readSharedEdit(fixture.document.entityId);
+
+        for (const attempt of [1, 2]) {
+          const refused = await fixture.finalize();
+          if (caller === "browser") {
+            expect(refused).toMatchObject({
+              code: 409,
+              response: { code: "desktop_edit_session_draft_diverged" },
+            });
+          }
+          const retained = await fixture.read();
+          expect(retained.session.status, `attempt ${attempt}`).toBe("open");
+          expect(retained.versions).toHaveLength(1);
+          expect(retained.intents).toEqual([]);
+          expect(fixture.store.objects.has(key)).toBe(true);
+          expect(await readSharedEdit(fixture.document.entityId)).toEqual(room);
+        }
+
+        // A save that found the text already in the version.
+        await rootDb
+          .update(folioCollabRooms)
+          .set({
+            savedSnapshotCut: {
+              versionId: room.baseVersionId,
+              sha256Hex: sha256Hex(SHARED_TEXT),
+            },
+          })
+          .where(eq(folioCollabRooms.id, room.id));
+        await finalizeWithObservedTails(fixture);
+        const state = await fixture.read();
+        expect(state.session.status).toBe("finalized");
+        expect((await readSharedEdit(state.entity.id)).baseVersionId).toBe(
+          state.session.finalizedVersionId ?? panic("Missing version"),
+        );
+      } finally {
+        try {
+          await enqueues.close();
+        } finally {
+          await fixture.dispose();
+        }
+      }
+    },
+  );
+
+  test("a draft that changed nothing closes beside unsaved shared text", async () => {
+    const fixture = await prepareDesktopClose("checkpoint_matches_base");
+    try {
+      await addSharedEdit(fixture, fixture.document, "unsaved");
+      const room = await readSharedEdit(fixture.document.entityId);
+
+      expect(await fixture.finalize()).toMatchObject({ outcome: "no_changes" });
+
+      expect((await fixture.read()).versions).toHaveLength(1);
+      expect(await readSharedEdit(fixture.document.entityId)).toEqual(room);
+    } finally {
+      await fixture.dispose();
+    }
+  });
+
   for (const kind of [
     "finalized",
     "checkpoint_matches_base",
@@ -1081,6 +1349,95 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
       }
     });
   }
+
+  test("a finished edit tells whom its comments name, once, and a comment undone before it tells nobody", async () => {
+    const fixture = await prepareDesktopClose("finalized");
+    const enqueues = observeDesktopEnqueues(fixture);
+    const { f, checkpointKey, propertyId, sessionId, store } = fixture;
+    const colleagueId = mintAuthProviderId<"user">();
+    try {
+      await rootDb.insert(user).values({
+        id: colleagueId,
+        name: "Bob",
+        email: `${colleagueId}@example.test`,
+      });
+      await rootDb.insert(member).values({
+        id: mintAuthProviderIdValue(),
+        organizationId: f.organizationId,
+        userId: colleagueId,
+        role: "member",
+        createdAt: new Date(clock.now()),
+      });
+      await rootDb.insert(workspaceMembers).values({
+        id: createSafeId<"workspaceMember">(),
+        workspaceId: f.workspaceId,
+        userId: colleagueId,
+      });
+      const bytes = await commentedDocx([
+        { id: 7, paraId: "5A3B1C2D", text: "Please check, @Bob" },
+      ]);
+      store.put(envBase.S3_BUCKET, checkpointKey, bytes, DOCX_MIME_TYPE);
+      const named = (commentId: number) => ({
+        authorId: f.userId,
+        commentId,
+        id: createSafeId<"documentCommentMention">(),
+        label: "@Bob",
+        userId: colleagueId,
+        writtenAs: null,
+      });
+      await rootDb
+        .update(desktopEditSessions)
+        .set({
+          checkpointSha256Hex: sha256Hex(bytes),
+          checkpointSizeBytes: bytes.byteLength,
+          commentMentionIntents: [named(7), named(8)],
+        })
+        .where(eq(desktopEditSessions.id, sessionId));
+      const told = async () =>
+        await rootDb
+          .select({
+            userId: notifications.userId,
+            documentComment: notifications.documentComment,
+          })
+          .from(notifications)
+          .where(eq(notifications.entityId, fixture.document.entityId));
+
+      const finished = await withLostCommitEffects(
+        async () => await fixture.finalize(),
+      );
+      expect(finished).toMatchObject({ outcome: "finalized" });
+      expect(await told()).toEqual([]);
+      const { entity, session } = await fixture.read();
+      expect(session.commentMentionIntents).toBeNull();
+      const sourceId =
+        entity.currentVersionId ?? panic("The edit stored no version");
+
+      expect(
+        await runOwedWork(rootDb, documentCommentMentionWork, { sourceId }),
+      ).toBe("done");
+      await fixture.finalize();
+      expect(
+        await runOwedWork(rootDb, documentCommentMentionWork, { sourceId }),
+      ).toBe("taken");
+      expect(await told()).toEqual([
+        {
+          userId: colleagueId,
+          documentComment: {
+            date: "2026-12-01T09:00:00Z",
+            paraId: "5A3B1C2D",
+            propertyId,
+          },
+        },
+      ]);
+    } finally {
+      try {
+        await enqueues.close();
+      } finally {
+        await fixture.dispose();
+        await rootDb.delete(user).where(eq(user.id, colleagueId));
+      }
+    }
+  });
 
   test("a failed finalized audit rolls back the real close and its published object", async () => {
     const fixture = await prepareDesktopClose("finalized");

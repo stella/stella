@@ -116,6 +116,10 @@ const withFixture = async (
         await transaction.execute(
           sql`DELETE FROM database_backfill_states WHERE name = 'chat-turn-ordinals'`,
         );
+        // The repair numbers turns stored before the column was required.
+        await transaction.execute(
+          sql`ALTER TABLE chat_turns ALTER COLUMN ordinal DROP NOT NULL`,
+        );
         await work(transaction);
         transaction.rollback();
       }),

@@ -122,7 +122,6 @@ describe.serial("grouped lateral reads through the bounded owner", () => {
       ),
       "utf-8",
     );
-    expect(source.match(/readBoundedByGroup\(/gu)).toHaveLength(2);
     expect(await lint(source)).toEqual([]);
     const unbounded = source.replaceAll(
       "readBoundedByGroup(",

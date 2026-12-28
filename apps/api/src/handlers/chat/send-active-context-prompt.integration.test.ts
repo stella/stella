@@ -9,6 +9,7 @@ import {
 import * as v from "valibot";
 
 import { ACTIVE_CONTEXT_SCHEMAS } from "@/api/handlers/chat/chat-schema";
+import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   type ChatSendActiveField,
@@ -17,6 +18,7 @@ import {
   type FirstSendHarness,
   PICKABLE_CHAT_MODELS,
 } from "@/api/tests/helpers/chat-first-send";
+import { toolsNamedIn } from "@/api/tests/helpers/prompt-tool-names";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -100,6 +102,23 @@ const THREAD_ORIGINS: [
   ],
 ];
 
+const CONSULT_WORKERS = [
+  { kind: "cloud", provider: "openai", modelId: "gpt-5.4" },
+  { kind: "cloud", provider: "openai", modelId: "gpt-5.4-mini" },
+] satisfies NonNullable<ChatSendRequest["consult"]>["workers"];
+
+/** Where the model that writes a consult's answer runs. */
+const CONSULTS: [string, NonNullable<ChatSendRequest["consult"]>][] = [
+  ["on stella's models", { workers: CONSULT_WORKERS }],
+  [
+    "on the member's computer",
+    {
+      synthesizer: { kind: "local", harness: "codex", modelId: "gpt-5.4" },
+      workers: CONSULT_WORKERS,
+    },
+  ],
+];
+
 describe("every active field of a send reaches the system prompt", () => {
   test("the case table covers exactly the server schema's active fields", () => {
     const declared: readonly string[] = ACTIVE_FIELDS;
@@ -141,6 +160,24 @@ describe("every active field of a send reaches the system prompt", () => {
 
       expect(outcome).toMatchObject({ ok: true });
       expect(systemPrompt).toContain(harness.promptMarkers[field]);
+    });
+  });
+
+  // The model that writes its answer gets what is open and can call nothing:
+  // the prompt it reads and the turn's offer say the same.
+  describe.each(CONSULTS)("of a consult answered %s", (_place, consult) => {
+    test.each(ACTIVE_FIELDS)("%s", async (field) => {
+      const { offer, outcome, systemPrompt } = await harness.send({
+        carried: harness.carryingOnly[field],
+        consult,
+        scope: ACTIVE_FIELD_SCOPE[field],
+        threadId: harness.newDraftThreadId(),
+      });
+
+      expect(outcome).toMatchObject({ ok: true });
+      expect(systemPrompt).toContain(harness.promptMarkers[field]);
+      expect(toolsNamedIn(systemPrompt ?? "")).toEqual([]);
+      expect(offer?.callable()).toEqual({});
     });
   });
 });

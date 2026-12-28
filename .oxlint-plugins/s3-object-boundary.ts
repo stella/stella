@@ -213,6 +213,12 @@ const ETAG_EQUALITY_ALLOWLIST: readonly {
   reason: string;
 }[] = [
   {
+    path: "apps/api/src/tests/helpers/fake-s3.ts",
+    expression: "ifMatch !== etag",
+    reason:
+      "The fake store answers If-Match on one object with 412, as the real one does.",
+  },
+  {
     path: "apps/api/src/handlers/case-law/ingestion/adapters/sk-collections.ts",
     expression: "current === previous",
     reason:

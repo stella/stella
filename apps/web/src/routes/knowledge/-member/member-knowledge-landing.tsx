@@ -18,9 +18,8 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { IntelligenceLibraryView } from "@/features/knowledge/views/intelligence-library-view";
 import type { LibraryKindStatus } from "@/features/knowledge/views/intelligence-library-view";
 import { IntelligenceLibraryPendingView } from "@/features/knowledge/views/intelligence-library.pending";
-import { libraryWorksOptions } from "@/features/library/library-queries";
+import { libraryCountsOptions } from "@/features/library/library-queries";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useWorkflowsPreviewEnabled } from "@/hooks/use-workflows-preview";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
@@ -124,12 +123,8 @@ export const MemberKnowledgeLanding = () => {
   const messageLocale = useMessageLocale();
   const { activeOrganizationId: organizationId, id: userId } =
     useAuthenticatedUser();
-  const workflowsEnabled = useWorkflowsPreviewEnabled();
   const styleSetsGranted = usePermissions({ styleSet: ["use"] });
-  const sections = memberLandingSections({
-    styleSetsGranted,
-    workflowsEnabled,
-  });
+  const sections = memberLandingSections({ styleSetsGranted });
   const kinds = libraryKindsForSections(sections);
   // Each kind's create action follows its own section's create button.
   const createGranted = {
@@ -191,7 +186,7 @@ export const MemberKnowledgeLanding = () => {
   const playbooksQuery = useInfiniteQuery(
     libraryPlaybooksOptions(organizationId),
   );
-  const worksView = queryView(useQuery(libraryWorksOptions(organizationId)));
+  const countsView = queryView(useQuery(libraryCountsOptions(organizationId)));
   const catalogueView = queryView(
     useQuery(
       // The integrations row counts what the catalogue says is connected.
@@ -409,11 +404,7 @@ export const MemberKnowledgeLanding = () => {
 
   return (
     <IntelligenceLibraryView
-      booksCount={
-        worksView.type === "items" && !worksView.items.truncated
-          ? worksView.items.items.length
-          : null
-      }
+      booksCount={countsView.type === "items" ? countsView.items.all : null}
       creatableKinds={creatableKinds}
       integrations={connected === null ? null : { connected }}
       kinds={kinds}

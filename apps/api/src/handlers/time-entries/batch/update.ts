@@ -1,7 +1,8 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { lifecycleIs, lifecycleIsNot } from "@/api/db/literal-comparison";
 import { BILLING_STATUS, timeEntries } from "@/api/db/schema";
 import { timeEntryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -199,9 +200,9 @@ const batchUpdate = createSafeHandler(
     // Submitted entries are approvable; a draft only by its own timekeeper,
     // who approves their own work in one step. Others' drafts are skipped.
     const approvable = or(
-      eq(timeEntries.status, BILLING_STATUS.SUBMITTED),
+      lifecycleIs(timeEntries.status, BILLING_STATUS.SUBMITTED),
       and(
-        eq(timeEntries.status, BILLING_STATUS.DRAFT),
+        lifecycleIs(timeEntries.status, BILLING_STATUS.DRAFT),
         eq(timeEntries.userId, user.id),
       ),
     );
@@ -279,7 +280,6 @@ const batchUpdate = createSafeHandler(
                   returnedAt: null,
                   returnedByUserId: null,
                   returnComment: null,
-                  updatedAt: now,
                 },
               },
               recordTransitionAuditEvent: async (auditTx, changed) => {
@@ -346,7 +346,10 @@ const batchUpdate = createSafeHandler(
             }
             const locked = await lockBatchTimeEntryCandidates(
               tx,
-              and(condition, eq(timeEntries.status, BILLING_STATUS.APPROVED)),
+              and(
+                condition,
+                lifecycleIs(timeEntries.status, BILLING_STATUS.APPROVED),
+              ),
               ids.length,
             );
             const violation = getBatchPolicyViolation({
@@ -368,12 +371,11 @@ const batchUpdate = createSafeHandler(
                 guard:
                   and(
                     condition,
-                    eq(timeEntries.status, BILLING_STATUS.APPROVED),
+                    lifecycleIs(timeEntries.status, BILLING_STATUS.APPROVED),
                   ) ?? panic("Batch revert eligibility predicate must exist"),
                 set: {
                   approvedByUserId: null,
                   approvedAt: null,
-                  updatedAt: now,
                 },
               },
               recordTransitionAuditEvent: async (auditTx, changed) => {
@@ -413,8 +415,8 @@ const batchUpdate = createSafeHandler(
               and(
                 condition,
                 eq(timeEntries.billable, false),
-                ne(timeEntries.status, BILLING_STATUS.BILLED),
-                ne(timeEntries.status, BILLING_STATUS.WRITTEN_OFF),
+                lifecycleIsNot(timeEntries.status, BILLING_STATUS.BILLED),
+                lifecycleIsNot(timeEntries.status, BILLING_STATUS.WRITTEN_OFF),
               ),
             );
             const candidates = locked.rows;
@@ -529,15 +531,20 @@ const batchUpdate = createSafeHandler(
                       billable: true,
                       ...(rateAtEntry === undefined ? {} : { rateAtEntry }),
                       ...(currency === undefined ? {} : { currency }),
-                      updatedAt: new Date(),
                     })
                     .where(
                       locked.where(
                         and(
                           condition,
                           eq(timeEntries.billable, false),
-                          ne(timeEntries.status, BILLING_STATUS.BILLED),
-                          ne(timeEntries.status, BILLING_STATUS.WRITTEN_OFF),
+                          lifecycleIsNot(
+                            timeEntries.status,
+                            BILLING_STATUS.BILLED,
+                          ),
+                          lifecycleIsNot(
+                            timeEntries.status,
+                            BILLING_STATUS.WRITTEN_OFF,
+                          ),
                         ),
                       ),
                     )
@@ -584,8 +591,8 @@ const batchUpdate = createSafeHandler(
               and(
                 condition,
                 eq(timeEntries.billable, true),
-                ne(timeEntries.status, BILLING_STATUS.BILLED),
-                ne(timeEntries.status, BILLING_STATUS.WRITTEN_OFF),
+                lifecycleIsNot(timeEntries.status, BILLING_STATUS.BILLED),
+                lifecycleIsNot(timeEntries.status, BILLING_STATUS.WRITTEN_OFF),
               ),
               ids.length,
             );
@@ -603,14 +610,20 @@ const batchUpdate = createSafeHandler(
                 ? []
                 : await tx
                     .update(timeEntries)
-                    .set({ billable: false, updatedAt: new Date() })
+                    .set({ billable: false })
                     .where(
                       locked.where(
                         and(
                           condition,
                           eq(timeEntries.billable, true),
-                          ne(timeEntries.status, BILLING_STATUS.BILLED),
-                          ne(timeEntries.status, BILLING_STATUS.WRITTEN_OFF),
+                          lifecycleIsNot(
+                            timeEntries.status,
+                            BILLING_STATUS.BILLED,
+                          ),
+                          lifecycleIsNot(
+                            timeEntries.status,
+                            BILLING_STATUS.WRITTEN_OFF,
+                          ),
                         ),
                       ),
                     )

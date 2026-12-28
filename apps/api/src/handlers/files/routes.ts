@@ -12,6 +12,7 @@ import {
 } from "@stll/api-contract/file-parts";
 import { MARKED_PDF_EXPORT_MODES } from "@stll/api-contract/marked-pdf-export";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { linkDeliveryQuerySchema } from "@stll/api-contract/storage-link";
 
 import { readDocumentProperties } from "@/api/handlers/files/document-properties";
 import {
@@ -38,6 +39,11 @@ import {
   readFileHandler,
   readFilePartUrlHandler,
 } from "@/api/lib/files/read-file";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 
@@ -424,6 +430,7 @@ export const markedDownloadEndpoint = createSafeHandler(
     responseMediaType: PDF_MIME_TYPE,
     effect: "write",
     contract: "patch",
+    requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
     accountAccess: ACCOUNT_ACCESS.sandbox,
     contentDelivery: { type: "audited" },
     permissions: { workspace: ["read"] },
@@ -443,9 +450,14 @@ export const markedDownloadEndpoint = createSafeHandler(
     user,
     workspaceId,
   }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     // The plain Download of a PDF, so the same refusal as the uploaded bytes.
     yield* checkDemoAccountOperation(user.email);
     return yield* readMarkedDownload({
+      budget,
       fieldId,
       mode,
       organizationId: session.activeOrganizationId,
@@ -468,12 +480,15 @@ export const ocrExportEndpoint = createSafeHandler(
     permissions: { workspace: ["read"] },
     mcp: { type: "internal", reason: "upload_mechanics" },
     access: "read",
-    query: v.object({ format: v.picklist(OCR_EXPORT_FORMATS) }),
+    query: v.object({
+      ...linkDeliveryQuerySchema.entries,
+      format: v.picklist(OCR_EXPORT_FORMATS),
+    }),
     params: workspaceParams({ fieldId: resourceIdSchema("field") }),
   } satisfies WorkspaceHandlerConfig,
   async function* ({
     params: { fieldId },
-    query: { format },
+    query: { delivery, format },
     scopedDb,
     session,
     user,
@@ -484,6 +499,7 @@ export const ocrExportEndpoint = createSafeHandler(
       Result.tryPromise(
         async () =>
           await readOcrExport({
+            delivery,
             readSessionAuthority: ownerSyntheticSessionAuthorityReader,
             fieldId,
             format,

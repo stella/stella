@@ -101,18 +101,22 @@ const { getAuthEndpointUrl, getAuthIssuerUrl } =
   await import("@/api/lib/auth/auth-paths");
 const { toSafeId } = await import("@/api/lib/branded-types");
 const { AUTH_CLIENT_ADDRESS_HEADER } = await import("@/api/lib/client-ip");
+const { approveOrganizationSsoPendingMember } =
+  await import("@/api/lib/db/sso-provisioning");
 const { authenticateMcpRequest } = await import("@/api/mcp/auth");
 const { getMcpResourceUrl } = await import("@/api/mcp/constants");
 const { resolveMcpSessionContext } = await import("@/api/mcp/context");
 const { McpOrganizationAccessError } = await import("@/api/mcp/errors");
+const { auditRecorderDouble } =
+  await import("@/api/tests/helpers/audit-recorder-double");
 const { signInHuman } = await import("@/api/tests/helpers/human-session");
 const { verifyWithLocalJwks } = await import("@/api/tests/helpers/local-jwks");
 const { initAgentAuthTestDb, releaseAgentAuthTestDb } =
   await import("@/api/tests/helpers/mock-agent-auth-db");
 const { createOrganization, unique } =
   await import("@/api/tests/helpers/sso-identity-provider");
-const { createTestFetch } = await import("@/api/tests/helpers/test-fetch");
-const { asFetchMock } = await import("@/api/tests/helpers/test-tool-set");
+const { answerOutboundStreams } =
+  await import("@/api/tests/helpers/outbound-stream-answers");
 
 const testState = createTestState({ file: import.meta.path, config: env });
 // timeout: every case signs people in and walks the token endpoint on an
@@ -123,7 +127,7 @@ const ISSUER_ORIGIN = "https://identity.anthropic.com";
 
 type IssuerKeys = { privateKey: CryptoKey; publicJwk: JWK };
 
-/** Issuer URL to its key set; the stubbed fetch serves each one's documents. */
+/** Issuer URL to its key set; the stubbed request serves each one's documents. */
 const issuers = new Map<string, IssuerKeys>();
 
 /** Issuers whose discovery document names a key set on another origin. */
@@ -144,42 +148,34 @@ const discoveryFetches = new Map<string, number>();
 /** How often each issuer's key set was fetched. */
 const jwksFetches = new Map<string, number>();
 
-const realFetch = globalThis.fetch;
-const testFetch = createTestFetch();
-testFetch.set(
-  asFetchMock(
-    async (
-      input: Parameters<typeof fetch>[0],
-      init?: Parameters<typeof fetch>[1],
-    ): Promise<Response> => {
-      const url = input instanceof Request ? input.url : String(input);
-      for (const [issuer, keys] of issuers) {
-        if (url === `${issuer}/.well-known/openid-configuration`) {
-          discoveryFetches.set(issuer, (discoveryFetches.get(issuer) ?? 0) + 1);
-          if (failingDiscovery.has(issuer)) {
-            return new Response("unavailable", { status: 503 });
-          }
-          return Response.json({
-            issuer: discoveryNamingAnotherIssuer.has(issuer)
-              ? `${issuer}-moved`
-              : issuer,
-            jwks_uri: jwksElsewhere.has(issuer)
-              ? "https://keys.harbrook.example/jwks"
-              : `${issuer}/jwks`,
-          });
-        }
-        if (url === `${issuer}/jwks`) {
-          jwksFetches.set(issuer, (jwksFetches.get(issuer) ?? 0) + 1);
-          if (garbledJwks.has(issuer)) {
-            return new Response("<html>maintenance</html>", { status: 200 });
-          }
-          return Response.json({ keys: [keys.publicJwk] });
-        }
+const answerIssuer = (url: string): Response | undefined => {
+  for (const [issuer, keys] of issuers) {
+    if (url === `${issuer}/.well-known/openid-configuration`) {
+      discoveryFetches.set(issuer, (discoveryFetches.get(issuer) ?? 0) + 1);
+      if (failingDiscovery.has(issuer)) {
+        return new Response("unavailable", { status: 503 });
       }
-      return await realFetch(input, init);
-    },
-  ),
-);
+      return Response.json({
+        issuer: discoveryNamingAnotherIssuer.has(issuer)
+          ? `${issuer}-moved`
+          : issuer,
+        jwks_uri: jwksElsewhere.has(issuer)
+          ? "https://keys.harbrook.example/jwks"
+          : `${issuer}/jwks`,
+      });
+    }
+    if (url === `${issuer}/jwks`) {
+      jwksFetches.set(issuer, (jwksFetches.get(issuer) ?? 0) + 1);
+      if (garbledJwks.has(issuer)) {
+        return new Response("<html>maintenance</html>", { status: 200 });
+      }
+      return Response.json({ keys: [keys.publicJwk] });
+    }
+  }
+  return undefined;
+};
+
+let restoreOutbound: () => void;
 
 const newIssuer = async (): Promise<string> => {
   const issuer = `${ISSUER_ORIGIN}/issuers/${unique()}`;
@@ -198,10 +194,12 @@ const newIssuer = async (): Promise<string> => {
 };
 
 testState.beforeAll(async () => {
+  restoreOutbound = answerOutboundStreams(answerIssuer);
   await initAgentAuthTestDb();
 });
 
 afterAll(async () => {
+  restoreOutbound();
   await releaseAgentAuthTestDb();
 });
 
@@ -899,6 +897,59 @@ describe("a valid assertion for someone who is not a member", () => {
         ),
       );
     expect(pending).toEqual([{ status: "pending" }]);
+  });
+
+  test("who was approved once and later removed waits for approval again", async () => {
+    const approving = await organizationTrustingIssuer();
+    await setProvisioningMode(approving.organizationId, "admin_approval");
+    const email = `returning.member@${approving.domain}`;
+    const signIn = async () =>
+      await requestToken(
+        await assertion({
+          issuer: approving.issuer,
+          claims: claudeClaims(approving, email),
+        }),
+      );
+    const requests = async () =>
+      await rootDb
+        .select({
+          id: organizationSsoPendingMember.id,
+          status: organizationSsoPendingMember.status,
+        })
+        .from(organizationSsoPendingMember)
+        .where(
+          eq(
+            organizationSsoPendingMember.organizationId,
+            approving.organizationId,
+          ),
+        );
+    expect((await readError(await signIn())).error).toBe("access_denied");
+    const { id: pendingId } =
+      (await requests()).at(0) ?? panic("the sign-in left no request");
+    (
+      await approveOrganizationSsoPendingMember(rootDb, {
+        organizationId: toSafeId<"organization">(approving.organizationId),
+        pendingId,
+        reviewedBy: toSafeId<"user">(approving.adminUserId),
+        recordAuditEvent: auditRecorderDouble(),
+      })
+    ).unwrap();
+    expect((await signIn()).status).toBe(200);
+    const membership = and(
+      eq(member.organizationId, approving.organizationId),
+      eq(member.userId, await userIdOf(email)),
+    );
+    await rootDb.delete(member).where(membership);
+
+    const again = await readError(await signIn());
+    expect(again.error).toBe("access_denied");
+    expect(again.error_description).toContain("approval");
+    expect(
+      await rootDb.select({ id: member.id }).from(member).where(membership),
+    ).toEqual([]);
+    const waiting = await requests();
+    expect(waiting.map(({ status }) => status)).toEqual(["pending"]);
+    expect(waiting.at(0)?.id).not.toBe(pendingId);
   });
 
   test("of an organization that admits new members joins it and gets a token", async () => {

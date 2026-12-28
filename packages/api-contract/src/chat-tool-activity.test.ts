@@ -47,6 +47,7 @@ describe("step titles", () => {
   test("keep a retired tool's title, sharing it with the tool that replaced it", () => {
     expect(chatToolLabel("edit_workspace_document")).toBe("suggest_changes");
     expect(chatToolLabel("read_contact")).toBe("read-contact");
+    expect(chatToolLabel("search-memory")).toBe(chatToolLabel("search_memory"));
     expect(chatToolLabel("update-current-skill-body")).toBe(
       chatToolLabel("create-current-skill-resource"),
     );

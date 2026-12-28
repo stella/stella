@@ -29,7 +29,6 @@ import {
   resolveSkillToolAvailability,
   SKILL_TOOL_AVAILABILITY_STATUS,
 } from "@/api/lib/agent-skills/required-tools";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
@@ -38,7 +37,6 @@ import {
   loadOrganizationRegistryCredentialRows,
   type OrganizationRegistryCredentialRow,
 } from "@/api/lib/business-registries/credentials";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -56,8 +54,6 @@ export type ChatSkillAvailabilityContext = {
   loadWebSearchProviders: typeof loadWebSearchProvidersForOrg;
   memberRole: AuthorizedMemberRole;
   organizationId: SafeId<"organization">;
-  orgAIConfig: OrgAIConfig | null;
-  managedAIResidency: ManagedAIResidency;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   userId: SafeId<"user">;
@@ -298,8 +294,6 @@ const chatContextToolNames = (
     editApplyMode: chatContext.editApplyMode,
     memberRole: context.memberRole,
     organizationId: context.organizationId,
-    orgAIConfig: context.orgAIConfig,
-    managedAIResidency: context.managedAIResidency,
     pastChatScope: resolvePastChatScope({
       contextMatterIds: chatContext.contextMatterIds,
       threadWorkspaceId: chatContext.workspaceId,

@@ -7,7 +7,6 @@ import { deviceStorage } from "@/lib/account/browser-storage";
 type State = {
   tanstackDevtools: boolean;
   sourceInspector: boolean;
-  workflowsPreview: boolean;
   inboxPreview: boolean;
   simulateSlowLoad: boolean;
 };
@@ -15,7 +14,6 @@ type State = {
 type Actions = {
   setTanstackDevtools: (value: boolean) => void;
   setSourceInspector: (value: boolean) => void;
-  setWorkflowsPreview: (value: boolean) => void;
   setInboxPreview: (value: boolean) => void;
   setSimulateSlowLoad: (value: boolean) => void;
 };
@@ -25,7 +23,6 @@ export const useDevStore = create<State & Actions>()(
     (set) => ({
       tanstackDevtools: false,
       sourceInspector: false,
-      workflowsPreview: false,
       inboxPreview: false,
       simulateSlowLoad: false,
 
@@ -34,9 +31,6 @@ export const useDevStore = create<State & Actions>()(
       },
       setSourceInspector: (sourceInspector) => {
         set({ sourceInspector });
-      },
-      setWorkflowsPreview: (workflowsPreview) => {
-        set({ workflowsPreview });
       },
       setInboxPreview: (inboxPreview) => {
         set({ inboxPreview });

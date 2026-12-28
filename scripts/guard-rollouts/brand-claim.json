@@ -1,0 +1,5 @@
+{
+  "id": "brand-claim",
+  "type": "full",
+  "check": ["bun", "test", "scripts/brand-claim.test.ts"]
+}

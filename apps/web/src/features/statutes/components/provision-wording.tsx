@@ -3,8 +3,10 @@ import { Fragment, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
+import { documentLanguageProps } from "@stll/decision-reader/document-language";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
 import {
   parseDocumentAst,
@@ -141,7 +143,7 @@ export const ProvisionWording = ({
           LEGAL_TEXT_CLASS_NAME,
           "reader-paper reader-statute text-card-foreground text-start",
         )}
-        lang={statute.language}
+        {...documentLanguageProps(statute.language)}
         ref={containerRef}
         style={READER_STYLE}
       >
@@ -149,6 +151,7 @@ export const ProvisionWording = ({
           <Fragment key={printed.anchorId}>
             {provision?.type === "undetermined" && (
               <PrintedWordingRange
+                end={legislationWindowEnd(statute)}
                 date={printed.wording?.date ?? null}
                 type={printed.wording?.type ?? null}
               />

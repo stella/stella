@@ -12,10 +12,10 @@ import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import {
   DOCUMENT_WINDOW_KIND,
   type DocumentWindowKind,
-  SERVER_RENDER_DOCUMENT_WINDOW,
   WHOLE_DOCUMENT_WINDOW,
   windowDocumentText,
 } from "@stll/legal-ast/document-window";
+import { SERVER_RENDER_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window-budget";
 import { todayFor } from "@stll/time";
 
 import {

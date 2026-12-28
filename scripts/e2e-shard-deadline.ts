@@ -30,6 +30,15 @@ export const measuredShardBudget = (shard: number) => {
   };
 };
 
+/** The longest deadline any of the first `shards` shards gets. */
+export const longestShardBudgetMinutes = (shards: number) => {
+  let longest = 0;
+  for (let shard = 1; shard <= shards; shard += 1) {
+    longest = Math.max(longest, measuredShardBudget(shard).minutes);
+  }
+  return longest;
+};
+
 export const shardBudgetViolation = (shard: number, elapsedSeconds: number) => {
   const budget = measuredShardBudget(shard);
   return elapsedSeconds > budget.seconds

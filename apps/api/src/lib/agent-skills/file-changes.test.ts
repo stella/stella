@@ -13,7 +13,7 @@ const move = async (files: Files, moves: Files): Promise<Files> => {
       originalMediaType: null,
     })),
     moves: new Map(Object.entries(moves)),
-    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    expectedCopyVersion: "1.0",
   });
   const changes = moved.unwrap();
   const after = new Map(Object.entries(files));

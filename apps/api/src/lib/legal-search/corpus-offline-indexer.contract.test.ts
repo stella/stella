@@ -169,6 +169,7 @@ const caseLawDecisions = ({
         redacted: false,
         listingOnly: false,
         retired: false,
+        courtSentences: [],
         provisionKeys: [],
         rankingSignals: {
           citationAuthorityBucket: serial % 4,

@@ -11,6 +11,7 @@ import { Temporal } from "@stll/time";
 
 import requestFixture from "../fixtures/billing-draft-request.json";
 import {
+  aiDraftsChoice,
   CARD_DRAFT_ENTRY_ID,
   cardDraftEntry,
   cardDraftFrom,
@@ -23,7 +24,12 @@ import {
   scopedDraftSettingsFrom,
   structureItems,
 } from "../src/activity/billing-draft-logic";
-import type { CardStructure } from "../src/activity/billing-draft-logic";
+import type {
+  AiDraftsChoice,
+  CardStructure,
+} from "../src/activity/billing-draft-logic";
+import type { BillingDraftSettings } from "../src/activity/billing-draft-settings";
+import type { DraftConsentStatus } from "../src/activity/billing-draft-transport";
 import type { MatchedSegment } from "../src/activity/day-review-logic";
 
 const MATTER_ID = "00000000-0000-4000-8000-000000000001";
@@ -720,6 +726,49 @@ describe("drafting settings from the native boundary", () => {
       },
     ]) {
       expect(scopedDraftSettingsFrom(value)).toBeNull();
+    }
+  });
+});
+
+const ready = (
+  settings: Partial<Extract<BillingDraftSettings, { type: "ready" }>>,
+): BillingDraftSettings => ({
+  consent: "revoked",
+  mode: "plain",
+  policy: "account",
+  preference: null,
+  type: "ready",
+  ...settings,
+});
+
+describe("stella AI drafts consent in Settings", () => {
+  test("is offered where the firm lets the account draft", () => {
+    expect(aiDraftsChoice(ready({ mode: "plain" }))).toBe("offered");
+    expect(aiDraftsChoice(ready({ mode: "off" }))).toBe("notOffered");
+  });
+
+  test("stays while consent exists, so it can be withdrawn", () => {
+    const withDraftingOff = {
+      granted: "offered",
+      "pending-withdrawal": "offered",
+      "withdrawal-unconfirmed": "offered",
+      revoked: "notOffered",
+      "pending-grant": "notOffered",
+      "grant-refused": "notOffered",
+      unavailable: "notOffered",
+    } as const satisfies Record<DraftConsentStatus, AiDraftsChoice>;
+    const isStatus = (key: string): key is DraftConsentStatus =>
+      key in withDraftingOff;
+    for (const consent of Object.keys(withDraftingOff).filter(isStatus)) {
+      expect(aiDraftsChoice(ready({ consent, mode: "off" }))).toBe(
+        withDraftingOff[consent],
+      );
+    }
+  });
+
+  test("is not offered before or without the account's settings", () => {
+    for (const type of ["loading", "unavailable", "failed"] as const) {
+      expect(aiDraftsChoice({ type })).toBe("notOffered");
     }
   });
 });

@@ -10,7 +10,10 @@ import type { GatedTestSelection } from "../apps/api/scripts/gated-test-selectio
 import { discoverGatedTestFiles } from "../apps/api/scripts/run-gated-tests";
 import { API_ALL_RULES, selectApiTestImpact } from "./api-test-impact";
 import { hasDeclaredMarkdownReader } from "./ci-package-scope";
-import { encodePostgresTestSelection } from "./plan-output-codec";
+import {
+  encodePostgresTestSelection,
+  PLAN_SELECTION_LIMITS,
+} from "./plan-output-codec";
 
 const repositoryRoot = path.resolve(import.meta.dir, "..");
 const PLANNER_ENTRY = "scripts/ci-postgres-test-plan.ts";
@@ -129,6 +132,20 @@ type PlanPostgresTestsOptions = {
   root?: string;
 };
 
+/** The selection that runs these files, as far as the plan output can name them. */
+export const postgresSelectionOf = (
+  files: readonly string[],
+): GatedTestSelection => {
+  if (files.length === 0) {
+    return { mode: "none" };
+  }
+  const selection = { mode: "selected" as const, files: [...files] };
+  return encodePostgresTestSelection(selection).length <=
+    PLAN_SELECTION_LIMITS.postgres
+    ? selection
+    : { mode: "all" };
+};
+
 export const planPostgresTests = async ({
   event,
   scopeUnknown,
@@ -200,9 +217,7 @@ export const planPostgresTests = async ({
       case "selected": {
         const postgres = new Set(discovered);
         const files = impact.files.filter((file) => postgres.has(file));
-        return files.length === 0
-          ? ({ mode: "none" } as const)
-          : ({ mode: "selected", files } as const);
+        return postgresSelectionOf(files);
       }
       default:
         impact.mode satisfies never;
@@ -239,7 +254,7 @@ if (import.meta.main) {
         changed: input.value,
       });
   const reasons = {
-    all: "Full coverage retained: event policy, widening rule, or uncertain analysis.",
+    all: "Full coverage retained: event policy, widening rule, selection size, or uncertain analysis.",
     none: "No Postgres files affected by the changed runtime import graph.",
     selected: "Postgres files reachable from the changed runtime import graph.",
   } as const satisfies Record<GatedTestSelection["mode"], string>;

@@ -18,8 +18,6 @@ import {
   normalizeCaseLawRefinedQuery,
 } from "@/api/handlers/case-law/decisions/search-refine-query";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   createCompletionSession,
@@ -29,6 +27,7 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -44,6 +43,7 @@ import {
 import type { PublicCountryUnavailableAnswer } from "@/api/lib/legal-search/public-law-country";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const CASE_LAW_REFINE_MAX_ATTEMPTS = 3;
 const CASE_LAW_REFINE_TIMEOUT_MS = 20_000;
@@ -99,10 +99,7 @@ export const createRefineCaseLawSearch = (
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return yield* Result.err(storedAIConfigUnreadableError());
-      }
+      } = aiWorkSettings(await getOrgAISettings());
 
       const countryRead = readPublicLawCountry(body.country, {
         domain: "caseLaw",
@@ -149,7 +146,7 @@ export const createRefineCaseLawSearch = (
           safeDb,
           serviceTier: "standard",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("public_corpus"),
         },
         feature: "case-law.search.refine",
         modelTask: "search-expand",
@@ -190,6 +187,8 @@ export const createRefineCaseLawSearch = (
                 task: "search-expand",
                 serviceTier: "standard",
                 orgAIConfig,
+                orgAIConfigStatus,
+                storedChat: null,
                 managedAIResidency,
                 organizationId,
                 tenantWorkspaceIds: [],

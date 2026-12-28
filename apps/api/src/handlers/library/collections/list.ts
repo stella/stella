@@ -5,8 +5,7 @@ import { libraryCollections } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readCapped } from "@/api/lib/db/read-bounded";
-
-const MAX_COLLECTIONS_PER_ORG = 500;
+import { LIMITS } from "@/api/lib/limits";
 
 const config = {
   effect: "unverified",
@@ -29,7 +28,7 @@ const listLibraryCollections = createSafeRootHandler(
   async function* ({ safeDb, session }) {
     const organizationId = session.activeOrganizationId;
 
-    const { rows, truncated } = yield* Result.await(
+    const read = yield* Result.await(
       safeDb(async (tx) =>
         readCapped(
           tx
@@ -37,12 +36,16 @@ const listLibraryCollections = createSafeRootHandler(
             .from(libraryCollections)
             .where(eq(libraryCollections.organizationId, organizationId))
             .orderBy(asc(libraryCollections.name), asc(libraryCollections.id)),
-          MAX_COLLECTIONS_PER_ORG,
+          LIMITS.libraryCollectionsPerOrganization,
         ),
       ),
     );
 
-    return Result.ok({ items: rows, truncated });
+    return Result.ok(
+      read.type === "complete"
+        ? { items: read.rows, truncated: false }
+        : { items: read.shown, truncated: true },
+    );
   },
 );
 

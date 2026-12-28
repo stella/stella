@@ -30,6 +30,7 @@ import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   backlogSurface,
   decodeSourceRawEnvelope,
@@ -85,6 +86,8 @@ import {
   plUokikFixture,
   plUokikRulingFixture,
   skCourtsFixture,
+  skNssIndexFixture,
+  skNssSentencesFixture,
   skUsFixture,
   ukFclFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
@@ -134,6 +137,12 @@ const atRisEvidence = (
 const SURFACE_EVIDENCE = {
   [COURTLISTENER_IMPORT_KEY]: [
     { kind: "built", fixture: courtListenerConformanceFixture },
+  ],
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: [
+    { kind: "built", fixture: skNssIndexFixture },
+  ],
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: [
+    { kind: "built", fixture: skNssSentencesFixture },
   ],
   [ADAPTER_KEYS.CZ_NS]: [
     { kind: "built", fixture: czNsFixture },

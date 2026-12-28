@@ -62,6 +62,7 @@ describe("what the rail's new-chat button opens", () => {
 
 describe("the skill a chat started from the rail is about", () => {
   const editedSkill = skillEditorChatSkill({
+    access: "content",
     name: "Lease review",
     skillId: "skill-1",
     slug: "lease-review",
@@ -81,8 +82,20 @@ describe("the skill a chat started from the rail is about", () => {
         skillDisplayName: "Lease review",
         skillId: "skill-1",
         skillName: "lease-review",
+        state: "draft",
       },
     });
+  });
+
+  test("runs what a reader sees as it is published", () => {
+    expect(
+      skillEditorChatSkill({
+        access: "none",
+        name: "Lease review",
+        skillId: "skill-1",
+        slug: "lease-review",
+      }).state,
+    ).toBeUndefined();
   });
 
   test("follows the main view over a skill left open in the Inspector", () => {

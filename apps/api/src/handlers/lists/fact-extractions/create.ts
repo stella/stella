@@ -22,6 +22,7 @@ import {
 } from "@/api/db/schema";
 import { legalListRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
+import { detached } from "@/api/lib/analytics/capture";
 import {
   ACCOUNT_ACCESS,
   authorizeHandlerRunSize,
@@ -37,9 +38,9 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIST_VERIFICATION_FEATURE_ID } from "@/api/lib/feature-access/registry";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIST_OR_DOCUMENT_NOT_FOUND } from "@/api/lib/lists/fact-tiers";
-import { failGenerationRun } from "@/api/lib/lists/generation/run-persistence";
-import { enqueueFactExtractionRun } from "@/api/lib/lists/generation/run-queue";
+import { handoffCommittedFactExtractionRun } from "@/api/lib/lists/generation/handoff";
 import { VERIFICATION_MODEL_TASK } from "@/api/lib/lists/verification/model-call";
 import { findExtractionFileFieldRow } from "@/api/lib/search/types";
 import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
@@ -426,43 +427,20 @@ const createFactExtraction = createSafeHandler(
             }),
           );
 
-          const enqueued = await Result.tryPromise({
-            try: async () =>
-              await enqueueFactExtractionRun({
-                runId,
-                workspaceId: checked.workspaceId,
-                organizationId: checked.organizationId,
-                userId: checked.userId,
-              }),
-            catch: (cause) => cause,
+          afterCommit(() => {
+            // loss-ok: the reconcile sweep queues each run still marked as
+            // queued
+            detached(
+              async () =>
+                await handoffCommittedFactExtractionRun({
+                  runId,
+                  workspaceId: checked.workspaceId,
+                  organizationId: checked.organizationId,
+                  userId: checked.userId,
+                }),
+              "list-fact-extraction.handoff",
+            );
           });
-          if (Result.isError(enqueued)) {
-            // A never-enqueued run must not hold an active slot.
-            yield* Result.await(
-              checked.safeDb(
-                async (tx) =>
-                  await failGenerationRun({
-                    tx,
-                    run: {
-                      id: runId,
-                      workspaceId: checked.workspaceId,
-                      organizationId: checked.organizationId,
-                    },
-                    errorCode: "enqueue_failed",
-                    expectedStatus: "queued",
-                  }),
-              ),
-            );
-            return Result.err(
-              new HandlerError({
-                status: 500,
-                code: "fact_extraction_enqueue_failed",
-                message: "The fact extraction could not be started.",
-                cause: enqueued.error,
-              }),
-            );
-          }
-
           return Result.ok({ runId, status: "queued" as const });
         }),
     );

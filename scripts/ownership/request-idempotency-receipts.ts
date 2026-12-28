@@ -16,17 +16,29 @@ const handlersDirectory = new URL(
   "../../apps/api/src/handlers/",
   import.meta.url,
 );
-const replayHandlers = () =>
+const declares = (options: ObjectExpression, name: string, value: string) =>
+  options.properties.some(
+    (entry) =>
+      isKeyValueProperty(entry, options) &&
+      identifierKeyName(entry) === name &&
+      entry.value.type === "Literal" &&
+      entry.value.value === value,
+  );
+
+type ReplayCommit = "receipt" | "handler";
+
+const replayHandlers = (commit: ReplayCommit) =>
   readdirSync(handlersDirectory, {
     recursive: true,
     encoding: "utf-8",
   })
-    .filter((file) => file.endsWith("/create.ts"))
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
     .filter((file) => {
-      const { program } = parseSource(
-        file,
-        readFileSync(new URL(file, handlersDirectory), "utf-8"),
-      );
+      const source = readFileSync(new URL(file, handlersDirectory), "utf-8");
+      if (!source.includes("idempotency:")) {
+        return false;
+      }
+      const { program } = parseSource(file, source);
       const declarations: ObjectExpression[] = [];
       walk(program, (node, ancestors) => {
         if (
@@ -39,14 +51,10 @@ const replayHandlers = () =>
         }
         return undefined;
       });
-      return declarations.some((options) =>
-        options.properties.some(
-          (entry) =>
-            isKeyValueProperty(entry, options) &&
-            identifierKeyName(entry) === "type" &&
-            entry.value.type === "Literal" &&
-            entry.value.value === "replay",
-        ),
+      return declarations.some(
+        (options) =>
+          declares(options, "type", "replay") &&
+          declares(options, "commit", "handler") === (commit === "handler"),
       );
     })
     .toSorted(compareCodeUnit)
@@ -58,7 +66,7 @@ export default {
   capability: "Claiming, replaying and retaining create request receipts",
   owner: ["apps/api/src/lib/idempotency/request-receipts.ts"],
   summary: () =>
-    `One owner claims create intents, replays completed JSON responses, commits creates with their replay responses in one transaction, releases rolled-back intents and sweeps expired unlocked receipts. Pending rows become eligible after two minutes; the hourly bounded sweep skips active transaction locks. Callers use its scoped operations; the receipt table stays private to this owner except for its focused lifecycle declaration, membership cleanup and shared aggregate lock acquisition. Organization removal deletes the departing member's receipts in the removal transaction; active receipt owners cause a retryable conflict instead of a lock-order inversion. Removing one matter membership retains bounded organization-level coordination so other matters cannot duplicate committed creates. Account deletion cascades to every user receipt. Generic replay is limited to these DB-only creates (derived from their replay declarations): ${replayHandlers()}. Durable uploads, native-dedup flows, background handoffs and the detached feedback store retain their existing lifecycle; only flows with existing native deduplication retain that guarantee. Scoped safe handlers without replay declarations reject Idempotency-Key rather than accepting it silently.`,
+    `One owner claims create intents, replays completed JSON responses, commits writes with their replay responses in one transaction, releases rolled-back intents and sweeps expired unlocked receipts. Pending rows become eligible after two minutes; the hourly bounded sweep skips active transaction locks. Callers use its scoped operations; the receipt table stays private to this owner except for its focused lifecycle declaration, membership cleanup and shared aggregate lock acquisition. Organization removal deletes the departing member's receipts in the removal transaction; active receipt owners cause a retryable conflict instead of a lock-order inversion. Removing one matter membership retains bounded organization-level coordination so other matters cannot duplicate committed creates. Account deletion cascades to every user receipt. Generic replay is limited to these writes, derived from their replay declarations. DB-only, in one transaction around the handler: ${replayHandlers("receipt")}. Long work (a model call, stored files), whose handler completes the receipt in the transaction that writes its result and skips it when it stored nothing: ${replayHandlers("handler")}. Durable uploads, native-dedup flows, background handoffs and the detached feedback store retain their existing lifecycle; only flows with existing native deduplication retain that guarantee. Scoped safe handlers without replay declarations reject Idempotency-Key rather than accepting it silently.`,
   enforcement: {
     kind: "import",
     specifiers: ["@/api/db/schema", "@/api/db/schema/request-idempotency"],

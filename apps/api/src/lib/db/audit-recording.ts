@@ -7,6 +7,8 @@ import type {
   PgQueryResultHKT,
 } from "drizzle-orm/pg-core";
 
+import type { LegalListItemOperation } from "@stll/api-contract/audit-log";
+
 import type {
   AUDIT_ACTIVITY_CATEGORIES,
   SearchHistoryKind,
@@ -26,7 +28,9 @@ import {
 import type {
   ChatAuditChanges,
   ChatAuditResourceType,
-  NonChatAuditResourceType,
+  GeneralAuditResourceType,
+  ListItemAuditResourceType,
+  UnnamedOperationAuditResourceType,
 } from "../audit-log-details";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "../audit-log.constants";
 import type {
@@ -39,7 +43,10 @@ type MaybePromise<T> = T | Promise<T>;
 
 export { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "../audit-log.constants";
 export type { AuditAction, AuditResourceType } from "../audit-log.constants";
-export type { NonChatAuditResourceType } from "../audit-log-details";
+export type {
+  GeneralAuditResourceType,
+  UnnamedOperationAuditResourceType,
+} from "../audit-log-details";
 
 export const ORGANIZATION_AUDIT_LOG_RESOURCE_ID = "organization-logs";
 /** The directory itself, for events about the whole contact set (exports). */
@@ -102,10 +109,17 @@ export type AuditExecutionContext = {
     | { type: "system"; source?: string; sourceId?: string };
   runId?: string;
   approval?:
-    | { status: "not_required" | "pending" }
+    | {
+        status: "not_required";
+        /** Why a call its member decides on ran unasked. */
+        reason?: "full_auto";
+      }
+    | { status: "pending" }
     | {
         status: "approved" | "rejected";
         userId: SafeId<"user">;
+        /** The request the member answered, in the run `runId`. */
+        requestId?: string;
       };
 };
 
@@ -136,16 +150,24 @@ type ChatAuditEvent = {
   };
 }[ChatAuditResourceType];
 
+/** The history of a list item names each change by its operation. */
+type LegalListItemAuditEvent = Omit<AuditEventFields, "metadata"> & {
+  resourceType: ListItemAuditResourceType;
+  metadata: AuditMetadata & { operation: LegalListItemOperation };
+  changes?: FieldDiffs | null;
+};
+
 export type AuditEvent =
   | ChatAuditEvent
+  | LegalListItemAuditEvent
   | (AuditEventFields & {
-      resourceType: NonChatAuditResourceType;
+      resourceType: GeneralAuditResourceType;
       changes?: FieldDiffs | null;
     })
   // Any resource without a change payload, for helpers that take the
   // resource type as a parameter.
   | (AuditEventFields & {
-      resourceType: AuditResourceType;
+      resourceType: UnnamedOperationAuditResourceType;
       changes?: null;
     });
 
@@ -280,6 +302,29 @@ const executionColumns = (
         ? approval.userId
         : null,
   };
+};
+
+/** What the row's own columns do not say of how the call was approved. */
+const approvalMetadata = ({
+  approval,
+}: AuditExecutionContext): AuditMetadata | null => {
+  switch (approval?.status) {
+    case "approved":
+    case "rejected":
+      return approval.requestId === undefined
+        ? null
+        : { runCallApproval: { requestId: approval.requestId } };
+    case "not_required":
+      return approval.reason === undefined
+        ? null
+        : { runCallApproval: { reason: approval.reason } };
+    case "pending":
+    case undefined:
+      return null;
+    default:
+      approval satisfies never;
+      return panic("Unhandled audit approval");
+  }
 };
 
 /** An event's change payload read as plain field diffs, whatever its resource. */
@@ -491,16 +536,18 @@ const auditRowsOf = ({ groups, requestMetadata }: AuditRowsOptions) =>
   groups.flatMap(({ bindings, events }) => {
     const groupId = Bun.randomUUIDv7();
     const execution = executionColumns(bindings.execution, bindings.userId);
+    const approval = approvalMetadata(bindings.execution);
     return events.map((event) => ({
       action: event.action,
       changes: auditChangesForResource(event.resourceType, event.changes),
       metadata:
-        requestMetadata === undefined
+        requestMetadata === undefined && approval === null
           ? (auditMetadataForResource(event.resourceType, event.metadata) ??
             null)
           : {
               ...requestMetadata,
               ...auditMetadataForResource(event.resourceType, event.metadata),
+              ...approval,
             },
       organizationId: bindings.organizationId,
       resourceId: event.resourceId,

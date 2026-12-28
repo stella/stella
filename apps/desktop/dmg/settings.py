@@ -1,13 +1,27 @@
+"""Configure the Finder window and assets for the Stella disk image."""
+
 from pathlib import Path
+from typing import Literal
+
+
+def _asset(inputs: object, key: Literal["app", "background", "volume_icon"]) -> Path:
+    if isinstance(inputs, dict) and isinstance(value := inputs.get(key), str):
+        return Path(value).resolve()
+    message = f"Expected a dmgbuild path for {key}"
+    raise ValueError(message)
+
+
+# dmgbuild injects its -D arguments into the settings namespace.
+_inputs: object = locals()["defines"]
 
 APP_ICON_POSITION = (180, 210)
 APPLICATIONS_ICON_POSITION = (480, 210)
 DMG_WINDOW_POSITION = (200, 120)
 DMG_WINDOW_SIZE = (660, 400)
 
-app_path = Path(defines["app"]).resolve()  # noqa: F821
-background_path = Path(defines["background"]).resolve()  # noqa: F821
-volume_icon_path = Path(defines["volume_icon"]).resolve()  # noqa: F821
+app_path = _asset(_inputs, "app")
+background_path = _asset(_inputs, "background")
+volume_icon_path = _asset(_inputs, "volume_icon")
 
 app_name = app_path.name
 files = [str(app_path)]
@@ -15,7 +29,7 @@ symlinks = {"Applications": "/Applications"}
 icon = str(volume_icon_path)
 background = str(background_path)
 
-format = "UDZO"  # noqa: A001
+format = "UDZO"  # ruff: ignore[builtin-variable-shadowing]
 filesystem = "HFS+"
 window_rect = (DMG_WINDOW_POSITION, DMG_WINDOW_SIZE)
 default_view = "icon-view"

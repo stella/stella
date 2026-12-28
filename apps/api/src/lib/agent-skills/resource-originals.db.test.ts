@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { arrayOverlaps, eq } from "drizzle-orm";
 
+import type { SkillState } from "@stll/api-contract";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/bun";
 import { SKILL_PACKAGE_LIMITS } from "@stll/skills/format";
@@ -17,9 +18,11 @@ import {
   agentSkills,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import publishSkill from "@/api/handlers/skills/publish";
 import renameSkillResource from "@/api/handlers/skills/resources/rename";
 import { createUploadSkillResource } from "@/api/handlers/skills/resources/upload";
 import { readSkillResourceOriginals } from "@/api/lib/agent-skills/resource-originals";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { readSkillSnapshot } from "@/api/lib/agent-skills/skill-snapshot";
 import type { SafeId } from "@/api/lib/branded-types";
 import { SKILL_PACKAGE_SIZE_CONSTRAINT } from "@/api/lib/db/constraint-refusals";
@@ -118,6 +121,7 @@ const installPackage = async ({
     return Result.err(parsed.error);
   }
   const installed = await installSkill({
+    use: INSTALLED_SKILL_USE,
     binaryFiles: parsed.value.binaryFiles,
     memberRole: sessionMemberRole("member"),
     onSlugTaken: "copy",
@@ -143,6 +147,23 @@ const installedSkill = async (
     throw installed.error;
   }
   return installed.value.skillId;
+};
+
+const publishDraft = async (skillId: SafeId<"agentSkill">) => {
+  const published = await publishSkill.handler(
+    skillHandlerContext<Parameters<typeof publishSkill.handler>[0]>({
+      organizationId: ids.orgA,
+      testDb,
+      userId: ids.userA1,
+      role: "member",
+      params: { skillId },
+      body: {
+        conflict: "refuse",
+        expectedCopyVersion: await skillBase(testDb, skillId),
+      },
+    }),
+  );
+  expect(handlerFailure(published)).toBeNull();
 };
 
 const originalsOf = async (skillId: SafeId<"agentSkill">) =>
@@ -190,12 +211,16 @@ describe("skill file originals", () => {
     const original =
       (await originalsOf(skillId)).get("assets/logo.png") ??
       panic("missing binary");
-    const textOf = async (originalTextOf?: readonly string[]) => {
+    const textOf = async (
+      originalTextOf?: readonly string[],
+      state: SkillState = "published",
+    ) => {
       const snapshot = await readSkillSnapshot(memberSafeDb(), {
         skillId,
         organizationId: ids.orgA,
         userId: ids.userA1,
         originalTextOf,
+        state,
       });
       return new Map(
         snapshot.unwrap().files.map(({ path, content }) => [path, content]),
@@ -214,7 +239,7 @@ describe("skill file originals", () => {
         role: "member",
         params: { skillId },
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           moves: [{ oldPath: "assets/logo.png", newPath: "images/logo.png" }],
         },
       }),
@@ -224,6 +249,14 @@ describe("skill file originals", () => {
       content: text,
       rewrites: { body: "Use `images/logo.png`." },
     });
+    // The draft serves the same file at its new path, everybody else the old.
+    const drafted = await textOf(undefined, "draft");
+    expect(drafted.get("images/logo.png")).toBe(text);
+    expect(await textOf([], "draft")).toEqual(
+      new Map(drafted).set("images/logo.png", ""),
+    );
+    expect(await textOf()).toEqual(all);
+    await publishDraft(skillId);
     expect((await originalsOf(skillId)).get("images/logo.png")).toMatchObject({
       s3Key: original.s3Key,
       sha256: original.sha256,
@@ -264,7 +297,7 @@ describe("skill file originals", () => {
         user: { id: ids.userA1 },
         safeDb: memberSafeDb(),
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           file: new File([PNG_BYTES], "seal.png", { type: "image/png" }),
           path: "assets/seal.png",
         },
@@ -273,6 +306,8 @@ describe("skill file originals", () => {
     );
 
     expect("code" in result).toBe(false);
+    expect((await originalsOf(skillId)).has("assets/seal.png")).toBe(false);
+    await publishDraft(skillId);
     const original =
       (await originalsOf(skillId)).get("assets/seal.png") ??
       panic("expected the upload's original");

@@ -2,13 +2,13 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { readPngPixels } from "@stll/pdf-engine/png-pixels";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { waitFor } from "@stll/test-kit";
 
 import { SubprocessError } from "@/api/lib/errors/tagged-errors";
 import { generateFileThumbnail } from "@/api/lib/files/file-thumbnail";
 import { PDF_WORKER_PARSE_ERROR_EXIT_CODE } from "@/api/lib/files/pdf-worker-protocol";
-import { readPngPixels } from "@/api/lib/files/png-pixels";
 import { LIMITS } from "@/api/lib/limits";
 import {
   admitWork,

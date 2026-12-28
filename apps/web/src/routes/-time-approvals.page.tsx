@@ -4,15 +4,15 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
-import {
-  plainDateEpoch,
-  SHORT_DATE,
-} from "@/components/billing/format-plain-date";
+import { useListDate } from "@/components/billing/use-list-date";
 import { WeekNavigator } from "@/components/billing/week-navigator";
 import { todayIn, weekOf } from "@/components/billing/work-week.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { ApproveChoice } from "@/features/time-review/approve-choice";
+import { ChoiceLeft } from "@/features/time-review/choice-left";
 import { ReturnSelected } from "@/features/time-review/return-selected";
 import {
   groupForReview,
@@ -21,10 +21,10 @@ import {
 } from "@/features/time-review/time-approvals.logic";
 import { TimeReviewRow } from "@/features/time-review/time-review-row";
 import {
-  type TimeReview,
+  type TimeReviews,
   useTimeReview,
 } from "@/features/time-review/use-time-review";
-import { useFormatter } from "@/i18n/formatting-context";
+import { useTimekeeperName } from "@/features/time-review/use-timekeeper-name";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -57,16 +57,26 @@ type TimeApprovalsFilter = {
 type TimeApprovalsPageProps = {
   organizationId: string;
   userId: string;
+  timezoneId: string;
   filter: TimeApprovalsFilter;
   onFilterChange: (filter: TimeApprovalsFilter) => void;
   onThisWeek: () => void;
 };
 
-const reviewRowOf = (item: TimeApprovalItem): ReviewRowWithPerson => ({
+type NameTimekeeper = ReturnType<typeof useTimekeeperName>;
+
+const reviewRowOf = (
+  item: TimeApprovalItem,
+  nameTimekeeper: NameTimekeeper,
+): ReviewRowWithPerson => ({
   id: item.id,
+  updatedAt: item.updatedAt,
   workspaceId: item.workspaceId,
   timekeeperId: item.userId,
-  timekeeperName: item.timekeeperName,
+  timekeeperName: nameTimekeeper({
+    userId: item.userId,
+    name: item.timekeeperName,
+  }),
   matterName: item.matterName,
   dateWorked: item.dateWorked,
   durationMinutes: item.durationMinutes,
@@ -109,23 +119,26 @@ const FilterChips = ({
 
 const PersonSection = ({
   person,
-  review,
+  reviews,
+  weekStart,
 }: {
   person: PersonReview;
-  review: TimeReview;
+  reviews: TimeReviews;
+  weekStart: string;
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const listDate = useListDate();
   const rows = person.days.flatMap((day) => day.rows);
-  // Checked entries narrow the approval; with none checked it covers them all.
-  const selected = review.selectedOf(rows);
-  const target = selected.length > 0 ? selected : rows;
+  const review = reviews.of(`${weekStart}:${person.timekeeperId ?? ""}`, rows);
+  const selected = rows.filter(review.isChecked);
   return (
     <TimeApprovalPerson label={person.timekeeperName ?? undefined}>
       <TimeApprovalPersonHeader
         summary={
           <>
-            <h2 className="text-sm font-medium">{person.timekeeperName}</h2>
+            <Heading level={2} variant="label">
+              {person.timekeeperName}
+            </Heading>
             <p className="text-muted-foreground text-xs tabular-nums">
               {[
                 t("billing.approval.billedTotal", {
@@ -141,27 +154,16 @@ const PersonSection = ({
         actions={
           <>
             <ReturnSelected review={review} selected={selected} />
-            <Button
-              loading={target.some(({ id }) => review.isPending(id))}
-              onClick={() => review.approve(target)}
-              size="sm"
-            >
-              {selected.length > 0
-                ? t("billing.approval.approveSelected", {
-                    count: selected.length,
-                  })
-                : t("billing.approval.approveAll", { count: rows.length })}
-            </Button>
+            <ApproveChoice review={review} rows={rows} />
           </>
         }
       />
+      <ChoiceLeft review={review} rows={rows} />
       {person.days.map((day) => (
-        <TimeApprovalDay
-          date={format.dateTime(plainDateEpoch(day.date), SHORT_DATE)}
-          key={day.date}
-        >
+        <TimeApprovalDay date={listDate(day.date)} key={day.date}>
           {day.rows.map((row) => (
             <TimeReviewRow
+              frame="card"
               key={row.id}
               review={review}
               row={row}
@@ -197,6 +199,7 @@ const optionsOf = (
 export const TimeApprovalsPage = ({
   organizationId,
   userId,
+  timezoneId,
   filter,
   onFilterChange,
   onThisWeek,
@@ -208,13 +211,16 @@ export const TimeApprovalsPage = ({
     ...timeApprovalsQuery(organizationId, userId, week, filter),
     placeholderData: keepPreviousData,
   });
-  const review = useTimeReview();
+  const nameTimekeeper = useTimekeeperName();
+  const reviews = useTimeReview();
   const view = queryView(queue);
   const failed =
     !queue.isFetchNextPageError && queryViewError(view) !== undefined;
   const rows =
     view.type === "items"
-      ? view.items.pages.flatMap((page) => page.items.map(reviewRowOf))
+      ? view.items.pages.flatMap((page) =>
+          page.items.map((item) => reviewRowOf(item, nameTimekeeper)),
+        )
       : [];
   const waiting = view.type === "pending" || queue.isPlaceholderData;
   const people = waiting ? [] : groupForReview(rows, locale);
@@ -228,6 +234,7 @@ export const TimeApprovalsPage = ({
       navigator={
         <WeekNavigator
           date={filter.date}
+          timezoneId={timezoneId}
           onSelectDate={(date) => onFilterChange({ ...filter, date })}
           onToday={onThisWeek}
         />
@@ -279,7 +286,8 @@ export const TimeApprovalsPage = ({
         <PersonSection
           key={person.timekeeperId ?? ""}
           person={person}
-          review={review}
+          reviews={reviews}
+          weekStart={week.start}
         />
       ))}
       {!waiting && queue.hasNextPage && (
@@ -348,6 +356,7 @@ export function TimeApprovalsRoute() {
       }
       organizationId={organizationId}
       userId={userId}
+      timezoneId={timezoneId}
     />
   );
 }

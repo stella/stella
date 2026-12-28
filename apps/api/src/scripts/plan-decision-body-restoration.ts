@@ -51,6 +51,7 @@ const summary = await runRestorationPlan({
       await import("@/api/handlers/case-law/decision-body-restoration-read");
     return restorationPlanReader(
       await openCaseLawReadOnlySession({
+        reads: "interactive",
         boundedRead: {
           ...RESTORATION_PLAN_READ_BUDGETS,
           signal: AbortSignal.timeout(30 * 60_000),

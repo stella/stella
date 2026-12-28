@@ -23,6 +23,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { seedIssuingSeller } from "@/api/tests/helpers/issuing-seller";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -116,12 +117,17 @@ if (!databaseUrl || !runPostgresTests) {
               description: "Filing",
               status: BILLING_STATUS.APPROVED,
             });
+            const sellerProfileId = await seedIssuingSeller(
+              markRlsDatabase(setup.db),
+              organizationId,
+            );
             await setup.db.insert(invoices).values({
               id: invoiceId,
               organizationId,
               workspaceId,
               invoiceDate: "2026-10-01",
               currency: "USD",
+              sellerProfileId,
             });
             const common = {
               workspaceId,

@@ -2,7 +2,6 @@ import { useId, useState } from "react";
 
 import {
   type DefinedUseQueryResult,
-  useIsMutating,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -39,12 +38,14 @@ import {
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
@@ -53,6 +54,7 @@ import {
 } from "@/lib/workspaces/queries/invoices";
 
 import {
+  advanceBalance,
   type AdvanceDeductionChoice,
   type AdvanceDeductionInput,
   advanceDeductionsOf,
@@ -76,6 +78,8 @@ type DeductingInvoice = {
   id: string;
   currency: string;
   advanceDeductions: readonly CurrentDeduction[];
+  totalAmount: number;
+  totals: { grossAmountMinor: number };
 };
 
 const CHOICE_LABELS = {
@@ -95,6 +99,7 @@ export type DeductionDetail<T> = Pick<
 >;
 
 type AdvanceDeductionDialogProps = {
+  grant: BillingReadGrant;
   detail: DeductionDetail<DeductingInvoice>;
   /** The paid advances the read lists as deductible on this draft. */
   advances: readonly ListedAdvance[];
@@ -126,6 +131,7 @@ export const AdvanceDeductionDialog = ({
 );
 
 const AdvanceDeductionForm = ({
+  grant,
   detail,
   advances,
   workspaceId,
@@ -177,6 +183,13 @@ const AdvanceDeductionForm = ({
   const money = (amount: number) =>
     formatCurrencyAmount(amount, invoice.currency);
 
+  const removesUnlisted = invoice.advanceDeductions.some(
+    ({ advanceInvoiceId }) => !initial.has(advanceInvoiceId),
+  );
+  const balance =
+    !removesUnlisted && result.type === "ok"
+      ? advanceBalance(invoice, result.deductions)
+      : null;
   const saveDeductions = resourceMutation({
     mutation: "deductInvoiceAdvances",
     queryClient,
@@ -206,13 +219,11 @@ const AdvanceDeductionForm = ({
         ),
       ),
   });
-  const mutationKey = [
+  const flight = useSharedFlight([
     ...invoicesKeys.byId(workspaceId, invoice.id),
     "deductInvoiceAdvances",
-  ];
-  const pending = useIsMutating({ mutationKey }) > 0;
+  ]);
   const save = useMutation({
-    mutationKey,
     mutationFn: saveDeductions,
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -226,7 +237,7 @@ const AdvanceDeductionForm = ({
   });
 
   const submitDeductions = async () => {
-    if (result.type === "ok") {
+    if (result.type === "ok" && balance?.kind !== "excess") {
       const submitted = await Result.tryPromise(
         async () =>
           await save.mutateAsync({
@@ -240,37 +251,23 @@ const AdvanceDeductionForm = ({
     }
   };
   const submission = useBlockingSubmission({
-    busy: pending,
+    sharedFlight: flight,
     validate: () => {
       const state = queryClient.getQueryState(
-        invoiceByIdOptions(workspaceId, invoice.id).queryKey,
+        invoiceByIdOptions(grant, { workspaceId, invoiceId: invoice.id })
+          .queryKey,
       );
       return (
         ready &&
         state?.status === "success" &&
         state.fetchStatus === "idle" &&
         !state.isInvalidated &&
-        state.data === invoice &&
-        queryClient.isMutating({ mutationKey }) === 0
+        state.data === invoice
       );
     },
     onSubmit: submitDeductions,
   });
 
-  const disabledReason = (() => {
-    if (readFailed) {
-      return t("common.loadFailed");
-    }
-    if (!ready || submission.pending || result.type === "ok") {
-      return t("common.loading");
-    }
-    return t(PROBLEM_LABELS[result.problem], {
-      amount: money(
-        advances.find((advance) => advance.id === result.advanceInvoiceId)
-          ?.deductibleAmount ?? 0,
-      ),
-    });
-  })();
   return (
     <>
       <DialogHeader>
@@ -303,7 +300,12 @@ const AdvanceDeductionForm = ({
             />
           </div>
         )}
-        {!readFailed && advances.length === 0 && (
+        {ready && removesUnlisted && (
+          <p className="mx-6 mb-6 text-sm" role="alert">
+            {t("billing.invoices.deduction.unlisted")}
+          </p>
+        )}
+        {!readFailed && !removesUnlisted && advances.length === 0 && (
           <p className="text-muted-foreground mx-6 mb-6 text-sm">
             {t("billing.invoices.deduction.none")}
           </p>
@@ -403,6 +405,76 @@ const AdvanceDeductionForm = ({
           </ul>
         )}
       </BlockingFields>
+      <DeductionFooter
+        advances={advances}
+        balance={balance}
+        money={money}
+        onClose={onClose}
+        readFailed={readFailed}
+        ready={ready}
+        result={result}
+        submission={submission}
+      />
+    </>
+  );
+};
+
+const DeductionFooter = ({
+  advances,
+  balance,
+  money,
+  onClose,
+  readFailed,
+  ready,
+  result,
+  submission,
+}: {
+  advances: readonly ListedAdvance[];
+  balance: ReturnType<typeof advanceBalance>;
+  money: (amount: number) => string;
+  onClose: () => void;
+  readFailed: boolean;
+  ready: boolean;
+  result: ReturnType<typeof advanceDeductionsOf>;
+  submission: Pick<
+    ReturnType<typeof useBlockingSubmission>,
+    "pending" | "submit"
+  >;
+}) => {
+  const t = useTranslations();
+  const excess =
+    balance?.kind === "excess"
+      ? t("billing.invoices.deduction.overTotal", {
+          amount: money(balance.amount),
+        })
+      : null;
+  const disabledReason = (() => {
+    if (readFailed) {
+      return t("common.loadFailed");
+    }
+    if (ready && !submission.pending && excess !== null) {
+      return excess;
+    }
+    if (!ready || submission.pending || result.type === "ok") {
+      return t("common.loading");
+    }
+    return t(PROBLEM_LABELS[result.problem], {
+      amount: money(
+        advances.find((advance) => advance.id === result.advanceInvoiceId)
+          ?.deductibleAmount ?? 0,
+      ),
+    });
+  })();
+  return (
+    <>
+      {ready && !submission.pending && balance !== null && (
+        <p role="status" className="mx-6 mb-4 text-sm tabular-nums">
+          {excess ??
+            t("billing.invoices.deduction.projected", {
+              amount: money(balance.amount),
+            })}
+        </p>
+      )}
       <DialogFooter>
         <Button
           disabled={submission.pending}
@@ -414,7 +486,12 @@ const AdvanceDeductionForm = ({
           {t("common.cancel")}
         </Button>
         <Button
-          disabled={!ready || result.type !== "ok" || submission.pending}
+          disabled={
+            !ready ||
+            result.type !== "ok" ||
+            excess !== null ||
+            submission.pending
+          }
           disabledReason={disabledReason}
           loading={submission.pending}
           onClick={submission.submit}

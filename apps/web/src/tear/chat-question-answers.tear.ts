@@ -7,7 +7,7 @@ import {
   test,
 } from "@anomaly/tear/mbt";
 import { panic } from "better-result";
-import { setImmediate } from "node:timers/promises";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import * as v from "valibot";
 
 import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "@stll/api-contract/chat-local-run-question";
@@ -27,7 +27,9 @@ import {
 // The reply loads this on its first use, outside the model's schedule.
 import "@stll/chat/html-to-markdown";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { openSendWaitOf } from "@/components/chat/chat-ui-tools";
+import { createChatCommandClient } from "@/features/chat/chat-fetch";
 import {
   type ChatSendDestination,
   chatSendDestination,
@@ -158,6 +160,8 @@ type Snap = {
   /** The questions with an answer the page never heard back about. */
   unheard: readonly string[];
   openOnServer: string | null;
+  /** The question card currently shown on the page, if any. */
+  shownQuestion: string | null;
   preparing: number;
   viewing: boolean;
   asked: number;
@@ -461,6 +465,8 @@ const createServer = () => {
 
 type Page = {
   closed: boolean;
+  readonly activity: () => number;
+  readonly noteActivity: () => void;
   readonly leaveNetwork: () => void;
   readonly runtime: ReturnType<typeof createChatRuntime>;
   readonly server: ReturnType<typeof createServer>;
@@ -504,12 +510,22 @@ const joinNetwork = (
 
 const createPage = (): Page => {
   const server = createServer();
-  const leaveNetwork = joinNetwork(server.serve);
+  let activityCount = 0;
+  const noteActivity = () => {
+    activityCount += 1;
+  };
+  const leaveNetwork = joinNetwork(async (...request) => {
+    noteActivity();
+    return await server.serve(...request);
+  });
   const runtime = createChatRuntime({
+    commands: createChatCommandClient({
+      digest: async (content) => await Promise.resolve(content),
+    }),
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">(RUNS[0].turnId),
     activeTurnSteering: CHAT_TURN_STEERING.steerable,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     key: { scope: "global", threadId: toChatThreadId(THREAD_ID) },
     initialMessages: [
       {
@@ -520,14 +536,21 @@ const createPage = (): Page => {
     ],
     onError: () => undefined,
     onFinish: () => undefined,
+    onTurnActivity: noteActivity,
     reloadThread: () => undefined,
+    scheduleEmit: (callback) => {
+      callback();
+      return () => undefined;
+    },
   });
   return {
     closed: false,
+    activity: () => activityCount,
+    noteActivity,
     leaveNetwork,
     runtime,
     server,
-    leave: runtime.subscribe(() => undefined),
+    leave: runtime.subscribe(noteActivity),
     preparing: [],
     thread: [],
     words: new Map(),
@@ -636,10 +659,18 @@ const submit = async (page: Page) => {
   written.fate = delivery === "unknown" ? "unconfirmed" : "kept";
 };
 
-/** Lets the page hear all that is on its way to it. */
-const settle = async () => {
-  for (let turn = 0; turn < 12; turn += 1) {
+/** Lets the page hear all that is on its way to it, including host yields. */
+const settle = async (page: Page) => {
+  for (let pass = 0; pass < 64; pass += 1) {
+    const before = page.activity();
+    for (let turn = 0; turn < 4; turn += 1) {
+      await setImmediate();
+    }
+    await delay(0);
     await setImmediate();
+    if (page.activity() === before) {
+      return;
+    }
   }
 };
 
@@ -696,13 +727,13 @@ const chat = host<Page, Act, Act["op"], Snap>({
         page.leave = null;
         break;
       case "return":
-        page.leave = page.runtime.subscribe(() => undefined);
+        page.leave = page.runtime.subscribe(page.noteActivity);
         break;
       default:
         action satisfies never;
         return panic("Unknown action");
     }
-    await settle();
+    await settle(page);
     return action.op;
   },
   observe: (page) => ({
@@ -724,6 +755,7 @@ const chat = host<Page, Act, Act["op"], Snap>({
     isIdle: !page.runtime.getSnapshot().isLoading,
     unheard: [...page.server.unheard],
     openOnServer: page.server.open()?.requestId ?? null,
+    shownQuestion: shownQuestion(page),
     preparing: page.preparing.length,
     viewing: page.leave !== null,
     asked: page.server.asked(),
@@ -788,8 +820,23 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
     w.hosts.chat.send(action);
   },
   check(w) {
-    const { posted, shown, steered, taken, thread, unheard, viewing, words } =
-      w.snapshots.chat;
+    const {
+      openOnServer,
+      posted,
+      shown,
+      shownQuestion: cardQuestion,
+      steered,
+      taken,
+      thread,
+      unheard,
+      viewing,
+      words,
+    } = w.snapshots.chat;
+    assert(
+      !viewing || openOnServer === null || cardQuestion === openOnServer,
+      "open-question-shows-its-card",
+      `server asks ${String(openOnServer)} while page shows ${String(cardQuestion)}`,
+    );
     for (const [written, { askedAtSend, fate, runAtSend }] of Object.entries(
       words,
     )) {

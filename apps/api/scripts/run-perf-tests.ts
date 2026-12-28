@@ -26,6 +26,8 @@ const CORPUS_INDEX_FILES: ReadonlySet<string> = new Set([
 const SHARD_1_ONLY_FILES = new Set([
   "src/tests/query-perf/redaction-tombstones.test.ts",
   REQUEST_WORK_FILE,
+  // Shard 2 is the longer one, so the matter search scorecard runs here.
+  "src/tests/query-perf/global-search-score.test.ts",
 ]);
 const SHARED_SHARDED_FILE = "src/tests/query-perf/query-perf.test.ts";
 
@@ -42,7 +44,7 @@ if (
   const shard = rawShard === "1" || rawShard === "2" ? rawShard : undefined;
   process.exitCode = await runGatedTests({
     script: "test:perf",
-    runTestFiles: async ({ bunArguments, files, gate, gateValue }) => {
+    runTestFiles: async ({ bunArguments, files, gate, gateValue, network }) => {
       let firstFailure = 0;
       for (const { batches, preload } of [
         {
@@ -67,6 +69,7 @@ if (
           cwd: path.resolve(import.meta.dir, ".."),
           gate,
           gateValue,
+          network,
           preload,
         });
         if (firstFailure === 0) {

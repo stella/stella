@@ -48,7 +48,10 @@ test("the signed-in guard starts the workspace navigation with the shell's first
     });
     expect(query.mock.calls.map(([options]) => options.queryKey)).toEqual([
       roleOptions.queryKey,
-      aiAvailabilityOptions({ organizationId: "org-fixture" }).queryKey,
+      aiAvailabilityOptions({
+        organizationId: "org-fixture",
+        userId: "user-fixture",
+      }).queryKey,
       workspacesNavigationOptions({
         userId: "user-fixture",
         organizationId: "org-fixture",

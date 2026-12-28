@@ -204,6 +204,8 @@ test("process-tree fixtures release a subprocess's output pipes after their lead
 for (const termMode of ["exit", "ignore"] as const) {
   test(`down stops a group after its parent exited and releases the grandchild port: ${termMode}`, async () => {
     const root = mkdtempSync(path.join(tmpdir(), "dev-group-test-"));
+    // A group that ignores SIGTERM uses up the whole grace period.
+    const stopOptions = termMode === "ignore" ? { graceMs: 1000 } : undefined;
     let tree: Awaited<ReturnType<typeof startTree>> | undefined;
     try {
       tree = await startTree(root, termMode);
@@ -215,7 +217,7 @@ for (const termMode of ["exit", "ignore"] as const) {
       await tree.child.exited;
       expect(liveMembers(tree.child.pid).length).toBeGreaterThan(0);
       expect((await fetch(`http://127.0.0.1:${tree.port}`)).ok).toBe(true);
-      await down(root);
+      await down(root, stopOptions);
       expect(liveMembers(tree.child.pid)).toEqual([]);
       await assertPortFree(tree.port);
       expect(

@@ -102,7 +102,7 @@ const REDACTED = {
 
 const declarationFor = (
   hostKey: string,
-  docketHeldUnderOtherDate: HeldDecisionAttachment["docketHeldUnderOtherDate"] = "park-for-review",
+  docketHeldUnderOtherDate: "own-row" | "park-for-review" = "park-for-review",
 ): HeldDecisionAttachment<string> => ({
   docketHeldUnderOtherDate,
   hostAdapterKeys: [hostKey],
@@ -1113,6 +1113,7 @@ if (!databaseUrl || !runPostgresTests) {
           adapterKey: collectionKey,
           hostVanished: { count: 0, sample: [] },
           unreadDetail: { count: 0 },
+          unmatched: { count: 0 },
           ownRowsMatchingHost: {
             count: 1,
             sample: [

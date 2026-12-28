@@ -1,8 +1,11 @@
+import type { CSSProperties } from "react";
+
 /**
  * The kit's colour token for user-chosen option colours.
  *
- * A token is either one of the sixteen named presets, which resolve to the
- * theme's `--option-*` custom properties, or a six-character hex string, which
+ * A token is either a colour name, which resolves to the theme's `--option-*`
+ * custom properties, or a six-character hex string picked before the palette,
+ * which
  * resolves to a `color-mix` against the current background and foreground. The
  * indirection is what keeps a stored colour theme-aware: nothing persists a
  * literal colour the palette cannot re-tint.
@@ -93,6 +96,12 @@ const namedColorsMap = {
 
 export const emptyColor: ColorVariants = optionVar("empty");
 
+/** A dot in a stage's colour; a stage that is still empty is drawn as a ring. */
+export const colorDotStyle = (color: string): CSSProperties =>
+  color === emptyColor.color
+    ? { boxShadow: `inset 0 0 0 1.5px ${color}` }
+    : { backgroundColor: color };
+
 /** Resolve any OptionColor (named or hex) to CSS color variants. */
 export const resolveOptionColor = (color: OptionColor): ColorVariants => {
   const namedColor = NAMED_COLORS.find((candidate) => candidate === color);
@@ -102,5 +111,67 @@ export const resolveOptionColor = (color: OptionColor): ColorVariants => {
   return hexVar(color);
 };
 
-/** The 16 named preset color keys. */
-export const optionColors: readonly OptionColor[] = NAMED_COLORS;
+/** What only tells things apart (a matter, a tag, a person): the sky palette in
+ *  its order, then gray. */
+export const paletteColors = [
+  "blue",
+  "yellow",
+  "violet",
+  "fuchsia",
+  "indigo",
+  "teal",
+  "orange",
+  "purple",
+  "gray",
+] as const satisfies readonly NamedColor[];
+
+export type PaletteColor = (typeof paletteColors)[number];
+
+/** Failed, careful, done. A person picks them for a list whose values mean
+ *  that; stella never assigns one by itself. */
+export const statusColors = [
+  "red",
+  "amber",
+  "green",
+] as const satisfies readonly NamedColor[];
+
+/** Every colour an option of a list can take. */
+export const optionColors = [...paletteColors, ...statusColors] as const;
+
+type StatusColor = (typeof statusColors)[number];
+
+/** The palette colour of each name the palette does not offer: status names
+ *  where nothing is meant, and names from before the palette.
+ *  [test: scripts/sky-palette.test.ts] */
+const PALETTE_COLOR_OF_NAME = {
+  red: "fuchsia",
+  amber: "yellow",
+  green: "teal",
+  lime: "yellow",
+  emerald: "teal",
+  cyan: "teal",
+  sky: "blue",
+} as const satisfies Record<
+  StatusColor | Exclude<NamedColor, PaletteColor>,
+  PaletteColor
+>;
+
+const isOutsidePalette = (
+  color: string,
+): color is keyof typeof PALETTE_COLOR_OF_NAME =>
+  Object.hasOwn(PALETTE_COLOR_OF_NAME, color);
+
+/** The palette colour of a stored name; null for a former hex. */
+export const paletteColorOf = (color: OptionColor): PaletteColor | null =>
+  isOutsidePalette(color)
+    ? PALETTE_COLOR_OF_NAME[color]
+    : (paletteColors.find((candidate) => candidate === color) ?? null);
+
+/** Which of the colours on offer a list's stored colour is; null for a hex. */
+export const optionColorOf = (color: OptionColor) =>
+  optionColors.find((candidate) => candidate === color) ??
+  paletteColorOf(color);
+
+/** The palette colour a new option gets by its place in the list. */
+export const paletteColorAt = (index: number): PaletteColor =>
+  paletteColors[index % paletteColors.length] ?? "gray";

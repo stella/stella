@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { CheckIcon, XIcon } from "@stll/ui/icons";
 
 import { useSettingChanges } from "../shared/use-setting-changes";
@@ -143,12 +144,9 @@ export const BrowserQuestion = ({
           />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2
-            className="text-sm font-medium text-balance"
-            id="activity-browser-question"
-          >
+          <Heading level={2} variant="label" id="activity-browser-question">
             {t.rich("browserQuestionTitle", { bdi, browser: browser.name })}
-          </h2>
+          </Heading>
           <p className="text-muted-foreground text-xs text-pretty">
             {t("browserQuestionDescription")} {t("browserPrivacyNote")}
           </p>

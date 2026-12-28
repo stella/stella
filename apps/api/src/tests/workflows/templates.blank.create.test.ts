@@ -8,7 +8,7 @@ import { withTemplateCreation } from "@/api/tests/helpers/template-creation-work
 
 testRlsWriteWorkflow(
   create,
-  "a blank template stores the built-in style with no fields",
+  "a blank template stores the built-in style with no fields, once even when it is sent twice",
   async (verify, fixture) => {
     await withTemplateCreation(fixture, async ({ context, read, creates }) => {
       const input = (role: "intern" | "owner") =>
@@ -25,7 +25,8 @@ testRlsWriteWorkflow(
         read,
         refused: input("intern"),
         refusal: LIBRARY_FORBIDDEN,
-        retry: input("owner"),
+        retry: () => input("owner"),
+        replay: "stored-response",
       });
     });
   },

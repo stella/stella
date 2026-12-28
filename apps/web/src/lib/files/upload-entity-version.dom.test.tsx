@@ -214,3 +214,62 @@ test("a signing handoff targets the saved PDF even when another version becomes 
   ]);
   expect(hasActiveUpload()).toBe(false);
 });
+
+test("a version whose finalize reply is lost is stored by one upload", async () => {
+  const file = new File(["second version"], "saved.pdf", {
+    type: "application/pdf",
+  });
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      const isRepeated = requests.includes(pathname);
+      requests.push(pathname);
+      switch (pathname) {
+        case `${UPLOAD_PATH}/presign`:
+          return Response.json({
+            uploadId: UPLOAD_ID,
+            url: "https://storage.example.test/saved-pdf",
+            headers: { "Content-Type": "application/pdf" },
+          });
+        case "/saved-pdf":
+          return new Response(null, { status: 200 });
+        case `${UPLOAD_PATH}/${UPLOAD_ID}/finalize`:
+          if (!isRepeated) {
+            throw new TypeError("Failed to fetch");
+          }
+          return Response.json({
+            finalizedResult: {
+              type: "entity_version",
+              entityId: ENTITY_ID,
+              entityVersionId: SAVED_VERSION_ID,
+              versionNumber: 2,
+              fileId: SAVED_FILE_ID,
+              fileName: "saved.pdf",
+            } satisfies FinalizedUploadResult,
+          });
+        default:
+          return panic("Unexpected version-upload request", pathname);
+      }
+    },
+    { preconnect: () => undefined },
+  );
+  expect(
+    await uploadEntityVersion({
+      workspaceId: WORKSPACE_ID,
+      entityId: ENTITY_ID,
+      file,
+    }),
+  ).toEqual({
+    type: "uploaded",
+    entityVersionId: SAVED_VERSION_ID,
+    fileId: SAVED_FILE_ID,
+  });
+  expect(requests).toEqual([
+    `${UPLOAD_PATH}/presign`,
+    "/saved-pdf",
+    `${UPLOAD_PATH}/${UPLOAD_ID}/finalize`,
+    `${UPLOAD_PATH}/${UPLOAD_ID}/finalize`,
+  ]);
+});

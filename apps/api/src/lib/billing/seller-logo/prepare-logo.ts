@@ -2,9 +2,9 @@ import { Result } from "better-result";
 
 import { SELLER_LOGO_INVALID_REASON } from "@stll/api-contract/seller-logo";
 import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
+import { readImageHeader } from "@stll/pdf-engine/image-header";
 
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import { readImageHeader } from "@/api/lib/files/image-header";
 
 import { SellerLogoInvalidError } from "./errors";
 import { SELLER_LOGO_MAX_RASTER_SIDE_PX } from "./print-size";

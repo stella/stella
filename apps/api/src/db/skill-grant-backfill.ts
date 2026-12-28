@@ -1,7 +1,5 @@
 import { panic } from "better-result";
 
-import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
-
 import { pendingRowPickSql } from "@/api/lib/db/aggregate-lock/pending-row-locks";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -48,8 +46,45 @@ export const skillGrantKeyRepair = organizationKeyRepair(
   MIGRATION,
 );
 
-// The organization row marks a completed skill. Both grants commit together,
-// so a later member removal never causes a personal grant to be recreated.
+/**
+ * Whether the application can remove a grant, read from the policy that would
+ * let it. From then on a missing default is a choice, so the defaults stop
+ * being owed for good: the state is the database's, and holds for every run
+ * of this repair whichever release makes it.
+ */
+const GRANTS_ARE_MANAGED = `EXISTS (
+      SELECT 1 FROM pg_catalog.pg_policy managed
+       WHERE managed.polrelid = 'public.agent_skill_grants'::regclass
+         AND managed.polcmd = 'd'
+    )`;
+
+/**
+ * The author of a matter's skill edits it while they belong to the
+ * organization and reach the matter. `stella_workspace_access` answers both
+ * from the one matter access rule, so an author who left either is owed
+ * nothing. The role is not read: `agent_skill_has_tier` caps the tier by the
+ * role held at each use, so a grant waits unused until the role allows it.
+ */
+const authorReaches = (
+  skill: string,
+) => `${skill}.bound_workspace_id IS NOT NULL
+      AND public.stella_workspace_access(
+        ${skill}.organization_id, ${skill}.user_id, ${skill}.bound_workspace_id
+      )`;
+
+const OWED = `agent_skills.scope = 'team' AND NOT ${GRANTS_ARE_MANAGED} AND (
+      NOT EXISTS (
+        SELECT 1 FROM public.agent_skill_grants g
+         WHERE g.organization_id = agent_skills.organization_id
+           AND g.skill_id = agent_skills.id AND g.grantee_type = 'organization'
+      )
+      OR (${authorReaches("agent_skills")} AND NOT EXISTS (
+        SELECT 1 FROM public.agent_skill_grants g
+         WHERE g.organization_id = agent_skills.organization_id
+           AND g.skill_id = agent_skills.id AND g.grantee_user_id = agent_skills.user_id
+      ))
+    )`;
+
 export const createSkillGrantBackfill = ({
   batchSize = BATCH,
   ...options
@@ -59,11 +94,7 @@ export const createSkillGrantBackfill = ({
       name: "agent-skill-default-grants",
       introducedBy: MIGRATION,
       tableName: "agent_skills",
-      pending: `agent_skills.scope = 'team' AND NOT EXISTS (
-      SELECT 1 FROM public.agent_skill_grants g
-       WHERE g.organization_id = agent_skills.organization_id
-         AND g.skill_id = agent_skills.id AND g.grantee_type = 'organization'
-    )`,
+      pending: OWED,
       reason:
         "Team skills created before default grants need organization and eligible author access.",
       batchSize,
@@ -77,7 +108,6 @@ export const createSkillGrantBackfill = ({
           bound: cursor === null ? "first" : "after",
           skipLocked: false,
         });
-        const roles = [...ORGANIZATION_MANAGEMENT_ROLES, "member"].join(",");
         const [last] = await tx.query(
           `WITH ${window},
            skills AS MATERIALIZED (
@@ -90,14 +120,12 @@ export const createSkillGrantBackfill = ({
              SELECT organization_id, id, 'organization', NULL::text, 'view' FROM skills
              UNION ALL
              SELECT s.organization_id, s.id, 'user', s.user_id, 'admin' FROM skills s
-               JOIN public.member m ON m.organization_id = s.organization_id AND m.user_id = s.user_id
-              WHERE s.bound_workspace_id IS NOT NULL
-                AND m.role = ANY(string_to_array(${cursor === null ? "$2" : "$3"}, ','))
+              WHERE ${authorReaches("s")}
              ON CONFLICT DO NOTHING RETURNING 1
            )
            SELECT id::text AS id, (SELECT count(*)::int FROM inserted) AS written
              FROM pending_window ORDER BY pending_window.id DESC LIMIT 1`,
-          cursor === null ? [size, roles] : [size, cursor, roles],
+          cursor === null ? [size] : [size, cursor],
         );
         if (last === undefined) {
           return { cursor: null, done: true, value: 0 };

@@ -1,7 +1,11 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { ownsCodeCheckPath } from "../packages/scripts/src/code-quality-partition";
+import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
+import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
+import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -9,6 +13,10 @@ export type FastPreflightStep = {
   name: string;
   command: readonly string[];
   env?: Record<string, string>;
+  /** What CI's run of this check sees and this shorter one does not. */
+  unseen?: string;
+  /** Earlier planned steps that must end first: they read files this one rewrites. */
+  after?: readonly string[];
 };
 
 export type FastPreflightContext = {
@@ -43,6 +51,8 @@ const API_TEST_FILE_RE = /^apps\/api\/src\/.*\.test\.ts$/u;
 const CASE_LAW_PACKAGE_RE = /^packages\/case-law-[^/]+\//u;
 const PACKAGE_MANIFEST_RE = /^packages\/[^/]+\/package\.json$/u;
 const OXLINT_FIXTURES_DIR = ".oxlint-plugins/__fixtures__/";
+const RATCHET_SOURCE_RE =
+  /^(?:apps|packages|scripts)\/.+\.(?:[cm]?[jt]sx?|css|astro)$/u;
 const TOP_LEVEL_API_LIB_RE = /^apps\/api\/src\/lib\/[^/]+$/u;
 
 const normalizePath = (filePath: string): string =>
@@ -50,6 +60,11 @@ const normalizePath = (filePath: string): string =>
 
 const isSrcPath = (filePath: string): boolean =>
   filePath.startsWith("src/") || filePath.includes("/src/");
+
+const RESULT_CONSUMPTION_LEGS = ["api", "rest"] as const;
+const RESULT_CONSUMPTION_STEP_IDS = RESULT_CONSUMPTION_LEGS.map(
+  (leg) => `result-consumption-${leg}`,
+);
 
 /**
  * The released MCP surface: curated tools, the capabilities projected from
@@ -72,9 +87,285 @@ const mcpSurfaceSteps = (normalized: readonly string[]): FastPreflightStep[] =>
           id: "mcp-surface-compat",
           name: "MCP surface compatibility with the last release",
           command: ["bun", "run", "check:mcp-surface-compat"],
+          // Restores the generated capability modules, removing them for a moment.
+          after: [...RESULT_CONSUMPTION_STEP_IDS, "projection-totality"],
         },
       ]
     : [];
+
+/**
+ * Each package's `i18n:check` and its catalogs. CI also runs it for a source
+ * change, which can only leave a key unused; that takes a scan of every source.
+ */
+const I18N_CHECKS = [
+  { directory: "apps/web", catalogs: "apps/web/src/i18n/" },
+  { directory: "apps/landing", catalogs: "apps/landing/src/i18n/" },
+  { directory: "apps/desktop", catalogs: "apps/desktop/src/i18n/" },
+  { directory: "apps/mobile", catalogs: "apps/mobile/src/i18n/" },
+  { directory: "apps/outlook", catalogs: "apps/outlook/src/i18n/" },
+  {
+    directory: "packages/transactional",
+    catalogs: "packages/transactional/i18n/",
+  },
+] as const;
+
+/** Read by the check of every package. */
+const isSharedI18nInput = (file: string): boolean =>
+  file === "apps/web/src/i18n/glossary.json" ||
+  /^packages\/scripts\/src\/(?:i18n-|glossary-)[^/]*\.ts$/u.test(file);
+
+const i18nSteps = (changed: readonly string[]): FastPreflightStep[] =>
+  I18N_CHECKS.filter(({ catalogs }) =>
+    changed.some(
+      (file) => isSharedI18nInput(file) || file.startsWith(catalogs),
+    ),
+  ).map(({ directory }) => ({
+    id: `i18n-${path.posix.basename(directory)}`,
+    name: `i18n sync (${directory})`,
+    command: ["bun", "run", "--cwd", directory, "i18n:check"],
+  }));
+
+/**
+ * CI scans the changed files with every module that imports them, one leg per
+ * runner. This scans the changed files alone, in the legs that own one. The
+ * web leg loads too large a program for a short preflight; CI alone scans it.
+ */
+const resultConsumptionSteps = (
+  sourceFiles: readonly string[],
+  base: string,
+): FastPreflightStep[] =>
+  RESULT_CONSUMPTION_LEGS.filter((leg) =>
+    sourceFiles.some((file) => ownsCodeCheckPath(file, leg)),
+  ).map((leg) => ({
+    id: `result-consumption-${leg}`,
+    name: `Result consumption (${leg}, changed files)`,
+    command: [
+      "bun",
+      "packages/scripts/src/result-consumption.ts",
+      "--without-importers",
+      "--base",
+      base,
+      "--leg",
+      leg,
+    ],
+    unseen: "unchanged callers of a function that now returns a Result",
+  }));
+
+const DESIGN_LINT_BACKLOG_FILES: ReadonlySet<string> = new Set(
+  Object.values(designLintBacklog).flatMap((counts) => Object.keys(counts)),
+);
+
+/** The lint rules and settings behind the backlog's counts. */
+const isDesignLintDefinition = (file: string): boolean =>
+  file === "scripts/design-lint-baseline.json" ||
+  file === "scripts/design-lint-baseline.ts" ||
+  file === "scripts/design-lint-policy.ts" ||
+  file.startsWith("lint/design/");
+
+const TRANSFER_READ_SOURCE_RE = /^(?:apps|packages)\/.+\/src\/.+\.tsx?$/u;
+
+const isTransferReadDefinition = (file: string): boolean =>
+  file === "scripts/transfer-read-guard.ts" ||
+  file === "scripts/transfer-read-guard-baseline.json";
+
+const isTransferReadSource = (file: string): boolean =>
+  TRANSFER_READ_SOURCE_RE.test(file) &&
+  !TEST_FILE_RE.test(file) &&
+  !file.includes("/tests/");
+
+const UI_USAGE_GLOBS = DESIGN_SYSTEM_CONSUMER_FILES.map(
+  (pattern) => new Bun.Glob(pattern),
+);
+
+const isUiUsageInput = (file: string): boolean =>
+  file === ".oxlint-plugins/ui-usage-ledger.json" ||
+  file === "scripts/ui-drift-ledgers.ts" ||
+  (!TEST_FILE_RE.test(file) &&
+    UI_USAGE_GLOBS.some((pattern) => pattern.match(file)));
+
+/** Repository checks that take seconds and depend on the changed files. */
+const ledgerSteps = (changed: readonly string[]): FastPreflightStep[] => {
+  const steps = i18nSteps(changed);
+  if (
+    changed.some(
+      (file) =>
+        DESIGN_LINT_BACKLOG_FILES.has(file) || isDesignLintDefinition(file),
+    )
+  ) {
+    steps.push({
+      id: "design-lint-baseline",
+      name: "design lint baseline check",
+      command: ["bun", "scripts/design-lint-baseline.ts", "--check"],
+    });
+  }
+  const transferSources = changed.filter(isTransferReadSource);
+  const transferDefinition = changed.some(isTransferReadDefinition);
+  if (transferDefinition || transferSources.length > 0) {
+    steps.push({
+      id: "transfer-read-guard",
+      name: "Transfer timeout and fixed read guard",
+      command: [
+        "bun",
+        "scripts/transfer-read-guard.ts",
+        ...(transferDefinition ? [] : ["--files", ...transferSources]),
+      ],
+    });
+  }
+  if (changed.some(isUiUsageInput)) {
+    steps.push({
+      id: "ui-usage-ledger",
+      name: "UI usage ledger",
+      command: [
+        "bun",
+        "test",
+        // Bun takes a hidden directory as a path only with the leading `./`.
+        "./.oxlint-plugins/__tests__/ui-usage-ledger.test.ts",
+      ],
+    });
+  }
+  return steps;
+};
+
+const isWorkflowEvidenceInput = (file: string): boolean =>
+  file === "docs/capability-coverage.md" ||
+  file.startsWith("apps/web/e2e/core/") ||
+  file.startsWith("apps/web/src/routes/") ||
+  file === "apps/api/src/bullmq-queue-hosts.ts" ||
+  file === "packages/scripts/src/chat-matrix-scenarios.ts" ||
+  file.endsWith("-mutation-matrix.json") ||
+  file.startsWith("apps/api/src/handlers/") ||
+  file.startsWith("apps/api/src/lib/") ||
+  file.startsWith("apps/api/src/tests/workflows/") ||
+  file === ".github/workflows/core-journeys.yml" ||
+  file === "apps/api/src/tests/helpers/write-workflow.ts" ||
+  file.startsWith("scripts/workflow-evidence") ||
+  file.startsWith("scripts/journey-") ||
+  file === "scripts/capability-document.ts" ||
+  file === "scripts/guard-rollouts/workflow-evidence.json";
+
+const isManifestOrLock = (file: string): boolean =>
+  file === "bun.lock" ||
+  file === "package.json" ||
+  file.endsWith("/package.json");
+
+const isAgentInstruction = (file: string): boolean =>
+  file.startsWith(".agents/") ||
+  file.startsWith(".ai/") ||
+  file.startsWith(".claude/");
+
+// The install-free planner needs only paths. Both targets and scenarios use
+// a "file" field relative to apps/api, including scenarios under ../web.
+const touchesMutationMatrix = (files: readonly string[]): boolean => {
+  if (
+    files.some(
+      (file) =>
+        file.endsWith("-mutation-matrix.json") ||
+        file.startsWith("apps/api/scripts/chat-mutation-matrix.") ||
+        file === "packages/scripts/src/chat-matrix-scenarios.ts" ||
+        file === "apps/api/src/tests/helpers/chat-oracles.ts",
+    )
+  ) {
+    return true;
+  }
+  const targets = new Set<string>();
+  const matrices = new Bun.Glob("apps/api/scripts/*-mutation-matrix.json");
+  const root = path.resolve(import.meta.dir, "..");
+  for (const matrix of matrices.scanSync({ cwd: root })) {
+    JSON.parse(
+      readFileSync(path.join(root, matrix), "utf-8"),
+      (key, value: unknown) => {
+        if (key === "file" && typeof value === "string") {
+          targets.add(path.posix.join("apps/api", value));
+        }
+        return value;
+      },
+    );
+  }
+  return files.some((file) => targets.has(file));
+};
+
+const pathGuardSteps = (normalized: readonly string[]): FastPreflightStep[] => {
+  const steps: FastPreflightStep[] = [];
+  if (
+    normalized.some(isAgentInstruction) ||
+    normalized.some(
+      (file) =>
+        /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$/u.test(file) ||
+        file.startsWith("scripts/check-instruction-enforcement.") ||
+        file === "scripts/instruction-enforcement-ledger.json",
+    )
+  ) {
+    steps.push({
+      id: "instruction-enforcement",
+      name: "Instruction enforcement",
+      command: [
+        "bun",
+        "--preload",
+        "./scripts/offline-network-preload.ts",
+        "scripts/check-instruction-enforcement.ts",
+        "--check",
+      ],
+    });
+  }
+
+  if (touchesMutationMatrix(normalized)) {
+    steps.push({
+      id: "chat-mutation-targets",
+      name: "Chat mutation targets",
+      command: ["bun", "apps/api/scripts/chat-mutation-matrix.ts", "--check"],
+    });
+  }
+
+  if (
+    normalized.some(
+      (file) =>
+        file.startsWith(".github/workflows/") ||
+        file.startsWith(".github/actions/") ||
+        file === ".github/ci-event-policy.json" ||
+        file.startsWith("scripts/check-ci-event-policy."),
+    )
+  ) {
+    steps.push({
+      id: "ci-event-policy",
+      name: "Verify CI job event policies",
+      command: ["bun", "scripts/check-ci-event-policy.ts"],
+    });
+  }
+
+  if (
+    normalized.some(isManifestOrLock) ||
+    normalized.some(
+      (file) =>
+        file.endsWith(".css") ||
+        /^packages\/.+\.[jt]sx?$/u.test(file) ||
+        file.startsWith("scripts/check-tailwind-sources."),
+    )
+  ) {
+    steps.push({
+      id: "tailwind-sources",
+      name: "Tailwind sources",
+      command: ["bun", "run", "check:tailwind-sources"],
+    });
+  }
+
+  // Removing a transitive import can leave a stale exemption far from a route.
+  if (
+    normalized.some(
+      (file) =>
+        file.startsWith("apps/api/src/") ||
+        file === "scripts/projection-totality.allowlist.json" ||
+        file.startsWith("scripts/check-projection-totality."),
+    )
+  ) {
+    steps.push({
+      id: "projection-totality",
+      name: "Projection totality",
+      command: ["bun", "run", "check:projection-totality"],
+    });
+  }
+
+  return steps;
+};
 
 export const planFastPreflightSteps = (
   changedFiles: readonly string[],
@@ -101,6 +392,8 @@ export const planFastPreflightSteps = (
       !file.startsWith(OXLINT_FIXTURES_DIR) &&
       !(missingFiles?.has(file) ?? false),
   );
+  // The scan reports product code only; a changed test cannot add a finding.
+  const productFiles = tsFiles.filter((file) => !TEST_FILE_RE.test(file));
   if (tsFiles.length > 0) {
     steps.push({
       id: "bun-lint-type-aware",
@@ -112,7 +405,15 @@ export const planFastPreflightSteps = (
         "--no-error-on-unmatched-pattern",
         ...tsFiles,
       ],
+      // Named here because the web leg has no Result step to name it.
+      ...(productFiles.some((file) => ownsCodeCheckPath(file, "web"))
+        ? { unseen: "Result consumption in the web leg" }
+        : {}),
     });
+  }
+
+  for (const item of resultConsumptionSteps(productFiles, base)) {
+    steps.push(item);
   }
 
   // Install-free CI runs this planner, so the script owns the precise filter.
@@ -127,12 +428,7 @@ export const planFastPreflightSteps = (
     });
   }
 
-  const hasManifestOrLockChange = normalized.some(
-    (file) =>
-      file === "bun.lock" ||
-      file === "package.json" ||
-      file.endsWith("/package.json"),
-  );
+  const hasManifestOrLockChange = normalized.some(isManifestOrLock);
   if (hasManifestOrLockChange) {
     steps.push(
       {
@@ -211,20 +507,11 @@ export const planFastPreflightSteps = (
     });
   }
 
-  if (normalized.includes("scripts/design-lint-baseline.json")) {
-    steps.push({
-      id: "design-lint-baseline",
-      name: "design lint baseline check",
-      command: ["bun", "scripts/design-lint-baseline.ts", "--check"],
-    });
+  for (const item of ledgerSteps(normalized)) {
+    steps.push(item);
   }
 
-  const hasAgentInstructionChange = normalized.some(
-    (file) =>
-      file.startsWith(".agents/") ||
-      file.startsWith(".ai/") ||
-      file.startsWith(".claude/"),
-  );
+  const hasAgentInstructionChange = normalized.some(isAgentInstruction);
   const hasMovedOrDeletedSrcFile =
     deletedOrRenamedFiles !== undefined &&
     [...deletedOrRenamedFiles].some((file) => isSrcPath(normalizePath(file)));
@@ -234,6 +521,10 @@ export const planFastPreflightSteps = (
       name: "instruction references check",
       command: ["bun", "scripts/check-instruction-references.ts", "--check"],
     });
+  }
+
+  for (const item of pathGuardSteps(normalized)) {
+    steps.push(item);
   }
 
   const hasOwnershipChange = normalized.some(
@@ -249,21 +540,7 @@ export const planFastPreflightSteps = (
     });
   }
 
-  if (
-    normalized.some(
-      (file) =>
-        file === "docs/capability-coverage.md" ||
-        file === "apps/web/e2e/core/workflows.ts" ||
-        file === "packages/scripts/src/chat-matrix-scenarios.ts" ||
-        file.endsWith("-mutation-matrix.json") ||
-        file.startsWith("apps/api/src/handlers/") ||
-        file.startsWith("apps/api/src/lib/") ||
-        file.startsWith("apps/api/src/tests/workflows/") ||
-        file === "apps/api/src/tests/helpers/write-workflow.ts" ||
-        file.startsWith("scripts/workflow-evidence") ||
-        file === "scripts/guard-rollouts/workflow-evidence.json",
-    )
-  ) {
+  if (normalized.some(isWorkflowEvidenceInput)) {
     steps.push({
       id: "workflow-evidence",
       name: "Workflow evidence",
@@ -291,9 +568,103 @@ export const planFastPreflightSteps = (
       command: ["bun", "scripts/ratchet.ts", "--check"],
       env: { RATCHET_BASE_REF: base },
     });
+  } else if (normalized.some((file) => RATCHET_SOURCE_RE.test(file))) {
+    steps.push({
+      id: "ratchet-changed-files",
+      name: "ratchet check (changed files)",
+      command: ["bun", "scripts/ratchet.ts", "--check", "--changed"],
+      env: { RATCHET_BASE_REF: base },
+      unseen: "metrics that read the whole tree",
+    });
   }
 
   return steps;
+};
+
+/** The shell files scripts/ci/check-sources.sh gives to shfmt. */
+const isShellSource = (file: string): boolean =>
+  file.endsWith(".sh") || file === "apps/api/docker/collab";
+
+const SOURCE_TOOLS_FILE = "scripts/ci/source-tools.sh";
+
+/** The shfmt release CI installs. */
+export const readCiShfmtVersion = (repo: string): string => {
+  const version =
+    /mvdan\/sh\/releases\/download\/v(?<version>[\d.]+)\/shfmt_/u.exec(
+      readFileSync(path.join(repo, SOURCE_TOOLS_FILE), "utf-8"),
+    )?.groups?.["version"];
+  if (version === undefined) {
+    throw new VerifyError(`${SOURCE_TOOLS_FILE} names no shfmt release`);
+  }
+  return version;
+};
+
+/** The version of the shfmt on this machine; null without a working one. */
+export const readLocalShfmtVersion = (): string | null => {
+  const command = Bun.which("shfmt");
+  if (command === null) {
+    return null;
+  }
+  const result = Bun.spawnSync([command, "--version"], { stderr: "ignore" });
+  const version = result.stdout.toString().trim().replace(/^v/u, "");
+  return result.exitCode === 0 && version !== "" ? version : null;
+};
+
+export type ShellFormatPlan = {
+  steps: FastPreflightStep[];
+  gaps: string[];
+};
+
+/**
+ * The format of the changed shell files. Another shfmt release may format
+ * differently, so only the one CI installs gives a verdict; without it the
+ * run names the gap and installs nothing.
+ */
+export const planShellFormat = ({
+  changedFiles,
+  missingFiles,
+  readCiVersion,
+  readLocalVersion,
+}: {
+  changedFiles: readonly string[];
+  missingFiles?: ReadonlySet<string> | undefined;
+  readCiVersion: () => string;
+  readLocalVersion: () => string | null;
+}): ShellFormatPlan => {
+  const files = changedFiles
+    .map(normalizePath)
+    .filter((file) => isShellSource(file) && missingFiles?.has(file) !== true);
+  if (files.length === 0) {
+    return { steps: [], gaps: [] };
+  }
+  const wanted = readCiVersion();
+  const found = readLocalVersion();
+  if (found !== wanted) {
+    return {
+      steps: [],
+      gaps: [
+        `lint and format of ${files.length} shell file(s): this needs shfmt ${wanted}, ${found === null ? "none is installed" : `found ${found}`}`,
+      ],
+    };
+  }
+  return {
+    steps: [
+      {
+        id: "shell-format",
+        name: "shell format (shfmt)",
+        command: [
+          "shfmt",
+          "-i",
+          "2",
+          "-ci",
+          "-d",
+          ...files.map((file) => `./${file}`),
+        ],
+        unseen: "ShellCheck of the shell files",
+      },
+    ],
+    gaps: [],
+  };
 };
 
 const runGit = (repo: string, args: readonly string[]): string => {
@@ -463,15 +834,26 @@ const uncheckedLines = (unchecked: readonly string[]): string[] =>
         `verify --fast: not checked here: ${unchecked.join(", ")}: run bun run verify`,
       ];
 
+/** One line per gap, so a short run is not taken for the full check. */
+const unseenLines = (
+  steps: readonly FastPreflightStep[],
+  gaps: readonly string[],
+): string[] =>
+  [...new Set([...steps.flatMap(({ unseen }) => unseen ?? []), ...gaps])].map(
+    (unseen) => `verify --fast: not seen here, only in CI: ${unseen}`,
+  );
+
 export const formatFastPreflightPlan = (
   steps: readonly FastPreflightStep[],
   unchecked: readonly string[],
+  gaps: readonly string[] = [],
 ): string[] => {
-  if (steps.length === 0 && unchecked.length === 0) {
+  if (steps.length === 0 && unchecked.length === 0 && gaps.length === 0) {
     return ["verify --fast: no checks needed for current diff"];
   }
   return [
     ...steps.map((step) => `fast: ${step.name} — ${step.command.join(" ")}`),
+    ...unseenLines(steps, gaps),
     ...uncheckedLines(unchecked),
   ];
 };
@@ -526,28 +908,46 @@ const DEFAULT_FAST_PREFLIGHT_IO: FastPreflightIO = {
 };
 
 type FastPreflightRun = {
+  repo?: string;
   steps: readonly FastPreflightStep[];
-  /** Affected generated families; the last line names them, pass or fail. */
+  /** Affected generated families, listed before any failed-step summary. */
   unchecked: readonly string[];
+  /** Checks this machine cannot run; named with the gaps of the short ones. */
+  gaps?: readonly string[];
   run: FastPreflightRunner;
   concurrency: number;
   io?: FastPreflightIO;
 };
 
 export const runFastPreflightSteps = async ({
+  repo = path.resolve(import.meta.dir, ".."),
   steps,
   unchecked,
+  gaps = [],
   run,
   concurrency,
   io = DEFAULT_FAST_PREFLIGHT_IO,
 }: FastPreflightRun): Promise<number> => {
+  if (
+    steps.some((step) => step.id === "projection-totality") &&
+    CI_GENERATED_OUTPUTS.capabilityRuntime.some(
+      (file) => !existsSync(path.join(repo, file)),
+    )
+  ) {
+    io.log(
+      "verify --fast: generated files are missing, so projection totality sees fewer imports here; run bun run generate",
+    );
+  }
   const logUnchecked = () => {
-    for (const line of uncheckedLines(unchecked)) {
+    for (const line of [
+      ...unseenLines(steps, gaps),
+      ...uncheckedLines(unchecked),
+    ]) {
       io.log(line);
     }
   };
   if (steps.length === 0) {
-    if (unchecked.length === 0) {
+    if (unchecked.length === 0 && gaps.length === 0) {
       io.log("verify --fast: no checks needed for current diff (0.00s)");
     }
     logUnchecked();
@@ -559,6 +959,9 @@ export const runFastPreflightSteps = async ({
   const results = Array.from<FastPreflightStepResult | undefined>({
     length: steps.length,
   });
+  const ended = new Map(
+    steps.map((step) => [step.id, Promise.withResolvers<undefined>()]),
+  );
   let nextIndex = 0;
 
   const worker = async (): Promise<void> => {
@@ -569,8 +972,16 @@ export const runFastPreflightSteps = async ({
       if (step === undefined) {
         return;
       }
+      // Steps start in order, so an earlier step is already running or done.
+      const earlier = new Set(steps.slice(0, index).map(({ id }) => id));
+      for (const id of step.after ?? []) {
+        if (earlier.has(id)) {
+          await ended.get(id)?.promise;
+        }
+      }
       const result = await run(step);
       results[index] = result;
+      ended.get(step.id)?.resolve(undefined);
       const badge = result.exitCode === 0 ? "ok" : `FAIL(${result.exitCode})`;
       io.log(
         `verify --fast: [${badge} ${formatSeconds(result.elapsedMs)}] ${step.name}`,
@@ -616,5 +1027,21 @@ export const runFastPreflightSteps = async ({
     }
   }
   logUnchecked();
+  // Worker logs retain this bounded list of plan IDs, never step output.
+  let failedIds = "";
+  for (const { step } of failures) {
+    const { id } = step;
+    if (!/^[a-z0-9-]+$/u.test(id)) {
+      continue;
+    }
+    const next = failedIds === "" ? id : `${failedIds},${id}`;
+    if (next.length > 200) {
+      break;
+    }
+    failedIds = next;
+  }
+  if (failedIds !== "") {
+    io.log(`verify --fast: failed-steps=${failedIds}`);
+  }
   return failures.length > 0 ? 1 : 0;
 };

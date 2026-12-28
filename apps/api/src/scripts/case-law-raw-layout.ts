@@ -78,7 +78,7 @@ const pageLimit = flagInteger({ fallback: 500, name: "page", usage: USAGE });
 
 const { ingestionDb } = apply
   ? await enterCaseLawMaintenanceLane()
-  : await openCaseLawReadOnlySession();
+  : await openCaseLawReadOnlySession({ reads: "paged" });
 await refreshS3();
 
 const sourceId =

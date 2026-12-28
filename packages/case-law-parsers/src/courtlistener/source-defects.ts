@@ -4,18 +4,82 @@ import { panic } from "better-result";
 
 import type { ValidationResult } from "@stll/case-law-parsers/validate-ast";
 
-import { conservesText } from "./blocks";
+import { conservesText, publishedBlockText } from "./blocks";
 import { markupResidueMatchesIn } from "./markup-residue";
 import type { ParsedOpinionText } from "./outcome";
 
-/** Literal markup on the publisher's text axis, preserved without another decode. */
+/** Traits of the published text, kept as published without another decode. */
 export type PublishedTextDefect = {
   readonly type:
     | "entity-reference"
+    | "letter-spaced"
     | "literal-tag"
     | "repeated-glyph"
     | "malformed-identifier";
   readonly anchorId: string;
+};
+
+/** A shorter block may be a list of initials. */
+const LETTER_SPACED_WORDS = 20;
+/** Share of one-letter words; ordinary prose holds about one in thirty. */
+const LETTER_SPACED_SHARE = 0.3;
+/**
+ * One-letter words in a row that ordinary text does not reach: "Plan A v B"
+ * has three, a table of Y and N two in a line.
+ */
+const LETTERS_APART = 4;
+/** Bare: "N. L. R. B." is a name, and a list of citations is full of them. */
+const SINGLE_LETTER = /^\p{L}$/u;
+
+/** The most one-letter words that stand in a row. */
+const longestRunOfLetters = (words: readonly string[]): number => {
+  let [longest, run] = [0, 0];
+  for (const word of words) {
+    run = SINGLE_LETTER.test(word) ? run + 1 : 0;
+    longest = Math.max(longest, run);
+  }
+  return longest;
+};
+
+const lettersIn = (text: string) => text.replace(/\s/gu, "").length;
+
+/**
+ * Blocks the publisher prints as "t h e  c o u r t". Where one word ends and
+ * the next begins is lost, so the text is kept as read and marked. Each block
+ * answers for itself: a spaced heading or quotation marks no other. A block
+ * may hold the letters closed up, so the spaces are read off its stretch of
+ * the source, which prints the same letters in the same order.
+ */
+const letterSpacedDefects = (
+  text: ParsedOpinionText,
+): PublishedTextDefect[] => {
+  const source = text.validationParagraphs.join("\n");
+  const words = source.match(/\S+/gu) ?? [];
+  if (
+    longestRunOfLetters(words) < LETTERS_APART ||
+    !conservesText(source, text.units)
+  ) {
+    return [];
+  }
+  const defects: PublishedTextDefect[] = [];
+  let [at, read, due] = [0, 0, 0];
+  for (const block of text.units.flatMap(({ blocks }) => [...blocks])) {
+    due += lettersIn(publishedBlockText(block));
+    const from = at;
+    for (; read < due && at < words.length; at += 1) {
+      read += words[at]?.length ?? 0;
+    }
+    const own = words.slice(from, at);
+    const single = own.filter((word) => SINGLE_LETTER.test(word)).length;
+    if (
+      own.length >= LETTER_SPACED_WORDS &&
+      single >= own.length * LETTER_SPACED_SHARE &&
+      longestRunOfLetters(own) >= LETTERS_APART
+    ) {
+      defects.push({ type: "letter-spaced", anchorId: block.anchorId });
+    }
+  }
+  return defects;
 };
 
 /** Null means parser failure or actual unsupported markup, rather than a faithful literal. */
@@ -24,7 +88,7 @@ export const publishedTextDefects = (
   validation: ValidationResult,
 ): PublishedTextDefect[] | null => {
   if (validation.ok) {
-    return [];
+    return letterSpacedDefects(text);
   }
   if (
     validation.issues.some(
@@ -99,5 +163,5 @@ export const publishedTextDefects = (
       defects.push({ type, anchorId });
     }
   }
-  return defects;
+  return [...defects, ...letterSpacedDefects(text)];
 };

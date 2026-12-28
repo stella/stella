@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { describe, expect, onTestFinished, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { CompareResult } from "@stll/folio-core";
@@ -10,7 +10,6 @@ import type {
 } from "@/api/handlers/documents/compare";
 import { toSafeId } from "@/api/lib/branded-types";
 import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
-import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import {
   COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION,
@@ -24,7 +23,8 @@ import type {
   FileComparisonRunOutcome,
 } from "@/api/mcp/file-comparison-run";
 import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
-import { notFoundResult } from "@/api/mcp/tool-utils";
+import { boundaryInputSchema } from "@/api/mcp/opaque-cursor-markers";
+import { notFoundResult, wordToolResponse } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -139,14 +139,20 @@ const createHarness = ({
     context,
     ranUploads,
     download: async (args: Record<string, unknown>) =>
-      await handleCompareDocumentsDownloadTool(
-        { args, context },
-        { compare, runFileComparison },
+      wordToolResponse(
+        await handleCompareDocumentsDownloadTool(
+          { args, context },
+          { compare, runFileComparison },
+        ),
+        boundaryInputSchema(COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION),
       ),
     run: async (args: Record<string, unknown>) =>
-      await handleCompareDocumentsTool(
-        { args, context },
-        { compare, runFileComparison },
+      wordToolResponse(
+        await handleCompareDocumentsTool(
+          { args, context },
+          { compare, runFileComparison },
+        ),
+        boundaryInputSchema(COMPARE_DOCUMENTS_TOOL_DEFINITION),
       ),
   };
 };
@@ -163,11 +169,9 @@ const versionsArgs = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+type CompareHarness = ReturnType<typeof createHarness>;
 type CompareToolResult = Awaited<
-  ReturnType<
-    | typeof handleCompareDocumentsTool
-    | typeof handleCompareDocumentsDownloadTool
-  >
+  ReturnType<CompareHarness["download" | "run"]>
 >;
 
 const errorOf = (result: CompareToolResult) => {
@@ -597,8 +601,6 @@ describe("compare_documents uploads source", () => {
 
   // timeout: both text pages launch an isolated DOCX parser.
   test("pages uploaded comparison text through the delivered redline", async () => {
-    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
-    onTestFinished(() => resetWorkAdmissionForTesting());
     const first = "a".repeat(20_000);
     const rest = "Revised term.";
     const bytes = await minimalDocx(

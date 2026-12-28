@@ -103,6 +103,24 @@ const detectors = (
   ...overrides,
 });
 
+test("one plan asks the disk about a path once or twice, however often it is imported", () => {
+  const run = Bun.spawnSync(
+    [
+      process.execPath,
+      nodePath.join(import.meta.dir, "__fixtures__/count-plan-file-lookups.ts"),
+    ],
+    { cwd: nodePath.resolve(import.meta.dir, ".."), stderr: "pipe" },
+  );
+  expect(run.exitCode, run.stderr.toString()).toBe(0);
+  const { paths, lookups } = v.parse(
+    v.object({ paths: v.number(), lookups: v.number() }),
+    JSON.parse(run.stdout.toString().trim().split("\n").at(-1) ?? ""),
+  );
+  // The whole import graph of the API, not an early return.
+  expect(paths).toBeGreaterThan(1000);
+  expect(lookups).toBeLessThan(2 * paths);
+});
+
 test("pull requests and merge groups fail closed when package detection is unavailable or malformed", () => {
   for (const eventName of ["pull_request", "merge_group"]) {
     for (const { packageChecks, expected } of [
@@ -886,7 +904,7 @@ test("everything the API image is built from requires the API image smoke", () =
     "packages/template-packs/src/catalogue.ts",
     "patches/some-package@1.0.0.patch",
     "apps/web/package.json",
-    "apps/landing/public/fonts/CabinetGrotesk-Regular.otf",
+    "apps/landing/public/fonts/DMSans-Light.ttf",
     "docker/postgres/init.sql",
     "docker/postgres/prod-parity.conf",
     "docker/postgres/server.conf",
@@ -920,7 +938,7 @@ test("paths outside the API image do not schedule its smoke", () => {
   for (const file of [
     "apps/web/src/routes/index.tsx",
     "apps/landing/src/pages/index.astro",
-    "apps/landing/public/fonts/CabinetGrotesk-Bold.otf",
+    "apps/landing/public/fonts/DMSans-Bold.ttf",
     "apps/desktop/src-tauri/src/main.rs",
     "docker/postgres/README.md",
     "scripts/ci-plan.test.ts",
@@ -1853,4 +1871,31 @@ test("package notes retain source selection when a reader cannot resolve", () =>
   expect(scope.package_checks_required).toBe("true");
   expect(scope.ci_browser_scope_required).toBe("true");
   expect(scope.mobile_build_required).toBe("true");
+});
+
+test.each([
+  ["apps/mobile/modules/document-files/android/build.gradle", "true"],
+  ["apps/mobile/modules/keyboard-dictation/android/build.gradle", "true"],
+  [
+    "apps/mobile/modules/keyboard-dictation/android/src/main/java/app/stll/keyboarddictation/KeyboardCapture.kt",
+    "true",
+  ],
+  [
+    "apps/mobile/modules/keyboard-dictation/android/src/test/java/app/stll/keyboarddictation/KeyboardCaptureTest.kt",
+    "true",
+  ],
+  ["apps/mobile/scripts/configure-android.sh", "true"],
+  ["apps/mobile/scripts/test-android-keyboard.sh", "true"],
+  ["apps/mobile/src/i18n/langs/en.json", "true"],
+  ["apps/mobile/package.json", "true"],
+  ["apps/mobile/src/architecture.test.ts", "false"],
+  ["bun.lock", "false"],
+  ["packages/ui/src/index.ts", "false"],
+])("%s configures the Android project: %s", (changedFile, configured) => {
+  const scope = computeChangedFileScope(
+    { ...detectorInput("pull_request"), changedFiles: [changedFile] },
+    detectors({}),
+  );
+  expect(scope.mobile_build_required).toBe("true");
+  expect(scope.android_configure_required).toBe(configured);
 });

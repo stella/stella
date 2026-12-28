@@ -8,7 +8,11 @@ import type {
 } from "@stll/anonymize-wasm";
 import { assertProperty } from "@stll/property-testing";
 
-import { runChatAnonPipeline } from "./index";
+import {
+  DEFAULT_CHAT_ANON_ENTITY_LABELS,
+  runChatAnonPipeline,
+  toChatAnonEntityLabel,
+} from "./index";
 import type { ChatAnonRuntime } from "./index";
 
 /**
@@ -460,5 +464,71 @@ describe("chat redaction placeholder stability", () => {
       ),
       { numRuns: 300 },
     );
+  });
+});
+
+describe("listed terms and their labels", () => {
+  test("every listed term reaches the engine under a configured label", async () => {
+    await assertProperty(
+      "every listed term reaches the engine under a configured label",
+      fc.asyncProperty(
+        fc.array(
+          fc.oneof(
+            fc.constantFrom(...DEFAULT_CHAT_ANON_ENTITY_LABELS),
+            fc.string({ maxLength: 16, unit: "grapheme" }),
+          ),
+          { minLength: 1, maxLength: 5 },
+        ),
+        async (labels) => {
+          const base = buildOffsetRuntime([]);
+          const handedOver: string[] = [];
+          await runChatAnonPipeline({
+            runtime: {
+              ...base,
+              createNativePipelineFromConfig: async ({
+                config,
+                gazetteerEntries = [],
+              }) => {
+                for (const { canonical, label } of gazetteerEntries) {
+                  if (config.labels.includes(label)) {
+                    handedOver.push(canonical);
+                  }
+                }
+                return await base.createNativePipelineFromConfig();
+              },
+            } satisfies ChatAnonRuntime<
+              undefined,
+              ReturnType<typeof base.createPipelineContext>,
+              Awaited<ReturnType<typeof base.createNativePipelineFromConfig>>
+            >,
+            dictionaries,
+            text: "abc",
+            workspaceId: "ws",
+            gazetteerEntries: labels.map((label, index) => ({
+              id: String(index),
+              canonical: `term ${String(index)}`,
+              label,
+              variants: [],
+              workspaceId: "ws",
+              createdAt: 0,
+              source: "manual",
+            })),
+          });
+          expect(handedOver).toEqual(
+            labels.map((_, index) => `term ${String(index)}`),
+          );
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  test("a known label is kept in any case; any other becomes the generic one", () => {
+    for (const label of DEFAULT_CHAT_ANON_ENTITY_LABELS) {
+      expect(toChatAnonEntityLabel(` ${label.toUpperCase()} `)).toBe(label);
+    }
+    for (const label of ["", "miscellaneous", "client"]) {
+      expect(toChatAnonEntityLabel(label)).toBe("misc");
+    }
   });
 });

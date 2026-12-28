@@ -20,6 +20,7 @@ import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { FolioScrollEventDetail } from "@/lib/folio-scroll-event";
 
 import type { OriginalDocxHostProps } from "./original-docx-host";
@@ -1028,7 +1029,7 @@ test("a rejected review restores the claim and attention queue and surfaces the 
     ),
   );
   await waitFor(() =>
-    expect(screen.getByText(messages.avt.save.failed)).toBeTruthy(),
+    expect(screen.getByText(messages.common.notSaved)).toBeTruthy(),
   );
   expect(screen.getByText("0/3")).toBeTruthy();
   expect(
@@ -1038,9 +1039,9 @@ test("a rejected review restores the claim and attention queue and surfaces the 
   ).toBeNull();
   expect(runText(claimButton(2))).not.toContain("reviewed");
   expect(
-    screen
-      .getByRole("button", { name: messages.avt.confirm.verdict })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      screen.getByRole("button", { name: messages.avt.confirm.verdict }),
+    ),
   ).toBe(false);
 });
 
@@ -1773,6 +1774,7 @@ const listFact = (suffix: number, name: string): ListItem => ({
   position: `a${String(suffix)}`,
   description: null,
   reviewStatus: "unreviewed",
+  verified: null,
   createdAt: "2026-10-01T12:00:00Z",
   updatedAt: "2026-10-01T12:00:00Z",
   customFields: [],
@@ -2194,9 +2196,7 @@ test("an addition that failed midway finishes as first submitted, its fields hel
   expect(currentVersionId).not.toBe(versionId);
   await waitFor(() =>
     expect(
-      within(sheet)
-        .getByLabelText(messages.common.fact)
-        .hasAttribute("disabled"),
+      isDisabledControl(within(sheet).getByLabelText(messages.common.fact)),
     ).toBe(true),
   );
   // Leaving for another claim and coming back keeps the started fact.
@@ -2350,9 +2350,7 @@ test("an addition whose create answer was lost replays that create on retry, eve
   // The panel that sent the create goes away before the retry.
   await waitFor(() =>
     expect(
-      within(sheet)
-        .getByLabelText(messages.common.fact)
-        .hasAttribute("disabled"),
+      isDisabledControl(within(sheet).getByLabelText(messages.common.fact)),
     ).toBe(true),
   );
   fireEvent.click(
@@ -2640,7 +2638,7 @@ test("re-check all sends each out-of-date claim with its own key, shows progress
     ),
   );
   expect(ownRecheck().getAttribute("aria-disabled")).toBeNull();
-  expect(ownRecheck().hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(ownRecheck())).toBe(false);
 
   answers.push(
     Response.json({
@@ -2829,8 +2827,7 @@ test("a claim's re-check buttons share one pending re-check", async () => {
     expect(
       buttons().every(
         (button) =>
-          button.hasAttribute("disabled") ||
-          button.getAttribute("aria-disabled") === "true" ||
+          isDisabledControl(button) ||
           button.getAttribute("aria-busy") === "true",
       ),
     ).toBe(true),
@@ -2883,7 +2880,7 @@ test("a rejected note stays editable and a late retry only acknowledges the subm
   fireEvent.change(input, { target: { value: note } });
   answers.push(Response.json({ message: "Unavailable" }, { status: 500 }));
   submit();
-  await screen.findByText(messages.avt.save.failed);
+  await screen.findByText(messages.common.notSaved);
   expect(screen.queryByDisplayValue(note) === input).toBe(true);
   const retry = Promise.withResolvers<Response>();
   answers.push(retry.promise);
@@ -2939,7 +2936,7 @@ test("a rejected governing reason remains available for an unchanged retry", asy
   const label = messages.avt.reason.govern;
   answers.push(Response.json({ message: "Unavailable" }, { status: 500 }));
   giveReason(label, reason);
-  await screen.findByText(messages.avt.save.failed);
+  await screen.findByText(messages.common.notSaved);
   expect(screen.queryByDisplayValue(reason) !== null).toBe(true);
   const resolution = { kind: "governed", factEntityId: factId(5) };
   answers.push(

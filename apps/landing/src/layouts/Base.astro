@@ -245,7 +245,6 @@ const structuredData = {
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 
     {/* Fonts: self-hosted, no external requests */}
-    <link rel="preload" href="/fonts/CabinetGrotesk-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
 
     {/*
@@ -339,14 +338,7 @@ const structuredData = {
     />
 
     <style is:global>
-      /* Cabinet Grotesk — display headings */
-      @font-face {
-        font-family: "Cabinet Grotesk";
-        src: url("/fonts/CabinetGrotesk-Variable.woff2") format("woff2-variations");
-        font-weight: 100 900;
-        font-display: swap;
-      }
-      /* DM Sans — body text (latin) */
+      /* DM Sans (latin) */
       @font-face {
         font-family: "DM Sans";
         src: url("/fonts/dm-sans-latin-wght-normal.woff2") format("woff2");
@@ -354,7 +346,7 @@ const structuredData = {
         font-display: swap;
         unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
       }
-      /* DM Sans — body text (latin-ext: Czech, Polish, etc.) */
+      /* DM Sans (latin-ext: Czech, Polish, etc.) */
       @font-face {
         font-family: "DM Sans";
         src: url("/fonts/dm-sans-latin-ext-wght-normal.woff2") format("woff2");
@@ -387,10 +379,6 @@ const structuredData = {
           "liga" 1,
           "calt" 1;
         text-rendering: optimizeLegibility;
-      }
-
-      .font-display {
-        letter-spacing: -0.02em;
       }
 
       .tabular-nums {

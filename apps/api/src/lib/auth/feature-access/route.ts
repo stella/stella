@@ -6,8 +6,10 @@ import { status } from "@/api/http/status";
 import {
   AUTH_REJECTION_BODY,
   authUnavailableAnswer,
+  refuseSession,
   resolveRequestAuth,
 } from "@/api/lib/auth";
+import { refusePageMember } from "@/api/lib/auth/page-member";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureId } from "@/api/lib/feature-access/registry";
 
@@ -44,10 +46,22 @@ export const featureAccessGate = (
       if (authorization.statusCode === 500) {
         return toResponse(authUnavailableAnswer(authorization.cause), ctx.set);
       }
-      // An access token the resolver challenged (expired, or without this
-      // route's scope) hears the challenge, so its client can refresh or ask
-      // for the scope again; it already proved it is a client of this
-      // server. Every other refusal still answers like an absent route.
+      // A browser whose session ended hears so and signs in again, or sends
+      // the request again if the session was replaced meanwhile. A page that
+      // shows another member hears that. An access token the resolver
+      // challenged (expired, or without this route's scope) hears the
+      // challenge, so its client can refresh or ask for the scope again. All
+      // of them proved they are clients of this server.
+      // Every other refusal still answers like an absent route.
+      if (
+        authorization.statusCode === 401 &&
+        authorization.refused === "ended_session"
+      ) {
+        return toResponse(refuseSession(ctx.set.headers), ctx.set);
+      }
+      if (authorization.statusCode === 412) {
+        return toResponse(refusePageMember(ctx), ctx.set);
+      }
       if (bearerChallenge(ctx.set.headers)) {
         return toResponse(
           authorization.statusCode === 401

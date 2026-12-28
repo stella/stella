@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
-  documentReviewPartiesOptions,
+  documentReviewCachedPartiesOptions,
   documentReviewRunsOptions,
 } from "@/components/ai-suggestions/document-review-queries";
 import { readDocxDocument } from "@/components/docx/docx-document-cache";
@@ -53,6 +53,8 @@ export const Route = createFileRoute(
     // Folio block to land on in a DOCX (report citation links). Consumed once
     // on mount through the inspector's pending block scroll.
     block: v.optional(v.string()),
+    // The comment a mention e-mail opens in a DOCX, by its `documentCommentKey`.
+    comment: v.optional(v.string()),
     panel: v.optional(v.picklist(["versions"])),
     editing: optionalFlagSearchSchema,
     // Which pane reads the document review. Absent is the default
@@ -196,14 +198,11 @@ export const Route = createFileRoute(
       detached(
         prefetchRouteQuery(
           context.queryClient,
-          documentReviewPartiesOptions(
-            {
-              workspaceId: params.workspaceId,
-              entityId: deps.entity,
-              fileFieldId: deps.field,
-            },
-            "cached",
-          ),
+          documentReviewCachedPartiesOptions({
+            workspaceId: params.workspaceId,
+            entityId: deps.entity,
+            fileFieldId: deps.field,
+          }),
           (error: unknown) => {
             getAnalytics().captureError(error, {
               fingerprintKey:

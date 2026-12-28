@@ -35,10 +35,13 @@ test("contact currency and payment terms retain their bounds when updated or cle
     paymentTermDays: CONTACT_WRITE_LIMITS.paymentTermDaysMax,
   };
   const create = { type: "person", displayName: "Ada" };
+  const update = { expectedUpdatedAt: "2026-01-01T00:00:00.000Z" };
   expect(
     v.parse(contactCreateFieldsSchema, { ...create, ...limits }),
   ).toMatchObject(limits);
-  expect(v.parse(updateContactBodySchema, limits)).toEqual(limits);
+  expect(
+    v.parse(updateContactBodySchema, { ...update, ...limits }),
+  ).toMatchObject(limits);
   for (const patch of [
     { currency: "CZ" },
     { currency: "CZKK" },
@@ -48,10 +51,14 @@ test("contact currency and payment terms retain their bounds when updated or cle
     expect(v.is(contactCreateFieldsSchema, { ...create, ...patch })).toBe(
       false,
     );
-    expect(v.is(updateContactBodySchema, patch)).toBe(false);
+    expect(v.is(updateContactBodySchema, { ...update, ...patch })).toBe(false);
   }
   expect(
-    v.is(updateContactBodySchema, { currency: null, paymentTermDays: null }),
+    v.is(updateContactBodySchema, {
+      ...update,
+      currency: null,
+      paymentTermDays: null,
+    }),
   ).toBe(true);
 });
 

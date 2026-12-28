@@ -1,19 +1,12 @@
-import { useState } from "react";
-
 import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
-import { usePermissions } from "@/hooks/use-permissions";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 
-import {
-  AdvanceDeductionDialog,
-  type DeductionDetail,
-} from "./advance-deduction-dialog";
 import { InvoiceStatusBadge } from "./invoice-status-badge";
 
 type BoundedRows<Row> =
@@ -35,7 +28,7 @@ type DeductibleAdvance = {
   deductibleAmount: number;
 };
 
-type DeductingInvoice = {
+export type DeductingInvoice = {
   id: string;
   status: InvoiceStatus;
   documentType: "invoice" | "advance" | "credit_note";
@@ -48,7 +41,7 @@ type DeductingInvoice = {
 };
 
 /** The paid advances a draft final invoice can deduct, or none past the listing cap. */
-const listedAdvances = (listing: BoundedRows<DeductibleAdvance>) => {
+export const listedAdvances = (listing: BoundedRows<DeductibleAdvance>) => {
   switch (listing.type) {
     case "complete":
       return listing.rows;
@@ -60,43 +53,13 @@ const listedAdvances = (listing: BoundedRows<DeductibleAdvance>) => {
   }
 };
 
-/** Opens the advance deductions of a draft final invoice that was never issued. */
-export const DeductAdvanceAction = ({
-  detail,
-  workspaceId,
-}: {
-  detail: DeductionDetail<DeductingInvoice>;
-  workspaceId: string;
-}) => {
-  const { data: invoice } = detail;
-  const t = useTranslations();
-  const [open, setOpen] = useState(false);
-  const canUpdateInvoice = usePermissions({ invoice: ["update"] });
-  const advances = listedAdvances(invoice.deductibleAdvances);
-  if (
-    !canUpdateInvoice ||
-    invoice.status !== "draft" ||
-    invoice.finalizedAt !== null ||
-    invoice.documentType !== "invoice" ||
-    (advances.length === 0 && invoice.advanceDeductions.length === 0)
-  ) {
-    return null;
-  }
-  return (
-    <>
-      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
-        {t("billing.invoices.deduction.deductAdvance")}
-      </Button>
-      <AdvanceDeductionDialog
-        advances={advances}
-        detail={detail}
-        onOpenChange={setOpen}
-        open={open}
-        workspaceId={workspaceId}
-      />
-    </>
-  );
-};
+/** Whether advances can be deducted: from a draft final invoice never issued. */
+export const canDeductAdvance = (invoice: DeductingInvoice) =>
+  invoice.status === "draft" &&
+  invoice.finalizedAt === null &&
+  invoice.documentType === "invoice" &&
+  (listedAdvances(invoice.deductibleAdvances).length > 0 ||
+    invoice.advanceDeductions.length > 0);
 
 /** The advances a final invoice deducts, each linked, and what is still due. */
 export const InvoiceAdvanceDeductionsSection = ({
@@ -117,9 +80,9 @@ export const InvoiceAdvanceDeductionsSection = ({
   }
   return (
     <section className="flex flex-col gap-2 rounded-lg border p-4">
-      <h3 className="text-sm font-medium">
+      <Heading level={3} variant="label">
         {t("billing.invoices.deduction.deductedAdvances")}
-      </h3>
+      </Heading>
       <ul className="flex flex-col divide-y">
         {invoice.advanceDeductions.map((deduction) => (
           <li
@@ -190,9 +153,9 @@ export const AdvanceDeductedBySection = ({
   }
   return (
     <section className="flex flex-col gap-2 rounded-lg border p-4">
-      <h3 className="text-sm font-medium">
+      <Heading level={3} variant="label">
         {t("billing.invoices.deduction.deductedBy")}
-      </h3>
+      </Heading>
       <ul className="flex flex-col divide-y">
         {listing.rows.map((use) => (
           <li

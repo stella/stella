@@ -2,14 +2,10 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import {
-  ActivityIcon,
   BellIcon,
-  ClipboardIcon,
   CpuIcon,
-  DictateIcon,
   InfoIcon,
   SecurityIcon,
-  SignatureIcon,
   SlidersHorizontalIcon,
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
@@ -19,6 +15,7 @@ import { cn } from "@stll/ui/utils";
 
 import { DesktopSidebarFooter } from "../shared/DesktopSidebarFooter";
 import type { SidebarAccount } from "../shared/DesktopSidebarFooter";
+import { FEATURE_ICONS } from "../shared/feature-icons";
 import { accountDisplay, accountStatusTone } from "./account-presentation";
 import type { DesktopAccountState } from "./account-presentation";
 import { isClosingPage } from "./settings-pages";
@@ -87,14 +84,14 @@ export const SettingsSidebar = ({
 
 const PAGE_ICONS = {
   about: InfoIcon,
-  activity: ActivityIcon,
+  activity: FEATURE_ICONS.activity,
   agents: CpuIcon,
-  clipboard: ClipboardIcon,
-  dictation: DictateIcon,
+  clipboard: FEATURE_ICONS.clipboard,
+  dictation: FEATURE_ICONS.dictation,
   general: SlidersHorizontalIcon,
   notifications: BellIcon,
   permissions: SecurityIcon,
-  signing: SignatureIcon,
+  signing: FEATURE_ICONS.signing,
 } as const satisfies Record<SettingsPage, LucideIcon>;
 
 const SidebarPages = ({

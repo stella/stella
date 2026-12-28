@@ -24,12 +24,14 @@ import {
 import type {
   CallerOutcome,
   SessionCaller,
+  SessionRouteAccess,
   ValidateAuthValue,
   WorkspaceCaller,
 } from "@/api/lib/auth";
 import type { HandoffAccessMetadata } from "@/api/lib/auth/handoff-step-up-policy";
 import { workspaceSegmentSchema } from "@/api/lib/custom-schema";
 import { assertValidAggregateMutationDeclaration } from "@/api/lib/db/aggregate-mutation-declaration";
+import type { NoResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 type EndpointConfig = RouteConfig &
   AggregateMutationDisposition & {
@@ -37,6 +39,8 @@ type EndpointConfig = RouteConfig &
     readonly cache?: RouteCachePolicy;
     /** `own`: the endpoint answers CORS itself (an any-origin discovery document). */
     readonly cors?: "own";
+    /** Why this write announces no resource set; an endpoint has no wrapper that would. */
+    readonly realtime?: NoResourceSetUpdates;
   };
 
 type Handler<TContext, TAnswer> = (ctx: TContext) => TAnswer | Promise<TAnswer>;
@@ -99,7 +103,10 @@ const publicEndpoint = <TConfig extends EndpointConfig, TAnswer>(
 });
 
 /** A signed-in account with a live stored session. */
-const sessionEndpoint = <TConfig extends EndpointConfig, TAnswer>(
+const sessionEndpoint = <
+  TConfig extends EndpointConfig & Pick<SessionRouteAccess, "sessionScope">,
+  TAnswer,
+>(
   config: TConfig,
   handler: Handler<RouteContext<TConfig> & SessionCaller, TAnswer>,
 ): EndpointDefinition<TConfig, TAnswer | AccessRefusal> => ({
@@ -107,7 +114,10 @@ const sessionEndpoint = <TConfig extends EndpointConfig, TAnswer>(
   access: "session",
   ...policyOf(config),
   run: async (request) => {
-    const account = await authenticateSession(request.ctx, PLUMBING_ACCESS);
+    const account = await authenticateSession(request.ctx, {
+      ...PLUMBING_ACCESS,
+      sessionScope: config.sessionScope,
+    });
     if (!account.ok) {
       return account.answer;
     }

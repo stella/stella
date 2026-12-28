@@ -19,7 +19,6 @@ import { PreviewPane } from "@stll/ui/preview-pane";
 import { cn } from "@stll/ui/utils";
 
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
-import { KanbanCard } from "@/components/workspaces/kanban/kanban-card";
 import type {
   TaskPriority,
   TaskStatus,
@@ -27,6 +26,7 @@ import type {
 import {
   STATUS_COLORS,
   STATUS_ICONS,
+  TASK_STATUS_DOT_COLORS,
 } from "@/components/workspaces/tasks/task-detail-constants";
 import { stateHue } from "@/features/avt/state-chip";
 import type { ClaimState } from "@/features/avt/types";
@@ -35,9 +35,10 @@ import { toSafeId } from "@/lib/safe-id";
 import type { ViewLayoutType, WorkspaceEntity } from "@/lib/types";
 import type { CalendarTask } from "@/lib/workspaces/queries/calendar-tasks";
 import { CalendarEntityChip } from "@/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-entity-chip";
-import { TASK_STATUS_DOT_COLORS } from "@/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-utils";
+import { KanbanCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card";
 
 import "./view-layout-preview.css";
+import { colorDotStyle } from "@stll/ui/option-color";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 export type ViewLayoutPreviewKind = ViewLayoutType | "template";
@@ -169,7 +170,7 @@ const PreviewKanbanColumn = ({
     <span className="flex items-center gap-1.5 px-1 text-xs font-medium">
       <span
         className="size-2 shrink-0 rounded-full"
-        style={{ backgroundColor: TASK_STATUS_DOT_COLORS[status] }}
+        style={colorDotStyle(TASK_STATUS_DOT_COLORS[status])}
       />
       <TruncatedText>{label}</TruncatedText>
     </span>

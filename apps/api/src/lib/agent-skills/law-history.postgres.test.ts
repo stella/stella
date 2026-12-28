@@ -103,6 +103,39 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         expect(prepared.unresolved).toBe(2);
       });
     });
+    test.each([-1, 0, 1])(
+      "open changes with a cutoff are never announced (cutoff offset %i)",
+      async (offset) => {
+        await withHistory(
+          "dated",
+          async (
+            { publish, documentId, anchor, appliedVersion },
+            legislationDb,
+          ) => {
+            const from = legalDayFromToday("CZE", 10);
+            await publish({
+              from,
+              claimCutoff: legalDayFromToday("CZE", 10 + offset),
+            });
+            const changes = await readSkillLawChanges(
+              {
+                documentId,
+                anchor,
+                appliedVersion,
+                kind: "dated",
+                snapshotText: null,
+                snapshotHash: null,
+              },
+              legislationDb,
+            );
+            expect(
+              changes.unwrap().items.map(({ inForce }) => inForce),
+            ).toEqual([]);
+          },
+        );
+      },
+    );
+
     test("only a change to the cited paragraph counts, once across reprints", async () => {
       await withHistory("dated", async (history, legislationDb) => {
         const { documentId, anchor, appliedVersion, previously, publish } =
@@ -150,7 +183,16 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           other: "(2) Odvolací soud o odmítnutí vyrozumí účastníky.",
         });
         const expected = Result.ok({
-          items: [{ previously, now, inForce, versionKey, transitional: null }],
+          items: [
+            {
+              previously,
+              now,
+              inForce,
+              versionKey,
+              transitional: null,
+              recordedAt: expect.any(Date),
+            },
+          ],
           next: { id: versionId, opening: inForce },
         });
         expect(
@@ -225,6 +267,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 inForce: null,
                 transitional: null,
                 versionKey: sha256Hex(now),
+                recordedAt: null,
               },
             ],
             next: null,

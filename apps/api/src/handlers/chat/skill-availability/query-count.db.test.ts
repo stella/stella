@@ -33,13 +33,13 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
  * and the same for each of several calls in flight at once.
  *
  * Sign-in leaves the signed session snapshot cookie, so auth reads no session
- * row: member role and AI settings (2), then the AI gate confirms the caller
- * is still a member (1). The handler reads the caller's skills and the org-scoped
- * tool inputs (combined org settings row for tool overrides and web-search keys,
- * plus registry credentials) inside one scoped transaction (1 + 3), and reads
- * accessible matters in parallel (1 + 1).
+ * row: member role (1). Which skills a chat may use never depends on the
+ * organization's AI settings, so none are read. The handler reads the caller's
+ * skills and the org-scoped tool inputs (combined org settings row for tool
+ * overrides and web-search keys, plus registry credentials) inside one scoped
+ * transaction (1 + 3), and reads accessible matters in parallel (1 + 1).
  */
-const WITH_SESSION_SNAPSHOT = 9;
+const WITH_SESSION_SNAPSHOT = 7;
 /**
  * Without the snapshot cookie auth checks the live session row and reads its
  * user (2). The first such call also records the session's activity; later

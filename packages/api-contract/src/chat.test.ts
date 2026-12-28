@@ -14,7 +14,10 @@ import {
   CHAT_RESUME_LIMITS,
   formatCommittedInterruptsHeader,
   parseCommittedInterruptsHeader,
+  parseTurnLevelHeader,
 } from "./chat-response-headers";
+import { DESKTOP_RUNNER_APPROVAL_MODES } from "./desktop-runner-stored";
+import { engineApprovalId } from "./tests/engine-approval-id";
 
 // Every state a call can be read in. Typed against the engine's state union,
 // so a state the engine adds must be listed here before this compiles.
@@ -32,7 +35,7 @@ const states = Object.keys(TOOL_CALL_STATES);
 
 const callIn = (state: string, approved?: boolean) => ({
   approval: {
-    id: "approval_call-1",
+    id: engineApprovalId("call-1"),
     needsApproval: true,
     ...(approved === undefined ? {} : { approved }),
   },
@@ -113,9 +116,7 @@ describe("the interrupts a refused continuation names as kept", () => {
     },
     {
       case: "an id longer than a continuation may name",
-      value: `client_tool_b,${"x".repeat(
-        CHAT_RESUME_LIMITS.interruptIdMaxLength + 1,
-      )}`,
+      value: `client_tool_b,${"x".repeat(CHAT_RESUME_LIMITS.interruptIdMaxLength + 1)}`,
     },
   ])("are none for a value that is $case", ({ value }) => {
     expect(parseCommittedInterruptsHeader(value, resumed)).toEqual([]);
@@ -152,4 +153,13 @@ describe("how an approved call ended", () => {
       expect(approvedCallEndingOf(output)).toBeUndefined();
     }
   });
+});
+
+test("a turn's level header reads back every level, none when absent, and Ask for one not known", () => {
+  for (const level of DESKTOP_RUNNER_APPROVAL_MODES) {
+    expect(parseTurnLevelHeader(level)).toBe(level);
+  }
+  expect(parseTurnLevelHeader(null)).toBeNull();
+  expect(parseTurnLevelHeader("")).toBe("ask");
+  expect(parseTurnLevelHeader("everything")).toBe("ask");
 });

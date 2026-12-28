@@ -29,6 +29,39 @@ export type SkUsRawCursor = {
   id: SafeId<"caseLawDecision">;
 };
 
+type ReadByPageOptions<TRow> = {
+  /** In the order they are asked for. */
+  ids: readonly SkUsRawCursor["id"][];
+  pageSize: number;
+  readRows: (ids: readonly SkUsRawCursor["id"][]) => Promise<TRow[]>;
+};
+
+/**
+ * A dry run writes nothing, so it reads the pointers of a page together: each
+ * transaction of its own would wait for the database load again.
+ */
+export const readByPage = <TRow extends { id: string }>({
+  ids,
+  pageSize,
+  readRows,
+}: ReadByPageOptions<TRow>) => {
+  let page = new Map<string, TRow | undefined>();
+  return async (id: SkUsRawCursor["id"]) => {
+    if (!page.has(id)) {
+      const start = ids.indexOf(id);
+      const pageIds = ids.slice(start, start + pageSize);
+      const rows = await readRows(pageIds);
+      page = new Map(
+        pageIds.map((pageId) => [
+          pageId,
+          rows.find((row) => row.id === pageId),
+        ]),
+      );
+    }
+    return page.get(id);
+  };
+};
+
 type SelectSkUsRawPageOptions = {
   sourceId: SafeId<"caseLawSource">;
   after: SkUsRawCursor | null;

@@ -14,6 +14,7 @@
 import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   AUTHORED_TEMPLATE_ORIGIN,
@@ -40,6 +41,8 @@ import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
+import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
+import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -90,6 +93,9 @@ export type CreateStoredTemplateOptions = {
   /** The style the template starts from, counted as used with it; absent
    *  when the document came from elsewhere (an upload, a pack, a report). */
   style?: LibraryStyleItem | undefined;
+  requestReceipt?: HandlerRequestReceipt | undefined;
+  /** What the caller answers with, kept for a repeat; the template by default. */
+  responseOf?: ((template: CreatedTemplate) => unknown) | undefined;
 };
 
 type PrepareTemplateWriteOptions = Pick<
@@ -205,6 +211,8 @@ export const createStoredTemplate = async function* ({
   origin = AUTHORED_TEMPLATE_ORIGIN,
   recordAuditEvent,
   style,
+  requestReceipt,
+  responseOf = (template) => template,
 }: CreateStoredTemplateOptions): SafeHandlerGenerator<CreatedTemplate> {
   const {
     detectedLanguages,
@@ -233,8 +241,8 @@ export const createStoredTemplate = async function* ({
 
     // Advisory lock + count + insert in one transaction to
     // prevent TOCTOU on the template limit.
-    const txResult = yield* Result.await(
-      safeDb(async (tx) => {
+    const template = yield* Result.await(
+      resultTx(safeDb, async (tx) => {
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`,
         );
@@ -245,7 +253,12 @@ export const createStoredTemplate = async function* ({
         );
 
         if (existingCount >= LIMITS.templatesCount) {
-          return { ok: false as const, reason: "limit" as const };
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "Templates limit reached",
+            }),
+          );
         }
 
         if (origin.type === "bundled-pack") {
@@ -262,7 +275,12 @@ export const createStoredTemplate = async function* ({
             )
             .limit(1);
           if (installed.length > 0) {
-            return { ok: false as const, reason: "duplicate_origin" as const };
+            return Result.err(
+              new HandlerError({
+                status: 409,
+                message: "This pack template is already installed",
+              }),
+            );
           }
         }
 
@@ -297,6 +315,14 @@ export const createStoredTemplate = async function* ({
             sizeBytes: templates.sizeBytes,
             createdAt: templates.createdAt,
           });
+        if (!row) {
+          return Result.err(
+            new HandlerError({
+              status: 500,
+              message: "Template insert returned no row",
+            }),
+          );
+        }
 
         await tx.insert(templateVersions).values({
           id: createSafeId<"templateVersion">(),
@@ -321,7 +347,7 @@ export const createStoredTemplate = async function* ({
               new: {
                 name,
                 categoryId: categoryId ?? null,
-                fileName: row?.fileName ?? null,
+                fileName: row.fileName,
                 fieldCount,
                 currentVersion: 1,
                 origin,
@@ -330,12 +356,10 @@ export const createStoredTemplate = async function* ({
           },
         });
 
-        if (row) {
-          await retirePublishedObjectCleanupIntentsInTransaction({
-            tx,
-            intentIds,
-          });
-        }
+        await retirePublishedObjectCleanupIntentsInTransaction({
+          tx,
+          intentIds,
+        });
         if (style !== undefined) {
           await recordLibraryUses({
             tx,
@@ -349,33 +373,16 @@ export const createStoredTemplate = async function* ({
             ],
           });
         }
-        return { ok: true as const, row };
+        // Last: from here on a repeat of this request answers with this template.
+        const completed = await completeHandlerReceipt(tx, {
+          requestReceipt,
+          body: responseOf(row),
+        });
+        return completed.map(() => row);
       }),
     );
 
-    if (!txResult.ok) {
-      return Result.err(
-        txResult.reason === "duplicate_origin"
-          ? new HandlerError({
-              status: 409,
-              message: "This pack template is already installed",
-            })
-          : new HandlerError({
-              status: 400,
-              message: "Templates limit reached",
-            }),
-      );
-    }
-    if (!txResult.row) {
-      return Result.err(
-        new HandlerError({
-          status: 500,
-          message: "Template insert returned no row",
-        }),
-      );
-    }
-
-    return Result.ok(txResult.row);
+    return Result.ok(template);
   } finally {
     const cleaned = await cleanupObjectAfterWriter({
       safeDb,

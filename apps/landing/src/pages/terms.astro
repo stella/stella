@@ -95,10 +95,10 @@ const sections = [
     <main class="flex-1 px-6 py-14 lg:py-20">
       <div class="mx-auto grid w-full max-w-300 grid-cols-1 gap-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.35fr)] lg:gap-20">
         <header>
-          <p class="text-xs font-medium uppercase tracking-[0.2em]" style="color: var(--muted-foreground)">
+          <p class="text-xs font-medium" style="color: var(--muted-foreground)">
             Legal
           </p>
-          <h1 class="mt-3 font-display text-4xl font-medium tracking-tight sm:text-5xl">
+          <h1 class="mt-3 text-4xl font-light tracking-tight sm:text-5xl">
             Terms of Service
           </h1>
           <p class="mt-5 max-w-xl text-base leading-relaxed" style="color: var(--muted-foreground)">
@@ -130,7 +130,7 @@ const sections = [
         <div class="space-y-10">
           {sections.map((section) => (
             <section>
-              <h2 class="font-display text-xl font-medium tracking-tight">{section.title}</h2>
+              <h2 class="text-xl font-medium tracking-tight">{section.title}</h2>
               <div class="mt-3 space-y-3 text-sm leading-[1.8]" style="color: var(--muted-foreground)">
                 {section.body.map((paragraph) => <p>{paragraph}</p>)}
               </div>

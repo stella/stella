@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { VISUAL_PREVIEW_TOOL_NAME } from "@stll/api-contract/visual-preview";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -27,18 +28,12 @@ import {
   READ_DOCUMENT_TOOL_NAME,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
-import {
-  READ_LIBRARY_SECTION_TOOL_NAME,
-  SEARCH_LIBRARY_TOOL_NAME,
-} from "@/api/handlers/chat/tools/library-tools";
 import { createNormattivaTools } from "@/api/handlers/chat/tools/normattiva-tools";
 import {
   PAST_CHAT_SCOPE_TYPE,
   SEARCH_ALL_PAST_CHATS_TOOL_NAME,
 } from "@/api/handlers/chat/tools/past-chat-tools";
 import type { PastChatScope } from "@/api/handlers/chat/tools/past-chat-tools";
-import { REMEMBER_TOOL_NAME } from "@/api/handlers/chat/tools/remember-tool";
-import { SEARCH_MEMORY_TOOL_NAME } from "@/api/handlers/chat/tools/search-memory-tool";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/subagent-tool-shared";
 import {
   FETCH_URL_TOOL_NAME,
@@ -61,6 +56,8 @@ import {
   AI_MEMORY_FEATURE_ID,
   FEATURE_REGISTRY,
   GENERATED_VIEWS_FEATURE_ID,
+  REMEMBER_TOOL_NAME,
+  SEARCH_MEMORY_TOOL_NAME,
 } from "@/api/lib/feature-access/registry";
 import {
   authorizedMemberRole,
@@ -68,6 +65,10 @@ import {
   SESSION_CREDENTIAL,
 } from "@/api/lib/permission-authorization";
 import type { UrlFetcher, WebSearchProvider } from "@/api/lib/web-search/types";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/mcp/library-tools";
 import { offeredSkillCatalog } from "@/api/tests/helpers/offered-skills";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
@@ -112,7 +113,7 @@ const editableActiveSkillContext: ActiveChatSkillContext = {
   description: "Review closing files.",
   displayName: "Closing Review",
   editable: true,
-  updatedAt: "2026-03-01T10:00:00.000Z",
+  copyVersion: "working-1.0",
   documentedChatReads: [],
   excludedChatTools: [],
   id: toSafeId<"agentSkill">("66666666-6666-4666-8666-666666666666"),
@@ -120,6 +121,8 @@ const editableActiveSkillContext: ActiveChatSkillContext = {
   requiredTools: [],
   resources: [{ path: "references/checklist.md" }],
   source: "installed",
+  state: "published",
+  unpublishedChanges: false,
   toolName: "closing-review",
   version: null,
 };
@@ -529,7 +532,10 @@ test("pending feature-bound write approvals use current caller access for valida
     input: canonicalInput,
     arguments: JSON.stringify(canonicalInput),
     state: "approval-requested",
-    approval: { id: "feature-write-approval", needsApproval: true },
+    approval: {
+      id: engineApprovalId("feature-write-call"),
+      needsApproval: true,
+    },
   } satisfies ChatPart;
   const messageId = toSafeId<"chatMessage">(
     "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -634,6 +640,108 @@ test("pending feature-bound write approvals use current caller access for valida
   }
 });
 
+test("stored memory searches, finished or not, replay with memory off, and no turn is offered or runs one", async () => {
+  const run =
+    buildRunScenarios().find(
+      ({ thirdPartyBoundary }) => thirdPartyBoundary.type === "raw",
+    ) ?? expect.unreachable("No chat scenario");
+  const memoryOff = {
+    ...run,
+    memoryEnabled: false,
+    featureAccessSnapshot: createFeatureAccessSnapshot({
+      organizationId,
+      userId,
+      decisions: new Map([
+        [
+          AI_MEMORY_FEATURE_ID,
+          decideFeatureAccess({
+            registry: FEATURE_REGISTRY,
+            grants: {},
+            featureId: AI_MEMORY_FEATURE_ID,
+            organizationId,
+            userId,
+            user: { email: "member@example.test", emailVerified: true },
+            membership: true,
+            deploymentEnabled: false,
+          }),
+        ],
+      ]),
+    }),
+  };
+  expect(registeredToolNames(getChatTools(memoryOff))).not.toContain(
+    SEARCH_MEMORY_TOOL_NAME,
+  );
+  const validationTools = validationToolsFor({
+    ...memoryOff,
+    resolveCurrentExecutionContext: async () =>
+      await Promise.resolve(
+        Result.ok({
+          accessibleWorkspaces: [{ id: workspaceId, status: "active" }],
+          billingAccess: false,
+          featureAccessSnapshot: memoryOff.featureAccessSnapshot,
+          pinServerValidatedWorkspaceId: () => true,
+          role: "member",
+          safeDb: unusedSafeDb,
+          scopedDb: unusedScopedDb,
+          userEmail: "member@example.test",
+        }),
+      ),
+  });
+  expect(registeredToolNames(validationTools)).toContain(
+    SEARCH_MEMORY_TOOL_NAME,
+  );
+
+  const input = { query: "memo" };
+  const search = {
+    type: "tool-call",
+    name: SEARCH_MEMORY_TOOL_NAME,
+    metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "server" },
+    input,
+    arguments: JSON.stringify(input),
+  } as const;
+  const finished = {
+    ...search,
+    id: "finished-search",
+    state: "complete",
+    output: { query: "memo", results: [], nextCursor: null },
+  } satisfies ChatPart;
+  const unfinished = {
+    ...search,
+    id: "unfinished-search",
+    state: "input-complete",
+  } satisfies ChatPart;
+  const parts: ChatPart[] = [finished, unfinished];
+  // `cloud` ownership with no persisted copy checks every call against the
+  // tool set, which is the strictest reading a stored turn meets.
+  const replayed = await validateMessage({
+    toolCallOwnership: "cloud",
+    message: {
+      id: toSafeId<"chatMessage">("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+      role: "assistant",
+      parts,
+    },
+    persistedMessage: null,
+    resume: undefined,
+    safeDb: unusedSafeDb,
+    refRegistry: createChatRefRegistry(),
+    threadId,
+    tools: validationTools,
+    userId,
+  });
+  expect(replayed.unwrap().message.parts).toEqual(parts);
+
+  // Registration only: a call still meets the caller's access as it stands.
+  expect(
+    await rejectionOf(
+      Promise.resolve(
+        validationTools[SEARCH_MEMORY_TOOL_NAME]?.execute?.(input, {
+          toolCallId: "off",
+        }),
+      ),
+    ),
+  ).toMatchObject({ _tag: "ChatToolError", kind: "unavailable" });
+});
+
 test("revoked calendar reads leave persisted calls valid without advertising or executing them", async () => {
   const run =
     buildRunScenarios().at(0) ?? expect.unreachable("No chat scenario");
@@ -699,7 +807,10 @@ test("revoked calendar reads leave persisted calls valid without advertising or 
     input,
     arguments: JSON.stringify(input),
     state: "approval-requested",
-    approval: { id: "calendar-approval", needsApproval: true },
+    approval: {
+      id: engineApprovalId("calendar-approval-call"),
+      needsApproval: true,
+    },
   } satisfies ChatPart;
   const resumed = {
     ...original,

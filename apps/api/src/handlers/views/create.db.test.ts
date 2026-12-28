@@ -11,18 +11,19 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { SafeDb } from "@/api/db/safe-db";
 import {
   WORKSPACE_VIEWS_CORRESPONDENCE_INDEX,
   workspaceViews,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { getDefaultViews } from "@/api/lib/views";
 import type { ViewLayout } from "@/api/lib/views-schema";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -78,8 +79,10 @@ const correspondenceViewIds = async (): Promise<SafeId<"workspaceView">[]> =>
 
 // The handler's SafeDb is typed over the production driver's transaction;
 // the shared test database runs the same schema on PGlite.
-const scopedSafeDb = (): SafeDb =>
-  asTestRaw<SafeDb>(createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
+const scopedSafeDb = (): SnapshotSafeDb =>
+  asTestRaw<SnapshotSafeDb>(
+    createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+  );
 
 const runCreate = async (
   safeDb: CreateCtx["safeDb"],
@@ -155,34 +158,39 @@ describe("one correspondence view per matter", () => {
     // The competing create commits between this create's FOR UPDATE check
     // and its insert: the check saw no correspondence view, the insert meets
     // one.
-    const racingSafeDb: CreateCtx["safeDb"] = async (fn, retry) =>
-      await safeDb(
-        async (tx) =>
-          await fn(
-            new Proxy(tx, {
-              get(target, property, receiver) {
-                if (property !== "insert") {
-                  return Reflect.get(target, property, receiver) as unknown;
-                }
-                return (table: typeof workspaceViews) => {
-                  const insert = target.insert(table);
-                  if (table !== workspaceViews) {
-                    return insert;
+    const racingSafeDb = interceptSafeDb(
+      safeDb,
+      (run) => async (fn, retry) =>
+        await run(
+          async (tx) =>
+            await fn(
+              new Proxy(tx, {
+                get(target, property, receiver) {
+                  if (property !== "insert") {
+                    return Reflect.get(target, property, receiver) as unknown;
                   }
-                  return {
-                    values: (row: typeof workspaceViews.$inferInsert) => ({
-                      returning: async () => {
-                        await target.insert(workspaceViews).values(competitor);
-                        return await insert.values(row).returning();
-                      },
-                    }),
+                  return (table: typeof workspaceViews) => {
+                    const insert = target.insert(table);
+                    if (table !== workspaceViews) {
+                      return insert;
+                    }
+                    return {
+                      values: (row: typeof workspaceViews.$inferInsert) => ({
+                        returning: async () => {
+                          await target
+                            .insert(workspaceViews)
+                            .values(competitor);
+                          return await insert.values(row).returning();
+                        },
+                      }),
+                    };
                   };
-                };
-              },
-            }),
-          ),
-        retry,
-      );
+                },
+              }),
+            ),
+          retry,
+        ),
+    );
 
     const outcome = await runCreate(
       racingSafeDb,

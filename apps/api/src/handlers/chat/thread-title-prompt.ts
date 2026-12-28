@@ -1,4 +1,5 @@
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { headOf } from "@/api/lib/chat/text-head";
 import type { TanStackTextFinishPolicy } from "@/api/lib/tanstack-ai-generate";
 
 export const TITLE_MAX_LENGTH = 60;
@@ -17,12 +18,14 @@ export const TITLE_FINISH_POLICY =
 export type TitleContextMessage = Pick<ChatMessage, "parts" | "role">;
 
 const extractTitleContext = (message: TitleContextMessage): string =>
-  message.parts
-    .map((part) => (part.type === "text" ? part.content : ""))
-    .join(" ")
-    .replaceAll(/\s+/gu, " ")
-    .trim()
-    .slice(0, TITLE_CONTEXT_MAX_LENGTH);
+  headOf(
+    message.parts
+      .map((part) => (part.type === "text" ? part.content : ""))
+      .join(" ")
+      .replaceAll(/\s+/gu, " ")
+      .trim(),
+    TITLE_CONTEXT_MAX_LENGTH,
+  );
 
 const TITLE_ROLE_LABELS = {
   activity: "Activity",
@@ -83,4 +86,4 @@ const stripTitleWrapper = (value: string): string => {
 };
 
 export const cleanGeneratedTitle = (text: string): string =>
-  stripTitleWrapper(text).slice(0, TITLE_MAX_LENGTH);
+  headOf(stripTitleWrapper(text), TITLE_MAX_LENGTH);

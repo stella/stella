@@ -225,7 +225,7 @@ const ImageTextMessageBody = ({ state }: ImageTextMessageBodyProps) => {
     <>
       <p className="min-w-0">
         {text === "copied" ? t("imageTextCopiedRough") : null}{" "}
-        {t("imageTextPackMissing", {
+        {t("imageTextPackMissingWindows", {
           language:
             new Intl.DisplayNames([locale], { type: "language" }).of(locale) ??
             locale,
@@ -242,7 +242,7 @@ const ImageTextMessageBody = ({ state }: ImageTextMessageBodyProps) => {
         type="button"
         variant="outline"
       >
-        {t("imageTextOpenSettings")}
+        {t("imageTextOpenSettingsWindows")}
       </Button>
     </>
   );

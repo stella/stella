@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  createWebRouteTemplateResolver,
-  resolveWebRouteTemplate,
-} from "@/lib/analytics/web-hang/web-route-template";
+import { resolveWebRouteTemplate } from "@/lib/analytics/web-hang/web-route-template";
+import { createWebRouteTemplateResolver } from "@/lib/analytics/web-hang/web-route-template-resolver";
 import { WEB_ROUTE_TEMPLATES } from "@/route-templates.gen";
 
 describe("route templates before app initialization", () => {

@@ -13,7 +13,7 @@ stella follows for one kind of legal work. The result must hold up for a
 senior practitioner: it covers deadlines, admissibility and the points where
 cases are lost, and every statement of law rests on a primary source you
 opened. You research first; what the user adds is extra. The skill is saved
-private and switched off. The user reads it and turns it on; you never do.
+private and unpublished. The user reads it and publishes it; you never do.
 
 ## Files and when to read them
 
@@ -53,9 +53,10 @@ private and switched off. The user reads it and turns it on; you never do.
   search, call `discover_tools` once for all of them your instructions do not
   already document, then write each call from its signature. If a call is
   rejected, re-read the signature and correct the call yourself.
-- If `search_library` and `read_library_section` are in your tool list, the
-  organization has books in stella that you can read: direct tool calls too.
-  Without them, do not mention a library; ask for books as in step 2.
+- If `search_library` and `read_library_section` are in your tool list, they
+  read the books the organization has in stella: direct tool calls too.
+  Without them, or when the list of books is empty, do not mention a library;
+  ask for books as in step 2.
 - `validate_skill_package`, `save_skill_package`, `skill_build` and `ask-user`
   are direct tool calls, never functions in a script.
 - `skill_build` holds this chat's build: the country, language, use of books,
@@ -72,8 +73,11 @@ skill here and stop; do not draft one only in the conversation.
 When this skill says "ask the user", use the `ask-user` tool if you have it,
 and do not end your reply with a question instead; without it, ask in your
 reply and wait. Batch the questions of one step into one ask, and offer your
-sensible default as the first option. An answer is not the end of your reply:
-act on it at once.
+recommended answer first, without preselecting it. For each single-choice
+option, write a short label on the first line and one sentence on the next
+line explaining what that choice changes. Leave space for the user's own
+words through the form, without adding an option for them. Act on the
+answers at once.
 
 ## 1. The work
 
@@ -127,13 +131,14 @@ Write a folder at a time. For each one: write its files, call
 reference to a file you have not written yet may wait for its folder; none may
 be left at the end.
 The first save carries `skillMd` and creates the skill; keep the returned
-`skillId` and pass it on every later call. Every save asks the user to
+`skillId` and `copyVersion` and pass them on the next call, the latter as
+`expectedCopyVersion`. Every save returns a new `copyVersion`. Every save asks the user to
 approve, so send a whole folder in one call, never file by file.
 
 `name_taken` means the user already has a skill of that name. Ask whether to
 use another name, which is the safe choice, or to continue that one. Say that
-a skill which is switched on stays on, so each save changes it at once for
-everyone who uses it.
+each save stays an unpublished change: everyone who uses the skill keeps the
+published version until the user publishes the new one.
 
 `names_found` lists people and organizations in the text you sent. Replace
 each client or party name with a neutral placeholder and save again. Courts
@@ -154,7 +159,8 @@ from what to what, and which stay unchecked and why.
 
 In a few lines: what the skill does, its folders, the sources it rests on with
 the date each commentary states the law as of, and what is still unchecked.
-Then the one next step: open the skill, read it, and turn it on.
+Then the one next step: open the skill, read it, and select
+Publish.
 
 ## When the user already has the files
 

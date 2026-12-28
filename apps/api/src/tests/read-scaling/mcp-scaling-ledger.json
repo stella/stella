@@ -351,6 +351,12 @@
       }
     },
     {
+      "id": "remember",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "remove_matter_member",
       "reason": {
         "type": "awaits-write-harness"
@@ -430,6 +436,12 @@
     },
     {
       "id": "submit_feedback",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "suggest_changes",
       "reason": {
         "type": "awaits-write-harness"
       }

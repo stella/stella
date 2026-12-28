@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { endSession } from "../harness/session-end";
 import { runNativeHost } from "./browser/native-host";
 import {
   extraBrowserExtensionIds,
@@ -42,6 +43,11 @@ import { runMcpStdioBridge } from "./mcp-stdio-bridge";
  *
  *   stella-agent-sidecar --native-host --browser-endpoint <socket>
  *     --browser-secret-file <file> <caller origin>
+ *
+ * On macOS and Linux the watcher beside each agent starts it to end what the
+ * agent left behind when the holder went away (`harness/process-tree.ts`):
+ *
+ *   stella-agent-sidecar --end-session <pid> --grace-seconds <seconds>
  */
 
 const { values } = parseArgs({
@@ -52,6 +58,8 @@ const { values } = parseArgs({
     "mcp-stdio-bridge": { type: "boolean" },
     "browser-endpoint": { type: "string" },
     "browser-secret-file": { type: "string" },
+    "end-session": { type: "string" },
+    "grace-seconds": { type: "string" },
   },
   // Chrome passes the calling extension's origin.
   allowPositionals: true,
@@ -60,6 +68,14 @@ const { values } = parseArgs({
 
 /** Retries a holder that is not there yet, while Chrome keeps the host. */
 const NATIVE_HOST_RETRY_MS = 2000;
+
+if (values["end-session"] !== undefined) {
+  const ended = await endSession({
+    leader: values["end-session"],
+    graceSeconds: values["grace-seconds"],
+  });
+  process.exit(Result.isOk(ended) ? 0 : 1);
+}
 
 if (values["mcp-stdio-bridge"] === true) {
   const bridgeConfig = mcpStdioBridgeConfig();

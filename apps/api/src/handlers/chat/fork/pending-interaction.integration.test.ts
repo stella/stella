@@ -122,7 +122,7 @@ describe("forking a thread at a pending approval", () => {
       const forkThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
       seededThreadIds.push(forkThreadId);
       const forked = await createForkThread({
-        indexChatThread: async () => undefined,
+        flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       }).handler(
         asTestRaw<
           Parameters<ReturnType<typeof createForkThread>["handler"]>[0]
@@ -261,7 +261,7 @@ describe("forking a thread whose approved call lost its result", () => {
       const forkThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
       seededThreadIds.push(forkThreadId);
       const forked = await createForkThread({
-        indexChatThread: async () => undefined,
+        flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       }).handler(
         asTestRaw<
           Parameters<ReturnType<typeof createForkThread>["handler"]>[0]
@@ -360,7 +360,7 @@ describe("forking a thread at a pending ask-user card", () => {
       const forkThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
       seededThreadIds.push(forkThreadId);
       const forked = await createForkThread({
-        indexChatThread: async () => undefined,
+        flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       }).handler(
         asTestRaw<
           Parameters<ReturnType<typeof createForkThread>["handler"]>[0]

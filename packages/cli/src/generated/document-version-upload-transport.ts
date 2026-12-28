@@ -41,6 +41,15 @@ export const DOCUMENT_UPLOAD_MIN_BYTES_PER_SECOND: number = 128 * 1024;
  */
 export const DOCUMENT_UPLOAD_PUT_TIMEOUT_MS = 1_800_000;
 
+/**
+ * Maximum time a `scanning` claim can sit before the next finalize
+ * caller is allowed to steal it. Covers the worst-case sync scan
+ * (a maximum-size DOCX through file signatures + zip-bomb guard). Tuned
+ * down once async scanning lands in phase 6. A client that repeats a finalize
+ * keeps trying for longer than this.
+ */
+export const FINALIZE_CLAIM_TIMEOUT_MS = 60_000;
+
 export const DOCUMENT_VERSION_UPLOAD_CAPABILITY_IDS: readonly string[] = [
   DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability.reserve,
   DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability.finalize,

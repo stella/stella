@@ -361,7 +361,7 @@ export const storeDecisionTextFields = ({
       "Text fidelity must carry a status, character counts and its first difference",
     );
   }
-  // parser-output-unchanged: only the new Italian archive declares documentUrlStatus separately from its source URL.
+  // parser-output-unchanged: a source that declares documentUrlStatus states it apart from its source URL; the reading of it is unchanged.
   if (metadata["documentUrlStatus"] === "not-published-by-source") {
     absent.push({
       field: "documentUrl",

@@ -42,13 +42,9 @@ import {
   TASK_STATUSES,
 } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { FlowReviewDecision } from "@/api/lib/flows/flow-types";
-import {
-  decideGateForTask,
-  gateDecisionForTaskStatus,
-} from "@/api/lib/flows/review-gate-task";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { writeFactSourceEdges } from "@/api/lib/lists/graph/fact-source-edges";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
@@ -74,8 +70,10 @@ import {
   workObligationIntentForTaskStatus,
 } from "@/api/lib/work-obligations/transitions";
 import type { WorkObligationTransitionAction } from "@/api/lib/work-obligations/transitions";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 export const updateTaskBodySchema = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   taskId: resourceIdSchema("entity"),
   name: v.optional(taskNameSchema),
   agendaKind: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32))),
@@ -87,7 +85,10 @@ export const updateTaskBodySchema = v.object({
   sortOrder: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(64)))),
   workflowReason: v.optional(workflowReasonInputSchema),
 });
-type UpdateTaskBody = v.InferOutput<typeof updateTaskBodySchema>;
+type UpdateTaskBody = Omit<
+  v.InferOutput<typeof updateTaskBodySchema>,
+  "expectedUpdatedAt"
+> & { expectedUpdatedAt?: string };
 
 const toDateOrNull = (value: string | null | undefined): Date | null =>
   value ? new Date(value) : null;
@@ -284,6 +285,7 @@ const flushTaskNameAfterCommit = (
 ) => {
   if (searchNameChanged) {
     afterCommit(() => {
+      // recovered-by: search.repairProjections
       detached(
         async () => await flushEntitySearchRepairs([taskId]),
         "update-task.flush-entity-search-repairs",
@@ -406,17 +408,17 @@ const applyListItemTypeTransition = async ({
         resourceId: entityId,
         metadata: { cause: "list_item_type_change" },
       });
-      return;
+      break;
     }
     case "adds_obligation": {
       // Runs after the entity update: the bridge derives the obligation from
       // the stored row, which only becomes eligible once the new discriminator
       // is written.
       await ensureLegacyWorkObligation({ tx, entityId, workspaceId });
-      return;
+      break;
     }
     case "none":
-      return;
+      break;
     default: {
       transition satisfies never;
       return panic(`Unhandled transition: ${String(transition)}`);
@@ -549,16 +551,33 @@ export type UpdateTaskHandlerProps = {
   recordAuditEvent: AuditRecorder;
   body: UpdateTaskBody;
   features?: TaskDeploymentFeatures;
-  /** The gate decision's queue and broadcast boundaries; tests pin them. */
-  decideGate?: typeof decideGateForTask;
 };
 
-type ApplyTaskUpdateOutcome =
-  { type: "updated" } | { type: "gate"; decision: FlowReviewDecision };
+// Shared task-update logic reused by the HTTP handler and the
+// `save_task` MCP tool, so both emit identical audit events.
+export const updateTaskHandler = async function* ({
+  features = deployedTaskFeatures(),
+  ...props
+}: UpdateTaskHandlerProps) {
+  return yield* applyTaskUpdate({ ...props, features });
+};
 
-// One pass over the task: every field the body carries, or the discovery
-// that a closing status belongs to a workflow review gate, in which case
-// nothing is written and the caller takes the decision first.
+const checkTaskVersion = (
+  task: typeof entities.$inferSelect | undefined,
+  expectedUpdatedAt: string | undefined,
+) => {
+  if (!task || task.readOnly || expectedUpdatedAt === undefined) {
+    return null;
+  }
+  return enforceWritePrecondition({
+    type: "updatedAt",
+    field: "expectedUpdatedAt",
+    expectedUpdatedAt,
+    storedUpdatedAt: task.updatedAt ?? task.createdAt,
+    resource: "Task",
+  });
+};
+
 const applyTaskUpdate = async function* ({
   safeDb,
   workspaceId,
@@ -566,7 +585,7 @@ const applyTaskUpdate = async function* ({
   recordAuditEvent,
   body,
   features,
-}: Omit<Required<UpdateTaskHandlerProps>, "decideGate">) {
+}: Required<UpdateTaskHandlerProps>) {
   if (
     !features.legalLists &&
     body.listItemType !== undefined &&
@@ -592,36 +611,18 @@ const applyTaskUpdate = async function* ({
     return Result.err(agendaFields.error);
   }
 
+  const workflowRelevant =
+    body.status !== undefined ||
+    body.dueDate !== undefined ||
+    agendaKind === "task" ||
+    agendaKind === "deadline";
   const txResult = yield* Result.await(
     resultTx(safeDb, async (tx) => {
       const admission = await rejectUnavailableTaskListInput(tx, body);
       if (admission !== null) {
         return Result.err(admission);
       }
-      // A closing status on the task a workflow review gate raised is the
-      // gate's decision, whichever surface asks for it. Nothing is written
-      // here and no task or obligation lock is taken before the run's locks,
-      // including when this is part of an outer Kanban transaction.
-      const gateDecision = await gateDecisionForTaskStatus(tx, {
-        workspaceId,
-        taskEntityId: body.taskId,
-        requestedStatus: body.status,
-      });
-      if (gateDecision.isErr()) {
-        return Result.err(gateDecision.error);
-      }
-      if (gateDecision.value !== null) {
-        return Result.ok({
-          type: "gate" as const,
-          decision: gateDecision.value,
-        });
-      }
 
-      const workflowRelevant =
-        body.status !== undefined ||
-        body.dueDate !== undefined ||
-        agendaKind === "task" ||
-        agendaKind === "deadline";
       const changesListItemType = listItemType !== null;
       if (changesListItemType) {
         // The workspace row before the obligation, then the entity: the order
@@ -847,6 +848,10 @@ const applyTaskUpdate = async function* ({
           .limit(1)
           .for("update")
       ).at(0);
+      const conflict = checkTaskVersion(before, body.expectedUpdatedAt);
+      if (conflict) {
+        return Result.err(conflict);
+      }
       const rows = await tx
         .update(entities)
         .set({ ...values, updatedAt: now })
@@ -916,16 +921,9 @@ const applyTaskUpdate = async function* ({
         });
       }
 
-      return Result.ok({ type: "updated" as const, rows, searchNameChanged });
+      return Result.ok({ rows, searchNameChanged });
     }),
   );
-
-  if (txResult.type === "gate") {
-    return Result.ok<ApplyTaskUpdateOutcome>({
-      type: "gate",
-      decision: txResult.decision,
-    });
-  }
 
   const updated = txResult.rows;
 
@@ -958,50 +956,5 @@ const applyTaskUpdate = async function* ({
   }
 
   flushTaskNameAfterCommit(body.taskId, txResult.searchNameChanged);
-  return Result.ok<ApplyTaskUpdateOutcome>({ type: "updated" });
-};
-
-// Shared task-update logic reused by the HTTP handler and the
-// `save_task` MCP tool, so both emit identical audit events.
-export const updateTaskHandler = async function* ({
-  features = deployedTaskFeatures(),
-  decideGate = decideGateForTask,
-  ...props
-}: UpdateTaskHandlerProps) {
-  const first = yield* applyTaskUpdate({ ...props, features });
-  if (Result.isError(first)) {
-    return first;
-  }
-  if (first.value.type === "updated") {
-    return Result.ok({ success: true });
-  }
-  // A closing status on the task a workflow review gate raised is the gate's
-  // decision; the run settles the task, and the rest of the change applies
-  // as usual.
-  yield* Result.await(
-    decideGate({
-      safeDb: props.safeDb,
-      workspaceId: props.workspaceId,
-      taskEntityId: props.body.taskId,
-      userId: props.userId,
-      decision: first.value.decision,
-      note: props.body.workflowReason?.trim() ?? null,
-      recordAuditEvent: props.recordAuditEvent,
-    }),
-  );
-  const { status: _decided, ...rest } = props.body;
-  // Settlement already updates the task and records its audit. A status-only
-  // decision has no remaining fields to write; a second update in an outer
-  // transaction would recheck its workspace FK while still holding the run.
-  const hasRemainingChanges = Object.keys(rest).some(
-    (key) => key !== "taskId" && key !== "workflowReason",
-  );
-  if (!hasRemainingChanges) {
-    return Result.ok({ success: true });
-  }
-  const second = yield* applyTaskUpdate({ ...props, body: rest, features });
-  if (Result.isError(second)) {
-    return second;
-  }
   return Result.ok({ success: true });
 };

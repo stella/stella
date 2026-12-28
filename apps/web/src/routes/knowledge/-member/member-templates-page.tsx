@@ -6,7 +6,6 @@ import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import { LeaveConfirmDialog } from "@/features/knowledge/leave-confirm-dialog";
 import {
   memberKnowledgeActions,
   memberKnowledgeSource,
@@ -22,7 +21,10 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { TemplateList } from "@/routes/knowledge/-components/template-list";
 import { TemplateStudioPage } from "@/routes/knowledge/-components/template-studio";
-import { useTemplateStudioStore } from "@/routes/knowledge/-components/template-studio-store";
+import {
+  TemplateDocumentPending,
+  TemplateReadFailed,
+} from "@/routes/knowledge/-components/template-studio-frame";
 import { useOpenTemplate } from "@/routes/knowledge/-member/use-open-template";
 import { useTemplateNavStore } from "@/stores/knowledge/template-nav-store";
 
@@ -45,7 +47,6 @@ export function MemberTemplatesPage({
     select: (s) => s.template,
   });
   const navigate = templatesRouteApi.useNavigate();
-  const [confirmLeave, setConfirmLeave] = useState(false);
   const [stylePickerOpen, setStylePickerOpen] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     null,
@@ -127,49 +128,14 @@ export function MemberTemplatesPage({
 
   if (openTemplateId !== undefined) {
     return (
-      <>
-        <TemplateDetail
-          organizationId={activeOrganizationId}
-          onBack={() => {
-            // Leaving the Studio discards unsaved document/manifest edits.
-            if (useTemplateStudioStore.getState().isDirty) {
-              setConfirmLeave(true);
-              return;
-            }
-            closeStudio();
-          }}
-          onMissing={closeStudio}
-          templateId={openTemplateId}
-        />
-        <LeaveConfirmDialog
-          cancelLabel={t("common.goBackToEditing")}
-          description={t("common.unsavedLeaveConfirm")}
-          onOpenChange={setConfirmLeave}
-          open={confirmLeave}
-          primary={{
-            label: t("common.saveAndLeave"),
-            onClick: () => {
-              // A newer edit can arrive while the previous revision is uploading.
-              detached(
-                (async () => {
-                  const saved = await useTemplateStudioStore
-                    .getState()
-                    .actions?.save();
-                  if (saved) {
-                    closeStudio();
-                  }
-                })(),
-                "knowledge-templates.save",
-              );
-            },
-          }}
-          secondary={{
-            label: t("folio.discardChanges"),
-            variant: "destructive",
-            onClick: closeStudio,
-          }}
-        />
-      </>
+      <TemplateDetail
+        // Each template has a Studio of its own: the editor keeps the
+        // document it opened.
+        key={openTemplateId}
+        organizationId={activeOrganizationId}
+        onLeave={closeStudio}
+        templateId={openTemplateId}
+      />
     );
   }
 
@@ -201,6 +167,9 @@ export function MemberTemplatesPage({
             "knowledge-templates.fetch-next-page",
           );
         }}
+        onRetry={() => {
+          detached(templatesSource.retry(), "knowledge-templates.retry");
+        }}
         onSelect={(template) => {
           detached(openStudio(template.id), "knowledge-templates.open-studio");
         }}
@@ -223,22 +192,20 @@ export function MemberTemplatesPage({
  *  (published via the nav store). */
 const TemplateDetail = ({
   templateId,
-  onBack,
-  onMissing,
+  onLeave,
   organizationId: activeOrganizationId,
 }: {
   organizationId: string;
   templateId: string;
-  onBack: () => void;
-  /** The id cannot be opened by this org, so the URL must stop naming it. */
-  onMissing: () => void;
+  /** Goes to the list; the Studio asks first about unsaved edits. */
+  onLeave: () => void;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
   const setNavOpen = useTemplateNavStore((s) => s.setOpen);
   const clearNav = useTemplateNavStore((s) => s.clear);
 
-  const { detail, error, state } = useOpenTemplate(
+  const { detail, error, refetch, state } = useOpenTemplate(
     activeOrganizationId,
     templateId,
   );
@@ -249,9 +216,9 @@ const TemplateDetail = ({
   const missing = APIError.is(error) && error.status === NOT_FOUND_STATUS;
   useExternalSyncEffect(() => {
     if (missing) {
-      onMissing();
+      onLeave();
     }
-  }, [missing, onMissing]);
+  }, [missing, onLeave]);
 
   // Publish the open template to the breadcrumb (Knowledge › Templates › Name)
   // and wire its "Templates" crumb back to the list; clear on leave. The name
@@ -261,9 +228,9 @@ const TemplateDetail = ({
     if (openName === null) {
       return undefined;
     }
-    setNavOpen({ id: templateId, name: openName, exit: onBack });
+    setNavOpen({ id: templateId, name: openName, exit: onLeave });
     return () => clearNav();
-  }, [templateId, openName, onBack, setNavOpen, clearNav]);
+  }, [templateId, openName, onLeave, setNavOpen, clearNav]);
 
   const fieldCount = detail
     ? (detail.manifest?.fields.length ?? detail.fieldCount)
@@ -271,24 +238,25 @@ const TemplateDetail = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {(state === "loading" || missing) && (
-        <div className="flex flex-1 items-center justify-center p-8">
-          <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
-        </div>
+      {(state === "loading" || (missing && state !== "ready")) && (
+        <TemplateDocumentPending />
       )}
 
       {state === "error" && !missing && (
-        <div className="flex flex-1 items-center justify-center p-8">
-          <p className="text-muted-foreground text-sm">
-            {t("templates.loadFailed")}
-          </p>
-        </div>
+        <TemplateReadFailed
+          onRetry={() => {
+            detached(refetch(), "knowledge-templates.reread-template");
+          }}
+          // A read in flight shows the page being read, not this.
+          retrying={false}
+        />
       )}
 
       {state === "ready" && detail && (
         <TemplateStudioPage
           fileName={detail.fileName}
           manifest={detail.manifest}
+          updatedAt={detail.updatedAt}
           metaLabel={`${t("templates.fieldCount", { count: fieldCount })} \u00b7 ${format.dateTime(new Date(detail.createdAt), { dateStyle: "medium" })}`}
           name={detail.name}
           source={detail.download}

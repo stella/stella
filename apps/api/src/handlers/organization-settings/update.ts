@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { isValidTimeMinimumUnit } from "@stll/api-contract/billing";
+import { RELEASED_CITATION_STYLE_IDS } from "@stll/api-contract/citation-styles";
 import {
   documentNamePatternProblem,
   MAX_DOCUMENT_NAME_PATTERN_LENGTH,
@@ -119,6 +120,16 @@ const updateOrganizationSettingsBodySchema = v.object({
       ),
     ),
   ),
+  citationStyle: v.optional(
+    v.nullable(
+      v.pipe(
+        v.picklist(RELEASED_CITATION_STYLE_IDS),
+        v.description(
+          "Style citations of library books are copied in, or null to derive it from the primary practice jurisdiction again",
+        ),
+      ),
+    ),
+  ),
   promptCachingEnabled: v.optional(v.boolean()),
   aiInstructions: v.optional(
     v.pipe(
@@ -166,7 +177,7 @@ const config = {
   description:
     "Change the organization's general settings: document processing mode, " +
     "matter-number pattern, padding, whether titles show that number, whether notification emails and push alerts include details, prompt caching, organization AI instructions, memory " +
-    "extraction, time policy, and time zone. Only the fields you pass are written and the matter-number " +
+    "extraction, time policy, citation style, and time zone. Only the fields you pass are written and the matter-number " +
     "pattern is validated against its padding first. Turning document " +
     "processing off is refused while an automatic run is still going. " +
     "Practice jurisdictions are set through " +
@@ -274,6 +285,7 @@ type ExistingGeneralSettings = ExistingTimePolicy &
     | "matterNumberingEnabled"
     | "notificationDetailsHidden"
     | "documentNamePattern"
+    | "citationStyle"
   >;
 
 const timeZoneAuditChanges = (
@@ -325,6 +337,10 @@ const generalSettingAuditChanges = (
     body.documentNamePattern,
     existing?.documentNamePattern ?? null,
   );
+  const citationStyle = settingChange(
+    body.citationStyle,
+    existing?.citationStyle ?? null,
+  );
   const managedAIResidency = settingChange(
     body.managedAIResidency,
     existing?.managedAIResidency ?? DEFAULT_MANAGED_AI_RESIDENCY,
@@ -345,6 +361,7 @@ const generalSettingAuditChanges = (
     ...(matterNumberingEnabled ? { matterNumberingEnabled } : {}),
     ...(notificationDetailsHidden ? { notificationDetailsHidden } : {}),
     ...(documentNamePattern ? { documentNamePattern } : {}),
+    ...(citationStyle ? { citationStyle } : {}),
     ...(managedAIResidency ? { managedAIResidency } : {}),
     ...(promptCachingEnabled ? { promptCachingEnabled } : {}),
     ...(documentProcessingMode ? { documentProcessingMode } : {}),
@@ -550,6 +567,7 @@ export const updateOrganizationSettingsHandler = async function* ({
     "notificationDetailsHidden",
   ]);
   const documentNamingUpdate = pickDefined(body, ["documentNamePattern"]);
+  const citationStyleUpdate = pickDefined(body, ["citationStyle"]);
 
   const updateOutcome = yield* Result.await(
     safeDb(async (tx) => {
@@ -576,6 +594,7 @@ export const updateOrganizationSettingsHandler = async function* ({
           ...matterNumberingUpdate,
           ...notificationDetailsUpdate,
           ...documentNamingUpdate,
+          ...citationStyleUpdate,
         }).length > 0,
       ].some(Boolean);
 
@@ -623,6 +642,7 @@ export const updateOrganizationSettingsHandler = async function* ({
                       organizationSettings.notificationDetailsHidden,
                     documentNamePattern:
                       organizationSettings.documentNamePattern,
+                    citationStyle: organizationSettings.citationStyle,
                     promptCachingEnabled:
                       organizationSettings.promptCachingEnabled,
                     aiInstructions: organizationSettings.aiInstructions,
@@ -706,6 +726,7 @@ export const updateOrganizationSettingsHandler = async function* ({
           matterNumberingEnabled: body.matterNumberingEnabled,
           notificationDetailsHidden: body.notificationDetailsHidden,
           documentNamePattern: body.documentNamePattern,
+          citationStyle: body.citationStyle,
         })
         .onConflictDoUpdate({
           target: organizationSettings.organizationId,
@@ -744,6 +765,7 @@ export const updateOrganizationSettingsHandler = async function* ({
             matterNumberingEnabled: body.matterNumberingEnabled,
             notificationDetailsHidden: body.notificationDetailsHidden,
             documentNamePattern: body.documentNamePattern,
+            citationStyle: body.citationStyle,
             updatedAt: new Date(),
           },
         });
@@ -811,6 +833,7 @@ export const updateOrganizationSettingsHandler = async function* ({
     ...matterNumberingUpdate,
     ...notificationDetailsUpdate,
     ...documentNamingUpdate,
+    ...citationStyleUpdate,
   });
 };
 

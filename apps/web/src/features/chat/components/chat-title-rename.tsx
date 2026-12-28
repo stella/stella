@@ -21,7 +21,7 @@ import { detached } from "@/lib/detached";
 
 type ChatTitleSuggestButtonProps = {
   usedAnonymization: boolean;
-  hasMessages: boolean;
+  hasSentMessages: boolean;
   isPending: boolean;
   /**
    * Fires on `click`, so keyboard activation works too. `onMouseDown` calls
@@ -34,22 +34,18 @@ type ChatTitleSuggestButtonProps = {
   className?: string | undefined;
 };
 
-/**
- * The magic-wand "suggest a title" trigger, shared by every rename surface
- * (rename editors, the inspector tab header, chat history rows) so the
- * icon, pending spinner, and disabled explanations stay identical.
- */
-export const ChatTitleSuggestButton = ({
+export const useChatTitleSuggestion = ({
+  hasSentMessages,
   usedAnonymization,
-  hasMessages,
   isPending,
-  onTrigger,
-  className,
-}: ChatTitleSuggestButtonProps) => {
+}: Pick<
+  ChatTitleSuggestButtonProps,
+  "hasSentMessages" | "usedAnonymization" | "isPending"
+>) => {
   const t = useTranslations();
 
   let label = t("chat.suggestTitle");
-  if (!hasMessages) {
+  if (!hasSentMessages) {
     label = t("chat.renameUnavailableEmptyThread");
   }
   if (usedAnonymization) {
@@ -59,11 +55,35 @@ export const ChatTitleSuggestButton = ({
     label = t("chat.suggestingTitle");
   }
 
+  return {
+    label,
+    disabled: usedAnonymization || !hasSentMessages || isPending,
+  };
+};
+
+/**
+ * The magic-wand "suggest a title" trigger, shared by every rename surface
+ * (rename editors, the inspector tab header, chat history rows) so the
+ * icon, pending spinner, and disabled explanations stay identical.
+ */
+export const ChatTitleSuggestButton = ({
+  usedAnonymization,
+  hasSentMessages,
+  isPending,
+  onTrigger,
+  className,
+}: ChatTitleSuggestButtonProps) => {
+  const t = useTranslations();
+  const { label, disabled } = useChatTitleSuggestion({
+    hasSentMessages,
+    usedAnonymization,
+    isPending,
+  });
   return (
     <Button
       aria-label={label}
       className={cn("shrink-0", className)}
-      disabled={usedAnonymization || !hasMessages || isPending}
+      disabled={disabled}
       disabledReason={label}
       onClick={onTrigger}
       onMouseDown={(event) => {
@@ -103,8 +123,8 @@ type ChatTitleRenameProps = {
   title: string;
   /** Whether any persisted turn in this thread used anonymization. */
   usedAnonymization: boolean;
-  /** Whether the thread has at least one persisted message; gates the wand. */
-  hasMessages: boolean;
+  /** Whether a message of the thread was sent; gates the wand. */
+  hasSentMessages: boolean;
   /**
    * Whether this instance consumes `/rename-chat` requests from the command
    * store. Exactly one mounted instance per thread may own the command (the
@@ -118,6 +138,8 @@ type ChatTitleRenameProps = {
    * button the breadcrumb established. The chat history page substitutes its
    * navigation row and triggers editing from its own wand.
    */
+  /** Keep a custom row around the editor when switching out of view mode. */
+  renderEdit?: ((editor: React.JSX.Element) => React.JSX.Element) | undefined;
   renderView?:
     ((view: ChatTitleRenameViewProps) => React.JSX.Element) | undefined;
   inputClassName?: string | undefined;
@@ -148,8 +170,9 @@ const ChatTitleRenameSession = ({
   threadRef,
   title,
   usedAnonymization,
-  hasMessages,
+  hasSentMessages,
   ownsRenameCommand,
+  renderEdit,
   renderView,
   inputClassName,
   editClassName,
@@ -207,7 +230,7 @@ const ChatTitleRenameSession = ({
     // suggestions (server-enforced with a 403), and a message-less thread
     // has nothing to summarize. Open the plain editor instead of firing a
     // doomed request; the disabled wand inside it explains why.
-    if (usedAnonymization || !hasMessages) {
+    if (usedAnonymization || !hasSentMessages) {
       return;
     }
     detached(suggestIntoDraft(), "chat-title-rename.suggest-into-draft");
@@ -239,7 +262,7 @@ const ChatTitleRenameSession = ({
   });
 
   if (inlineRename.state.mode === "edit") {
-    return (
+    const editor = (
       <span
         className={cn(
           "flex max-w-full min-w-0 flex-col",
@@ -247,9 +270,10 @@ const ChatTitleRenameSession = ({
         )}
       >
         <InlineEdit
+          inputAriaLabel={t("common.name")}
           action={
             <ChatTitleSuggestButton
-              hasMessages={hasMessages}
+              hasSentMessages={hasSentMessages}
               isPending={isSuggesting}
               onTrigger={() => {
                 detached(
@@ -283,6 +307,7 @@ const ChatTitleRenameSession = ({
         {editDescription}
       </span>
     );
+    return renderEdit ? renderEdit(editor) : editor;
   }
 
   const displayTitle = title.length > 0 ? title : t("chat.newChat");

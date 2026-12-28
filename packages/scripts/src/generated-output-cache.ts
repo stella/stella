@@ -18,6 +18,7 @@ import { createSha256, sha256Hex } from "@stll/sha256/bun";
 
 import { withGenerationLock } from "./generation-lock";
 import { untrackedPaths } from "./git-tracked-paths";
+import { openInputHashMemo } from "./input-hash-memo";
 
 const cacheManifestSchema = v.record(
   v.string(),
@@ -58,6 +59,26 @@ const gitIgnoredPredicate = (root: string): ((file: string) => boolean) => {
   };
 };
 
+const generationLockPath = (root: string, name: string) =>
+  path.join(root, ".cache/generated-output", `${name}.sqlite`);
+
+// A generator removes its outputs before it writes the new ones. A check that
+// reads them while another process may generate holds the generator's lock, so
+// it sees one complete set.
+export const withGeneratedOutputsAtRest = async <T>(
+  { root, name }: { root: string; name: string },
+  read: () => Promise<T>,
+): Promise<T> => {
+  const result = await withGenerationLock({
+    lockPath: generationLockPath(root, name),
+    run: read,
+  });
+  if (result.isErr()) {
+    return panic(`Reading generated outputs failed: ${name}`, result.error);
+  }
+  return result.value;
+};
+
 type GeneratedOutputCacheOptions = {
   root: string;
   name: string;
@@ -91,6 +112,11 @@ export const withGeneratedOutputCache = async ({
     .filter((pattern) => pattern.startsWith("!"))
     .map((pattern) => new Bun.Glob(pattern.slice(1)));
   const inputHash = () => {
+    // Opened per hash: another generator may have remembered more meanwhile.
+    const memo = openInputHashMemo(
+      root,
+      path.join(root, ".cache/generated-output/input-hashes.json"),
+    );
     const hash = createSha256();
     hash.update(
       JSON.stringify([Bun.version, environment, name, inputs, outputs]),
@@ -112,10 +138,9 @@ export const withGeneratedOutputCache = async ({
       ) {
         continue;
       }
-      hash.update(
-        JSON.stringify([file, sha256Hex(readFileSync(path.join(root, file)))]),
-      );
+      hash.update(JSON.stringify([file, memo.hash(file)]));
     }
+    memo.save();
     return hash.digest("hex");
   };
   const cacheRoot = path.join(root, ".cache/generated-output", name);
@@ -177,7 +202,7 @@ export const withGeneratedOutputCache = async ({
     }
   };
   const result = await withGenerationLock({
-    lockPath: path.join(root, ".cache/generated-output", `${name}.sqlite`),
+    lockPath: generationLockPath(root, name),
     run: async () => {
       // Hash under the lock: sources can change while another caller holds
       // it, and a hash taken before waiting would restore stale outputs.

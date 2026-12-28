@@ -86,6 +86,20 @@ const ScrollArea = ({
   </ScrollAreaPrimitive.Root>
 );
 
+/** What a scroll area holds when it can grow after it was drawn: the area
+ *  measures itself, not what is in it, so without this its fade and its thumb
+ *  stay as they were. As wide as the area, unlike the primitive's own, which
+ *  is never narrower than its content. */
+const ScrollAreaContent = (
+  props: Omit<ScrollAreaPrimitive.Content.Props, "style">,
+) => (
+  <ScrollAreaPrimitive.Content
+    data-slot="scroll-area-content"
+    {...props}
+    style={{ minWidth: 0 }}
+  />
+);
+
 const ScrollBar = ({
   className,
   orientation = "vertical",
@@ -107,4 +121,4 @@ const ScrollBar = ({
   </ScrollAreaPrimitive.Scrollbar>
 );
 
-export { ScrollArea, ScrollBar };
+export { ScrollArea, ScrollAreaContent, ScrollBar };

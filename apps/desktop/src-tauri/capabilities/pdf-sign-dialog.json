@@ -1,12 +1,14 @@
 {
   "identifier": "pdf-sign-dialog",
-  "description": "Scoped response and content-size permissions for this native prompt",
+  "description": "Scoped response, error report and content-size permissions for this native prompt",
   "windows": ["pdf-sign-dialog"],
   "permissions": [
     "allow-pdf-sign-respond",
     "allow-pdf-sign-open-driver-download",
     "allow-pdf-sign-identities",
+    "allow-pdf-sign-preview",
     "allow-pdf-sign-rescan-cards",
+    "allow-desktop-report-error",
     "allow-fit-static-dialog",
     "core:window:allow-start-dragging"
   ]

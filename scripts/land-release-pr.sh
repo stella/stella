@@ -25,7 +25,8 @@ listing=$(bash "$gh_retry_script" api graphql \
   -f query='query($owner: String!, $name: String!, $head: String!) {
     repository(owner: $owner, name: $name) {
       pullRequests(first: 100, headRefName: $head, baseRefName: "main", states: [OPEN, MERGED, CLOSED]) {
-        nodes { number title state headRefName headRefOid isCrossRepository autoMergeRequest { enabledAt } isInMergeQueue }
+        nodes { number title state headRefName headRefOid isCrossRepository autoMergeRequest { enabledAt } isInMergeQueue
+          reviewThreads(first: 100) { nodes { isResolved path } pageInfo { hasNextPage } } }
         pageInfo { hasNextPage }
       }
     }
@@ -60,9 +61,23 @@ if jq -e '.[0].isInMergeQueue' <<<"$open" >/dev/null; then
   echo "::notice::Release PR #$number at $sha is already in the merge queue."
   exit 0
 fi
+# An open review thread keeps an armed PR out of the merge queue, and arming it
+# still succeeds. Checked after arming, so resolving the thread is enough.
+require_resolved_threads() {
+  local threads count paths
+  threads=$(jq '.[0].reviewThreads' <<<"$open")
+  jq -e '(.nodes | type == "array") and .pageInfo.hasNextPage == false' <<<"$threads" >/dev/null \
+    || fail "Incomplete review thread listing for release PR #$number"
+  count=$(jq '[.nodes[] | select(.isResolved != true)] | length' <<<"$threads")
+  paths=$(jq -r '[.nodes[] | select(.isResolved != true) | .path] | unique | join(", ")' <<<"$threads")
+  [[ "$count" == 0 ]] \
+    || fail "Release PR #$number has auto-merge enabled but cannot enter the merge queue until its $count open review thread(s) are resolved: $paths"
+}
 if jq -e '.[0].autoMergeRequest != null' <<<"$open" >/dev/null; then
   echo "Release PR #$number at $sha already has auto-merge enabled."
+  require_resolved_threads
   exit 0
 fi
 # gh-retry.sh hands pr subcommands straight to gh, so call it directly.
 gh pr merge "$number" --repo "$repo" --auto --match-head-commit "$sha"
+require_resolved_threads

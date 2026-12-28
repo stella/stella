@@ -1,5 +1,12 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import type { SkillBuildSource } from "@stll/api-contract/skill-build";
@@ -81,9 +88,13 @@ const restoreDecisions = async () => {
   await refreshCorpus();
 };
 
-afterAll(async () => {
+// The export reads every build of the author, so none may outlive its test.
+afterEach(async () => {
   await testDb.delete(skillBuilds);
   await restoreDecisions();
+});
+
+afterAll(async () => {
   await releaseRlsFixture();
 });
 
@@ -222,13 +233,29 @@ describe("a source whose decision was withdrawn", () => {
 
   test("is not read at all when its state cannot be looked up", async () => {
     const { threadId } = await withdrawnBuild();
-    expect(handlerFailure(await open(threadId, failingReader))).not.toBeNull();
-    expect(
-      await rejectionOf(callTool(threadId, {}, failingReader)),
-    ).toBeInstanceOf(Error);
-    expect(await rejectionOf(exportBuilds(failingReader))).toBeInstanceOf(
-      Error,
+    const failures: unknown[] = [];
+    const recordingReader: ReadWithdrawnCopies = async (options) => {
+      const read = failingReader(options);
+      failures.push(await rejectionOf(read));
+      return await read;
+    };
+    expect(handlerFailure(await open(threadId, recordingReader))).toMatchObject(
+      { code: 500 },
     );
+    expect(
+      await rejectionOf(callTool(threadId, {}, recordingReader)),
+    ).toMatchObject({
+      _tag: "ChatToolError",
+      message: "The skill build could not be read or written; try again.",
+    });
+    // Neither answer names its cause, so the reads behind them do.
+    expect(failures).toMatchObject([
+      { _tag: "CaseLawWithdrawalReadError" },
+      { _tag: "CaseLawWithdrawalReadError" },
+    ]);
+    expect(await rejectionOf(exportBuilds(failingReader))).toMatchObject({
+      _tag: "CaseLawWithdrawalReadError",
+    });
   });
 
   test("keeps its stored row through a save from the page and the chat", async () => {

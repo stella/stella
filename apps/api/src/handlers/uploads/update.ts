@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import type { Err } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
-import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
+import {
+  API_FILE_SECURITY_REJECTED_ERROR_CODE,
+  FINALIZE_CLAIM_TIMEOUT_MS,
+} from "@stll/api-contract";
 import type { ApiFileSecurityRejectionDetails } from "@stll/api-contract";
 import { sha256Base64ToHex } from "@stll/sha256";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
@@ -57,18 +60,20 @@ import { DOCUMENT_BYTES_ADMISSION } from "@/api/lib/load/document-bytes-admissio
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
-import { getS3, readS3ObjectBounded } from "@/api/lib/s3";
+import { readS3ObjectBounded } from "@/api/lib/s3";
 import type { HeadObjectResult, S3PresignError } from "@/api/lib/s3-presign";
 import { headObject, S3ObjectMissingError } from "@/api/lib/s3-presign";
 import { finalizeEntityCreate } from "@/api/lib/uploads/entity-create";
 import { promoteTmpObjectWithUsage } from "@/api/lib/uploads/promote-tmp-object";
 import {
-  FINALIZE_CLAIM_TIMEOUT_MS,
   legacyTmpUploadKey,
   tmpUploadKey,
-  tmpUploadKeys,
   UploadFinalizeError,
 } from "@/api/lib/uploads/runtime";
+import {
+  deletePublishedUploadCopy,
+  deleteStagedUpload,
+} from "@/api/lib/uploads/staged-object-deletion";
 
 const finalizeParamsSchema = workspaceParams({
   uploadId: resourceIdSchema("pendingUpload"),
@@ -143,6 +148,18 @@ const replayTerminalUpload = (
 > | null => {
   if (row.status === "finalized" && row.finalizedResult) {
     return Result.ok({ finalizedResult: row.finalizedResult });
+  }
+  if (
+    row.status === "rejected" &&
+    row.rejectReason === "current-version-changed"
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "version_conflict",
+        message: "Reload the latest document and start the upload again.",
+      }),
+    );
   }
   if (row.status === "rejected") {
     return Result.err(
@@ -472,11 +489,11 @@ const claimAndFinalize = async function* ({
     if (terminalStatus === "rejected") {
       // Best-effort tmp cleanup only for terminal rejections.
       // Transient failures keep tmp bytes so finalize can retry.
-      await deleteStagedUploadObjects({
+      await deleteStagedUpload({
         organizationId,
         uploadId,
         workspaceId,
-        stage: "tmp-cleanup-after-reject",
+        safeDb,
       });
     }
     return Result.err(
@@ -549,28 +566,6 @@ const resolveStagedUploadObject = async ({
     return Result.ok({ head: legacyHead.value, tmpKey: legacyTmpKey });
   }
   return Result.err(legacyHead.error);
-};
-
-const deleteStagedUploadObjects = async ({
-  organizationId,
-  stage,
-  uploadId,
-  workspaceId,
-}: StagedUploadKeyProps & { stage: "tmp-cleanup-after-reject" }) => {
-  for (const key of tmpUploadKeys({ organizationId, uploadId, workspaceId })) {
-    await getS3()
-      .delete(key)
-      .catch((deleteError: unknown) =>
-        captureError(
-          deleteError,
-          handlerErrorContext(`uploads.cleanup.${stage}`, {
-            key,
-            stage,
-            uploadId,
-          }),
-        ),
-      );
-  }
 };
 
 const observePostPromotion = async (
@@ -807,17 +802,15 @@ const runFinalize = async function* ({
   }
 
   // 6. Tmp cleanup. Bucket lifecycle catches anything we miss.
-  await getS3()
-    .delete(tmpKey)
-    .catch((deleteError: unknown) =>
-      captureError(
-        deleteError,
-        handlerErrorContext("uploads.runFinalize.deleteError", {
-          uploadId: claimed.id,
-          stage: "tmp-cleanup-after-promote",
-        }),
-      ),
-    );
+  await deletePublishedUploadCopy(tmpKey).catch((deleteError: unknown) =>
+    captureError(
+      deleteError,
+      handlerErrorContext("uploads.runFinalize.deleteError", {
+        uploadId: claimed.id,
+        stage: "tmp-cleanup-after-promote",
+      }),
+    ),
+  );
 
   return Result.ok({ finalizedResult: purposeOk.value.finalizedResult });
 };

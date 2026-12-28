@@ -166,6 +166,7 @@ const MatterPickerSearch = ({
         {t("inspector.matterPicker.description")}
       </p>
       <SearchField
+        aria-label={t("inspector.matterPicker.searchPlaceholder")}
         clearLabel={t("common.clearSearch")}
         dir={contentDir(search)}
         onKeyDown={(e) => {

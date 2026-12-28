@@ -74,6 +74,10 @@ const COMPUTED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     "error.status":
       "ChatTurnFailureResponse observes a 500's cause in its constructor (observeServerError)",
   },
+  "src/handlers/sharepoint/graph-client.ts": {
+    status:
+      "hands Microsoft's answer to the functions here that read it; never served",
+  },
   "src/lib/auth.ts": {
     "result.statusCode":
       "a 401 or 403 rejection; the 500 is answered by authUnavailableAnswer",

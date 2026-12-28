@@ -162,7 +162,7 @@ const renderModels = (selected: ChatLocalRunTarget) => {
                     scope: "global",
                     threadId: toChatThreadId("thread-local-run"),
                   },
-                  state: "ready",
+                  state: { type: "ready" },
                   selectedModel: null,
                   selectedReasoningEffort: null,
                   selectModel: () => undefined,

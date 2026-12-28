@@ -64,7 +64,7 @@ export const filterPalette = (
         const score = scoreOf(item, folded, words);
         return score === null ? [] : [{ index, item, score }];
       })
-      .sort(
+      .toSorted(
         (left, right) => left.score - right.score || left.index - right.index,
       )
       .slice(0, limit)

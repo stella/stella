@@ -4,6 +4,7 @@ import {
   SHAREPOINT_FILE_LINK_FAILURE,
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_LINK_LAST_CHECK,
   SHAREPOINT_SYNC_AVAILABILITY,
   type SharepointFileLinkFailure,
   type SharepointFileLinkStatus,
@@ -139,7 +140,10 @@ export const sharepointShownCurrentVersion = ({
     : verdict;
 
 type SharepointLinkSummaryArgs = {
-  link: Pick<SharepointLink, "mode" | "syncUserId" | "status" | "failureCode">;
+  link: Pick<
+    SharepointLink,
+    "mode" | "syncUserId" | "status" | "failureCode" | "lastCheck"
+  >;
   viewerUserId: string;
   /** The viewer's own Microsoft connection. */
   connection: SharepointConnectionState;
@@ -239,6 +243,13 @@ const statusOf = (
   }
   if (currentVersionNotSent(args)) {
     return { key: NOT_IN_SHAREPOINT_KEY, tone: "warning" };
+  }
+  // Every other status already says something is to be done or waited for.
+  if (
+    args.link.status === SHAREPOINT_FILE_LINK_STATUS.inSync &&
+    args.link.lastCheck === SHAREPOINT_LINK_LAST_CHECK.missed
+  ) {
+    return { key: "sharepoint.link.status.checkMissed", tone: "warning" };
   }
   return foundLine(args.link);
 };

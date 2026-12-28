@@ -1,6 +1,6 @@
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 
-export type NamedEditionSummary = {
+type NamedEditionSummary = {
   id: string;
   editionLabel: string | null;
   publicationYear: number | null;

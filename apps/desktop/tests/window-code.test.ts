@@ -62,6 +62,7 @@ test("the shared entry loads no window's screen at start", async () => {
 // React keeps a screen back for 300 ms once it has shown a `Suspense`
 // fallback, so the entry loads the screen and only then renders it.
 test("the shared entry shows a screen as soon as its code is there", async () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the delay shows only in a painted window, after a slow load
   const source = await Bun.file(path.join(DESKTOP_ROOT, ENTRY_MODULE)).text();
   expect(source).not.toMatch(/<Suspense|\blazy\(/u);
 });

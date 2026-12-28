@@ -82,7 +82,7 @@ describe("role inside a sentence", () => {
   test("the source catalog names roles in sentences through a select", () => {
     expect(sourceRoleSelects.map(locationOf)).toEqual(
       expect.arrayContaining([
-        "auth.invitation.description {role}",
+        "auth.invitation.joinReason {role}",
         "organization.members.confirmRoleChangeDescription {oldRole}",
         "organization.members.confirmRoleChangeDescription {newRole}",
       ]),

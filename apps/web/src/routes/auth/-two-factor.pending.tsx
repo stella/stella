@@ -1,62 +1,60 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
-import {
-  Frame,
-  FrameDescription,
-  FrameHeader,
-  FramePanel,
-  FrameTitle,
-} from "@stll/ui/frame";
 
 import { AUTHENTICATOR_CODE_LENGTH } from "@/components/auth/code-length.logic";
 import {
-  AuthCodeActionRow,
-  AuthCodeVerificationPending,
+  CodeEntryPending,
+  CodeStepLayout,
 } from "@/components/auth/code-verification-face.pending";
 import { PendingText } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
-export const TwoFactorRouteShell = ({
+/** The second step: a code from the app, or a backup code in its place. */
+export const TwoFactorShell = ({
+  address,
   alternate,
-  description,
-  title,
-  verification,
+  ...step
 }: {
-  alternate: ReactNode;
-  description: ReactNode;
   title: ReactNode;
-  verification: ReactNode;
+  line: ReactNode;
+  entry: ReactNode;
+  /** Back to the address this sign-in began with. */
+  address: ReactNode;
+  /** The other kind of code. */
+  alternate: ReactNode;
 }) => (
-  <Frame className="w-full max-w-md">
-    <FrameHeader>
-      <FrameTitle>{title}</FrameTitle>
-      <FrameDescription>{description}</FrameDescription>
-    </FrameHeader>
-    <FramePanel>
-      {verification}
-      <AuthCodeActionRow>{alternate}</AuthCodeActionRow>
-    </FramePanel>
-  </Frame>
+  <CodeStepLayout
+    {...step}
+    choices={
+      <>
+        {address}
+        {alternate}
+      </>
+    }
+  />
 );
 
 const TwoFactorPendingView = () => (
-  <TwoFactorRouteShell
+  <TwoFactorShell
+    address={
+      <ButtonFace size="default" variant="ghost">
+        <PendingText barClassName="w-28" id="auth.useDifferentEmail" />
+      </ButtonFace>
+    }
     alternate={
-      <ButtonFace size="sm" variant="link">
+      <ButtonFace size="default" variant="ghost">
         <PendingText barClassName="w-28" id="auth.twoFactor.useBackupCode" />
       </ButtonFace>
     }
-    description={
+    entry={<CodeEntryPending length={AUTHENTICATOR_CODE_LENGTH} />}
+    line={
       <PendingText
         barClassName="w-64 max-w-full"
         id="auth.twoFactor.enterAuthenticatorCode"
       />
     }
-    title={<PendingText barClassName="w-40" id="auth.twoFactor.title" />}
-    verification={
-      <AuthCodeVerificationPending length={AUTHENTICATOR_CODE_LENGTH} />
-    }
+    title={<PendingText barClassName="w-52" id="settings.account.enterOtp" />}
   />
 );
 

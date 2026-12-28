@@ -37,7 +37,7 @@ testPostgresWriteWorkflow(
           (_, index) => ({
             id: createSafeId<"anonymizationBlacklistEntry">(),
             canonical: `Clause ${index}`,
-            label: "ORG",
+            label: "organization",
             organizationId,
             workspaceId,
           }),
@@ -59,7 +59,7 @@ testPostgresWriteWorkflow(
             body: v.parse(createTerms.config.body, {
               entries: canonicals.map((canonical) => ({
                 canonical,
-                label: "ORG",
+                label: "organization",
                 variants: ["Annex"],
               })),
             }),
@@ -98,7 +98,7 @@ testPostgresWriteWorkflow(
               ...before.terms,
               {
                 canonical: "Exhibit",
-                label: "ORG",
+                label: "organization",
                 variants: ["Annex"],
                 workspaceId,
               },

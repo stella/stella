@@ -1,14 +1,17 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import grant from "@/api/handlers/desktop-registry/grant";
 import request, {
+  createDesktopRegistryRequestEndpoint,
   desktopRequestAuthorization,
 } from "@/api/handlers/desktop-registry/request";
 import { desktopRegistryRoute } from "@/api/handlers/desktop-registry/routes";
 import { createDesktopEditHandoff } from "@/api/handlers/entities/desktop-edit-handoffs";
 import createPdfSigningHandoff from "@/api/handlers/entities/pdf-signing-handoffs";
 import { createHttpApp } from "@/api/http/app";
+import { routes } from "@/api/http/route";
 import {
   authorizeDesktopAccount,
   authorizeDesktopMember,
@@ -22,13 +25,16 @@ import {
   DESKTOP_REGISTRY_REQUEST_AUTHORIZATION_PREFIX,
   DESKTOP_REGISTRY_REQUEST_CONTENT_TYPE,
   DESKTOP_REGISTRY_REQUEST_PATH,
+  DESKTOP_REGISTRY_REQUEST_ROUTE,
   DESKTOP_REGISTRY_REQUEST_USER_AGENT,
+  DESKTOP_REGISTRY_ROUTE_PREFIX,
   DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE,
   desktopRegistryNativeRequestHeaders,
   desktopRegistryRequestBody,
   desktopRegistryRequestHeaders,
 } from "@/api/lib/business-registries/desktop/request-contract";
 import { canWriteWorkspaceEntities } from "@/api/lib/entities/workspace-entity-write-access";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import {
   hasMemberPermission,
@@ -80,9 +86,26 @@ describe("the desktop request body union", () => {
   });
 
   test("accepts JSON media-type parameters before authentication", async () => {
+    const unknownToken = async () =>
+      Result.err(
+        new HandlerError({
+          status: DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE.status,
+          message: DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE.body.message,
+        }),
+      );
+    const endpoint = createDesktopRegistryRequestEndpoint({
+      config: unknownToken,
+      revoke: unknownToken,
+      search: unknownToken,
+      format: unknownToken,
+      setDefaultFormat: unknownToken,
+    });
     await using server = serveForTest(
       createHttpApp({
-        routes: desktopRegistryRoute,
+        routes: routes(
+          { [DESKTOP_REGISTRY_REQUEST_ROUTE]: { POST: endpoint } },
+          { prefix: DESKTOP_REGISTRY_ROUTE_PREFIX },
+        ),
         middleware: [errorBoundary],
       }),
     );

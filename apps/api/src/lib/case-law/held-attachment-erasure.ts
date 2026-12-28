@@ -1,7 +1,6 @@
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, inArray, or, sql } from "drizzle-orm";
 
 import {
-  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawFailureEvidenceRetryRecords,
@@ -10,6 +9,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readDecisionIdsWithRetiredTx } from "@/api/lib/case-law/decision-alias";
 import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";
 import { PACKED_LOCATION_PREFIX } from "@/api/lib/legal-search/corpus-location";
 import { writeCaseLawRedactionTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
@@ -30,10 +30,7 @@ export const parkAttachmentsOfErasedDecisionTx = async (
 ): Promise<void> => {
   // Its own id and every id retired into it, which an attachment made
   // before the merge still names.
-  const retired = await tx
-    .select({ id: caseLawDecisionAliases.retiredDecisionId })
-    .from(caseLawDecisionAliases)
-    .where(eq(caseLawDecisionAliases.canonicalDecisionId, decisionId));
+  const erasedIds = await readDecisionIdsWithRetiredTx(tx, decisionId);
   const park = replayWrite(
     caseLawHeldDecisionAttachments,
     {
@@ -53,7 +50,6 @@ export const parkAttachmentsOfErasedDecisionTx = async (
       },
     },
   );
-  const erasedIds = [decisionId, ...retired.map(({ id }) => id)];
   // Rejected observations of a known publisher identity belong to the same
   // takedown, including copies another source had already attached.
   const sourceDocuments = sql`

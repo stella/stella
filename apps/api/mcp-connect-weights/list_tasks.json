@@ -1,9 +1,9 @@
 {
   "name": "list_tasks",
   "nameChars": 10,
-  "descriptionChars": 257,
+  "descriptionChars": 206,
   "inputSchemaChars": 1488,
-  "totalChars": 1755,
-  "estimatedTokens": 709,
-  "modelVisibleTokens": 731
+  "totalChars": 1704,
+  "estimatedTokens": 692,
+  "modelVisibleTokens": 714
 }

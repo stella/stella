@@ -50,7 +50,10 @@ import { recordChatThreadNamesOnTx } from "@/api/lib/chat/thread-names";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 import {
   driverScopedDb,
   testTransaction,
@@ -73,7 +76,7 @@ const loadExternalMcpToolsForTest = async () => {
       closeClients: close,
       sourceTools: {},
     }),
-    tools: {},
+    tools: asTestConnectorTools({}),
   };
 };
 
@@ -93,7 +96,8 @@ const sendMessage = createSendMessage({
     builtRegistries.push(registry);
     return registry;
   },
-  indexThread: async () => undefined,
+  announceCommentsChange: () => undefined,
+  flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: loadExternalMcpToolsForTest,
   loadWebSearchProviders: async (tx) => {
     // In the request's own transaction: the test database has one

@@ -201,6 +201,19 @@ test("a newly added transitive import is picked up without editing the detector"
       throw new TypeError(graph.message);
     }
     expect(graph.dependencies).toContain("apps/api/src/third.ts");
+    // The same import now stands for another file.
+    rmSync(path.join(root, "apps/api/src/required.ts"));
+    mkdirSync(path.join(root, "apps/api/src/required"));
+    writeFileSync(
+      path.join(root, "apps/api/src/required/index.ts"),
+      "export const value = 1;",
+    );
+    expect(requiresServiceSuites(["apps/api/src/required.ts"], root)).toBe(
+      false,
+    );
+    expect(
+      requiresServiceSuites(["apps/api/src/required/index.ts"], root),
+    ).toBe(true);
     writeFileSync(
       path.join(root, "apps/api/src/second.ts"),
       'import "./missing";',

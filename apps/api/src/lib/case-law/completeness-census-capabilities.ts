@@ -316,6 +316,26 @@ export const CENSUS_CAPABILITIES = {
     evidenceRef:
       "apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/import.ts",
   },
+  "sk-nss-index": {
+    type: "none-exposed",
+    evidence: {
+      type: "unverified",
+      reason:
+        "A load reads one finished walk of the index; no live listing is enumerated against it.",
+    },
+    evidenceRef:
+      "apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-index.ts",
+  },
+  "sk-nss-sentences": {
+    type: "none-exposed",
+    evidence: {
+      type: "unverified",
+      reason:
+        "The source attaches records to decisions other sources hold and holds none of its own.",
+    },
+    evidenceRef:
+      "apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-sentences.ts",
+  },
 } as const satisfies Record<AdapterKey | ImportSourceKey, CensusCapability>;
 
 const CAPABILITY_BY_KEY: ReadonlyMap<string, CensusCapability> = new Map(

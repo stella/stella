@@ -1,17 +1,18 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import { lockQueueThreadOnTx } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   chatQueueThreadParams,
   chatThreadNotFound,
+  notQueuedMessageSender,
 } from "@/api/handlers/chat/queue/shared";
 import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
-import { releaseChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
+import { resumeChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
 
 const config = {
   effect: "write",
@@ -21,7 +22,8 @@ const config = {
   mcp: { type: "internal", reason: "assistant_chat" },
   description:
     "Resume the thread's queue, whatever held it. The next queued message " +
-    "goes once the thread's turn has ended.",
+    "goes once the thread's turn has ended. Your messages that wait for your " +
+    "computer wait the full time again.",
   params: chatQueueThreadParams,
   aggregateMutation: {
     type: "aggregate",
@@ -41,14 +43,21 @@ const resumeChatQueue = createSafeRootHandler(
           userId: user.id,
         });
         if (thread === undefined) {
-          return false;
+          return "no-thread" as const;
         }
-        await releaseChatQueueOnTx({ threadId, tx });
-        return true;
+        return await resumeChatQueueOnTx({ threadId, tx, userId: user.id });
       }),
     );
-    if (!resumed) {
-      return Result.err(chatThreadNotFound());
+    switch (resumed) {
+      case "no-thread":
+        return Result.err(chatThreadNotFound());
+      case "others-expired":
+        return Result.err(notQueuedMessageSender());
+      case "resumed":
+        break;
+      default:
+        resumed satisfies never;
+        return panic("Unhandled resume outcome");
     }
     await announceChatQueueChange({
       organizationId: session.activeOrganizationId,

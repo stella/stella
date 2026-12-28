@@ -101,7 +101,21 @@ type ClipboardPersistence =
   | { status: "memoryOnly" }
   | { status: "deletionOnly" };
 
-type ClipboardWelcomeStatus = "initializing" | "pending" | "completed";
+/** Mirrors the native `ClipboardWelcomeStatus`. `waitsForSetup`: setup is
+ *  open and shows what the clipboard does. */
+export const CLIPBOARD_WELCOME_STATUSES = [
+  "completed",
+  "pending",
+  "waitsForSetup",
+] as const;
+
+/** `initializing` until the first snapshot arrives. */
+type ClipboardWelcomeStatus =
+  (typeof CLIPBOARD_WELCOME_STATUSES)[number] | "initializing";
+
+const isWelcomeStatus = (value: unknown) =>
+  typeof value === "string" &&
+  (CLIPBOARD_WELCOME_STATUSES as readonly string[]).includes(value);
 
 export const CLIPBOARD_SCREEN_CAPTURES = ["hidden", "visible"] as const;
 
@@ -416,6 +430,5 @@ export const isClipboardSnapshot = (
   isPersistence(value["persistence"]) &&
   Array.isArray(value["sourceAppVisuals"]) &&
   value["sourceAppVisuals"].every(isClipboardSourceAppVisual) &&
-  (value["welcomeStatus"] === "pending" ||
-    value["welcomeStatus"] === "completed") &&
+  isWelcomeStatus(value["welcomeStatus"]) &&
   isClipboardSettingsSnapshot(value);

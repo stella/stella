@@ -81,7 +81,7 @@ test("the microphone test shows the level and says when it hears speech", async 
   );
   await expect(meter).toHaveAttribute("aria-valuenow", "-20");
   await expect(row).toContainText("We hear you.");
-  await expect(row.locator("[data-slot=microphone-test]")).toHaveAttribute(
+  await expect(row.locator("[data-slot=microphone-meter]")).toHaveAttribute(
     "data-status",
     "hearing",
   );
@@ -126,6 +126,26 @@ test("near silence says no sound without the access link", async ({ page }) => {
   await expect(
     row.getByRole("button", { name: "Check Microphone access" }),
   ).toHaveCount(0);
+});
+
+test("a changed motion preference leaves the running test alone", async ({
+  page,
+}) => {
+  const row = await openDictation(page);
+  await row.getByRole("button", { name: "Test microphone" }).click();
+  await expect
+    .poll(async () => calls(page, "dictation_test_microphone_start"))
+    .toHaveLength(1);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await emitTauriEvent(
+    page,
+    "dictation-microphone-level",
+    level("hearing", -20),
+  );
+
+  await expect(row).toContainText("We hear you.");
+  expect(await calls(page, "dictation_test_microphone_stop")).toEqual([]);
 });
 
 test("the test ends when the native side says so", async ({ page }) => {

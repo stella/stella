@@ -356,6 +356,25 @@ describe("checkProblem and testProblem", () => {
     );
   });
 
+  test("a root script test also runs in the step that collects them", () => {
+    const orphan = "scripts/orphan.test.ts";
+    const collected = (command: string) =>
+      testProblem(
+        inputs,
+        ciReach({ ...inputs, commands: [command] }),
+        orphan,
+        false,
+      );
+    expect(
+      collected("bun scripts/run-unlisted-script-tests.ts --timeout 35000"),
+    ).toBeUndefined();
+    expect(
+      collected(
+        "bun scripts/run-unlisted-script-tests.ts --check-declarations",
+      ),
+    ).toBe("root script test not run by CI");
+  });
+
   test("a workspace test runs only through a reached test task", () => {
     expect(
       testProblem(inputs, reach, "packages/untested/src/a.test.ts", false),

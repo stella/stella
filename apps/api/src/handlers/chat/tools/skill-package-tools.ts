@@ -2,12 +2,15 @@ import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { wordSchemaRefusal } from "@stll/agent-input";
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { SKILL_FILE_NAME, SKILL_PACKAGE_LIMITS } from "@stll/skills/format";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
 import { AGENT_SKILL_SCOPES } from "@/api/db/schema";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
   findSkillDraftNames,
   type SkillDraftName,
@@ -28,12 +31,14 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { ChatToolError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { toJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import {
   type AuthorizedMemberRole,
   hasMemberPermission,
 } from "@/api/lib/permission-authorization";
 import { toTanStackValibotSchema as toTanStackToolSchema } from "@/api/lib/tanstack-ai-schema";
+import { extractValibotIssues } from "@/api/mcp/tool-utils";
 
 export const VALIDATE_SKILL_PACKAGE_TOOL_NAME = "validate_skill_package";
 export const SAVE_SKILL_PACKAGE_TOOL_NAME = "save_skill_package";
@@ -51,6 +56,14 @@ const packageInputSchema = v.strictObject({
     resourceIdSchema("agentSkill", {
       description: "Saved skill to change. Omit for a new skill.",
     }),
+  ),
+  expectedCopyVersion: v.optional(
+    v.pipe(
+      expectedCopyVersionSchema,
+      v.description(
+        "Required to save with skillId: the copyVersion the last save or load-skill returned for it.",
+      ),
+    ),
   ),
   scope: v.optional(
     v.pipe(
@@ -121,9 +134,9 @@ const SAVE_DESCRIPTION =
   "Save a skill package (SKILL.md plus text files such as references/*.md) " +
   "to the user's skills. No skillId creates one from skillMd and " +
   "resources; skillId changes that skill. Send a large package over " +
-  "several calls with the returned skillId. Checked first: on any problem " +
-  "but missingReferences nothing is written. A new skill is saved disabled " +
-  `for the user to enable in Knowledge. ${LIMITS_SENTENCE}`;
+  "several calls, each with the returned skillId and copyVersion. Checked first: on any problem " +
+  "but missingReferences nothing is written. A save stays unpublished until " +
+  `the user selects Publish in Knowledge. ${LIMITS_SENTENCE}`;
 
 /** Read the input the way both tools do: one meaning per combination. */
 /** A new package, or changes to a saved skill. */
@@ -137,6 +150,8 @@ type PackageTarget =
   | {
       type: "saved";
       changes: SkillPackageChanges;
+      /** The version the chat read; absent when it named none. */
+      expectedCopyVersion: string | undefined;
       skillId: SafeId<"agentSkill">;
     };
 
@@ -146,10 +161,14 @@ const readPackageInput = (
   // The model's arguments are read here, where the id brands.
   const parsed = v.safeParse(packageInputSchema, raw);
   if (!parsed.success) {
+    const worded = wordSchemaRefusal(
+      { ...toJsonSchema(packageInputSchema, { errorMode: "ignore" }) },
+      extractValibotIssues(parsed.issues),
+    );
     return Result.err(
       new ChatToolError({
         kind: "invalid-input",
-        message: parsed.issues.map(({ message }) => message).join("; "),
+        message: `${worded.message} ${worded.hint}`,
       }),
     );
   }
@@ -200,9 +219,24 @@ const readPackageInput = (
   return Result.ok({
     type: "saved",
     changes: { deletePaths, resources, skillMd: input.skillMd },
+    expectedCopyVersion: input.expectedCopyVersion,
     skillId: input.skillId,
   });
 };
+
+/** Where the user opens a saved skill. */
+const skillUrl = (skillId: SafeId<"agentSkill">) =>
+  `${getAppBaseUrl()}/knowledge/tools/${skillId}`;
+
+/** How a chat gets to a version it may save over. */
+const READ_FIRST =
+  "Read it again with load-skill, reconcile your changes and pass its copyVersion as expectedCopyVersion. If that is refused too, or load-skill cannot find it, the skill has unpublished changes: ask the user to open it in Knowledge and continue in the chat there.";
+
+const unreadSkillError = (skillId: SafeId<"agentSkill">) =>
+  new ChatToolError({
+    kind: "invalid-input",
+    message: `Nothing was written: saving to ${skillUrl(skillId)} needs expectedCopyVersion, the copyVersion the last save returned. ${READ_FIRST}`,
+  });
 
 const toChatToolError = (error: HandlerError | SafeDbError): ChatToolError => {
   if (!HandlerError.is(error)) {
@@ -216,6 +250,13 @@ const toChatToolError = (error: HandlerError | SafeDbError): ChatToolError => {
     return new ChatToolError({
       kind: "not-found",
       message: `${error.message}. Pass a skillId save_skill_package returned, or omit it to make a new skill.`,
+    });
+  }
+  if (error.code === API_VERSION_CONFLICT_ERROR_CODE) {
+    return new ChatToolError({
+      kind: "invalid-input",
+      message: `Nothing was written: the skill has changes this chat has not read. ${READ_FIRST}`,
+      cause: error,
     });
   }
   // A refusal the model fixes by changing its call; anything else is ours.
@@ -232,10 +273,6 @@ const unwrap = <T>(result: Result<T, HandlerError | SafeDbError>): T =>
   Result.isError(result)
     ? raiseChatToolError(toChatToolError(result.error))
     : result.value;
-
-/** Where the user opens a saved skill. */
-const skillUrl = (skillId: SafeId<"agentSkill">) =>
-  `${getAppBaseUrl()}/knowledge/tools/${skillId}`;
 
 /**
  * What a call should know but need not fix: names of people and
@@ -310,7 +347,9 @@ type CreateSkillPackageToolsProps = {
   memberRole: AuthorizedMemberRole;
   offer: SkillPackageToolOffer;
   /** Told of each save that wrote; a failure here never undoes the save. */
-  onSaved?: ((skillId: SafeId<"agentSkill">) => Promise<void>) | undefined;
+  onSaved?:
+    | ((skillId: SafeId<"agentSkill">, copyVersion: string) => Promise<void>)
+    | undefined;
   organizationId: SafeId<"organization">;
   /** Bound to approved mutations; absent offers only the check. */
   recordAuditEvent: AuditRecorder | undefined;
@@ -429,15 +468,16 @@ export const createSkillPackageTools = ({
               skillId: outcome.skill.id,
               name: outcome.skill.name,
               warnings,
-              next: "A skill with this name exists already and nothing was written. To continue it, call save_skill_package with this skillId; for a separate skill, change the name in SKILL.md.",
+              next: "A skill with this name exists already and nothing was written. To continue it, read it with load-skill, then call save_skill_package with this skillId and its copyVersion as expectedCopyVersion; for a separate skill, change the name in SKILL.md.",
             };
           case "saved":
-            await onSaved?.(outcome.skill.id);
+            await onSaved?.(outcome.skill.id, outcome.copyVersion);
             return saved({
               check: outcome.check,
               created: outcome.created,
               deleted: [],
               skill: outcome.skill,
+              copyVersion: outcome.copyVersion,
               updated: [],
               warnings,
             });
@@ -447,13 +487,18 @@ export const createSkillPackageTools = ({
         }
       }
       case "saved": {
+        const expectedCopyVersion =
+          target.expectedCopyVersion ??
+          (editSnapshot?.id === target.skillId
+            ? editSnapshot.copyVersion
+            : undefined);
+        if (expectedCopyVersion === undefined) {
+          return raiseChatToolError(unreadSkillError(target.skillId));
+        }
         const outcome = unwrap(
           unwrap(
             await writeSavedSkillPackage({
-              expectedUpdatedAt:
-                editSnapshot?.id === target.skillId
-                  ? editSnapshot.updatedAt
-                  : undefined,
+              expectedCopyVersion,
               ...access,
               changes: target.changes,
               recordAuditEvent: auditRecorder,
@@ -466,7 +511,7 @@ export const createSkillPackageTools = ({
           return rejected(outcome.check, warnings);
         }
         if (editSnapshot?.id === target.skillId) {
-          editSnapshot.updatedAt = outcome.updatedAt.toISOString();
+          editSnapshot.copyVersion = outcome.copyVersion;
           editSnapshot.body = outcome.body ?? editSnapshot.body;
           editSnapshot.resources = [
             ...editSnapshot.resources.filter(
@@ -475,7 +520,7 @@ export const createSkillPackageTools = ({
             ...outcome.created.map((path) => ({ path })),
           ];
         }
-        await onSaved?.(target.skillId);
+        await onSaved?.(target.skillId, outcome.copyVersion);
         return saved({ ...outcome, warnings });
       }
       default:
@@ -520,6 +565,7 @@ const saved = ({
   deleted,
   skill,
   updated,
+  copyVersion,
   warnings,
 }: {
   check: SkillPackageCheck;
@@ -527,10 +573,13 @@ const saved = ({
   deleted: string[];
   skill: { id: SafeId<"agentSkill">; name: string; scope: string };
   updated: string[];
+  copyVersion: string;
   warnings: SkillPackageWarning[];
 }) => ({
   status: "saved" as const,
   skillId: skill.id,
+  /** What the next save of this skill passes as expectedCopyVersion. */
+  copyVersion,
   name: skill.name,
   scope: skill.scope,
   url: skillUrl(skill.id),
@@ -541,5 +590,8 @@ const saved = ({
   missingReferences: check.missingReferences,
   totals: check.totals,
   warnings,
-  next: nextStep(check),
+  next:
+    check.missingReferences.length === 0
+      ? "The package is complete but not published. Others get it once the user opens url and selects Publish."
+      : nextStep(check),
 });

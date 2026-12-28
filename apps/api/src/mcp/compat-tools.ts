@@ -294,7 +294,7 @@ const COMPAT_TOOL_DEFINITIONS = [
     readClass: "both",
     anonymized: {
       exposure: "anonymize",
-      textFields: ["title"],
+      textFields: ["results[].title"],
       description:
         "Search anonymized knowledge across accessible matters using the " +
         "OpenAI-compatible search tool shape. Where this deployment enables the public legal " +

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Frame } from "@stll/ui/frame";
+import { Heading } from "@stll/ui/heading";
 import {
   SortableHead,
   Table,
@@ -99,7 +100,9 @@ export const SortableHeadPlayground = () => (
         data-playground-section={`sortable-head:${state}`}
         key={state}
       >
-        <h2 className="text-muted-foreground text-xs">{state}</h2>
+        <Heading level={2} tone="muted" variant="note">
+          {state}
+        </Heading>
         <Frame>{table}</Frame>
       </section>
     ))}

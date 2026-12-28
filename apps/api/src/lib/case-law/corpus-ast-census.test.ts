@@ -1,10 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
 import { persistedDocumentAstSchema } from "@stll/legal-ast/document-ast";
+import { rejectionOf } from "@stll/property-testing/rejection";
+import { Temporal } from "@stll/time";
 
 import { corpusAstCensus } from "@/api/lib/case-law/corpus-ast-census";
 import { CorpusPayloadUnavailableError } from "@/api/lib/errors/tagged-errors";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import {
+  corpusMemberDigest,
+  encodePack,
+} from "@/api/lib/legal-search/corpus-pack";
+import { CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS } from "@/api/lib/legal-search/corpus-tombstone-answer";
 
 const validAst = {
   version: 1,
@@ -33,6 +41,67 @@ const validAst = {
 const invalidAst = [validAst];
 
 describe("stored reader-schema census", () => {
+  test("a late question about a payload is asked before its read, and its refusal ends the census", async () => {
+    const refused = new TypeError("the question was refused");
+    const pack = await encodePack({
+      jurisdiction: "CZE",
+      members: [
+        {
+          kind: "raw",
+          documentId: "synthetic",
+          contentHash: corpusMemberDigest(new Uint8Array([1])),
+          bytes: new Uint8Array([1]),
+        },
+      ],
+    });
+    const { location } = pack.entries.at(0) ?? expect.unreachable();
+    const startedAt = Temporal.Now.instant();
+    let questions = 0;
+    let reads = 0;
+    let elapsedMs = 0;
+    const clock = spyOn(Temporal.Now, "instant").mockImplementation(() => {
+      // Every answer is too old by the time somebody looks at it.
+      elapsedMs += CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS;
+      return startedAt.add({ milliseconds: elapsedMs });
+    });
+    try {
+      const census = corpusAstCensus({
+        readBatch: async (after) => {
+          await Promise.resolve();
+          if (after !== undefined) {
+            return [];
+          }
+          return [
+            {
+              id: "1",
+              documentAst: {},
+              astS3Key: formatCorpusLocation(location),
+              adapterKey: "sk-courts",
+              parserVersion: 17,
+            },
+          ];
+        },
+        readPayload: async (key, readTombstones) => {
+          reads += 1;
+          await readTombstones([key]);
+          return null;
+        },
+        readTombstones: async () => {
+          questions += 1;
+          if (questions === 1) {
+            return await Promise.resolve(new Set<string>());
+          }
+          return await Promise.reject(refused);
+        },
+        pause: async () => {},
+      });
+      expect(await rejectionOf(census)).toBe(refused);
+      expect(reads).toBe(0);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   test("counts schema failures separately from unreadable and absent payloads across cursor batches", async () => {
     expect(v.safeParse(persistedDocumentAstSchema, validAst).success).toBe(
       true,

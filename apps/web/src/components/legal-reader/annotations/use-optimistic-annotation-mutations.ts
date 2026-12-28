@@ -133,6 +133,8 @@ const applyChange = <TRow extends MarkRow>(
 
 type OptimisticMarkRequests<TCreate, TCreated, TChange, TRow> = {
   handlerId: string;
+  /** Whether a failed delete raises its own toast, or whoever asked says it. */
+  deleteErrorOwner: "toast" | "caller";
   /** The cached rows the changes land in at once. */
   queryKey: DataTag<QueryKey, TRow[], Error>;
   /** Stores a new mark on the server. */
@@ -190,6 +192,7 @@ export const useOptimisticMarkMutations = <
   TRow extends MarkRow,
 >({
   create: createRequest,
+  deleteErrorOwner,
   handlerId,
   pendingRows: pendingRowsOf,
   queryKey,
@@ -224,7 +227,17 @@ export const useOptimisticMarkMutations = <
         fingerprintKey: "useOptimisticAnnotationMutations:failure",
         scope: { type: "handler", handlerId: `${handlerId}.${operation}` },
       });
-      notifyUserError(error, t("errors.actionFailed"));
+      if (operation === "delete" && deleteErrorOwner === "caller") {
+        return;
+      }
+      notifyUserError(
+        error,
+        t(
+          operation === "delete"
+            ? "legalReader.annotations.deleteFailed"
+            : "errors.actionFailed",
+        ),
+      );
     },
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey });
@@ -233,6 +246,7 @@ export const useOptimisticMarkMutations = <
 
   const create = useMutation({
     mutationFn: createRequest,
+    meta: { showsAhead: [{ queryKey, exact: true }] },
     onMutate: async (input: TCreate) => {
       // Tells pending marks apart within one reader; only ever advanced on a
       // submit, never while rendering.
@@ -256,6 +270,7 @@ export const useOptimisticMarkMutations = <
 
   const update = useMutation({
     mutationFn: updateRequest,
+    meta: { showsAhead: [{ queryKey, exact: true }] },
     onMutate: async (input: TChange) =>
       await patchCache((rows) => {
         const touched = rowsOfSame(rows, input.id);
@@ -268,6 +283,7 @@ export const useOptimisticMarkMutations = <
 
   const remove = useMutation({
     mutationFn: removeRequest,
+    meta: { showsAhead: [{ queryKey, exact: true }] },
     onMutate: async (id: string) =>
       await patchCache((rows) => {
         const touched = rowsOfSame(rows, id);

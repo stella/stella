@@ -28,7 +28,8 @@ const { QueryClient } = await import("@tanstack/react-query");
 const { isRedirect } = await import("@tanstack/react-router");
 const { Result } = await import("better-result");
 const { waitFor } = await import("@testing-library/dom");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { workspacesNavigationOptions } =

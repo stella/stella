@@ -232,7 +232,8 @@ NODE_ENV=development STELLA_LOCAL_DEV=1 bun scripts/ingest-mail.ts \
 Run from `apps/api`. Replace the example SMTP metadata with the actual delivery
 metadata and supply the trusted scanner's verdict. Repeat `--rcpt-to` for multiple
 recipients. The command verifies authentication locally; fixture headers cannot
-bypass it. `--help` requires no database connection. Standard output contains only
+bypass it. `--dns-server 127.0.0.1:PORT` asks a DNS server on this machine
+instead of the system's. `--help` requires no database connection. Standard output contains only
 structured outcomes; errors omit message contents and tokens.
 
 Raw input is limited to 25 MiB, each attachment to 10 MiB, with at most 25

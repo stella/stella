@@ -1,5 +1,23 @@
 # @stll/auth-model
 
+## 0.15.1
+
+### Patch Changes
+
+- [#12877](https://github.com/stella/stella/pull/12877) [`8f8fb95`](https://github.com/stella/stella/commit/8f8fb9595661378e29801da7cec9235d1189f0a8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The schema contract sorts copies in place, so it also loads on JavaScript engines without `Array.prototype.toSorted`.
+
+## 0.15.0
+
+### Minor Changes
+
+- [#12805](https://github.com/stella/stella/pull/12805) [`82b5ab3`](https://github.com/stella/stella/commit/82b5ab36ce5de7e9da343ba14120080e59f6033a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Align the schema contract version with better-auth 1.7.31; the core and organization schemas are unchanged. `BETTER_AUTH_CONTRACT_VERSION` and `BETTER_AUTH_PARITY_MANIFEST.betterAuthVersion` now carry the literal `"1.7.31"`; no entrypoints are removed.
+
+## 0.14.2
+
+### Patch Changes
+
+- [#12720](https://github.com/stella/stella/pull/12720) [`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Publish declarations that import only declared dependencies.
+
 ## 0.14.1
 
 ### Patch Changes

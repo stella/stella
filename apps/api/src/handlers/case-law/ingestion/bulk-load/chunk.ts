@@ -15,6 +15,7 @@ import {
   commitBulkChunk,
   type LoadedBulkChunk,
 } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-gate";
+import type { ChunkGrant } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import type {
   BulkLoadDecisionException,
   BulkLoadShardKey,
@@ -484,6 +485,7 @@ export type LoadBulkChunkOptions = {
   adapterKey: string;
   jurisdiction: string;
   chunk: PreparedBulkChunk;
+  grant: ChunkGrant;
   mode: CorpusStorageMode;
   log: BulkLoadLog;
   signal?: AbortSignal;
@@ -515,6 +517,7 @@ export const loadBulkChunk = async ({
   adapterKey,
   jurisdiction,
   chunk,
+  grant,
   mode,
   log,
   signal,
@@ -536,6 +539,7 @@ export const loadBulkChunk = async ({
         adapterKey,
         jurisdiction,
         records,
+        grant,
       }),
   );
   if (outside.isErr()) {
@@ -591,6 +595,7 @@ export const loadBulkChunk = async ({
         adapterKey,
         jurisdiction,
         records,
+        grant,
       });
       const prechecked = clock();
       if (inside.isErr()) {

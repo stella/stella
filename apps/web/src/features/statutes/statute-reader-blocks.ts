@@ -19,6 +19,7 @@ import { anchorsRead } from "@stll/legal-ast/provision-wording";
 import type { AnchorReader } from "@stll/legal-ast/provision-wording";
 import type { StatuteBlocks } from "@stll/legal-ast/statute-anchor-scheme";
 import type { PreviewBlock } from "@stll/legal-ast/statute-list";
+import { blockGaps, inlinesOfTextWithGaps } from "@stll/legal-ast/text-gap";
 
 export type StatuteMasthead = {
   anchorId: string;
@@ -179,6 +180,11 @@ const extractStatuteMasthead = (
       (entry) =>
         entry.block.type === "heading" && entry.block.role === "decision-title",
     );
+  // The introduction is plain text: a title with missing words keeps the
+  // publisher's own headings, which say so.
+  if (titleEntries.some(({ block }) => blockGaps(block).length > 0)) {
+    return { masthead: null, sourceBlockIds: [] };
+  }
   const firstTitle = titleEntries.at(0);
   const lastTitle = titleEntries.at(-1);
   const citation = STATUTE_CITATION_RE.exec(statuteTitle)?.at(1)?.trim();
@@ -227,6 +233,9 @@ const extractStatuteMasthead = (
           .filter(
             (block): block is ParagraphBlock => block.type === "paragraph",
           );
+  if (issuerEntries.some((block) => blockGaps(block).length > 0)) {
+    return { masthead: null, sourceBlockIds: [] };
+  }
   const issuer = issuerEntries
     .map((block) => block.plainText.trim())
     .filter((text) => text !== "")
@@ -370,6 +379,7 @@ const linkFootnoteMarkers = (
     inline.type === "citation" ||
     inline.type === "superscript" ||
     inline.type === "subscript" ||
+    inline.type === "gap" ||
     !hasInlineChildren(inline)
   ) {
     return [inline];
@@ -426,19 +436,24 @@ export type PreviewHeading = PreviewBlock & { level: HeadingLevel };
  */
 export const headingFromPreview = ({
   anchorId,
+  gaps = [],
   id,
   level,
   text,
 }: PreviewHeading): HeadingBlock => ({
   anchorId,
   id,
-  inlines: text
-    .split("\n")
-    .flatMap((line, index): Inline[] =>
-      index === 0
-        ? [{ text: line, type: "text" }]
-        : [{ type: "line-break" }, { text: line, type: "text" }],
-    ),
+  inlines: inlinesOfTextWithGaps({ gaps, text }).flatMap((inline): Inline[] =>
+    inline.type === "text"
+      ? inline.text
+          .split("\n")
+          .flatMap((line, index): Inline[] =>
+            index === 0
+              ? [{ text: line, type: "text" }]
+              : [{ type: "line-break" }, { text: line, type: "text" }],
+          )
+      : [inline],
+  ),
   level,
   plainText: text,
   type: "heading",

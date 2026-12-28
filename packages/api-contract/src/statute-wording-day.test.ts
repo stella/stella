@@ -16,6 +16,11 @@ test.each([
 ])(
   "%s is read for a day inside its window",
   (_, versionValidFrom, versionValidTo, day) => {
-    expect(wordingDayOf({ versionValidFrom, versionValidTo }, DAY)).toBe(day);
+    expect(
+      wordingDayOf(
+        { versionValidFrom, versionValidTo, windowDispositionBasis: null },
+        DAY,
+      ),
+    ).toBe(day);
   },
 );

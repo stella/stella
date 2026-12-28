@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -39,10 +39,30 @@ let otherWriterSafeDb: SafeDb;
 let schemaPolicyExpression: string;
 let migratedPolicyExpression: string;
 
-const migrationPath = nodePath.resolve(
-  import.meta.dir,
-  "../../../drizzle/20261214062350_library_source_files_and_parts/migration.sql",
-);
+const MIGRATIONS_DIR = nodePath.resolve(import.meta.dir, "../../../drizzle");
+const ALTER_INSERT_POLICY = 'ALTER POLICY "buffer_object_cleanup_insert"';
+
+/** The policy as the newest migration that alters it leaves it. */
+const newestInsertPolicyStatement = (): string => {
+  const migrations = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map(({ name }) => name)
+    .toSorted()
+    .toReversed();
+  for (const migration of migrations) {
+    const statement = readFileSync(
+      nodePath.join(MIGRATIONS_DIR, migration, "migration.sql"),
+      "utf-8",
+    )
+      .split("--> statement-breakpoint")
+      .map((source) => source.trim())
+      .findLast((source) => source.includes(ALTER_INSERT_POLICY));
+    if (statement !== undefined) {
+      return statement;
+    }
+  }
+  return panic(`No migration contains ${ALTER_INSERT_POLICY}`);
+};
 
 const insertPolicy = getTableConfig(bufferObjectCleanupIntents).policies.find(
   ({ name }) => name === "buffer_object_cleanup_insert",
@@ -175,19 +195,7 @@ beforeAll(async () => {
     ),
   );
   schemaPolicyExpression = await readInsertPolicyExpression();
-  const migration = readFileSync(migrationPath, "utf-8");
-  const policyStatement = migration
-    .split("--> statement-breakpoint")
-    .map((source) => source.trim())
-    .find((statement) =>
-      statement.includes('ALTER POLICY "buffer_object_cleanup_insert"'),
-    );
-  if (policyStatement === undefined) {
-    panic(
-      `Migration ${migrationPath} is missing ALTER POLICY "buffer_object_cleanup_insert"`,
-    );
-  }
-  await testDb.execute(sql.raw(policyStatement));
+  await testDb.execute(sql.raw(newestInsertPolicyStatement()));
   migratedPolicyExpression = await readInsertPolicyExpression();
 }, 120_000);
 

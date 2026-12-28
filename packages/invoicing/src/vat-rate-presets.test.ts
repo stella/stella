@@ -33,6 +33,35 @@ describe("VAT rate presets", () => {
     expect(standardVatRateOn(VAT_RATE_PRESETS.CZ, "2024-01-01")).toBe(2100);
   });
 
+  // The rates each act states for the day, read from its consolidated wording.
+  test.each([
+    // zákon 235/2004 Sb. § 47 odst. 1
+    { country: "CZ", date: "2014-12-31", rates: [2100, 1500] },
+    { country: "CZ", date: "2015-01-01", rates: [2100, 1500, 1000] },
+    { country: "CZ", date: "2023-12-31", rates: [2100, 1500, 1000] },
+    { country: "CZ", date: "2024-01-01", rates: [2100, 1200] },
+    { country: "CZ", date: "2026-01-01", rates: [2100, 1200] },
+    // zákon 222/2004 Z. z. § 27
+    { country: "SK", date: "2007-01-01", rates: [1900, 1000] },
+    { country: "SK", date: "2022-12-31", rates: [2000, 1000] },
+    { country: "SK", date: "2023-01-01", rates: [2000, 1000, 500] },
+    { country: "SK", date: "2024-12-31", rates: [2000, 1000, 500] },
+    { country: "SK", date: "2025-01-01", rates: [2300, 1900, 500] },
+    { country: "SK", date: "2026-01-01", rates: [2300, 1900, 500] },
+  ] as const)(
+    "offers every $country rate in force on $date and no other",
+    ({ country, date, rates }) => {
+      const offered = VAT_RATE_PRESETS[country]
+        .filter(
+          ({ validFrom, validTo }) =>
+            validFrom <= date && (validTo === null || date < validTo),
+        )
+        .map(({ rateBps }) => rateBps)
+        .toSorted((left, right) => right - left);
+      expect(offered).toEqual([...rates]);
+    },
+  );
+
   test("resolves the Polish standard rate on 2026-10-24", () => {
     expect(standardVatRateOn(VAT_RATE_PRESETS.PL, "2026-10-24")).toBe(2300);
   });

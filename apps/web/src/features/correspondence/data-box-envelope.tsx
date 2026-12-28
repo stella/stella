@@ -10,6 +10,7 @@ import type {
   DataBoxMessageStatus,
   DataBoxParty,
 } from "@stll/api-contract/data-box";
+import { Heading } from "@stll/ui/heading";
 
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -64,22 +65,9 @@ const Party = ({
 const references = (party: DataBoxParty) =>
   [party.referenceNumber, party.fileMark].filter((value) => value !== null);
 
-/**
- * A data-box message's envelope as stated in its `.zfo` file, with the
- * contacts whose data boxes list the sender or recipient box when the record
- * carries them; without them the envelope renders without contact links.
- */
-export const DataBoxEnvelope = ({
-  envelope,
-  contacts,
-  titleKey = "correspondence.dataBox.statedInFile",
-}: {
-  titleKey?:
-    | "correspondence.dataBox.statedInFile"
-    | "correspondence.dataBox.deliveryReceipt";
-  envelope: Envelope;
-  contacts: CorrespondenceDataBoxContacts | null;
-}) => {
+/** When it reached the box and when it counts as served: these decide
+ *  deadlines. */
+export const DataBoxDates = ({ envelope }: { envelope: Envelope }) => {
   const t = useTranslations();
   const format = useFormatter();
   const formatTime = (value: string) =>
@@ -89,18 +77,71 @@ export const DataBoxEnvelope = ({
     envelope.status === "accepted_by_login"
       ? ACCEPTANCE_LABEL_KEYS[envelope.status]
       : null;
-  const direction = DATA_BOX_DIRECTION_LABEL_KEYS[envelope.directionBasis];
+  return (
+    <>
+      {envelope.deliveredAt && (
+        <Field label={t("correspondence.dataBox.deliveredAt")}>
+          {formatTime(envelope.deliveredAt)}
+        </Field>
+      )}
+      {envelope.acceptedAt && (
+        <Field label={t("correspondence.dataBox.acceptedAt")}>
+          {formatTime(envelope.acceptedAt)}
+          {acceptance && (
+            <>
+              {/* Without a space the last Arabic letter of the time joins on. */}{" "}
+              <span className="text-muted-foreground ms-1 text-xs">
+                {t(acceptance)}
+              </span>
+            </>
+          )}
+        </Field>
+      )}
+    </>
+  );
+};
+
+/** What the file states beside its parties and its dates. */
+export const DataBoxFacts = ({ envelope }: { envelope: Envelope }) => {
+  const t = useTranslations();
   const senderReferences = references(envelope.sender);
   const recipientReferences = references(envelope.recipient);
-
   return (
-    <EnvelopeCard>
-      <div className="col-span-full space-y-1">
-        <h2 className="text-sm font-medium">{t(titleKey)}</h2>
-        {direction !== null && (
-          <p className="text-muted-foreground text-xs">{t(direction)}</p>
-        )}
-      </div>
+    <>
+      {senderReferences.length > 0 && (
+        <Field label={t("correspondence.dataBox.senderReference")}>
+          <bdi dir="auto">{senderReferences.join(" · ")}</bdi>
+        </Field>
+      )}
+      {recipientReferences.length > 0 && (
+        <Field label={t("correspondence.dataBox.recipientReference")}>
+          <bdi dir="auto">{recipientReferences.join(" · ")}</bdi>
+        </Field>
+      )}
+      <Field label={t("correspondence.dataBox.messageId")}>
+        <bdi className="font-mono" dir="ltr">
+          {envelope.messageId}
+        </bdi>
+      </Field>
+      {envelope.personalDelivery === true && (
+        <Field label={t("correspondence.dataBox.delivery")}>
+          {t("correspondence.dataBox.personalDelivery")}
+        </Field>
+      )}
+    </>
+  );
+};
+
+type DataBoxPartiesProps = {
+  contacts: CorrespondenceDataBoxContacts | null;
+  envelope: Envelope;
+};
+
+/** Each box with its contacts, and whom the message is meant for. */
+export const DataBoxParties = ({ contacts, envelope }: DataBoxPartiesProps) => {
+  const t = useTranslations();
+  return (
+    <>
       <Field label={t("emailViewer.from")}>
         <Party contacts={contacts?.sender ?? null} party={envelope.sender} />
       </Field>
@@ -117,41 +158,39 @@ export const DataBoxEnvelope = ({
           </span>
         )}
       </Field>
-      {senderReferences.length > 0 && (
-        <Field label={t("correspondence.dataBox.senderReference")}>
-          <bdi dir="auto">{senderReferences.join(" · ")}</bdi>
-        </Field>
-      )}
-      {recipientReferences.length > 0 && (
-        <Field label={t("correspondence.dataBox.recipientReference")}>
-          <bdi dir="auto">{recipientReferences.join(" · ")}</bdi>
-        </Field>
-      )}
-      {envelope.deliveredAt && (
-        <Field label={t("correspondence.dataBox.deliveredAt")}>
-          {formatTime(envelope.deliveredAt)}
-        </Field>
-      )}
-      {envelope.acceptedAt && (
-        <Field label={t("correspondence.dataBox.acceptedAt")}>
-          {formatTime(envelope.acceptedAt)}
-          {acceptance && (
-            <span className="text-muted-foreground ms-2 text-xs">
-              {t(acceptance)}
-            </span>
-          )}
-        </Field>
-      )}
-      <Field label={t("correspondence.dataBox.messageId")}>
-        <bdi className="font-mono" dir="ltr">
-          {envelope.messageId}
-        </bdi>
-      </Field>
-      {envelope.personalDelivery === true && (
-        <Field label={t("correspondence.dataBox.delivery")}>
-          {t("correspondence.dataBox.personalDelivery")}
-        </Field>
-      )}
+    </>
+  );
+};
+
+/**
+ * A data-box message's envelope as stated in its `.zfo` file, with the
+ * contacts whose data boxes list the sender or recipient box when the record
+ * carries them; without them the envelope renders without contact links.
+ */
+export const DataBoxEnvelope = ({
+  envelope,
+  contacts,
+  titleKey = "correspondence.dataBox.statedInFile",
+}: DataBoxPartiesProps & {
+  titleKey?:
+    | "correspondence.dataBox.statedInFile"
+    | "correspondence.dataBox.deliveryReceipt";
+}) => {
+  const t = useTranslations();
+  const direction = DATA_BOX_DIRECTION_LABEL_KEYS[envelope.directionBasis];
+  return (
+    <EnvelopeCard>
+      <div className="col-span-full space-y-1">
+        <Heading level={2} variant="label">
+          {t(titleKey)}
+        </Heading>
+        {direction !== null && (
+          <p className="text-muted-foreground text-xs">{t(direction)}</p>
+        )}
+      </div>
+      <DataBoxParties contacts={contacts} envelope={envelope} />
+      <DataBoxDates envelope={envelope} />
+      <DataBoxFacts envelope={envelope} />
     </EnvelopeCard>
   );
 };

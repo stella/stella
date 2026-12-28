@@ -439,10 +439,9 @@ export const inspectSourceWrites = (source: string, file: string) => {
     return violations;
   }
   const absoluteFile = path.resolve(repositoryRoot, file);
-  const packageRoot = path.resolve(
-    repositoryRoot,
-    file.split("/").slice(0, 2).join("/"),
-  );
+  const packageRoot = /^(?:apps|packages)\//u.test(file)
+    ? path.resolve(repositoryRoot, file.split("/").slice(0, 2).join("/"))
+    : repositoryRoot;
   const analysis = createAnalysis(file, source);
   walk(analysis.tree.program, (node) => {
     if (
@@ -522,6 +521,10 @@ export const filesToInspect = (root: string) =>
     ...new Bun.Glob(
       "{apps,packages}/*/src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
     ).scanSync({ cwd: root, onlyFiles: true }),
+    ...new Bun.Glob("scripts/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}").scanSync({
+      cwd: root,
+      onlyFiles: true,
+    }),
   ].filter(
     (file) =>
       /\.(?:test|spec|test-helpers|test-fixtures)\.[cm]?[jt]sx?$/u.test(file) ||

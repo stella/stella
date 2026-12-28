@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -38,6 +38,11 @@ import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-ver
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
+import {
+  DATED_LIST_ITEM_TYPES,
+  occurredOnSchema,
+} from "@/api/lib/lists/fact-details";
+import { writeItemDate } from "@/api/lib/lists/write-item-details";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
@@ -46,14 +51,14 @@ import {
   validateAgendaFields,
 } from "@/api/lib/tasks/agenda-fields";
 import {
-  lockTaskAssignmentMembers,
+  ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
+  lockAssignablePeople,
   writeTaskAssignments,
 } from "@/api/lib/tasks/assignment-membership";
 import {
-  fileTaskAssignedNotifications,
-  taskAssignedNotifications,
+  oweTaskAssigned,
+  startTaskAssigned,
 } from "@/api/lib/tasks/assignment-notifications";
-import type { FileTaskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";
 import {
   deployedTaskFeatures,
   type TaskDeploymentFeatures,
@@ -103,6 +108,14 @@ export const createTaskBodySchema = v.object({
   listDescription: v.optional(
     v.nullable(v.pipe(v.string(), v.maxLength(10_000))),
   ),
+  occurredOn: v.optional(
+    v.pipe(
+      v.nullable(occurredOnSchema),
+      v.description(
+        "When a `fact` or `event` in listId happened: a date with day, month or year precision",
+      ),
+    ),
+  ),
   ...agendaFieldsBodySchema.entries,
   assigneeIds: v.optional(
     v.pipe(
@@ -147,9 +160,38 @@ export type CreateTaskEntityHandlerProps = SafeDbOrTx & {
   entityId?: SafeId<"entity">;
   features?: TaskDeploymentFeatures;
   workObligationSource?: CreateTaskWorkObligationSource;
-  fileNotifications?: FileTaskAssignedNotifications;
   /** Written with a `fact` list item, so it is never read without them. */
   factDetails?: CreateTaskFactDetails;
+};
+
+type RefusedItemDateOptions = {
+  body: v.InferOutput<typeof createTaskBodySchema>;
+  listItemType: string;
+};
+
+/** Why an item cannot be created with the date it happened on, if it cannot. */
+const refusedItemDate = ({ body, listItemType }: RefusedItemDateOptions) => {
+  if (body.listId === undefined) {
+    return {
+      code: "list_item_date_needs_list",
+      message: "The date an item happened on requires a List",
+    } as const;
+  }
+  if (!includes(DATED_LIST_ITEM_TYPES, listItemType)) {
+    return {
+      code: "list_item_date_type_unsupported",
+      message:
+        "Only a fact or an event has a date it happened on; use dueDate for any other item",
+    } as const;
+  }
+  // One entry has one date: the calendar's own time would be a second.
+  if (body.occurredAt !== undefined && body.occurredAt !== null) {
+    return {
+      code: "list_item_two_dates",
+      message: "Send occurredOn or occurredAt, not both",
+    } as const;
+  }
+  return null;
 };
 
 export const createTaskEntityHandler = async function* ({
@@ -163,7 +205,6 @@ export const createTaskEntityHandler = async function* ({
     entityId: requestedEntityId,
     features = deployedTaskFeatures(),
     workObligationSource,
-    fileNotifications = fileTaskAssignedNotifications,
     factDetails,
   } = props;
   const agendaKind = body.agendaKind ?? AGENDA_ITEM_KIND.TASK;
@@ -196,7 +237,8 @@ export const createTaskEntityHandler = async function* ({
       body.listId !== undefined ||
       body.listSectionId !== undefined ||
       body.listPosition !== undefined ||
-      body.listDescription !== undefined)
+      body.listDescription !== undefined ||
+      body.occurredOn !== undefined)
   ) {
     return Result.err(
       new HandlerError({ status: 404, message: "Legal Lists are disabled" }),
@@ -259,6 +301,12 @@ export const createTaskEntityHandler = async function* ({
       }),
     );
   }
+  const occurredOn = body.occurredOn ?? null;
+  const dateRefusal =
+    occurredOn === null ? null : refusedItemDate({ body, listItemType });
+  if (dateRefusal !== null) {
+    return Result.err(new HandlerError({ status: 400, ...dateRefusal }));
+  }
   const agendaFields = validateAgendaFields({
     attendees: body.attendees,
     availability: body.availability,
@@ -320,32 +368,32 @@ export const createTaskEntityHandler = async function* ({
 
       const requestedAssigneeIds =
         body.assigneeIds === undefined ? [] : [...new Set(body.assigneeIds)];
-      const memberIdsToValidate = body.ownerUserId ? [body.ownerUserId] : [];
-      pushEach(memberIdsToValidate, requestedAssigneeIds);
-      const memberIdsToLoad = [...memberIdsToValidate];
-      if (!memberIdsToLoad.includes(userId)) {
-        memberIdsToLoad.push(userId);
+      const idsToValidate = body.ownerUserId ? [body.ownerUserId] : [];
+      pushEach(idsToValidate, requestedAssigneeIds);
+      const idsToLoad = [...idsToValidate];
+      if (!idsToLoad.includes(userId)) {
+        idsToLoad.push(userId);
       }
-      const workspaceMemberIds = await lockTaskAssignmentMembers({
+      const assignable = await lockAssignablePeople({
         tx,
         workspaceId,
-        userIds: memberIdsToLoad,
+        userIds: idsToLoad,
       });
-      if (memberIdsToValidate.some((id) => !workspaceMemberIds.has(id))) {
+      if (idsToValidate.some((id) => !assignable.has(id))) {
         return {
           ok: false as const,
           status: 400 as const,
-          message: "The owner and assignees must be workspace members",
+          message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
         };
       }
       const validAssigneeIds =
         body.assigneeIds === undefined &&
         !features.governedWorkflow &&
-        workspaceMemberIds.has(userId)
+        assignable.has(userId)
           ? [userId]
           : requestedAssigneeIds;
       const ownerUserId =
-        body.ownerUserId ?? (workspaceMemberIds.has(userId) ? userId : null);
+        body.ownerUserId ?? (assignable.has(userId) ? userId : null);
 
       if (body.listId) {
         const list = await tx.query.legalLists.findFirst({
@@ -447,18 +495,32 @@ export const createTaskEntityHandler = async function* ({
             updatedBy: userId,
           });
         }
+        if (occurredOn !== null) {
+          const dated = await writeItemDate({
+            tx,
+            workspaceId,
+            listId: body.listId,
+            itemEntityId: entityId,
+            userId,
+            recordAuditEvent,
+            occurredOn,
+          });
+          if (dated.type !== "updated") {
+            panic(`A new list item refused its date: ${dated.type}`);
+          }
+        }
       }
 
       const writtenAssignments = await writeTaskAssignments({
         tx,
-        workspaceId,
+        assignable,
         assignments: validAssigneeIds.map((assigneeId) => ({
           entityId,
           userId: assigneeId,
           role: "assignee",
         })),
       });
-      const notifications = await taskAssignedNotifications(tx, {
+      const owed = await oweTaskAssigned(tx, {
         actorUserId: userId,
         workspaceId,
         written: writtenAssignments,
@@ -523,7 +585,7 @@ export const createTaskEntityHandler = async function* ({
 
       await enqueueEntitySearchRepairs(tx, [entityId]);
 
-      return { ok: true as const, entityId, notifications };
+      return { ok: true as const, entityId, owed };
     }),
   );
 
@@ -538,16 +600,14 @@ export const createTaskEntityHandler = async function* ({
 
   // A caller-provided transaction has not committed yet. Its owner flushes
   // after commit so the repair worker cannot race an invisible entity.
-  // Assignment notifications wait for the same commit: filed now, they would
-  // point a colleague at a task that may still roll back. The callers that
-  // pass a transaction today assign only their own actor, so they owe none.
+  // The news of an assignment waits for the same commit; under a caller's
+  // transaction it is recorded there and `owedWork.run` tells it.
   // Under a replayable request the handler's transaction is a savepoint of the
   // receipt's, so both wait for that commit and never rerun on a replay.
   if (props.tx === undefined) {
+    startTaskAssigned(txResult.owed);
     afterCommit(() => {
-      fileNotifications(txResult.notifications);
-    });
-    afterCommit(() => {
+      // recovered-by: search.repairProjections
       detached(
         async () =>
           flushEntitySearchRepairs([txResult.entityId]).catch(

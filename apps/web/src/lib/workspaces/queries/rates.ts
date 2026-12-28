@@ -5,6 +5,10 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import type {
+  BillingReadGrant,
+  RateCardReadGrant,
+} from "@/lib/organization/permissions/permission-grant";
 import { ratesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
@@ -27,7 +31,7 @@ const ratesKeys = {
     userId,
     date,
     activityCode,
-  }: ResolvedRateOptions) => [
+  }: ResolvedRateLookup) => [
     ...ratesKeys.all(workspaceId),
     "resolve",
     userId,
@@ -79,17 +83,24 @@ const rateTablesKey = (owner: RateOwner) => {
   }
 };
 
-const readRateTables = async (owner: RateOwner, signal: AbortSignal) => {
+/** The rate editors read both a matter's tables and the cards behind them. */
+type RateTablesOptions = { owner: RateOwner };
+
+const readRateTables = async (
+  { grant, owner }: RateTablesOptions & { grant: RateCardReadGrant },
+  signal: AbortSignal,
+) => {
   switch (owner.scope) {
     case RATE_OWNER_SCOPE.MATTER:
       return unwrapApiResponse(
         await api
           .rates({ workspaceId: toSafeId<"workspace">(owner.workspaceId) })
-          .get({ fetch: { signal } }),
+          .get({ grant, fetch: { signal } }),
       ).items;
     case RATE_OWNER_SCOPE.ORGANIZATION:
       return unwrapApiResponse(
         await api["rate-cards"].get({
+          grant,
           query: { scope: owner.scope },
           fetch: { signal },
         }),
@@ -97,6 +108,7 @@ const readRateTables = async (owner: RateOwner, signal: AbortSignal) => {
     case RATE_OWNER_SCOPE.CLIENT:
       return unwrapApiResponse(
         await api["rate-cards"].get({
+          grant,
           query: { scope: owner.scope, clientId: owner.clientId },
           fetch: { signal },
         }),
@@ -107,11 +119,15 @@ const readRateTables = async (owner: RateOwner, signal: AbortSignal) => {
   }
 };
 
-export const rateTablesOptions = (owner: RateOwner) =>
+export const rateTablesOptions = (
+  grant: RateCardReadGrant,
+  { owner }: RateTablesOptions,
+) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: rateTablesKey(owner),
-      queryFn: async ({ signal }) => await readRateTables(owner, signal),
+      queryFn: async ({ signal }) =>
+        await readRateTables({ grant, owner }, signal),
     }),
     {
       resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
@@ -128,10 +144,17 @@ type RateEntriesOptions = {
   rateTableId: string;
 };
 
-const readRateEntries = async (
-  { owner, rateTableId }: RateEntriesOptions,
-  signal: AbortSignal,
-) => {
+type ReadRateEntriesOptions = RateEntriesOptions & {
+  grant: RateCardReadGrant;
+  signal: AbortSignal;
+};
+
+const readRateEntries = async ({
+  grant,
+  owner,
+  rateTableId,
+  signal,
+}: ReadRateEntriesOptions) => {
   const tableId = toSafeId<"rateTable">(rateTableId);
   switch (owner.scope) {
     case RATE_OWNER_SCOPE.MATTER:
@@ -140,12 +163,13 @@ const readRateEntries = async (
           .rates({ workspaceId: toSafeId<"workspace">(owner.workspaceId) })({
             rateTableId: tableId,
           })
-          .entries.get({ fetch: { signal } }),
+          .entries.get({ grant, fetch: { signal } }),
       ).items;
     case RATE_OWNER_SCOPE.ORGANIZATION:
     case RATE_OWNER_SCOPE.CLIENT:
       return unwrapApiResponse(
         await api["rate-cards"]({ rateTableId: tableId }).entries.get({
+          grant,
           fetch: { signal },
         }),
       ).items;
@@ -168,11 +192,15 @@ const rateEntriesKey = ({ owner, rateTableId }: RateEntriesOptions) => {
   }
 };
 
-export const rateEntriesOptions = (options: RateEntriesOptions) =>
+export const rateEntriesOptions = (
+  grant: RateCardReadGrant,
+  options: RateEntriesOptions,
+) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: rateEntriesKey(options),
-      queryFn: async ({ signal }) => await readRateEntries(options, signal),
+      queryFn: async ({ signal }) =>
+        await readRateEntries({ ...options, grant, signal }),
       enabled: options.rateTableId.length > 0,
     }),
     {
@@ -187,19 +215,21 @@ export const rateEntriesOptions = (options: RateEntriesOptions) =>
     },
   );
 
-type ResolvedRateOptions = {
+type ResolvedRateLookup = {
   workspaceId: string;
   userId: string;
   date: string;
   activityCode: string;
 };
 
-export const resolvedRateOptions = ({
-  workspaceId,
-  userId,
-  date,
-  activityCode,
-}: ResolvedRateOptions) =>
+export type ResolvedRateOptions = ResolvedRateLookup & {
+  grant: BillingReadGrant;
+};
+
+export const resolvedRateOptions = (
+  grant: BillingReadGrant,
+  { workspaceId, userId, date, activityCode }: ResolvedRateLookup,
+) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: ratesKeys.resolve({ workspaceId, userId, date, activityCode }),
@@ -207,6 +237,7 @@ export const resolvedRateOptions = ({
         const response = await api
           .rates({ workspaceId: toSafeId<"workspace">(workspaceId) })
           .resolve.get({
+            grant,
             query: {
               userId: toSafeId<"user">(userId),
               date,

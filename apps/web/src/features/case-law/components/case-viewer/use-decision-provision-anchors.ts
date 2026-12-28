@@ -2,6 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import type { ProvisionPlacementFailure } from "@stll/api-contract/provision-placement";
 import {
   DECISION_DATE_VERSION_BASIS,
@@ -10,9 +11,10 @@ import {
 import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import {
-  pickVersionAt,
+  pickCitedVersion,
   referencesOutsideVersion,
   versionCoversDate,
+  wordingDayOf,
 } from "@stll/api-contract/statute-version";
 import { locateAbbreviatedProvisionCitations } from "@stll/decision-reader/fallback-legal-anchors";
 import { provisionOccurrenceContexts } from "@stll/decision-reader/provision-anchors";
@@ -37,11 +39,11 @@ import {
   decisionProvisionsForLinkingOptions,
   statuteByCitedWork,
   statutesResolveOptions,
-  statuteVersionsOptions,
 } from "@/features/case-law/queries/provisions";
 import type { ResolvedCitedStatute } from "@/features/case-law/queries/provisions";
 import { useProvisionPartRenderer } from "@/features/case-law/use-provision-part-renderer";
 import { useProvisionPlacementTelemetry } from "@/features/case-law/use-provision-placement-telemetry";
+import { statuteVersionsOptions } from "@/features/statutes/queries/statutes";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { optionalArray } from "@/lib/arrays";
 import { decisionDateToIso } from "@/lib/decision-date";
@@ -369,6 +371,7 @@ export const useDecisionProvisionAnchors = ({
       spanStart: row.spanStart,
       spanEnd: row.spanEnd,
       target: {
+        windowEnd: legislationWindowEnd(document),
         document: {
           country: document.country,
           eli: document.eli,
@@ -389,7 +392,11 @@ export const useDecisionProvisionAnchors = ({
           highlightAnchorId: row.anchor,
           wording: {
             type: "on_day",
-            day: asOf ?? panic("A placed provision has no reading day"),
+            // An act that had ended by then is read on its last day in force.
+            day: wordingDayOf(
+              document,
+              asOf ?? panic("A placed provision has no reading day"),
+            ),
           },
           documentId: document.id,
           eli: row.workEli ?? panic("Placed provision has no work ELI"),
@@ -419,7 +426,7 @@ export const useDecisionProvisionAnchors = ({
     }
     const document = versionCoversDate(statute, decisionAsOf)
       ? statute
-      : pickVersionAt(optionalArray(versionsByWork.get(key)), decisionAsOf);
+      : pickCitedVersion(optionalArray(versionsByWork.get(key)), decisionAsOf);
     if (document === null) {
       continue;
     }
@@ -434,6 +441,7 @@ export const useDecisionProvisionAnchors = ({
       sentenceText: reference.sentenceText,
       spanStart: reference.spanStart,
       target: {
+        windowEnd: legislationWindowEnd(document),
         document: {
           country: document.country,
           eli: document.eli,
@@ -451,7 +459,10 @@ export const useDecisionProvisionAnchors = ({
             statuteAnchorNestingFor(reference.jurisdiction),
           ),
           highlightAnchorId: reference.anchor,
-          wording: { type: "on_day", day: decisionAsOf },
+          wording: {
+            type: "on_day",
+            day: wordingDayOf(document, decisionAsOf),
+          },
           documentId: document.id,
           eli,
           jurisdiction: reference.jurisdiction,

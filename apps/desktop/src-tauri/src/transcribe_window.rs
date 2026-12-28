@@ -318,8 +318,8 @@ pub fn show(app: &AppHandle) {
   .title("stella")
   .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
   .min_inner_size(760.0, 520.0)
-  .resizable(true)
-  .visible(false);
+  .resizable(true);
+  let builder = crate::app_window::hidden(builder);
   let builder = window_placement::centered_on_target_screen(
     app,
     builder,
