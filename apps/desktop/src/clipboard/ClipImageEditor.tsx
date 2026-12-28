@@ -463,11 +463,17 @@ export const ClipImageEditor = ({
         tool={tool}
       />
       <div className="bg-muted/60 ring-border relative min-h-56 flex-1 rounded-3xl p-4 ring-1 ring-inset">
-        <div className="grid size-full place-items-center" ref={setStage}>
+        {/* Out of the flow, with one cell of its own size: whatever it holds
+            fits the space it has instead of running over the row below. */}
+        <div
+          className="absolute inset-4 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center"
+          ref={setStage}
+        >
           {frame === null ? (
             <ClipboardImagePreview
               alt={item.name ?? t("image")}
               id={item.id}
+              maxSize={item}
               showRetry
               surface="editor"
             />

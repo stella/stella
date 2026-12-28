@@ -256,11 +256,11 @@
           "title": "Im Chat und in der Prüfung"
         },
         "2": {
-          "body": "Ergänzen Sie eigene Begriffe und Namenslisten Ihrer Organisation, damit die für Sie relevanten Namen immer erfasst werden.",
+          "body": "Ergänzen Sie Namen und Wörter, nach denen stella immer suchen soll.",
           "title": "Ihre eigenen Begriffe"
         },
         "3": {
-          "body": "Zeigt das anonymisierte Dokument im Kontext, damit Sie bestätigen, was die Akte verlässt.",
+          "body": "Sie können das anonymisierte Dokument vor dem Senden durchsehen. Die Genauigkeit liegt nicht bei 100 %.",
           "title": "Ergebnis zum Nachprüfen"
         }
       },

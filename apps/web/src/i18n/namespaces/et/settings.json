@@ -682,7 +682,7 @@
       "integrationsOverLimit": "Ühendatud on liiga palju teenuseid. AI kasutab ainult esimese {max} tööriistu; katkestage ühendus teenusega, mida te ei vaja, et teha ruumi teisele.",
       "integrationsTitle": "Ühendatud teenused",
       "mcpAnonymizedLabel": "Anonüümitud lõpp-punkt",
-      "mcpAnonymizedShortNote": "Samad tööriistad, isikuandmed maskitud.",
+      "mcpAnonymizedShortNote": "Samad tööriistad, isikuandmed maskitud. Täpsus ei ole sajaprotsendiline.",
       "mcpFullNote": "Täielik juurdepääs teie toimikutele ja dokumentidele.",
       "mcpLawLabel": "Õigusallikate lõpp-punkt",
       "mcpLawShortNote": "Ainult avalik kohtupraktika ja õigusaktid, ilma toimikute andmeteta.",

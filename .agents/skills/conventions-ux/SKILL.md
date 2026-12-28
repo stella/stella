@@ -708,29 +708,10 @@ the default desktop size and again with `--viewport 390x844`, then a
 not the code: you wrote the code, so you read your intentions into it.
 A problem visible in a screenshot is real whatever the code says.
 
-Make each pass on its own:
+1. **The layout.** Run the seven passes in “Review the rendered interface”
+   in `.ai/shared/modules/frontend.md`.
 
-1. **One second.** Glance and look away. You should have seen one
-   thing: the content the screen exists for. "A page" means nothing
-   leads.
-2. **Squint.** Text blurs into grey bars. The screen should reduce to
-   a few masses of clearly different weight, not many equal ones.
-3. **Edges.** Count the distinct left (inline-start) edges of text
-   blocks. Two or three, reused, is composed; more means things were
-   placed one at a time.
-4. **Space.** Related things sit close, unrelated things far. Any
-   empty region is either deliberate or a hole beside a short column
-   or a removed element.
-5. **Accent.** Name where the accent appears. On the primary action
-   and perhaps one other thing it means "here"; in ten places it means
-   nothing. Try removing each badge, repeated label or decorative icon.
-   If the next action and its consequences stay clear, leave it out.
-6. **States.** Empty, loading, error, long content and many items:
-   each one shot, each one designed (see Empty States, Loading States).
-7. **Collisions.** Nothing overlaps text or a control, nothing is
-   clipped, nothing scrolls sideways, at either width or direction.
-
-8. **The newcomer.** Give the picture alone, without its route or the
+2. **The newcomer.** Give the picture alone, without its route or the
    code, to a reviewer who plays a senior partner: excellent at law, no
    interest in software. They answer four questions in their own words.
    What is this page? What is it worth to me? What do I click next?

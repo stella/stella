@@ -52,9 +52,9 @@ type PickerProps = Parameters<typeof DatePickerPopover>[0];
 const ZonedPicker = ({
   timeZone,
   ...props
-}: Omit<PickerProps, "day"> & { timeZone: string }) => (
-  <DatePickerPopover {...props} day={useDayReading(timeZone)} />
-);
+}: Omit<Exclude<PickerProps, { variant: "field" }>, "day"> & {
+  timeZone: string;
+}) => <DatePickerPopover {...props} day={useDayReading(timeZone)} />;
 
 const renderPicker = (
   day: "organization" | "personal" | { timeZone: string },
@@ -187,6 +187,7 @@ test("an external day supersedes a draft and disabling closes the calendar", asy
       <FormattingProvider locale="en-US" timeZone="UTC">
         <DatePickerPopover
           day="personal"
+          yearlessDate="nearest"
           variant="field"
           disabled={disabled}
           value={value}
@@ -215,4 +216,40 @@ test("an external day supersedes a draft and disabling closes the calendar", asy
   rerender(picker(first));
   expect(screen.queryByRole("grid") === null).toBe(true);
   expect(picked).toEqual([]);
+});
+
+test("the year is visible while typing and the resolved day must fit both bounds", () => {
+  const picked: (string | null)[] = [];
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en-US" timeZone="UTC">
+        <DatePickerPopover
+          day="personal"
+          variant="field"
+          yearlessDate="latest"
+          minDate="2025-12-29"
+          maxDate="2026-01-02"
+          value={null}
+          onChange={(value) => {
+            picked.push(value);
+          }}
+        />
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  const input = screen.getByRole("textbox");
+  for (const [text, preview] of [
+    ["12/28", "December 28, 2025"],
+    ["1/3", "January 3, 2026"],
+  ] as const) {
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: text } });
+    expect(screen.getByText(preview)).toBeTruthy();
+    fireEvent.blur(input);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+  }
+  expect(picked).toEqual([]);
+  fireEvent.change(input, { target: { value: "12/29" } });
+  fireEvent.blur(input);
+  expect(picked).toEqual(["2025-12-29"]);
 });

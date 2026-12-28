@@ -66,6 +66,10 @@ export const VatRateForm = ({
       },
     }),
   );
+  const validFrom = useSelector(
+    form.store,
+    (state) => state.values.validFrom ?? today,
+  );
   const { errors, dirty } = useSelector(form.store, (state) => ({
     errors: toFormErrors(state.fieldMeta),
     dirty: !state.isDefaultValue,
@@ -165,6 +169,7 @@ export const VatRateForm = ({
                     }
                   }}
                   value={field.state.value ?? today}
+                  yearlessDate="nearest"
                   variant="field"
                 />
                 <FieldError />
@@ -188,6 +193,9 @@ export const VatRateForm = ({
                     }
                   }}
                   value={field.state.value || null}
+                  yearlessDate={
+                    validFrom ? { onOrAfter: validFrom } : "nearest"
+                  }
                   variant="field"
                 />
                 <FieldDescription>
