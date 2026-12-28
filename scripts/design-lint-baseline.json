@@ -28,7 +28,7 @@
     "apps/web/src/components/docx/docx-find-bar.tsx": 1,
     "apps/web/src/components/file-parts/file-parts.tsx": 1,
     "apps/web/src/components/file-tree/file-tree.tsx": 1,
-    "apps/web/src/components/inbox/signal-card.tsx": 4,
+    "apps/web/src/components/inbox/signal-card.tsx": 3,
     "apps/web/src/components/inspector/anonymization-facet.tsx": 24,
     "apps/web/src/components/inspector/chat-tab-panel.tsx": 1,
     "apps/web/src/components/inspector/desktop-open-button.tsx": 6,

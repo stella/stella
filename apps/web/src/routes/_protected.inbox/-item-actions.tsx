@@ -8,7 +8,7 @@ import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
-import { DismissPopover } from "@/components/inbox/signal-card";
+import { DismissPopover } from "@/components/inbox/dismiss-popover";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { DatePickerPopover } from "@/components/workspaces/tasks/task-metadata";
