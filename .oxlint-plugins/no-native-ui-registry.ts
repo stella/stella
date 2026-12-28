@@ -824,9 +824,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "directional-icon": webOnly(
     "React Native mirrors layout for right-to-left itself",
   ),
-  "dotted-detail": webOnly(
-    "opens on a resting pointer; a phone shows the detail in the line itself",
-  ),
+  "dotted-detail": renderer("DottedDetail from @stll/ui/dotted-detail", []),
   "document-identity-badge": webOnly(
     "a web review badge the app does not show",
   ),
