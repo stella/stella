@@ -257,6 +257,24 @@ export const writeStoredDerivationsTx = async (
     previousIdentity: null,
     reviews: plan.reviews,
   });
+  await writeStoredCitationsTx(tx, plan, observedAt);
+  const [versions] = await tx
+    .select({
+      citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
+      reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
+    })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, plan.decisionId))
+    .limit(1);
+  // The watermark update this transaction made holds the row.
+  return versions ?? panic("The re-derived decision row is gone");
+};
+
+export const writeStoredCitationsTx = async (
+  tx: CitationGraphTransaction<Transaction>,
+  plan: StoredDerivationPlan,
+  observedAt: Date,
+) => {
   await rewriteStoredDecisionCitationsTx(tx, {
     decisionId: plan.decisionId,
     citations: plan.citations,
@@ -274,14 +292,4 @@ export const writeStoredDerivationsTx = async (
       .set(write.set)
       .where(and(write.setWhere, eq(caseLawDecisions.id, plan.decisionId)));
   }
-  const [versions] = await tx
-    .select({
-      citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
-      reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
-    })
-    .from(caseLawDecisions)
-    .where(eq(caseLawDecisions.id, plan.decisionId))
-    .limit(1);
-  // The watermark update this transaction made holds the row.
-  return versions ?? panic("The re-derived decision row is gone");
 };

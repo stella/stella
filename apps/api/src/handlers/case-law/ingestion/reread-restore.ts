@@ -41,9 +41,10 @@ import {
 import { settleCaseLawCorpusMirrorTx } from "./pipeline/corpus-mirror";
 import { storedScopeState } from "./pipeline/decision-plan";
 import { hasPreparedUsableAst } from "./pipeline/decision-projection";
+import { writeDecisionReviews } from "./pipeline/decision-reviews";
 import {
   planStoredDerivations,
-  writeStoredDerivationsTx,
+  writeStoredCitationsTx,
 } from "./pipeline/decision-stored-derivations";
 import { PRIOR_ROW_COLUMNS } from "./pipeline/prior-decision-state";
 import { restoreSettledDecisions } from "./pipeline/settled-decision-restorer";
@@ -55,7 +56,8 @@ import { restoredColumns } from "./reread-columns";
 import {
   AUDIT_ACTOR,
   contentDigest,
-  graphDigest,
+  type GraphProof,
+  graphProof,
   liveMetadataKeys,
   type Phase,
   receipt,
@@ -89,7 +91,6 @@ type RestoreOptions = RereadItem & {
   reason: Entry["priorClearReason"] | "alias";
   payload: CorpusPayload | null | undefined;
 };
-const NO_REVIEW_REFERENCES: [] = [];
 const graphCounts = {
   links: sql<number>`(select count(*)::int from ${caseLawCitations} where ${caseLawCitations.citingDecisionId}=${d.id})`,
   reviews: sql<number>`(select count(*)::int from ${caseLawDecisionReviews} where ${caseLawDecisionReviews.reviewingDecisionId}=${d.id})`,
@@ -98,16 +99,18 @@ type GraphState = Pick<
   typeof d.$inferSelect,
   "country" | "language" | "metadata"
 > & {
-  changedGraph: boolean;
-  links: number;
-  reviews: number;
+  saved: GraphProof;
+  now: GraphProof;
 };
 async function planGraph(
   tx: ExclusiveCitationGraphTransaction<Transaction>,
   row: GraphState,
   { decisionId, prior, payload }: RestoreOptions,
 ) {
-  if (!row.changedGraph && row.links > 0) {
+  const { saved, now } = row;
+  const rebuildLinks = saved.links.digest !== now.links.digest;
+  const changedReviews = saved.reviews.digest !== now.reviews.digest;
+  if (!rebuildLinks && !changedReviews) {
     return null;
   }
   if (
@@ -141,50 +144,77 @@ async function planGraph(
     return planned.error.refusal;
   }
   const { citations, extracted, reviews } = planned.value;
-  if (
-    citations.disposition !== "legacy-graph" ||
-    (extracted > 0 && (!row.changedGraph || !citations.references.length))
-  ) {
-    return "incomplete_links";
-  }
-  if (!row.changedGraph) {
+  const replaceReviews = changedReviews ? reviews : null;
+  if (!rebuildLinks && replaceReviews === null) {
     return null;
   }
-  // A complete restore without review evidence replaces any prior set with an empty one.
-  const restoredReviews = reviews ?? NO_REVIEW_REFERENCES;
+  if (citations.disposition !== "legacy-graph") {
+    return "incomplete_links";
+  }
+  const afterLinks = rebuildLinks
+    ? citations.references.length
+    : now.links.count;
+  if (afterLinks < saved.links.count) {
+    return {
+      reason: "fewer_links",
+      savedLinks: saved.links.count,
+      nowLinks: now.links.count,
+      afterLinks,
+    };
+  }
+  if (rebuildLinks && extracted > 0 && !afterLinks) {
+    return "incomplete_links";
+  }
+  const afterReviews = replaceReviews?.length ?? now.reviews.count;
   const outcome = {
     reason: "restored_links_rebuilt",
-    removedLinks: row.links,
-    removedReviews: row.reviews,
-    writtenLinks: citations.references.length,
-    writtenReviews: restoredReviews.length,
+    links: rebuildLinks
+      ? { saved: saved.links.count, now: now.links.count, after: afterLinks }
+      : "unchanged",
+    reviews:
+      replaceReviews === null
+        ? "unchanged"
+        : {
+            saved: saved.reviews.count,
+            now: now.reviews.count,
+            after: afterReviews,
+          },
+    removedLinks: rebuildLinks ? now.links.count : 0,
+    removedReviews: replaceReviews === null ? 0 : now.reviews.count,
+    writtenLinks: rebuildLinks ? afterLinks : 0,
+    writtenReviews: replaceReviews?.length ?? 0,
   };
   const write = async () => {
-    // Replace both sets so the receipt counts physical rows. Human reviews live separately by key.
-    // audit: skip — recordRereadTx records both removals with their replacements.
-    await tx
-      .delete(caseLawCitations)
-      .where(eq(caseLawCitations.citingDecisionId, decisionId));
-    await tx
-      .delete(caseLawDecisionReviews)
-      .where(eq(caseLawDecisionReviews.reviewingDecisionId, decisionId));
-    await writeStoredDerivationsTx(
-      tx,
-      {
-        ...planned.value,
-        citations: { ...citations, resolution: "pending" },
-        reviews: restoredReviews,
-      },
-      { observedAt: new Date() },
-    );
+    // audit: skip — recordRereadTx counts removals and writes for both sets.
+    if (replaceReviews !== null) {
+      await tx
+        .delete(caseLawDecisionReviews)
+        .where(eq(caseLawDecisionReviews.reviewingDecisionId, decisionId));
+      await writeDecisionReviews(tx, {
+        decisionId,
+        country: row.country,
+        previousIdentity: null,
+        reviews: replaceReviews,
+      });
+    }
+    if (rebuildLinks) {
+      await tx
+        .delete(caseLawCitations)
+        .where(eq(caseLawCitations.citingDecisionId, decisionId));
+      await writeStoredCitationsTx(
+        tx,
+        {
+          ...planned.value,
+          citations: { ...citations, resolution: "pending" },
+        },
+        new Date(),
+      );
+    }
     const [actual] = await tx
       .select(graphCounts)
       .from(d)
       .where(eq(d.id, decisionId));
-    return (
-      actual?.links === outcome.writtenLinks &&
-      actual.reviews === outcome.writtenReviews
-    );
+    return actual?.links === afterLinks && actual.reviews === afterReviews;
   };
   return { outcome, write };
 }
@@ -299,14 +329,13 @@ export async function restoreDecision(
       const order = sql`(i.prior_state->>'newObservationOrder')::bigint`;
       const proof = (phase: Phase) =>
         sql`(select subject from ${audits} where id=${receipt(runId, decisionId, phase)} and actor=${AUDIT_ACTOR})`;
-      const changedGraph = sql<boolean>`(${savedState}->>'graph') is distinct from ${graphDigest}`;
       const [row] = await tx
         .select({
-          changedGraph,
+          saved: sql<GraphProof>`${savedState}->'graph'`,
+          now: graphProof,
           country: sql<string>`${savedState}->'row'->>'country'`,
           language: sql<string>`${savedState}->'row'->>'language'`,
           metadata: sql<typeof d.$inferSelect.metadata>`${priorMetadata}`,
-          ...graphCounts,
           restoreState: sql<string>`jsonb_set(${savedState}, '{row}',
             (${savedState}->'row') || jsonb_build_object('metadata',
               coalesce(coalesce(${priorMetadata},'{}'::jsonb) || ${liveMetadata}, ${priorMetadata})) || ${currentRowSql(liveColumns)})::text`,
@@ -351,12 +380,12 @@ export async function restoreDecision(
         return "unreadable";
       }
       const graph = await planGraph(tx, row, item);
-      if (typeof graph === "string") {
+      if (typeof graph === "string" || graph?.reason !== undefined) {
         return graph;
       }
       const outcome = graph?.outcome ?? "restored";
       if (!apply) {
-        return outcome;
+        return graph?.outcome ?? { reason: "restored", graph: "unchanged" };
       }
       const projectionLock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
         family: "case_law",

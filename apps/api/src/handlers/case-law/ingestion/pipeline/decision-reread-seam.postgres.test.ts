@@ -125,7 +125,6 @@ import {
   stopList,
 } from "../reread-list";
 import { prepareReread, readPrior, type RereadContext } from "../reread-run";
-import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "../review-outcomes";
 import { markSupplementsMerged } from "../supplement-composition";
 import * as mirror from "./corpus-mirror";
 import { hasPreparedUsableAst } from "./decision-projection";
@@ -296,10 +295,11 @@ if (!databaseUrl || !runPostgresTests) {
     });
     const citedNumber = "7 Cdo 100/2026";
     const storedFixture = async (extra = "", reference = "") => {
+      const text = `Soud žalobu zamít.${reference}`;
       const { row, base, gateInput } = replacementFixture(
         sourceId,
         ingestionDb,
-        `Soud žalobu zamít.${reference}`,
+        reference ? { ruling: text } : text,
         extra,
       );
       ids.push(row.id);
@@ -1282,6 +1282,7 @@ if (!databaseUrl || !runPostgresTests) {
     const replacement = async (
       order: readonly Writer[] = [],
       metadata?: typeof decisions.$inferSelect.metadata,
+      savedCitations = order.includes("derivation") ? [citedNumber] : [],
     ) => {
       const fixture = await storedFixture(
         "",
@@ -1305,12 +1306,14 @@ if (!databaseUrl || !runPostgresTests) {
           .set({ slug: null })
           .where(eq(decisions.id, id));
       }
-      if (order.includes("derivation")) {
-        await db.insert(caseLawCitations).values({
-          citingDecisionId: id,
-          citationText: citedNumber,
-          citationKey: citationFixtureKeyOf(citedNumber),
-        });
+      if (savedCitations.length) {
+        await db.insert(caseLawCitations).values(
+          savedCitations.map((citationText) => ({
+            citingDecisionId: id,
+            citationText,
+            citationKey: citationFixtureKeyOf(citationText),
+          })),
+        );
       }
       if (order.includes("composition")) {
         // Corrected reasons now predate the judgment, so the checked text can stand alone.
@@ -1877,12 +1880,8 @@ if (!databaseUrl || !runPostgresTests) {
           sourceObservationHash: current.sourceObservationHash,
           sourceObservedAt: current.sourceObservedAt,
           sourceRedistribution: current.sourceRedistribution,
-          ...(graph
-            ? {
-                citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
-                reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
-              }
-            : {}),
+          citationExtractionVersion: current.citationExtractionVersion,
+          reviewExtractionVersion: current.reviewExtractionVersion,
         };
         expect(after).toEqual({
           ...expected,
@@ -2143,33 +2142,95 @@ if (!databaseUrl || !runPostgresTests) {
         });
       return { lines, restore };
     };
-    test("resolution alone changes the saved graph and restored links rejoin the walk", async () => {
+    const seedReview = async (id: DecisionId) => {
+      await db.insert(caseLawDecisionReviews).values({
+        reviewingDecisionId: id,
+        reviewedCaseNumber: "25 A 20/2024",
+        reviewedCitationKey: "25a20/2024",
+        reviewedDocketFamilyKey: "25 A 20/2024",
+        reviewedCourt: (await decisionRow(id)).court,
+        outcome: "upheld",
+        source: "metadata",
+        evidenceClassification: "metadata_only",
+        openingEvidence: [],
+        parserVersion: 1,
+      });
+    };
+    test("restore keeps the resolver target and row identity", async () => {
       const fixture = await replacement(["derivation"]);
       const { id } = fixture;
-      const resolve = async () => {
-        const pending =
-          (await readOutgoing(id)).at(0) ?? panic("Missing pending citation");
-        expect(pending.resolutionStatus).toBe("pending");
-        await resolveCitationBatch(ingestionDb, { after: null, limit: 500 });
-        const [settled] = await readOutgoing(id);
-        expect(settled).toEqual({
-          ...pending,
-          resolutionStatus: "unmatched",
-          resolutionAttemptedAt: expect.any(Date),
-        });
-      };
-      await resolve();
+      const { row } = replacementFixture(sourceId, ingestionDb);
+      ids.push(row.id);
+      await insertProjectedFixtureDecisions(db, [
+        {
+          ...row,
+          caseNumber: citedNumber,
+          citationKey: citationFixtureKeyOf(citedNumber),
+          decisionDate: "2020-01-01",
+        },
+      ]);
+      await resolveCitationBatch(ingestionDb, { after: null, limit: 500 });
+      const settled = await readOutgoing(id);
+      expect(settled).toMatchObject([
+        { citedDecisionId: row.id, resolutionStatus: "resolved" },
+      ]);
       const { lines, restore } = captureRestore(fixture);
-      expect(await restore(true)).toBe(0);
+      expect(await restore(false)).toBe(0);
       expect(lines).toContainEqual({
         id,
-        reason: "restored_links_rebuilt",
-        removedLinks: 1,
-        writtenLinks: 1,
-        removedReviews: 0,
-        writtenReviews: 0,
+        reason: "restored",
+        graph: "unchanged",
       });
-      await resolve();
+      expect(await restore(true)).toBe(0);
+      expect(await readOutgoing(id)).toEqual(settled);
+      expect(await reportList(scopedDb, fixture.runId, false)).toMatchObject({
+        removedLinks: 0,
+        removedReviews: 0,
+      });
+    });
+
+    // timeout: compare every table around the refused restore.
+    test("fewer citations than saved refuses before any write", async () => {
+      const fixture = await replacement(["derivation"], undefined, [
+        citedNumber,
+        "7 Cdo 101/2026",
+      ]);
+      const { id } = fixture;
+      await db
+        .delete(caseLawCitations)
+        .where(eq(caseLawCitations.citingDecisionId, id));
+      const { lines, restore } = captureRestore(fixture);
+      const before = await picture();
+      const refusal = {
+        id,
+        reason: "fewer_links",
+        savedLinks: 2,
+        nowLinks: 0,
+        afterLinks: 1,
+      };
+      expect(await restore(false)).toBe(1);
+      expect(lines).toContainEqual(refusal);
+      lines.length = 0;
+      expect(await restore(true)).toBe(1);
+      expect(lines).toContainEqual(refusal);
+      expect(await picture()).toEqual(before);
+    });
+
+    const readReviews = async (id: DecisionId) =>
+      await db
+        .select()
+        .from(caseLawDecisionReviews)
+        .where(eq(caseLawDecisionReviews.reviewingDecisionId, id));
+    test("an explicit empty review plan clears stale reviews", async () => {
+      const fixture = await replacement();
+      await seedReview(fixture.id);
+      const { restore, lines } = captureRestore(fixture);
+      expect(await restore(true)).toBe(0);
+      expect(lines.at(0)).toMatchObject({
+        links: "unchanged",
+        reviews: { saved: 0, now: 1, after: 0 },
+      });
+      expect(await readReviews(fixture.id)).toHaveLength(0);
     });
 
     test("restored metadata supplies the reviewed decision", async () => {
@@ -2186,21 +2247,19 @@ if (!databaseUrl || !runPostgresTests) {
             },
           ],
         });
-        await db
-          .delete(caseLawCitations)
-          .where(eq(caseLawCitations.citingDecisionId, id));
+        await seedReview(id);
+        const citations = await readOutgoing(id);
         expect(
           await restoreList(ctx, runId, { ...controls, apply: true }),
         ).toBe(0);
-        expect(
-          await db
-            .select()
-            .from(caseLawDecisionReviews)
-            .where(eq(caseLawDecisionReviews.reviewingDecisionId, id)),
-        ).toMatchObject([{ reviewedCaseNumber, outcome: "upheld" }]);
+        expect(await readReviews(id)).toMatchObject([
+          { reviewedCaseNumber, outcome: "upheld" },
+        ]);
         expect(await reportList(scopedDb, runId, false)).toMatchObject({
           writtenReviews: 1,
+          removedLinks: 0,
         });
+        expect(await readOutgoing(id)).toEqual(citations);
       } finally {
         reader.mockRestore();
       }
@@ -2266,28 +2325,23 @@ if (!databaseUrl || !runPostgresTests) {
             evidenceQuote: "Rozdíl.",
           });
         } else {
-          await db.insert(caseLawDecisionReviews).values({
-            reviewingDecisionId: id,
-            reviewedCaseNumber: "25 A 20/2024",
-            reviewedCitationKey: "25a20/2024",
-            reviewedDocketFamilyKey: "25 A 20/2024",
-            reviewedCourt: (await decisionRow(id)).court,
-            outcome: "upheld",
-            source: "metadata",
-            evidenceClassification: "metadata_only",
-            openingEvidence: [],
-            parserVersion: 1,
-          });
+          expect(fixture.before.sections).toMatchObject([{ type: "ruling" }]);
+          await seedReview(id);
         }
         const before = await picture();
         const { lines, restore } = captureRestore(fixture);
         const removed = {
           removedLinks: 0,
-          removedReviews: Number(review === "generated"),
+          removedReviews: 0,
           writtenLinks: 1,
           writtenReviews: 0,
         };
-        const expected = { id, reason: "restored_links_rebuilt", ...removed };
+        const receipt = { id, reason: "restored_links_rebuilt", ...removed };
+        const expected = {
+          ...receipt,
+          links: { saved: 1, now: 0, after: 1 },
+          reviews: "unchanged",
+        };
         expect(await restore(false)).toBe(0);
         expect(lines).toContainEqual(expected);
         expect(await picture()).toEqual(before);
@@ -2300,6 +2354,7 @@ if (!databaseUrl || !runPostgresTests) {
         for (const table of [
           caseLawCitationReviews,
           caseLawCitationDoctrineReviews,
+          caseLawDecisionReviews,
         ]) {
           const name = getTableName(table);
           expect(after.all.get(name)).toEqual(before.all.get(name));
@@ -2311,7 +2366,7 @@ if (!databaseUrl || !runPostgresTests) {
         });
         expect(
           await Array.fromAsync(restoreCheck({ ...ctx, scopedDb }, runId)),
-        ).toMatchObject([expected]);
+        ).toMatchObject([receipt]);
       });
     }
 
@@ -2805,18 +2860,7 @@ if (!databaseUrl || !runPostgresTests) {
         value: row.caseNumber,
         normalizedValue: row.caseNumber,
       });
-      await db.insert(caseLawDecisionReviews).values({
-        reviewingDecisionId: row.id,
-        reviewedCaseNumber: "25 A 20/2024",
-        reviewedCitationKey: "25a20/2024",
-        reviewedDocketFamilyKey: "25 A 20/2024",
-        reviewedCourt: row.court,
-        outcome: "upheld",
-        source: "metadata",
-        evidenceClassification: "metadata_only",
-        openingEvidence: [],
-        parserVersion: 1,
-      });
+      await seedReview(row.id);
       const { runId } = await seal(ctx, [row.id]);
       const before = await picture();
       expect(await runList(ctx, runId, controls)).toBe(0);
@@ -3331,7 +3375,11 @@ if (!databaseUrl || !runPostgresTests) {
             },
           });
         expect(await restore(false)).toBe(0);
-        expect(results).toContainEqual({ id: row.id, reason: "restored" });
+        expect(results).toContainEqual({
+          id: row.id,
+          reason: "restored",
+          graph: "unchanged",
+        });
         if (reason === "legacy_alias") {
           await legacyAlias(row.id);
         } else if (reason === "alias") {

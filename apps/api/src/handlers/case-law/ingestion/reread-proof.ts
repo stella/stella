@@ -1,5 +1,7 @@
 import { panic } from "better-result";
-import { sql, type SQLWrapper } from "drizzle-orm";
+import { getColumns, sql, type SQLWrapper } from "drizzle-orm";
+
+import { isOwnKey } from "@stll/api-contract/own-key";
 
 import {
   caseLawCitations as citations,
@@ -47,11 +49,70 @@ export const contentDigest = (row: SQLWrapper) =>
 export const replacementProof = {
   [proofKey]: contentDigest(currentRowSql(contentColumns)),
 };
-export const graphDigest = digest(sql`jsonb_build_array(
-  (select jsonb_agg(c order by c.id) from ${citations} c where c.citing_decision_id=${d.id}),
-  (select jsonb_agg(r order by to_jsonb(r)) from ${reviews} r where r.reviewing_decision_id=${d.id}))::text`);
+type ExtractionProof = { count: number; digest: string };
+export type GraphProof = { links: ExtractionProof; reviews: ExtractionProof };
+function extractionProof<T extends typeof citations | typeof reviews>(
+  table: T,
+  owner: SQLWrapper,
+  fields: Record<keyof T["$inferSelect"], "text" | "live">,
+) {
+  const columns = Object.fromEntries(
+    Object.entries(getColumns(table)).filter(
+      ([key]) => isOwnKey(fields, key) && fields[key] === "text",
+    ),
+  );
+  // Canonical order includes duplicates and never depends on generated ids.
+  return sql`(select jsonb_build_object('count',count(*),'digest',
+    ${digest(sql`coalesce(jsonb_agg(e order by e::text collate "C"),'[]')::text`)})
+    from (select ${currentRowSql(columns)} e from ${table} where ${owner}=${d.id}) edges)`;
+}
+const links = extractionProof(citations, citations.citingDecisionId, {
+  id: "live",
+  citingDecisionId: "live",
+  citedDecisionId: "live",
+  createdAt: "live",
+  identifierMatchKey: "live",
+  resolutionStatus: "live",
+  resolutionAttemptedAt: "live",
+  resolutionRuleId: "live",
+  citationText: "text",
+  citationKey: "text",
+  identifierType: "text",
+  normalizedIdentifierValue: "text",
+  kind: "text",
+  citedDecisionTypeHint: "text",
+  citedCourtHint: "text",
+  citedCourtCountry: "text",
+  citedSheetNumber: "text",
+  citedDecisionDate: "text",
+  sectionIndex: "text",
+  polarity: "text",
+  doctrinalTreatment: "live",
+  polaritySource: "text",
+  polarityClassifierVersion: "text",
+  polarityEvidenceWindows: "text",
+  polarityConfidence: "text",
+  citedPart: "text",
+  polarityRuleId: "text",
+});
+const reviewProof = extractionProof(reviews, reviews.reviewingDecisionId, {
+  reviewingDecisionId: "live",
+  reviewedDecisionId: "live",
+  reviewedCaseNumber: "text",
+  reviewedCitationKey: "text",
+  reviewedDocketFamilyKey: "text",
+  reviewedCourt: "text",
+  reviewedDecisionDate: "text",
+  reviewedSheetNumber: "text",
+  outcome: "text",
+  source: "text",
+  evidenceClassification: "text",
+  openingEvidence: "text",
+  parserVersion: "text",
+});
+export const graphProof = sql<GraphProof>`jsonb_build_object('links',${links},'reviews',${reviewProof})`;
 export const state = sql`(${decisionStateSql(restoredColumns)}::text::jsonb || jsonb_build_object(
-  'graph', ${graphDigest}, 'id',${d.id},
+  'graph', ${graphProof}, 'id',${d.id},
   'supplements',(select jsonb_object_agg(s.source_document_id,s.merged_source_hash)
     from ${caseLawDecisionSupplements} s where s.decision_id=${d.id})))::text`;
 export const savedProof = sql`${items.priorSnapshot}->>${proofKey}::text`;
