@@ -13,6 +13,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 GlobalRegistrator.register();
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { StellaWordmark } = await import("./stella-wordmark");
 const { BrandOpening } = await import("./brand-opening");
 
 afterEach(() => {
@@ -22,6 +23,22 @@ afterEach(() => {
 
 afterAll(async () => {
   await unregisterDomEnvironment();
+});
+
+test("the wordmark stays decorative unless named directly or by reference", () => {
+  const { container } = render(
+    <div>
+      <span id="brand">stella</span>
+      <StellaWordmark locale="en" />
+      <StellaWordmark locale="ar" aria-label="stella" role="img" />
+      <StellaWordmark locale="ar" aria-labelledby="brand" role="img" />
+    </div>,
+  );
+  expect(
+    [...container.querySelectorAll("svg")].map((mark) =>
+      mark.getAttribute("aria-hidden"),
+    ),
+  ).toEqual(["true", null, null]);
 });
 
 const SENTENCE = "Whatever the app says first.";

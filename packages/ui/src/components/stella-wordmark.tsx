@@ -14,7 +14,12 @@ export const StellaWordmark = ({
   ...props
 }: SVGProps<SVGSVGElement> & { locale?: string | undefined }) => (
   <svg
-    aria-hidden={props["aria-label"] === undefined ? true : undefined}
+    aria-hidden={
+      props["aria-label"] === undefined &&
+      props["aria-labelledby"] === undefined
+        ? true
+        : undefined
+    }
     fill="currentColor"
     viewBox={STELLA_WORDMARK.viewBox}
     xmlns="http://www.w3.org/2000/svg"

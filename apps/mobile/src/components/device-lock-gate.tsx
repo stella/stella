@@ -5,6 +5,7 @@ import { AppState, StyleSheet, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 
 import { BRAND_CLAIM } from "@stll/brand/claim";
+import { getUiLocaleDirection } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { StellaWordmark } from "@stll/ui/stella-wordmark";
@@ -183,7 +184,11 @@ export const DeviceLockGate = () => {
       {status === "locked" && !unlocking ? (
         <>
           <View className="items-center gap-1.5">
-            <Text accessibilityRole="header" variant="title">
+            <Text
+              accessibilityRole="header"
+              style={{ writingDirection: getUiLocaleDirection(locale) }}
+              variant="title"
+            >
               {t("lockedTitle")}
             </Text>
             <Text className="text-center" variant="caption">
