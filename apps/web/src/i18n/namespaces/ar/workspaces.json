@@ -301,7 +301,29 @@
       "model": "ذكاء اصطناعي",
       "source": "مصدر خارجي"
     },
-    "proposalView": "الاقتراحات: {view}",
+    "personal": {
+      "asks": "طلب من {name}",
+      "bringBack": "إعادة",
+      "empty": "لا شيء يتطلب انتباهك الآن.",
+      "finished": "لم يُنجز شيء خلال آخر 30 يومًا.",
+      "later": "لاحقًا",
+      "markSeen": "وضع علامة تمت المشاهدة",
+      "needsYou": "بانتظارك",
+      "newHearing": "إشعار جديد بجلسة",
+      "nextDays": "الأيام السبعة المقبلة",
+      "noDate": "بلا تاريخ",
+      "openTask": "فتح المهمة",
+      "optionalDate": "تاريخ الاستحقاق (اختياري)",
+      "passOn": "إحالة",
+      "passedBy": "أحاله إليك {name}",
+      "taskChanged": "تغيّرت المهمة منذ أن عرضتها.",
+      "updateFailed": "تعذر تحديث العنصر في الوارد. حاول مرة أخرى.",
+      "waiting": "لا شيء بانتظار الآخرين.",
+      "withOthers": "لدى الآخرين",
+      "yesterday": "أمس",
+      "yourDeadline": "موعدك النهائي",
+      "yourTask": "مهمتك"
+    },
     "scout": {
       "documentDeadlines": "مواعيد من المستند",
       "documentReview": "مراجعة وفق الدليل",
@@ -326,9 +348,7 @@
       "safe": "آمن"
     },
     "view": {
-      "new": "جديدة",
-      "resolved": "محلولة",
-      "snoozed": "مؤجلة"
+      "new": "جديدة"
     }
   },
   "lists": {
@@ -1665,7 +1685,6 @@
         "table": "جدول",
         "timeline": "خط زمني"
       },
-      "newView": "{layoutType, select, overview {{layout} جديدة} filesystem {{layout} جديدة} other {{layout} جديد}}",
       "noFilterResults": "لا توجد عناصر تطابق عوامل التصفية هذه",
       "noFilterResultsHint": "ستظهر هنا إذا أزلت بعض عوامل التصفية.",
       "noFindResultsHint": "جرّب عبارة أقصر أو ابحث في أعمدة أكثر.",

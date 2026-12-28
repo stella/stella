@@ -301,7 +301,29 @@
       "model": "AI",
       "source": "Väline allikas"
     },
-    "proposalView": "Soovitused: {view}",
+    "personal": {
+      "asks": "{name} palub Teil seda teha",
+      "bringBack": "Tooge tagasi",
+      "empty": "Praegu pole Teil midagi teha.",
+      "finished": "Viimase 30 päeva jooksul pole midagi lõpetatud.",
+      "later": "Hiljem",
+      "markSeen": "Märkige vaadatuks",
+      "needsYou": "Teie teha",
+      "newHearing": "Uus istungiteade",
+      "nextDays": "Järgmised 7 päeva",
+      "noDate": "Kuupäevata",
+      "openTask": "Ava ülesanne",
+      "optionalDate": "Tähtaeg (valikuline)",
+      "passOn": "Andke edasi",
+      "passedBy": "Edastas {name}",
+      "taskChanged": "Ülesanne on pärast viimast vaatamist muutunud.",
+      "updateFailed": "Postkasti kirjet ei saanud uuendada. Proovige uuesti.",
+      "waiting": "Teiste järel pole vaja oodata.",
+      "withOthers": "Teiste käes",
+      "yesterday": "Eile",
+      "yourDeadline": "Teie tähtaeg",
+      "yourTask": "Teie ülesanne"
+    },
     "scout": {
       "documentDeadlines": "Dokumendi tähtajad",
       "documentReview": "Playbooki ülevaatus",
@@ -326,9 +348,7 @@
       "safe": "Ohutu"
     },
     "view": {
-      "new": "Uued",
-      "resolved": "Lahendatud",
-      "snoozed": "Edasi lükatud"
+      "new": "Uued"
     }
   },
   "lists": {
@@ -1665,7 +1685,6 @@
         "table": "Tabel",
         "timeline": "Ajajoon"
       },
-      "newView": "{layoutType, select, other {Uus {layout}}}",
       "noFilterResults": "Ükski üksus ei vasta nendele filtritele",
       "noFilterResultsHint": "Nende eemaldamisel kuvataks üksused siin.",
       "noFindResultsHint": "Proovi lühemat otsingusõna või otsi rohkematest veergudest.",

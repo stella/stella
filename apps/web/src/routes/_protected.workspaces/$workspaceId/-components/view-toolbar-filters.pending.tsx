@@ -18,7 +18,7 @@ export const FILTER_CHIP_SUMMARY_CLASS = "text-muted-foreground font-normal";
 export const ADVANCED_FILTER_ICON_CLASS = "size-3.5";
 
 /**
- * `FilterChips` (./view-toolbar-filters.tsx) before the properties are read:
+ * Filter controls before the properties are read, showing
  * a chip per filter the view carries, with bars where the field, its glyph
  * and the summary go (they name properties), then the "add a filter" button.
  */

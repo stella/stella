@@ -1,9 +1,9 @@
 import { useTranslations } from "use-intl";
 
-import { ENTITY_KIND_GROUP_LABEL_IDS } from "@/components/workspaces/kanban/kanban-group-labels.logic";
-import type { WorkspaceKanbanSchema } from "@/components/workspaces/kanban/kanban-view.logic";
-import { workspaceKanbanSchema } from "@/components/workspaces/kanban/kanban-view.logic";
 import type { WorkspaceProperty } from "@/lib/types";
+import { ENTITY_KIND_GROUP_LABEL_IDS } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-group-labels.logic";
+import type { WorkspaceKanbanSchema } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.logic";
+import { workspaceKanbanSchema } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.logic";
 
 /**
  * The workspace's kanban schema, with the column labels every built-in grouping

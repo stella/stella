@@ -301,7 +301,29 @@
       "model": "AI",
       "source": "Fonte esterna"
     },
-    "proposalView": "Suggerimenti: {view}",
+    "personal": {
+      "asks": "Richiesta di {name}",
+      "bringBack": "Ripristina",
+      "empty": "Al momento non hai nulla in sospeso.",
+      "finished": "Nessun elemento completato negli ultimi 30 giorni.",
+      "later": "Più tardi",
+      "markSeen": "Segna come visto",
+      "needsYou": "Tocca a te",
+      "newHearing": "Nuovo avviso di udienza",
+      "nextDays": "Prossimi 7 giorni",
+      "noDate": "Senza data",
+      "openTask": "Apri attività",
+      "optionalDate": "Scadenza (facoltativa)",
+      "passOn": "Passa ad altri",
+      "passedBy": "Passato da {name}",
+      "taskChanged": "L’attività è cambiata dall’ultima volta che l’hai vista.",
+      "updateFailed": "Impossibile aggiornare la voce nella posta in arrivo. Riprova.",
+      "waiting": "Non aspetti nulla da altri.",
+      "withOthers": "Ad altri",
+      "yesterday": "Ieri",
+      "yourDeadline": "La tua scadenza",
+      "yourTask": "Il tuo compito"
+    },
     "scout": {
       "documentDeadlines": "Scadenze dei documenti",
       "documentReview": "Revisione con playbook",
@@ -326,9 +348,7 @@
       "safe": "Nessun rilievo"
     },
     "view": {
-      "new": "Nuovi",
-      "resolved": "Risolti",
-      "snoozed": "Posticipati"
+      "new": "Nuovi"
     }
   },
   "lists": {
@@ -1665,7 +1685,6 @@
         "table": "Tabella",
         "timeline": "Cronologia"
       },
-      "newView": "{layoutType, select, other {Nuova vista {layout}}}",
       "noFilterResults": "Nessun elemento corrisponde a questi filtri",
       "noFilterResultsHint": "Comparirebbero qui rimuovendo alcuni filtri.",
       "noFindResultsHint": "Prova un termine più breve, oppure cerca in più colonne.",

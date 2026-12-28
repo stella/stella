@@ -12,8 +12,6 @@ import {
   withDragAnnouncementData,
   withDropAnnouncementData,
 } from "@/components/drag-and-drop-live-region.logic";
-import { readKanbanDraggedCards } from "@/components/workspaces/kanban/kanban-selection.logic";
-import type { KanbanDraggedCard } from "@/components/workspaces/kanban/kanban-selection.logic";
 import {
   draggable,
   dropTargetForElements,
@@ -22,6 +20,8 @@ import {
   COLUMN_DRAG_TYPE,
   ENTITY_DRAG_TYPE,
 } from "@/lib/workspaces/drag-constants";
+import { readKanbanDraggedCards } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
+import type { KanbanDraggedCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 
 export const attachElementDropTarget = dropTargetForElements;
 

@@ -301,7 +301,29 @@
       "model": "AI",
       "source": "External source"
     },
-    "proposalView": "Suggestions: {view}",
+    "personal": {
+      "asks": "{name} asks you",
+      "bringBack": "Bring back",
+      "empty": "Nothing needs you right now.",
+      "finished": "Nothing finished in the last 30 days.",
+      "later": "Later",
+      "markSeen": "Mark as seen",
+      "needsYou": "Needs you",
+      "newHearing": "New hearing notice",
+      "nextDays": "Next 7 days",
+      "noDate": "No date",
+      "openTask": "Open task",
+      "optionalDate": "Due date (optional)",
+      "passOn": "Pass on",
+      "passedBy": "Passed on by {name}",
+      "taskChanged": "The task has changed since you last saw it.",
+      "updateFailed": "The Inbox item could not be updated. Try again.",
+      "waiting": "Nothing is waiting on someone else.",
+      "withOthers": "With others",
+      "yesterday": "Yesterday",
+      "yourDeadline": "Your deadline",
+      "yourTask": "Your task"
+    },
     "scout": {
       "documentDeadlines": "Document deadlines",
       "documentReview": "Playbook review",
@@ -326,9 +348,7 @@
       "safe": "Safe"
     },
     "view": {
-      "new": "New",
-      "resolved": "Resolved",
-      "snoozed": "Snoozed"
+      "new": "New"
     }
   },
   "lists": {
@@ -1665,7 +1685,6 @@
         "table": "Table",
         "timeline": "Timeline"
       },
-      "newView": "{layoutType, select, other {New {layout}}}",
       "noFilterResults": "No items match these filters",
       "noFilterResultsHint": "They would show up here if you removed some filters.",
       "noFindResultsHint": "Try a shorter term, or search in more columns.",

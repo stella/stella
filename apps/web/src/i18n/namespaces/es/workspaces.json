@@ -301,7 +301,29 @@
       "model": "IA",
       "source": "Fuente externa"
     },
-    "proposalView": "Sugerencias: {view}",
+    "personal": {
+      "asks": "Solicitud de {name}",
+      "bringBack": "Recuperar",
+      "empty": "No tienes nada pendiente ahora.",
+      "finished": "No se ha completado nada en los últimos 30 días.",
+      "later": "Más tarde",
+      "markSeen": "Marcar como visto",
+      "needsYou": "Te toca",
+      "newHearing": "Nuevo aviso de vista",
+      "nextDays": "Próximos 7 días",
+      "noDate": "Sin fecha",
+      "openTask": "Abrir tarea",
+      "optionalDate": "Fecha límite (opcional)",
+      "passOn": "Delegar",
+      "passedBy": "Te lo pasó {name}",
+      "taskChanged": "La tarea ha cambiado desde la última vez que la viste.",
+      "updateFailed": "No se pudo actualizar este elemento de la bandeja de entrada. Inténtalo de nuevo.",
+      "waiting": "No hay nada pendiente de otras personas.",
+      "withOthers": "En otras manos",
+      "yesterday": "Ayer",
+      "yourDeadline": "Tu plazo",
+      "yourTask": "Tu tarea"
+    },
     "scout": {
       "documentDeadlines": "Plazos del documento",
       "documentReview": "Revisión según playbook",
@@ -326,9 +348,7 @@
       "safe": "Seguro"
     },
     "view": {
-      "new": "Nuevos",
-      "resolved": "Resueltos",
-      "snoozed": "Pospuestos"
+      "new": "Nuevos"
     }
   },
   "lists": {
@@ -1665,7 +1685,6 @@
         "table": "Tabla",
         "timeline": "Línea de tiempo"
       },
-      "newView": "{layoutType, select, overview {Nuevo {layout}} kanban {Nuevo {layout}} calendar {Nuevo {layout}} other {Nueva {layout}}}",
       "noFilterResults": "Ningún elemento coincide con estos filtros",
       "noFilterResultsHint": "Aparecerían aquí si quitaras algunos filtros.",
       "noFindResultsHint": "Pruebe con un término más corto o busque en más columnas.",

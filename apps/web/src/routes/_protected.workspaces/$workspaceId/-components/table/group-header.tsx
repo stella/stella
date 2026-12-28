@@ -13,7 +13,7 @@ import {
   TableGroupCountPending,
   TableGroupHeaderBand,
   TableGroupHeaderLine,
-} from "@/components/workspaces/table/group-header.pending";
+} from "@/routes/_protected.workspaces/$workspaceId/-components/table/group-header.pending";
 
 type GroupHeaderProps = {
   group: KanbanGroup;

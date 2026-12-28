@@ -16,17 +16,17 @@ import {
   getInternalPropertyId,
   resolveKanbanGroupBy,
 } from "@/components/workspaces/entity-utils";
-import { isGroupableProperty } from "@/components/workspaces/kanban/kanban-view.logic";
 import { resolveDocumentTypeClassifier } from "@/components/workspaces/table/group-columns";
+import type { WorkspaceProperty } from "@/lib/types";
+import { isPlaybookVerdictProperty } from "@/lib/workspaces/playbook-verdicts";
+import { isGroupableProperty } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.logic";
 import {
   GROUP_BY_NONE_VALUE,
   groupByChoiceLabelKey,
   GroupByControlRow,
   KANBAN_SETTINGS_BUTTON,
   KanbanSettingsTriggerContent,
-} from "@/components/workspaces/view-grouping-controls.pending";
-import type { WorkspaceProperty } from "@/lib/types";
-import { isPlaybookVerdictProperty } from "@/lib/workspaces/playbook-verdicts";
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view-grouping-controls.pending";
 
 type AdditionalViewGroup = { id: string; label: string };
 const EMPTY_ADDITIONAL_GROUPS: readonly AdditionalViewGroup[] = [];
@@ -54,7 +54,7 @@ type GroupByControlProps = {
   showLabel?: boolean | undefined;
 };
 
-export const GroupByControl = ({
+const GroupByControl = ({
   additionalGroups = EMPTY_ADDITIONAL_GROUPS,
   properties,
   groupByPropertyId,
@@ -203,7 +203,7 @@ export const GroupByControl = ({
  * its own group, so choosing the sub-group's property as the group clears the
  * sub-group too.
  */
-export type KanbanGroupingChange =
+type KanbanGroupingChange =
   | { groupByPropertyId: string }
   | { groupByPropertyId: string; subgroupByPropertyId: null }
   | { subgroupByPropertyId: string | null };
@@ -248,7 +248,7 @@ export const KanbanGroupingSettings = (props: KanbanGroupingSettingsProps) => {
   );
 };
 
-export const KanbanGroupingSettingsFields = ({
+const KanbanGroupingSettingsFields = ({
   additionalSubgroups,
   groupByPropertyId,
   subgroupByPropertyId,

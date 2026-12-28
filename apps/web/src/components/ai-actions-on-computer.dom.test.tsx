@@ -90,7 +90,8 @@ const { useSkillBodyReview } =
   await import("./inspector/skill-history/use-skill-body-review");
 const { useSelectionCopyControl } = await import("./copy-control");
 const { PublicLawRefine } = await import("./public-law-search");
-const { SelectionChatButton } = await import("./workspaces/row-actions");
+const { SelectionChatButton } =
+  await import("../routes/_protected.workspaces/$workspaceId/-components/row-actions");
 const { CHAT_SELECTION_ACTION } =
   await import("@/components/chat/chat-selection-branch.logic");
 const { ChatSelectionActions } =

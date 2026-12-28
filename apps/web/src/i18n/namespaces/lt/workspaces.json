@@ -301,7 +301,29 @@
       "model": "DI",
       "source": "Išorinis šaltinis"
     },
-    "proposalView": "Pasiūlymai: {view}",
+    "personal": {
+      "asks": "Prašo {name}",
+      "bringBack": "Grąžinti",
+      "empty": "Šiuo metu nieko nereikia atlikti.",
+      "finished": "Per pastarąsias 30 dienų niekas nebaigta.",
+      "later": "Vėliau",
+      "markSeen": "Žymėti kaip peržiūrėtą",
+      "needsYou": "Jūsų eilė",
+      "newHearing": "Naujas pranešimas apie posėdį",
+      "nextDays": "Artimiausios 7 dienos",
+      "noDate": "Be datos",
+      "openTask": "Atverti užduotį",
+      "optionalDate": "Terminas (nebūtina)",
+      "passOn": "Perduoti",
+      "passedBy": "Perdavė {name}",
+      "taskChanged": "Nuo paskutinės peržiūros užduotis pasikeitė.",
+      "updateFailed": "Nepavyko atnaujinti gautųjų įrašo. Bandykite dar kartą.",
+      "waiting": "Nieko nelaukiate iš kitų.",
+      "withOthers": "Pas kitus",
+      "yesterday": "Vakar",
+      "yourDeadline": "Jūsų terminas",
+      "yourTask": "Jūsų užduotis"
+    },
     "scout": {
       "documentDeadlines": "Dokumento terminai",
       "documentReview": "Peržiūra pagal playbook",
@@ -326,9 +348,7 @@
       "safe": "Saugu"
     },
     "view": {
-      "new": "Nauji",
-      "resolved": "Išspręsti",
-      "snoozed": "Atidėti"
+      "new": "Nauji"
     }
   },
   "lists": {
@@ -1665,7 +1685,6 @@
         "table": "Lentelė",
         "timeline": "Laiko juosta"
       },
-      "newView": "{layoutType, select, overview {Nauja {layout}} table {Nauja {layout}} timeline {Nauja {layout}} other {Naujas {layout}}}",
       "noFilterResults": "Nė vienas elementas neatitinka šių filtrų",
       "noFilterResultsHint": "Pašalinus kai kuriuos filtrus, jie būtų rodomi čia.",
       "noFindResultsHint": "Pabandykite trumpesnę frazę arba ieškokite daugiau stulpelių.",

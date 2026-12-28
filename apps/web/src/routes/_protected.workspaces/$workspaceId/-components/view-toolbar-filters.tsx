@@ -43,11 +43,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import {
-  ViewFilterButton,
-  ViewFilterChip,
-  ViewToolbarChipButton,
-} from "@stll/ui/view-toolbar";
+import { ViewFilterChip, ViewToolbarChipButton } from "@stll/ui/view-toolbar";
 import { ViewToolbarChip } from "@stll/ui/view-toolbar-shell";
 import { PropertyIcon } from "@stll/workspace-ui/property-icon";
 
@@ -75,18 +71,18 @@ import {
 } from "@/components/workspaces/conditions/condition-select-values";
 import { SelectColorIcon } from "@/components/workspaces/properties/shared";
 import { WORK_TYPES } from "@/components/workspaces/tasks/task-detail-constants";
+import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
+import type { EntityKind, WorkspaceProperty } from "@/lib/types";
 import {
   filterFieldsByLabel,
   pickableFilterFields,
-} from "@/components/workspaces/view-toolbar-filters.logic";
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view-toolbar-filters.logic";
 import {
   ADVANCED_FILTER_ICON_CLASS,
   FILTER_CHIP_FIELD_CLASS,
   FILTER_CHIP_SUMMARY_CLASS,
-} from "@/components/workspaces/view-toolbar-filters.pending";
-import type { TranslationKey } from "@/i18n/types";
-import { keysOf } from "@/lib/arrays";
-import type { EntityKind, WorkspaceProperty } from "@/lib/types";
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view-toolbar-filters.pending";
 
 import { AdvancedFilterEditor } from "./advanced-filter-editor";
 
@@ -103,27 +99,6 @@ type FilterChipsProps = {
   /** Whether the view shows tasks, which the built-in fields describe. */
   showsTasks?: boolean;
   onUpdate: (filters: ConditionNode[]) => void;
-};
-
-/** The filters in use, then the button that adds one. */
-export const FilterChips = (props: FilterChipsProps) => {
-  const t = useTranslations();
-  const { addFilter, chips } = useFilterControls({
-    ...props,
-    addButton: (disabled) => (
-      <ViewFilterButton
-        disabled={disabled}
-        label={t("workspaces.views.filter")}
-      />
-    ),
-    removable: false,
-  });
-  return (
-    <>
-      {chips}
-      {addFilter}
-    </>
-  );
 };
 
 type FilterControlsOptions = FilterChipsProps & {

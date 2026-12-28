@@ -301,7 +301,29 @@
       "model": "AI",
       "source": "Externý zdroj"
     },
-    "proposalView": "Návrhy: {view}",
+    "personal": {
+      "asks": "Žiadosť od {name}",
+      "bringBack": "Vrátiť",
+      "empty": "Teraz od vás nič netreba.",
+      "finished": "Za posledných 30 dní sa nič nedokončilo.",
+      "later": "Neskôr",
+      "markSeen": "Označiť ako prečítané",
+      "needsYou": "Na vás",
+      "newHearing": "Nové oznámenie o pojednávaní",
+      "nextDays": "Nasledujúcich 7 dní",
+      "noDate": "Bez dátumu",
+      "openTask": "Otvoriť úlohu",
+      "optionalDate": "Termín (nepovinný)",
+      "passOn": "Odovzdať",
+      "passedBy": "Odovzdal vám {name}",
+      "taskChanged": "Od posledného zobrazenia sa úloha zmenila.",
+      "updateFailed": "Položku v doručenej pošte sa nepodarilo aktualizovať. Skúste to znova.",
+      "waiting": "Na nikoho ďalšieho sa nečaká.",
+      "withOthers": "U ostatných",
+      "yesterday": "Včera",
+      "yourDeadline": "Vaša lehota",
+      "yourTask": "Vaša úloha"
+    },
     "scout": {
       "documentDeadlines": "Lehoty z dokumentu",
       "documentReview": "Kontrola podľa playbooku",
@@ -326,9 +348,7 @@
       "safe": "Bez rizika"
     },
     "view": {
-      "new": "Nové",
-      "resolved": "Vybavené",
-      "snoozed": "Odložené"
+      "new": "Nové"
     }
   },
   "lists": {
@@ -1665,7 +1685,6 @@
         "table": "Tabuľka",
         "timeline": "Časová os"
       },
-      "newView": "{layoutType, select, table {Nová {layout}} timeline {Nová {layout}} other {Nový {layout}}}",
       "noFilterResults": "Žiadne položky nezodpovedajú týmto filtrom",
       "noFilterResultsHint": "Po odstránení niektorých filtrov by sa zobrazili tu.",
       "noFindResultsHint": "Skúste kratší výraz alebo hľadajte vo viacerých stĺpcoch.",

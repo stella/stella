@@ -301,7 +301,29 @@
       "model": "AI",
       "source": "Ārējs avots"
     },
-    "proposalView": "Ieteikumi: {view}",
+    "personal": {
+      "asks": "Lūdz {name}",
+      "bringBack": "Atgriezt",
+      "empty": "Pašlaik nekas nav jādara.",
+      "finished": "Pēdējo 30 dienu laikā nekas nav pabeigts.",
+      "later": "Vēlāk",
+      "markSeen": "Atzīmēt kā skatītu",
+      "needsYou": "Jūsu kārta",
+      "newHearing": "Jauns paziņojums par tiesas sēdi",
+      "nextDays": "Nākamās 7 dienas",
+      "noDate": "Bez datuma",
+      "openTask": "Atvērt uzdevumu",
+      "optionalDate": "Termiņš (nav obligāts)",
+      "passOn": "Nodot",
+      "passedBy": "Nodeva {name}",
+      "taskChanged": "Kopš pēdējās skatīšanas uzdevums ir mainījies.",
+      "updateFailed": "Neizdevās atjaunināt iesūtnes ierakstu. Mēģiniet vēlreiz.",
+      "waiting": "No citiem nekas netiek gaidīts.",
+      "withOthers": "Pie citiem",
+      "yesterday": "Vakar",
+      "yourDeadline": "Jūsu termiņš",
+      "yourTask": "Jūsu uzdevums"
+    },
     "scout": {
       "documentDeadlines": "Dokumenta termiņi",
       "documentReview": "Pārbaude pēc playbook",
@@ -326,9 +348,7 @@
       "safe": "Droši"
     },
     "view": {
-      "new": "Jauni",
-      "resolved": "Atrisināti",
-      "snoozed": "Atlikti"
+      "new": "Jauni"
     }
   },
   "lists": {
@@ -1665,7 +1685,6 @@
         "table": "Tabula",
         "timeline": "Laika skala"
       },
-      "newView": "{layoutType, select, table {Jauna {layout}} timeline {Jauna {layout}} other {Jauns {layout}}}",
       "noFilterResults": "Neviena vienība neatbilst šiem filtriem",
       "noFilterResultsHint": "Pēc dažu filtru noņemšanas tie tiktu parādīti šeit.",
       "noFindResultsHint": "Mēģiniet īsāku vaicājumu vai meklējiet vairākās kolonnās.",

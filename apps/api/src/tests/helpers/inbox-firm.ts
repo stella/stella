@@ -379,7 +379,10 @@ export const seedInboxFirm = async (db: GatedTestDb) => {
   /** What a person's request to a root route carries. */
   const request = (
     person: FirmPerson,
-    { method, route }: { method: "GET" | "POST" | "PUT"; route: string },
+    {
+      method,
+      route,
+    }: { method: "GET" | "POST" | "PUT" | "PATCH"; route: string },
   ) => {
     const sent = new Request(`https://example.test${route}`, { method });
     const scope = {

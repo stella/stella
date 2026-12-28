@@ -301,7 +301,29 @@
       "model": "KI",
       "source": "Externe Quelle"
     },
-    "proposalView": "Vorschläge: {view}",
+    "personal": {
+      "asks": "{name} bittet Sie darum",
+      "bringBack": "Zurückholen",
+      "empty": "Im Moment steht für Sie nichts an.",
+      "finished": "In den letzten 30 Tagen wurde nichts erledigt.",
+      "later": "Später",
+      "markSeen": "Als gesehen markieren",
+      "needsYou": "Bei Ihnen",
+      "newHearing": "Neue Terminsmitteilung",
+      "nextDays": "Nächste 7 Tage",
+      "noDate": "Ohne Datum",
+      "openTask": "Aufgabe öffnen",
+      "optionalDate": "Fällig am (optional)",
+      "passOn": "Weitergeben",
+      "passedBy": "Von {name} weitergegeben",
+      "taskChanged": "Die Aufgabe hat sich seit dem letzten Aufruf geändert.",
+      "updateFailed": "Der Eintrag im Posteingang konnte nicht aktualisiert werden. Versuchen Sie es erneut.",
+      "waiting": "Sie warten auf niemanden.",
+      "withOthers": "Bei anderen",
+      "yesterday": "Gestern",
+      "yourDeadline": "Ihre Frist",
+      "yourTask": "Ihre Aufgabe"
+    },
     "scout": {
       "documentDeadlines": "Fristen aus Dokument",
       "documentReview": "Playbook-Prüfung",
@@ -326,9 +348,7 @@
       "safe": "Unbedenklich"
     },
     "view": {
-      "new": "Neu",
-      "resolved": "Erledigt",
-      "snoozed": "Zurückgestellt"
+      "new": "Neu"
     }
   },
   "lists": {
@@ -1665,7 +1685,6 @@
         "table": "Tabelle",
         "timeline": "Zeitleiste"
       },
-      "newView": "{layoutType, select, calendar {Neuer {layout}} other {Neue {layout}}}",
       "noFilterResults": "Keine Elemente entsprechen diesen Filtern",
       "noFilterResultsHint": "Hier würden Ergebnisse angezeigt, wenn Sie einige Filter entfernen.",
       "noFindResultsHint": "Versuchen Sie einen kürzeren Begriff oder durchsuchen Sie mehr Spalten.",

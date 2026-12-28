@@ -301,7 +301,29 @@
       "model": "AI",
       "source": "Źródło zewnętrzne"
     },
-    "proposalView": "Sugestie: {view}",
+    "personal": {
+      "asks": "Prośba od {name}",
+      "bringBack": "Przywróć",
+      "empty": "Teraz nic nie wymaga Twojej uwagi.",
+      "finished": "W ciągu ostatnich 30 dni niczego nie ukończono.",
+      "later": "Później",
+      "markSeen": "Oznacz jako przeczytane",
+      "needsYou": "Twoja kolej",
+      "newHearing": "Nowe zawiadomienie o rozprawie",
+      "nextDays": "Najbliższe 7 dni",
+      "noDate": "Bez daty",
+      "openTask": "Otwórz zadanie",
+      "optionalDate": "Termin (opcjonalnie)",
+      "passOn": "Przekaż",
+      "passedBy": "Przekazane przez {name}",
+      "taskChanged": "Zadanie zmieniło się od ostatniego wyświetlenia.",
+      "updateFailed": "Nie udało się zaktualizować pozycji w skrzynce odbiorczej. Spróbuj ponownie.",
+      "waiting": "Nie czekasz na nikogo.",
+      "withOthers": "U innych",
+      "yesterday": "Wczoraj",
+      "yourDeadline": "Twój termin",
+      "yourTask": "Twoje zadanie"
+    },
     "scout": {
       "documentDeadlines": "Terminy z dokumentu",
       "documentReview": "Przegląd wg playbooka",
@@ -326,9 +348,7 @@
       "safe": "Bezpieczne"
     },
     "view": {
-      "new": "Nowe",
-      "resolved": "Rozwiązane",
-      "snoozed": "Odłożone"
+      "new": "Nowe"
     }
   },
   "lists": {
@@ -1665,7 +1685,6 @@
         "table": "Tabela",
         "timeline": "Oś czasu"
       },
-      "newView": "{layoutType, select, table {Nowa {layout}} filesystem {Nowa {layout}} timeline {Nowa {layout}} other {Nowy {layout}}}",
       "noFilterResults": "Żadne elementy nie pasują do tych filtrów",
       "noFilterResultsHint": "Pojawiłyby się tutaj po usunięciu niektórych filtrów.",
       "noFindResultsHint": "Spróbuj krótszej frazy albo przeszukaj więcej kolumn.",

@@ -69,11 +69,6 @@ import {
 } from "@/components/inspector/pdf-sign-action";
 import { resolvePdfSignTarget } from "@/components/inspector/pdf-signing.logic";
 import Tooltip from "@/components/tooltip";
-import { TranslateDocumentDialog } from "@/components/translate-document-dialog";
-import {
-  CellLockMenuItem,
-  CellMetadataMenuSection,
-} from "@/components/workspaces/cell-metadata-flags";
 import { CopyToMatterDialog } from "@/components/workspaces/copy-to-matter-dialog";
 import {
   buildSelectionParentLookup,
@@ -85,12 +80,6 @@ import {
   getFirstFile,
 } from "@/components/workspaces/entity-utils";
 import { useEntitiesCountLimit } from "@/components/workspaces/hooks/use-limits";
-import { useRetryCell } from "@/components/workspaces/hooks/use-retry-cell";
-import { WithOcrBatchHelp } from "@/components/workspaces/ocr-batch-help";
-import {
-  manualOcrSuccessKey,
-  requestManualOcr,
-} from "@/components/workspaces/request-manual-ocr";
 import {
   canRunManualOcr,
   getDesktopEditLockState,
@@ -172,6 +161,17 @@ import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
 import { workflowActionsDisabled } from "@/lib/workspaces/queries/workspace.logic";
 import { useWorkspaceViewParams } from "@/lib/workspaces/use-workspace-view-params";
+import {
+  CellLockMenuItem,
+  CellMetadataMenuSection,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags";
+import { useRetryCell } from "@/routes/_protected.workspaces/$workspaceId/-components/hooks/use-retry-cell";
+import { WithOcrBatchHelp } from "@/routes/_protected.workspaces/$workspaceId/-components/ocr-batch-help";
+import {
+  manualOcrSuccessKey,
+  requestManualOcr,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/request-manual-ocr";
+import { TranslateDocumentDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog";
 
 export type VirtualAnchor = {
   getBoundingClientRect: () => DOMRect;
@@ -703,133 +703,67 @@ export const RowActions = ({
     await downloadOcrExport({ workspaceId, source, format, msg });
   };
 
-  const handleOpenInDesktop = async () => {
+  const openDesktopWithFeedback = async (takeover: boolean) => {
     if (!file || desktopEditFileType === null) {
       return;
     }
-
-    try {
+    const opened = await Result.tryPromise(async () => {
       const linkedAccount = await getFreshLinkedAccount();
-
-      const desktopInput = {
+      const openResult = await openFileInDesktop({
         apiBaseUrl: externalApiOrigin(),
         entityId: file.entityId,
         linkedAccount,
         propertyId: file.propertyId,
         workspaceId,
-        ...(isLockedByMe ? { force: true as const } : {}),
-      };
-
-      const openResult = await openFileInDesktop(desktopInput);
-      await showDesktopOpenResult(openResult);
-    } catch (error) {
-      analytics.captureError(error, {
-        fingerprintKey: "RowActions.handleOpenInDesktop:failure",
-        scope: {
-          type: "handler",
-          handlerId: "RowActions.handleOpenInDesktop:failure",
-        },
+        ...(takeover || isLockedByMe ? { force: true as const } : {}),
       });
-      if (error instanceof Error && isUnauthorizedError(error)) {
-        notifyUserError(
-          error,
-          t("workspaces.files.desktopEdit.authRequiredTitle"),
-          {
-            description: t(
-              "workspaces.files.desktopEdit.authRequiredDescription",
-            ),
-          },
-        );
-        return;
-      }
-
-      if (error instanceof DesktopBridgeIncompatibleError) {
-        notifyUserError(
-          error,
-          t("workspaces.files.desktopEdit.updateRequiredTitle"),
-          {
-            description: t(
-              "workspaces.files.desktopEdit.updateRequiredDescription",
-            ),
-          },
-        );
-        return;
-      }
-
+      await showDesktopOpenResult(openResult);
+    });
+    if (Result.isOk(opened)) {
+      return;
+    }
+    const error = opened.error.cause;
+    const handlerId = takeover
+      ? "RowActions.forceTakeoverWithFeedback:forceError"
+      : "RowActions.handleOpenInDesktop:failure";
+    analytics.captureError(error, {
+      fingerprintKey: handlerId,
+      scope: { type: "handler", handlerId },
+    });
+    if (error instanceof Error && isUnauthorizedError(error)) {
       notifyUserError(
         error,
-        t("workspaces.files.desktopEdit.unavailableTitle"),
+        t("workspaces.files.desktopEdit.authRequiredTitle"),
         {
-          description: t("workspaces.files.desktopEdit.unavailableDescription"),
+          description: t(
+            "workspaces.files.desktopEdit.authRequiredDescription",
+          ),
         },
       );
-    }
-  };
-
-  const doForceTakeover = async () => {
-    if (!file || desktopEditFileType === null) {
       return;
     }
 
-    const linkedAccount = await getFreshLinkedAccount();
-
-    const openResult = await openFileInDesktop({
-      apiBaseUrl: externalApiOrigin(),
-      entityId: file.entityId,
-      force: true,
-      linkedAccount,
-      propertyId: file.propertyId,
-      workspaceId,
-    });
-    await showDesktopOpenResult(openResult);
-  };
-
-  const forceTakeoverWithFeedback = async () => {
-    try {
-      await doForceTakeover();
-    } catch (forceError) {
-      analytics.captureError(forceError, {
-        fingerprintKey: "RowActions.forceTakeoverWithFeedback:forceError",
-        scope: {
-          type: "handler",
-          handlerId: "RowActions.forceTakeoverWithFeedback:forceError",
-        },
-      });
-      if (forceError instanceof Error && isUnauthorizedError(forceError)) {
-        notifyUserError(
-          forceError,
-          t("workspaces.files.desktopEdit.authRequiredTitle"),
-          {
-            description: t(
-              "workspaces.files.desktopEdit.authRequiredDescription",
-            ),
-          },
-        );
-        return;
-      }
-
-      if (forceError instanceof DesktopBridgeIncompatibleError) {
-        notifyUserError(
-          forceError,
-          t("workspaces.files.desktopEdit.updateRequiredTitle"),
-          {
-            description: t(
-              "workspaces.files.desktopEdit.updateRequiredDescription",
-            ),
-          },
-        );
-        return;
-      }
-
+    if (error instanceof DesktopBridgeIncompatibleError) {
       notifyUserError(
-        forceError,
-        t("workspaces.files.desktopEdit.unavailableTitle"),
+        error,
+        t("workspaces.files.desktopEdit.updateRequiredTitle"),
         {
-          description: t("workspaces.files.desktopEdit.unavailableDescription"),
+          description: t(
+            "workspaces.files.desktopEdit.updateRequiredDescription",
+          ),
         },
       );
+      return;
     }
+
+    notifyUserError(error, t("workspaces.files.desktopEdit.unavailableTitle"), {
+      description: t("workspaces.files.desktopEdit.unavailableDescription"),
+    });
   };
+
+  const handleOpenInDesktop = async () => await openDesktopWithFeedback(false);
+  const forceTakeoverWithFeedback = async () =>
+    await openDesktopWithFeedback(true);
 
   const handleReleaseLock = async () => {
     if (!file || desktopEditFileType === null) {
@@ -1099,7 +1033,7 @@ export const RowActions = ({
     }
 
     setIsOcrPending(true);
-    try {
+    const queued = await Result.tryPromise(async () => {
       const response = await requestManualOcr({
         entityId: entity.entityId,
         fieldId: source.fieldId,
@@ -1114,7 +1048,10 @@ export const RowActions = ({
         title: t(manualOcrSuccessKey(response)),
         type: "success",
       });
-    } catch (error) {
+    });
+    setIsOcrPending(false);
+    if (Result.isError(queued)) {
+      const error = queued.error.cause;
       analytics.captureError(error, {
         fingerprintKey: "RowActions.handleRunOcr:failure",
         scope: {
@@ -1125,8 +1062,6 @@ export const RowActions = ({
       notifyUserError(error, t("workspaces.files.ocrQueueFailed"), {
         description: userErrorFromThrown(error, t("errors.actionFailed")),
       });
-    } finally {
-      setIsOcrPending(false);
     }
   };
 

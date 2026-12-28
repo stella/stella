@@ -328,7 +328,8 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   });
   const inboxView = queryView(inboxQuery);
   // This badge decorates an always-available inbox link; hide it when the count cannot be read.
-  const openInboxCount = inboxView.type === "items" ? inboxView.items.count : 0;
+  const openInboxCount =
+    inboxView.type === "items" ? inboxView.items.needsYou : 0;
   const mounted = useHasMounted();
   const groupedThreadsQuery = useInfiniteQuery({
     ...groupedChatThreadsOptions({
