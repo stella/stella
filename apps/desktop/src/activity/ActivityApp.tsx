@@ -715,7 +715,9 @@ const ActivityApp = () => {
     />
   );
   const reviewVisible =
-    reviewStatus !== "editing" || snapshot.pendingBatch !== null;
+    reviewStatus !== "editing" ||
+    snapshot.pendingBatch !== null ||
+    snapshot.closedBatches?.some((batch) => batch.entries.length > 0) === true;
   if (snapshot.persistence === "initializing" && !reviewVisible) {
     // The store announces itself with a change event once it is open.
     return <main className="bg-background h-dvh" />;

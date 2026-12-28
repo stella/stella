@@ -62,8 +62,10 @@ pub struct SubmitResult {
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SubmitError {
+  Cancelled { reason: RefusalReason },
   Rejected { reason: RefusalReason },
   Uncertain,
+  Closed,
 }
 impl From<BatchReservationError> for SubmitError {
   fn from(error: BatchReservationError) -> Self {
@@ -309,9 +311,23 @@ pub async fn time_entry_submit_batch_confirmed(
           .map_err(uncertain)?;
         drop(manager);
         activity::emit_changed(&app);
-        return Err(SubmitError::Rejected { reason });
+        return Err(SubmitError::Cancelled { reason });
       }
-      Err(_) => return Err(SubmitError::Uncertain),
+      Err(time_entry_submit::SubmitFailure::Closed) => {
+        require_account(&caller, &gates, &account).map_err(uncertain)?;
+        caller.require_current(&app).map_err(uncertain)?;
+        let mut manager = state.lock().map_err(uncertain)?;
+        manager.require_caller(&caller).map_err(uncertain)?;
+        manager
+          .close_batch(day, &batch.idempotency_key)
+          .map_err(uncertain)?;
+        drop(manager);
+        activity::emit_changed(&app);
+        return Err(SubmitError::Closed);
+      }
+      Err(time_entry_submit::SubmitFailure::Uncertain) => {
+        return Err(SubmitError::Uncertain);
+      }
     };
   require_account(&caller, &gates, &account).map_err(uncertain)?;
   caller.require_current(&app).map_err(uncertain)?;

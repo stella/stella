@@ -96,6 +96,35 @@ const review = (
   });
 
 describe("local matter day review", () => {
+  test("closed ranges stay recorded without being offered or counted as saved", () => {
+    for (const matterId of ["a", null]) {
+      const day = matchDay({
+        segments: timedSegments([segment(0, 900, "", matterId)]),
+        candidates,
+        resolved: [],
+        learning: EMPTY_MATTER_LEARNING,
+        nowMs: NOW_MS,
+        captureDetails: false,
+        manualAssignments: [],
+        draftedEntries: [],
+        closedRanges: [
+          { start: at(300), end: at(540) },
+          { start: at(480), end: at(600) },
+        ],
+      });
+      expect(day.groups.reduce((sum, row) => sum + row.durationMs, 0)).toBe(
+        600_000,
+      );
+      expect(day.segments.every((piece) => !piece.drafted)).toBe(true);
+      expect(
+        day.segments
+          .filter((piece) => piece.unconfirmed)
+          .reduce((sum, piece) => sum + piece.endMs - piece.startMs, 0),
+      ).toBe(300_000);
+      expect(day.groups.flatMap((row) => row.slivers)).toEqual([]);
+    }
+  });
+
   test("recorded matter IDs outside the candidate shortlist never become heuristic matches", () => {
     for (const captureDetails of [false, true]) {
       const result = review(

@@ -705,6 +705,7 @@ pub struct ActivityDaySnapshot {
   /// The review rows the member skipped.
   skipped: Vec<String>,
   pending_batch: Option<ActivityPendingBatch>,
+  closed_batches: Vec<ActivityPendingBatch>,
   /// Stretches of the day with no input between recorded activity.
   gaps: Vec<ActivityGap>,
   /// Stretches of the day the member wanted recorded and Activity could not
@@ -955,6 +956,7 @@ pub struct ActivityManager {
   manual_assignments: BTreeMap<NaiveDate, Vec<ActivityManualAssignment>>,
   skipped: BTreeMap<NaiveDate, Vec<String>>,
   pending_batches: BTreeMap<NaiveDate, ActivityPendingBatch>,
+  closed_batches: BTreeMap<NaiveDate, Vec<ActivityPendingBatch>>,
   cached_pending_dates: Result<BTreeSet<NaiveDate>, String>,
   last_flush: Option<Duration>,
   last_sample: Option<(DateTime<Utc>, Duration)>,
@@ -1340,6 +1342,7 @@ impl ActivityManager {
       manual_assignments: BTreeMap::new(),
       skipped: BTreeMap::new(),
       pending_batches: BTreeMap::new(),
+      closed_batches: BTreeMap::new(),
       cached_pending_dates: Ok(BTreeSet::new()),
       last_flush: None,
       last_sample: None,
@@ -1464,6 +1467,7 @@ impl ActivityManager {
     self.drafted_entries.clear();
     self.manual_assignments.clear();
     self.skipped.clear();
+    self.closed_batches.clear();
     self.pending_batches.clear();
     self.dirty.clear();
     self.last_flush = None;
@@ -2763,6 +2767,9 @@ impl ActivityManager {
       .skipped
       .retain(|date, _| *date >= earliest || pending_dates.contains(date));
     self
+      .closed_batches
+      .retain(|date, _| *date >= earliest || pending_dates.contains(date));
+    self
       .pending_batches
       .retain(|date, _| *date >= earliest || pending_dates.contains(date));
     Ok(deleted > 0 || self.days.len() != before)
@@ -2825,6 +2832,7 @@ impl ActivityManager {
     self.drafted_entries.remove(&date);
     self.manual_assignments.remove(&date);
     self.skipped.remove(&date);
+    self.closed_batches.remove(&date);
     self.dirty.remove(&date);
     Ok(())
   }
@@ -3013,6 +3021,7 @@ impl ActivityManager {
     self.drafted_entries.clear();
     self.manual_assignments.clear();
     self.skipped.clear();
+    self.closed_batches.clear();
     self.dirty.clear();
     Ok(())
   }
@@ -3053,6 +3062,67 @@ impl ActivityManager {
     Ok(self.pending_batches.get(&date).cloned())
   }
 
+  fn closed_for_day(
+    &self,
+    date: NaiveDate,
+  ) -> Result<Vec<ActivityPendingBatch>, String> {
+    if let ActivityPersistence::Encrypted(store) = &self.persistence {
+      return store.closed_batches(date);
+    }
+    Ok(self.closed_batches.get(&date).cloned().unwrap_or_default())
+  }
+
+  /// A final refusal cannot establish what was saved. Keep the evidence
+  /// locally without granting it a receipt or permitting another retry.
+  pub(crate) fn close_batch(
+    &mut self,
+    date: NaiveDate,
+    key: &str,
+  ) -> Result<(), String> {
+    self.require_writable()?;
+    if let ActivityPersistence::Encrypted(store) = &self.persistence {
+      store.close_batch(date, key)?;
+    } else {
+      let pending = self
+        .pending_batches
+        .get(&date)
+        .filter(|batch| batch.idempotency_key == key)
+        .ok_or("activity batch key does not match")?;
+      self
+        .closed_batches
+        .entry(date)
+        .or_default()
+        .push(pending.clone());
+      self.pending_batches.remove(&date);
+    }
+    if let Ok(dates) = &mut self.cached_pending_dates {
+      dates.remove(&date);
+    }
+    Ok(())
+  }
+
+  pub(crate) fn dismiss_batch(
+    &mut self,
+    date: NaiveDate,
+    key: &str,
+  ) -> Result<(), String> {
+    self.require_writable()?;
+    if let ActivityPersistence::Encrypted(store) = &self.persistence {
+      return store.dismiss_batch(date, key);
+    }
+    let batch = self
+      .closed_batches
+      .get_mut(&date)
+      .and_then(|batches| {
+        batches
+          .iter_mut()
+          .find(|batch| batch.idempotency_key == key)
+      })
+      .ok_or("activity batch key does not match")?;
+    batch.entries = serde_json::json!([]);
+    Ok(())
+  }
+
   pub(crate) fn reserve_batch(
     &mut self,
     date: NaiveDate,
@@ -3079,6 +3149,14 @@ impl ActivityManager {
       } else {
         Err(BatchReservationError::PendingConflict)
       };
+    }
+    if self
+      .closed_for_day(date)
+      .map_err(BatchReservationError::PendingStateUnavailable)?
+      .iter()
+      .any(|batch| batch.idempotency_key == pending.idempotency_key)
+    {
+      return Err(BatchReservationError::PendingConflict);
     }
     let entries = pending
       .entries
@@ -3651,6 +3729,7 @@ impl ActivityManager {
     }
     let assignments = self.assignments_for_day(date)?;
     let receipts = self.drafted_for_day(date)?;
+    let closed = self.closed_for_day(date)?;
     let ranges = assignments
       .iter()
       .map(|range| (&range.start, &range.end))
@@ -3658,6 +3737,7 @@ impl ActivityManager {
       .chain(
         pending
           .iter()
+          .chain(&closed)
           .flat_map(|batch| batch.ranges.iter().flatten())
           .map(|range| (&range.start, &range.end)),
       );
@@ -3691,6 +3771,10 @@ impl ActivityManager {
     let (drafted_entries, draft_unreadable) = match self.drafted_for_day(date) {
       Ok(entries) => (entries, false),
       Err(_) => (Vec::new(), true),
+    };
+    let (closed_batches, closed_unreadable) = match self.closed_for_day(date) {
+      Ok(batches) => (batches, false),
+      Err(_) => (vec![], true),
     };
     let (pending_batch, pending_unreadable, current_day_failure) =
       self.day_pending(date);
@@ -3737,11 +3821,13 @@ impl ActivityManager {
         || assignments_unreadable
         || skipped_unreadable
         || pending_unreadable
+        || closed_unreadable
         || gaps_unreadable,
       gaps,
       manual_assignments,
       skipped,
       pending_batch,
+      closed_batches,
       drafted_entries,
       outages,
       stopped_reason: None,
@@ -5900,6 +5986,38 @@ mod tests {
     };
     manager.reserve_batch(date, replacement.clone()).unwrap();
     assert_eq!(manager.pending_for_day(date).unwrap(), Some(replacement));
+  }
+
+  #[test]
+  fn final_refusal_frees_only_the_open_slot_and_never_issues_receipts() {
+    let mut manager = recording_manager();
+    let date = local_date(at(0));
+    let pending = review_batch();
+    let mut next = pending.clone();
+    next.idempotency_key = "next-key".into();
+    // Independently chosen work can cover the same minutes.
+    next.entries = serde_json::json!([{"matterId":"second-matter"}]);
+    manager.reserve_batch(date, pending.clone()).unwrap();
+    assert_eq!(
+      manager.reserve_batch(date, next.clone()),
+      Err(BatchReservationError::PendingConflict)
+    );
+    manager.close_batch(date, &pending.idempotency_key).unwrap();
+    assert!(manager.pending_dates().unwrap().is_empty());
+    assert_eq!(manager.closed_for_day(date).unwrap(), vec![pending.clone()]);
+    assert!(manager.drafted_for_day(date).unwrap().is_empty());
+    assert_eq!(
+      manager.reserve_batch(date, pending.clone()),
+      Err(BatchReservationError::PendingConflict)
+    );
+    manager.reserve_batch(date, next.clone()).unwrap();
+    manager
+      .dismiss_batch(date, &pending.idempotency_key)
+      .unwrap();
+    assert_eq!(manager.pending_for_day(date).unwrap(), Some(next));
+    let closed = manager.closed_for_day(date).unwrap();
+    assert_eq!(closed[0].entries, serde_json::json!([]));
+    assert_eq!(closed[0].ranges, pending.ranges);
   }
 
   #[test]

@@ -1017,6 +1017,7 @@ const ReviewNotices = ({
       ) : null}
       <MatterLearningNotice day={review.day} learning={review.learning} />
       <SubmissionFeedback
+        closed={session.closed}
         errorMessage={session.errorMessage}
         onRetry={() => {
           if (session.submission.type === "retry") {

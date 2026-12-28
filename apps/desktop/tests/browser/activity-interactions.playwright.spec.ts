@@ -106,7 +106,8 @@ type InstallNativeBoundaryOptions = {
   snapshot?: ActivityDaySnapshot;
   additionalSnapshots?: ActivityDaySnapshot[];
   language?: "en" | "ar";
-  batchValidation?: "accept" | "reject-first" | "hold-first";
+  batchValidation?:
+    "accept" | "reject-first" | "hold-first" | "close-first" | "cancel-first";
   batchReceipt?: "save" | "fail-first" | "keep-pending";
   /** Whether the day file keeps a skip or put-back. */
   skippedWrite?: "save" | "fail";
@@ -799,8 +800,46 @@ const installNativeBoundary = async ({
             forgotten: [],
           };
         },
+        time_entry_open_day_time: () => null,
+        activity_dismiss_closed_batch: (args) => {
+          activitySnapshot = {
+            ...activitySnapshot,
+            closedBatches:
+              activitySnapshot.closedBatches?.map((batch) =>
+                batch.idempotencyKey === args["idempotencyKey"]
+                  ? { ...batch, entries: [] }
+                  : batch,
+              ) ?? [],
+          };
+          // Exercise the command acknowledgement without a change event.
+          return null;
+        },
         time_entry_submit_batch_confirmed: async (args) => {
           batchAttempts += 1;
+          if (validation === "cancel-first" && batchAttempts === 1) {
+            activitySnapshot = {
+              ...activitySnapshot,
+              pendingBatch: null,
+              deletionStatus: "available",
+            };
+            throw Object.assign(new Error("Cancelled"), { type: "cancelled" });
+          }
+          if (
+            validation === "close-first" &&
+            batchAttempts === 1 &&
+            activitySnapshot.pendingBatch
+          ) {
+            activitySnapshot = {
+              ...activitySnapshot,
+              closedBatches: [activitySnapshot.pendingBatch],
+              pendingBatch: null,
+              deletionStatus: "available",
+            };
+            // Exercise the command acknowledgement without a change event.
+            throw Object.assign(new Error("Could not check"), {
+              type: "closed",
+            });
+          }
           if (validation === "hold-first" && batchAttempts === 1) {
             return await new Promise((_resolve, reject) => {
               Reflect.set(window, "__STELLA_TEST_REJECT_BATCH__", () =>
@@ -1381,6 +1420,164 @@ for (const recordingStatus of ["recording", "off"] as const) {
     });
   });
 }
+
+for (const windowView of ["calendar", "review"] as const) {
+  test(`a closed refusal frees the day without another submission in ${windowView}`, async ({
+    page,
+  }) => {
+    const t = enMessages.activity;
+    await installNativeBoundary({
+      page,
+      windowView,
+      batchValidation: "close-first",
+      snapshot: {
+        ...SNAPSHOT,
+        pendingBatch: PENDING_BATCH,
+        deletionStatus: "pending",
+      },
+    });
+    const retry = page.getByRole("button", {
+      name: retryTimeEntries,
+      exact: true,
+    });
+    await retry.click();
+    await expect(page.getByText(t.batchClosed, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Stored confirmed narrative", { exact: true }),
+    ).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    await expect(page.locator(SUGGESTION_BLOCKS)).toHaveCount(0);
+    await page.getByRole("button", { name: t.batchCheck }).click();
+    await page.getByRole("button", { name: t.batchDismiss }).click();
+    const confirmation = page.getByRole("alertdialog");
+    await expect(confirmation).toContainText(t.batchDismissDetails);
+    await confirmation.getByRole("button", { name: t.batchDismiss }).click();
+    await expect(page.getByText(t.batchClosed, { exact: true })).toHaveCount(0);
+    await expect(page.locator(SUGGESTION_BLOCKS)).toHaveCount(0);
+    const commands = await tauriInvocations(page);
+    expect(
+      commands.filter(
+        (call) => call.command === "time_entry_submit_batch_confirmed",
+      ),
+    ).toHaveLength(1);
+    expect(
+      commands.filter((call) => call.command === "time_entry_open_day_time"),
+    ).toHaveLength(1);
+    expect(
+      commands
+        .filter((call) => call.command === "activity_dismiss_closed_batch")
+        .map((call) => call.args),
+    ).toEqual([
+      { date: SNAPSHOT.date, idempotencyKey: PENDING_BATCH.idempotencyKey },
+    ]);
+  });
+}
+
+test("a reopened day with closed entries accepts only the new suggestion", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: {
+      ...SNAPSHOT,
+      closedBatches: [PENDING_BATCH],
+      segments: SNAPSHOT.segments.map((piece) => ({
+        ...piece,
+        end: "2026-10-07T10:00:00Z",
+      })),
+    },
+  });
+  await expect(
+    page.getByText(enMessages.activity.batchClosed, { exact: true }),
+  ).toBeVisible();
+  await openSuggestion(page, "Example matter");
+  await page.getByRole("button", { name: acceptName(enMessages) }).click();
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page))
+        .filter((call) => call.command === "time_entry_submit_batch_confirmed")
+        .map((call) => call.args),
+    )
+    .toEqual([
+      expect.objectContaining({
+        request: expect.objectContaining({
+          idempotencyKey: expect.not.stringMatching(
+            PENDING_BATCH.idempotencyKey,
+          ),
+          items: [
+            expect.objectContaining({
+              entry: expect.objectContaining({ durationMinutes: 30 }),
+              ranges: [
+                { start: "2026-10-07T09:30:00Z", end: "2026-10-07T10:00:00Z" },
+              ],
+            }),
+          ],
+        }),
+      }),
+    ]);
+  await expect(
+    page.getByText(enMessages.activity.batchClosed, { exact: true }),
+  ).toBeVisible();
+});
+
+test("a confirmed cancellation releases a stored draft even without a change event", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    batchValidation: "cancel-first",
+    snapshot: {
+      ...SNAPSHOT,
+      pendingBatch: PENDING_BATCH,
+      deletionStatus: "pending",
+    },
+  });
+  const retry = page.getByRole("button", {
+    name: retryTimeEntries,
+    exact: true,
+  });
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await openSuggestion(page, "Example matter");
+  await expect(
+    page.getByRole("button", { name: acceptName(enMessages) }),
+  ).toBeEnabled();
+});
+
+test("clearing the day also clears locally acknowledged closed narratives", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    batchValidation: "close-first",
+    snapshot: {
+      ...SNAPSHOT,
+      pendingBatch: PENDING_BATCH,
+      deletionStatus: "pending",
+    },
+  });
+  await page
+    .getByRole("button", { name: retryTimeEntries, exact: true })
+    .click();
+  const narrative = page.getByText("Stored confirmed narrative", {
+    exact: true,
+  });
+  await expect(narrative).toBeVisible();
+  await page.evaluate(
+    (next) => {
+      const update: unknown = Reflect.get(
+        window,
+        "__STELLA_TEST_SET_SNAPSHOT__",
+      );
+      if (typeof update !== "function") {
+        throw new TypeError("Snapshot control is missing");
+      }
+      update(next);
+    },
+    { ...SNAPSHOT, segments: [] },
+  );
+  await expect(narrative).toHaveCount(0);
+});
 
 test("stored pending drafts stay immutable after a rejected retry until cancellation is confirmed", async ({
   page,

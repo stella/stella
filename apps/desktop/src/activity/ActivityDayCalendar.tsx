@@ -28,9 +28,11 @@ import type {
   DayCalendarGranularity,
   DayCalendarRange,
 } from "@stll/ui/day-calendar.logic";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import { MatterIcon } from "@stll/ui/matter-icon";
+import { ScrollArea } from "@stll/ui/scroll-area";
 import {
   Select,
   SelectItem,
@@ -379,13 +381,110 @@ const CalendarOptions = ({
   );
 };
 
+type StoredBatch = NonNullable<ActivityDaySnapshot["pendingBatch"]>;
+
+// The command resolves only after the day file is written. Apply the same
+// change here even when the subsequent snapshot is delayed or unavailable.
+function useClosedBatches(snapshot: ActivityDaySnapshot, onReview: () => void) {
+  // A fresh read always wins, including after history is cleared.
+  const [updates, setUpdates] = useKeyedState<ReadonlyMap<string, StoredBatch>>(
+    [snapshot.date, snapshot],
+    () => new Map(),
+  );
+  const remember = (batch: StoredBatch) =>
+    setUpdates((current) => new Map(current).set(batch.idempotencyKey, batch));
+  const merged = new Map(
+    snapshot.closedBatches?.map((batch) => [batch.idempotencyKey, batch]),
+  );
+  for (const [key, batch] of updates) {
+    merged.set(key, batch);
+  }
+  const batches = [...merged.values()];
+  return {
+    batches,
+    onReview,
+    onClosed: ({ idempotencyKey, items }: PendingBatch) =>
+      remember({
+        idempotencyKey,
+        entries: items.map((item) => item.entry),
+        ranges: items.map((item) => item.ranges),
+      }),
+    dismiss: async (batch: StoredBatch) => {
+      await invoke("activity_dismiss_closed_batch", {
+        date: snapshot.date,
+        idempotencyKey: batch.idempotencyKey,
+      });
+      remember({ ...batch, entries: [] });
+    },
+  };
+}
+type ClosedReview = ReturnType<typeof useClosedBatches>;
+const ClosedBatches = ({ closed }: { closed: ClosedReview }) => {
+  const t = useTranslations("activity");
+  const minutes = useMinutesLabel();
+  const batches = closed.batches.filter((batch) => batch.entries.length > 0);
+  if (batches.length === 0) {
+    return null;
+  }
+  return (
+    <ScrollArea axis="vertical" className="h-auto max-h-44 shrink-0">
+      <section className="space-y-2 text-sm" aria-label={t("batchClosed")}>
+        <div className="flex flex-wrap items-center gap-2">
+          <span role="status">{t("batchClosed")}</span>
+          <Button size="sm" variant="outline" onClick={closed.onReview}>
+            {t("batchCheck")}
+          </Button>
+        </div>
+        {batches.map((batch) => (
+          <div
+            key={batch.idempotencyKey}
+            className="flex flex-wrap items-center justify-between gap-2"
+          >
+            <ul className="min-w-0 flex-1">
+              {/* A confirmed batch is immutable. Its request key and slot
+                 identify each entry even when two descriptions match. */}
+              {Array.from(batch.entries.entries(), ([slot, entry]) => (
+                <li
+                  className="wrap-anywhere"
+                  key={`${batch.idempotencyKey}:${slot}`}
+                >
+                  <bdi>{entry.narrative}</bdi> ·{" "}
+                  {minutes(entry.durationMinutes)}
+                </li>
+              ))}
+            </ul>
+            <DestructiveConfirm
+              title={t("batchDismiss")}
+              description={t("batchDismissDetails")}
+              cancelLabel={t("cancel")}
+              confirmLabel={t("batchDismiss")}
+              describeFailure={() => t("skipFailed")}
+              onConfirm={async () => {
+                await closed.dismiss(batch);
+                return "done";
+              }}
+              trigger={
+                <Button size="sm" variant="ghost">
+                  {t("batchDismiss")}
+                </Button>
+              }
+            />
+          </div>
+        ))}
+      </section>
+    </ScrollArea>
+  );
+};
+
 type SubmissionFeedbackProps = {
+  closed: ClosedReview;
   submission: Submission;
   errorMessage: string | null;
   onRetry: () => void;
 };
 
 export const SubmissionFeedback = ({
+  closed,
   submission,
   errorMessage,
   onRetry,
@@ -396,6 +495,7 @@ export const SubmissionFeedback = ({
     (submission.type === "retry" ? t("batchUnconfirmed") : null);
   return (
     <>
+      <ClosedBatches closed={closed} />
       {message ? (
         <p role="alert" className="text-destructive text-sm">
           {message}
@@ -453,7 +553,7 @@ type SuggestionAcceptanceInput = {
   timeZone: string;
   onSaved: (
     suggestion: ActivitySuggestion,
-    items: readonly BatchItem[],
+    items: readonly BatchItem[] | null,
   ) => void;
 };
 
@@ -534,7 +634,8 @@ const suggestionAcceptance = ({
   /** A saved entry takes its edits with it: time the row gains later is
    * new work and starts from the template. */
   const afterSaved =
-    (suggestion: ActivitySuggestion) => (items: readonly BatchItem[]) => {
+    (suggestion: ActivitySuggestion) =>
+    (items: readonly BatchItem[] | null) => {
       narratives.forget(suggestion);
       onSaved(suggestion, items);
     };
@@ -555,12 +656,14 @@ type DaySessionOptions = {
  * view is the same change in the other.
  */
 export function useActivityDaySession({
-  snapshot,
+  snapshot: source,
   onReviewStatusChange,
   onOpenDayTime,
 }: DaySessionOptions) {
   const t = useTranslations("activity");
   const nowMs = Temporal.Now.instant().epochMilliseconds;
+  const closed = useClosedBatches(source, onOpenDayTime);
+  const snapshot = { ...source, closedBatches: closed.batches };
   const [localDrafts, setLocalDrafts] = useState<DraftedEntries>([]);
   /** What the member already recorded on the day, on any device. An entry
    * this computer created that the day no longer holds lets its recorded
@@ -573,6 +676,7 @@ export function useActivityDaySession({
   const { submission, submitBatch, errorMessage } = useBatchSubmission({
     date: snapshot.date,
     pendingBatch: snapshot.pendingBatch,
+    onClosed: closed.onClosed,
     onReviewStatusChange,
     onDrafted: (drafted) => {
       setLocalDrafts((current) => [...current, ...drafted]);
@@ -615,7 +719,9 @@ export function useActivityDaySession({
       date: snapshot.date,
       timeZone,
       onSaved: (suggestion, items) => {
-        review.learning.learnFrom(suggestion, items);
+        if (items !== null) {
+          review.learning.learnFrom(suggestion, items);
+        }
         onSaved(suggestion);
       },
     });
@@ -649,6 +755,7 @@ export function useActivityDaySession({
   };
   return {
     acceptance,
+    closed,
     chooseMatter,
     billing: entryBilling(review.candidates),
     drafting,
@@ -875,6 +982,7 @@ export const ActivityDayCalendar = ({
       <MatterLearningNotice learning={review.learning} day={day} />
       <CalendarEventsNotice calendar={calendar} />
       <SubmissionFeedback
+        closed={session.closed}
         submission={submission}
         errorMessage={errorMessage}
         onRetry={() => {
@@ -2347,6 +2455,7 @@ const batchFailureKey = (error: unknown) => {
 };
 
 type BatchSubmissionOptions = {
+  onClosed: ClosedReview["onClosed"];
   date: string;
   pendingBatch: ActivityDaySnapshot["pendingBatch"];
   onReviewStatusChange: (status: ActivityReviewStatus) => void;
@@ -2356,6 +2465,7 @@ type BatchSubmissionOptions = {
 /** The confirmed-batch path: a stored pending batch is retried with its own
  * key; a new acceptance gets a new key. */
 function useBatchSubmission({
+  onClosed,
   date,
   pendingBatch,
   onReviewStatusChange,
@@ -2373,14 +2483,14 @@ function useBatchSubmission({
    * replaces it, and one that can no longer be retried drops it. */
   const afterSaving = useRef<{
     key: string;
-    onSaved: (items: readonly BatchItem[]) => void;
+    onSaved: (items: readonly BatchItem[] | null) => void;
   } | null>(null);
 
   /** Sends `pending`; `onSaved` runs once it is saved. A retry passes none
    * and runs what its first attempt was given. */
   const submitBatch = (
     pending: PendingBatch,
-    onSaved?: (items: readonly BatchItem[]) => void,
+    onSaved?: (items: readonly BatchItem[] | null) => void,
   ) => {
     if (sending.current) {
       return;
@@ -2432,12 +2542,24 @@ function useBatchSubmission({
         return undefined;
       })
       .catch((error: unknown) => {
-        const rejected =
-          typeof error === "object" &&
-          error !== null &&
-          "type" in error &&
-          error.type === "rejected";
-        if (rejected && pendingBatch === null) {
+        const kind =
+          typeof error === "object" && error !== null && "type" in error
+            ? error.type
+            : null;
+        const rejected = kind === "rejected" || kind === "cancelled";
+        if (kind === "closed") {
+          // Close the original card without teaching a match or claiming
+          // saved time. The day file has already closed this key.
+          onClosed(pending);
+          updateSubmission({ type: "editing" });
+          const original = afterSaving.current;
+          afterSaving.current = null;
+          if (original?.key === pending.idempotencyKey) {
+            original.onSaved(null);
+          }
+          return;
+        }
+        if (kind === "cancelled" || (rejected && pendingBatch === null)) {
           afterSaving.current = null;
           updateSubmission({ type: "editing" });
         } else {
@@ -2519,6 +2641,8 @@ function useDayMatters({
     captureDetails: snapshot.captureDetails,
     manualAssignments,
     draftedEntries,
+    closedRanges:
+      snapshot.closedBatches?.flatMap((batch) => batch.ranges.flat()) ?? [],
     learning,
     nowMs,
   });
