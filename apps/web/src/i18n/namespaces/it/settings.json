@@ -626,6 +626,7 @@
         "downloadCodes": "Scarica come file di testo",
         "enable": "Attiva l’autenticazione a due fattori",
         "enableOtpDescription": "Abbiamo inviato un codice di verifica al tuo indirizzo email. Inseriscilo qui sotto per confermare l’attivazione dell’autenticazione a due fattori.",
+        "enableOtpIntro": "Invieremo un codice a <email>{emailAddress}</email>. L’autenticazione a due fattori si attiva quando confermi il codice dell’app di autenticazione.",
         "enabledSuccess": "Autenticazione a due fattori attivata",
         "enterCodeToConfirm": "Inserisci il codice di verifica della tua app di autenticazione per confermare la configurazione.",
         "manualSetupKey": "Chiave di configurazione",

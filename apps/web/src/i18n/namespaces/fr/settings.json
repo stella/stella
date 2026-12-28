@@ -626,6 +626,7 @@
         "downloadCodes": "Télécharger sous forme de fichier texte",
         "enable": "Activer l’authentification à deux facteurs",
         "enableOtpDescription": "Nous avons envoyé un code de vérification à votre adresse e-mail. Saisissez-le ci-dessous pour confirmer l'activation de l'authentification à deux facteurs.",
+        "enableOtpIntro": "Nous enverrons un code à <email>{emailAddress}</email>. L’authentification à deux facteurs sera activée une fois le code de votre application d’authentification confirmé.",
         "enabledSuccess": "Authentification à deux facteurs activée",
         "enterCodeToConfirm": "Saisissez le code de vérification de votre application d’authentification pour confirmer la configuration.",
         "manualSetupKey": "Clé de configuration",

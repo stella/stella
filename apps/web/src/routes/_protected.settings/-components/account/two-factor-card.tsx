@@ -320,6 +320,7 @@ const EnableTwoFactorDialog = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
+  const { email } = useAuthenticatedUser();
   const [step, setStep] = useState<EnableStep>("confirm");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -470,6 +471,14 @@ const EnableTwoFactorDialog = ({
         />
         <DialogHeader>
           <DialogTitle>{t("session.twoFactor.setUp")}</DialogTitle>
+          {step === "confirm" && canEmailConfirmationCode && (
+            <DialogDescription>
+              {t.rich("settings.account.twoFactor.enableOtpIntro", {
+                emailAddress: email,
+                email: (chunks) => <bdi className="break-all">{chunks}</bdi>,
+              })}
+            </DialogDescription>
+          )}
           {step === "code" && (
             <DialogDescription>
               {t("settings.account.twoFactor.enableOtpDescription")}
@@ -615,7 +624,9 @@ const EnableTwoFactorDialog = ({
               }}
               variant="default"
             >
-              {t("settings.account.twoFactor.enable")}
+              {canEmailConfirmationCode
+                ? t("settings.account.sendOtpCode")
+                : t("settings.account.twoFactor.enable")}
             </Button>
           )}
           {step === "code" && (

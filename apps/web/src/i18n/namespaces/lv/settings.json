@@ -626,6 +626,7 @@
         "downloadCodes": "Lejupielādēt kā teksta failu",
         "enable": "Iespējot divfaktoru autentifikāciju",
         "enableOtpDescription": "Mēs nosūtījām apstiprinājuma kodu uz jūsu e-pastu. Ievadiet to zemāk, lai apstiprinātu divfaktoru autentifikācijas iespējošanu.",
+        "enableOtpIntro": "Nosūtīsim kodu uz adresi <email>{emailAddress}</email>. Divfaktoru autentifikācija tiks ieslēgta, kad apstiprināsiet kodu no autentifikācijas lietotnes.",
         "enabledSuccess": "Divfaktoru autentifikācija iespējota",
         "enterCodeToConfirm": "Lai apstiprinātu iestatīšanu, ievadiet apstiprinājuma kodu no savas autentifikācijas lietotnes.",
         "manualSetupKey": "Iestatīšanas atslēga",

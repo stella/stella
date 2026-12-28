@@ -136,10 +136,11 @@ test.each([403, 404, 500])(
         ),
       );
       const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("member@example.test")).toBeTruthy();
       await act(async () =>
         fireEvent.click(
           within(dialog).getByRole("button", {
-            name: messages.settings.account.twoFactor.enable,
+            name: messages.settings.account.sendOtpCode,
           }),
         ),
       );

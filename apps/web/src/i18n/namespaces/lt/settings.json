@@ -626,6 +626,7 @@
         "downloadCodes": "Atsisiųsti kaip tekstinį failą",
         "enable": "Įjungti dviejų veiksnių autentifikavimą",
         "enableOtpDescription": "Išsiuntėme patvirtinimo kodą į jūsų el. paštą. Įveskite jį žemiau, kad patvirtintumėte dviejų veiksnių autentifikavimo įjungimą.",
+        "enableOtpIntro": "Kodą išsiųsime adresu <email>{emailAddress}</email>. Dviejų veiksnių autentifikavimas įsijungs, kai patvirtinsite autentifikavimo programėlės kodą.",
         "enabledSuccess": "Dviejų veiksnių autentifikavimas įjungtas",
         "enterCodeToConfirm": "Norėdami patvirtinti nustatymą, įveskite patvirtinimo kodą iš savo autentifikavimo programėlės.",
         "manualSetupKey": "Nustatymo raktas",

@@ -626,6 +626,7 @@
         "downloadCodes": "Stiahnuť ako textový súbor",
         "enable": "Zapnúť dvojfaktorové overenie",
         "enableOtpDescription": "Na váš e-mail sme odoslali overovací kód. Pre potvrdenie zapnutia dvojfaktorového overenia ho zadajte nižšie.",
+        "enableOtpIntro": "Na adresu <email>{emailAddress}</email> pošleme kód. Dvojfaktorové overenie zapnete až potvrdením kódu z overovacej aplikácie.",
         "enabledSuccess": "Dvojfaktorové overenie zapnuté",
         "enterCodeToConfirm": "Na potvrdenie nastavenia zadajte overovací kód z overovacej aplikácie.",
         "manualSetupKey": "Kľúč nastavenia",
