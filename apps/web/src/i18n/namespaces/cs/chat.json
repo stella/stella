@@ -1341,7 +1341,7 @@
     "suggestions": {
       "reviewing": "Ukládá se vaše rozhodnutí…"
     },
-    "suggestionsDescription": "Asistent navrhuje zapamatovat si tyto poznámky. Přijetím je uložíte, odmítnutím zahodíte.",
+    "suggestionsDescription": "Asistent navrhuje, co si zapamatovat. Přijaté návrhy se uloží do paměti, odmítnuté se zahodí.",
     "suggestionsTitle": "Návrhy",
     "tabs": {
       "firm": "Knihovna týmu",
