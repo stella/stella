@@ -823,6 +823,16 @@ test("the balance still reflects an issued credit after voiding a payment", asyn
   );
 });
 
+const expectNoVoidPreview = (dialog: HTMLElement) => {
+  const labels = messages.billing.invoices.payments;
+  const prefixEnd = labels.voidPreview.indexOf("{balance}");
+  expect(prefixEnd).toBeGreaterThan(0);
+  expect(dialog.textContent).toContain(labels.confirmVoid);
+  expect(dialog.textContent).not.toContain(
+    labels.voidPreview.slice(0, prefixEnd),
+  );
+};
+
 test("excess inconsistent with the invoice and its credits is never quoted", async () => {
   const dialog = await previewFor(
     {
@@ -832,11 +842,7 @@ test("excess inconsistent with the invoice and its credits is never quoted", asy
     },
     "Settlement",
   );
-  const labels = messages.billing.invoices.payments;
-  expect(dialog.textContent).toContain(labels.confirmVoid);
-  expect(dialog.textContent).not.toContain(
-    labels.voidPreview.replace("{balance}", ""),
-  );
+  expectNoVoidPreview(dialog);
 });
 
 test("a payment list missing part of the balance offers no projection", async () => {
@@ -844,11 +850,7 @@ test("a payment list missing part of the balance offers no projection", async ()
     { ...paid, payments: [settlement] },
     "Settlement",
   );
-  const labels = messages.billing.invoices.payments;
-  expect(dialog.textContent).toContain(labels.confirmVoid);
-  expect(dialog.textContent).not.toContain(
-    labels.voidPreview.replace("{balance}", ""),
-  );
+  expectNoVoidPreview(dialog);
 });
 
 test("a refund keeps the original receipts in place", () => {
