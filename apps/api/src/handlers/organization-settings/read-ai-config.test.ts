@@ -130,9 +130,10 @@ test("stored providers are read with their own models beside the defaults, their
 
 test.each([
   {
-    state: "shown as used up once every call of the day was made",
+    state: "shown as used up until the stored day is over",
     enabled: true,
-    // A stored day that is not over yet, whenever the test runs.
+    // Never over, whenever the test runs. Which call uses a day up is in
+    // `law-suggestions.postgres`.
     used: { day: "9999-12-31", startedCalls: MAX_LAW_SUGGESTION_CALLS_PER_DAY },
     usedUpToday: MAX_LAW_SUGGESTION_CALLS_PER_DAY,
   },
