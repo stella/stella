@@ -108,8 +108,8 @@ const reviewOperations = (db: Database) => {
   };
   return {
     clearKind,
-    history(owner: string, now = Date.now()): JobSummary[] {
-      return db
+    history: (owner: string, now = Date.now()): JobSummary[] =>
+      db
         .query<HistoryRow, [string]>(
           `SELECT j.id,j.state,j.completed,j.total,j.pending,j.started,k.kind,s.submitted,r.state AS rollback,
         count(m.destination) AS created,coalesce(sum(m.archived),0) AS archived
@@ -122,8 +122,7 @@ const reviewOperations = (db: Database) => {
         .map((row) => {
           const { started: _started, kind: _kind, ...job } = row;
           return { ...job, reason: reviewReasonOf(row, now) };
-        });
-    },
+        }),
     hold: db.transaction((id: string, reason: string, kind?: FailureKind) => {
       db.query(
         "UPDATE jobs SET state='review',reason=? WHERE id=? AND state!='complete'",

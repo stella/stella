@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import * as v from "valibot";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 
 import { MAX_PACKAGE_BYTES } from "../../src/features/matter-import/migration-package";
 import {
@@ -72,27 +73,15 @@ const RECEIVE_MS = UPLOAD_TOTAL_MS - 60 * 1000;
 
 /** The whole body, or null when it stops short or outlasts the limit. */
 const receive = async (request: Request, length: number, limitMs: number) => {
-  const reader = request.body?.getReader();
-  if (!reader) {
-    return null;
-  }
-  // Cancelling settles a pending read as the end of the body.
-  const timer = setTimeout(async () => {
-    await Result.tryPromise(async () => await reader.cancel());
-  }, limitMs);
-  try {
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-    let next = await reader.read();
-    while (!next.done) {
-      chunks.push(next.value);
-      received += next.value.byteLength;
-      next = await reader.read();
-    }
-    return received === length ? new Uint8Array(Buffer.concat(chunks)) : null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const body = await Result.tryPromise(
+    async () =>
+      await readBodyWithIdleDeadline(new Response(request.body), {
+        idleMs: limitMs,
+        maxBytes: length,
+        signal: AbortSignal.timeout(limitMs),
+      }),
+  );
+  return body.isOk() && body.value.byteLength === length ? body.value : null;
 };
 
 const submissionRefusal = (kind: FailureKind | undefined) => {
