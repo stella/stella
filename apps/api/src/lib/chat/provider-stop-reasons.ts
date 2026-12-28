@@ -444,6 +444,18 @@ const metadataWithoutStopReason = (
   return rest.length === 0 ? {} : { metadata: Object.fromEntries(rest) };
 };
 
+/** `finish` without the mark that its provider sent no stop reason: the mark
+ *  is for the stream contract, not for the run's readers. */
+export const withoutStopReasonMark = (
+  finish: RunFinishedChunk,
+): RunFinishedChunk => {
+  if (!endsWithoutStopReason(finish)) {
+    return finish;
+  }
+  const { metadata: _marked, ...rest } = finish;
+  return { ...rest, ...metadataWithoutStopReason(finish) };
+};
+
 const sharedFields = (chunk: TerminalChunk) => ({
   ...metadataWithoutStopReason(chunk),
   ...(chunk.model === undefined ? {} : { model: chunk.model }),
@@ -571,7 +583,8 @@ const writesVisibleOutput = (chunk: StreamChunk): boolean =>
  * Every terminal event that carries a provider stop reason, rewritten to
  * the outcome `provider`'s table gives it. A terminal event with no reason
  * (the adapter's own errors, a mock) passes through unchanged. A finish
- * without a stop reason stays marked (`endsWithoutStopReason`).
+ * without a stop reason stays marked (`endsWithoutStopReason`) until the
+ * ceiling is read (`withoutStopReasonMark`).
  *
  * @yields Every chunk of the run, with each stop reason decided.
  */

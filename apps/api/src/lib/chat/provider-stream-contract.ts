@@ -38,6 +38,7 @@ import {
   unfinishedStopMessage,
   UNRECOGNIZED_STOP_REASON,
   withDecidedStopReasons,
+  withoutStopReasonMark,
 } from "@/api/lib/chat/provider-stop-reasons";
 import type { StopReasonSource } from "@/api/lib/chat/provider-stop-reasons";
 import { reasoningProvenanceForSignature } from "@/api/lib/chat/reasoning-provenance";
@@ -279,14 +280,12 @@ export const readOutputCeilingStopAsLength = async function* (
       }
       case EventType.RUN_FINISHED: {
         if (held === undefined) {
-          if (
-            !finishStandsAgainstCeiling(chunk) &&
-            spentOutputCeiling(chunk, ceiling)
-          ) {
-            yield { ...chunk, finishReason: "length" };
-            continue;
-          }
-          break;
+          const finish = withoutStopReasonMark(chunk);
+          yield !finishStandsAgainstCeiling(chunk) &&
+          spentOutputCeiling(chunk, ceiling)
+            ? { ...finish, finishReason: "length" }
+            : finish;
+          continue;
         }
         if (held.usage === undefined && chunk.usage !== undefined) {
           held = { ...held, usage: chunk.usage };

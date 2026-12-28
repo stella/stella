@@ -14,6 +14,7 @@ import { createTestState } from "@stll/test-state";
 import { env } from "@/api/env";
 import { classifyRunErrorChunk } from "@/api/handlers/chat/stream-chat";
 import { OUTPUT_CEILING_OPTION } from "@/api/lib/chat/output-ceiling";
+import { PROVIDER_STOP_REASON_KEY } from "@/api/lib/chat/provider-stop-reasons";
 import { createTanStackTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
 import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
 import { wireChatModel } from "@/api/tests/helpers/provider-wire-contract";
@@ -465,6 +466,8 @@ const endOf = async (
   );
   expect(terminals).toHaveLength(1);
   const end = terminals.at(0) ?? panic("The run has no terminal event");
+  // The mark of a missing reason stays inside the stream contract.
+  expect(end.metadata ?? {}).not.toHaveProperty(PROVIDER_STOP_REASON_KEY);
   expect(chunks.at(-1)).toBe(end);
   return end;
 };
