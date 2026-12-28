@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { organization, user } from "@/api/db/auth-schema";
 import { chatThreads } from "@/api/db/schema";
-import { threadRestorationsQuery } from "@/api/handlers/chat/history-window";
+import { messagePlaceholdersQuery } from "@/api/handlers/chat/history-window";
 import { createSafeId } from "@/api/lib/branded-types";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { planLines } from "@/api/tests/helpers/explain-plan";
@@ -89,7 +89,7 @@ afterAll(async () => {
 
 test("the placeholders of a long chat are read through the chat's own index", async () => {
   const plan = await db.transaction(async (tx) => {
-    const query = threadRestorationsQuery({
+    const query = messagePlaceholdersQuery({
       threadId,
       tx: testTransaction(tx),
     });
@@ -105,17 +105,14 @@ test("the placeholders of a long chat are read through the chat's own index", as
 test("a long chat's read carries its placeholders, oldest first, and no message text", async () => {
   const rows = await db.transaction(
     async (tx) =>
-      await threadRestorationsQuery({ threadId, tx: testTransaction(tx) }),
+      await messagePlaceholdersQuery({ threadId, tx: testTransaction(tx) }),
   );
 
-  expect(rows).toEqual([
-    {
-      pairsByMessage: Array.from({ length: STORED_PAIRS }, (_, index) => [
-        {
-          placeholder: `[PERSON_${index + 1}]`,
-          original: `Osoba ${index + 1}`,
-        },
-      ]),
-    },
-  ]);
+  expect(rows.toSorted((left, right) => left.place - right.place)).toEqual(
+    Array.from({ length: STORED_PAIRS }, (_, index) => ({
+      place: index + 1,
+      placeholder: `[PERSON_${index + 1}]`,
+      original: `Osoba ${index + 1}`,
+    })),
+  );
 });

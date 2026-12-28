@@ -913,6 +913,7 @@
     "sendErrorAgentRunsDisabled": "Agento vykdymai čia nepasiekiami. Kreipkitės į darbo srities administratorių.",
     "sendErrorAnonymizationBlocked": "Programai stella nepavyko anonimizuoti vieno priedo, todėl niekas nebuvo išsiųsta. Pašalinkite failą arba siųskite šią žinutę be anonimizavimo.",
     "sendErrorAnonymizationFailed": "Programai stella nepavyko anonimizuoti šios žinutės, todėl niekas nebuvo išsiųsta. Po akimirkos bandykite dar kartą.",
+    "sendErrorAnonymizationLimit": "Šiame pokalbyje daugiau vardų ir duomenų anonimizuoti nebegalima. Tęskite naujame pokalbyje.",
     "sendErrorAnonymizedToolMedia": "Šiame pokalbyje yra įrankio pateiktas vaizdas arba failas, kurio stella negali anonimizuoti, todėl niekas nebuvo išsiųsta. Pradėkite naują pokalbį arba siųskite šią žinutę be anonimizavimo.",
     "sendErrorAttachmentNoText": "Pridėtame faile nėra teksto, kurį stella galėtų perskaityti. Pašalinkite jį arba pridėkite kitą failą.",
     "sendErrorAttachmentUnreadable": "Nepavyko nuskaityti vieno priedo. Galbūt failas buvo perkeltas arba pakeistas po pridėjimo. Pašalinkite failą, pridėkite jį iš naujo ir tada išsiųskite žinutę.",

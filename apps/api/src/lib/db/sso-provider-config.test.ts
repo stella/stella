@@ -235,6 +235,13 @@ describe("stored OIDC configuration", () => {
           );
         }
       }),
+      {
+        examples: [
+          [JSON.stringify(VALID_OIDC)],
+          [JSON.stringify({ ...VALID_OIDC, jwksEndpoint: "" })],
+          ["not json"],
+        ],
+      },
     );
     expect([...seen].toSorted()).toEqual([
       "endpoints_missing",
@@ -376,6 +383,13 @@ describe("stored SAML configuration", () => {
           writeRefusal,
         );
       }),
+      {
+        examples: [
+          [JSON.stringify(VALID_SAML)],
+          [JSON.stringify({ ...VALID_SAML, identifierFormat: undefined })],
+          ["not json"],
+        ],
+      },
     );
     expect([...seen].toSorted()).toEqual(["read only", "refused", "writable"]);
   });

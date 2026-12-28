@@ -500,6 +500,11 @@ updates:
       - dependency-name: "turbo"
         versions:
           - ">2.11.10"
+      # `astro check` in apps/landing needs the compiler API, which TypeScript 7
+      # does not ship (AGENTS.md, Commands). Remove this when it runs without it.
+      - dependency-name: "typescript"
+        update-types:
+          - "version-update:semver-major"
     commit-message:
       prefix: "chore"
     reviewers:
