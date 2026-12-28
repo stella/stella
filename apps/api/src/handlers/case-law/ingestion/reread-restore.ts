@@ -1,6 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { panic } from "better-result";
+import { and, eq, getColumns, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { isOwnKey } from "@stll/api-contract/own-key";
 import { replacedBlockAnchorsOf } from "@stll/legal-ast/anchor-redirects";
 import { CitationDocument } from "@stll/legal-ast/document-ast";
 
@@ -14,11 +16,16 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
+  applyCitationReviews,
+  applyDoctrineReviews,
+} from "@/api/handlers/case-law/polarity/reviews";
+import {
   type ExclusiveCitationGraphTransaction,
   runExclusiveCitationGraphTransactionAfter,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import { resolvableHolderSql } from "@/api/lib/case-law/citation-resolution";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
+import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { planDecisionAnchorMove } from "@/api/lib/case-law/decision-anchor-redirects";
 import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
@@ -30,6 +37,7 @@ import {
 } from "@/api/lib/case-law/saved-decision-state";
 import {
   lockCaseLawDecisionRowsForRemoval,
+  lockCaseLawOutgoingFormat,
   lockCaseLawSourceRows,
 } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -37,6 +45,7 @@ import { lockCorpusAddressesTx } from "@/api/lib/legal-search/corpus-address-hol
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 
+import { settleRuleVerdicts } from "./pipeline/citations";
 import { settleCaseLawCorpusMirrorTx } from "./pipeline/corpus-mirror";
 import { storedScopeState } from "./pipeline/decision-plan";
 import { hasPreparedUsableAst } from "./pipeline/decision-projection";
@@ -51,6 +60,7 @@ import {
   AUDIT_ACTOR,
   contentDigest,
   liveMetadataKeys,
+  outgoingFormat,
   type Phase,
   receipt,
   recordRereadTx,
@@ -83,22 +93,73 @@ type RestoreOptions = RereadItem & {
   reason: Entry["priorClearReason"] | "alias";
   payload: CorpusPayload | null | undefined;
 };
-const counts = v.object({
-  kept: v.number(),
-  putBack: v.number(),
-  removed: v.number(),
-});
+const columns = v.pipe(
+  v.array(v.tupleWithRest([v.string()], v.unknown())),
+  v.transform((rows) => rows.map(([name]) => name)),
+);
+const format = v.object({ citations: columns, reviews: columns });
 
-// Checked rereads retain both sets. Refreshes allocate new IDs for changed
-// citations. Only identity matters here, including the review index's null date.
+// Only the writer's inputs cross into JS. Overlay its decisions on the
+// original composite rows so timestamps and numeric values stay lossless.
+async function verdicts(tx: Transaction, decisionState: string) {
+  const state = sql`${decisionState}::text::jsonb`;
+  const rows = await tx
+    .select({
+      id: sql`s.id`.mapWith(caseLawCitations.id),
+      citingDecisionId: sql`s.citing_decision_id`.mapWith(
+        caseLawCitations.citingDecisionId,
+      ),
+      citationText: sql<string>`s.citation_text`,
+      citationKey: sql`s.citation_key`.mapWith(caseLawCitations.citationKey),
+      polarityRuleId: sql`s.polarity_rule_id`.mapWith(
+        caseLawCitations.polarityRuleId,
+      ),
+    })
+    .from(
+      sql`jsonb_populate_recordset(null::${caseLawCitations},${state}->'citations') s`,
+    );
+  // Preview still sees the replacement in the decisions table.
+  const revision = citationTextRevisionFingerprintSql({
+    contentHash: sql`${state}->'row'->>'contentHash'`,
+    sections: sql`${state}->'row'->'sections'`,
+  });
+  const reviewed = await applyDoctrineReviews(
+    tx,
+    await applyCitationReviews(tx, rows, revision),
+    revision,
+  );
+  const settled = await settleRuleVerdicts(tx, reviewed, null);
+  const fields = getColumns(caseLawCitations);
+  return JSON.stringify(
+    Object.fromEntries(
+      settled.map((row) => [
+        row.id,
+        Object.fromEntries(
+          Object.entries(row).map(([key, value]) => [
+            isOwnKey(fields, key)
+              ? fields[key].name
+              : panic("Unknown citation field"),
+            value,
+          ]),
+        ),
+      ]),
+    ),
+  );
+}
+
 async function compareOutgoing(
   tx: ExclusiveCitationGraphTransaction<Transaction>,
   {
     decisionId,
     decisionState,
-  }: { decisionId: RereadItem["decisionId"]; decisionState: string },
-  apply: boolean,
+    layout,
+    apply,
+  }: Pick<RestoreOptions, "decisionId" | "apply"> & {
+    decisionState: string;
+    layout: v.InferOutput<typeof format>;
+  },
 ) {
+  const labels = await verdicts(tx, decisionState);
   const compare = async (kind: "citations" | "reviews") => {
     const citation = kind === "citations";
     const table = citation ? caseLawCitations : caseLawDecisionReviews;
@@ -111,40 +172,78 @@ async function compareOutgoing(
       and s.reviewed_court=l.reviewed_court and s.reviewed_case_number=l.reviewed_case_number
       and coalesce(s.reviewed_decision_date,'-infinity'::date)=coalesce(l.reviewed_decision_date,'-infinity'::date)`;
     const target = citation
-      ? sql`(saved).cited_decision_id`
-      : sql`(saved).reviewed_decision_id`;
+      ? sql`s.cited_decision_id`
+      : sql`s.reviewed_decision_id`;
+    const keep = citation
+      ? sql`jsonb_build_object('cited_decision_id',l.cited_decision_id,'resolution_status',l.resolution_status,
+        'resolution_attempted_at',l.resolution_attempted_at,'resolution_rule_id',l.resolution_rule_id)`
+      : sql`jsonb_build_object('reviewed_decision_id',l.reviewed_decision_id)`;
     const unlink = citation
       ? sql`jsonb_build_object('cited_decision_id',null,'resolution_status',${CITATION_RESOLUTION_STATUS.PENDING}::text,
       'resolution_attempted_at',null,'resolution_rule_id',null)`
       : sql`jsonb_build_object('reviewed_decision_id',null)`;
-    // A ctid only names a live tuple within this statement. Populate the
-    // table's own composite type to retain all fields at database precision.
+    const names = layout[kind].map((name) => sql.identifier(name));
+    const values = names.map((name) => sql`(diff.wanted).${name}`);
     const writes = sql`, removed as (
-      delete from ${table} where ${owner}=${decisionId} and ctid in (select live from diff where saved is null)
+      delete from ${table} where ${owner}=${decisionId} and ctid in (select live from diff where wanted is null)
+    ), changed as (
+      update ${table} set (${sql.join(names, sql`,`)})=row(${sql.join(values, sql`,`)}) from diff
+      where ${owner}=${decisionId} and ctid=diff.live and diff.changed
     ), inserted as (
-      insert into ${table}
-      select restored.* from diff cross join lateral jsonb_populate_record(saved,case when ${target} is not null and not exists (
-        select from ${d} holder where holder.id=${target}
-          and ${resolvableHolderSql(sql`holder`)} and holder.id=${canonicalDecisionIdSql(sql`holder.id`)}
-      ) then ${unlink} else '{}'::jsonb end) restored where live is null
+      insert into ${table} select (wanted).* from diff where live is null
     )`;
+    // Freeze the complete expected multiset before writing. A trigger changing
+    // even a link field must fail readback, not redefine the exception.
     // audit: skip — recordRereadTx records both deltas in this transaction.
     const result = await tx.execute(sql`
-      with diff as (
-        select s as saved,l.ctid as live
+      with pairs as (
+        select l.ctid as live,to_jsonb(l)-'ctid' as actual,
+          case when s is distinct from null then jsonb_populate_record(s,
+            ${citation ? sql`(${labels}::text::jsonb->s.id::text) ||` : sql``}
+            case when l.ctid is not null then ${keep}
+            when ${target} is not null and not exists (
+              select from ${d} holder where holder.id=${target}
+                and ${resolvableHolderSql(sql`holder`)} and holder.id=${canonicalDecisionIdSql(sql`holder.id`)}
+            ) then ${unlink} else '{}'::jsonb end) end as wanted
         from jsonb_populate_recordset(null::${table},${decisionState}::text::jsonb->${kind}::text) s
         full join (select ctid,* from ${table} where ${owner}=${decisionId}) l on ${match}
+      ), diff as (
+        select *, actual <> to_jsonb(wanted) as changed from pairs
       ) ${apply ? writes : sql``}
-      select count(saved) filter(where live is not null)::int as kept,
+      select count(wanted) filter(where live is not null)::int as kept,
+        count(*) filter(where changed)::int as updated,
         count(*) filter(where live is null)::int as "putBack",
-        count(*) filter(where saved is null)::int as removed from diff
+        count(*) filter(where wanted is null)::int as removed,
+        coalesce(jsonb_agg(wanted order by to_jsonb(wanted)) filter(where wanted is distinct from null),'[]')::text as expected from diff
     `);
-    return v.parse(counts, executedRows(result).at(0));
+    const { expected, ...counts } = v.parse(
+      v.object({
+        kept: v.number(),
+        updated: v.number(),
+        putBack: v.number(),
+        removed: v.number(),
+        expected: v.string(),
+      }),
+      executedRows(result).at(0),
+    );
+    const matches = sql`(select coalesce(jsonb_agg(t order by to_jsonb(t)),'[]')=${expected}::text::jsonb from ${table} t where t.${sql.identifier(owner.name)}=${decisionId})`;
+    return { counts, matches };
   };
+  const citations = await compare("citations");
+  const reviews = await compare("reviews");
+  if (apply) {
+    const [check] = await tx
+      .select({ ok: sql<boolean>`${citations.matches} and ${reviews.matches}` })
+      .from(d)
+      .where(eq(d.id, decisionId));
+    if (!check?.ok) {
+      return tx.rollback();
+    }
+  }
   return {
     reason: "restored",
-    citations: await compare("citations"),
-    reviews: await compare("reviews"),
+    citations: citations.counts,
+    reviews: reviews.counts,
   };
 }
 
@@ -255,11 +354,15 @@ export async function restoreDecision(
         }
         await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds });
       }
+      await lockCaseLawOutgoingFormat(tx);
       const order = sql`(i.prior_state->>'newObservationOrder')::bigint`;
       const proof = (phase: Phase) =>
         sql`(select subject from ${audits} where id=${receipt(runId, decisionId, phase)} and actor=${AUDIT_ACTOR})`;
       const [row] = await tx
         .select({
+          layout: sql`${outgoingFormat}`.mapWith((value) =>
+            v.parse(format, value),
+          ),
           restoreState: sql<string>`jsonb_set(${savedState}, '{row}',
             (${savedState}->'row') || jsonb_build_object('metadata',
               coalesce(coalesce(${priorMetadata},'{}'::jsonb) || ${liveMetadata}, ${priorMetadata})) || ${currentRowSql(liveColumns)})::text`,
@@ -286,7 +389,9 @@ export async function restoreDecision(
      when coalesce(${proof("written")}, ${runId}::text || '/' || (${savedProof})) is distinct from ${runId}::text || '/' || coalesce((select ${contentDigest(sql`before::jsonb->'row'`)} from successor),${replacementProof.writtenDigest}) then 'newer_write'
      when ${d.corpusMirrorStatus}='pending' and ${d.sourceObservationOrder} is distinct from ${prior.newObservationOrder}::bigint then 'newer_write'
      when jsonb_typeof(${savedState}->'citations') is distinct from 'array'
-       or jsonb_typeof(${savedState}->'reviews') is distinct from 'array' then 'unreadable'
+       or jsonb_typeof(${savedState}->'reviews') is distinct from 'array'
+       or jsonb_typeof(${savedState}->'format') is distinct from 'object' then 'unreadable'
+     when ${savedState}->'format' is distinct from ${outgoingFormat} then 'saved_format_changed'
      when ${move?.moved ?? false} then 'newer_write'
    end)`,
         })
@@ -305,9 +410,14 @@ export async function restoreDecision(
       if (!payload || !prior.contentHash || !move) {
         return "unreadable";
       }
-      const snapshot = { decisionId, decisionState: prior.decisionState };
+      const snapshot = {
+        decisionId,
+        decisionState: prior.decisionState,
+        layout: row.layout,
+        apply,
+      };
       if (!apply) {
-        return await compareOutgoing(tx, snapshot, false);
+        return await compareOutgoing(tx, snapshot);
       }
       const projectionLock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
         family: "case_law",
@@ -377,16 +487,7 @@ export async function restoreDecision(
       if (result.type !== "restored") {
         return tx.rollback();
       }
-      const outcome = await compareOutgoing(tx, snapshot, true);
-      const { citations, reviews } = await compareOutgoing(tx, snapshot, false);
-      if (
-        citations.putBack ||
-        citations.removed ||
-        reviews.putBack ||
-        reviews.removed
-      ) {
-        return tx.rollback();
-      }
+      const outcome = await compareOutgoing(tx, snapshot);
       await recordRereadTx(tx, item, outcome);
       return outcome;
     },

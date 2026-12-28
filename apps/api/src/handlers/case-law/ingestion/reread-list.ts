@@ -545,7 +545,11 @@ export async function restoreList(
     if (window.length === 100 && window.filter(Boolean).length > 10) {
       return stop("refusals", 1);
     }
-    errors = attempt.isErr() || row.readable === "unknown" ? errors + 1 : 0;
+    errors =
+      attempt.isErr() ||
+      (row.readable === "unknown" && reason !== "saved_format_changed")
+        ? errors + 1
+        : 0;
     if (errors === 3) {
       return stop("technical", 1);
     }

@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] a stored row without an id still panics; only the unused return is dropped.
+// parser-output-unchanged: [case-law-citations] restore checks existing verdicts without adding new rule matches.
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
@@ -35,6 +35,7 @@ import {
   resolveCitationsForDecision,
 } from "@/api/lib/case-law/citation-resolution";
 import { assertCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
+import { caseLawPolarityRuleLock } from "@/api/lib/db/aggregate-lock";
 import { persistedColumnNumber } from "@/api/lib/db/column-storage";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { brandPersistedCaseLawCitationId } from "@/api/lib/safe-id-boundaries";
@@ -237,10 +238,10 @@ const polarityMatchesByRule = (
  * what used to move `match_count`, so without this the column would stop
  * reporting how much work a rule does — the one thing it is for.
  */
-const settleRuleVerdicts = async (
+export const settleRuleVerdicts = async (
   tx: Transaction,
   rows: readonly CitationRow[],
-  observedAt: Date,
+  observedAt: Date | null,
 ): Promise<CitationRow[]> => {
   // audit: skip — background polarity rule match counters; public case-law data
   const matches = polarityMatchesByRule(rows);
@@ -248,20 +249,28 @@ const settleRuleVerdicts = async (
     return [...rows];
   }
   const tally = [...matches].toSorted(([a], [b]) => (a < b ? -1 : 1));
-  const confirmed: unknown = await tx.execute(sql`
-    UPDATE ${caseLawPolarityRules} AS r
+  const activeSource = sql`r.source IN (${sql.join(
+    ACTIVE_RULE_SOURCES.map((source) => sql`${source}`),
+    sql.raw(","),
+  )})`;
+  // Restoring an existing observation takes the counter update's lock
+  // without publishing another match or advancing its timestamp.
+  const confirmed: unknown = await tx.execute(
+    observedAt === null
+      ? sql`select r.id::text as id from ${caseLawPolarityRules} r
+        where r.id in (select jsonb_array_elements_text(${JSON.stringify([...matches.keys()])}::text::jsonb)::uuid)
+        and ${activeSource} ${caseLawPolarityRuleLock()}`
+      : sql`UPDATE ${caseLawPolarityRules} AS r
        SET match_count = r.match_count + m.matches,
            updated_at = GREATEST(r.updated_at, ${observedAt})
       FROM jsonb_to_recordset(${JSON.stringify(
         tally.map(([ruleId, count]) => ({ id: ruleId, matches: count })),
       )}::text::jsonb) AS m(id uuid, matches int)
      WHERE r.id = m.id
-       AND r.source IN (${sql.join(
-         ACTIVE_RULE_SOURCES.map((source) => sql`${source}`),
-         sql.raw(","),
-       )})
+       AND ${activeSource}
     RETURNING r.id::text AS id
-  `);
+  `,
+  );
   const active = new Set(
     executedRows(confirmed).flatMap((row) =>
       isRecord(row) && typeof row["id"] === "string" ? [row["id"]] : [],

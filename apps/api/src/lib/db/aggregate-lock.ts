@@ -4251,6 +4251,16 @@ export const holdsDecisionNeighbourRows = (
   decisionId: SafeId<"caseLawDecision">,
 ): boolean => decisionsHeldWithNeighbours.get(tx)?.has(decisionId) === true;
 
+/** Hold both row types stable from the catalog check through restore. */
+export const lockCaseLawOutgoingFormat = async (tx: ExecuteTransaction) => {
+  await tx.execute(
+    sql`LOCK TABLE case_law_citations, case_law_decision_reviews IN ACCESS SHARE MODE`,
+  );
+};
+
+export const caseLawPolarityRuleLock = () =>
+  sql`ORDER BY r.id FOR NO KEY UPDATE`;
+
 /**
  * Lock the citation a pass is about to label, then the polarity rule its label
  * names.

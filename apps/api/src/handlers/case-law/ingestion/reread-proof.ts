@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { sql, type SQLWrapper } from "drizzle-orm";
+import { getTableName, sql, type SQLWrapper } from "drizzle-orm";
 
 import {
   caseLawCitations as citations,
@@ -47,9 +47,19 @@ export const contentDigest = (row: SQLWrapper) =>
 export const replacementProof = {
   [proofKey]: contentDigest(currentRowSql(contentColumns)),
 };
-type RowCounts = { kept: number; putBack: number; removed: number };
+type RowCounts = {
+  kept: number;
+  updated: number;
+  putBack: number;
+  removed: number;
+};
+const formatOf = (table: typeof citations | typeof reviews) =>
+  sql`(select jsonb_agg(jsonb_build_array(attname,atttypid,atttypmod,attnotnull) order by attnum)
+    from pg_catalog.pg_attribute where attrelid=${getTableName(table)}::regclass
+    and attnum>0 and not attisdropped)`;
+export const outgoingFormat = sql`jsonb_build_object('citations',${formatOf(citations)},'reviews',${formatOf(reviews)})`;
 export const state = sql`(${decisionStateSql(restoredColumns)}::text::jsonb || jsonb_build_object(
-  'id',${d.id},
+  'id',${d.id}, 'format',${outgoingFormat},
   'citations', (select coalesce(jsonb_agg(c), '[]') from ${citations} c where c.citing_decision_id=${d.id}),
   'reviews', (select coalesce(jsonb_agg(r), '[]') from ${reviews} r where r.reviewing_decision_id=${d.id}),
   'supplements',(select jsonb_object_agg(s.source_document_id,s.merged_source_hash)
@@ -81,9 +91,15 @@ export async function recordRereadTx(
         written: phase === "written" ? 1 : 0,
         restored: phase === "written" ? 0 : 1,
         removedLinks: phase === "written" ? 0 : phase.citations.removed,
-        writtenLinks: phase === "written" ? 0 : phase.citations.putBack,
+        writtenLinks:
+          phase === "written"
+            ? 0
+            : phase.citations.putBack + phase.citations.updated,
         removedReviews: phase === "written" ? 0 : phase.reviews.removed,
-        writtenReviews: phase === "written" ? 0 : phase.reviews.putBack,
+        writtenReviews:
+          phase === "written"
+            ? 0
+            : phase.reviews.putBack + phase.reviews.updated,
       },
     }) ?? panic("A reread phase changes one decision");
   await tx.insert(systemAuditRuns).values({
