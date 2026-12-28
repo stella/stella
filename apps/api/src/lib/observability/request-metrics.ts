@@ -235,7 +235,7 @@ export const emitVerificationRunFailureMetric = (
         errorCode,
         VerificationRunFailures: 1,
       });
-      return;
+      break;
     case "pin_unresolved":
     case "pin_content_changed":
     case "unsupported_format":

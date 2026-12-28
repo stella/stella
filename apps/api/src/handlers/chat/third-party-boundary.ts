@@ -1052,12 +1052,12 @@ const withRestoredKeys = (
     clashes = false;
     const holders = new Map<string, number>();
     for (const [index, [key]] of entries.entries()) {
-      if (names[index] === key) {
+      if (names.at(index) === key) {
         holders.set(key, index);
       }
     }
     for (const [index, [key]] of entries.entries()) {
-      const name = names[index] ?? key;
+      const name = names.at(index) ?? key;
       const holder = holders.get(name) ?? index;
       holders.set(name, holder);
       if (holder !== index) {
@@ -1067,7 +1067,7 @@ const withRestoredKeys = (
     }
   }
   return Object.fromEntries(
-    entries.map(([key, value], index) => [names[index] ?? key, value]),
+    entries.map(([key, value], index) => [names.at(index) ?? key, value]),
   );
 };
 
