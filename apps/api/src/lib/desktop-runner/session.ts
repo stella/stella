@@ -31,7 +31,10 @@ import {
   type AskedHashes,
   askedHashesOf,
 } from "@/api/lib/desktop-runner/asked-calls";
-import { isFoldableChunk } from "@/api/lib/desktop-runner/chunk";
+import {
+  isFoldableChunk,
+  spellsRequestsPlainly,
+} from "@/api/lib/desktop-runner/chunk";
 import type { RunnerFeatureAccess } from "@/api/lib/desktop-runner/feature-access";
 import {
   claimFolderRestores,
@@ -937,6 +940,10 @@ const storeSequenced = async (
     !isFoldableChunk(message.chunk)
   ) {
     close(state, policyViolation("unfoldable_chunk"));
+    return;
+  }
+  if (!spellsRequestsPlainly(message)) {
+    close(state, policyViolation("invalid"));
     return;
   }
   const { earlier, current } = state.outputMask.next(message);

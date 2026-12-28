@@ -1,6 +1,6 @@
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
@@ -102,13 +102,13 @@ const {
   createChatThirdPartyBoundary,
   deanonymizeFromBoundary,
   deanonymizeUnknownStringsFromBoundary,
+  listedPlaceholdersOf,
   prepareMcpToolSourceForThirdParty,
   prepareMessagesForThirdParty,
   prepareTextForThirdParty,
   prepareToolsForThirdParty,
   prepareUnknownForThirdParty,
   reserveThirdPartyBoundarySourcePlaceholders,
-  storedRestorationsOf,
   withContinuedMessageParts,
 } = await import("@/api/handlers/chat/third-party-boundary");
 const { createStellaMcpToolSource } =
@@ -125,6 +125,7 @@ const createBoundary = () => {
     ),
     scopedDb,
     sendMode: CHAT_SEND_MODE.anonymized,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
 };
@@ -140,6 +141,7 @@ const createRawBoundary = () => {
     ),
     scopedDb,
     sendMode: CHAT_SEND_MODE.rawOverride,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
 };
@@ -290,6 +292,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -348,6 +351,7 @@ describe("chat third-party anonymization boundary", () => {
       organizationId,
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -414,6 +418,7 @@ describe("chat third-party anonymization boundary", () => {
         organizationId: toSafeId<"organization">(organizationId),
         scopedDb,
         sendMode: CHAT_SEND_MODE.anonymized,
+        placeholderStore: { type: "none" },
         threadRestorations: [],
       });
       const value = { [`tenant:${organizationId}`]: 7, "[MISC_1]": 8 };
@@ -1145,6 +1150,7 @@ describe("chat third-party anonymization boundary", () => {
       organizationId,
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
     const messages: ChatMessage[] = [
@@ -1308,6 +1314,39 @@ describe("chat third-party anonymization boundary", () => {
       CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal,
     );
     expect(anonymizeTextFieldsMock).not.toHaveBeenCalled();
+  });
+
+  // A link is refused when it differs once its aliases are undone: one that
+  // gave back another spelling would refuse every link that writes a name.
+  test("keeps a tool result's link that writes a placeholder's name", async () => {
+    const boundary = createThreadBoundary([
+      { placeholder: "[PERSON_1]", original: "Alice" },
+    ]);
+    const parts = [
+      {
+        type: "tool-result",
+        toolCallId: "call_1",
+        content: [
+          {
+            type: "image",
+            source: {
+              type: "url",
+              value: String.raw`https://example.test/?q=\[PERSON\_1\]`,
+              mimeType: "image/png",
+            },
+          },
+        ],
+        state: "complete",
+      },
+    ] satisfies ChatMessage["parts"];
+
+    const prepared = await prepareMessagesForThirdParty({
+      tools: {},
+      boundary,
+      messages: [{ id: "msg_1", role: "assistant", parts }],
+    });
+
+    expect(prepared.unwrap().at(0)?.parts).toEqual(parts);
   });
 
   test("refuses a tool result's link that anonymizing would change as tool media", async () => {
@@ -1554,9 +1593,9 @@ describe("chat third-party anonymization boundary", () => {
     expect(inputSchema).toEqual({
       type: "object",
       properties: {
-        "[LITERAL_PLACEHOLDER_2]": {
+        "[LITERAL_PLACEHOLDER_1]": {
           description:
-            "Enter [PERSON_1] or preserve literal [LITERAL_PLACEHOLDER_3] in the example.",
+            "Enter [PERSON_1] or preserve literal [LITERAL_PLACEHOLDER_1] in the example.",
           type: "string",
         },
         "[PERSON_1]": {
@@ -1609,6 +1648,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
     let executedInput: unknown;
@@ -1676,6 +1716,7 @@ describe("chat third-party anonymization boundary", () => {
       organizationId,
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
     const sourceTool = toolDefinition({
@@ -1770,7 +1811,7 @@ describe("chat third-party anonymization boundary", () => {
       text: "[LITERAL_PLACEHOLDER_2] [LITERAL_PLACEHOLDER_1]",
     });
     expect(second).toEqual({
-      text: "[LITERAL_PLACEHOLDER_3] [LITERAL_PLACEHOLDER_4]",
+      text: "[LITERAL_PLACEHOLDER_2] [LITERAL_PLACEHOLDER_3]",
     });
     expect(deanonymizeUnknownStringsFromBoundary(boundary, first)).toEqual({
       text: "[PERSON_1] [LITERAL_PLACEHOLDER_1]",
@@ -1972,6 +2013,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -2033,6 +2075,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -2124,6 +2167,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -2166,6 +2210,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
     const literal = "[MISC_9007199254740991]";
@@ -2361,6 +2406,7 @@ const createThreadBoundary = (
     ),
     scopedDb,
     sendMode: CHAT_SEND_MODE.anonymized,
+    placeholderStore: { type: "none" },
     threadRestorations,
   });
 };
@@ -2631,6 +2677,7 @@ describe("stored turns that gave one placeholder to several values", () => {
       ),
       scopedDb: createScopedDbMock({}).scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations,
     });
     const sent = Result.unwrap(
@@ -2755,65 +2802,295 @@ describe("a text that is spelled like a placeholder", () => {
     expect(prepared.unwrap()).toBe("[[PERSON_1]]");
   });
 
-  test.each(["PERSON_10", "XPERSON_1", "PERSON_1A", "person_1"])(
-    "takes no number where a source writes %s",
-    async (written) => {
-      const prepared = await prepareTextForThirdParty({
-        boundary: createThreadBoundary([]),
-        text: `Field ${written} holds Alice`,
-      });
+  test("is no name between letters of any alphabet", async () => {
+    const boundary = createThreadBoundary([]);
+    const text = "Alice ŽPERSON_1č";
 
-      expect(prepared.unwrap()).toBe(`Field ${written} holds [PERSON_1]`);
+    const prepared = await prepareTextForThirdParty({ boundary, text });
+
+    expect(prepared.unwrap()).toBe("[PERSON_1] ŽPERSON_1č");
+    expect(
+      deanonymizeUnknownStringsFromBoundary(
+        boundary,
+        prepared.unwrap(),
+        "lenient",
+      ),
+    ).toBe(text);
+  });
+
+  test("is read whole where one name begins another", async () => {
+    const boundary = createThreadBoundary([]);
+    const text = String.raw`PERSON\_1 PERSON_2\_3 Alice`;
+
+    const prepared = await prepareTextForThirdParty({ boundary, text });
+
+    expect(
+      deanonymizeUnknownStringsFromBoundary(
+        boundary,
+        prepared.unwrap(),
+        "lenient",
+      ),
+    ).toBe(text);
+  });
+
+  test.each([
+    "PERSON_10",
+    "XPERSON_1",
+    "PERSON_1A",
+    "person_1",
+    "ŽPERSON_1",
+    "PERSON_1č",
+    "PERSON_1\u0301",
+  ])("takes no number where a source writes %s", async (written) => {
+    const prepared = await prepareTextForThirdParty({
+      boundary: createThreadBoundary([]),
+      text: `Field ${written} holds Alice`,
+    });
+
+    expect(prepared.unwrap()).toBe(`Field ${written} holds [PERSON_1]`);
+  });
+
+  test.each([
+    String.raw`\[PERSON\_1\]`,
+    String.raw`[PERSON\_1]`,
+    String.raw`\[PERSON_1\]`,
+    String.raw`[PERSON_1\\]`,
+    String.raw`\\\[PERSON\\_1]`,
+  ])(
+    "is told from the value of that number where a source writes %s",
+    async (written) => {
+      const boundary = createThreadBoundary([
+        { placeholder: "[PERSON_1]", original: "Alice" },
+      ]);
+      const text = `Keep ${written} and [PERSON_1] for Alice`;
+
+      const prepared = await prepareTextForThirdParty({ boundary, text });
+
+      expect(prepared.unwrap()).toBe(
+        "Keep [LITERAL_PLACEHOLDER_1] and [LITERAL_PLACEHOLDER_2] for [PERSON_1]",
+      );
+      expect(
+        deanonymizeFromBoundary({ boundary, text: prepared.unwrap() }),
+      ).toBe(text);
     },
   );
 
+  test("has one alias, whichever source writes it", async () => {
+    const boundary = createThreadBoundary([
+      { placeholder: "[PERSON_1]", original: "Alice" },
+    ]);
+    const written = String.raw`[PERSON\_1]`;
+
+    for (const text of [`Alice ${written}`, `${written} ${written}`]) {
+      const prepared = await prepareTextForThirdParty({ boundary, text });
+      expect(prepared.unwrap()).toBe(
+        text
+          .replace("Alice", "[PERSON_1]")
+          .replaceAll(written, () => "[LITERAL_PLACEHOLDER_1]"),
+      );
+    }
+  });
+
+  test.each([
+    "LITERAL_PLACEHOLDER_1",
+    String.raw`[\PERSON_1]`,
+    String.raw`files\PERSON_1`,
+  ])("leaves %s of a later source to tool input as text", async (later) => {
+    const boundary = createThreadBoundary([
+      { placeholder: "[PERSON_1]", original: "Alice" },
+    ]);
+    const texts = [String.raw`Alice [PERSON\_1]`, later];
+
+    for (const text of texts) {
+      const prepared = await prepareTextForThirdParty({ boundary, text });
+      expect(
+        deanonymizeUnknownStringsFromBoundary(
+          boundary,
+          prepared.unwrap(),
+          "lenient",
+        ),
+      ).toBe(text);
+    }
+  });
+
+  test("is found at the same cost in each length it is written in", async () => {
+    const slicesFor = async (count: number): Promise<number> => {
+      const boundary = createThreadBoundary([
+        { placeholder: "[PERSON_1]", original: "Alice" },
+      ]);
+      const text = [
+        "[PE ".repeat(20 * count),
+        ...Array.from(
+          { length: count },
+          (_, index) => `[PERSON_1${"\\".repeat(index + 1)}]`,
+        ),
+      ].join(" ");
+      const slices = spyOn(String.prototype, "slice");
+      try {
+        const prepared = await prepareTextForThirdParty({ boundary, text });
+        const sliced = slices.mock.calls.length;
+        expect(
+          deanonymizeFromBoundary({ boundary, text: prepared.unwrap() }),
+        ).toBe(text);
+        return sliced;
+      } finally {
+        slices.mockRestore();
+      }
+    };
+
+    const few = await slicesFor(8);
+
+    expect(few).toBeGreaterThan(0);
+    expect(await slicesFor(32)).toBeLessThanOrEqual(4 * few);
+  });
+
+  test("has aliases whose numbers are looked for once", async () => {
+    const lookupsFor = async (count: number): Promise<number> => {
+      const numbers = Array.from({ length: count }, (_, index) =>
+        String(index + 1),
+      );
+      const boundary = createThreadBoundary(
+        numbers.map((number) => ({
+          placeholder: `[CUSTOM_${number}]`,
+          original: `value ${number}`,
+        })),
+      );
+      if (boundary.type !== "anonymized") {
+        throw new TypeError("Expected an anonymized boundary");
+      }
+      const text = [
+        ...numbers.map((number) => `LITERAL_PLACEHOLDER_${number}`),
+        ...numbers.map((number) => String.raw`[CUSTOM\_${number}]`),
+      ].join(" ");
+      const lookups = spyOn(boundary.sourcePlaceholders, "has");
+      try {
+        const prepared = await prepareTextForThirdParty({ boundary, text });
+        expect(
+          deanonymizeFromBoundary({ boundary, text: prepared.unwrap() }),
+        ).toBe(text);
+        return lookups.mock.calls.length;
+      } finally {
+        lookups.mockRestore();
+      }
+    };
+
+    const few = await lookupsFor(100);
+
+    expect(few).toBeGreaterThan(0);
+    expect(await lookupsFor(400)).toBeLessThanOrEqual(4 * few);
+  });
+
   test("comes back as it was written beside the names it looks like", async () => {
+    const BARE_NAME = /^[A-Z_]+_\d+$/u;
+    const backslashes = fc
+      .oneof(
+        { weight: 9, arbitrary: fc.integer({ min: 0, max: 3 }) },
+        { weight: 1, arbitrary: fc.integer({ min: 30, max: 60 }) },
+      )
+      .map((n) => "\\".repeat(n));
+    const spelled = fc
+      .tuple(
+        fc.constantFrom("PERSON", "CUSTOM", "LITERAL_PLACEHOLDER"),
+        fc.integer({ min: 1, max: 4 }),
+        fc.tuple(backslashes, backslashes, backslashes),
+      )
+      .map(
+        ([label, index, [open, inner, close]]) =>
+          `${open}[${label.replaceAll("_", () => `${inner}_`)}${inner}_${String(index)}${close}]`,
+      );
+    const word = fc.oneof(
+      spelled,
+      fc.constantFrom(
+        "NOVAK",
+        "[NOVAK]",
+        "[NOVAK_1]",
+        "[SMLOUVA]",
+        "Alice",
+        "[Alice]",
+        "Bob",
+        "PERSON_1",
+        "ŽPERSON_1č",
+        "PERSON_1č",
+        String.raw`[\CUSTOM_1]`,
+        String.raw`\CUSTOM_1`,
+        "ŽCUSTOM_1",
+        "CUSTOM_1\u0301",
+        String.raw`PERSON\_2`,
+        String.raw`PERSON_2\_3`,
+        "CUSTOM_1",
+        "CUSTOM_2",
+        String.raw`CUSTOM_1\_2`,
+        String.raw`CUSTOM_1\_č`,
+        String.raw`CUSTOM\_1\_PERSON_2`,
+        "LITERAL_PLACEHOLDER_1",
+        "LITERAL_PLACEHOLDER_2 LITERAL_PLACEHOLDER_3",
+      ),
+    );
     await assertProperty(
       "comes back as it was written beside the names it looks like",
       fc.asyncProperty(
-        fc.array(
-          fc.constantFrom(
-            "NOVAK",
-            "[NOVAK]",
-            "[NOVAK_1]",
-            "Alice",
-            "[Alice]",
-            "Bob",
-            "PERSON_1",
-            String.raw`PERSON\_2`,
-            "[PERSON_2]",
-            "CUSTOM_1",
-            "CUSTOM_2",
-            "[SMLOUVA]",
-          ),
-          { minLength: 1, maxLength: 10 },
-        ),
-        async (words) => {
+        fc.array(fc.array(word, { minLength: 1, maxLength: 6 }), {
+          minLength: 1,
+          maxLength: 4,
+        }),
+        fc.constantFrom(" ", ", ", "\n"),
+        async (sources, separator) => {
           const boundary = createThreadBoundary([KNOWN]);
-          const text = words.join(" ");
-
-          const prepared = (
-            await prepareTextForThirdParty({ boundary, text })
-          ).unwrap();
-
-          expect(prepared).not.toMatch(/\b(?:NOVAK|Alice|Bob)\b/u);
-          expect(
-            deanonymizeUnknownStringsFromBoundary(boundary, prepared, "strict"),
-          ).toBe(text);
-          // The bare name of a number sent for a value is that value.
-          const bareValue = prepared.includes(KNOWN.placeholder)
-            ? KNOWN.original
-            : "CUSTOM_1";
-          expect(
-            deanonymizeUnknownStringsFromBoundary(
+          if (boundary.type !== "anonymized") {
+            throw new TypeError("Expected an anonymized boundary");
+          }
+          const unnamed = new Set<string>();
+          const sent: { prepared: string; words: string[] }[] = [];
+          for (const words of sources) {
+            for (const name of words.flatMap((written) => written.split(" "))) {
+              if (
+                BARE_NAME.test(name) &&
+                `[${name}]` !== KNOWN.placeholder &&
+                !boundary.redactionMap.has(`[${name}]`)
+              ) {
+                unnamed.add(`[${name}]`);
+              }
+            }
+            const prepared = await prepareTextForThirdParty({
               boundary,
-              prepared,
-              "lenient",
-            ),
-          ).toBe(text.replaceAll(/\bCUSTOM_1\b(?!\])/gu, () => bareValue));
+              text: words.join(separator),
+            });
+            sent.push({ prepared: prepared.unwrap(), words });
+          }
+
+          // A source's bare name keeps its number from new values.
+          for (const placeholder of unnamed) {
+            expect(boundary.redactionMap.has(placeholder)).toBe(false);
+          }
+          for (const { prepared, words } of sent) {
+            expect(prepared).not.toMatch(/\b(?:NOVAK|Alice|Bob)\b/u);
+            expect(
+              deanonymizeUnknownStringsFromBoundary(
+                boundary,
+                prepared,
+                "strict",
+              ),
+            ).toBe(words.join(separator));
+            expect(
+              deanonymizeUnknownStringsFromBoundary(
+                boundary,
+                prepared,
+                "lenient",
+              ),
+            ).toBe(
+              words
+                // Where the thread has sent the name for a value, tool input
+                // reads that value.
+                .map(
+                  (written) =>
+                    boundary.redactionMap.get(`[${written}]`) ?? written,
+                )
+                .join(separator),
+            );
+          }
         },
       ),
-      { numRuns: 100 },
+      { numRuns: 300 },
     );
   });
 });
@@ -3097,9 +3374,9 @@ describe("the sources of a request", () => {
   });
 });
 
-describe("the restorations a request's history holds", () => {
+describe("the placeholders a request's history lists", () => {
   test("are read from stored turns, oldest first", () => {
-    const pairs = storedRestorationsOf([
+    const pairs = listedPlaceholdersOf([
       {
         id: toSafeId<"chatMessage">("00000000-0000-4000-8000-000000000001"),
         role: "assistant",
@@ -3149,6 +3426,7 @@ describe("anonymized boundary refusals", () => {
       organizationId,
       scopedDb: createScopedDbMock({}).scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -3295,6 +3573,7 @@ describe("anonymization output that lost its field structure", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [{ placeholder: "[PERSON_1]", original: "Alice" }],
     });
   };

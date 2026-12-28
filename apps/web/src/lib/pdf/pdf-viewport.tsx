@@ -206,6 +206,7 @@ const PDFViewerContent = ({
     activeSearchMatch.pageIndex < document.pageCount
       ? document.getPageIdForNumber(activeSearchMatch.pageIndex + 1)
       : undefined;
+  const matchPage = searchPageId ? activeSearchMatch?.pageIndex : undefined;
   const settledSearchMatchSummary = getSettledSearchMatchSummary({
     isSettled: searchPageQuery.isSuccess,
     result: searchPageQuery.data,
@@ -248,9 +249,14 @@ const PDFViewerContent = ({
     onSearchMatchSummaryChange?.({
       count: settledSearchMatchCount,
       truncated: settledSearchMatchTruncated,
+      ...(matchPage === undefined
+        ? {}
+        : { page: { number: matchPage + 1, count: document.pageCount } }),
     });
   }, [
     onSearchMatchSummaryChange,
+    matchPage,
+    document.pageCount,
     settledSearchMatchCount,
     settledSearchMatchTruncated,
   ]);

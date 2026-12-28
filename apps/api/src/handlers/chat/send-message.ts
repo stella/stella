@@ -191,7 +191,7 @@ import { ChatError } from "@/api/handlers/chat/errors";
 import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import {
   chatMessageExistsForThread,
-  readThreadRestorations,
+  readThreadPlaceholders,
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
 import type { TruncationTarget } from "@/api/handlers/chat/history-window";
@@ -2552,10 +2552,10 @@ const prepareValidatedIncomingMessage = async ({
       accessibleWorkspaceIds,
     });
 
-    const threadRestorations =
+    const threadPlaceholders =
       body.sendMode === CHAT_SEND_MODE.anonymized
         ? yield* Result.await(
-            readThreadRestorations({
+            readThreadPlaceholders({
               history: {
                 messages: thread.data.messages,
                 snapshot: thread.data.historySnapshot,
@@ -2564,13 +2564,19 @@ const prepareValidatedIncomingMessage = async ({
               threadId: thread.data.id,
             }),
           )
-        : [];
+        : { listed: [], stored: [] };
     const thirdPartyBoundary = createChatThirdPartyBoundary({
       anonymizationScopeId: workspaceId ?? body.threadId,
       organizationId,
+      placeholderStore: {
+        type: "thread",
+        safeDb,
+        stored: threadPlaceholders.stored,
+        threadId: thread.data.id,
+      },
       scopedDb,
       sendMode: body.sendMode,
-      threadRestorations,
+      threadRestorations: threadPlaceholders.listed,
       workspaceId: workspaceId ?? undefined,
     });
 
