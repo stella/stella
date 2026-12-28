@@ -265,10 +265,19 @@ type SuggestionList = ApiOk<
   "get"
 >;
 
-test(
-  "an accepted suggestion whose text was never saved is offered again after a crash",
-  { tag: CORE_WORKFLOW.aiAcceptUnsaved },
-  async ({ page, request, browserErrors }, testInfo) => {
+for (const { name, tag, isAnswered } of [
+  {
+    name: "an accepted suggestion whose text was never saved is offered again after a crash",
+    tag: CORE_WORKFLOW.aiAcceptUnsaved,
+    isAnswered: true,
+  },
+  {
+    name: "a suggestion accepted before the page knows that it is stored is offered again after a crash",
+    tag: CORE_WORKFLOW.aiAcceptUnanswered,
+    isAnswered: false,
+  },
+]) {
+  test(name, { tag }, async ({ page, request, browserErrors }, testInfo) => {
     const workspace = await createTestWorkspace(request, "ai-docx-unsaved");
     const interrupted = await page.context().newPage();
     const detach = browserErrors.trackPage(interrupted);
@@ -287,11 +296,12 @@ test(
         workspace.id,
         original.id,
       );
+      const suggestionsPath = `/docx-suggestions/${workspace.id}/entity/${entityId}`;
       const readPending = async () =>
         (
           await apiGet<SuggestionList>(
             request,
-            `/docx-suggestions/${workspace.id}/entity/${entityId}?status=pending`,
+            `${suggestionsPath}?status=pending`,
           )
         ).items;
       const reviewBar = (tab: Page) =>
@@ -300,9 +310,39 @@ test(
         reviewBar(tab)
           .getByRole("button")
           .filter({ hasText: /^Accept$/u });
+      const isStorePath = (url: URL) =>
+        url.pathname.replace(/\/$/u, "") === `/v1${suggestionsPath}`;
 
+      // The page lists a suggestion before the server has stored it.
+      const stored = Promise.withResolvers<boolean>();
+      if (isAnswered) {
+        interrupted.on("response", (response) => {
+          if (
+            response.request().method() === "PUT" &&
+            isStorePath(new URL(response.url()))
+          ) {
+            stored.resolve(response.ok());
+          }
+        });
+      } else {
+        await interrupted.route(isStorePath, async (route) => {
+          if (route.request().method() !== "PUT") {
+            await route.fallback();
+            return;
+          }
+          // The server stores it, and the page is never told.
+          stored.resolve((await route.fetch(ready)).ok());
+        });
+      }
+      const decisions: string[] = [];
+      interrupted.on("request", (sent) => {
+        if (sent.method() === "PATCH" && sent.url().endsWith("/resolve")) {
+          decisions.push(sent.url());
+        }
+      });
       await sendEdit(MOCK_CHAT_PROMPT.reviewDocument);
       await expect(acceptIn(interrupted)).toBeVisible(ready);
+      expect(await stored.promise).toBe(true);
       const pending = await readPending();
       expect(pending).toHaveLength(1);
 
@@ -315,18 +355,23 @@ test(
           unsaved.resolve(undefined);
         },
       );
-      const [resolved] = await Promise.all([
-        interrupted.waitForResponse(
-          (response) =>
-            response.request().method() === "PATCH" &&
-            new URL(response.url()).pathname.endsWith("/resolve"),
-          ready,
-        ),
-        acceptIn(interrupted).click(ready),
-      ]);
-      expect(await resolved.json()).toMatchObject({ updated: true });
+      if (isAnswered) {
+        const [resolved] = await Promise.all([
+          interrupted.waitForResponse(
+            (response) =>
+              response.request().method() === "PATCH" &&
+              new URL(response.url()).pathname.endsWith("/resolve"),
+            ready,
+          ),
+          acceptIn(interrupted).click(ready),
+        ]);
+        expect(await resolved.json()).toMatchObject({ updated: true });
+      } else {
+        await acceptIn(interrupted).click(ready);
+      }
       await expectParagraph("revised agreement");
       await unsaved.promise;
+      expect(decisions).toHaveLength(isAnswered ? 1 : 0);
 
       const client = await page.context().newCDPSession(interrupted);
       const crashed = interrupted.waitForEvent("crash", ready);
@@ -365,8 +410,8 @@ test(
         leave: { page, testInfo },
       });
     }
-  },
-);
+  });
+}
 
 for (const { status, tag, button } of [
   { status: "accepted", tag: CORE_WORKFLOW.aiAccept, button: /^Accept$/u },
