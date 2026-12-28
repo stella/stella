@@ -3,7 +3,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  ecjDocumentHtml,
+  ecjDocumentRoot,
   parseEcjDecisionHtml as uncheckedParseEcjDecisionHtml,
 } from "@stll/case-law-parsers/eu-ecj";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -84,16 +84,13 @@ const validationResultsMatch = (call: CapturedValidation): boolean => {
 };
 
 describe("validation document reuse", () => {
-  test("matches a fresh parse for every whole-document ECJ fixture", async () => {
+  test("matches a fresh parse for every ECJ fixture measured on its parsed document", async () => {
     const directory = new URL("eu-ecj/", FIXTURES);
+    let reused = 0;
     for await (const name of new Glob("*.html.gz").scan(
       fileURLToPath(directory),
     )) {
       const html = await gunzip(new URL(name, directory));
-      const source = ecjDocumentHtml(html);
-      if (source.boundary !== "document") {
-        continue;
-      }
       const { call } = captureValidation(() =>
         parseEcjDecisionHtml({
           caseNumber: name,
@@ -107,8 +104,17 @@ describe("validation document reuse", () => {
           html,
         }),
       );
-      expect(validationResultsMatch(call)).toBeTrue();
+      // The parser hands its tree over only where the decision is the whole
+      // body; a decision inside a page is loaded afresh.
+      const wholeBody = ecjDocumentRoot(load(html)).root.is("body");
+      expect(call.documentHtml !== undefined, name).toBe(wholeBody);
+      if (!wholeBody) {
+        continue;
+      }
+      reused += 1;
+      expect(validationResultsMatch(call), name).toBeTrue();
     }
+    expect(reused).toBeGreaterThan(0);
   });
 
   test("a mutated document measures differently from its source", () => {
