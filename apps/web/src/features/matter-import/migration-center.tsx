@@ -26,6 +26,8 @@ import { SecretInput } from "@/components/secret-input";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { ClientOperationError } from "@/lib/errors/client";
+import { readQueryResult } from "@/lib/errors/query-result";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
@@ -110,9 +112,9 @@ const requestHistory = async (
   { code, organizationId }: Connection,
   command: JobAction | File,
   signal?: AbortSignal,
-) => {
-  const result = await Result.tryPromise(async () => {
-    const file = command instanceof File;
+): Promise<Result<JobSummary[], ClientOperationError>> => {
+  const file = command instanceof File;
+  const answer = await Result.tryPromise(async () => {
     const response = await fetchWithTimeout(MIGRATION_PATH, {
       method: "POST",
       signal,
@@ -127,12 +129,20 @@ const requestHistory = async (
       },
       body: file ? command : JSON.stringify(command),
     });
-    if (!response.ok) {
-      return null;
-    }
-    return v.parse(historySchema, await response.json());
+    return response.ok
+      ? v.parse(historySchema, await response.json())
+      : response.status;
   });
-  return result.isOk() ? result.value : null;
+  if (answer.isErr() || typeof answer.value === "number") {
+    return Result.err(
+      new ClientOperationError({
+        action: "migration-worker",
+        message: "The import worker did not return its jobs",
+        cause: answer.isErr() ? answer.error : answer.value,
+      }),
+    );
+  }
+  return Result.ok(answer.value);
 };
 
 const CenterBody = ({ organizationId }: { organizationId: string }) => {
@@ -148,8 +158,8 @@ const CenterBody = ({ organizationId }: { organizationId: string }) => {
       { organizationId, code },
       { action: "history" },
     );
-    setConnected(jobs !== null);
-    setFailed(jobs === null);
+    setConnected(jobs.isOk());
+    setFailed(jobs.isErr());
   };
   if (connected) {
     return <History connection={{ organizationId, code }} />;
@@ -177,7 +187,9 @@ const CenterBody = ({ organizationId }: { organizationId: string }) => {
   );
 };
 
+// A paused job stays active until its step in flight is recorded.
 const isActive = (job: JobSummary) =>
+  (job.state === "paused" && job.pending !== null) ||
   job.state === "queued" ||
   job.state === "running" ||
   job.rollback === "queued" ||
@@ -192,7 +204,10 @@ type Preview = { file: File; matters: number; records: number };
 const historyReader =
   (connection: Connection) =>
   async ({ signal }: { signal: AbortSignal }) =>
-    await requestHistory(connection, { action: "history" }, signal);
+    // A failed read keeps the last jobs on screen and the poll running.
+    readQueryResult(
+      await requestHistory(connection, { action: "history" }, signal),
+    );
 const History = ({ connection }: { connection: Connection }) => {
   const t = matterImportCatalog.useTranslations();
   const common = useTranslations("common");
@@ -239,7 +254,7 @@ const History = ({ connection }: { connection: Connection }) => {
       once.run(async () => {
         setFailed(false);
         const result = await requestHistory(connection, command);
-        if (!result) {
+        if (result.isErr()) {
           setFailed(true);
           return;
         }
@@ -290,9 +305,7 @@ const History = ({ connection }: { connection: Connection }) => {
       >
         {t("center.refresh")}
       </Button>
-      {(failed || history.data === null || history.isError) && (
-        <p role="alert">{t("center.failure")}</p>
-      )}
+      {(failed || history.isError) && <p role="alert">{t("center.failure")}</p>}
       {history.isPending && <p role="status">{common("loading")}</p>}
       {history.data?.length === 0 && <p>{t("center.empty")}</p>}
       {history.data?.map((job) => (
@@ -342,8 +355,8 @@ const Job = ({ job, busy, submit }: JobProps) => {
       </p>
       <p role="status">
         {t(`center.${rollback ?? state}`)} ·{" "}
-        {rollback ? job.archived : job.completed} /{" "}
-        {rollback ? job.created : job.total}
+        {format.number(rollback ? job.archived : job.completed)} /{" "}
+        {format.number(rollback ? job.created : job.total)}
       </p>
       {!busy && (
         <>

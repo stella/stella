@@ -19,7 +19,7 @@
     "review": "Needs review",
     "running": "Running",
     "submit": "Queue ZIP",
-    "summary": "{matters, number} matters and {records, number} linked records",
+    "summary": "Matters: {matters, number}, linked records: {records, number}",
     "title": "Background imports",
     "uncertain": "Check the destination before retrying. The previous step may have succeeded.",
     "warning": "This archives only the matters created by this import, including later changes. Contacts stay in the address book. You can restore the matters from the archive.",

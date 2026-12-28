@@ -18,7 +18,7 @@
   "center.review": "Needs review",
   "center.running": "Running",
   "center.submit": "Queue ZIP",
-  "center.summary": "{matters, number} matters and {records, number} linked records",
+  "center.summary": "Matters: {matters, number}, linked records: {records, number}",
   "center.title": "Background imports",
   "center.uncertain": "Check the destination before retrying. The previous step may have succeeded.",
   "center.warning": "This archives only the matters created by this import, including later changes. Contacts stay in the address book. You can restore the matters from the archive.",
