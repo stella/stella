@@ -1359,6 +1359,32 @@ describe("run messages", () => {
     }
   });
 
+  test("a chunk that asks no request is stored whatever ids it carries", async () => {
+    const { runId, desktop } = await acceptedRun(first);
+    const id = Bun.randomUUIDv7().toUpperCase();
+    const chunks = [
+      // The close of a request no card shows, under the harness's own id.
+      {
+        type: "CUSTOM",
+        name: DESKTOP_RUNNER_REQUEST_EVENT,
+        value: { requestId: id, status: "cancelled" },
+      },
+      {
+        type: "TEXT_MESSAGE_CONTENT",
+        messageId: "message",
+        delta: "text",
+        outcome: { type: "interrupt", interrupts: [{ id }] },
+      },
+    ];
+    for (const [index, chunk] of chunks.entries()) {
+      const seq = index + 1;
+      desktop.send({ type: "run.event", runId, seq, chunk });
+      expect(await desktop.receive("ack")).toEqual({ type: "ack", runId, seq });
+    }
+    expect(await storedSeqs(runId)).toHaveLength(chunks.length);
+    await desktop.close();
+  });
+
   test("a frame over the limit closes the socket with 1009", async () => {
     const desktop = await openDesktop(first, Bun.randomUUIDv7());
     await desktop.hello();

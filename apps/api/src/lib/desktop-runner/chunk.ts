@@ -24,13 +24,17 @@ import { isRecord } from "@/api/lib/type-guards";
 const requestIdSchema = v.pipe(v.string(), v.uuid());
 const sessionIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(256));
 
-/** The ids of the requests a run message asks, as the desktop sent them. */
+/**
+ * The ids of the requests a run message asks, as the desktop sent them. A
+ * request's close is none: it may name the harness's own id, of any spelling.
+ */
 const namedRequestIds = (message: DesktopRunnerDesktopMessage): unknown[] => {
   if (message.type === DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest) {
     return [message.requestId];
   }
   if (
     message.type !== DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent ||
+    message.chunk.type !== EventType.RUN_FINISHED ||
     !isRecord(message.chunk["outcome"]) ||
     !Array.isArray(message.chunk["outcome"]["interrupts"])
   ) {
