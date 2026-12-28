@@ -21,10 +21,10 @@ const SCRIPT = path.resolve(import.meta.dir, "download-run-artifact.sh");
 // Dynamic reads inspect disposable artifact fixtures, never checkout Markdown.
 export const CI_MARKDOWN_READER_INPUTS = [] as const;
 
-// Short for fast tests, long enough for two shell starts on a busy host.
-const BOUND_SECONDS = 2;
-// Two real deadlines still fit Bun's default per-test budget.
-const RETRY_BOUND_SECONDS = 1;
+// The bound of an attempt that answers: far beyond any answer here.
+const ANSWER_BOUND_SECONDS = 60;
+// The bound of an attempt that stalls, counted from where it stalls.
+const STALL_BOUND_SECONDS = 1;
 
 // Call N of the fake runs the fixture responses/N with $dir set to the
 // directory the download was asked to write into.
@@ -46,9 +46,12 @@ done
 source "$FAKE_ROOT/responses/$count"
 `;
 
-// GNU timeout is not part of every developer host. This stand-in keeps its
-// contract for the script: the command's whole process group is stopped at
-// the bound and the exit status is 124.
+// Stands in for GNU timeout, which is not part of every developer host, and
+// keeps its contract for the script: the command's whole process group is
+// stopped at the bound and the exit status is 124. The bound counts from the
+// moment the command says that it stalls, so an attempt that answers is never
+// stopped, however long the host takes to start it. With STALL_SIGNAL=none it
+// counts from the start, as GNU timeout does.
 const TIMEOUT_STAND_IN = `#!/usr/bin/env bash
 set -u
 grace=1
@@ -63,11 +66,17 @@ while (($# > 0)); do
 done
 seconds=$1
 shift
+echo "$seconds" >> "$FAKE_ROOT/bounds"
 marker=$(mktemp -d)
+if [[ "\${STALL_SIGNAL:-}" != none ]]; then
+  export STALL_SIGNAL="$marker/stalls"
+  mkfifo "$STALL_SIGNAL"
+fi
 set -m
 "$@" &
 command_pid=$!
 (
+  [[ "$STALL_SIGNAL" == none ]] || read -r _ < "$STALL_SIGNAL"
   sleep "$seconds"
   : > "$marker/expired"
   kill -TERM -- "-$command_pid" 2>/dev/null
@@ -88,7 +97,8 @@ exit "$status"
 // bound stopped the process rather than timing how long the run took.
 const HANG = `[[ -z "$dir" ]] || echo partial > "$dir/partial.txt"
 echo $$ > "$FAKE_ROOT/stalled-$count"
-exec sleep 20
+[[ "$STALL_SIGNAL" == none ]] || echo stalls > "$STALL_SIGNAL"
+exec sleep 120
 `;
 
 const isRunning = (pid: number) => {
@@ -126,6 +136,8 @@ type ScenarioOptions = {
   boundSeconds?: number | string;
   // The waits between attempts; one more attempt than waits.
   pausesSeconds?: string;
+  // What stops an attempt: the stand-in, or the host's own timeout if any.
+  stoppedBy?: "stand-in" | "host";
   prepare?: (paths: { root: string; destination: string }) => Promise<void>;
 };
 
@@ -162,8 +174,9 @@ const runScenario = async ({
   responses,
   args,
   existing,
-  boundSeconds = BOUND_SECONDS,
+  boundSeconds = ANSWER_BOUND_SECONDS,
   pausesSeconds = "0 0",
+  stoppedBy = "stand-in",
   prepare,
 }: ScenarioOptions) => {
   const root = await realpath(
@@ -178,7 +191,7 @@ const runScenario = async ({
   await mkdir(path.join(root, "responses"));
   await writeFile(path.join(bin, "gh"), FAKE_GH);
   await chmod(path.join(bin, "gh"), 0o755);
-  if (Bun.which("timeout") === null) {
+  if (stoppedBy === "stand-in" || Bun.which("timeout") === null) {
     await writeFile(path.join(bin, "timeout"), TIMEOUT_STAND_IN);
     await chmod(path.join(bin, "timeout"), 0o755);
   }
@@ -203,6 +216,7 @@ const runScenario = async ({
       TMPDIR: runnerTemp,
       RUNNER_TEMP: runnerTemp,
       FAKE_ROOT: root,
+      ...(stoppedBy === "host" ? { STALL_SIGNAL: "none" } : {}),
       GH_TOKEN: "test-token",
       GITHUB_RUN_ID: "4242",
       GITHUB_REPOSITORY: "example/repo",
@@ -217,15 +231,17 @@ const runScenario = async ({
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  const callsFile = path.join(root, "calls");
-  const calls = existsSync(callsFile)
-    ? (await readFile(callsFile, "utf-8")).trim().split("\n")
-    : [];
+  const recorded = async (file: string) =>
+    existsSync(path.join(root, file))
+      ? (await readFile(path.join(root, file), "utf-8")).trim().split("\n")
+      : [];
   return {
     exitCode,
     stdout,
     stderr,
-    calls,
+    calls: await recorded("calls"),
+    // The bound each listing or attempt ran under, in their order.
+    bounds: await recorded("bounds"),
     stalledRunning: await Promise.all(
       readdirSync(root)
         .filter((entry) => entry.startsWith("stalled-"))
@@ -256,12 +272,13 @@ test("a stalled first attempt is stopped at the bound and the retry's files alon
   const result = await runScenario({
     responses: [HANG, write({ "index.html": "second" })],
     args: ["--name", "e2e-web-build"],
+    boundSeconds: `${String(STALL_BOUND_SECONDS)} ${String(ANSWER_BOUND_SECONDS)}`,
   });
   expect(result.exitCode).toBe(0);
   expect(result.calls).toHaveLength(2);
   expect(result.files).toEqual({ "index.html": "second" });
   expect(result.stderr).toContain(
-    `Artifact download attempt 1 for artifact 'e2e-web-build' timed out after ${String(BOUND_SECONDS)} s`,
+    `Artifact download attempt 1 for artifact 'e2e-web-build' timed out after ${String(STALL_BOUND_SECONDS)} s`,
   );
   expect(result.stdout).toContain(
     "Downloaded artifact 'e2e-web-build' from run 4242 of example/repo: 1 files,",
@@ -276,7 +293,7 @@ test("two stalled attempts are retried, and the third attempt's files reach the 
   const result = await runScenario({
     responses: [HANG, HANG, write({ "index.html": "third" })],
     args: ["--name", "e2e-web-build"],
-    boundSeconds: RETRY_BOUND_SECONDS,
+    boundSeconds: `${String(STALL_BOUND_SECONDS)} ${String(STALL_BOUND_SECONDS)} ${String(ANSWER_BOUND_SECONDS)}`,
   });
   expect(result.exitCode).toBe(0);
   expect(result.calls).toHaveLength(3);
@@ -293,7 +310,7 @@ test("every stalled attempt fails with one error naming the artifact, each outco
   const result = await runScenario({
     responses: [HANG, HANG, HANG],
     args: ["--name", "e2e-web-build"],
-    boundSeconds: RETRY_BOUND_SECONDS,
+    boundSeconds: STALL_BOUND_SECONDS,
   });
   expect(result.exitCode).toBe(1);
   expect(result.calls).toHaveLength(3);
@@ -305,28 +322,46 @@ test("every stalled attempt fails with one error naming the artifact, each outco
     ]
       .map(
         (attempt) =>
-          `attempt ${String(attempt)} timed out after ${String(RETRY_BOUND_SECONDS)} s with 0 KiB received (no stderr output)`,
+          `attempt ${String(attempt)} timed out after ${String(STALL_BOUND_SECONDS)} s with 0 KiB received (no stderr output)`,
       )
       .join("; ")}`,
   );
   expect(existsSync(result.destination)).toBe(false);
 });
 
-test("a slow transfer completes under the longer bound of a later attempt", async () => {
-  // The archive arrives in TMPDIR, as gh does it; 1 MiB is there at the bound.
-  const slow = `head -c 1048576 /dev/zero > "$TMPDIR/gh-artifact.zip"
-sleep 1.5
-rm "$TMPDIR/gh-artifact.zip"
-${write({ "index.html": "slow" })}`;
+test("the bound stops an attempt that says nothing of its stall", async () => {
   const result = await runScenario({
-    responses: [slow, slow],
+    responses: [HANG],
     args: ["--name", "e2e-web-build"],
-    boundSeconds: `${String(RETRY_BOUND_SECONDS)} 30`,
+    boundSeconds: STALL_BOUND_SECONDS,
+    pausesSeconds: "",
+    stoppedBy: "host",
+  });
+  expect(result.exitCode).toBe(1);
+  expect(errorLines(result.stdout)).toEqual([
+    `::error::Artifact download failed for artifact 'e2e-web-build' in run 4242 of example/repo: attempt 1 timed out after ${String(STALL_BOUND_SECONDS)} s with 0 KiB received (no stderr output)`,
+  ]);
+  expect(result.stalledRunning).toEqual([]);
+  expect(result.leftovers).toEqual([]);
+});
+
+test("a transfer still moving at the bound gets the longer bound of the next attempt", async () => {
+  const result = await runScenario({
+    responses: [
+      // The archive arrives in TMPDIR, as gh does it; 1 MiB is there at the bound.
+      `head -c 1048576 /dev/zero > "$TMPDIR/gh-artifact.zip"\n${HANG}`,
+      write({ "index.html": "slow" }),
+    ],
+    args: ["--name", "e2e-web-build"],
+    boundSeconds: `${String(STALL_BOUND_SECONDS)} 30`,
   });
   expect(result.exitCode).toBe(0);
   expect(result.calls).toHaveLength(2);
+  expect(result.bounds).toEqual([String(STALL_BOUND_SECONDS), "30"]);
   expect(result.files).toEqual({ "index.html": "slow" });
-  expect(result.stderr).toContain("timed out after 1 s with 1024 KiB received");
+  expect(result.stderr).toContain(
+    `timed out after ${String(STALL_BOUND_SECONDS)} s with 1024 KiB received`,
+  );
 });
 
 test.each(["", " ", "0", "60 x", "60 -1"])(
@@ -339,6 +374,7 @@ test.each(["", " ", "0", "60 x", "60 -1"])(
     });
     // An empty setting means the defaults.
     expect(result.exitCode).toBe(boundSeconds === "" ? 0 : 2);
+    expect(result.bounds).toEqual(boundSeconds === "" ? ["60"] : []);
   },
 );
 
@@ -346,7 +382,7 @@ test("the attempts follow the configured waits: none configured means one attemp
   const result = await runScenario({
     responses: [HANG, write({ "index.html": "unused" })],
     args: ["--name", "e2e-web-build"],
-    boundSeconds: RETRY_BOUND_SECONDS,
+    boundSeconds: STALL_BOUND_SECONDS,
     pausesSeconds: "",
   });
   expect(result.exitCode).toBe(1);
@@ -421,6 +457,7 @@ test("a stopped attempt leaves no partial file in an existing destination", asyn
   const result = await runScenario({
     responses: [HANG, write({ "api-test-durations.json": "{}" })],
     args: ["--name", "api-test-durations-plan"],
+    boundSeconds: `${String(STALL_BOUND_SECONDS)} ${String(ANSWER_BOUND_SECONDS)}`,
     existing: { "unrelated.txt": "kept" },
   });
   expect(result.exitCode).toBe(0);
@@ -436,7 +473,7 @@ test("stopped attempts that never complete leave no file behind", async () => {
     responses: [list("playwright-blob-1"), HANG, HANG, HANG],
     args: ["--pattern", "playwright-blob-*", "--merge"],
     existing: { "unrelated.txt": "kept" },
-    boundSeconds: RETRY_BOUND_SECONDS,
+    boundSeconds: STALL_BOUND_SECONDS,
   });
   expect(result.exitCode).toBe(1);
   expect(result.files).toEqual({ "unrelated.txt": "kept" });
@@ -536,8 +573,6 @@ test.each([
     const result = await runScenario({
       responses: [response, write({ "recovered.json": "{}" })],
       args: ["--name", "required"],
-      // Canonical recovery sleeps 1–3 seconds before its second request.
-      boundSeconds: 8,
     });
     expect(result.exitCode).toBe(0);
     expect(result.calls).toHaveLength(2);
@@ -573,11 +608,13 @@ test("a listing deadline may conservatively try the actual download", async () =
   const result = await runScenario({
     responses: [HANG, write({ "optional-one/file": "downloaded" })],
     args: ["--pattern", "optional-*"],
+    boundSeconds: STALL_BOUND_SECONDS,
   });
   expect(result.exitCode).toBe(0);
   expect(result.calls).toHaveLength(2);
   expect(result.files).toEqual({ "optional-one/file": "downloaded" });
   expect(result.stderr).toContain("timed out; downloading");
+  expect(result.stalledRunning).toEqual([]);
   expect(result.leftovers).toEqual([]);
 });
 
