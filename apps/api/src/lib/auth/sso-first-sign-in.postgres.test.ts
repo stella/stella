@@ -239,8 +239,8 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           const direct =
             (await sessionOf(independent.cookieHeader())) ??
             panic("Expected independent session");
-          const lookup = (target?: typeof workspaceId) =>
-            resolveMemberAuthorization(
+          const lookup = async (target?: typeof workspaceId) =>
+            await resolveMemberAuthorization(
               {
                 userId: person,
                 organizationId: brandPersistedOrganizationId(second.id),

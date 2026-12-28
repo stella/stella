@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { accountSignInMethods } from "@stll/auth-model";
@@ -46,6 +47,9 @@ export const OrganizationSignInNotice = ({
         return t("session.sso.providerMethod", {
           provider: socialProviderName(option),
         });
+      default:
+        option satisfies never;
+        return panic("Unknown account sign-in method");
     }
   };
   const method = methodName();
