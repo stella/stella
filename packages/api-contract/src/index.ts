@@ -140,6 +140,7 @@ export {
   UNPRICED_TIME_ENTRY_CURRENCY,
 } from "./billing";
 export type {
+  CreditNoteReplacement,
   ExpenseCategory,
   InvoiceLanguage,
   InvoiceLineCreditType,
@@ -149,6 +150,7 @@ export type {
   InvoiceRemoval,
   InvoiceRemovalBlocker,
   InvoiceRemovalType,
+  InvoiceReplacementIssue,
   InvoiceWorkOnRemoval,
   InvoicePaymentMethod,
   InvoiceStatus,

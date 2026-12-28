@@ -371,6 +371,14 @@ export const INVOICE_REMOVAL_BLOCKERS = [
   "active_payments",
   "draft_credit_note",
   "issued_credit_note",
+  // The replacement was voided, and the invoice may be credited in full.
+  "voided_replacement",
+  // The replacement was voided, and credit notes that can be voided credit
+  // the invoice without making its work billable again.
+  "credit_note_keeps_work",
+  // A credit note that cannot be voided credits recorded work by its whole
+  // amount: the client owes nothing for it, and it stays billed here for good.
+  "credited_work_kept",
   "live_replacement",
   "advance_deducted",
   "credit_note_document",
@@ -468,6 +476,37 @@ export type InvoiceWorkOnRemoval =
       invoiceId: string;
       invoiceNumber: string | null;
     };
+
+/**
+ * What a draft replacement waits for before it can be issued: its original is
+ * credited in full, or voided, first.
+ * - `ready`: nothing.
+ * - `issue_credit_note`: this draft credit note is issued first.
+ * - `credit_the_rest`: the drafts would not credit the original in full, so
+ *   another credit note is needed for what is left of it.
+ * - `correct_the_vat`: the credit notes state other VAT than the original, so
+ *   one of them is voided and issued again.
+ */
+export type InvoiceReplacementIssue =
+  | { type: "ready" }
+  | { type: "issue_credit_note"; creditNoteId: string }
+  | { type: "credit_the_rest"; invoiceId: string }
+  | { type: "correct_the_vat"; invoiceId: string };
+
+/**
+ * The invoice that replaces the one a credit note credits, voided ones aside.
+ * - `waiting`: never issued; the original is not credited in full yet.
+ * - `waiting_for_vat`: never issued; the credit notes state other VAT than the
+ *   original, so one of them is voided and issued again.
+ * - `ready`: never issued; it is issued next.
+ * - `issued`: issued, perhaps back in draft since, and it holds the credit
+ *   note where it is until it is voided.
+ */
+export type CreditNoteReplacement = {
+  type: "waiting" | "waiting_for_vat" | "ready" | "issued";
+  invoiceId: string;
+  invoiceNumber: string | null;
+};
 
 /** The longest reason a deletion of an issued invoice records. */
 export const INVOICE_REMOVAL_REASON_MAX_CHARS = 1000;

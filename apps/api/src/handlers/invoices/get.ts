@@ -13,7 +13,15 @@ import {
   readAdvanceDeductionUses,
   readDeductibleAdvances,
 } from "@/api/lib/billing/invoice-advance-deductions";
-import { readInvoiceWorkOnRemoval } from "@/api/lib/billing/invoice-credit-release";
+import {
+  readCreditNoteReplacement,
+  readReplacementIssue,
+} from "@/api/lib/billing/invoice-correction-order";
+import {
+  ISSUED_CREDIT_STATUSES,
+  readFinalCreditNotes,
+  readInvoiceWorkOnRemoval,
+} from "@/api/lib/billing/invoice-credit-release";
 import { INVOICE_DETAIL_RELATIONS } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
 import {
@@ -42,6 +50,58 @@ const invoiceParamsSchema = workspaceParams({
 
 /** Credit notes a detail read lists for its original; past this it reports `overflow`. */
 const CREDIT_NOTES_LISTED = 50;
+
+/** An invoice's credit notes, and which of them, or itself, can no longer be taken back. */
+const readCreditNotes = async (
+  tx: Transaction,
+  invoice: Pick<
+    typeof invoices.$inferSelect,
+    "documentType" | "id" | "organizationId" | "status"
+  >,
+) => {
+  const creditNotes = await readBounded(
+    tx
+      .select({
+        id: invoices.id,
+        invoiceNumber: invoices.invoiceNumber,
+        status: invoices.status,
+        invoiceDate: invoices.invoiceDate,
+        refundedAmount: invoicePaidAmountSql(invoices),
+      })
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.organizationId, invoice.organizationId),
+          eq(invoices.originalInvoiceId, invoice.id),
+        ),
+      )
+      .orderBy(asc(invoices.createdAt), asc(invoices.id)),
+    CREDIT_NOTES_LISTED,
+  );
+  const issued = [
+    ...(invoice.documentType === "credit_note" ? [invoice] : []),
+    ...(creditNotes.type === "complete" ? creditNotes.rows : []),
+  ].filter(({ status }) =>
+    ISSUED_CREDIT_STATUSES.some((credited) => credited === status),
+  );
+  const final = await readFinalCreditNotes(
+    tx,
+    issued.map(({ id }) => id),
+  );
+  return {
+    creditNoteFinal: final.has(invoice.id),
+    creditNotes:
+      creditNotes.type === "complete"
+        ? {
+            type: creditNotes.type,
+            rows: creditNotes.rows.map((note) => ({
+              ...note,
+              final: final.has(note.id),
+            })),
+          }
+        : creditNotes,
+  };
+};
 
 const readOriginal = async (
   tx: Transaction,
@@ -131,7 +191,9 @@ const readInvoiceById = createSafeHandler(
       "quantity, unit price, VAT, and amounts; totals with the VAT breakdown " +
       "by rate; document type, original invoice id, seller profile, buyer, dates, currency, and status; " +
       "its payments with the paid and outstanding amounts; for a credit note its " +
-      "originalInvoice, and for an original its creditNotes; each line's " +
+      "originalInvoice and creditNoteFinal (issued, and it can no longer be " +
+      "voided or reverted to draft), and for an original its creditNotes, " +
+      "each with final; each line's " +
       "creditedLineId (the original line a credited_line credits in full) and " +
       "creditedById (the credit note crediting this line in full); and every " +
       "attached time entry and expense with its work item. advanceDeductions " +
@@ -151,7 +213,15 @@ const readInvoiceById = createSafeHandler(
       "creditNoteId is issued), freed_when_reissued (if the reverted credit " +
       "note is issued again first), partly_freed (what is credited in full) " +
       "or stays_billed (on invoiceId). correctsInvoiceId and correctedInvoice " +
-      "name the invoice a replacement draft corrects. An invoice from " +
+      "name the invoice a replacement draft corrects. replacementIssue says " +
+      "whether that draft can be finalized yet: ready, issue_credit_note " +
+      "(finalize creditNoteId first), credit_the_rest (invoiceId is not " +
+      "credited in full) or correct_the_vat (its credit notes state other " +
+      "VAT: void one, issue it right); null for any other invoice. On a " +
+      "credit note creditNoteReplacement names the invoice that replaces " +
+      "the credited one: waiting (that one is not credited in full yet), " +
+      "waiting_for_vat (as correct_the_vat), ready (issue " +
+      "it next) or issued. An invoice from " +
       "before invoice lines lists no lines for its attached entries until " +
       "its first line edit; its totals still count them. Use " +
       "invoices.list for a paginated summary without lines.",
@@ -217,24 +287,9 @@ const readInvoiceById = createSafeHandler(
                 },
                 columns: { id: true, invoiceNumber: true },
               });
-        const creditNotes = await readBounded(
-          tx
-            .select({
-              id: invoices.id,
-              invoiceNumber: invoices.invoiceNumber,
-              status: invoices.status,
-              invoiceDate: invoices.invoiceDate,
-              refundedAmount: invoicePaidAmountSql(invoices),
-            })
-            .from(invoices)
-            .where(
-              and(
-                eq(invoices.organizationId, invoice.organizationId),
-                eq(invoices.originalInvoiceId, params.invoiceId),
-              ),
-            )
-            .orderBy(asc(invoices.createdAt), asc(invoices.id)),
-          CREDIT_NOTES_LISTED,
+        const { creditNotes, creditNoteFinal } = await readCreditNotes(
+          tx,
+          invoice,
         );
         const deductibleAdvances = await readDeductibleAdvances(tx, invoice);
         const deductedBy =
@@ -243,6 +298,11 @@ const readInvoiceById = createSafeHandler(
             : { type: "complete" as const, rows: [] };
         const removal = await readInvoiceRemoval(tx, invoice);
         const workOnRemoval = await readInvoiceWorkOnRemoval(tx, invoice);
+        const replacementIssue = await readReplacementIssue(tx, invoice);
+        const creditNoteReplacement = await readCreditNoteReplacement(
+          tx,
+          invoice.originalInvoiceId,
+        );
 
         return {
           invoice,
@@ -250,11 +310,14 @@ const readInvoiceById = createSafeHandler(
             creditLinks,
             original,
             creditNotes,
+            creditNoteFinal,
             corrected,
             deductibleAdvances,
             deductedBy,
             removal,
             workOnRemoval,
+            replacementIssue,
+            creditNoteReplacement,
           },
         };
       }),
@@ -338,11 +401,14 @@ const readInvoiceById = createSafeHandler(
       refundLimit: invoice.documentType === "credit_note" ? refundLimit : null,
       correctedInvoice: links.corrected ?? null,
       creditNotes: links.creditNotes,
+      creditNoteFinal: links.creditNoteFinal,
       advanceDeductions: advanceDeductionViews(invoice.advanceDeductions),
       deductibleAdvances: links.deductibleAdvances,
       deductedBy: links.deductedBy,
       removal: links.removal,
       workOnRemoval: links.workOnRemoval,
+      replacementIssue: links.replacementIssue,
+      creditNoteReplacement: links.creditNoteReplacement,
       totals,
       payments: invoice.payments.map(invoicePaymentView),
       ...amounts,

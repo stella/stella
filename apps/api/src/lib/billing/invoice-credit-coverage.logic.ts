@@ -1,0 +1,49 @@
+type OriginalTotals = {
+  /** Null for an invoice stored before invoices had lines. */
+  netAmount: number | null;
+  totalAmount: number;
+};
+
+export type CreditSum = {
+  net: number;
+  total: number;
+  /** Lines stating VAT, which is rounded on each of them. */
+  vatLines: number;
+};
+
+/**
+ * How far credit notes may miss their original's amount, for each of their
+ * lines with VAT: rounding moves the VAT of an original line and of each line
+ * crediting it by at most half a smallest unit, and every credited line has a
+ * credit line.
+ */
+const VAT_ROUNDING_PER_LINE = 1;
+
+/**
+ * - `rest`: something is left that another credit note can credit.
+ * - `vat`: the notes state other VAT than the original, so no further note
+ *   makes up the difference: the net or the total is used up, or less of the
+ *   total is left than of the net.
+ */
+type CreditCoverage = "covered" | "rest" | "vat";
+
+/** Whether credit notes take back an original in full, its VAT included. */
+export const creditCoverage = (
+  original: OriginalTotals,
+  credit: CreditSum,
+): CreditCoverage => {
+  const rounding = credit.vatLines * VAT_ROUNDING_PER_LINE;
+  const totalLeft = Math.abs(original.totalAmount) - credit.total;
+  if (original.netAmount === null) {
+    return totalLeft <= rounding ? "covered" : "rest";
+  }
+  const netLeft = Math.abs(original.netAmount) - credit.net;
+  if (netLeft <= 0) {
+    return totalLeft <= rounding ? "covered" : "vat";
+  }
+  // VAT rounded up uses up the total before the net.
+  if (totalLeft <= 0) {
+    return netLeft <= rounding ? "covered" : "vat";
+  }
+  return totalLeft + rounding < netLeft ? "vat" : "rest";
+};
