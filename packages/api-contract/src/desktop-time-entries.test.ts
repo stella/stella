@@ -9,6 +9,7 @@ import {
   desktopMatterCandidatesQuerySchema,
   desktopMatterCandidatesResponseSchema,
   desktopMatterResolveBodySchema,
+  desktopTimeEntryBatchReplySchema,
   desktopTimeEntryBatchSchema,
   desktopTimeEntryBatchStatusRequestSchema,
   desktopTimeEntryBatchStatusSchema,
@@ -258,5 +259,26 @@ test("a day entry's narrative arrives as its start, on one line, within the sche
         ],
       }).success,
     ).toBe(true);
+  }
+});
+
+test("replay and status keep a partial removal distinct from a saved batch", () => {
+  const survivor = { id: "second", matterId: entry.matterId };
+  const removed = {
+    type: "removed",
+    removedEntryIds: ["first"],
+    remaining: [{ ...survivor, index: 1 }],
+  };
+  for (const schema of [
+    desktopTimeEntryBatchReplySchema,
+    desktopTimeEntryBatchStatusSchema,
+  ]) {
+    expect(v.is(schema, removed)).toBe(true);
+    expect(v.is(schema, { ...removed, remaining: [] })).toBe(true);
+    expect(v.is(schema, { ...removed, entries: [survivor] })).toBe(false);
+    expect(v.is(schema, { ...removed, verification: "entries_matched" })).toBe(
+      false,
+    );
+    expect(v.is(schema, { ...removed, removedEntryIds: [] })).toBe(false);
   }
 });

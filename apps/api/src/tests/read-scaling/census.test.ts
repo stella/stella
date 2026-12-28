@@ -56,6 +56,7 @@ import { dataExportReadScalingScenarios } from "./data-exports";
 import { decisionAnchorRedirectsScalingScenario } from "./decision-anchor-redirects";
 import { decisionFilterValidationScalingScenario } from "./decision-filter-validation";
 import { decisionSummaryScalingScenario } from "./decision-summary";
+import { desktopBatchUndoScalingScenario } from "./desktop-batch-undo";
 import { desktopCalendarEventsScalingScenario } from "./desktop-calendar-events";
 import { desktopDayEntriesScalingScenario } from "./desktop-day-entries";
 import { desktopRunnerUpgradeScalingScenario } from "./desktop-runner-upgrade";
@@ -309,6 +310,7 @@ const measuredApiScenarios = [
   sharepointMatterReadersScalingScenario,
   sharepointAccessPolicyScalingScenario,
   desktopDayEntriesScalingScenario,
+  desktopBatchUndoScalingScenario,
   memoryGetScalingScenario,
   ...rateCardScalingScenarios,
   ...internalLibraryScalingScenarios,

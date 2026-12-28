@@ -21,7 +21,11 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 
 import { authorizeDesktopTimeEntries } from "./authorize";
-import { desktopBatchFingerprint, loadBatchMatters } from "./batch";
+import {
+  desktopBatchFingerprint,
+  loadBatchMatters,
+  removedBatchReply,
+} from "./batch";
 
 export const createDesktopTimeEntryBatchStatusEndpoint = (
   authorizeAccount: typeof authorizeDesktopAccount = authorizeDesktopAccount,
@@ -83,6 +87,17 @@ export const createDesktopTimeEntryBatchStatusEndpoint = (
               panic("Committed batch receipt has no result");
             }
             const saved = receipt.result.entries;
+            const removed = removedBatchReply(receipt.result);
+            if (fingerprint === undefined && removed) {
+              return {
+                ...removed,
+                remaining: removed.remaining.map(({ id, matterId, index }) => ({
+                  id,
+                  matterId,
+                  index,
+                })),
+              };
+            }
             if (fingerprint === undefined) {
               // Older clients recover only the IDs from their own request.
               return {
@@ -128,6 +143,9 @@ export const createDesktopTimeEntryBatchStatusEndpoint = (
                   message: "Idempotency key was used for a different batch",
                 }),
               );
+            }
+            if (removed) {
+              return removed;
             }
             return {
               type: "committed",
