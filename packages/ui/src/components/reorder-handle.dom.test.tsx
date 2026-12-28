@@ -316,10 +316,7 @@ for (const exit of [
   test(`a lifted row restores its surface on ${exit}`, () => {
     const { grip, view } = renderList();
     const a = grip("A");
-    const row = view.getAllByRole("listitem").at(0);
-    if (!row) {
-      return panic("Missing row");
-    }
+    const row = view.getAllByRole("listitem").at(0) ?? panic("Missing row");
     Object.defineProperty(a, "setPointerCapture", { value: () => undefined });
     for (const fill of ["", "teal"]) {
       row.style.backgroundColor = fill;
@@ -364,10 +361,7 @@ for (const exit of [
 test("a translucent tint and its image keep their inline priorities", () => {
   const { grip, view } = renderList();
   const handle = grip("A");
-  const row = view.getAllByRole("listitem").at(0);
-  if (!row) {
-    return panic("Missing row");
-  }
+  const row = view.getAllByRole("listitem").at(0) ?? panic("Missing row");
   Object.defineProperty(handle, "setPointerCapture", {
     value: () => undefined,
   });

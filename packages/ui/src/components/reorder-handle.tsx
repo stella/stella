@@ -22,9 +22,11 @@ export const ReorderList = ({
   confirmedMove,
 }: ReorderListProps) => {
   const [rows] = useState(() => new Map<string, RowRef>());
+  const sortedIds = [...itemIds];
+  sortedIds.sort();
   // A move belongs only to the same set of rows, even across a single-item state.
   const [request, setRequest] = useKeyedState<MoveRequest | null>(
-    JSON.stringify(itemIds.toSorted()),
+    JSON.stringify(sortedIds),
     null,
   );
   const value = useMemo(
