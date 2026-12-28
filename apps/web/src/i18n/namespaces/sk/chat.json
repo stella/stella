@@ -280,7 +280,7 @@
       "cannotOpenYet": "{names}: zatiaľ bez prístupu k tomuto chatu.",
       "earlierVersion": "Komentáre k staršej verzii odpovede",
       "notSharedYet": "Zatiaľ nezdieľané",
-      "onlyPeople": "Vidia to iba ľudia.",
+      "onlyPeople": "Váš komentár si môže prečítať každý, kto má prístup k tomuto chatu. AI ho neposielame.",
       "shareAndComment": "Zdieľať na čítanie a okomentovať",
       "shareExplained": "Zdieľaním sa sprístupní celý chat, aj neskoršie správy. AI tu potom prestane používať vašu osobnú pamäť a konektory."
     },
@@ -1095,6 +1095,8 @@
     "threadFiles": {
       "title": "Súbory v tomto chate"
     },
+    "threadGreeting": "Na čo sa chcete opýtať?",
+    "threadPlaceholder": "Napíšte svoju otázku",
     "tool": {
       "add_comment": "Pridávanie komentára",
       "add_matter_member": "Pridať člena spisu",

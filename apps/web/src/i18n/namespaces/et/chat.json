@@ -280,7 +280,7 @@
       "cannotOpenYet": "{names}: sellele vestlusele veel ligipääsu pole.",
       "earlierVersion": "Kommentaarid vastuse varasema versiooni kohta",
       "notSharedYet": "Pole veel jagatud",
-      "onlyPeople": "Seda näevad ainult inimesed.",
+      "onlyPeople": "Teie kommentaari saavad lugeda kõik, kellel on sellele vestlusele juurdepääs. Kommentaari ei saadeta AI-le.",
       "shareAndComment": "Jaga vaatamiseks ja kommenteeri",
       "shareExplained": "Jagamisel on näha kogu vestlus, ka hilisemad sõnumid. Tehisaru ei kasuta siin siis enam teie isiklikku mälu ega konnektoreid."
     },
@@ -1095,6 +1095,8 @@
     "threadFiles": {
       "title": "Selle vestluse failid"
     },
+    "threadGreeting": "Mida soovite küsida?",
+    "threadPlaceholder": "Kirjutage oma küsimus",
     "tool": {
       "add_comment": "Kommentaari lisamine",
       "add_matter_member": "Lisa toimiku liige",

@@ -280,7 +280,7 @@
       "cannotOpenYet": "{names}: még nincs hozzáférés ehhez a csevegéshez.",
       "earlierVersion": "Megjegyzések a válasz egy korábbi verziójához",
       "notSharedYet": "Még nincs megosztva",
-      "onlyPeople": "Ezt csak emberek látják.",
+      "onlyPeople": "A megjegyzését mindenki elolvashatja, aki hozzáfér ehhez a csevegéshez. Az AI-nak nem küldjük el.",
       "shareAndComment": "Megosztás megtekintésre és hozzászólás",
       "shareExplained": "Megosztáskor a teljes csevegés láthatóvá válik, a későbbi üzenetek is. Az AI ezután itt nem használja az Ön személyes memóriáját és összekötőit."
     },
@@ -1095,6 +1095,8 @@
     "threadFiles": {
       "title": "Fájlok ebben a csevegésben"
     },
+    "threadGreeting": "Mit szeretne kérdezni?",
+    "threadPlaceholder": "Írja be a kérdését",
     "tool": {
       "add_comment": "Megjegyzés hozzáadása",
       "add_matter_member": "Ügytag hozzáadása",

@@ -375,6 +375,19 @@ test("chat composer sends a message and renders the assistant reply", async ({
     hasText: messageText,
   });
   await expect(stickyHeader).toHaveCount(1);
+  await stickyHeader.evaluate((header) => {
+    const viewport = header.closest('[data-slot="scroll-area-viewport"]');
+    if (viewport) {
+      viewport.scrollTop = 0;
+    }
+  });
+  const expand = stickyHeader.getByRole("button", {
+    name: messages.common.showMore,
+  });
+  await expand.press("Enter");
+  await expect(
+    stickyHeader.getByRole("button", { name: messages.common.showLess }),
+  ).toHaveAttribute("aria-expanded", "true");
   const availableScroll = await stickyHeader.evaluate((header) => {
     const viewport = header.closest('[data-slot="scroll-area-viewport"]');
     if (!(viewport instanceof HTMLElement)) {
