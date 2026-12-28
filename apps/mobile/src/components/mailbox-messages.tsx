@@ -53,10 +53,12 @@ const MessageRow = ({
   divided,
   message,
   onOpen,
+  showFolder,
 }: {
   divided: boolean;
   message: MailboxMessage;
   onOpen: (message: MailboxMessage) => void;
+  showFolder: boolean;
 }) => {
   const email = useTranslations("email");
   const fileParts = useTranslations("fileParts");
@@ -64,8 +66,9 @@ const MessageRow = ({
   const ui = useUiColors();
   const subject = message.subject ?? email("noSubject");
   const details = [
-    ...mailboxMessageDetails(message, (date) =>
-      format.dateTime(date, MESSAGE_DATE_FORMAT),
+    ...mailboxMessageDetails(
+      showFolder ? message : { ...message, folder: null },
+      (date) => format.dateTime(date, MESSAGE_DATE_FORMAT),
     ),
     ...(message.unavailable === null
       ? []
@@ -208,6 +211,10 @@ export const MailboxMessages = ({
   if (preview.messages.length === 0) {
     return <Text variant="caption">{t("noMessages")}</Text>;
   }
+  const showFolder =
+    new Set(
+      preview.messages.map(({ folder }) => folder?.trim()).filter(Boolean),
+    ).size > 1;
   const shown = preview.messages.flatMap((message, position) =>
     listRowMatches(
       [message.subject, message.from, message.folder, message.fileName],
@@ -247,6 +254,7 @@ export const MailboxMessages = ({
           onOpen={(opened) => {
             void read(opened);
           }}
+          showFolder={showFolder}
         />
       ))}
     </View>
