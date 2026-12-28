@@ -1712,5 +1712,9 @@ test("an existing scope loses private skills and their children upon departure",
     expect(await visible()).toEqual([0, 0, 0, 0]);
   } finally {
     await db.insert(member).values(departed);
+    // Removing the member also cascades to the review committee roster.
+    await db
+      .insert(organizationGroupMembers)
+      .values({ organizationId, groupId, userId: reviewer.userId });
   }
 });
