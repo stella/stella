@@ -1239,9 +1239,9 @@ export const streamChat = async ({
   });
 
   const waitingInputs = createWaitingCallInputs({
+    execution: run.execution,
     safeDb,
     threadId,
-    turnId: run.execution.id,
   });
   const preparedConnectors = await prepareConnectorToolSource({
     boundary: thirdPartyBoundary,
@@ -2173,7 +2173,10 @@ const keepInputsOf = async ({
   chunk: RunFinishedChunk;
   waitingInputs: WaitingCallInputs;
 }): Promise<
-  Result<void, AnonymizationRefusalError | ChatToolError | SafeDbError>
+  Result<
+    "ended" | "kept",
+    AnonymizationRefusalError | ChatToolError | SafeDbError
+  >
 > => {
   const interrupts =
     chunk.outcome?.type === "interrupt" ? chunk.outcome.interrupts : [];
@@ -2211,7 +2214,8 @@ const keepInputsOf = async ({
  * Keeps what each waiting call to a connected service will send before the
  * member is asked: the approval window reads it, and the allowed call sends
  * it. Reads the run before its restoration, where the arguments are the
- * model's own.
+ * model's own. A turn that ended meanwhile keeps nothing, and its run then
+ * settles as that end.
  */
 const keepWaitingCallInputs = async function* ({
   calls,

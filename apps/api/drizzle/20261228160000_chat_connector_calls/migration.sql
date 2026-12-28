@@ -142,7 +142,7 @@ CREATE TABLE "chat_waiting_call_inputs" (
 	"tool_call_id" text NOT NULL,
 	"thread_id" uuid NOT NULL,
 	"source_key" varchar(64) NOT NULL,
-	"input_json" text NOT NULL,
+	"input_json" text,
 	"created_at" timestamptz DEFAULT now() NOT NULL,
 	CONSTRAINT "chat_waiting_call_inputs_pkey" PRIMARY KEY ("turn_id", "tool_call_id")
 );--> statement-breakpoint

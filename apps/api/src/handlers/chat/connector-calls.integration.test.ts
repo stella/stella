@@ -5,11 +5,13 @@ import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatSendMode } from "@stll/anonymize-chat";
 import { createTestState } from "@stll/test-state";
 
 import {
   chatPlaceholderOrigins,
   chatThreads,
+  chatTurns,
   chatWaitingCallInputs,
   mcpConnectors,
   mcpUserConnections,
@@ -106,6 +108,10 @@ const seedConnection = async () => {
   return { accountRevision: 1, url: URL_WITH_TOKEN, userConnectionId };
 };
 
+type ApprovalCall = Parameters<
+  ReturnType<typeof createApprovalHarness>["approveContext"]
+>[0]["call"];
+
 type Connection = Awaited<ReturnType<typeof seedConnection>>;
 
 const inputSchema = toTanStackToolSchema(
@@ -116,6 +122,8 @@ const inputSchema = toTanStackToolSchema(
     query: v.string(),
   }),
 );
+
+const done = { finishReason: "stop", text: "Done.", type: "text" } as const;
 
 const createThread = (
   connection: Connection,
@@ -172,10 +180,41 @@ const createThread = (
     harness.script(threadId, next);
     await page.approve(toolCallId, true);
   };
-  return { allow, call, harness, received, threadId };
+  /** Allows the waiting call as a page would that answers in `sendMode`,
+   *  whatever mode the call was asked in. */
+  const allowIn = async (
+    sendMode: ChatSendMode,
+    { toolCallId }: ReturnType<typeof call>,
+  ) => {
+    const asked = await harness.lastAssistant(threadId);
+    const [turn] = await testDb
+      .select({ runId: chatTurns.runId })
+      .from(chatTurns)
+      .where(eq(chatTurns.threadId, threadId));
+    const waiting = asked.parts.find(
+      (part): part is ApprovalCall =>
+        part.type === "tool-call" &&
+        part.id === toolCallId &&
+        "approval" in part,
+    );
+    harness.script(threadId, [done]);
+    expect(
+      await harness.send(
+        harness.approveContext({
+          call: waiting ?? panic("The call waits"),
+          interruptedRunId: turn?.runId ?? panic("The turn ran"),
+          messageId: asked.id,
+          parts: asked.parts,
+          sendMode,
+          threadId,
+        }),
+        { readAfterSettling: true },
+      ),
+    ).toEqual({ status: "streamed" });
+  };
+  return { allow, allowIn, call, harness, received, threadId };
 };
 
-const done = { finishReason: "stop", text: "Done.", type: "text" } as const;
 const anonymized = { sendMode: CHAT_SEND_MODE.anonymized };
 
 const waitingInputsOf = async (threadId: SafeId<"chatThread">) =>
@@ -282,6 +321,39 @@ describe("a value a connected service returned", () => {
 });
 
 describe("a text that is no value of a connected service", () => {
+  test("a text written like a placeholder is none, also one the chat has", async () => {
+    const { allow, call, harness, received, threadId } = createThread(
+      await seedConnection(),
+      () => ({ id: "[ITEM_1]", owner: "[PERSON_2]", person: RETURNED }),
+    );
+    const page = await harness.openWebClient(threadId);
+    const first = call(READ, { query: "register" });
+    const second = call(READ, { note: "[PERSON_2]", query: "[PERSON_3]" });
+    harness.script(threadId, [first]);
+    await page.sendUserMessage(
+      Bun.randomUUIDv7(),
+      `Look up ${TYPED}`,
+      anonymized,
+    );
+    await allow(page, first, second);
+    const stored = await fixture.testDb
+      .select({
+        label: chatPlaceholderOrigins.label,
+        value: chatPlaceholderOrigins.value,
+      })
+      .from(chatPlaceholderOrigins)
+      .where(eq(chatPlaceholderOrigins.threadId, threadId));
+    expect(stored).toEqual([{ label: "PERSON", value: RETURNED }]);
+    await allow(page, second, done);
+
+    expect(received).toEqual([
+      { query: "register" },
+      { note: "[PERSON_2]", query: RETURNED },
+    ]);
+    page.dispose();
+    await harness.close();
+  });
+
   test.each([
     [
       "the message of a failed call",
@@ -378,7 +450,7 @@ describe("a call to a connected service that asks first", () => {
     const waiting = await waitingInputsOf(threadId);
     expect(
       waiting.map(({ inputJson, toolCallId }) => ({
-        input: JSON.parse(inputJson) as unknown,
+        input: JSON.parse(inputJson ?? "null") as unknown,
         toolCallId,
       })),
     ).toEqual([{ input: shown, toolCallId: write.toolCallId }]);
@@ -416,6 +488,99 @@ describe("a call to a connected service that asks first", () => {
       await harness.close();
     },
   );
+
+  test("sends what was kept for its window when it is answered without anonymization", async () => {
+    const { allowIn, harness, page, received, threadId, write } =
+      await askToWrite(await seedConnection());
+    page.dispose();
+    await allowIn(CHAT_SEND_MODE.rawOverride, write);
+
+    expect(received.slice(1)).toEqual([shown]);
+    expect(await waitingInputsOf(threadId)).toEqual([]);
+    await harness.close();
+  });
+
+  test("is not made again without anonymization once it went out", async () => {
+    const { allowIn, harness, page, received, threadId, write } =
+      await askToWrite(await seedConnection());
+    page.dispose();
+    await fixture.testDb
+      .update(chatWaitingCallInputs)
+      .set({ inputJson: null })
+      .where(eq(chatWaitingCallInputs.threadId, threadId));
+    await allowIn(CHAT_SEND_MODE.rawOverride, write);
+
+    expect(received).toHaveLength(1);
+    await harness.close();
+  });
+
+  describe("asked without anonymization", () => {
+    const written = { note: TYPED, query: RETURNED };
+    const askPlainly = async () => {
+      const thread = createThread(await seedConnection(), () => ({}));
+      const page = await thread.harness.openWebClient(thread.threadId);
+      const write = thread.call(WRITE, written);
+      thread.harness.script(thread.threadId, [write]);
+      await page.sendUserMessage(Bun.randomUUIDv7(), `Enter ${TYPED}`);
+      return { ...thread, page, write };
+    };
+
+    test("sends what the conversation shows", async () => {
+      const { allow, harness, page, received, write } = await askPlainly();
+      await allow(page, write, done);
+      expect(received).toEqual([written]);
+      page.dispose();
+      await harness.close();
+    });
+
+    test("is not made once the chat is anonymized", async () => {
+      const { allowIn, harness, page, received, threadId, write } =
+        await askPlainly();
+      page.dispose();
+      await allowIn(CHAT_SEND_MODE.anonymized, write);
+
+      expect(received).toEqual([]);
+      const messages = await harness.readThreadMessages(threadId);
+      expect(JSON.stringify(messages.at(-1)?.parts)).toContain(
+        "This call was not made",
+      );
+      await harness.close();
+    });
+  });
+
+  test("keeps nothing and shows no error when its turn is stopped while it runs", async () => {
+    let stop = async () => await Promise.resolve();
+    const { call, harness, received, threadId } = createThread(
+      await seedConnection(),
+      async () => {
+        await stop();
+        return { person: RETURNED };
+      },
+    );
+    stop = async () => {
+      const [turn] = await fixture.testDb
+        .select({ id: chatTurns.id })
+        .from(chatTurns)
+        .where(eq(chatTurns.threadId, threadId));
+      const stopped = await harness.stopTurn({
+        threadId,
+        turnId: turn?.id ?? panic("The turn runs"),
+      });
+      expect(stopped.status).toBe(200);
+    };
+    const page = await harness.openWebClient(threadId);
+    const read = call(READ, { query: "register" });
+    harness.script(threadId, [read]);
+    await page.sendUserMessage(Bun.randomUUIDv7(), "Enter it", anonymized);
+    harness.script(threadId, [call(WRITE, { query: "[PERSON_2]" })]);
+    await page.approve(read.toolCallId, true);
+
+    expect(received).toHaveLength(1);
+    expect(await waitingInputsOf(threadId)).toEqual([]);
+    expect(page.takeErrors()).toEqual([]);
+    page.dispose();
+    await harness.close();
+  });
 
   test("is not made when what it was shown to send belongs to another account", async () => {
     const { harness, page, received, threadId, write } = await askToWrite(

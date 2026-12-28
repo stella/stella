@@ -897,6 +897,7 @@ describe("MCP upstream connection lifecycle", () => {
       await import("@/api/lib/mcp-upstream/connections");
     Result.unwrap(
       await claimMcpRefreshLease({
+        accountRevision: 1,
         safeDb,
         organizationId,
         userId,
@@ -931,6 +932,7 @@ describe("MCP upstream connection lifecycle", () => {
       await import("@/api/lib/mcp-upstream/connections");
     Result.unwrap(
       await claimMcpRefreshLease({
+        accountRevision: 1,
         safeDb,
         organizationId,
         userId,

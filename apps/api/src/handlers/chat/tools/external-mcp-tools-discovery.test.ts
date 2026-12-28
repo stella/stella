@@ -7,6 +7,7 @@ import * as v from "valibot";
 import { loadExternalMcpToolsForUser } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
+import { connectorAccountOf } from "@/api/lib/chat/placeholder-origins";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { createMcpClientForConnection } from "@/api/lib/mcp-upstream/connections";
 import type { LoadedMcpConnection } from "@/api/lib/mcp-upstream/connections";
@@ -157,6 +158,7 @@ describe("loadExternalMcpToolsForUser client lifecycle", () => {
     });
     createMcpClientForConnectionMock.mockResolvedValue({
       status: "connected",
+      accountRevision: 1,
       client: asMcpClient(fakeClient),
     });
 
@@ -187,6 +189,7 @@ describe("loadExternalMcpToolsForUser client lifecycle", () => {
     });
     createMcpClientForConnectionMock.mockResolvedValue({
       status: "connected",
+      accountRevision: 1,
       client: asMcpClient(fakeClient),
     });
 
@@ -224,6 +227,7 @@ describe("loadExternalMcpToolsForUser client lifecycle", () => {
 
     const clientCreation = createDeferred<{
       status: "connected";
+      accountRevision: number;
       client: MCPClient;
     }>();
     const closeCalled = createDeferred<undefined>();
@@ -261,6 +265,7 @@ describe("loadExternalMcpToolsForUser client lifecycle", () => {
     // Discovery settles well after the timeout already gave up on it.
     clientCreation.resolve({
       status: "connected",
+      accountRevision: 1,
       client: asMcpClient(fakeClient),
     });
     await closeCalled.promise;
@@ -283,6 +288,7 @@ describe("loadExternalMcpToolsForUser client lifecycle", () => {
     });
     createMcpClientForConnectionMock.mockResolvedValue({
       status: "connected",
+      accountRevision: 1,
       client: asMcpClient(fakeClient),
     });
 
@@ -357,6 +363,7 @@ describe("loadExternalMcpToolsForUser across connectors", () => {
         }
         return {
           status: "connected" as const,
+          accountRevision: row.accountRevision,
           client: asMcpClient(
             buildFakeClient({
               tools: mock(async (): Promise<AnyServerTool[]> => [
@@ -391,6 +398,42 @@ describe("loadExternalMcpToolsForUser across connectors", () => {
     for (const tool of sourceTools) {
       expect(loaded.tools.toMap()[tool.name]).toBe(tool);
     }
+    await loaded.close();
+  });
+});
+
+describe("loadExternalMcpToolsForUser for a member who connects again", () => {
+  test("names the account whose credential the client uses", async () => {
+    const row = buildRow();
+    loadActiveMcpConnectionsForUserMock.mockResolvedValue({
+      status: "loaded",
+      connections: [row],
+    });
+    createMcpClientForConnectionMock.mockResolvedValue({
+      status: "connected",
+      accountRevision: 2,
+      client: asMcpClient(
+        buildFakeClient({
+          tools: mock(async (): Promise<AnyServerTool[]> => [
+            {
+              name: "lookup",
+              description: "Look up one record",
+              __toolSide: "server",
+              inputSchema: { type: "object", properties: {} },
+            },
+          ]),
+        }),
+      ),
+    });
+    const loaded = await loadExternalMcpToolsForUserForTest({
+      nullUnionStrategy: "json-schema",
+      organizationId: orgId,
+      safeDb: stubSafeDb,
+      userId,
+    });
+    expect([...loaded.source.accounts.values()]).toEqual([
+      connectorAccountOf({ ...row, accountRevision: 2 }),
+    ]);
     await loaded.close();
   });
 });

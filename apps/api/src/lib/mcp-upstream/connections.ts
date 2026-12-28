@@ -309,7 +309,14 @@ type LoadMcpConnectionOutcome =
   | { status: "unavailable" };
 
 type CreateMcpClientOutcome =
-  { status: "connected"; client: MCPClient } | { status: "unavailable" };
+  | {
+      status: "connected";
+      /** The account whose credential the client sends. It is not the given
+       *  row's when the member connected again meanwhile. */
+      accountRevision: number;
+      client: MCPClient;
+    }
+  | { status: "unavailable" };
 
 const persistMcpConnectionToolCacheRow = async ({
   cachedTools,
@@ -720,6 +727,7 @@ export const createMcpClientForConnection = async ({
 
   return {
     status: "connected",
+    accountRevision: token.accountRevision,
     client: await openConnectorClient({
       createClient: dependencies.createMCPClient,
       endpoint: createBoundMcpTransport({
@@ -1093,6 +1101,7 @@ const normalizeMcpFetchBody = (body: unknown): SafeOutboundFetchBody => {
 type RefreshLeaseFence =
   | {
       type: "claimable";
+      accountRevision: number;
       organizationId: SafeId<"organization">;
       userId: SafeId<"user">;
       now: Date;
@@ -1130,6 +1139,8 @@ const refreshLeaseCondition = (fence: RefreshLeaseFence) => {
       return and(
         eq(mcpUserConnections.organizationId, fence.organizationId),
         eq(mcpUserConnections.userId, fence.userId),
+        // The refresh token read before belongs to that account.
+        eq(mcpUserConnections.accountRevision, fence.accountRevision),
         or(
           isNull(mcpUserConnections.refreshLeaseExpiresAt),
           lte(mcpUserConnections.refreshLeaseExpiresAt, now),
@@ -1193,6 +1204,7 @@ const writeUnderRefreshLease = async ({
   );
 
 type ClaimMcpRefreshLeaseOptions = {
+  accountRevision: number;
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
@@ -1201,6 +1213,7 @@ type ClaimMcpRefreshLeaseOptions = {
 };
 
 export const claimMcpRefreshLease = async ({
+  accountRevision,
   safeDb,
   organizationId,
   userId,
@@ -1211,7 +1224,13 @@ export const claimMcpRefreshLease = async ({
     await writeUnderRefreshLease({
       safeDb,
       connectionId,
-      fence: { type: "claimable", organizationId, userId, now },
+      fence: {
+        type: "claimable",
+        accountRevision,
+        organizationId,
+        userId,
+        now,
+      },
       values: {
         refreshLeaseExpiresAt: new Date(now.getTime() + MCP_REFRESH_LEASE_MS),
       },
@@ -1272,7 +1291,9 @@ type ResolveAuthorizationTokenOptions = {
 };
 
 type ResolvedAuthorizationToken =
-  { type: "ok"; value: string | null } | { type: "skip" };
+  /** The token with the account it was stored for, both of one read. */
+  | { type: "ok"; accountRevision: number; value: string | null }
+  | { type: "skip" };
 
 const resolveAuthorizationToken = async ({
   dependencies,
@@ -1283,12 +1304,13 @@ const resolveAuthorizationToken = async ({
   userId,
 }: ResolveAuthorizationTokenOptions): Promise<ResolvedAuthorizationToken> => {
   if (row.type === "none") {
-    return { type: "ok", value: null };
+    return { type: "ok", accountRevision: row.accountRevision, value: null };
   }
 
   if (row.type === "bearer") {
     return {
       type: "ok",
+      accountRevision: row.accountRevision,
       value: await dependencies.decryptMcpSecret({
         ciphertext: row.staticTokenEncrypted,
         connectorId: row.connectorId,
@@ -1410,6 +1432,7 @@ const resolveMcpTokenDuringRefresh = async ({
   if (row.expiresAt && row.expiresAt.getTime() > now.getTime()) {
     return {
       type: "ok",
+      accountRevision: row.accountRevision,
       value: await dependencies.decryptMcpSecret({
         ciphertext: row.accessTokenEncrypted,
         connectorId: row.connectorId,
@@ -1468,6 +1491,7 @@ const resolveMcpTokenDuringRefresh = async ({
     }
     return {
       type: "ok",
+      accountRevision: refreshedRow.accountRevision,
       value: await dependencies.decryptMcpSecret({
         ciphertext: refreshedRow.accessTokenEncrypted,
         connectorId: refreshedRow.connectorId,
@@ -1613,6 +1637,7 @@ const resolveOAuthAuthorizationToken = async ({
   ) {
     return {
       type: "ok",
+      accountRevision: row.accountRevision,
       value: await dependencies.decryptMcpSecret({
         ciphertext: row.accessTokenEncrypted,
         connectorId: row.connectorId,
@@ -1635,6 +1660,7 @@ const resolveOAuthAuthorizationToken = async ({
   }
 
   const lease = await claimMcpRefreshLease({
+    accountRevision: row.accountRevision,
     safeDb,
     organizationId,
     userId,
@@ -1767,7 +1793,11 @@ const resolveOAuthAuthorizationToken = async ({
     return { type: "skip" };
   }
 
-  return { type: "ok", value: refreshed.value.access_token };
+  return {
+    type: "ok",
+    accountRevision: row.accountRevision,
+    value: refreshed.value.access_token,
+  };
 };
 
 /**

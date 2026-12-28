@@ -56,8 +56,9 @@ export const chatPlaceholderOrigins = p.pgTable(
 /**
  * What a call to a connected service that waits for its member's answer will
  * send, as the approval window shows it. The answered call sends exactly this
- * or is not made. A row goes when its call runs, or with the end of its turn
- * (`chat_turns_end_waiting_call_inputs`); the message keeps the call itself.
+ * or is not made. A call that runs leaves its row without the arguments, so
+ * that they go out once; the row goes with the end of its turn
+ * (`chat_turns_end_waiting_call_inputs`). The message keeps the call itself.
  */
 export const chatWaitingCallInputs = p.pgTable(
   "chat_waiting_call_inputs",
@@ -71,8 +72,9 @@ export const chatWaitingCallInputs = p.pgTable(
       .references(() => chatThreads.id, { onDelete: "cascade" }),
     /** The service as it was when the call was shown, as in the origins. */
     sourceKey: p.varchar("source_key", { length: 64 }).notNull(),
-    /** The arguments as JSON text, which keeps what `jsonb` refuses. */
-    inputJson: p.text("input_json").notNull(),
+    /** The arguments as JSON text, which keeps what `jsonb` refuses; null once
+     *  the call took them. */
+    inputJson: p.text("input_json"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [

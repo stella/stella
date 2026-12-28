@@ -1626,6 +1626,12 @@ describe("endSharedChatThreadOnDevice", () => {
           messageId: "m-1",
           revision: 1,
         }),
+        waitingCallInput: chatKeys.waitingCallInput({
+          activeOrganizationId,
+          userId,
+          threadId: ref.threadId,
+          toolCallId: "call-1",
+        }),
       }) as const satisfies Record<ThreadChatKeyName, readonly unknown[]>;
 
     const targetKeys = buildThreadKeys(threadRef);

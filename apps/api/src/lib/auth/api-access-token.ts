@@ -453,6 +453,7 @@ export const API_OAUTH_ROUTES = {
     scope: "stella:chat",
     handler: "apps/api/src/handlers/chat/waiting-call-input.ts",
     uncataloged: "chat_thread_ui",
+    client: "mobile",
   },
   "GET /v1/user-files/:fileId/content": {
     scope: "stella:chat",

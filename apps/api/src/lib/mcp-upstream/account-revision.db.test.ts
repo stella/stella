@@ -10,13 +10,28 @@ import {
 import { eq } from "drizzle-orm";
 import path from "node:path";
 
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   MCP_RESPONSE_DISPOSITION,
   mcpConnectors,
+  mcpOAuthState,
   mcpUserConnections,
 } from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
 import { saveChatSecretForFuture } from "@/api/handlers/chat/chat-secrets";
+import connectMcpConnector from "@/api/handlers/mcp-connectors/connect";
+import createMcpConnection from "@/api/handlers/mcp-connectors/create-connection";
+import { saveOAuthConnection } from "@/api/handlers/mcp-connectors/oauth-callback";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
@@ -43,86 +58,167 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
-const seedConnector = async () => {
+const CONNECTOR_URL = "https://mcp.example.test";
+const ISSUER = "https://auth.example.test";
+
+type AuthType = typeof mcpConnectors.$inferInsert.authType;
+type Connector = { id: SafeId<"mcpConnector">; slug: string };
+
+const seedConnector = async (authType: AuthType): Promise<Connector> => {
   const id = createSafeId<"mcpConnector">();
+  const slug = `registry-${id}`;
   await testDb.insert(mcpConnectors).values({
     id,
-    slug: `registry-${id}`,
+    slug,
     organizationId: ids.orgA,
     displayName: "Registry",
     description: "",
-    url: "https://mcp.example.test",
-    authType: "none",
+    url: CONNECTOR_URL,
+    authType,
   });
-  return id;
+  return { id, slug };
 };
 
-describe("the account a member's connection holds", () => {
-  test("keeps the connection's id and gets a new revision each time it is connected", async () => {
-    const connectorId = await seedConnector();
-    const connect = async () =>
-      await testDb.transaction(async (tx) => {
-        await saveChatSecretForFuture({
-          connectorId,
-          encrypted: { ciphertext: Buffer.from([1]), iv: Buffer.alloc(12, 1) },
-          organizationId: ids.orgA,
-          targetUrl: "https://mcp.example.test",
-          tx: testTransaction(tx),
-          userId: ids.userA1,
-        });
-      });
-    const stored = async () =>
-      await testDb
-        .select({
-          id: mcpUserConnections.id,
-          revision: mcpUserConnections.accountRevision,
-        })
-        .from(mcpUserConnections)
-        .where(eq(mcpUserConnections.connectorId, connectorId));
+const callerContext = () => ({
+  audit: NO_AUDIT,
+  memberRole: sessionMemberRole("member"),
+  safeDb: createSafeDb(testDb, [], ids.orgA, ids.userA1),
+  scopedDb: NO_DB,
+  session: { activeOrganizationId: ids.orgA },
+  user: { id: ids.userA1 },
+});
 
-    await connect();
-    const id = (await stored()).at(0)?.id ?? panic("The member is connected");
-    expect(await stored()).toEqual([{ id, revision: 1 }]);
-    await connect();
-    expect(await stored()).toEqual([{ id, revision: 2 }]);
-    // A refused write leaves the account the connection holds.
+const saveSecret = async ({ id }: Connector) => {
+  await testDb.transaction(async (tx) => {
+    await saveChatSecretForFuture({
+      connectorId: id,
+      encrypted: { ciphertext: Buffer.from([1]), iv: Buffer.alloc(12, 1) },
+      organizationId: ids.orgA,
+      targetUrl: CONNECTOR_URL,
+      tx: testTransaction(tx),
+      userId: ids.userA1,
+    });
+  });
+};
+
+/** How a member connects, by the file that stores the connection. */
+const CONNECTS: Record<
+  string,
+  { authType: AuthType; connect: (connector: Connector) => Promise<unknown> }
+> = {
+  "handlers/chat/chat-secrets.ts": { authType: "none", connect: saveSecret },
+  "handlers/mcp-connectors/connect.ts": {
+    authType: "none",
+    connect: async ({ slug }) =>
+      await connectMcpConnector.handler(
+        createTestHandlerContext<
+          Parameters<typeof connectMcpConnector.handler>[0]
+        >({ ...callerContext(), params: { slug } }),
+      ),
+  },
+  "handlers/mcp-connectors/create-connection.ts": {
+    authType: "bearer",
+    connect: async ({ slug }) =>
+      await createMcpConnection.handler(
+        createTestHandlerContext<
+          Parameters<typeof createMcpConnection.handler>[0]
+        >({
+          ...callerContext(),
+          audit: auditRecorderDouble(),
+          body: { connectorSlug: slug, token: "token" },
+        }),
+      ),
+  },
+  "handlers/mcp-connectors/oauth-callback.ts": {
+    authType: "oauth2",
+    connect: async ({ id, slug }) => {
+      const state = `state-${Bun.randomUUIDv7()}`;
+      await testDb.insert(mcpOAuthState).values({
+        state,
+        organizationId: ids.orgA,
+        connectorId: id,
+        userId: ids.userA1,
+        codeVerifier: "verifier",
+        redirectUri: "https://api.example.test/callback",
+        resourceUrl: CONNECTOR_URL,
+        authorizationServerUrl: ISSUER,
+      });
+      const saved = await saveOAuthConnection({
+        safeDb: asTestRaw<SafeDb>(callerContext().safeDb),
+        recordAuditEvent: auditRecorderDouble(),
+        pending: {
+          authorizationServerUrl: ISSUER,
+          connectorId: id,
+          organizationId: ids.orgA,
+          resourceUrl: CONNECTOR_URL,
+        },
+        state,
+        connectorSlug: slug,
+        userId: ids.userA1,
+        token: { access_token: "access" },
+      });
+      return saved.unwrap();
+    },
+  },
+};
+
+const storedConnections = async ({ id }: Connector) =>
+  await testDb
+    .select({
+      id: mcpUserConnections.id,
+      revision: mcpUserConnections.accountRevision,
+    })
+    .from(mcpUserConnections)
+    .where(eq(mcpUserConnections.connectorId, id));
+
+describe("the account a member's connection holds", () => {
+  test.each(Object.entries(CONNECTS))(
+    "gets a new revision each time %s connects it, under the same id",
+    async (_file, { authType, connect }) => {
+      const connector = await seedConnector(authType);
+      await connect(connector);
+      const id =
+        (await storedConnections(connector)).at(0)?.id ??
+        panic("The member is connected");
+      expect(await storedConnections(connector)).toEqual([{ id, revision: 1 }]);
+      await connect(connector);
+      expect(await storedConnections(connector)).toEqual([{ id, revision: 2 }]);
+      await connect(connector);
+      expect(await storedConnections(connector)).toEqual([{ id, revision: 3 }]);
+    },
+  );
+
+  test("stays when the write that would replace it is refused", async () => {
+    const connector = await seedConnector("none");
+    await saveSecret(connector);
+    const stored = await storedConnections(connector);
     await testDb
       .update(mcpUserConnections)
       .set({ responseDisposition: MCP_RESPONSE_DISPOSITION.normal })
-      .where(eq(mcpUserConnections.id, id));
-    const refused = await Promise.allSettled([connect()]);
+      .where(eq(mcpUserConnections.connectorId, connector.id));
+    const refused = await Promise.allSettled([saveSecret(connector)]);
     expect(refused.map(({ status }) => status)).toEqual(["rejected"]);
-    expect(await stored()).toEqual([{ id, revision: 2 }]);
+    expect(await storedConnections(connector)).toEqual(stored);
   });
 
-  test("gets a new revision wherever a member connects", async () => {
+  test("is connected nowhere else", async () => {
     const root = path.resolve(import.meta.dir, "../..");
-    const writers: Record<string, { inserts: number; revisions: number }> = {};
+    const writers: string[] = [];
     for await (const file of new Bun.Glob("**/*.ts").scan(root)) {
       if (file.startsWith("tests/") || file.endsWith(".test.ts")) {
         continue;
       }
       const source = await Bun.file(path.join(root, file)).text();
-      const inserts = [
-        ...source.matchAll(/\.insert\(\s*mcpUserConnections\b/gu),
-      ].length;
-      if (inserts > 0) {
-        writers[file] = {
-          inserts,
-          revisions: [
-            ...source.matchAll(/accountRevision: nextMcpAccountRevision\(\)/gu),
-          ].length,
-        };
+      if (/\.insert\(\s*mcpUserConnections\b/u.test(source)) {
+        writers.push(file);
       }
     }
-    const once = { inserts: 1, revisions: 1 };
-    expect(writers).toEqual({
-      "handlers/chat/chat-secrets.ts": once,
-      "handlers/mcp-connectors/connect.ts": once,
-      "handlers/mcp-connectors/create-connection.ts": once,
-      "handlers/mcp-connectors/oauth-callback.ts": once,
-      // Marks a connection that waits for a review; it holds no account.
-      "lib/mcp-upstream/authorization-review.ts": { inserts: 1, revisions: 0 },
-    });
+    expect(writers.toSorted()).toEqual(
+      [
+        ...Object.keys(CONNECTS),
+        // Marks a connection that waits for a review; it holds no account.
+        "lib/mcp-upstream/authorization-review.ts",
+      ].toSorted(),
+    );
   });
 });

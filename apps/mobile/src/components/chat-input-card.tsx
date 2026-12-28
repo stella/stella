@@ -552,6 +552,7 @@ type ApprovalRowProps = {
 /** What an allowed call sends, `none` being what the conversation shows. */
 type SentInput =
   | ChatWaitingCallInput
+  | { type: "loading" }
   | { type: "unread"; readAgain: () => void; reading: boolean };
 
 /**
@@ -606,7 +607,10 @@ const ApprovalAnswers = ({
   // step that names what it is about needs no rows; one that names nothing
   // (a subagent without a description) still shows what it was given.
   const rows = (() => {
-    if (local !== null && localAbout !== null && localAbout !== "") {
+    if (
+      sends.type === "loading" ||
+      (local !== null && localAbout !== null && localAbout !== "")
+    ) {
       return [];
     }
     return sends.type === "kept" ||
@@ -616,7 +620,7 @@ const ApprovalAnswers = ({
   })();
   const held = busy || granting !== undefined;
   // A call is allowed only once the card shows what it sends.
-  const allowHeld = held || sends.type === "unread";
+  const allowHeld = held || sends.type === "loading" || sends.type === "unread";
 
   return (
     <View className="gap-2">
@@ -632,6 +636,7 @@ const ApprovalAnswers = ({
           {t("approvalPlaceholders", { placeholder: "[PERSON_1]" })}
         </Text>
       ) : null}
+      {sends.type === "loading" ? <Loader size="sm" /> : null}
       {sends.type === "unread" ? (
         <View className="flex-row items-center gap-2">
           <Text variant="caption">{t("localRun.output.loadFailed")}</Text>
@@ -739,7 +744,9 @@ const ConnectorApprovalRow = (props: ApprovalRowProps) => {
   const [load, setLoad] = useState(read);
   const [reading, startReading] = useTransition();
   return (
-    <Suspense fallback={<Loader size="sm" />}>
+    <Suspense
+      fallback={<ApprovalAnswers {...props} sends={{ type: "loading" }} />}
+    >
       <ReadConnectorApproval
         {...props}
         load={load}

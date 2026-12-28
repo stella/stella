@@ -85,6 +85,7 @@ import {
   chatRunLogs,
   chatSubagentRuns,
   chatThreads,
+  chatTurns,
   clauses,
   clauseVariants,
   contacts,
@@ -5779,6 +5780,31 @@ export const lockChatThreadForTurnOnTx = async ({
     .where(eq(chatThreads.id, threadId))
     .for("update");
   return retainChatRow({ rows, threadId, tx });
+};
+
+/**
+ * Lock a turn that `executionId` still runs, for a write that goes with the
+ * turn's end: the turn cannot end before the transaction does. False once it
+ * ended or another execution runs it. A caller that also locks the thread
+ * locks it first.
+ */
+export const lockRunningChatTurnOnTx = async ({
+  executionId,
+  turnId,
+  tx,
+}: {
+  executionId: string;
+  turnId: SafeId<"chatTurn">;
+  tx: Transaction;
+}): Promise<boolean> => {
+  const running = await tx
+    .select({ id: chatTurns.id })
+    .from(chatTurns)
+    .where(
+      and(eq(chatTurns.id, turnId), eq(chatTurns.executionId, executionId)),
+    )
+    .for("update");
+  return running.length === 1;
 };
 
 type LockChatThreadsOptions = {

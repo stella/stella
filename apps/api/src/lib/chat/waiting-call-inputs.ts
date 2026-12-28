@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { chatThreads, chatWaitingCallInputs } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockRunningChatTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -15,17 +16,29 @@ export type WaitingCallInput = {
   toolCallId: string;
 };
 
+/** What was kept for an answered call. */
+type TakenCallInput =
+  | { type: "kept"; input: unknown }
+  /** Nothing: the call was asked with what the conversation shows. */
+  | { type: "none" }
+  /** What was kept is not for this call to send: it was given out before, or
+   *  belongs to another service or account, or the turn has ended. */
+  | { type: "refused" };
+
+/** The one execution that may keep and take what the calls of a turn send. */
+type TurnExecution = { executionId: string; id: SafeId<"chatTurn"> };
+
 /** The calls of one turn that wait for their member's answer. */
 export type WaitingCallInputs = {
-  /** Keeps `waiting` as all of the turn's waiting calls. */
+  /** Keeps `waiting` as all of the turn's waiting calls; nothing once the
+   *  turn has ended. */
   replace: (
     waiting: readonly WaitingCallInput[],
-  ) => Promise<Result<void, ChatToolError | SafeDbError>>;
-  /** Gives an answered call what it was shown to send, once. None when nothing
-   *  was shown, or for another service or account. */
+  ) => Promise<Result<"ended" | "kept", ChatToolError | SafeDbError>>;
+  /** Gives an answered call what it was shown to send, once. */
   take: (
     call: Omit<WaitingCallInput, "input">,
-  ) => Promise<Result<{ input: unknown } | null, SafeDbError>>;
+  ) => Promise<Result<TakenCallInput, SafeDbError>>;
 };
 
 /** What a waiting call will send, for the owner of its thread; none for
@@ -67,76 +80,98 @@ export const readWaitingCallInput = async (
     if (row === undefined) {
       return null;
     }
-    const input: unknown = JSON.parse(row.inputJson);
+    const { inputJson } = row;
+    if (inputJson === null) {
+      return null;
+    }
+    const input: unknown = JSON.parse(inputJson);
     return { input };
   });
 };
 
 export const createWaitingCallInputs = ({
+  execution,
   safeDb,
   threadId,
-  turnId,
 }: {
+  execution: TurnExecution;
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
-  turnId: SafeId<"chatTurn">;
-}): WaitingCallInputs => ({
-  replace: async (waiting) => {
-    const rows = waiting.map(({ input, sourceKey, toolCallId }) => ({
-      inputJson: JSON.stringify(input),
-      sourceKey,
-      threadId,
-      toolCallId,
-      turnId,
-    }));
-    if (
-      rows.some(
-        ({ inputJson }) =>
-          Buffer.byteLength(inputJson) > LIMITS.chatWaitingCallInputBytesMax,
-      )
-    ) {
-      return Result.err(
-        new ChatToolError({
-          kind: "limit",
-          message:
-            "The arguments of this call are too large to show for approval.",
-        }),
-      );
-    }
-    return await safeDb(async (tx) => {
-      // audit: skip — internal turn coordination; the call's execution is audited when it runs
-      await tx
-        .delete(chatWaitingCallInputs)
-        .where(eq(chatWaitingCallInputs.turnId, turnId));
-      if (rows.length > 0) {
-        // audit: skip — internal turn coordination; the call's execution is audited when it runs
-        await tx.insert(chatWaitingCallInputs).values(rows);
+}): WaitingCallInputs => {
+  const turn = { executionId: execution.executionId, turnId: execution.id };
+  return {
+    replace: async (waiting) => {
+      const rows = waiting.map(({ input, sourceKey, toolCallId }) => ({
+        inputJson: JSON.stringify(input),
+        sourceKey,
+        threadId,
+        toolCallId,
+        turnId: execution.id,
+      }));
+      if (
+        rows.some(
+          ({ inputJson }) =>
+            Buffer.byteLength(inputJson) > LIMITS.chatWaitingCallInputBytesMax,
+        )
+      ) {
+        return Result.err(
+          new ChatToolError({
+            kind: "limit",
+            message:
+              "The arguments of this call are too large to show for approval.",
+          }),
+        );
       }
-    });
-  },
-  take: async ({ sourceKey, toolCallId }) => {
-    const taken = await safeDb(
-      async (tx) =>
+      return await safeDb(async (tx) => {
+        // The end of a turn deletes what its calls would send.
+        if (!(await lockRunningChatTurnOnTx({ ...turn, tx }))) {
+          return "ended" as const;
+        }
         // audit: skip — internal turn coordination; the call's execution is audited when it runs
         await tx
           .delete(chatWaitingCallInputs)
+          .where(eq(chatWaitingCallInputs.turnId, execution.id));
+        if (rows.length > 0) {
+          // audit: skip — internal turn coordination; the call's execution is audited when it runs
+          await tx.insert(chatWaitingCallInputs).values(rows);
+        }
+        return "kept" as const;
+      });
+    },
+    take: async ({ sourceKey, toolCallId }) =>
+      await safeDb(async (tx): Promise<TakenCallInput> => {
+        if (!(await lockRunningChatTurnOnTx({ ...turn, tx }))) {
+          return { type: "refused" };
+        }
+        // audit: skip — internal turn coordination; the call's execution is audited when it runs
+        const [row] = await tx
+          .delete(chatWaitingCallInputs)
           .where(
             and(
-              eq(chatWaitingCallInputs.turnId, turnId),
+              eq(chatWaitingCallInputs.turnId, execution.id),
               eq(chatWaitingCallInputs.toolCallId, toolCallId),
             ),
           )
           .returning({
             inputJson: chatWaitingCallInputs.inputJson,
             sourceKey: chatWaitingCallInputs.sourceKey,
-          }),
-    );
-    return taken.map(([row]) => {
-      if (row?.sourceKey !== sourceKey) {
-        return null;
-      }
-      const input: unknown = JSON.parse(row.inputJson);
-      return { input };
-    });
-  },
-});
+          });
+        if (row === undefined) {
+          return { type: "none" };
+        }
+        // audit: skip — internal turn coordination; the call's execution is audited when it runs
+        await tx.insert(chatWaitingCallInputs).values({
+          inputJson: null,
+          sourceKey: row.sourceKey,
+          threadId,
+          toolCallId,
+          turnId: execution.id,
+        });
+        if (row.inputJson === null || row.sourceKey !== sourceKey) {
+          return { type: "refused" };
+        }
+        const input: unknown = JSON.parse(row.inputJson);
+        return { type: "kept", input };
+      }),
+  };
+};

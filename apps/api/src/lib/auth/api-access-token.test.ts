@@ -439,6 +439,7 @@ describe("which routes an API access token opens", () => {
       "GET /v1/chat/threads/:threadId/messages",
       "GET /v1/chat/threads/:threadId/messages/older",
       "GET /v1/chat/threads/:threadId/local-run-steps/:callId/content",
+      "GET /v1/chat/threads/:threadId/waiting-calls/:toolCallId/input",
       "POST /v1/chat",
       "GET /v1/chat/threads/:threadId/background-tasks",
       "POST /v1/chat/threads/:threadId/background-tasks/stop",
@@ -479,6 +480,30 @@ describe("which routes an API access token opens", () => {
         }),
       ).toEqual({ admitted: false, reason: "scope" });
     }
+  });
+
+  test("what a waiting call will send opens for the phone app's token alone", () => {
+    const input = {
+      method: "GET",
+      route: "/v1/chat/threads/:threadId/waiting-calls/:toolCallId/input",
+    } as const;
+    expect(
+      admitApiAccessTokenRoute({
+        ...input,
+        client: "mobile",
+        scopes: MOBILE_SCOPES,
+      }),
+    ).toEqual({ admitted: true });
+    expect(
+      admitApiAccessTokenRoute({ ...input, scopes: ["stella:chat"] }),
+    ).toEqual({ admitted: false, reason: "client" });
+    expect(
+      admitApiAccessTokenRoute({
+        ...input,
+        client: "mobile",
+        scopes: MOBILE_SCOPES.filter((scope) => scope !== "stella:chat"),
+      }),
+    ).toEqual({ admitted: false, reason: "scope" });
   });
 
   test("undoing a computer's file changes opens for the phone app's token alone", () => {

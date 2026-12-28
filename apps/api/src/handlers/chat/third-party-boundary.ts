@@ -3088,13 +3088,26 @@ export const prepareMcpToolSourceForThirdParty = async <
   waitingInputs: WaitingCallInputs;
 }): Promise<Result<PreparedConnectorTools<Source>, BoundaryRefusal>> => {
   if (boundary.type === "raw") {
-    return Result.ok({ calls: new Map(), source });
+    return Result.ok({
+      calls: new Map(),
+      source: {
+        ...source,
+        tools: async (options: { lazy?: boolean } = {}) =>
+          (await source.tools(options)).map((tool) =>
+            withAnsweredInput({
+              account: calledAccountOf(source.accounts, tool),
+              tool,
+              waitingInputs,
+            }),
+          ),
+      },
+    });
   }
 
   const calls = new Map<string, ConnectorCall>();
   const prepared = await prepareMcpServerToolsForThirdParty({
     context: {
-      accountOf: (toolName) => source.accounts.get(toolName),
+      accounts: source.accounts,
       boundary,
       calls,
       waitingInputs,
@@ -3130,12 +3143,19 @@ type PreparedConnectorTools<Source> = {
 };
 
 type ConnectorToolContext = {
-  accountOf: (toolName: string) => ConnectorAccount | undefined;
+  accounts: ReadonlyMap<string, ConnectorAccount>;
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   /** Filled with every tool that can be called. */
   calls: Map<string, ConnectorCall>;
   waitingInputs: WaitingCallInputs;
 };
+
+const calledAccountOf = (
+  accounts: ReadonlyMap<string, ConnectorAccount>,
+  { name }: AnyServerTool,
+): ConnectorAccount =>
+  accounts.get(name) ??
+  panic("A connector's tool has no account it is called with");
 
 /** Each whole text of `value` that is one placeholder, as `replace` has it. */
 const mapWholePlaceholders = (
@@ -3315,8 +3335,25 @@ const prepareMcpServerToolsForThirdParty = async ({
   });
 };
 
+/** A call as the tool runtime runs it: it reports a failed one by the error
+ *  its execute function throws. */
+const throwingFailedCall =
+  (
+    answerOf: (
+      input: unknown,
+      context?: ToolExecutionContext,
+    ) => Promise<Result<unknown, Error>>,
+  ) =>
+  async (input: unknown, context?: ToolExecutionContext): Promise<unknown> => {
+    const answered = await answerOf(input, context);
+    if (Result.isError(answered)) {
+      throw answered.error;
+    }
+    return answered.value;
+  };
+
 const prepareMcpServerToolForThirdParty = async (
-  { accountOf, boundary, calls, waitingInputs }: ConnectorToolContext,
+  { accounts, boundary, calls, waitingInputs }: ConnectorToolContext,
   tool: AnyServerTool,
 ): Promise<Result<AnyServerTool, BoundaryRefusal>> => {
   reservePlaceholdersWithin(boundary, tool);
@@ -3346,9 +3383,7 @@ const prepareMcpServerToolForThirdParty = async (
     return Result.ok(prepared);
   }
 
-  const account =
-    accountOf(tool.name) ??
-    panic("A connector's tool has no account it is called with");
+  const account = calledAccountOf(accounts, tool);
   const call: ConnectorCall = {
     account,
     sentInput: async (input) =>
@@ -3367,8 +3402,9 @@ const prepareMcpServerToolForThirdParty = async (
     // A tool that asks runs only once its member allowed what they saw.
     const sent: Result<unknown, BoundaryRefusal | ChatToolError | SafeDbError> =
       prepared.needsApproval === true
-        ? await shownInputOf({
+        ? await answeredInputOf({
             account,
+            asked: { type: "anonymized" },
             toolCallId: context?.toolCallId,
             waitingInputs,
           })
@@ -3387,45 +3423,81 @@ const prepareMcpServerToolForThirdParty = async (
 
   return Result.ok({
     ...prepared,
-    execute: async (input, context?: ToolExecutionContext) => {
-      const answered = await answerOf(input, context);
-      // The tool runtime reports a failed call by the error its execute
-      // function throws.
-      if (Result.isError(answered)) {
-        throw answered.error;
-      }
-      return answered.value;
-    },
+    execute: throwingFailedCall(answerOf),
   });
 };
 
-/** The arguments an allowed call was shown to send. A call whose service or
- *  account changed since is not made; the model may make it again. */
-const shownInputOf = async ({
+/**
+ * The arguments an allowed call was shown to send, whatever mode it was asked
+ * in. One kept for another service or account, or given out before, is not
+ * made; the model may make the call again. Where nothing was kept, the member
+ * saw what the conversation shows, which only a raw run sends.
+ */
+const answeredInputOf = async ({
   account: { sourceKey },
+  asked,
   toolCallId,
   waitingInputs,
 }: {
   account: ConnectorAccount;
+  /** The mode the call runs in, raw with what the conversation shows. */
+  asked: { type: "anonymized" } | { type: "raw"; input: unknown };
   toolCallId: string | undefined;
   waitingInputs: WaitingCallInputs;
 }): Promise<Result<unknown, ChatToolError | SafeDbError>> => {
-  const shown =
+  const taken =
     toolCallId === undefined
-      ? Result.ok(null)
+      ? Result.ok({ type: "refused" } as const)
       : await waitingInputs.take({ sourceKey, toolCallId });
-  if (Result.isError(shown)) {
-    return Result.err(shown.error);
+  if (Result.isError(taken)) {
+    return Result.err(taken.error);
   }
-  return shown.value === null
-    ? Result.err(
-        new ChatToolError({
-          kind: "transient",
-          message:
-            "This call was not made: what it would send is no longer what the user allowed. Make the call again if it is still needed.",
-        }),
-      )
-    : Result.ok(shown.value.input);
+  if (taken.value.type === "kept") {
+    return Result.ok(taken.value.input);
+  }
+  if (taken.value.type === "none" && asked.type === "raw") {
+    return Result.ok(asked.input);
+  }
+  return Result.err(
+    new ChatToolError({
+      kind: "transient",
+      message:
+        "This call was not made: what it would send is no longer what the user allowed. Make the call again if it is still needed.",
+    }),
+  );
+};
+
+/** `tool` in a raw run: a call its member was asked about sends what they
+ *  were shown, and every other one its own arguments. */
+const withAnsweredInput = ({
+  account,
+  tool,
+  waitingInputs,
+}: {
+  account: ConnectorAccount;
+  tool: AnyServerTool;
+  waitingInputs: WaitingCallInputs;
+}): AnyServerTool => {
+  const { execute } = tool;
+  if (tool.needsApproval !== true || execute === undefined) {
+    return tool;
+  }
+  return {
+    ...tool,
+    execute: throwingFailedCall(async (input, context) => {
+      const sent = await answeredInputOf({
+        account,
+        asked: { type: "raw", input },
+        toolCallId: context?.toolCallId,
+        waitingInputs,
+      });
+      if (Result.isError(sent)) {
+        return Result.err(sent.error);
+      }
+      const output: unknown = await execute(sent.value, context);
+      return Result.ok(output);
+    }),
+  };
 };
 
 /** The texts of a result before and after its values got their names. */
@@ -3451,7 +3523,8 @@ const withNamedTexts = (
 /**
  * What a service returned under the names its result is sent with, in the
  * service's own spelling: a text that is one value as a whole, and the value a
- * name stands for where the text writes exactly that.
+ * name stands for where the text writes exactly that. A text the service only
+ * wrote like a placeholder got no name and is no value.
  */
 const returnedOrigins = ({
   account,
@@ -3465,6 +3538,9 @@ const returnedOrigins = ({
   texts: Iterable<NamedText>;
 }): ReturnedValues | undefined => {
   const origins = new Map<string, PlaceholderOrigin>();
+  const originalOf = (placeholder: string): string | undefined =>
+    boundary.redactionMap.get(placeholder) ??
+    boundary.historicalRedactionMap.get(placeholder);
   const add = (placeholder: string, value: string): void => {
     const parsed = parseIndexedPlaceholder(placeholder);
     if (
@@ -3484,14 +3560,14 @@ const returnedOrigins = ({
   };
   for (const { sent, source } of texts) {
     if (parseIndexedPlaceholder(sent) !== null) {
-      add(sent, source);
+      if (sent !== source && originalOf(sent) !== undefined) {
+        add(sent, source);
+      }
       continue;
     }
     const byValue = new Map<string, string>();
     for (const { 0: placeholder } of sent.matchAll(EVERY_INDEXED_PLACEHOLDER)) {
-      const original =
-        boundary.redactionMap.get(placeholder) ??
-        boundary.historicalRedactionMap.get(placeholder);
+      const original = originalOf(placeholder);
       if (original !== undefined) {
         byValue.set(original, placeholder);
       }

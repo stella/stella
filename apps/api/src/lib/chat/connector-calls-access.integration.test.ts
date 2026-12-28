@@ -89,9 +89,10 @@ const seedWaitingCall = async () => {
     userId: ids.userA1,
   });
   const turnId = createSafeId<"chatTurn">();
+  const execution = { executionId: Bun.randomUUIDv7(), id: turnId };
   await testDb.insert(chatTurns).values({
-    id: turnId,
-    // An accepted turn holds a lease until an owner claims it.
+    ...execution,
+    status: "running",
     leaseExpiresAt: sql`now() + interval '1 hour'`,
     threadId,
     organizationId: ids.orgA,
@@ -129,13 +130,17 @@ const seedWaitingCall = async () => {
     value: SENT.query,
   });
   const owner = scopedAs(ids.userA1);
-  const inputs = createWaitingCallInputs({ safeDb: owner, threadId, turnId });
+  const inputs = createWaitingCallInputs({
+    execution,
+    safeDb: owner,
+    threadId,
+  });
   (
     await inputs.replace([
       { input: SENT, sourceKey: "source", toolCallId: CALL },
     ])
   ).unwrap();
-  return { inputs, owner, threadId, turnId };
+  return { execution, inputs, owner, threadId, turnId };
 };
 
 const scopedDbAs = (userId: SafeId<"user">) =>
@@ -193,6 +198,7 @@ describe("what a waiting call to a connected service will send", () => {
           .update(chatTurns)
           .set({
             cancellationReason: "user-stop",
+            executionId: null,
             leaseExpiresAt: null,
             settledAt: sql`now()`,
             status: "cancelled",
@@ -230,12 +236,54 @@ describe("what a waiting call to a connected service will send", () => {
   test("is given out once, and to its own source only", async () => {
     const { inputs } = await seedWaitingCall();
     const other = await inputs.take({ sourceKey: "other", toolCallId: CALL });
-    expect(other.unwrap()).toBeNull();
+    expect(other.unwrap()).toEqual({ type: "refused" });
 
     const again = await seedWaitingCall();
     const call = { sourceKey: "source", toolCallId: CALL };
-    expect((await again.inputs.take(call)).unwrap()).toEqual({ input: SENT });
-    expect((await again.inputs.take(call)).unwrap()).toBeNull();
+    expect((await again.inputs.take(call)).unwrap()).toEqual({
+      type: "kept",
+      input: SENT,
+    });
+    // What went out is gone; that it did is known until the turn ends.
+    expect((await again.inputs.take(call)).unwrap()).toEqual({
+      type: "refused",
+    });
+    expect(
+      await fixture.testDb
+        .select({ inputJson: chatWaitingCallInputs.inputJson })
+        .from(chatWaitingCallInputs)
+        .where(eq(chatWaitingCallInputs.threadId, again.threadId)),
+    ).toEqual([{ inputJson: null }]);
+    expect(
+      (
+        await readWaitingCallInput(
+          again.owner,
+          callOf(again.threadId, fixture.ids.userA1),
+        )
+      ).unwrap(),
+    ).toBeNull();
+    expect(
+      (
+        await again.inputs.take({ sourceKey: "source", toolCallId: "other" })
+      ).unwrap(),
+    ).toEqual({ type: "none" });
+  });
+
+  test("is kept and given out only by the execution that runs the turn", async () => {
+    const { execution, owner, threadId } = await seedWaitingCall();
+    const former = createWaitingCallInputs({
+      execution: { ...execution, executionId: Bun.randomUUIDv7() },
+      safeDb: owner,
+      threadId,
+    });
+    const call = { sourceKey: "source", toolCallId: CALL };
+    expect((await former.replace([])).unwrap()).toBe("ended");
+    expect((await former.take(call)).unwrap()).toEqual({ type: "refused" });
+    expect(
+      (
+        await readWaitingCallInput(owner, callOf(threadId, fixture.ids.userA1))
+      ).unwrap(),
+    ).toEqual({ input: SENT });
   });
 
   test("has a bounded size", async () => {

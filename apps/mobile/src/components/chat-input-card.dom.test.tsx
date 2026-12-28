@@ -72,13 +72,14 @@ afterAll(async () => {
  *  fails while it answers `null`. */
 const showCard = async (
   toolName: string,
-  kept: () => ChatWaitingCallInput | null,
+  kept: () =>
+    ChatWaitingCallInput | null | Promise<ChatWaitingCallInput | null>,
 ) => {
   const asked: string[] = [];
   globalThis.fetch = Object.assign(
     async (request: RequestInfo | URL) => {
       asked.push(new URL(new Request(request).url).pathname);
-      const answer = kept();
+      const answer = await kept();
       return answer === null
         ? Response.json({}, { status: 500 })
         : Response.json(answer);
@@ -181,6 +182,27 @@ test("a connected service's call is allowed only once what it sends is read, and
   kept = { type: "none" };
   await pressButton(messages.chat.retry);
   expect(container.textContent).toContain(TYPED);
+  await pressButton(messages.chat.approvalAllowOnce);
+  expect(decided).toEqual([false, true]);
+});
+
+test("a connected service's call names itself and can be denied while what it sends loads", async () => {
+  const kept = Promise.withResolvers<ChatWaitingCallInput>();
+  const { button, container, decided, pressButton } = await showCard(
+    CONNECTOR_TOOL,
+    async () => await kept.promise,
+  );
+  expect(container.textContent).toContain(messages.chat.approvalTitle);
+  expect(container.textContent.toLowerCase()).toContain("search");
+  expect(container.textContent).not.toContain(TYPED);
+  expect(isDisabledControl(button(messages.chat.approvalAllowOnce))).toBe(true);
+  await pressButton(messages.chat.approvalDeny);
+  expect(decided).toEqual([false]);
+
+  await act(async () => {
+    kept.resolve({ type: "none" });
+    await kept.promise;
+  });
   await pressButton(messages.chat.approvalAllowOnce);
   expect(decided).toEqual([false, true]);
 });
