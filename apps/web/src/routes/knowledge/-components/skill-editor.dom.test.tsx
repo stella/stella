@@ -1210,7 +1210,7 @@ const stageLowerAccess = async () => {
   let held = Promise.withResolvers<Response>();
   const { client, requests } = mount({
     scope: "team",
-    accessList: () => held.promise,
+    accessList: async () => await held.promise,
   });
   const { queryKey } = skillAccessOptions({
     organizationId: user.activeOrganizationId,
