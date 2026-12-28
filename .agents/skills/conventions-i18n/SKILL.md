@@ -87,6 +87,12 @@ in `apps/web/src/i18n/TERMINOLOGY.md`.
 
 ## Terminology (glossary)
 
+Before adding a noun, check the glossary and existing screens and messages
+in each language. Use one term for one concept and distinct terms for
+different concepts so readers can rely on a familiar name. The glossary
+check covers recorded terms. Review new meanings across surfaces.
+[check: i18n:check] [review]
+
 Canonical legal/domain terms live in
 `apps/web/src/i18n/glossary.json` (the source of truth);
 `glossary-gen` renders them into the tables in `TERMINOLOGY.md`.
