@@ -32,6 +32,7 @@ import {
   spentOutputCeiling,
 } from "@/api/lib/chat/output-ceiling";
 import {
+  endsWithoutStopReason,
   recordedStopReasonOf,
   refuseTurnPausingRequest,
   unfinishedStopMessage,
@@ -159,14 +160,17 @@ type RunFinishReason = RunFinishedChunk["finishReason"];
  * answer ended, a tool call is a turn the engine continues, and a filtered
  * response is the provider's decision about the content, which spent usage
  * cannot overrule. Only a finish that says nothing about where the answer
- * ended (none reported, or a reason no table lists, which an answered step
- * also finishes as `stop`) is read as the ceiling that cut it.
+ * ended (none reported, or a reason no table lists, either of which may also
+ * finish as `stop`) is read as the ceiling that cut it.
  */
 const finishStandsAgainstCeiling = (chunk: RunFinishedChunk): boolean => {
   const reason: RunFinishReason = chunk.finishReason;
   switch (reason) {
     case "stop":
-      return recordedStopReasonOf(chunk) !== UNRECOGNIZED_STOP_REASON;
+      return (
+        !endsWithoutStopReason(chunk) &&
+        recordedStopReasonOf(chunk) !== UNRECOGNIZED_STOP_REASON
+      );
     case "tool_calls":
     case "length":
     case "content_filter":

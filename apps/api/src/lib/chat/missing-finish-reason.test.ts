@@ -119,9 +119,13 @@ const chatCompletions = (completionTokens: number) =>
   ]);
 
 /** The usage arrives after the text, on a chunk without choices. */
-const chatCompletionsWithUsageTail = (completionTokens: number) =>
+const chatCompletionsWithUsageTail = (
+  completionTokens: number,
+  beforeUsage: readonly Record<string, unknown>[] = [],
+) =>
   sse([
     chatCompletionsChunk(CHAT_COMPLETIONS_TEXT),
+    ...beforeUsage.map(chatCompletionsChunk),
     chatCompletionsChunk({
       choices: [],
       usage: chatCompletionsUsage(completionTokens),
@@ -429,6 +433,7 @@ const CASES = {
 const endOf = async (
   { factory, modelId, wire, host, answer }: MissingFinishCase,
   completionTokens: number,
+  ceiling: number | "unset" = CEILING,
 ) => {
   script.answer = () => answer(completionTokens);
   requestedHosts.length = 0;
@@ -438,7 +443,8 @@ const endOf = async (
     logger: resolveDebugOption(false),
     messages: [{ role: "user", content: "Summarize the lease." }],
     model: adapter.model,
-    modelOptions: { [OUTPUT_CEILING_OPTION[wire]]: CEILING },
+    modelOptions:
+      ceiling === "unset" ? {} : { [OUTPUT_CEILING_OPTION[wire]]: ceiling },
     runId: "missing-finish-run",
     threadId: "missing-finish-thread",
   })) {
@@ -498,20 +504,94 @@ describe("a provider stream that ends without a finish reason", () => {
       expectIncompleteStream(end, scenario, CEILING - 1);
     });
   }
+});
 
-  // The Chat Completions adapter takes a usage-only last chunk as the end of
-  // the answer and names the finish `stop` itself, which stands at any usage.
-  test("openai_compatible: a usage-only last chunk ends the answer", async () => {
-    for (const completionTokens of [CEILING, CEILING - 1]) {
-      const end = await endOf(
-        { ...CASES.openai_compatible, answer: chatCompletionsWithUsageTail },
-        completionTokens,
-      );
-      expect(end).toMatchObject({
+// The Chat Completions adapter takes a usage-only last chunk as the end of
+// the answer and names the finish itself, so only the usage can say that the
+// ceiling cut it.
+describe("an OpenAI-compatible answer that ends with a usage-only chunk", () => {
+  /** The end of the answer, with `beforeUsage` between text and usage. */
+  const tailEndOf = async ({
+    beforeUsage,
+    completionTokens,
+    ceiling,
+  }: {
+    beforeUsage?: readonly Record<string, unknown>[];
+    completionTokens: number;
+    ceiling: number | "unset";
+  }) =>
+    await endOf(
+      {
+        ...CASES.openai_compatible,
+        answer: (tokens) => chatCompletionsWithUsageTail(tokens, beforeUsage),
+      },
+      completionTokens,
+      ceiling,
+    );
+  const lastChoice = (values: Record<string, unknown>) => ({
+    choices: [{ index: 0, delta: {}, finish_reason: null, ...values }],
+  });
+
+  test("is cut off when the usage spent the ceiling", async () => {
+    expect(
+      await tailEndOf({ completionTokens: CEILING, ceiling: CEILING }),
+    ).toMatchObject({
+      type: EventType.RUN_FINISHED,
+      finishReason: "length",
+      usage: { completionTokens: CEILING },
+    });
+  });
+
+  test("is complete below the ceiling, and at any usage without one", async () => {
+    for (const { completionTokens, ceiling } of [
+      { completionTokens: CEILING - 1, ceiling: CEILING },
+      { completionTokens: CEILING, ceiling: "unset" },
+    ] as const) {
+      expect(await tailEndOf({ completionTokens, ceiling })).toMatchObject({
         type: EventType.RUN_FINISHED,
         finishReason: "stop",
         usage: { completionTokens },
       });
     }
+  });
+
+  test("is complete at the ceiling when the server named the stop", async () => {
+    expect(
+      await tailEndOf({
+        beforeUsage: [lastChoice({ finish_reason: "stop" })],
+        completionTokens: CEILING,
+        ceiling: CEILING,
+      }),
+    ).toMatchObject({
+      type: EventType.RUN_FINISHED,
+      finishReason: "stop",
+      metadata: { stopReason: "stop" },
+    });
+  });
+
+  test("stays a tool call at the ceiling", async () => {
+    expect(
+      await tailEndOf({
+        beforeUsage: [
+          lastChoice({
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call-1",
+                  type: "function",
+                  function: { name: "lookup", arguments: "{}" },
+                },
+              ],
+            },
+          }),
+        ],
+        completionTokens: CEILING,
+        ceiling: CEILING,
+      }),
+    ).toMatchObject({
+      type: EventType.RUN_FINISHED,
+      finishReason: "tool_calls",
+    });
   });
 });

@@ -209,6 +209,22 @@ export const PROVIDER_STOP_REASONS = {
   Readonly<Record<string, StopOutcome>>
 >;
 
+/**
+ * What a run that finished without a stop reason means. A Chat Completions
+ * server may leave the reason out and end with its usage, which completes the
+ * answer; a catalog provider always sends one, so its absence is an answer
+ * that stopped early.
+ */
+const WITHOUT_STOP_REASON = {
+  anthropic: "unfinished",
+  bedrock: "unfinished",
+  google: "unfinished",
+  mistral: "unfinished",
+  openai: "unfinished",
+  openrouter: "unfinished",
+  [CHAT_COMPLETIONS_STOP_REASONS]: "ended",
+} as const satisfies Record<StopReasonSource, StopOutcome>;
+
 /** The outcome of `reason` from `provider`: `null` is a stream that ended
  *  without one, and a reason the SDK does not know is `unrecognized`. */
 const stopOutcomeOf = (
@@ -216,7 +232,7 @@ const stopOutcomeOf = (
   reason: string | null,
 ): StopOutcome => {
   if (reason === null) {
-    return "unfinished";
+    return WITHOUT_STOP_REASON[provider];
   }
   const table: Readonly<Record<string, StopOutcome>> =
     PROVIDER_STOP_REASONS[provider];
@@ -408,6 +424,16 @@ const reportedStopReason = (
   return typeof reason === "string" ? reason : null;
 };
 
+/** Whether `chunk` ends a run whose provider sent no stop reason. */
+export const endsWithoutStopReason = (chunk: TerminalChunk): boolean =>
+  reportedStopReason(chunk) === null;
+
+/** `finish` marked as one its provider sent no stop reason for. */
+const withoutStopReason = (finish: RunFinishedChunk): RunFinishedChunk => ({
+  ...finish,
+  metadata: { ...finish.metadata, [PROVIDER_STOP_REASON_KEY]: null },
+});
+
 /** `chunk`'s metadata without the stop reason, or none if nothing is left. */
 const metadataWithoutStopReason = (
   chunk: TerminalChunk,
@@ -544,7 +570,8 @@ const writesVisibleOutput = (chunk: StreamChunk): boolean =>
 /**
  * Every terminal event that carries a provider stop reason, rewritten to
  * the outcome `provider`'s table gives it. A terminal event with no reason
- * (the adapter's own errors, a mock) passes through unchanged.
+ * (the adapter's own errors, a mock) passes through unchanged. A finish
+ * without a stop reason stays marked (`endsWithoutStopReason`).
  *
  * @yields Every chunk of the run, with each stop reason decided.
  */
@@ -598,7 +625,13 @@ export const withDecidedStopReasons = async function* (
       run,
       unfinishedCode,
     });
-    yield outcome === "unrecognized" || reason === null
+    if (reason === null) {
+      yield decided.type === EventType.RUN_FINISHED
+        ? withoutStopReason(decided)
+        : decided;
+      continue;
+    }
+    yield outcome === "unrecognized"
       ? decided
       : withRecordedStopReason(decided, reason);
   }

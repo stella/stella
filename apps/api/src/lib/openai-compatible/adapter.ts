@@ -2,7 +2,10 @@ import { EventType, validateJsonSchema } from "@tanstack/ai";
 import type { AnyTextAdapter, StreamChunk } from "@tanstack/ai";
 import { panic } from "better-result";
 
-import { PROVIDER_STOP_REASON_KEY } from "@/api/lib/chat/provider-stop-reasons";
+import {
+  endsWithoutStopReason,
+  PROVIDER_STOP_REASON_KEY,
+} from "@/api/lib/chat/provider-stop-reasons";
 import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
 import { withTextRecovery } from "@/api/lib/openai-compatible/stream-text-recovery";
 import type {
@@ -50,10 +53,11 @@ const RECOVERY_MODE_BY_REPLY_START = {
 >;
 
 /**
- * `chunks` with the server's finish reason on the run's end, where the
- * stream contract decides it by the Chat Completions table. The adapter
- * ends a run only on a Chat Completions finish reason; any other reason or
- * none ends it with its own error.
+ * `chunks` with the finish reason on the run's end, where the stream contract
+ * decides it by the Chat Completions table. The adapter ends a run on a Chat
+ * Completions finish reason, or on a usage-only chunk after none: that end
+ * keeps its `null`, because the finish it names is the adapter's own. Any
+ * other ending is its own error.
  *
  * @yields Every chunk, the run's end with its stop reason.
  */
@@ -66,7 +70,9 @@ const withReportedStopReason = async function* (
           ...chunk,
           metadata: {
             ...chunk.metadata,
-            [PROVIDER_STOP_REASON_KEY]: chunk.finishReason ?? null,
+            [PROVIDER_STOP_REASON_KEY]: endsWithoutStopReason(chunk)
+              ? null
+              : (chunk.finishReason ?? null),
           },
         }
       : chunk;
