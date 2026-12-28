@@ -282,11 +282,14 @@
         "description": "Tasutud ettemaksud, mille sama müüja on sellele kliendile väljastanud valuutas {currency}. Iga mahaarvamine arvab maha ettemaksul näidatud käibemaksu.",
         "exportUnsupported": "See vorming ei saa ettemaksude mahaarvamisi edasi anda. Ekspordi arve ISDOC- või UBL-vormingus või laadi alla PDF.",
         "none": "Mahaarvamiseks ei ole jäänud ühtegi tasutud ettemaksu.",
+        "overTotal": "Mahaarvamised ületavad arve kogusummat {amount} võrra.",
+        "projected": "Tasuda nende mahaarvamiste kinnitamisel: {amount}",
         "refused": "Ettemaksu mahaarvamine lükati tagasi. Kontrolli summasid ning arve müüjat ja valuutat.",
         "save": "Salvesta mahaarvamised",
         "skip": "Ära arvesta maha",
         "title": "Arvesta tasutud ettemaksud maha",
-        "tooMany": "Tasutud ettemakse on rohkem, kui see aken näitab."
+        "tooMany": "Tasutud ettemakse on rohkem, kui see aken näitab.",
+        "unlisted": "Salvestamine eemaldab olemasolevad mahaarvamised, mis selles loendis puuduvad."
       },
       "deleteDraftTitle": "Kas kustutada see arvemustand?",
       "dueDate": "Tähtaeg",
