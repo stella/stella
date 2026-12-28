@@ -26,7 +26,9 @@ export const measureGroupRow = async (container: Locator) => {
     );
     const needed = context.measureText(input.placeholder).width;
     const available =
-      input.clientWidth -
+      input.getBoundingClientRect().width -
+      Number.parseFloat(style.borderLeftWidth) -
+      Number.parseFloat(style.borderRightWidth) -
       Number.parseFloat(style.paddingLeft) -
       Number.parseFloat(style.paddingRight);
     const boxes = Array.from(

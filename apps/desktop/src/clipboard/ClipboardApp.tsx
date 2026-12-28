@@ -1248,12 +1248,17 @@ const ClipboardDialog = ({
         >
           <DialogPopup
             mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
-            className="bg-popover/92 max-w-none border-0 shadow-2xl backdrop-blur-3xl"
+            className="bg-popover/92 max-w-none border-0 shadow-2xl backdrop-blur-3xl has-[[role=alert]:not(:empty)]:mt-4"
             showCloseButton={false}
             viewportClassName="grid-rows-[1fr_auto_1fr]"
           >
             <DialogTitle className="sr-only">{t("createGroup")}</DialogTitle>
-            <DialogPanel className="px-1 pt-3 pb-6" scrollFade={false}>
+            {/* The extra alert line grows down from the row. The popup's
+             top margin keeps the row centred while the line is shown. */}
+            <DialogPanel
+              className="p-3 has-[[role=alert]:not(:empty)]:pb-7"
+              scrollFade={false}
+            >
               <NewGroupRow
                 groups={groups}
                 color={dialog.color}

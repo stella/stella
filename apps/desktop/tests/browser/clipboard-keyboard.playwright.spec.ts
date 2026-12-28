@@ -931,32 +931,27 @@ for (const {
         for (const width of [1100, 640]) {
           await page.setViewportSize({ width, height: 326 });
           const before = await measureGroupRow(dialog);
-          const first = await page
-            .locator("[data-clipboard-id]")
-            .first()
-            .boundingBox();
-          if (!first) {
-            throw new TypeError("First clip missing");
-          }
+          const panel = await dialog.boundingBox();
           const field = before.at(0);
           const action = before.at(-1);
-          if (!field || !action) {
+          if (!panel || !field || !action) {
             throw new TypeError("Group controls missing");
           }
-          const start =
-            language === "ar" ? width - first.x - first.width : first.x;
-          expect(
-            Math.abs(
-              (language === "ar" ? width - field.x - field.width : field.x) -
-                start,
-            ),
-          ).toBeLessThanOrEqual(2);
-          expect(
-            Math.abs(
-              (language === "ar" ? action.x : width - action.x - action.width) -
-                20,
-            ),
-          ).toBeLessThanOrEqual(1);
+          expect(panel.x).toBeCloseTo(16, 0);
+          expect(width - panel.x - panel.width).toBeCloseTo(16, 0);
+          const left = Math.min(field.x, action.x) - panel.x;
+          const right =
+            panel.x +
+            panel.width -
+            Math.max(field.x + field.width, action.x + action.width);
+          const top = field.y - panel.y;
+          const bottom = panel.y + panel.height - field.y - field.height;
+          for (const gap of [left, right, top, bottom]) {
+            expect(gap).toBeGreaterThanOrEqual(12);
+            expect(gap).toBeLessThanOrEqual(16);
+          }
+          expect(Math.abs(top - bottom)).toBeLessThanOrEqual(1);
+          expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
           await testInfo.attach(`group-empty-${String(width)}`, {
             body: await page.screenshot(),
             contentType: "image/png",
@@ -969,6 +964,22 @@ for (const {
           );
           await expect(submit).toBeDisabled();
           expect(await measureGroupRow(dialog)).toEqual(before);
+          const expanded = await dialog.boundingBox();
+          const alert = await dialog.getByRole("alert").boundingBox();
+          if (!expanded || !alert) {
+            throw new TypeError("Missing validation bounds");
+          }
+          expect(expanded).toMatchObject({
+            x: panel.x,
+            y: panel.y,
+            width: panel.width,
+          });
+          expect(expanded.height).toBeGreaterThan(panel.height);
+          expect(alert.y).toBeGreaterThanOrEqual(field.y + field.height);
+          expect(
+            expanded.y + expanded.height - alert.y - alert.height,
+          ).toBeGreaterThanOrEqual(12);
+          await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
           await testInfo.attach(`group-${String(width)}`, {
             contentType: "image/png",
             body: await page.screenshot(),
