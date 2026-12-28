@@ -35,6 +35,7 @@ export function GuidanceReaderPage() {
     guidanceDocumentOptions(guidanceId),
   );
   const publisherUrl = guidance.publisherUrl;
+  const kind = guidance.sourceKind ?? guidance.kind;
   return (
     <GuidanceReaderShell
       title={guidance.title}
@@ -56,7 +57,10 @@ export function GuidanceReaderPage() {
           )}
           <p className="text-muted-foreground text-sm">
             <bdi>
-              {[guidance.sourceKind ?? guidance.kind, guidance.reference]
+              {[
+                kind.charAt(0).toUpperCase() + kind.slice(1),
+                guidance.reference,
+              ]
                 .filter(Boolean)
                 .join(" ")}
             </bdi>

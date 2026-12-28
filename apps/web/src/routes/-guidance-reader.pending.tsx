@@ -21,7 +21,7 @@ export const GuidanceReaderShell = ({
   <article className="mx-auto flex w-full max-w-[740px] flex-col gap-5 px-4 py-6 wrap-anywhere sm:px-10 sm:py-10">
     <Heading
       level={1}
-      variant="display"
+      variant="reader"
       dir="auto"
       style={{ fontFamily: "var(--reader-body-font, serif)" }}
     >

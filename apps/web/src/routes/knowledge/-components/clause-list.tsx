@@ -20,6 +20,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
 import { SearchField } from "@stll/ui/search-field";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import { collectionEmptyReason } from "@/components/collection-empty.logic";
@@ -116,6 +117,7 @@ export const ClauseList = ({
   refreshing,
 }: ClauseListProps) => {
   const t = useTranslations();
+  const phone = useIsMobile();
   const canCreateClause = usePermissions({ clause: ["create"] });
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -251,7 +253,9 @@ export const ClauseList = ({
             clearLabel={t("common.clearSearch")}
             groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
             onValueChange={search.onType}
-            placeholder={t("clauses.searchPlaceholder")}
+            placeholder={
+              phone ? t("navigation.search") : t("clauses.searchPlaceholder")
+            }
             ref={searchFieldRef}
             size="sm"
             value={search.typed}

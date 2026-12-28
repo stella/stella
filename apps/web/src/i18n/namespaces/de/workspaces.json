@@ -1688,7 +1688,7 @@
           "exportAgain": "Exportieren Sie ihn erneut aus der Akte.",
           "failed": "Der Bericht konnte nicht erstellt werden",
           "gone": "Dieser Bericht ist nicht mehr verfügbar",
-          "matterReport": "Mandatsbericht",
+          "matterReport": "Bericht zur Akte",
           "preparing": "Ihr Bericht wird vorbereitet",
           "preparingDetail": "Sie können diese Seite verlassen. Der Bericht wird im Hintergrund erstellt.",
           "title": "Berichtsexport"

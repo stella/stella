@@ -11,11 +11,14 @@ import { GuidanceReaderPending } from "./-guidance-reader.pending";
 
 export const Route = createFileRoute("/_protected/guidance/$guidanceId")({
   staticData: {
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "guidance.title",
-      to: "/guidance/$guidanceId",
-    }),
+    presentation: routePresentation(
+      {
+        type: "label",
+        labelKey: "guidance.title",
+        to: "/guidance/$guidanceId",
+      },
+      { type: "label", labelKey: "common.legalDatabase", to: "/law/cases" },
+    ),
   },
   // An id that is not a served document lands on the shared not-found page.
   loader: async ({ context, params }) =>

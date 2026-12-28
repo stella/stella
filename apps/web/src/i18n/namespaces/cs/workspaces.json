@@ -1688,7 +1688,7 @@
           "exportAgain": "Exportujte ji ze spisu znovu.",
           "failed": "Zprávu se nepodařilo vytvořit",
           "gone": "Tato zpráva už není k dispozici",
-          "matterReport": "Zpráva o případu",
+          "matterReport": "Zpráva ke spisu",
           "preparing": "Připravuje se zpráva",
           "preparingDetail": "Stránku můžete opustit. Zpráva se vytváří na pozadí.",
           "title": "Export zprávy"

@@ -60,7 +60,7 @@ const mount = (data: SheetRows, selected?: number) =>
     </IntlProvider>,
   );
 
-test("row controls keep keyboard focus across sparse rows and omit hidden columns", () => {
+test("row controls keep keyboard focus across sparse rows and omit hidden columns", async () => {
   mount(sheet);
   expect(screen.getByText("Client 4")).toBeTruthy();
   expect(screen.queryByText("Hidden column")).toBeNull();
@@ -68,7 +68,9 @@ test("row controls keep keyboard focus across sparse rows and omit hidden column
   expect(screen.getByText("AA")).toBeTruthy();
   expect(screen.getByText("=10+20")).toBeTruthy();
   const next = screen.getByRole("button", { name: messages.common.next });
-  act(() => next.focus());
+  await act(async () => {
+    next.focus();
+  });
   fireEvent.click(next);
   expect(screen.getByText("Client 8")).toBeTruthy();
   expect(document.activeElement === next).toBe(true);

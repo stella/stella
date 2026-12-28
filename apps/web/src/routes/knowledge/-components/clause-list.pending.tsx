@@ -111,7 +111,12 @@ export const ClauseListPending = ({ canCreate }: { canCreate: boolean }) => (
         className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
         size="sm"
       >
-        <PendingText barClassName="w-32" id="clauses.searchPlaceholder" />
+        <span className="sm:hidden">
+          <PendingText barClassName="w-12" id="navigation.search" />
+        </span>
+        <span className="hidden sm:inline">
+          <PendingText barClassName="w-32" id="clauses.searchPlaceholder" />
+        </span>
       </SearchFieldFace>
     }
   >

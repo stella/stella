@@ -176,15 +176,16 @@ does and sets the size, and `level` sets its place in the outline. The
 `heading-owner` lint rejects a heading styled by hand. Documents, legal
 readers and email show their own headings.
 
-| Variant   | Use                                                  | Look        |
-| --------- | ---------------------------------------------------- | ----------- |
-| `display` | The one line of a screen that opens or closes a flow | 30px light  |
-| `title`   | The one line any other screen is about               | 24px light  |
-| `section` | A group of content                                   | 16px medium |
-| `label`   | A card, a row group, a page's name in its top bar    | 14px medium |
-| `note`    | A group in a menu or a dense panel                   | 12px medium |
+| Variant   | Use                                                  | Look                                           |
+| --------- | ---------------------------------------------------- | ---------------------------------------------- |
+| `display` | The one line of a screen that opens or closes a flow | 30px light                                     |
+| `reader`  | The document title in a legal reader                 | 30px regular on phones, 36px on larger screens |
+| `title`   | The one line any other screen is about               | 24px light                                     |
+| `section` | A group of content                                   | 16px medium                                    |
+| `label`   | A card, a row group, a page's name in its top bar    | 14px medium                                    |
+| `note`    | A group in a menu or a dense panel                   | 12px medium                                    |
 
-At most one `display` or `title` leads a screen. Hierarchy comes from size
+At most one `display`, `reader` or `title` leads a screen. Hierarchy comes from size
 and space: no heading is bold, uppercase or coloured.
 
 Two tokens extend the scale downwards for badges, counts, and
@@ -456,7 +457,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `FormFace` `role`: `search`
 - `FrameTitle`, `ListGroupTitle`, `SettingsSection` `tone`: `default`, `destructive`
 - `Heading` `tone`: `default`, `muted`
-- `Heading` `variant`: `display`, `label`, `note`, `section`, `title`
+- `Heading` `variant`: `display`, `label`, `note`, `reader`, `section`, `title`
 - `HighlightedTextarea` `dir`: `ltr`, `rtl`
 - `InlineDropIndicator` `position`: `after`, `before`
 - `InputGroupAddon` `align`: `block-end`, `block-start`, `inline-end`, `inline-start`

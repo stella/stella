@@ -330,10 +330,24 @@ test("the organization's letterhead refuses a file over the limit and stays in r
   );
   await (await row()).findByText(messages.styleSets.defaultBadge);
   const replace = (await row()).getByRole("button", {
-    name: messages.common.letterhead.replace,
+    name: messages.common.actions,
   });
+  expect(
+    (await row()).queryByText(messages.common.letterhead.description),
+  ).toBeNull();
   await waitFor(() => expect(isDisabledControl(replace)).toBe(false));
-  fireEvent.click(replace);
+  fireEvent.keyDown(replace, { key: "ArrowDown", code: "ArrowDown" });
+  await screen.findByRole("menuitem", { name: messages.common.remove });
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: messages.common.letterhead.replace,
+    }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByText(messages.common.letterhead.description);
+  fireEvent.click(
+    dialog.getByRole("button", { name: messages.common.chooseFile }),
+  );
   const picker = document.querySelector('input[type="file"]');
   ok(picker instanceof HTMLInputElement);
   const file = new File(["fixture"], "head.docx", { type: DOCX_MIME_TYPE });
