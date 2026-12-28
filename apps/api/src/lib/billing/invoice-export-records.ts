@@ -195,7 +195,7 @@ export const loadInvoiceExport = async (
       RAW: (table) => {
         if ("workspaceId" in scope) {
           return invoiceIds === undefined
-            ? invoiceTouchesMatter(table, scope.workspaceId)
+            ? invoiceTouchesMatter(table, scope)
             : invoiceInMatter(table, scope.workspaceId);
         }
         const { first, last, basis } = scope.period;
