@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           # Both main archives match the frozen inputs of this revision.
-          ref: 8779434589f8f16c104c9f3242423fb8c173a1ad
+          ref: 41ce8225c7a4d1e13ec3b51aa965117675599e93
           persist-credentials: false
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
