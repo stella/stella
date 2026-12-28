@@ -815,7 +815,7 @@ const useClauseDetails = ({
   return {
     detailsOpen,
     summary: (
-      <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-1 text-xs">
+      <div className="text-muted-foreground mt-2 flex flex-wrap items-baseline gap-1 text-xs">
         {t("common.versionLabel", {
           version: format.number(detail.currentVersion),
         })}
@@ -1583,10 +1583,10 @@ const VariantRow = ({
           })}
         />
       )}
-      <span className="text-muted-foreground w-7 shrink-0 text-center text-xs tabular-nums">
+      <span className="text-muted-foreground w-7 shrink-0 self-baseline text-center text-xs tabular-nums">
         #{format.number(index + 1)}
       </span>
-      <div className="min-w-0 flex-1 space-y-2 wrap-anywhere">
+      <div className="min-w-0 flex-1 space-y-2 self-baseline wrap-anywhere">
         <span className="font-semibold" dir="auto">
           {variant.label}
         </span>
