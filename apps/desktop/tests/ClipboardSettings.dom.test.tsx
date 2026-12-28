@@ -246,13 +246,15 @@ test.each(["saved", "refused", "second refused"] as const)(
     let stored = { ...STORED, groups: [first, second] };
     const sent: unknown[] = [];
     mockIPC(
-      (command, args) => {
+      async (command, args) => {
         if (command === "clipboard_get_settings") {
           return stored;
         }
         if (command === "clipboard_move_group") {
           sent.push(args);
-          return sent.length === 1 ? firstSave.promise : secondSave.promise;
+          return await (sent.length === 1
+            ? firstSave.promise
+            : secondSave.promise);
         }
         return null;
       },

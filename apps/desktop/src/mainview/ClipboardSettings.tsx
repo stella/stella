@@ -686,7 +686,11 @@ const ClipboardGroupRow = ({
   };
   return (
     <EntityActions actions={actions} label={actionsLabel}>
-      <ListItem data-clipboard-settings-group-id={group.id} ref={rowRef}>
+      <ListItem
+        className="[&>button]:size-8"
+        data-clipboard-settings-group-id={group.id}
+        ref={rowRef}
+      >
         <ReorderHandle
           rowRef={rowRef}
           itemId={group.id}
