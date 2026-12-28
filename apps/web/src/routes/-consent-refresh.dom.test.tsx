@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import { ORGANIZATION_SIGN_IN_HEADER } from "@stll/api-contract/sso-entry";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { deferred } from "@stll/test-kit";
 
@@ -267,6 +268,38 @@ const answerable = async (options: Parameters<typeof serveConsent>[1]) => {
 };
 
 const { canChange, canUse, switchesStartOff } = messages.consent;
+
+test("account permissions alone require another sign-in carrying the signed request", async () => {
+  const open = spyOn(window, "open").mockReturnValue(null);
+  try {
+    serveConsent(() => Response.json(null), {
+      organizations: () =>
+        Response.json(
+          [{ id: "org_1", name: "First organization", slug: "first" }],
+          {
+            headers: { [ORGANIZATION_SIGN_IN_HEADER]: "company" },
+          },
+        ),
+    });
+    const address = consentAddress("openid stella:organization_create");
+    const { ui } = await openConsent(address, { organizations: "asked" });
+    const again = await ui.findByRole("button", {
+      name: messages.auth.sso.signInAnotherWay,
+    });
+    expect(
+      isDisabledControl(
+        await ui.findByRole("button", { name: messages.consent.allow }),
+      ),
+    ).toBe(true);
+    fireEvent.click(again);
+    expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+      `/auth?reauth=1${address.slice(address.indexOf("#"))}`,
+      "_blank",
+    ]);
+  } finally {
+    open.mockRestore();
+  }
+});
 
 test("a verified app starts with everything on, and what is switched off is not granted", async () => {
   const notice = spyOn(stellaToast, "add").mockImplementation(() => "notice");

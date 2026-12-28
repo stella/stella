@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -26,6 +26,7 @@ import { Field, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 
+import { OrganizationSignInNotice } from "@/components/auth/organization-sign-in-notice";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useSingleFlight } from "@/hooks/use-single-flight";
@@ -37,10 +38,14 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { transformUnknownError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
+import { openAnotherSignIn } from "@/lib/errors/session-expired";
 import {
   getOrganizationCreationOwner,
   organizationCreationView,
 } from "@/lib/organization/creation-state";
+import { organizationListOptions } from "@/lib/organization/queries";
+import { queryView } from "@/lib/query-view.logic";
+import { createdOrganizationDestination } from "@/lib/redirect";
 import { toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
 
@@ -59,6 +64,13 @@ export const CreateOrganizationDialog = ({
   const owner = getOrganizationCreationOwner(queryClient, toSafeId(userId));
   const state = useStore(owner.state);
   const view = organizationCreationView(state);
+  const memberships = queryView(useQuery(organizationListOptions(userId)));
+  const throughCompany =
+    memberships.type === "items" &&
+    memberships.items.some((org) => org.signIn === "company");
+  const openLabel = throughCompany
+    ? t("auth.sso.signInAnotherWay")
+    : t("organization.switchOrganization");
   const analytics = useAnalytics();
   const singleFlight = useSingleFlight();
   const create = useCapabilityMutation({
@@ -213,6 +225,14 @@ export const CreateOrganizationDialog = ({
                 detached(
                   singleFlight.runSettled((onSettled) => {
                     if (view.organization !== null) {
+                      if (throughCompany) {
+                        openAnotherSignIn(
+                          createdOrganizationDestination(
+                            view.organization.organizationId,
+                          ),
+                        );
+                        return;
+                      }
                       const organization = owner.beginSwitch();
                       if (organization === null) {
                         onSettled();
@@ -246,7 +266,13 @@ export const CreateOrganizationDialog = ({
                     disabled={!view.editable}
                   />
                 </Field>
-                {view.organization !== null && (
+                {view.organization !== null && throughCompany && (
+                  <OrganizationSignInNotice
+                    organization={view.organization.name}
+                    purpose="created"
+                  />
+                )}
+                {view.organization !== null && !throughCompany && (
                   <p className="text-muted-foreground text-sm" role="status">
                     {t.rich("organization.createdSwitchPrompt", {
                       bdi: (chunks) => <BidiText>{chunks}</BidiText>,
@@ -302,7 +328,7 @@ export const CreateOrganizationDialog = ({
                 >
                   {view.organization === null
                     ? t("auth.createOrganizationButton")
-                    : t("organization.switchOrganization")}
+                    : openLabel}
                 </Button>
               </DialogFooter>
             </Form>

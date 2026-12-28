@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import {
   API_VALIDATION_ERROR_CODE,
@@ -188,6 +188,13 @@ globalThis.fetch = Object.assign(
       }
       return response;
     }
+    if (path.endsWith("/auth/capabilities")) {
+      return Response.json({
+        emailOtp: true,
+        localPassword: false,
+        social: { google: false, microsoft: false, apple: false },
+      });
+    }
     if (path.endsWith("/organization/get-active-member-role")) {
       return Response.json({ role: "owner" });
     }
@@ -243,12 +250,14 @@ const DialogHost = () => {
 };
 
 type RenderCreationSurfaceOptions = {
+  signIn?: "company";
   locale?: "en" | "ar";
   surface?: "dialog" | "sidebar";
   queryClient?: InstanceType<typeof QueryClient>;
 };
 
 const renderCreationSurface = async ({
+  signIn,
   locale = "en",
   surface = "dialog",
   queryClient = new QueryClient({
@@ -265,6 +274,7 @@ const renderCreationSurface = async ({
   queryClient.setQueryData(organizationListOptions(USER_ID).queryKey, [
     {
       id: ORIGINAL_ORGANIZATION_ID,
+      ...(signIn ? { signIn } : {}),
       name: "Original firm",
       slug: "original-firm",
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -535,6 +545,33 @@ test("a refused creation stays open and can be retried without switching", async
   createOrganization(messages);
   await expectCreated(messages);
   expect(switchRequests()).toHaveLength(0);
+});
+
+test("company creation leaves the current organization open and carries the new one through sign-in", async () => {
+  const open = spyOn(window, "open").mockReturnValue(null);
+  try {
+    const { messages, openDialog } = await renderCreationSurface({
+      signIn: "company",
+    });
+    await openDialog();
+    fillName(messages);
+    createOrganization(messages);
+    expect(await screen.findByText(/You created .*\./u)).toBeTruthy();
+    expect(
+      await screen.findByText(/To open .*sign in with your email/u),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: en.auth.sso.signInAnotherWay }),
+    );
+    expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+      `/auth?reauth=1&redirectTo=${encodeURIComponent(`/?openOrganization=${ORGANIZATION_ID}`)}`,
+      "_blank",
+    ]);
+    expect(switchRequests()).toHaveLength(0);
+    expect(serverReceipts.size).toBe(1);
+  } finally {
+    open.mockRestore();
+  }
 });
 
 test("a refused explicit switch can be retried without creating again", async () => {

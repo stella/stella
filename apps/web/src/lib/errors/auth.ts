@@ -106,7 +106,7 @@ const ORGANIZATION_ERROR_KEYS = {
 
 const AUTH_ERROR_KEYS = {
   ...ORGANIZATION_ERROR_KEYS,
-  [ORGANIZATION_SIGN_IN_REQUIRED_CODE]: "session.sso.ended",
+  [ORGANIZATION_SIGN_IN_REQUIRED_CODE]: "session.sso.different",
   DISPOSABLE_EMAIL_NOT_ALLOWED: "errors.apiCodes.disposableEmailNotAllowed",
   [SSO_SIGN_IN_METHOD_REQUIRED_CODE]: "errors.apiCodes.ssoSignInMethodRequired",
 } as const satisfies Record<string, TranslationKey>;

@@ -906,7 +906,7 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.skillResourceLinksTooLarge",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
   [SSO_SIGN_IN_REQUIRED_CODE]: "session.sso.signInRequiredDescription",
-  [ORGANIZATION_SIGN_IN_REQUIRED_CODE]: "session.sso.ended",
+  [ORGANIZATION_SIGN_IN_REQUIRED_CODE]: "session.sso.different",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
   [API_VERSION_CONFLICT_ERROR_CODE]: "errors.apiCodes.versionConflict",

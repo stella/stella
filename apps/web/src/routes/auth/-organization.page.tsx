@@ -76,7 +76,11 @@ import { organizationLogoSrc } from "@/lib/organization/logo";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { getOrganizationSchema } from "@/lib/organization/utils";
 import { queryView } from "@/lib/query-view.logic";
-import { destinationNavigation, onboardingNavigation } from "@/lib/redirect";
+import {
+  destinationNavigation,
+  onboardingNavigation,
+  requestedOrganization,
+} from "@/lib/redirect";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
 import {
@@ -155,7 +159,9 @@ const OrganizationFlow = ({ hydrated }: { hydrated: boolean }) => {
     return (
       <OrganizationPageShell>
         <p>{t("session.sso.ended")}</p>
-        <Button onClick={() => openAnotherSignIn(redirectTo ?? "/")}>
+        <Button
+          onClick={() => openAnotherSignIn(redirectTo ?? "/", signedOauthQuery)}
+        >
           {t("auth.sso.signInAnotherWay")}
         </Button>
       </OrganizationPageShell>
@@ -277,6 +283,8 @@ const OrganizationList = ({
 }: OrganizationListProps) => {
   const t = useTranslations();
   const redirectTo = routeApi.useSearch({ select: (s) => s.redirectTo ?? "/" });
+  const requested = requestedOrganization(redirectTo);
+  const created = organizations.find((org) => org.id === requested);
   const analytics = useAnalytics();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -296,7 +304,7 @@ const OrganizationList = ({
           isOauthPostLogin,
           navigate,
           queryClient,
-          redirectTo,
+          redirectTo: requested ? "/" : redirectTo,
           status: "selected",
         });
         if (refreshed.isErr()) {
@@ -315,7 +323,9 @@ const OrganizationList = ({
   // Auto-select when there is only one organization, unless the client asked
   // for account selection.
   const singleOrg =
-    organizations.length === 1 && !isAccountSelection ? organizations[0] : null;
+    organizations.length === 1 && !isAccountSelection && !requested
+      ? organizations[0]
+      : null;
   const autoSelected = useRef(false);
   useExternalSyncEffect(() => {
     if (singleOrg && !autoSelected.current && !isSelectPending) {
@@ -335,8 +345,10 @@ const OrganizationList = ({
       account={<SignedInAccount />}
       switchAccount={<SwitchAccount disabled={isSelectPending} />}
     >
-      {organizations.map((org) => {
+      {/* A link may suggest a membership. Only the member can switch to it. */}
+      {(created ? [created] : organizations).map((org) => {
         const logo = organizationLogoSrc(org.logo);
+        const surface = created ? "chosen" : "plain";
         return (
           <ListItem
             key={org.id}
@@ -348,7 +360,7 @@ const OrganizationList = ({
                 variant="plain"
               />
             }
-            surface={isSelectPending ? "unavailable" : "plain"}
+            surface={isSelectPending ? "unavailable" : surface}
           >
             <Avatar aria-hidden="true" className="size-8">
               {logo ? <AvatarImage alt="" src={logo} /> : null}

@@ -9,7 +9,10 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { visitCursorPages } from "@/lib/infinite-query";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
-import { organizationQueryRoot } from "@/lib/resource-query-roots.logic";
+import {
+  organizationListKey,
+  organizationQueryRoot,
+} from "@/lib/resource-query-roots.logic";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const ORGANIZATION_KEY_ROOT = organizationQueryRoot();
@@ -22,14 +25,14 @@ export const organizationKeys = {
     ...organizationKeys.all,
     organizationId,
   ],
-  list: (userId: string) => [...organizationKeys.root, "list", userId],
+  list: organizationListKey,
 };
 
-/** Every organization the signed-in user belongs to.
+/** Every organization the current session can open.
  *
  * Single source for both the sidebar's active-organization label and its
- * organization switcher: `organization/list` returns the whole membership
- * list, so keying it per organization would issue one identical request per
+ * organization switcher. The session cache guard refreshes this list when
+ * the same user signs in again. Keying it per organization would issue one request per
  * consumer and blow the per-route network baseline. Consumers narrow to the
  * active organization client-side. */
 export const organizationListOptions = (userId: string) =>

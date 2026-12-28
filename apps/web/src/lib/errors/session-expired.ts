@@ -4,6 +4,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { getCoreTranslator } from "@/i18n/translator";
 import { APIError, isSessionRefusal } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
+import { getOauthHashFragment } from "@/lib/oauth-provider";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { isAuthFlowPathname, normalizeRedirectTo } from "@/lib/redirect";
 
@@ -25,7 +26,14 @@ export const expectSession = (expected: boolean): void => {
 const isSessionRejection = (error: unknown): boolean =>
   (APIError.is(error) || AuthClientError.is(error)) && isSessionRefusal(error);
 
-export const openAnotherSignIn = (redirectTo: string) => {
+export const openAnotherSignIn = (
+  redirectTo: string,
+  signedQuery?: string | null,
+) => {
+  if (signedQuery) {
+    openIsolatedWindow(`/auth?reauth=1#${getOauthHashFragment(signedQuery)}`);
+    return;
+  }
   openIsolatedWindow(
     `/auth?reauth=1&redirectTo=${encodeURIComponent(normalizeRedirectTo(redirectTo))}`,
   );
@@ -61,7 +69,9 @@ export const notifySessionExpired = (error: unknown): boolean => {
   const t = getCoreTranslator();
   stellaToast.add({
     id: SESSION_EXPIRED_TOAST_ID,
-    title: needsAnotherSignIn ? t("session.sso.ended") : t("session.expired"),
+    title: needsAnotherSignIn
+      ? t("session.sso.different")
+      : t("session.expired"),
     description: t("session.expiredDescription"),
     type: "warning",
     timeout: 0,

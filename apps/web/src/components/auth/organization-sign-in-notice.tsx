@@ -15,7 +15,7 @@ export const OrganizationSignInNotice = ({
   purpose,
 }: {
   organization: string;
-  purpose: "open" | "connect";
+  purpose: "open" | "connect" | "created" | "limited";
 }) => {
   const t = useTranslations();
   const capabilities = queryView(useQuery(authCapabilitiesOptions));
@@ -40,7 +40,9 @@ export const OrganizationSignInNotice = ({
         return t("session.sso.emailMethod");
       case "password":
         return t("session.sso.passwordMethod");
-      default:
+      case "google":
+      case "apple":
+      case "microsoft":
         return t("session.sso.providerMethod", {
           provider: socialProviderName(option),
         });
@@ -48,10 +50,20 @@ export const OrganizationSignInNotice = ({
   };
   const method = methodName();
   const name = { organization: `\u2068${organization}\u2069` };
-  if (purpose === "connect") {
+  if (purpose === "created") {
+    return (
+      <div className="text-muted-foreground text-sm" role="status">
+        <p>{t("session.sso.created", name)}</p>
+        {method !== null && (
+          <p>{t("session.sso.openCreated", { ...name, method })}</p>
+        )}
+      </div>
+    );
+  }
+  if (purpose === "connect" || purpose === "limited") {
     return (
       <p className="text-muted-foreground text-sm">
-        {method === null
+        {method === null || purpose === "limited"
           ? t("session.sso.appOnly", name)
           : t("session.sso.appAccess", { ...name, method })}
       </p>

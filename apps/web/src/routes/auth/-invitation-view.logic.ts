@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { ORGANIZATION_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
 import { isOrganizationRoleName } from "@stll/permissions/role-grants";
 
 import { toAuthClientError } from "@/lib/errors/auth";
@@ -8,8 +9,12 @@ import { readQueryResult } from "@/lib/errors/query-result";
 const HTTP_NOT_FOUND = 404;
 const INVITATION_NOT_FOUND_CODE = "INVITATION_NOT_FOUND";
 
-/** The two answers where the next step is signing in differently. */
+/** The answers where the next step is signing in differently. */
 export const INVITATION_REFUSALS = {
+  [ORGANIZATION_SIGN_IN_REQUIRED_CODE]: {
+    title: "session.sso.different",
+    nextStep: "session.sso.invitation",
+  },
   EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION: {
     title: "auth.invitation.unverifiedTitle",
     nextStep: "auth.invitation.verifyEmailHint",

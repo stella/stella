@@ -44,6 +44,7 @@ import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { transformUnknownError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
+import { openAnotherSignIn } from "@/lib/errors/session-expired";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import {
   getOauthRedirectUrl,
@@ -224,7 +225,14 @@ const permissionsForSignIn = (
   return {
     scopes: requested.filter((permission) => !isAccountScope(permission)),
     notice: (
-      <OrganizationSignInNotice purpose="connect" organization={active.name} />
+      <OrganizationSignInNotice
+        purpose={
+          requested.includes("stella:organization_create")
+            ? "connect"
+            : "limited"
+        }
+        organization={active.name}
+      />
     ),
   };
 };
@@ -296,6 +304,7 @@ const ConsentRequest = ({
     (organization) => organization.id === activeOrganizationId,
   );
   const { scopes, notice } = permissionsForSignIn(active, scope);
+  const needsAnotherSignIn = notice !== null && !reachesStella(scopes);
   const { keptScopes, nothingOn, switches } = useConsentSwitches({
     info: clientQuery.data,
     organizationId: activeOrganizationId,
@@ -432,7 +441,7 @@ const ConsentRequest = ({
             clientInfoLoaded:
               clientQuery.data !== undefined && clientQuery.data !== null,
             aiClientRefused,
-            nothingOn,
+            nothingOn: nothingOn || needsAnotherSignIn,
             session: sessionView,
           })}
           hasError={hasError}
@@ -487,7 +496,13 @@ const ConsentRequest = ({
         organizationName={organizationName}
         organizations={organizations}
       />
-      {notice}
+      {needsAnotherSignIn ? (
+        <Button onClick={() => openAnotherSignIn("/", bridgedQuery)}>
+          {t("auth.sso.signInAnotherWay")}
+        </Button>
+      ) : (
+        notice
+      )}
       <ConsentPermissions
         scopes={scopes}
         switches={switches && { ...switches, disabled: isPending }}
