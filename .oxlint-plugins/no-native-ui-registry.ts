@@ -254,6 +254,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "dialog focus context provider; native dialogs are the dialog rule's",
   ),
   "directional-icon": noNative("mirrors an icon under a right-to-left UI"),
+  "disabled-control": notComponent("a disabled-state check for DOM tests"),
   "dotted-detail": noNative(
     "words whose dotted rule opens a small card; its trigger is the popover's",
   ),
