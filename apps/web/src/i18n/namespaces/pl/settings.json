@@ -719,6 +719,8 @@
       "yourFirm": "Twoja kancelaria"
     },
     "organization": {
+      "accessSummary": "Twój dostęp",
+      "activityLog": "Dziennik aktywności",
       "aiClientsAllMembers": "Wszyscy członkowie",
       "aiClientsAllMembersHint": "Członkowie, którym zezwolisz w kolumnie Asystenci AI w tabeli powyżej, zachowają połączenia po ograniczeniu dostępu.",
       "aiClientsAllMembersMenuHint": "W menu … danej osoby na liście powyżej wybierz „Może łączyć się z asystentami AI”. Po ograniczeniu dostępu wybrane osoby zachowają połączenia.",
@@ -758,6 +760,7 @@
         "termAddedToast": "„{value}” będzie teraz zawsze anonimizowane dla całego zespołu.",
         "title": "Anonimizacja"
       },
+      "archiveSummary": "Dziennik też zostanie usunięty. Najpierw pobierz eksport w ciągu godziny.",
       "auditLogs": "Rejestr aktywności",
       "auditLogsActionCreate": "Utwórz",
       "auditLogsActionDelete": "Usuń",
@@ -1034,8 +1037,9 @@
         "description": "Wiadomości wysłane z tych skrzynek są zapisywane jako wychodzące, a wysłane do nich jako przychodzące. Zmiany dotyczą też wiadomości już zapisanych.",
         "invalid": "Identyfikator skrzynki danych ma siedem liter lub cyfr.",
         "remove": "Usuń skrzynkę danych {address}",
-        "title": "Skrzynki danych organizacji"
+        "title": "Skrzynki danych"
       },
+      "deleteSummary": "Trwale usuwa wszystkie dane kancelarii.",
       "desktopAIActions": {
         "adminOnly": "Tylko administrator organizacji może zmienić to ustawienie.",
         "description": "Działania AI są wykonywane na podłączonym komputerze członka, gdy może je przejąć, w ramach zalogowanej na nim subskrypcji Codex lub Claude Code, a w przeciwnym razie w chmurze aplikacji stella. Obejmuje to także czaty, które członek uruchamia na swoim komputerze. Na komputerze to, czego potrzebuje działanie, jest wysyłane do tego dostawcy na warunkach subskrypcji członka, a nie aplikacji stella. Wyłącz tę opcję, aby żadne działanie AI, także czat, nie było wykonywane na komputerach członków.",
@@ -1097,6 +1101,7 @@
         "reorder": "Zmień kolejność typu dokumentu",
         "title": "Typy dokumentów"
       },
+      "handleAndId": "Krótka nazwa i ID",
       "knowhowGroupNameTaken": "Grupa o tej nazwie już istnieje.",
       "knowhowGroups": "Grupy wymiany wiedzy",
       "knowhowGroupsEmpty": "Nie ma jeszcze żadnych grup.",
@@ -1108,6 +1113,9 @@
         "unavailable": "Dodaj własny klucz AI swojej organizacji albo zezwól na działania AI na komputerach członków.",
         "usedUpToday": "Dzisiejsze {limit} sugestii zostało wykorzystane. Kolejne pojawią się jutro."
       },
+      "leaveOnly": "Opuść organizację",
+      "leaveOrDelete": "Opuść lub usuń organizację",
+      "leaveSummary": "Utracisz dostęp do danych kancelarii, a Twoje otwarte zadania pozostaną bez przypisanej osoby.",
       "legalPractice": "Praktyka prawna",
       "localRuns": {
         "description": "Najwięcej, ile czat może zrobić bez pytania: agent programistyczny prowadzący czat na komputerze członka oraz kroki w przeglądarce członka. Niższy limit obowiązuje od następnej wiadomości każdego członka; trwające już uruchomienie zachowuje swoje uprawnienia.",
@@ -1124,13 +1132,15 @@
       },
       "notificationDetails": {
         "description": "E-maile z powiadomieniami i powiadomienia push mówią tylko, co się stało, a nie, jakiego zadania, sprawy lub osoby to dotyczy.",
-        "title": "Bez szczegółów w e-mailach"
+        "title": "Ukryj szczegóły w powiadomieniach"
       },
+      "organizationData": "Dane kancelarii",
       "organizationIdHint": "Nigdy się nie zmienia. Potrzebny do pomocy technicznej i integracji.",
       "pastInvitations": "Poprzednie zaproszenia",
       "pendingInvitations": "Oczekujące zaproszenia",
       "practiceJurisdictions": "Jurysdykcje",
       "practiceJurisdictionsDescription": "Główny jest podany jako pierwszy.",
+      "privacyAndDetails": "Prywatność i szczegóły",
       "promptCaching": {
         "description": "Techniczna nazwa to cache'owanie promptów. Po włączeniu stella dodaje znaczniki cache, dzięki czemu powtarzające się zapytania AI dotyczące tego samego dokumentu lub wątku kosztują ~10× mniej i kończą się szybciej. Cache'owane prompty pozostają u dostawcy AI do 5 minut i są ograniczone do Twojej organizacji. Po wyłączeniu stella przestaje wysyłać znaczniki cache, ale dostawcy mogą nadal cache'ować oportunistycznie; tylko umowa Zero Data Retention z dostawcą całkowicie wyłącza cache'owanie po stronie serwera.",
         "summary": "Powtarzane pytania o jeden dokument kosztują mniej i kończą się szybciej. Dostawca AI przechowuje kontekst do 5 minut.",

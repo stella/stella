@@ -340,10 +340,11 @@ When a screen needs a look the components lack, add it once here and in
 | Filter, sort and select chips in view toolbars                     | `ViewToolbarChip` with `ViewToolbarChipButton` for split actions, `ViewFilterChip` for filters, `ViewToolbarSelectTrigger` for selects, `ViewToolbarChipFace` while loading and `ViewToolbarChips` for the strip of active ones    |
 | Full-width inspector action row                                    | `Button size="inspector-row" variant="ghost"`                                                                                                                                                                                      |
 | Quiet caption that opens a menu or popover                         | `MenuTrigger` / `PopoverTrigger` `appearance="caption"`                                                                                                                                                                            |
+| Current value that opens a picker at the end of a settings row     | `SelectTrigger` or `ComboboxTrigger` with `variant="row"`, or `PopoverTrigger appearance="row"`. All use `ROW_TRIGGER_CLASS_NAME`.                                                                                                 |
 | Form field that opens a popover                                    | `PopoverTrigger appearance="field"`                                                                                                                                                                                                |
 | A button that stays pressed                                        | `Toggle`                                                                                                                                                                                                                           |
 | DOM test for a disabled button                                     | `isDisabledControl` from `@stll/ui/disabled-control` checks both native and focusable disabled buttons                                                                                                                             |
-| Settings page: sections of option rows                             | `SettingsSection` + `SettingsRow` (`interaction="label"` for a switch, `control="fill"` for a field), `SettingsPanel` for a form                                                                                                   |
+| Settings page: sections of option rows                             | `SettingsSection` + `SettingsRow` (`interaction="label"` for a switch without dotted help, `control="field"` for fields, `control="value"` for short choices, `control="fill"` for a full line), `SettingsPanel` for a form        |
 | The day over its rows in a list that runs by day                   | `ListDayHeading`, in a list whose days are parted by `divide-y`                                                                                                                                                                    |
 | Switch row inside a menu or popover                                | `SwitchField` (`label`, `description`); `Switch size="sm"`                                                                                                                                                                         |
 | Keyboard shortcut                                                  | `Kbd keys={["mod", "K"]}` (platform spelling); `MenuShortcut`, `TooltipPopup shortcut`                                                                                                                                             |
@@ -426,7 +427,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ColorPicker`, `EntityActionsButton`, `SortableHead`, `SortableHeadFace`, `TableCell`, `TableCellFace`, `TableHead` `align`: `center`, `end`, `start`
 - `ColorPicker`, `EntityActionsButton` `side`: `bottom`, `left`, `right`, `top`
 - `ColorPickerContent` `presentation`: `inline`, `popover`
-- `ComboboxTrigger` `variant`: `field`, `plain`
+- `ComboboxTrigger` `variant`: `field`, `plain`, `row`
 - `CommandItem` `size`: `default`, `row`
 - `CopyFeedback` `labelWidth`: `shown`, `widest`
 - `ComposerFrame` `ring`: `anonymized`, `attention`, `focus`, `none`
@@ -497,7 +498,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `OutlineRail` `presentation`: `panel`, `popover`, `rail`
 - `PanelTrigger`, `Sidebar` `side`: `left`, `right`
 - `PopoverContent`, `PopoverPopup` `padding`: `default`, `md`, `none`, `sm`, `xs`
-- `PopoverTrigger` `appearance`: `caption`, `default`, `field`
+- `PopoverTrigger` `appearance`: `caption`, `default`, `field`, `row`
 - `PreviewPane` `overflow`: `clip`, `scroll`
 - `PreviewPane` `size`: `default`, `thumbnail`
 - `Prose` `size`: `default`, `lede`, `sm`
@@ -516,9 +517,9 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SearchFieldFace`, `TabsFace`, `TabsList` `size`: `default`, `sm`
 - `SelectRow` `presentation`: `menu`, `segmented`
 - `SelectTrigger` `align`: `center`, `start`
-- `SelectTrigger` `variant`: `field`, `text`
+- `SelectTrigger` `variant`: `field`, `row`, `text`
 - `SettingsPanel` `inset`: `flush`, `padded`
-- `SettingsRow` `control`: `end`, `fill`
+- `SettingsRow` `control`: `end`, `field`, `fill`, `value`
 - `SettingsRow` `depth`: `nested`, `top`
 - `SettingsRow` `interaction`: `label`, `none`
 - `SetupActionButton` `kind`: `back`, `primary`, `secondary`

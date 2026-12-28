@@ -375,6 +375,15 @@ describe("the settings search", () => {
     ).toEqual([setting, "settings.organization.sso.overview.domainTitle"]);
   });
 
+  test("the leave bookmark targets the access row inside the fold even when the fold shares the action name", () => {
+    expect(
+      settingTitles({
+        pathname: "/settings/organization/general",
+        setting: "admin.leaveOrganization",
+      }),
+    ).toEqual(["settings.organization.accessSummary"]);
+  });
+
   test("ignores case and accents", () => {
     const messages = cs;
     const title = cs.settings.organization.twoFactor.title;
