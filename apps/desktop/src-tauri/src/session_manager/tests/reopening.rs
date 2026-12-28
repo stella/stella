@@ -1009,6 +1009,33 @@ const TAKEN_OVER: Answer = (
   r#"{"code":"desktop_edit_session_taken_over","message":"moved"}"#,
 );
 
+#[tokio::test]
+async fn an_edit_gets_one_listener_and_keeps_it() {
+  let Earlier {
+    mut manager,
+    sandbox,
+    stored,
+    ..
+  } = earlier(LOCAL_EDIT, EditorState::Closed).await;
+  go_on_with(&mut manager, stored);
+  let manager = Arc::new(Mutex::new(manager));
+  // Held to the end: the listener waits for it, so it never connects.
+  let mut mgr = manager.lock().await;
+  mgr.ensure_sse_listener(&manager, EARLIER_ID);
+  let started = mgr.sessions[EARLIER_ID].sse_listener.as_ref();
+  let started = started.expect("the session holds its listener").id();
+  tokio::task::yield_now().await;
+  mgr.ensure_sse_listener(&manager, EARLIER_ID);
+  let session = mgr.sessions.get_mut(EARLIER_ID).unwrap();
+  let listener = session.sse_listener.take().unwrap();
+  assert_eq!(listener.id(), started);
+  assert!(!listener.is_finished(), "it goes on listening");
+  listener.abort();
+  assert!(listener.await.unwrap_err().is_cancelled());
+  drop(mgr);
+  std::fs::remove_dir_all(sandbox).unwrap();
+}
+
 /// The listener stops with the edit whose end it reports, and must first store
 /// that end: the next start reads it from there.
 #[tokio::test]
