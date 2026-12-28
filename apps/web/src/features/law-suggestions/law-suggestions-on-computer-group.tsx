@@ -39,7 +39,7 @@ export const LawSuggestionsOnComputerGroup = () => {
   const pauseOver = useTimePassed(
     pausedUntil === null ? undefined : new Date(pausedUntil),
   );
-  const switchRef = useRef<HTMLButtonElement>(null);
+  const switchRef = useRef<HTMLElement>(null);
   const stopPressed = useFocusAfterRow({
     // The switch takes the focus only once the change is through.
     shown: stored?.running === "running" || mutation.isPending,

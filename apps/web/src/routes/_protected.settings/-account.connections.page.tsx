@@ -87,7 +87,10 @@ export function ConnectionsPage() {
       {!isSearching && (
         <DesktopConnectionGroup>
           <LawSuggestionsOnComputerGroup />
-          <ClientSetupGroups apiOrigin={externalApiOrigin()}>
+          <ClientSetupGroups
+            restricted={apps.restricted}
+            apiOrigin={externalApiOrigin()}
+          >
             {developerApps}
           </ClientSetupGroups>
         </DesktopConnectionGroup>

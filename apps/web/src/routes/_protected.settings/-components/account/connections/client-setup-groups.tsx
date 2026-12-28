@@ -46,12 +46,24 @@ type SetupRow = {
  *  user searches. */
 export const ClientSetupGroups = ({
   apiOrigin,
+  restricted,
   children,
 }: {
   apiOrigin: string;
+  restricted: boolean;
   children: ReactNode;
 }) => {
   const t = useTranslations();
+  if (restricted) {
+    return (
+      <SettingsFold label={t("settings.connections.developerTitle")}>
+        <ul>
+          {children}
+          <ItemRow title={t("settings.connections.restricted")} />
+        </ul>
+      </SettingsFold>
+    );
+  }
   const baseUrl = apiOrigin.replace(/\/$/u, "");
 
   const mcpRows: SetupRow[] = [

@@ -56,7 +56,8 @@ export const appList = (connections: readonly AppGrant[], query: string) => {
         verified: brand !== null || grant.verification === "verified",
         name: brand
           ? VERIFIED_CLIENT_IDENTITY[brand].name
-          : stripDirectionalControls(grant.clientName ?? "").trim(),
+          : stripDirectionalControls(grant.clientName ?? "").trim() ||
+            stripDirectionalControls(grant.clientId).trim(),
         grants: [grant],
       });
     }

@@ -119,13 +119,22 @@ export const SETTINGS_MENU = [
         to: "/settings/account/connections",
         labelKey: "settings.connections.title",
         finds: [
-          { labelKey: "agentSetup.title", names: ["Claude", "ChatGPT"] },
+          {
+            labelKey: "agentSetup.title",
+            shownAs: "settings.connections.connectedAppsTitle",
+            names: ["Claude", "ChatGPT"],
+          },
           {
             labelKey: "settings.connections.developerTitle",
             names: ["Claude Code", "Codex"],
           },
           { labelKey: "settings.connections.integrationsTitle" },
-          { labelKey: "sharepoint.title", gate: "sharepoint" },
+          {
+            labelKey: "sharepoint.title",
+            shownAs: "settings.connections.filesElsewhere",
+            names: ["Microsoft 365"],
+            gate: "sharepoint",
+          },
           { labelKey: "settings.connections.connectedAppsTitle" },
           {
             labelKey: "settings.connections.browserExtensionTitle",

@@ -408,6 +408,16 @@ describe("the settings search", () => {
     ).toEqual(["settings.organization.accessSummary"]);
   });
 
+  test("existing connection links land on the grouped headings", () => {
+    const pathname = "/settings/account/connections";
+    expect(settingTitles({ pathname, setting: "agentSetup.title" })).toContain(
+      "settings.connections.connectedAppsTitle",
+    );
+    expect(settingTitles({ pathname, setting: "sharepoint.title" })).toContain(
+      "settings.connections.filesElsewhere",
+    );
+  });
+
   test("ignores case and accents", () => {
     const messages = cs;
     const title = cs.settings.organization.twoFactor.title;

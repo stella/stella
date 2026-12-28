@@ -32,7 +32,7 @@ import {
 
 import { type Assistant, assistantName } from "./app-list.logic";
 
-export const appMedia = (brand: VerifiedOAuthClientBrand | null): RowMedia =>
+const appMedia = (brand: VerifiedOAuthClientBrand | null): RowMedia =>
   brand === null
     ? { type: "icon", icon: AppWindowIcon }
     : {

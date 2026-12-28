@@ -22,7 +22,6 @@ import {
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import { AppWindowIcon } from "@stll/ui/icons";
 import { ListItemStatus } from "@stll/ui/list";
-import { ItemRow } from "@stll/ui/rows";
 import { SettingsRow, SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -49,7 +48,7 @@ import {
   assistantFor,
   needsSetup,
 } from "./app-list.logic";
-import { appMedia, AssistantRow } from "./assistant-row";
+import { AssistantRow } from "./assistant-row";
 
 export const useConnectedApps = (query: string) => {
   const { id: userId, activeOrganizationId } = useAuthenticatedUser();
@@ -121,30 +120,52 @@ const ConnectedAppRow = ({
     return null;
   }
   if (group.grants.length === 1) {
-    return <GrantRow connection={first} group={group} setup={setup} />;
+    return (
+      <GrantRow key={first.id} connection={first} group={group} setup={setup} />
+    );
   }
   return (
     <>
-      <ItemRow
-        title={group.name}
-        media={appMedia(group.brand)}
-        status={{ tone: "ok", label: t("settings.connections.hasAccess") }}
-        actions={[
-          {
-            kind: "button",
-            label: t("common.details"),
-            expanded,
-            onPress: () => setExpanded(!expanded),
-          },
-        ]}
-      />
+      <SettingsRow
+        media={
+          group.brand && (
+            <VerifiedClientMark brand={group.brand} className="size-4" />
+          )
+        }
+        title={
+          <span className="flex min-w-0 flex-col items-start gap-0.5">
+            {group.name}
+            <ListItemStatus tone="success">
+              {t("settings.connections.hasAccess")}
+            </ListItemStatus>
+          </span>
+        }
+        description={group.grants
+          .map(
+            ({ organizationName }) =>
+              organizationName &&
+              `\u2068${stripDirectionalControls(organizationName)}\u2069`,
+          )
+          .filter(Boolean)
+          .join(" · ")}
+      >
+        {setup}
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {t("common.details")}
+        </Button>
+      </SettingsRow>
       {expanded &&
         group.grants.map((connection) => (
           <GrantRow
             key={connection.id}
             connection={connection}
             group={group}
-            setup={connection === first ? setup : null}
+            setup={null}
           />
         ))}
     </>

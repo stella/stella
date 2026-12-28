@@ -21,6 +21,16 @@ test("a registered name alone neither earns the product mark nor replaces its gu
   expect(list.standard).toEqual(["claude"]);
 });
 
+test("unnamed legacy grants remain identifiable by their public client ID", () => {
+  const anonymous = { ...grant, clientName: null };
+  const list = appList(
+    [anonymous, { ...anonymous, id: "b", clientId: "other" }],
+    "client",
+  );
+  expect(list.connected.map(([, group]) => group.name)).toEqual(["client"]);
+  expect(list.standard).toEqual([]);
+});
+
 test("only verified grants for one product share a row, with each grant kept separate", () => {
   const verified = { ...grant, id: "verified", brand: "claude" } as const;
   const second = { ...verified, id: "second", organizationName: "Oak" };
