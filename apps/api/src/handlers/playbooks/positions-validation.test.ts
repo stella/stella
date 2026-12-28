@@ -1,244 +1,202 @@
+/**
+ * Which playbook positions may be saved: each has its own id and something to
+ * grade against, and names only clauses, and versions of them, that the
+ * organization stores.
+ *
+ * Which source documents a position may cite is in `position-sources`.
+ */
+
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
-import { toSafeId } from "@/api/lib/branded-types";
-import type {
-  PlaybookPositions,
-  Position,
-} from "@/api/lib/workflow/playbook-positions";
-import { assertPositionsValid } from "@/api/lib/workflow/playbook-positions-validation";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import type { SafeDb } from "@/api/db/safe-db";
+import { clauses, clauseVersions } from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { Position } from "@/api/lib/workflow/playbook-positions";
+import {
+  assertPositionsValid,
+  REFERENCED_CLAUSE_NOT_FOUND,
+  REFERENCED_CLAUSE_VERSION_NOT_FOUND,
+} from "@/api/lib/workflow/playbook-positions-validation";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const ORGANIZATION_ID = toSafeId<"organization">("org_1");
+const ids = createTestIds();
+/** A clause of the same organization that has a second version. */
+const revisedClause = createSafeId<"clause">();
 
-const textContent = { version: 1, type: "text" } as const;
+let database: TestDatabase;
 
-// A tx whose clause existence query resolves to `rows` (select→from→where).
-const clauseTx = (rows: { id: string }[]): Transaction =>
-  transactionDouble({
-    select: () => clauseTx(rows),
-    from: () => clauseTx(rows),
-    where: async () => rows,
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+  await setupRlsTestData(database, ids);
+  const body = [{ text: "The buyer pays within 30 days." }];
+  await database.insert(clauses).values({
+    id: revisedClause,
+    organizationId: ids.orgA,
+    title: "Payment",
+    body,
+    createdBy: ids.userA1,
   });
+  await database.insert(clauseVersions).values({
+    id: createSafeId<"clauseVersion">(),
+    organizationId: ids.orgA,
+    clauseId: revisedClause,
+    version: 2,
+    body,
+  });
+}, 120_000);
 
-// A tx that fails if any DB call is made; the pure invariants must short-circuit
-// before touching the database.
-const noDbTx: Transaction = transactionDouble({
-  select: () => {
-    throw new Error("unexpected DB access");
-  },
+afterAll(async () => {
+  await releaseTestDb();
 });
 
 type GradedPosition = Extract<Position, { mode: "graded" }>;
+type Tiers = Extract<GradedPosition["standard"], { source: "tiers" }>["tiers"];
 
-const gradedPosition = (
-  overrides: Partial<GradedPosition> = {},
-): GradedPosition => ({
+const RULE = {
+  id: "aaaaaaaa-0000-4000-8000-000000000001",
+  text: "Czech law governs.",
+};
+
+type PositionOptions = Partial<Omit<GradedPosition, "standard">> & {
+  tiers?: Partial<Tiers>;
+};
+
+/** A position with nothing to grade against, but for what is given. */
+const position = ({ tiers, ...rest }: PositionOptions = {}): Position => ({
   mode: "graded",
   sourceId: "11111111-1111-4111-8111-111111111111",
   issue: "Governing law",
   severity: "medium",
-  ask: { mode: "manual", question: "Q", content: textContent },
+  ask: {
+    mode: "manual",
+    question: "Which law governs?",
+    content: { version: 1, type: "text" },
+  },
   standard: {
     source: "tiers",
     tiers: {
-      acceptable: {
-        rules: [{ id: "aaaaaaaa-0000-4000-8000-000000000001", text: "Rule" }],
-      },
+      acceptable: { rules: [] },
       fallback: { entries: [] },
       notAcceptable: { rules: [] },
+      ...tiers,
     },
   },
   enabled: true,
-  ...overrides,
+  ...rest,
 });
 
-const container = (items: Position[]): PlaybookPositions => ({
-  version: 3,
-  items,
-});
+const withIdeal = (ideal: NonNullable<Tiers["acceptable"]["ideal"]>) =>
+  position({ tiers: { acceptable: { rules: [], ideal } } });
 
-const validate = async (tx: Transaction, positions: PlaybookPositions) =>
+const validate = async (items: readonly Position[]) =>
   await assertPositionsValid({
-    safeDb: createScopedDbMock(tx).safeDb,
-    organizationId: ORGANIZATION_ID,
-    accessibleWorkspaceIds: [],
-    positions,
+    safeDb: asTestRaw<SafeDb>(
+      createSafeDb(database, [ids.wsA1], ids.orgA, ids.userA1),
+    ),
+    organizationId: ids.orgA,
+    accessibleWorkspaceIds: [ids.wsA1],
+    positions: { version: 3, items: [...items] },
     storedPositions: null,
   });
 
-describe("assertPositionsValid", () => {
-  test("rejects duplicate sourceIds", async () => {
-    const result = await validate(
-      noDbTx,
-      container([gradedPosition(), gradedPosition()]),
-    );
-    expect(Result.isError(result)).toBe(true);
-  });
+test.each([
+  {
+    what: "a rule",
+    items: [position({ tiers: { acceptable: { rules: [RULE] } } })],
+  },
+  {
+    what: "a check alone",
+    items: [position({ check: { kind: "presence", expectation: "required" } })],
+  },
+  {
+    what: "a preferred wording alone",
+    items: [withIdeal({ source: "inline", text: RULE.text })],
+  },
+  {
+    what: "a clause of the organization",
+    items: [withIdeal({ source: "clause", clauseId: ids.clauseA })],
+  },
+  {
+    what: "a version that clause has",
+    items: [
+      withIdeal({
+        source: "clause",
+        clauseId: revisedClause,
+        clauseVersion: 2,
+      }),
+    ],
+  },
+])("a position that grades against $what is saved", async ({ items }) => {
+  expect((await validate(items)).isOk()).toBe(true);
+});
 
-  test("rejects a graded position with empty tiers, no ideal, and no check", async () => {
-    const result = await validate(
-      noDbTx,
-      container([
-        gradedPosition({
-          standard: {
-            source: "tiers",
-            tiers: {
-              acceptable: { rules: [] },
-              fallback: { entries: [] },
-              notAcceptable: { rules: [] },
-            },
-          },
-        }),
-      ]),
-    );
-    expect(Result.isError(result)).toBe(true);
-  });
+const EMPTY =
+  "A graded position must have at least one tier rule, fallback entry, or ideal language";
 
-  test("accepts a check-only graded position with empty tiers", async () => {
-    const result = await validate(
-      noDbTx,
-      container([
-        gradedPosition({
-          standard: {
-            source: "tiers",
-            tiers: {
-              acceptable: { rules: [] },
-              fallback: { entries: [] },
-              notAcceptable: { rules: [] },
-            },
-          },
-          check: { kind: "presence", expectation: "required" },
-        }),
-      ]),
-    );
-    expect(Result.isOk(result)).toBe(true);
-  });
-
-  test("accepts a graded position whose only signal is ideal language", async () => {
-    const result = await validate(
-      noDbTx,
-      container([
-        gradedPosition({
-          standard: {
-            source: "tiers",
-            tiers: {
-              acceptable: {
-                rules: [],
-                ideal: { source: "inline", text: "X" },
-              },
-              fallback: { entries: [] },
-              notAcceptable: { rules: [] },
-            },
-          },
-        }),
-      ]),
-    );
-    expect(Result.isOk(result)).toBe(true);
-  });
-
-  test("rejects duplicate rule/entry ids within a position", async () => {
-    const duplicateId = "aaaaaaaa-0000-4000-8000-000000000009";
-    const result = await validate(
-      noDbTx,
-      container([
-        gradedPosition({
-          standard: {
-            source: "tiers",
-            tiers: {
-              acceptable: { rules: [{ id: duplicateId, text: "A" }] },
-              fallback: { entries: [{ id: duplicateId, text: "B" }] },
-              notAcceptable: { rules: [] },
-            },
-          },
-        }),
-      ]),
-    );
-    expect(Result.isError(result)).toBe(true);
-  });
-
-  test("rejects a clause ideal that does not resolve in the organization", async () => {
-    const result = await validate(
-      clauseTx([]),
-      container([
-        gradedPosition({
-          standard: {
-            source: "tiers",
-            tiers: {
-              acceptable: {
-                rules: [],
-                ideal: {
-                  source: "clause",
-                  clauseId: "cccccccc-0000-4000-8000-000000000001",
-                },
-              },
-              fallback: { entries: [] },
-              notAcceptable: { rules: [] },
-            },
-          },
-        }),
-      ]),
-    );
-    expect(Result.isError(result)).toBe(true);
-  });
-
-  test("accepts a clause ideal that resolves in the organization", async () => {
-    const clauseId = "cccccccc-0000-4000-8000-000000000001";
-    const result = await validate(
-      clauseTx([{ id: clauseId }]),
-      container([
-        gradedPosition({
-          standard: {
-            source: "tiers",
-            tiers: {
-              acceptable: {
-                rules: [],
-                ideal: { source: "clause", clauseId },
-              },
-              fallback: { entries: [] },
-              notAcceptable: { rules: [] },
-            },
-          },
-        }),
-      ]),
-    );
-    expect(Result.isOk(result)).toBe(true);
-  });
-
-  test("rejects a position that lists the same source document twice", async () => {
-    const source = {
-      workspaceId: "dddddddd-0000-4000-8000-000000000001",
-      entityId: "eeeeeeee-0000-4000-8000-000000000001",
-    };
-    const result = await validate(
-      noDbTx,
-      container([gradedPosition({ sources: [source, source] })]),
-    );
-    expect(Result.isError(result) ? result.error : null).toMatchObject({
-      status: 400,
-    });
-  });
-
-  test("carries a stored source without reading the database", async () => {
-    const positions = container([
-      gradedPosition({
+test.each([
+  { what: "with nothing to grade against", items: [position()], reason: EMPTY },
+  {
+    what: "that shares its id with another",
+    items: [
+      position({ tiers: { acceptable: { rules: [RULE] } } }),
+      position({ tiers: { acceptable: { rules: [RULE] } } }),
+    ],
+    reason: "Positions must have unique sourceIds",
+  },
+  {
+    what: "whose rule and fallback share an id",
+    items: [
+      position({
+        tiers: {
+          acceptable: { rules: [RULE] },
+          fallback: { entries: [RULE] },
+        },
+      }),
+    ],
+    reason: "Tier rule and fallback entry ids must be unique",
+  },
+  {
+    what: "that lists one source document twice",
+    items: [
+      position({
+        tiers: { acceptable: { rules: [RULE] } },
         sources: [
-          {
-            workspaceId: "dddddddd-0000-4000-8000-000000000001",
-            entityId: "eeeeeeee-0000-4000-8000-000000000001",
-          },
+          { workspaceId: ids.wsA1, entityId: ids.entityA1 },
+          { workspaceId: ids.wsA1, entityId: ids.entityA1 },
         ],
       }),
-    ]);
-    const result = await assertPositionsValid({
-      safeDb: createScopedDbMock(noDbTx).safeDb,
-      organizationId: ORGANIZATION_ID,
-      accessibleWorkspaceIds: [],
-      positions,
-      storedPositions: positions,
-    });
-    expect(Result.isOk(result)).toBe(true);
+    ],
+    reason: "A position must list each source document once",
+  },
+  {
+    what: "that names another organization's clause",
+    items: [withIdeal({ source: "clause", clauseId: ids.clauseB })],
+    reason: REFERENCED_CLAUSE_NOT_FOUND,
+  },
+  {
+    what: "that names a version only another clause has",
+    items: [
+      withIdeal({
+        source: "clause",
+        clauseId: ids.clauseA,
+        clauseVersion: 2,
+      }),
+    ],
+    reason: REFERENCED_CLAUSE_VERSION_NOT_FOUND,
+  },
+])("a position $what is refused", async ({ items, reason }) => {
+  const result = await validate(items);
+  expect(Result.isError(result) ? result.error : null).toMatchObject({
+    message: reason,
+    status: 400,
   });
 });
