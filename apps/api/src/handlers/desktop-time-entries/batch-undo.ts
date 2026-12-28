@@ -165,20 +165,19 @@ export const createDesktopBatchUndoEndpoint = (
           });
         }),
       );
-      if (outcome.type === "already_removed") {
-        return Result.ok(outcome);
-      }
-      const result = { type: "removed" } as const;
-      const announcement = Result.try(() =>
-        announce({
-          realtime: timeEntryRealtimeUpdates,
-          organizationId,
-          workspaceId: outcome.workspaceId,
-          result,
-        }),
-      );
-      if (Result.isError(announcement)) {
-        observeFailure(announcement.error, { sink: announcementFailure });
+      const result = { type: outcome.type };
+      if (outcome.type === "removed") {
+        const announcement = Result.try(() =>
+          announce({
+            realtime: timeEntryRealtimeUpdates,
+            organizationId,
+            workspaceId: outcome.workspaceId,
+            result,
+          }),
+        );
+        if (Result.isError(announcement)) {
+          observeFailure(announcement.error, { sink: announcementFailure });
+        }
       }
       return Result.ok(result);
     },
