@@ -353,7 +353,7 @@ export const useReviewActions = ({
     members: ReviewChangeMembers,
     {
       applyMode: applyModeOverride,
-      isStanding = readStandingNow([members]).has(members[0].id),
+      isStanding: knownStanding,
     }: ApplyMembersOptions = {},
   ): MemberApplyOutcomes => {
     // Default to the currently selected mode; the revert-recovery path passes
@@ -364,6 +364,8 @@ export const useReviewActions = ({
     if (!editor) {
       return skipEveryMember(members, mode, "documentNotEditable");
     }
+    const isStanding =
+      knownStanding ?? readStandingNow([members]).has(members[0].id);
     const [only, ...rest] = members;
     const suggestionId = only.pendingOperation?.id;
     const staged =
