@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
@@ -43,7 +43,12 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
-import { startSse, stopSse } from "@/api/lib/sse";
+import {
+  sseResponse,
+  startSse,
+  stopSse,
+  sweepBoundStreams,
+} from "@/api/lib/sse";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
@@ -528,7 +533,73 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             select ${seed} || n from generate_series(1, 2048) n
           )`);
         }
-        await rootDb.delete(ssoProvider).where(eq(ssoProvider.id, provider.id));
+        const openEvents = (sessionId: string) => {
+          const stream = new TransformStream<Uint8Array, Uint8Array>();
+          const writer = stream.writable.getWriter();
+          const reader =
+            sseResponse(stream.readable, {
+              kind: "session",
+              sessionId,
+              userId: brandPersistedUserId(userId),
+            }).body?.getReader() ?? panic("Expected event stream");
+          return {
+            reader,
+            deliver: async () => {
+              const event = new TextEncoder().encode("data: updated\n\n");
+              const [, seen] = await Promise.all([
+                writer.write(event),
+                reader.read(),
+              ]);
+              expect(seen.value).toEqual(event);
+            },
+          };
+        };
+        const checkSweep = async (change: () => Promise<void>) => {
+          const boundEvents = openEvents(company);
+          const independentEvents = openEvents(direct);
+          const sweep = async () =>
+            await sweepBoundStreams(
+              async (sessions) => await readLiveSseSessions(rootDb, sessions),
+            );
+          try {
+            await sweep();
+            await boundEvents.deliver();
+            await independentEvents.deliver();
+            await change();
+            await sweep();
+            expect((await boundEvents.reader.read()).done).toBe(true);
+            await independentEvents.deliver();
+          } finally {
+            await Promise.all([
+              boundEvents.reader.cancel(),
+              independentEvents.reader.cancel(),
+            ]);
+          }
+        };
+        await checkSweep(async () => {
+          const removed = await rootDb
+            .delete(member)
+            .where(
+              and(
+                eq(member.organizationId, first.id),
+                eq(member.userId, userId),
+              ),
+            )
+            .returning();
+          expect(removed).toHaveLength(1);
+        });
+        await rootDb.insert(member).values({
+          id: Bun.randomUUIDv7(),
+          organizationId: first.id,
+          userId,
+          role: "owner",
+          createdAt: new Date(0),
+        });
+        await checkSweep(async () => {
+          await rootDb
+            .delete(ssoProvider)
+            .where(eq(ssoProvider.id, provider.id));
+        });
         expect(await read(), "deleted generation").toEqual(withoutLink);
         await rootDb
           .insert(ssoProvider)
