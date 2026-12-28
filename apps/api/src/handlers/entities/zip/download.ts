@@ -301,7 +301,8 @@ const downloadZipHandler = async function* ({
       compareCodeUnit(a.fileId, b.fileId),
   );
 
-  const seenPaths = new Set<string>();
+  // A file and a folder of one name cannot be unpacked side by side.
+  const seenPaths = new Set(folderPaths);
   const files: ArchiveFile[] = rawFiles.map((file) => ({
     path: uniquePath(seenPaths, file.rawPath),
     fileId: file.fileId,
