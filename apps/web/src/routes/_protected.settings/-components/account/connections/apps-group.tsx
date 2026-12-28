@@ -182,7 +182,9 @@ const GrantRow = ({
   const format = useFormatter();
   const relativeTime = useRelativeTime();
   const clientName = group.name || t("consent.defaultClientName");
-  const targets = format.list(connection.returnTargets ?? []);
+  const targets = connection.returnTargets
+    ? format.list(connection.returnTargets)
+    : "";
   const labels = toOAuthScopeDisplayEntries(connection.scopes).map((entry) =>
     translateOAuthScopeEntry(t, entry),
   );
@@ -296,7 +298,7 @@ const GrantRow = ({
                 {targets}
               </bdi>
             )}
-            {(group.grants.length > 1 || setup) && (
+            {(group.grants.length > 1 || setup !== null) && (
               <span className="text-muted-foreground text-xs font-normal">
                 {details}
               </span>

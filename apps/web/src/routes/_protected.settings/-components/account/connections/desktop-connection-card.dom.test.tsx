@@ -36,8 +36,9 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { DesktopConnectionGroup } =
-  await import("@/features/desktop/desktop-connection-card");
-const { desktopPresenceOptions } = await import("./desktop-presence");
+  await import("@/routes/_protected.settings/-components/account/connections/desktop-connection-card");
+const { desktopPresenceOptions } =
+  await import("@/features/desktop/desktop-presence");
 const desktopBridge = await import("@/lib/desktop-bridge");
 const userToast = await import("@/lib/errors/user-toast");
 const { AuthenticatedUserProvider } =

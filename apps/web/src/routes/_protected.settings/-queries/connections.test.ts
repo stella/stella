@@ -21,7 +21,7 @@ test("disconnect marks other firms stale without reading the active firm's acces
     initialData: "active",
   }).subscribe(() => {});
   try {
-    await client.fetchQuery(other);
+    await client.query(other);
     expect(reads).toEqual(["other"]);
     await client.invalidateQueries(staleInactiveConnections);
     expect(client.getQueryState(other.queryKey)?.isInvalidated).toBe(true);

@@ -7,7 +7,6 @@ import { SearchField } from "@stll/ui/search-field";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
-import { DesktopConnectionGroup } from "@/features/desktop/desktop-connection-card";
 import { LawSuggestionsOnComputerGroup } from "@/features/law-suggestions/law-suggestions-on-computer-group";
 import { usePermissions } from "@/hooks/use-permissions";
 import { externalApiOrigin } from "@/lib/api-origins";
@@ -23,6 +22,7 @@ import {
   useBrowserSites,
 } from "@/routes/_protected.settings/-components/account/connections/browser-sites-group";
 import { ClientSetupGroups } from "@/routes/_protected.settings/-components/account/connections/client-setup-groups";
+import { DesktopConnectionGroup } from "@/routes/_protected.settings/-components/account/connections/desktop-connection-card";
 import {
   IntegrationsGroup,
   useIntegrations,

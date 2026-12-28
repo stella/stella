@@ -69,7 +69,7 @@ export const appList = (connections: readonly AppGrant[], query: string) => {
         group.name,
         grant.clientName,
         grant.organizationName,
-        ...(grant.returnTargets ?? []),
+        grant.returnTargets?.join(" "),
       ]),
     ),
   );
