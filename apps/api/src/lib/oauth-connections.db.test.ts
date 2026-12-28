@@ -28,7 +28,6 @@ import {
 } from "@/api/lib/auth/auth-paths";
 import { toSafeId } from "@/api/lib/branded-types";
 import { resetLogSinkForTesting } from "@/api/lib/observability/logger";
-import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
@@ -54,6 +53,7 @@ import type {
 } from "@/api/tests/helpers/oauth-grant";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
+import { startChatRun } from "@/api/tests/helpers/start-chat-run";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const routeServer = serveRoutesForTest(meRoute);
@@ -378,12 +378,11 @@ describe("disconnecting a connected app", () => {
       owner.userId,
       organization.id,
     );
-    const agentRunToken = await mintAgentRunToken({
-      kind: "standalone",
-      userId: toSafeId<"user">(owner.userId),
-      organizationId: toSafeId<"organization">(organization.id),
-      runId: Bun.randomUUIDv7(),
-      workspaceIds: [],
+    const agentRun = await startChatRun(testDb, {
+      owner: {
+        userId: toSafeId<"user">(owner.userId),
+        organizationId: toSafeId<"organization">(organization.id),
+      },
     });
 
     expect(
@@ -447,7 +446,7 @@ describe("disconnecting a connected app", () => {
     expect(await opensSession(keptGrant.accessToken)).toBe(true);
     expect(await opensSession(otherUserGrant.accessToken)).toBe(true);
     expect(await opensSession(delegatedToken)).toBe(true);
-    expect(await opensSession(agentRunToken.token)).toBe(true);
+    expect(await opensSession(agentRun.token)).toBe(true);
 
     const reconnectedGrant = await grantOAuthClient(owner, disconnectedClient);
     expect(await opensSession(reconnectedGrant.accessToken)).toBe(true);

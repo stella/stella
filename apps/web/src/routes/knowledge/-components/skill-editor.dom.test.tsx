@@ -52,6 +52,7 @@ const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
 const { roleOptions } = await import("@/lib/auth-queries");
 const {
+  knowledgeKeys,
   skillDetailOptions,
   skillMonitorOptions,
   skillProposalsOptions,
@@ -61,7 +62,9 @@ const { skillBlindTestsOptions } =
   await import("@/lib/knowledge/skill-blind-test-queries");
 const { skillCitationCheckOptions } =
   await import("@/lib/knowledge/skill-build-queries");
-const { organizationOptions } = await import("@/lib/organization/queries");
+const { organizationGroupsOptions, organizationOptions } =
+  await import("@/lib/organization/queries");
+const { skillAccessOptions } = await import("@/lib/knowledge/skill-access");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
@@ -517,6 +520,20 @@ const mount = ({
       .queryKey,
     { items: [] },
   );
+  if (scope === "team") {
+    const identity = {
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    };
+    client.setQueryData(organizationGroupsOptions(identity).queryKey, {
+      groups: [],
+    });
+    client.setQueryData(
+      skillAccessOptions({ ...identity, type: "skill", skillId: SKILL_ID })
+        .queryKey,
+      { canAdmin: false, grants: [] },
+    );
+  }
   client.setQueryData(organizationOptions(user.activeOrganizationId).queryKey, {
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     id: user.activeOrganizationId,
@@ -1104,26 +1121,64 @@ test("the icon beside the name opens the set, finds one by its name and saves it
   });
 });
 
-test("the invocation control is disabled for someone who cannot edit the skill", async () => {
+test("someone who cannot edit the skill reads its settings as text", async () => {
   const { patches } = mount({ ownerUserId: "someone-else" });
   await openSettings();
-  expect(isDisabledControl(invocationControl())).toBe(true);
   expect(patches).toEqual([]);
+  expect(
+    screen.getByText(messages.knowledge.agentSkills.settingsPage.auto),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("combobox", { name: messages.common.whenToUse }),
+  ).toBeNull();
+  for (const name of [
+    messages.common.name,
+    messages.knowledge.agentSkills.settingsPage.command,
+  ]) {
+    expect(screen.queryByRole("textbox", { name })).toBeNull();
+  }
+  // What only an editor asks: what may stay empty, and why it is fixed.
+  screen.getByText(messages.knowledge.skills.commandName);
+  for (const text of [
+    messages.knowledge.skills.commandLabel,
+    messages.knowledge.agentSkills.availabilityFixedHelp,
+  ]) {
+    expect(screen.queryByText(text)).toBeNull();
+  }
 });
 
-test("an unbound private skill reads as available only to its author", async () => {
+test("an unbound private skill is used in all matters by its author alone", async () => {
   mount();
   await openSettings();
   expect(
     screen.getByText(messages.knowledge.agentSkills.availabilityLabel),
   ).toBeTruthy();
-  // Once as the scope chip, once as where the skill is available.
   expect(
-    screen.getAllByText(messages.knowledge.skills.form.scopePrivate),
-  ).toHaveLength(2);
+    screen.getByText(messages.knowledge.skills.form.scopePrivate),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(messages.inspector.matterPicker.allMatters),
+  ).toBeTruthy();
   expect(
     screen.getByText(messages.knowledge.agentSkills.availabilityFixedHelp),
   ).toBeTruthy();
+});
+
+test("members see Share on their own published private skill", async () => {
+  mount();
+  await openSettings();
+  const share = { name: messages.chat.share.action };
+  expect(await screen.findByRole("button", share)).toBeDefined();
+});
+test("an unpublished skill offers no Share action even to its manager", async () => {
+  const { client } = mount({ publication: "unpublished" });
+  client.setQueryData(roleOptions.queryKey, "owner");
+  await openSettings();
+  expect(
+    screen.queryByRole("button", {
+      name: messages.chat.share.action,
+    }),
+  ).toBeNull();
 });
 
 test("a skill bound to a matter names that matter", async () => {
@@ -1142,7 +1197,10 @@ test("a shared skill of one matter says who can use it, not the whole firm", asy
   const { overview, settingsPage } = messages.knowledge.agentSkills;
   expect(await screen.findByText(overview.audienceMatter)).toBeTruthy();
   await openSettings();
-  expect(screen.getByText(settingsPage.whoMatter)).toBeTruthy();
+  expect(screen.getByText(overview.audienceMatter)).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: messages.common.whoHasAccess }),
+  ).toBeDefined();
   expect(screen.queryByText(settingsPage.whoTeam)).toBeNull();
 });
 
@@ -2548,6 +2606,24 @@ const instructionsChanged = {
 const publishing = messages.knowledge.agentSkills.publishing;
 const skillAddress = `/knowledge/tools_/skills/${SKILL_ID}`;
 
+test("private skill settings explain how to share while a draft is pending", async () => {
+  mount({ changes: instructionsChanged });
+  await openSettings();
+  expect(
+    screen.getByText(messages.errors.apiCodes.skillAccessPendingDraft),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: messages.chat.share.action }),
+  ).toBeNull();
+});
+test("team skill settings keep access management available during editing", async () => {
+  mount({ changes: instructionsChanged, scope: "team" });
+  await openSettings();
+  expect(
+    screen.getByRole("button", { name: messages.common.whoHasAccess }),
+  ).toBeDefined();
+});
+
 test("a published skill without changes offers nothing to publish", async () => {
   mountWithEditor();
   await screen.findByDisplayValue("Instructions");
@@ -2775,6 +2851,27 @@ test("a reload stays in full screen, and Escape first closes an open menu", asyn
 
 const fileAddress = (path: string) =>
   `${skillAddress}?${new URLSearchParams({ file: path }).toString()}`;
+
+test("a skill that is no longer the reader's to open leaves nothing of it on the page or in its panel", async () => {
+  const { answer, client } = mountWithEditor({
+    opensText: false,
+    history: router.createMemoryHistory({ initialEntries: [skillAddress] }),
+    panelBeside: true,
+  });
+  await openTextOnPage();
+  expect(await screen.findAllByRole("textbox")).not.toHaveLength(0);
+  answer.readStatus = 404;
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: knowledgeKeys.skills.root });
+  });
+  await waitFor(() => {
+    expect(screen.queryAllByText(messages.publicTools.notFound).length).toBe(2);
+  });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  // The breadcrumb leaves it to the page, and so does the citation check.
+  expect(document.body.textContent).not.toContain("Clause review");
+});
 
 test("a file opens from its address, and Back returns to the instructions", async () => {
   const history = router.createMemoryHistory({

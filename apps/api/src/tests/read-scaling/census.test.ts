@@ -137,6 +137,7 @@ import { sharepointWriteRunScalingScenario } from "./sharepoint-write-runs";
 import { signaturePreviewScalingScenario } from "./signature-preview";
 import { signedDossierPreviewScalingScenario } from "./signed-dossier";
 import { similarDocumentsScalingScenarios } from "./similar-documents";
+import { skillAccessScalingScenarios } from "./skill-access";
 import {
   skillBlindTestDetailScalingScenario,
   skillBlindTestListScalingScenario,
@@ -199,6 +200,7 @@ const measuredApiScenarios = [
   skillCitationReviewScalingScenario,
   skillCitationDecisionScalingScenario,
   ...dataExportReadScalingScenarios,
+  ...skillAccessScalingScenarios,
   ...skillExportScalingScenarios,
   ...skillMonitorScalingScenarios,
   skillProposalBaseScenario,

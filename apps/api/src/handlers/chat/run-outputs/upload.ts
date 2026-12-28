@@ -20,6 +20,7 @@ import {
   type VerifyCaller,
 } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { RunTokenUse } from "@/api/lib/auth/oauth-grant-admission";
 import type { VerifyBearerToken } from "@/api/lib/auth/oauth-token-verification";
 import type { SafeId } from "@/api/lib/branded-types";
 import { fileSchema } from "@/api/lib/custom-schema";
@@ -28,7 +29,7 @@ import { brandActorSessionIdentity } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { verifyMcpAccessToken } from "@/api/mcp/auth";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
-import { McpOrganizationAccessError } from "@/api/mcp/errors";
+import { McpOrganizationAccessError, McpRunEndedError } from "@/api/mcp/errors";
 
 /** Room a multipart body needs beyond the file itself. */
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
@@ -55,12 +56,18 @@ type RunWriteContext = { safeDb: SafeDb; recordAuditEvent: AuditRecorder };
 export type RunOutputCaller = RunIdentity & RunWriteContext;
 
 type RunCallerBase = {
+  /** `result` where the run hands back what it made, also while it stops. */
+  runTokenUse: RunTokenUse;
+  /** The database a token's run is read from; the provider's in production. */
+  admissionDb?: NonNullable<
+    Parameters<typeof verifyMcpAccessToken>[1]["admissionOptions"]
+  >["db"];
   /** The bearer verifier; the provider's own in production. */
   verifyToken?: VerifyBearerToken;
   readRunThread?: typeof readOpenLocalRunThread;
 };
 
-export type RunCallerDependencies = RunCallerBase & {
+export type RunCallerDependencies = Omit<RunCallerBase, "runTokenUse"> & {
   resolveContext?: ResolveRunContext<RunWriteContext>;
 };
 
@@ -101,6 +108,8 @@ const unreadable = (message: string, cause: unknown) =>
  */
 export const verifyRunCallerWith =
   <Context extends RunWriteContext>({
+    admissionDb,
+    runTokenUse,
     verifyToken,
     resolveContext,
     readRunThread = readOpenLocalRunThread,
@@ -115,8 +124,12 @@ export const verifyRunCallerWith =
     const verified = await verifyMcpAccessToken(bearer, {
       mode: "default",
       verifyToken,
+      admissionOptions: { db: admissionDb, runTokenUse },
     });
     if (Result.isError(verified)) {
+      if (McpRunEndedError.is(verified.error)) {
+        return refused(404, "This run takes no files");
+      }
       return verified.error._tag === "McpTokenVerificationError"
         ? Result.err(
             classifyFailure(
@@ -184,7 +197,11 @@ export const verifyRunCaller = ({
   resolveContext = resolveMcpSessionContext,
   ...dependencies
 }: RunCallerDependencies): VerifyCaller<RunOutputCaller> =>
-  verifyRunCallerWith<RunWriteContext>({ ...dependencies, resolveContext });
+  verifyRunCallerWith<RunWriteContext>({
+    ...dependencies,
+    resolveContext,
+    runTokenUse: "result",
+  });
 
 /** Stores one file a local run handed back, for the member to open from chat. */
 export const createUploadRunOutput = (

@@ -463,6 +463,7 @@ impl RefusalReason {
 
 #[derive(Debug)]
 enum AttemptFailure {
+  Closed,
   Rejected(RefusalReason),
   Uncertain,
 }
@@ -518,9 +519,16 @@ async fn submit_batch(
     AttemptFailure::Uncertain
   })?;
   if !response.status().is_success() {
+    // A definitive loss of access leaves no authority to retry the write.
+    // Keep its evidence locally, without marking anything saved or cancelled.
+    match response.status().as_u16() {
+      403 | 404 | 410 => return Err(AttemptFailure::Closed),
+      401 | 408 | 429 => return Err(AttemptFailure::Uncertain),
+      _ => {}
+    }
     // Client rejection still needs ledger recovery: an earlier attempt may
     // have committed even when this retry cannot be accepted.
-    if !response.status().is_client_error() || response.status().as_u16() == 408 {
+    if !response.status().is_client_error() {
       return Err(AttemptFailure::Uncertain);
     }
     // The reason only words the message; without it the refusal still stands.
@@ -561,12 +569,16 @@ fn validate_created_batch(
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum BatchStatus {
-  Committed { entries: Vec<CreatedEntry> },
+  Committed {
+    #[serde(rename = "entries")]
+    _entries: Vec<CreatedEntry>,
+  },
   Cancelled,
 }
 
 #[derive(Debug)]
 pub enum SubmitFailure {
+  Closed,
   Cancelled(RefusalReason),
   Uncertain,
 }
@@ -577,38 +589,46 @@ pub async fn submit_batch_with_recovery(
 ) -> Result<CreatedBatch, SubmitFailure> {
   match submit_batch(account, batch).await {
     Err(AttemptFailure::Rejected(reason)) => {
-      let body = response_body(
-        crate::http_client::device_proof_request(
-          client()
-            .map_err(replaced_logged(FAILURE, SubmitFailure::Uncertain))?
-            .put(format!(
-              "{}/v1/desktop/time-entries/batch/status",
-              account.api_base_url
-            ))
-            .json(&serde_json::json!({ "idempotencyKey": batch.idempotency_key })),
-          &account.device_key,
-          Some(&account.credential.key),
-          None,
-        )
-        .map_err(replaced_logged(FAILURE, SubmitFailure::Uncertain))?,
+      let mut response = crate::http_client::device_proof_request(
+        client()
+          .map_err(replaced_logged(FAILURE, SubmitFailure::Uncertain))?
+          .put(format!(
+            "{}/v1/desktop/time-entries/batch/status",
+            account.api_base_url
+          ))
+          .json(&serde_json::json!({ "idempotencyKey": batch.idempotency_key })),
+        &account.device_key,
+        Some(&account.credential.key),
+        None,
       )
+      .map_err(replaced_logged(FAILURE, SubmitFailure::Uncertain))?
+      .send()
       .await
       .map_err(replaced_logged(FAILURE, SubmitFailure::Uncertain))?;
+      if matches!(response.status().as_u16(), 403 | 404 | 410) {
+        return Err(SubmitFailure::Closed);
+      }
+      if !response.status().is_success() {
+        return Err(SubmitFailure::Uncertain);
+      }
+      // A transport error (logged in batch_body) or an oversized reply
+      // gives no evidence of cancellation. Keep the same key for retry.
+      let Ok(body) = batch_body(&mut response).await else {
+        return Err(SubmitFailure::Uncertain);
+      };
       let status: BatchStatus = serde_json::from_slice(&body).map_err(|error| {
         log_json_error(&error, FAILURE);
         SubmitFailure::Uncertain
       })?;
       match status {
-        BatchStatus::Committed { entries } => {
-          validate_created_batch(CreatedBatch { entries }, batch).map_err(|failure| {
-            tracing::warn!(?failure, "recovered time entry batch does not match");
-            SubmitFailure::Uncertain
-          })
-        }
+        // Status checks only the key. It cannot confirm this payload after
+        // a refusal. Close locally without a receipt or a second write.
+        BatchStatus::Committed { .. } => Err(SubmitFailure::Closed),
         BatchStatus::Cancelled => Err(SubmitFailure::Cancelled(reason)),
       }
     }
     Ok(created) => Ok(created),
+    Err(AttemptFailure::Closed) => Err(SubmitFailure::Closed),
     Err(AttemptFailure::Uncertain) => Err(SubmitFailure::Uncertain),
   }
 }
@@ -814,7 +834,17 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
       },
     };
-    for status in ["cancelled", "committed", "unavailable"] {
+    for status in [
+      "cancelled",
+      "committed",
+      "unavailable",
+      "401",
+      "403",
+      "404",
+      "410",
+      "status403",
+      "status401",
+    ] {
       let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
       let account = fixture(format!("http://{}", listener.local_addr().unwrap())).await;
       let attempts = Arc::new(AtomicUsize::new(0));
@@ -833,7 +863,9 @@ mod tests {
         account.api_base_url
       );
       let router = Router::new()
-        .route("/v1/desktop/time-entries/batch", put(move |headers: HeaderMap| {
+        .route("/v1/desktop/time-entries/batch", put(move |headers: HeaderMap,Json(body):Json<serde_json::Value>| {
+          assert_eq!(body["idempotencyKey"], "retry_fixture");
+          assert_eq!(body["entries"][0]["narrative"],"Confirmed work");
           let mut request = reqwest::Request::new(reqwest::Method::PUT, submission_url.parse().unwrap());
           *request.headers_mut() = headers;
           let claims = crate::device_proof::tests::verify_request(
@@ -844,6 +876,10 @@ mod tests {
           async move {
             if attempt == 0 {
               (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({})))
+            } else if attempt==2 {
+              (StatusCode::OK, Json(serde_json::json!({"entries": [{"id":"original_entry","matterId":"workspace_fixture"}]})))
+            } else if let Ok(code)=status.parse::<u16>() {
+              (StatusCode::from_u16(code).unwrap(), Json(serde_json::json!({})))
             } else {
               (StatusCode::BAD_REQUEST, Json(serde_json::json!({"code": RATE_ADMIN_REQUIRED_CODE, "message": "refused"})))
             }
@@ -861,6 +897,8 @@ mod tests {
             assert_eq!(headers.get("authorization").unwrap(), "Bearer fixture_key");
             assert_eq!(body, serde_json::json!({"idempotencyKey": "retry_fixture"}));
             match status {
+              "status403" => (StatusCode::FORBIDDEN,Json(serde_json::json!({}))),
+              "status401" => (StatusCode::UNAUTHORIZED,Json(serde_json::json!({}))),
               "cancelled" => (StatusCode::OK, Json(serde_json::json!({"type": "cancelled"}))),
               "committed" => (StatusCode::OK, Json(serde_json::json!({"type": "committed", "entries": [{"id": "original_entry", "matterId": "workspace_fixture"}]}))),
               _ => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({}))),
@@ -879,7 +917,7 @@ mod tests {
       ));
       assert_eq!(recoveries.load(Ordering::SeqCst), 0);
       let outcome = submit_batch_with_recovery(&account, &batch).await;
-      drop(account);
+      let mut expected = 2;
       match status {
         "cancelled" => assert!(matches!(
           outcome,
@@ -887,12 +925,22 @@ mod tests {
             RefusalReason::MissingRateAskAdministrator
           ))
         )),
-        "committed" => assert_eq!(outcome.unwrap().entries[0].id, "original_entry"),
-        _ => assert!(matches!(outcome, Err(SubmitFailure::Uncertain))),
+        "committed" | "403" | "404" | "410" | "status403" => {
+          assert!(matches!(outcome, Err(SubmitFailure::Closed)))
+        }
+        _ => {
+          assert!(matches!(outcome, Err(SubmitFailure::Uncertain)));
+          let confirmed = submit_batch_with_recovery(&account, &batch).await.unwrap();
+          assert_eq!(confirmed.entries.len(), 1);
+          assert_eq!(confirmed.entries[0].id, "original_entry");
+          expected += 1;
+        }
       }
-      assert_eq!(attempts.load(Ordering::SeqCst), 2);
-      assert_eq!(recoveries.load(Ordering::SeqCst), 1);
-      assert_eq!(proofs.lock().unwrap().len(), 3);
+      drop(account);
+      let checks = usize::from(status.parse::<u16>().is_err());
+      assert_eq!(attempts.load(Ordering::SeqCst), expected);
+      assert_eq!(recoveries.load(Ordering::SeqCst), checks);
+      assert_eq!(proofs.lock().unwrap().len(), expected + checks);
       server.abort();
     }
   }

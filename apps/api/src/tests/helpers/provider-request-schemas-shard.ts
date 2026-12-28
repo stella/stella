@@ -115,6 +115,7 @@ import {
   replayedHarnessModel,
   WIRE_PROMPT_SECTIONS,
 } from "@/api/tests/helpers/replayed-harness-model";
+import { withFreeStoredContentEgress } from "@/api/tests/helpers/stored-content-egress";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { silentAnswerOf } from "@/api/tests/helpers/turn-outcome-matrix";
@@ -622,8 +623,7 @@ const converse = async (combination: ChatCombination): Promise<Conversation> =>
               threadId,
               triggerTokens: 1,
               userId: ids.userA1,
-              withStoredContentEgress: async ({ work }) =>
-                Result.ok(await work()),
+              withStoredContentEgress: withFreeStoredContentEgress,
             });
             expect(
               Result.isOk(outcome) ? outcome.value.type : outcome.error.message,

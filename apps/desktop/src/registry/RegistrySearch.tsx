@@ -197,7 +197,6 @@ const registryEmptyText = ({
   }
   return registrySearchHint(t, connection, registryId);
 };
-export type DesktopConnectionStatus = Connection["status"] | "loading";
 type ResultCard = Omit<
   DesktopRegistrySearchResponse["results"][number],
   "rendered"
@@ -233,10 +232,6 @@ type RegistrySearchProps = {
   /** The shared search field; in registry scope Enter starts the search now and ArrowUp focuses the highlighted result. */
   searchInput: RefObject<HTMLInputElement | null>;
   children: (slots: {
-    connectionStatus: DesktopConnectionStatus;
-    connectionError: string | null;
-    connectControl: ReactNode;
-    retryConnection: () => void;
     controls: ReactNode;
     results: ReactNode;
     feedback: ReactNode;
@@ -1043,19 +1038,6 @@ export const RegistrySearch = ({
     controls,
     results,
     feedback,
-    connectionStatus: connection?.status ?? "loading",
-    connectionError,
-    connectControl: (
-      <Button className="min-h-11 rounded-xl" onClick={connect} type="button">
-        {settingsT(
-          connection?.status === "expired" ||
-            connection?.status === "reconnectRequired"
-            ? "reconnectToStella"
-            : "connectToStella",
-        )}
-      </Button>
-    ),
-    retryConnection,
   });
   return (
     <>

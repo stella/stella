@@ -10,7 +10,7 @@ import {
   agentSkillRevisions,
 } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
+import { loadSkillForCollaboration } from "@/api/lib/agent-skills/access";
 import { authorizeSkillWrite } from "@/api/lib/agent-skills/replay-authorization";
 import { lockSkillForAnchor } from "@/api/lib/agent-skills/revisions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -170,7 +170,15 @@ const resolveCommentAnchor = ({
 
 const createSkillComment = createSafeRootHandler(
   config,
-  async function* ({ body, params, recordAuditEvent, safeDb, session, user }) {
+  async function* ({
+    memberRole,
+    body,
+    params,
+    recordAuditEvent,
+    safeDb,
+    session,
+    user,
+  }) {
     const anchor = resolveCommentAnchor({
       proposalId: body.proposalId,
       revisionId: body.revisionId,
@@ -186,7 +194,8 @@ const createSkillComment = createSafeRootHandler(
 
     const created = yield* Result.await(
       resultTx(safeDb, async (tx) => {
-        const skill = await loadVisibleSkill(tx, {
+        const skill = await loadSkillForCollaboration(tx, {
+          memberRole,
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
