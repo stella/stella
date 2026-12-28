@@ -19,15 +19,12 @@ import { endRunsWithoutMatters } from "@/api/lib/desktop-runner/store";
 import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { McpTokenVerificationError } from "@/api/mcp/errors";
 import { handleMcpHttpRequest } from "@/api/mcp/server";
-import {
-  seedChatRun,
-  seedComputer,
-} from "@/api/tests/helpers/chat-run-fixture";
 import { createMatterWithMember } from "@/api/tests/helpers/matter-with-member";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
+import { startChatRun } from "@/api/tests/helpers/start-chat-run";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -61,21 +58,8 @@ const startRun = async () => {
     organizationId: toSafeId<"organization">(matter.organizationId),
     userId: toSafeId<"user">(matter.member.userId),
   };
-  const desktopId = Bun.randomUUIDv7();
-  await seedComputer(db, { desktopId, owner });
-  const { runId, threadId } = await seedChatRun(db, {
-    desktopId,
-    matterId: matter.workspaceId,
-    owner,
-    tokenMatterIds: [matter.workspaceId],
-  });
-  const { token } = await mintAgentRunToken({
-    kind: "desktop_chat",
-    ...owner,
-    runId,
-    workspaceIds: [matter.workspaceId],
-  });
-  return { matterId: matter.workspaceId, owner, runId, threadId, token };
+  const run = await startChatRun(db, { matterId: matter.workspaceId, owner });
+  return { ...run, matterId: matter.workspaceId, owner };
 };
 type Run = Awaited<ReturnType<typeof startRun>>;
 type Caller = Pick<Run, "matterId" | "owner" | "token">;

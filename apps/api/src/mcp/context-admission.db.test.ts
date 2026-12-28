@@ -15,20 +15,16 @@ import { createTestClock } from "@stll/test-kit";
 import { member, organizationTwoFactorPolicy } from "@/api/db/auth-schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { changeAccountAccess } from "@/api/lib/db/account-row";
-import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
-import {
-  seedChatRun,
-  seedComputer,
-} from "@/api/tests/helpers/chat-run-fixture";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
+import { startChatRun } from "@/api/tests/helpers/start-chat-run";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -180,20 +176,8 @@ describe("resolveMcpSessionContext database admission", () => {
       role: "member",
       createdAt: new Date(clock.now()),
     });
-    const run = { organizationId, userId };
-    const desktopId = Bun.randomUUIDv7();
-    await seedComputer(db, { desktopId, owner: run });
-    const { runId } = await seedChatRun(db, {
-      desktopId,
-      owner: run,
-      tokenMatterIds: [],
-    });
-    const { token } = await mintAgentRunToken({
-      kind: "desktop_chat",
-      organizationId,
-      runId,
-      userId,
-      workspaceIds: [],
+    const { token } = await startChatRun(db, {
+      owner: { organizationId, userId },
     });
     const call = async () => {
       const session = await authenticateMcpRequest(token, {

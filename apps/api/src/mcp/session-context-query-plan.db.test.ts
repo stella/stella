@@ -27,16 +27,11 @@ import {
   queryCountLogger,
   runWithQueryCounter,
 } from "@/api/lib/db-query-counter";
-import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import type { McpCredentialType, McpSession } from "@/api/mcp/auth";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
-import {
-  seedChatRun,
-  seedComputer,
-} from "@/api/tests/helpers/chat-run-fixture";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -48,6 +43,7 @@ import {
   registerOAuthClient,
 } from "@/api/tests/helpers/oauth-grant";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
+import { startChatRun } from "@/api/tests/helpers/start-chat-run";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -352,22 +348,11 @@ describe("MCP request authentication and session context run a fixed query plan"
       createdKeySchema,
       await postJson("/api-keys/personal", owner, { name: "Laptop" }),
     ).key;
-    const runOwner = {
-      userId: toSafeId<"user">(owner.userId),
-      organizationId: toSafeId<"organization">(organization.id),
-    };
-    const desktopId = Bun.randomUUIDv7();
-    await seedComputer(testDb, { desktopId, owner: runOwner });
-    const { runId } = await seedChatRun(testDb, {
-      desktopId,
-      owner: runOwner,
-      tokenMatterIds: [],
-    });
-    const agentRun = await mintAgentRunToken({
-      kind: "desktop_chat",
-      ...runOwner,
-      runId,
-      workspaceIds: [],
+    const agentRun = await startChatRun(testDb, {
+      owner: {
+        userId: toSafeId<"user">(owner.userId),
+        organizationId: toSafeId<"organization">(organization.id),
+      },
     });
 
     const credentials = {

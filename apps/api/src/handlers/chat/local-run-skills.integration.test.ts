@@ -27,19 +27,15 @@ import {
   isSkillToolName,
   namespaceSkillToolName,
 } from "@/api/lib/mcp-upstream/namespace";
-import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { handleMcpHttpRequest } from "@/api/mcp/server";
-import {
-  seedChatRun,
-  seedComputer,
-} from "@/api/tests/helpers/chat-run-fixture";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
+import { startChatRun } from "@/api/tests/helpers/start-chat-run";
 import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -194,20 +190,7 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
       slug: "needs-document",
     });
 
-    const desktopId = Bun.randomUUIDv7();
-    await seedComputer(db, { desktopId, owner: skill });
-    const { runId } = await seedChatRun(db, {
-      desktopId,
-      owner: skill,
-      tokenMatterIds: [],
-    });
-    const { token } = await mintAgentRunToken({
-      kind: "desktop_chat",
-      organizationId,
-      runId,
-      userId,
-      workspaceIds: [],
-    });
+    const { token } = await startChatRun(db, { owner: skill });
     const listed = await listedSkillToolNames(token);
 
     for (const slug of ["team-review", "shared-method", "needs-matters"]) {
