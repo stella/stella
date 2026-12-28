@@ -760,7 +760,6 @@
       },
       "failed": "Échec de la révision du document",
       "fixesWithheldNotice": "Aucune modification proposée n'a été créée pour cette révision, car elle s'appuyait sur un document de référence provenant d'un dossier qui n'est pas disponible pour la personne qui l'a lancée. Les constats ne sont pas affectés.",
-      "fromChat": "Depuis la conversation",
       "fromThisMatter": "De ce dossier",
       "history": {
         "backToLatest": "Retour à la dernière version",

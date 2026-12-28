@@ -143,6 +143,11 @@ export const MemoryRow = ({
     },
   });
 
+  const confirmRemoval = async (): Promise<"done"> => {
+    await deleteMemory.mutateAsync();
+    return "done";
+  };
+
   const widenMemory = useMutation({
     mutationFn: resourceMutation({
       mutation: "widenMemory",
@@ -235,7 +240,8 @@ export const MemoryRow = ({
           <div className="min-w-0 flex-1">
             {canManage && !archived ? (
               <Button
-                variant="plain"
+                variant="ghost"
+                size="inline"
                 className="block w-full"
                 onClick={edit}
                 disabled={busy}
@@ -349,10 +355,7 @@ export const MemoryRow = ({
             confirmation: commonT("delete"),
           })}
           loading={deleteMemory.isPending}
-          onConfirm={async () => {
-            await deleteMemory.mutateAsync();
-            return "done";
-          }}
+          onConfirm={confirmRemoval}
           onOpenChange={setRemoving}
           open={removing}
           title={t("deleteTitle")}

@@ -135,7 +135,8 @@ export const MemoryCreateForm = (
                   <Button
                     key={example}
                     type="button"
-                    variant="plain"
+                    variant="ghost"
+                    size="inline"
                     className="block w-full"
                     onClick={() => {
                       setContent(example);

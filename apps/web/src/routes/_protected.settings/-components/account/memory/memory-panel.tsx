@@ -738,7 +738,9 @@ function useMemoryArchive({
       workspaceId,
     }),
   );
-  const archived = archive.data?.pages.flatMap((page) => page.items) ?? [];
+  const archived = archive.data
+    ? archive.data.pages.flatMap((page) => page.items)
+    : [];
 
   return { archive, archived, archiveText, setArchiveText, archiveQuery };
 }

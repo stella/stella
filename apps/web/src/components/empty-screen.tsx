@@ -109,7 +109,7 @@ export const EmptyScreenShell = ({
           {label}
         </Badge>
       </div>
-      {children && (
+      {children !== null && children !== undefined && children !== false && (
         <div className="flex min-w-0 flex-wrap items-center justify-center gap-1">
           {children}
         </div>

@@ -760,7 +760,6 @@
       },
       "failed": "Document review failed",
       "fixesWithheldNotice": "Proposed changes weren't created for this review because it used a reference document from a matter that isn't available to the person who ran it. Findings are unaffected.",
-      "fromChat": "From chat",
       "fromThisMatter": "From this matter",
       "history": {
         "backToLatest": "Back to latest",

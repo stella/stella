@@ -760,7 +760,6 @@
       },
       "failed": "Nepavyko peržiūrėti dokumento",
       "fixesWithheldNotice": "Šiai peržiūrai siūlomi pakeitimai nebuvo sukurti, nes joje naudotas referencinis dokumentas iš bylos, kuri ją paleidusiam asmeniui nepasiekiama. Išvadoms tai įtakos neturi.",
-      "fromChat": "Iš pokalbio",
       "fromThisMatter": "Iš šios bylos",
       "history": {
         "backToLatest": "Grįžti prie naujausios",

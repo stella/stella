@@ -130,7 +130,9 @@ export const SuggestionsQueue = ({
             <p dir="auto" className="wrap-anywhere whitespace-pre-wrap">
               {suggestion.content}
             </p>
-            <p className="text-muted-foreground text-sm">{t("fromChat")}</p>
+            <p className="text-muted-foreground text-sm">
+              {commonT("fromChat")}
+            </p>
           </div>
           <div className="ms-auto flex flex-wrap justify-end gap-2">
             <Button
