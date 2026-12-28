@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-status";
 import type { ParagraphBlock } from "@stll/legal-ast/document-ast";
@@ -125,8 +125,8 @@ describe("MCP decision reader paging", () => {
     ]);
     expect(other.editions.at(0)?.blocks).toEqual([paragraph(2)]);
   });
-  test("MCP reader fragments preserve blocks across every JSON split", () => {
-    assertProperty(
+  test("MCP reader fragments preserve blocks across every JSON split", async () => {
+    await assertProperty(
       "MCP reader fragments preserve blocks across every JSON split",
       fc.property(fc.string({ maxLength: 80 }), fc.nat(), (text, offset) => {
         const block = paragraph(48, text);

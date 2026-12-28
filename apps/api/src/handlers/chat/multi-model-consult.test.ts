@@ -1,7 +1,7 @@
 import { EventType, StreamProcessor } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CHAT_CONSULT_ACTIVITY_TYPE,
@@ -347,8 +347,8 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
     expect(instructions).not.toMatch(EMPTY_FENCE);
   });
 
-  test("consult answers keep to the room beside the prompt", () => {
-    assertProperty(
+  test("consult answers keep to the room beside the prompt", async () => {
+    await assertProperty(
       "consult answers keep to the room beside the prompt",
       fc.property(
         fc.array(fc.nat({ max: CHAT_CONSULT_MAX_ANSWER_CHARS }), {
@@ -698,9 +698,9 @@ describe("runConsultWorkers", () => {
     }
   });
 
-  test("tailPreviewBytes keeps valid UTF-8 tail within byte cap across arbitrary Unicode", () => {
+  test("tailPreviewBytes keeps valid UTF-8 tail within byte cap across arbitrary Unicode", async () => {
     const encoder = new TextEncoder();
-    assertProperty(
+    await assertProperty(
       "tailPreviewBytes keeps valid UTF-8 tail within byte cap across arbitrary Unicode",
       fc.property(
         fc.string({ minLength: 0, maxLength: 4000 }),

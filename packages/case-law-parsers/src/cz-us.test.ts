@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
 import {
@@ -134,8 +134,8 @@ test.each(["  ", "\t", "\u00a0", " \t\u00a0"])(
   },
 );
 
-test("CZ numbered prefixes share normalized offsets with rendered inline text", () => {
-  assertProperty(
+test("CZ numbered prefixes share normalized offsets with rendered inline text", async () => {
+  await assertProperty(
     "CZ numbered prefixes share normalized offsets with rendered inline text",
     fc.property(
       fc.array(fc.constantFrom(" ", "\t", "\u00a0"), {
@@ -1354,9 +1354,9 @@ test("a note heading cannot turn later majority text into dissent", () => {
   );
 });
 
-test("heading text inserted into any CZ note never changes body structure or section attribution", () => {
+test("heading text inserted into any CZ note never changes body structure or section attribution", async () => {
   const baseline = parseNoteHeading("Neutral note");
-  assertProperty(
+  await assertProperty(
     "heading text inserted into any CZ note never changes body structure or section attribution",
     fc.property(
       fc.array(
@@ -1472,7 +1472,7 @@ for (const destination of ["header", "footer"] as const) {
 }
 
 describe("CZ printed lines read as paragraphs", () => {
-  test("an opinion title takes only an indented continuation before its own blank line", () => {
+  test("an opinion title takes only an indented continuation before its own blank line", async () => {
     const title = "Odlišné stanovisko soudce JUDr. A. B. k výrokové části";
     const body = (text: string, run: number, indent: number) => ({
       kind: "body" as const,
@@ -1481,7 +1481,7 @@ describe("CZ printed lines read as paragraphs", () => {
         typescript: { run, indent },
       },
     });
-    assertProperty(
+    await assertProperty(
       "an opinion title takes only an indented continuation before its own blank line",
       fc.property(fc.integer({ min: 1, max: 30 }), (indent) => {
         const opening = body(title, 0, 0);

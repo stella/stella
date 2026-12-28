@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { PluggableList } from "unified";
 
 import { assertProperty } from "@stll/property-testing";

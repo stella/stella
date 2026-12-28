@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -37,8 +37,8 @@ const input = fc.oneof(
 );
 
 describe("the app reads a step keeps beside its calls", () => {
-  test("never cost the step its calls, whatever a read was asked with", () => {
-    assertProperty(
+  test("never cost the step its calls, whatever a read was asked with", async () => {
+    await assertProperty(
       "never cost the step its calls, whatever a read was asked with",
       fc.property(input, (asked) => {
         const kept = reread([
@@ -55,9 +55,9 @@ describe("the app reads a step keeps beside its calls", () => {
     );
   });
 
-  test("leave out only the entries that cannot be read", () => {
+  test("leave out only the entries that cannot be read", async () => {
     const good = { appId: "app_7", input: {}, tool: "search_case_law" };
-    assertProperty(
+    await assertProperty(
       "leave out only the entries that cannot be read",
       fc.property(fc.array(fc.jsonValue(), { maxLength: 5 }), (bad) => {
         const kept = reread([...bad, good]);

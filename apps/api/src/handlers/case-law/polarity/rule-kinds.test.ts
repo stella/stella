@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -104,8 +104,8 @@ describe("polarity rule kinds", () => {
     ).toBe(false);
   });
 
-  test("form markers cannot overturn an applicability rejection", () => {
-    assertProperty(
+  test("form markers cannot overturn an applicability rejection", async () => {
+    await assertProperty(
       "form markers cannot overturn an applicability rejection",
       fc.property(
         languageArb,
@@ -128,8 +128,8 @@ describe("polarity rule kinds", () => {
     );
   });
 
-  test("windows containing only form markers are neutral", () => {
-    assertProperty(
+  test("windows containing only form markers are neutral", async () => {
+    await assertProperty(
       "windows containing only form markers are neutral",
       fc.property(
         languageArb,

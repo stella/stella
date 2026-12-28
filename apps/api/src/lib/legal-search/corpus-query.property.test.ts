@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
@@ -72,8 +72,8 @@ const options = fc.record({
 
 test(
   "quoted values occupy one lexical term and retain their content",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "quoted values occupy one lexical term and retain their content",
       fc.property(hostileText, (value) => {
         const quoted = quoteCorpusValue(value);
@@ -96,8 +96,8 @@ test(
 
 test(
   "free-text tokenization retains the searchable word sequence",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "free-text tokenization retains the searchable word sequence",
       fc.property(hostileText, (text) => {
         expect(
@@ -114,8 +114,8 @@ test(
 
 test(
   "expansion obeys its budget and preserves complete leaf groups",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "expansion obeys its budget and preserves complete leaf groups",
       fc.property(
         words,
@@ -204,8 +204,8 @@ test(
 
 test(
   "keyword leaves preserve alternatives already granted to every token",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "keyword leaves preserve alternatives already granted to every token",
       fc.property(
         words,

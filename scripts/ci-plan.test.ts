@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   chmodSync,
   existsSync,
@@ -6275,34 +6275,34 @@ describe("drawn property samples match the shared runner", () => {
     return { asserted, property };
   };
 
-  test("release files", () => {
+  test("release files", async () => {
     const { asserted, property } = recordDraws(releaseExtraFiles);
-    assertProperty("release files", property, { numRuns: 30, seed });
+    await assertProperty("release files", property, { numRuns: 30, seed });
     expect(drawSamples(releaseExtraFiles, 30)).toEqual(asserted);
   });
-  test("document names", () => {
+  test("document names", async () => {
     const { asserted, property } = recordDraws(unrelatedDocNames);
-    assertProperty("document names", property, { numRuns: 30, seed });
+    await assertProperty("document names", property, { numRuns: 30, seed });
     expect(drawSamples(unrelatedDocNames, 30)).toEqual(asserted);
   });
-  test("API siblings", () => {
+  test("API siblings", async () => {
     const { asserted, property } = recordDraws(apiSourceSiblings);
-    assertProperty("API siblings", property, { numRuns: 10, seed });
+    await assertProperty("API siblings", property, { numRuns: 10, seed });
     expect(drawSamples(apiSourceSiblings, 10)).toEqual(asserted);
   });
-  test("failed jobs", () => {
+  test("failed jobs", async () => {
     const { asserted, property } = recordDraws(failedGatedJobs);
-    assertProperty("failed jobs", property, { numRuns: 100, seed });
+    await assertProperty("failed jobs", property, { numRuns: 100, seed });
     expect(drawSamples(failedGatedJobs, 100)).toEqual(asserted);
   });
-  test("full-depth jobs", () => {
+  test("full-depth jobs", async () => {
     const { asserted, property } = recordDraws(unsuccessfulFullDepthJobs);
-    assertProperty("full-depth jobs", property, { numRuns: 100, seed });
+    await assertProperty("full-depth jobs", property, { numRuns: 100, seed });
     expect(drawSamples(unsuccessfulFullDepthJobs, 100)).toEqual(asserted);
   });
-  test("tuple arguments", () => {
+  test("tuple arguments", async () => {
     const separate: unknown[] = [];
-    assertProperty(
+    await assertProperty(
       "tuple arguments",
       fc.property(
         fc.constantFrom(...gatedJobs),

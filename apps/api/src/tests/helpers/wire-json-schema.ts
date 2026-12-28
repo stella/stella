@@ -3,7 +3,7 @@ import type { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/valida
 import { Ajv } from "ajv";
 import type { ValidateFunction } from "ajv";
 import addFormats from "ajv-formats";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { AGENT_INPUT_NORMALIZATION_KEY } from "@stll/agent-input";
 

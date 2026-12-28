@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 import { stripDiacritics } from "@stll/text-normalize";
@@ -68,8 +68,8 @@ const titledName = fc
   );
 
 describe("judge match key", () => {
-  test("keying a key returns it unchanged", () => {
-    assertProperty(
+  test("keying a key returns it unchanged", async () => {
+    await assertProperty(
       "keying a key returns it unchanged",
       fc.property(titledName, (printed) => {
         const key = judgeNameKey(printed);
@@ -80,8 +80,8 @@ describe("judge match key", () => {
     );
   });
 
-  test("the titles a publisher prints do not reach the key", () => {
-    assertProperty(
+  test("the titles a publisher prints do not reach the key", async () => {
+    await assertProperty(
       "the titles a publisher prints do not reach the key",
       fc.property(judgeName, titleRun, titleRun, (name, prefix, suffix) => {
         const printed = [prefix, name, suffix]
@@ -94,8 +94,8 @@ describe("judge match key", () => {
     );
   });
 
-  test("a name keeps its key when the diacritics are dropped", () => {
-    assertProperty(
+  test("a name keeps its key when the diacritics are dropped", async () => {
+    await assertProperty(
       "a name keeps its key when the diacritics are dropped",
       fc.property(judgeName, (name) => {
         const folded = stripDiacritics(name);
@@ -108,8 +108,8 @@ describe("judge match key", () => {
     );
   });
 
-  test("the order the court printed the name in does not reach the key", () => {
-    assertProperty(
+  test("the order the court printed the name in does not reach the key", async () => {
+    await assertProperty(
       "the order the court printed the name in does not reach the key",
       fc.property(judgeName, (name) => {
         const reversed = name.split(" ").toReversed().join(" ");
@@ -157,8 +157,8 @@ describe("printed name without titles", () => {
     expect(stripAcademicTitles("Radomír Čapek")).toBe("Radomír Čapek");
   });
 
-  test("removing titles from a stripped name changes nothing", () => {
-    assertProperty(
+  test("removing titles from a stripped name changes nothing", async () => {
+    await assertProperty(
       "removing titles from a stripped name changes nothing",
       fc.property(titledName, (printed) => {
         const stripped = stripAcademicTitles(printed);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { buildPayBySquarePayload } from "@stll/invoicing/pay-by-square";
@@ -16,8 +16,8 @@ import { invoiceFixture } from "./typst/fixtures";
 
 const fixture = invoiceFixture(1, DEFAULT_INVOICE_LAYOUT);
 
-test("payment sequences keep the QR equal to the nonnegative ledger balance", () => {
-  assertProperty(
+test("payment sequences keep the QR equal to the nonnegative ledger balance", async () => {
+  await assertProperty(
     "payment sequences keep the QR equal to the nonnegative ledger balance",
     fc.property(
       fc.constantFrom("invoice", "advance", "credit_note"),

@@ -9,7 +9,7 @@ import {
   test,
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import type { OrganizationRoleName } from "@stll/auth-model";

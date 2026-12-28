@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -46,8 +46,8 @@ describe("the results of a blind test", () => {
     }
   });
 
-  test("web.skill-blind-tests.results-by-urgency", () => {
-    assertProperty(
+  test("web.skill-blind-tests.results-by-urgency", async () => {
+    await assertProperty(
       "web.skill-blind-tests.results-by-urgency",
       fc.property(results, (given) => {
         const ordered = resultsByUrgency(given);
@@ -60,8 +60,8 @@ describe("the results of a blind test", () => {
     );
   });
 
-  test("web.skill-blind-tests.points-outside-documents", () => {
-    assertProperty(
+  test("web.skill-blind-tests.points-outside-documents", async () => {
+    await assertProperty(
       "web.skill-blind-tests.points-outside-documents",
       fc.property(
         results,

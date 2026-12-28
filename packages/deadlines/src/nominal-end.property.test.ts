@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -46,8 +46,8 @@ const ordinalOf = ({ day, month, year }: GregorianDateParts) => {
   return daysBeforeYear + daysBeforeMonth + day;
 };
 
-test("inclusive calendar periods end exactly one day before their exclusive counterparts", () => {
-  assertProperty(
+test("inclusive calendar periods end exactly one day before their exclusive counterparts", async () => {
+  await assertProperty(
     "inclusive calendar periods end exactly one day before their exclusive counterparts",
     fc.property(
       dateArbitrary,
@@ -73,8 +73,8 @@ test("inclusive calendar periods end exactly one day before their exclusive coun
   );
 });
 
-test("positive day periods advance by exactly their stated number of Gregorian days", () => {
-  assertProperty(
+test("positive day periods advance by exactly their stated number of Gregorian days", async () => {
+  await assertProperty(
     "positive day periods advance by exactly their stated number of Gregorian days",
     fc.property(
       dateArbitrary,
@@ -95,8 +95,8 @@ test("positive day periods advance by exactly their stated number of Gregorian d
   );
 });
 
-test("positive month periods target the indexed month and constrain its day", () => {
-  assertProperty(
+test("positive month periods target the indexed month and constrain its day", async () => {
+  await assertProperty(
     "positive month periods target the indexed month and constrain its day",
     fc.property(
       dateArbitrary,
@@ -125,8 +125,8 @@ test("positive month periods target the indexed month and constrain its day", ()
   );
 });
 
-test("positive year periods target the requested year and constrain leap days", () => {
-  assertProperty(
+test("positive year periods target the requested year and constrain leap days", async () => {
+  await assertProperty(
     "positive year periods target the requested year and constrain leap days",
     fc.property(
       dateArbitrary,
@@ -153,8 +153,8 @@ test("positive year periods target the requested year and constrain leap days", 
   );
 });
 
-test("positive week periods advance by seven days per week", () => {
-  assertProperty(
+test("positive week periods advance by seven days per week", async () => {
+  await assertProperty(
     "positive week periods advance by seven days per week",
     fc.property(
       dateArbitrary,

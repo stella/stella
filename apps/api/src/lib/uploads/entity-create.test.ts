@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { FINALIZE_CLAIM_TIMEOUT_MS } from "@stll/api-contract";
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";

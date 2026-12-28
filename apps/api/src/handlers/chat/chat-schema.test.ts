@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -900,8 +900,8 @@ describe("validateChatFileParts", () => {
 });
 
 describe("parseMessage", () => {
-  test("pasted text remains identical through parsing persistence and reload", () => {
-    assertProperty(
+  test("pasted text remains identical through parsing persistence and reload", async () => {
+    await assertProperty(
       "pasted text remains identical through parsing persistence and reload",
       fc.property(fc.string(), (text) => {
         const part = createChatPastedTextPart(text);
@@ -1032,7 +1032,7 @@ describe("user message content", () => {
     expect(Result.isOk(result)).toBe(true);
   });
 
-  test("blank composer HTML is refused and any visible word is accepted", () => {
+  test("blank composer HTML is refused and any visible word is accepted", async () => {
     const blankFragment = fc.constantFrom(
       "<p>",
       "</p>",
@@ -1043,7 +1043,7 @@ describe("user message content", () => {
       "&nbsp;",
       "<p><br></p>",
     );
-    assertProperty(
+    await assertProperty(
       "blank composer HTML is refused and any visible word is accepted",
       fc.property(
         fc.array(blankFragment, { minLength: 1, maxLength: 12 }),

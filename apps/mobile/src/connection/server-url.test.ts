@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -46,8 +46,8 @@ describe("server address", () => {
     expect(parsed("app.stll://stella.example.com")).toBe("ServerUrlError");
   });
 
-  test("an accepted address is a secure origin and parses back to itself", () => {
-    assertProperty(
+  test("an accepted address is a secure origin and parses back to itself", async () => {
+    await assertProperty(
       "an accepted address is a secure origin and parses back to itself",
       fc.property(
         fc.oneof(

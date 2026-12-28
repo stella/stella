@@ -21,7 +21,7 @@ import type {
 import { createOpenaiChat } from "@tanstack/ai-openai";
 import { panic, Result } from "better-result";
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { createPipelineContext } from "@stll/anonymize";

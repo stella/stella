@@ -2,7 +2,7 @@ import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 import * as v from "valibot";
 

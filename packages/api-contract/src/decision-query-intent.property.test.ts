@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -63,8 +63,8 @@ const adversarialText = fc
 describe("case-law query parser properties", () => {
   test(
     "canonical docket values parse to a stable canonical identifier",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "canonical docket values parse to a stable canonical identifier",
         fc.property(
           fc.oneof(
@@ -97,8 +97,8 @@ describe("case-law query parser properties", () => {
 
   test(
     "operator shaped unrecognized entries remain intact text",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "operator shaped unrecognized entries remain intact text",
         fc.property(adversarialText, (text) => {
           expect(parseDecisionQuery(text)).toEqual({ type: "text", text });
@@ -134,8 +134,8 @@ const scopedShapes = [
 
 test(
   "scoped court references retain their jurisdiction and embedded search words",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "scoped court references retain their jurisdiction and embedded search words",
       fc.property(
         fc.integer({ min: 1, max: 99_999 }),
@@ -180,8 +180,8 @@ test(
 
 test(
   "constitutional references keep senate and year width and name either year form",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "constitutional references keep senate and year width and name either year form",
       fc.property(fc.integer({ min: 1, max: 9999 }), (number) => {
         for (const jurisdiction of ["CZE", "SVK"] as const) {
@@ -231,8 +231,8 @@ test(
 
 test(
   "embedded ECLI token limits include the boundary and preserve longer prose",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "embedded ECLI token limits include the boundary and preserve longer prose",
       fc.property(fc.integer({ min: 1, max: 9999 }), (ordinal) => {
         const value = `ECLI:SK:NSSR:2024:${ordinal}`;
@@ -252,8 +252,8 @@ test(
 
 test(
   "ECLI component bounds distinguish complete references from near misses",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "ECLI component bounds distinguish complete references from near misses",
       fc.property(fc.constantFrom("CZ", "SK"), (country) => {
         for (const courtWidth of [1, 12, 13]) {
@@ -279,8 +279,8 @@ test(
 
 test(
   "NSS sheet numbers ignore numeric padding and require the same file",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "NSS sheet numbers ignore numeric padding and require the same file",
       fc.property(
         fc.integer({ min: 1, max: 99 }),
@@ -305,8 +305,8 @@ test(
 
 test(
   "selectors from another file never select a member of the requested file",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "selectors from another file never select a member of the requested file",
       fc.property(fc.integer({ min: 1, max: 9999 }), (sheet) => {
         for (const jurisdiction of ["CZE", "SVK"] as const) {
@@ -345,8 +345,8 @@ test(
 
 test(
   "different selectors in repeated references leave the complete entry as text",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "different selectors in repeated references leave the complete entry as text",
       fc.property(fc.integer({ min: 1, max: 9998 }), (sheet) => {
         for (const jurisdiction of ["CZE", "SVK"] as const) {
@@ -445,8 +445,8 @@ const siblingWithSheetIn = (id: string, source: SheetSource, sheet: number) => {
 
 test(
   "a sheet selects the same siblings whichever source states each sibling's sheet",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "a sheet selects the same siblings whichever source states each sibling's sheet",
       fc.property(
         fc.array(

@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { FOLIO_COLLAB_RECORD_REFUSAL } from "@stll/api-contract/folio-collab";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";

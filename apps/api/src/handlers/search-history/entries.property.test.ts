@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { parseCaseLawDecisionPath } from "@stll/api-contract/case-law-decision-route";
@@ -73,8 +73,8 @@ describe("search history normalization", () => {
     });
   });
 
-  test("search-history normalization is a fixed point", () => {
-    assertProperty(
+  test("search-history normalization is a fixed point", async () => {
+    await assertProperty(
       "search-history normalization is a fixed point",
       fc.property(fc.string({ maxLength: 500 }), (query) => {
         const canonical = canonicalSearchHistoryEntry({
@@ -90,8 +90,8 @@ describe("search history normalization", () => {
     );
   });
 
-  test("search-history equivalent spelling shares one match", () => {
-    assertProperty(
+  test("search-history equivalent spelling shares one match", async () => {
+    await assertProperty(
       "search-history equivalent spelling shares one match",
       fc.property(
         words,

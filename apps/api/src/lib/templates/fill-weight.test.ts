@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MAX_BLOCK_NESTING } from "@stll/docx-engine/block-directives";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -270,8 +270,8 @@ describe("the weight of a fill's document", () => {
 });
 
 describe("the time a document leaves its texts", () => {
-  test("what a fill reserves grows with its document, up to that of a large one", () => {
-    assertProperty(
+  test("what a fill reserves grows with its document, up to that of a large one", async () => {
+    await assertProperty(
       "what a fill reserves grows with its document, up to that of a large one",
       fc.property(
         fc.constantFrom(...OUTPUTS),

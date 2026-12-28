@@ -9,7 +9,7 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   NOTIFICATION_ENTITY_TYPE,

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 const fixturePath = "/src/components/fixtures/middle-truncate.fixture.html";
 

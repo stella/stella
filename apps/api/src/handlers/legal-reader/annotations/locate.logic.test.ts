@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { plainTextOf, tableCellPieceId } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -288,10 +288,10 @@ describe("locatePassages", () => {
     ).toContain('"p-1", "p-3"');
   });
 
-  test("any unique substring round-trips to its raw offsets, however its spaces are typed", () => {
+  test("any unique substring round-trips to its raw offsets, however its spaces are typed", async () => {
     const word = fc.stringMatching(/^[a-zčřžáé§0-9]{1,8}$/u);
     const gap = fc.constantFrom(" ", " ", "\n", "  ");
-    assertProperty(
+    await assertProperty(
       "any unique substring round-trips to its raw offsets, however its spaces are typed",
       fc.property(
         fc.array(fc.tuple(word, gap), { minLength: 2, maxLength: 12 }),

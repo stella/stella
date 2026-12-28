@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { raisedDigits } from "@stll/legal-ast/provision-numbering";
 import { assertProperty } from "@stll/property-testing";
@@ -203,8 +203,8 @@ describe("a raised index below an article's number", () => {
     expect(stepsThatFold([raised, level, first])).toEqual([]);
   });
 
-  test("a raised index is never read as the number's own digits", () => {
-    assertProperty(
+  test("a raised index is never read as the number's own digits", async () => {
+    await assertProperty(
       "a raised index is never read as the number's own digits",
       fc.property(
         fc.integer({ min: 1, max: 99 }),

@@ -12,7 +12,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql, type SQLChunk, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Verdict } from "@stll/db-load-gate/health";
 import { assertProperty } from "@stll/property-testing";

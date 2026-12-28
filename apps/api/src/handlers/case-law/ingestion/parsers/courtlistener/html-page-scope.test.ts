@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   COURTLISTENER_HTML_PARSERS,
@@ -196,8 +196,8 @@ test("any unclassified candidate outside the opinion blocks plain-text fallback"
   );
 });
 
-test("generated candidate text is retained inside roots or held outside them", () => {
-  assertProperty(
+test("generated candidate text is retained inside roots or held outside them", async () => {
+  await assertProperty(
     "generated candidate text is retained inside roots or held outside them",
     fc.property(
       fc.constantFrom("header", "footer", "aside", "nav"),

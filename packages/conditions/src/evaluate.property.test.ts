@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -122,8 +122,8 @@ const negate = (child: ConditionNode): ConditionNode => ({
 });
 
 describe("evaluator invariants (property-based)", () => {
-  test("every generated node is schema-valid and evaluation is total", () => {
-    assertProperty(
+  test("every generated node is schema-valid and evaluation is total", async () => {
+    await assertProperty(
       "every generated node is schema-valid and evaluation is total",
       fc.property(nodeArb, dataArb, (node, data) => {
         expect(v.is(conditionNodeSchema, node)).toBe(true);
@@ -135,8 +135,8 @@ describe("evaluator invariants (property-based)", () => {
     );
   });
 
-  test("double negation is identity", () => {
-    assertProperty(
+  test("double negation is identity", async () => {
+    await assertProperty(
       "double negation is identity",
       fc.property(nodeArb, dataArb, (node, data) => {
         const resolve = makeResolver(data);
@@ -148,8 +148,8 @@ describe("evaluator invariants (property-based)", () => {
     );
   });
 
-  test("neq is the negation of eq for the same operands", () => {
-    assertProperty(
+  test("neq is the negation of eq for the same operands", async () => {
+    await assertProperty(
       "neq is the negation of eq for the same operands",
       fc.property(operandArb, operandArb, dataArb, (left, right, data) => {
         const resolve = makeResolver(data);
@@ -173,8 +173,8 @@ describe("evaluator invariants (property-based)", () => {
     );
   });
 
-  test("not_contains is the negation of contains", () => {
-    assertProperty(
+  test("not_contains is the negation of contains", async () => {
+    await assertProperty(
       "not_contains is the negation of contains",
       fc.property(
         refOperandArb,
@@ -203,8 +203,8 @@ describe("evaluator invariants (property-based)", () => {
     );
   });
 
-  test("is_not_empty is the negation of is_empty", () => {
-    assertProperty(
+  test("is_not_empty is the negation of is_empty", async () => {
+    await assertProperty(
       "is_not_empty is the negation of is_empty",
       fc.property(refOperandArb, dataArb, (operand, data) => {
         const resolve = makeResolver(data);
@@ -231,8 +231,8 @@ describe("evaluator invariants (property-based)", () => {
   // complement properties above all pass on a uniformly wrong-but-boolean
   // result (e.g. gt/lt always false for dates), so this is what actually pins
   // gt/lt/gte/lte semantics — and what would have caught the ISO-date bug.
-  test("ordered comparisons are reflexive for any non-blank literal value", () => {
-    assertProperty(
+  test("ordered comparisons are reflexive for any non-blank literal value", async () => {
+    await assertProperty(
       "ordered comparisons are reflexive for any non-blank literal value",
       fc.property(
         // Exclude the empty string: a blank value is the "not comparable"
@@ -259,8 +259,8 @@ describe("evaluator invariants (property-based)", () => {
   // Another absolute oracle: an absent value (resolves to undefined) is not
   // comparable, so no ordered operator may match it against a real literal.
   // The lexicographic fallback would otherwise rank "" before every date.
-  test("an absent value never satisfies an ordered comparison", () => {
-    assertProperty(
+  test("an absent value never satisfies an ordered comparison", async () => {
+    await assertProperty(
       "an absent value never satisfies an ordered comparison",
       fc.property(
         fc.constantFrom<"gt" | "lt" | "gte" | "lte">("gt", "lt", "gte", "lte"),

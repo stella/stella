@@ -2,7 +2,7 @@ import { EventType } from "@tanstack/ai";
 import { Result } from "better-result";
 import type { UnhandledException } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 

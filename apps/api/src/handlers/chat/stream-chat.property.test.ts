@@ -1,6 +1,6 @@
 import type { UIMessage } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CHAT_RICH_PART_LIMITS,
@@ -64,8 +64,8 @@ const streamedPartFromKind = (kind: number): UIMessage["parts"][number] => {
 };
 
 describe("streamed chat message conversion invariants", () => {
-  test("preserves every valid streamed part and drops invalid rich output", () => {
-    assertProperty(
+  test("preserves every valid streamed part and drops invalid rich output", async () => {
+    await assertProperty(
       "preserves every valid streamed part and drops invalid rich output",
       fc.property(
         fc.array(fc.integer({ min: 0, max: 6 }), { maxLength: 20 }),
