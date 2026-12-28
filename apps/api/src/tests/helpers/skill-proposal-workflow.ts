@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { SKILL_PROPOSAL_NOT_FOUND_CODE } from "@stll/api-contract";
+
 import {
   agentSkillGrants,
   agentSkillProposals,
@@ -184,6 +186,14 @@ const seedProposal = async (db: GatedTestDb) => {
       context,
       read,
       reviseSkill,
+      // Row policies hide another person's proposal from a reader.
+      hiddenProposal: {
+        code: 404,
+        response: {
+          code: SKILL_PROPOSAL_NOT_FOUND_CODE,
+          message: "Proposal not found",
+        },
+      },
       forbidden: { code: 403, response: { message: "Forbidden" } },
       conflict: {
         code: 409,

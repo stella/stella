@@ -20,7 +20,7 @@ testPostgresWriteWorkflow(
         baseRevisionId,
         start,
         next,
-        forbidden,
+        hiddenProposal,
         conflict,
       }) => {
         const newest = await reviseSkill("Read the newest references.");
@@ -36,7 +36,7 @@ testPostgresWriteWorkflow(
           read,
           before,
           refused: move(readerId),
-          refusal: forbidden,
+          refusal: hiddenProposal,
           retry: () => move(editorId),
           replay: conflict,
           success: {

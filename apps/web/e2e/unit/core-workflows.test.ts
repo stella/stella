@@ -547,18 +547,26 @@ test("skill evidence requires one access for the edited skill after the turn, a 
   await read("skills/one", { ...saved, scope: "personal" });
   await read("skills/one", saved);
   const grants = "skills/access/list?skillId=";
-  write("POST", "access/set", { skillId: "one" });
-  write("POST", "access/set", { skillId: "other" });
+  const share = (
+    skillId: string,
+    tier: "view" | "edit" | null,
+    granteeUserId = "colleague",
+  ) =>
+    write("POST", `${skillId}/share`, {
+      changes: [{ granteeType: "user", granteeUserId, tier }],
+    });
+  share("one", "view");
+  share("other", "edit");
   await read(`${grants}one`, {});
-  write("POST", "access/remove", { skillId: "one" });
+  share("one", null, "another-colleague");
   await read(`${grants}one`, {});
   expect(failures()).toHaveLength(1);
-  write("POST", "access/set", { skillId: "one" });
+  share("one", "edit");
   await read(`${grants}one`, {});
   // Every skill at once is not this skill.
   write("POST", "access/remove", { skillId: null });
   await read(`${grants}one`, {});
-  write("POST", "access/remove", { skillId: "one" });
+  share("one", null);
   await read(`${grants}other`, {});
   await read(`${grants}one&cursor=more`, {});
   expect(failures()).toHaveLength(1);

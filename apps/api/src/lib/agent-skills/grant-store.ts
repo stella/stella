@@ -339,39 +339,77 @@ const requireSkillAdmin = async (
       );
 };
 
-/** The tier the target holds now, if the organization has such a target. */
-const loadHeldTier = async (
+const recipientKey = ({
+  granteeType,
+  granteeGroupId,
+  granteeUserId,
+}: Omit<Target, "skillId">) =>
+  JSON.stringify([granteeType, granteeGroupId, granteeUserId]);
+
+const matchesTargets = (
+  organizationId: Caller["organizationId"],
+  targets: Target[],
+) =>
+  targets.length
+    ? sql`(${sql.join(
+        targets.map((target) => sql`(${sameTarget(organizationId, target)})`),
+        sql` OR `,
+      )})`
+    : sql`false`;
+/** Validate the bounded recipient set and read direct tiers under the skill lock. */
+const loadHeldTiers = async (
   tx: Transaction,
-  organizationId: SafeId<"organization">,
-  target: Target,
-): Promise<Result<Grant["tier"] | null, HandlerError>> => {
+  organizationId: Caller["organizationId"],
+  targets: Target[],
+) => {
+  const users = targets.flatMap((t) =>
+    t.granteeUserId ? [t.granteeUserId] : [],
+  );
+  const groups = targets.flatMap((t) =>
+    t.granteeGroupId ? [t.granteeGroupId] : [],
+  );
   if (
-    target.granteeGroupId !== null &&
-    !(await loadGroup(tx, { organizationId, groupId: target.granteeGroupId }))
+    users.length &&
+    (
+      await tx
+        .select({ id: member.userId })
+        .from(member)
+        .where(
+          and(
+            eq(member.organizationId, organizationId),
+            inArray(member.userId, users),
+          ),
+        )
+    ).length !== users.length
   ) {
     return Result.err(missing());
   }
-  if (target.granteeUserId !== null) {
-    const [recipient] = await tx
-      .select({ id: member.id })
-      .from(member)
-      .where(
-        and(
-          eq(member.organizationId, organizationId),
-          eq(member.userId, target.granteeUserId),
-        ),
-      )
-      .limit(1);
-    if (!recipient) {
-      return Result.err(missing());
-    }
+  if (
+    groups.length &&
+    (
+      await tx
+        .select({ id: organizationGroups.id })
+        .from(organizationGroups)
+        .where(
+          and(
+            eq(organizationGroups.organizationId, organizationId),
+            inArray(organizationGroups.id, groups),
+          ),
+        )
+    ).length !== groups.length
+  ) {
+    return Result.err(missing());
   }
-  const [held] = await tx
-    .select({ tier: grants.tier })
+  const held = await tx
+    .select({
+      granteeType: grants.granteeType,
+      granteeGroupId: grants.granteeGroupId,
+      granteeUserId: grants.granteeUserId,
+      tier: grants.tier,
+    })
     .from(grants)
-    .where(sameTarget(organizationId, target))
-    .limit(1);
-  return Result.ok(held?.tier ?? null);
+    .where(matchesTargets(organizationId, targets));
+  return Result.ok(new Map(held.map((row) => [recipientKey(row), row.tier])));
 };
 
 /**
@@ -382,7 +420,8 @@ const loadHeldTier = async (
 const anotherAdminRemains = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
-  target: Target & { skillId: SafeId<"agentSkill"> },
+  skillId: SafeId<"agentSkill">,
+  reductions: Target[],
 ) => {
   const [other] = await tx
     .select({ tier: grants.tier })
@@ -390,9 +429,9 @@ const anotherAdminRemains = async (
     .where(
       and(
         eq(grants.organizationId, organizationId),
-        or(eq(grants.skillId, target.skillId), isNull(grants.skillId)),
+        or(eq(grants.skillId, skillId), isNull(grants.skillId)),
         eq(grants.tier, "admin"),
-        sql`(${sameTarget(organizationId, target)}) IS NOT TRUE`,
+        sql`(${matchesTargets(organizationId, reductions)}) IS NOT TRUE`,
         exists(
           tx
             .select({ id: member.id })
@@ -417,7 +456,7 @@ const anotherAdminRemains = async (
                   eq(member.userId, grants.granteeUserId),
                   eq(organizationGroupMembers.groupId, grants.granteeGroupId),
                 ),
-                sql`public.agent_skill_admin_reachable(${target.skillId},${member.userId})`,
+                sql`public.agent_skill_admin_reachable(${skillId},${member.userId})`,
               ),
             ),
         ),
@@ -427,27 +466,17 @@ const anotherAdminRemains = async (
   return other !== undefined;
 };
 
-type LastAdminOptions = {
-  caller: Caller;
-  target: Target;
-  held: Grant["tier"] | null;
-  next: Grant["tier"] | null;
-};
-
 const refuseLosingLastAdmin = async (
   tx: Transaction,
-  { caller, target, held, next }: LastAdminOptions,
+  caller: Caller,
+  skillId: Target["skillId"],
+  reductions: Target[],
 ): Promise<Result<void, HandlerError>> => {
-  const { skillId } = target;
   if (
-    held !== "admin" ||
-    next === "admin" ||
+    !reductions.length ||
     skillId === null ||
     managesTeamSkills(caller.memberRole, "share") ||
-    (await anotherAdminRemains(tx, caller.organizationId, {
-      ...target,
-      skillId,
-    }))
+    (await anotherAdminRemains(tx, caller.organizationId, skillId, reductions))
   ) {
     return Result.ok(undefined);
   }
@@ -634,90 +663,182 @@ export const changeSkillAccess = async (
       return Result.err(still.error);
     }
   }
-  return await changeLockedGrant(tx, caller, target, { tier });
+  return await changeLockedGrants(tx, caller, {
+    skillId,
+    edits: [{ ...target, tier }],
+    first: false,
+  });
 };
 
-const changeLockedGrant = async (
+type GrantEdit = Omit<SkillAccessChange, "skillId"> & {
+  previous?: Grant["tier"] | null;
+};
+
+type TierWrite = { grant: Grant; event: AuditEvent };
+const writeTiers = async (
+  tx: Transaction,
+  { organizationId, userId, recordAuditEvent }: GrantWriter,
+  rows: TierWrite[],
+) => {
+  if (!rows.length) {
+    return true;
+  }
+  const written = await tx
+    .insert(grants)
+    .values(
+      rows.map(({ grant }) => ({
+        ...grant,
+        organizationId,
+        createdBy: userId,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [
+        grants.organizationId,
+        grants.skillId,
+        grants.granteeType,
+        grants.granteeGroupId,
+        grants.granteeUserId,
+      ],
+      set: { tier: sql`excluded.tier` },
+    })
+    .returning({
+      tier: grants.tier,
+      granteeType: grants.granteeType,
+      granteeGroupId: grants.granteeGroupId,
+      granteeUserId: grants.granteeUserId,
+    });
+  const expected = new Map(
+    rows.map(({ grant }) => [recipientKey(grant), grant.tier]),
+  );
+  const ok =
+    written.length === rows.length &&
+    written.every((row) => expected.get(recipientKey(row)) === row.tier);
+  if (ok) {
+    await recordAuditEvent(
+      tx,
+      rows.map((row) => row.event),
+    );
+  }
+  return ok;
+};
+
+const changeLockedGrants = async (
   tx: Transaction,
   caller: GrantWriter,
-  target: Target,
   {
-    tier,
-    previous,
-    seeded = false,
-  }: {
-    tier: Grant["tier"] | null;
-    previous?: Grant["tier"] | null;
-    seeded?: boolean;
-  },
+    skillId,
+    edits,
+    first,
+  }: { skillId: Target["skillId"]; edits: GrantEdit[]; first: boolean },
 ): Promise<Result<void, HandlerError>> => {
-  const { organizationId, recordAuditEvent, userId } = caller;
-  const loaded = await loadHeldTier(tx, organizationId, target);
+  if (!edits.length) {
+    return Result.ok(undefined);
+  }
+  const { organizationId, userId } = caller;
+  const loaded = await loadHeldTiers(
+    tx,
+    organizationId,
+    edits.map((edit) => ({ ...edit, skillId })),
+  );
   if (Result.isError(loaded)) {
     return Result.err(loaded.error);
   }
-  const held = loaded.value;
-  if (held === tier) {
-    if (seeded && tier !== null) {
-      await recordAuditEvent(
-        tx,
-        changeAudit(organizationId, { target, held: null, next: tier }),
-      );
+  const writes: TierWrite[] = [];
+  const lower: TierWrite[] = [];
+  const remove: Target[] = [];
+  const reductions: Target[] = [];
+  const events: AuditEvent[] = [];
+  for (const { tier, previous, ...recipient } of edits) {
+    const target = { ...recipient, skillId };
+    const seeded = first && target.granteeType === "organization";
+    const held = loaded.value.get(recipientKey(target)) ?? null;
+    const event = changeAudit(organizationId, {
+      target,
+      held: seeded ? null : held,
+      next: tier,
+    });
+    if (held === tier) {
+      if (seeded && tier !== null) {
+        events.push(event);
+      }
+      continue;
     }
-    return Result.ok(undefined);
+    if (previous !== undefined && previous !== held) {
+      return Result.err(shareRefusal());
+    }
+    if (held === "admin") {
+      reductions.push(target);
+    }
+    if (tier === null) {
+      remove.push(target);
+      if (!seeded) {
+        events.push(event);
+      }
+    } else {
+      const batch = held === "admin" ? lower : writes;
+      batch.push({ grant: { ...target, tier }, event });
+    }
   }
-  if (previous !== undefined && held !== previous) {
-    return Result.err(shareRefusal());
-  }
-  const kept = await refuseLosingLastAdmin(tx, {
-    caller,
-    target,
-    held,
-    next: tier,
-  });
-  if (Result.isError(kept)) {
-    return kept;
-  }
-  if (tier === null) {
-    const open = await refuseRestrictingGuideline(tx, organizationId, target);
+  const everyone = remove.find((t) => t.granteeType === "organization");
+  if (everyone) {
+    const open = await refuseRestrictingGuideline(tx, organizationId, everyone);
     if (Result.isError(open)) {
       return open;
     }
+  }
+  // Install successors first. Exclude every outgoing Admin in the reach check.
+  if (!(await writeTiers(tx, caller, writes))) {
+    return Result.err(shareRefusal());
+  }
+  const kept = await refuseLosingLastAdmin(tx, caller, skillId, reductions);
+  if (Result.isError(kept)) {
+    return kept;
+  }
+  // RLS checks the caller again on each statement. If a deletion removes
+  // their Admin right, keep that grant until all tier updates are complete.
+  const dropAdmins = remove.filter(
+    (t) => loaded.value.get(recipientKey(t)) === "admin",
+  );
+  const groups = dropAdmins.flatMap((t) =>
+    t.granteeGroupId ? [t.granteeGroupId] : [],
+  );
+  const deleteLast =
+    lower.length > 0 &&
+    (dropAdmins.some(
+      (t) => t.granteeType === "organization" || t.granteeUserId === userId,
+    ) ||
+      (groups.length > 0 &&
+        (
+          await tx
+            .select({ id: organizationGroupMembers.groupId })
+            .from(organizationGroupMembers)
+            .where(
+              and(
+                eq(organizationGroupMembers.organizationId, organizationId),
+                eq(organizationGroupMembers.userId, userId),
+                inArray(organizationGroupMembers.groupId, groups),
+              ),
+            )
+            .limit(1)
+        ).length > 0));
+  if (deleteLast && !(await writeTiers(tx, caller, lower))) {
+    return Result.err(shareRefusal());
+  }
+  if (remove.length) {
     const removed = await tx
       .delete(grants)
-      .where(sameTarget(organizationId, target))
+      .where(matchesTargets(organizationId, remove))
       .returning({ tier: grants.tier });
-    if (removed.length !== 1) {
-      return Result.err(shareRefusal());
-    }
-  } else {
-    const written = await tx
-      .insert(grants)
-      .values({ ...target, tier, organizationId, createdBy: userId })
-      .onConflictDoUpdate({
-        target: [
-          grants.organizationId,
-          grants.skillId,
-          grants.granteeType,
-          grants.granteeGroupId,
-          grants.granteeUserId,
-        ],
-        set: { tier },
-      })
-      .returning({ tier: grants.tier });
-    if (written.length !== 1 || written[0]?.tier !== tier) {
+    if (removed.length !== remove.length) {
       return Result.err(shareRefusal());
     }
   }
-  if (!seeded || tier !== null) {
-    await recordAuditEvent(
-      tx,
-      changeAudit(organizationId, {
-        target,
-        held: seeded ? null : held,
-        next: tier,
-      }),
-    );
+  if (!deleteLast && !(await writeTiers(tx, caller, lower))) {
+    return Result.err(shareRefusal());
+  }
+  if (events.length) {
+    await caller.recordAuditEvent(tx, events);
   }
   return Result.ok(undefined);
 };
@@ -744,11 +865,7 @@ export const applySkillAccessChanges = async (
   const targets = new Set<string>();
   const edits: RecipientChange[] = [];
   for (const change of changes) {
-    const key = JSON.stringify([
-      change.granteeType,
-      change.granteeGroupId,
-      change.granteeUserId,
-    ]);
+    const key = recipientKey(change);
     if (
       targets.has(key) ||
       (first &&
@@ -789,58 +906,5 @@ export const applySkillAccessChanges = async (
       });
     }
   }
-  // Give the next administrator access before handing the previous one off.
-  const reductions = edits.filter(
-    (change) => change.previous === "admin" && change.tier !== "admin",
-  );
-  const groups = reductions.flatMap((change) =>
-    change.granteeGroupId ? [change.granteeGroupId] : [],
-  );
-  const memberships =
-    groups.length && reductions.length > 1
-      ? await tx
-          .select({ id: organizationGroupMembers.groupId })
-          .from(organizationGroupMembers)
-          .where(
-            and(
-              eq(
-                organizationGroupMembers.organizationId,
-                caller.organizationId,
-              ),
-              eq(organizationGroupMembers.userId, caller.userId),
-              inArray(organizationGroupMembers.groupId, groups),
-            ),
-          )
-      : [];
-  const rank = (change: RecipientChange) => {
-    if (change.tier === "admin") {
-      return 0;
-    }
-    if (change.previous !== "admin") {
-      return 1;
-    }
-    return change.granteeUserId === caller.userId ||
-      change.granteeType === "organization" ||
-      memberships.some(({ id }) => id === change.granteeGroupId)
-      ? 3
-      : 2;
-  };
-  for (const { tier, previous, ...recipient } of edits.toSorted(
-    (a, b) => rank(a) - rank(b),
-  )) {
-    const changed = await changeLockedGrant(
-      tx,
-      caller,
-      { skillId, ...recipient },
-      {
-        tier,
-        previous,
-        seeded: first && recipient.granteeType === "organization",
-      },
-    );
-    if (changed.isErr()) {
-      return changed;
-    }
-  }
-  return Result.ok(undefined);
+  return await changeLockedGrants(tx, caller, { skillId, edits, first });
 };

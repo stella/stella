@@ -20,7 +20,7 @@ testPostgresWriteWorkflow(
         proposedBody,
         start,
         next,
-        forbidden,
+        hiddenProposal,
         conflict,
       }) => {
         const before = await read();
@@ -36,7 +36,7 @@ testPostgresWriteWorkflow(
           read,
           before,
           refused: edit(readerId),
-          refusal: forbidden,
+          refusal: hiddenProposal,
           retry: () => edit(editorId),
           replay: conflict,
           success: { id: proposalId, updatedAt: next },

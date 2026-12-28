@@ -41,6 +41,11 @@ const config = {
   effect: "write",
   contract: "patch",
   access: "write",
+  contentDelivery: {
+    type: "none",
+    reason:
+      "Checks files on the server and saves access grants without returning file contents.",
+  },
   permissions: { agentSkill: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: skillRealtimeUpdates,

@@ -13,6 +13,11 @@ const config = {
   access: "read",
   description:
     "Review the published skill and its files before giving others access.",
+  contentDelivery: {
+    type: "none",
+    reason:
+      "Inspects files on the server and returns review summaries and version identifiers only.",
+  },
   permissions: { agentSkill: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "human_confirmation" },

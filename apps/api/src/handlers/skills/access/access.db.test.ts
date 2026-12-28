@@ -934,6 +934,44 @@ const review = async (id: SkillId, actor: Actor = owner) => {
   return response;
 };
 
+test("a single save checks all outgoing administrators and installs their successor first", async () => {
+  await set(owner, { ...person, skillId }, "admin");
+  await set(owner, { ...committee, skillId }, "admin");
+  const { reviewId } = await review(skillId, reviewer);
+  const reductions = [
+    { ...person, previous: "admin", tier: "edit" },
+    { ...committee, previous: "admin", tier: null },
+  ];
+  const submit = (changes: unknown[]) =>
+    share(reviewer, skillId, { reviewId, acknowledged: [], changes });
+  const before = await list(owner, { skillId });
+  recorded.events.length = 0;
+  expect(handlerFailure(await submit(reductions))).toMatchObject(
+    refused409(SKILL_ACCESS_ERROR.lastAdmin),
+  );
+  expect(await list(owner, { skillId })).toEqual(before);
+  expect(recorded.events).toHaveLength(0);
+  const successor = { ...person, granteeUserId: admin.userId };
+  expect(
+    handlerFailure(
+      await submit([
+        ...reductions,
+        { ...successor, previous: null, tier: "admin" },
+      ]),
+    ),
+  ).toBeNull();
+  expect(recorded.events).toHaveLength(3);
+  const after = await list(owner, { skillId });
+  expect(after).toMatchObject({
+    grants: expect.arrayContaining([
+      expect.objectContaining({ ...successor, tier: "admin" }),
+      expect.objectContaining({ ...person, tier: "edit" }),
+    ]),
+  });
+  expect(after).not.toMatchObject({
+    grants: expect.arrayContaining([expect.objectContaining(committee)]),
+  });
+});
 test("a manager shares one published skill with the named group, retaining administration", async () => {
   const id = await insertTestSkill(db, {
     organizationId,

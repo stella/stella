@@ -306,7 +306,15 @@ test("a member who may not edit the skill can neither take over nor learn of the
 
 test("a member granted editing sees whether the draft takes the text and takes it over", async () => {
   const ref = await seedProposal();
-  expect(await shownTakeOver(ref, member())).toBeNull();
+  const hidden = await getSkillProposal.handler(
+    skillHandlerContext<GetContext>({
+      testDb,
+      organizationId: ids.orgA,
+      ...member(),
+      params: ref,
+    }),
+  );
+  expect(handlerFailure(hidden)).toMatchObject({ code: 404 });
   await testDb.insert(agentSkillGrants).values({
     organizationId: ids.orgA,
     skillId: ref.skillId,

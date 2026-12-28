@@ -18,6 +18,7 @@ testPostgresWriteWorkflow(
       databaseUrl,
       async ({
         context,
+        forbidden,
         read,
         editorId,
         readerId,
@@ -44,9 +45,8 @@ testPostgresWriteWorkflow(
           read,
           before,
           refused: accept(readerId),
-          // The review locks the skill, and a lock reaches only skills the
-          // caller may edit.
-          refusal: { code: 404, response: { message: "Skill not found" } },
+          // Review checks edit access on the visible skill first.
+          refusal: forbidden,
           retry: accept(editorId),
           seededIds: [baseRevisionId],
           createdResponse: {
