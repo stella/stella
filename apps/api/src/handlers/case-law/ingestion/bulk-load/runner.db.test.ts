@@ -236,6 +236,76 @@ test("only bounded insert writes can run with a decision limit", async () => {
   expect(await ledger()).toEqual([]);
 });
 
+const expectReported = async ({ logs }: ReturnType<typeof runOptions>) => {
+  const logged = logs
+    .filter(({ event }) => event === "case_law.bulk_load.decision_inserted")
+    .map(({ fields }) => fields["decisionId"]);
+  const stored = await db
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions);
+  expect(logged).toHaveLength(stored.length);
+  expect(logged).toEqual(expect.arrayContaining(stored.map(({ id }) => id)));
+};
+
+test("a part shorter than the limit reports every insert", async () => {
+  const run = runOptions({ maxDecisions: DECISIONS() + 1 });
+  expect((await runBulkLoadPart(run)).type).toBe("loaded");
+  await expectReported(run);
+});
+
+test("a governor stop after one chunk retains its insert report", async () => {
+  const folds = trackingFolds();
+  const run = runOptions({ maxDecisions: 4, write: folds.write });
+  const held: Verdict = { kind: "stop", signals: [] };
+  run.governor.readVerdict = async () =>
+    await Promise.resolve(folds.calls() ? held : NORMAL);
+  expect(await runBulkLoadPart(run)).toMatchObject({
+    stop: { type: "governor-stopped" },
+    summary: { inserted: 3 },
+  });
+  await expectReported(run);
+});
+
+test.each(["lost reply", "writer before open", "writer before chunk"] as const)(
+  "a limited load stops at unreported progress (%s)",
+  async (scenario) => {
+    let calls = 0;
+    const write: BulkLoadWriteDoor = async (work) => {
+      calls += 1;
+      if (calls !== (scenario === "writer before open" ? 1 : 2)) {
+        return await opened(work);
+      }
+      if (scenario !== "lost reply") {
+        await runBulkLoadPart(runOptions({ maxDecisions: 3 }));
+        return await opened(work);
+      }
+      const loseReply: ScopedDb = async (fn) => {
+        const value = await scopedDb(fn);
+        if ((await storedDocuments()).length > 0) {
+          throw new DOMException("Commit timed out", "TimeoutError");
+        }
+        return value;
+      };
+      return {
+        type: "ran",
+        value: await work(loseReply, new AbortController().signal, lane),
+      };
+    };
+    const run = runOptions({ maxDecisions: 3, write });
+    expect(await runBulkLoadPart(run)).toMatchObject({
+      type: "stopped",
+      stop: {
+        type: "unreported-commit",
+        shardId: `${TEST_PART}-00000`,
+        fromRecord: 0,
+        toRecord: 3,
+      },
+    });
+    expect(await storedDocuments()).toHaveLength(3);
+    expect(run.tagged).toEqual([]);
+  },
+);
+
 test("each insert limit stops at its ledger position and resumes through finalization", async () => {
   const sourceId = createSafeId<"caseLawSource">();
   await db
@@ -1685,11 +1755,11 @@ test("folds once per durable chunk and continues after a fold failure without re
   expect(await storedDocuments()).toEqual(plannedDocuments());
 });
 
-test("aborting during the fold propagates the stop after the commit", async () => {
+const abortDuringFold = async (maxDecisions: number) => {
   const stop = new AbortController();
   const reason = new DOMException("Load stopped", "AbortError");
   const run = runOptions({
-    maxDecisions: 4,
+    maxDecisions,
     signal: stop.signal,
     write: withFold(async () => {
       stop.abort(reason);
@@ -1698,12 +1768,15 @@ test("aborting during the fold propagates the stop after the commit", async () =
   });
   expect(await rejectionOf(runBulkLoadPart(run))).toBe(reason);
   expect((await storedDocuments()).length).toBe(run.chunking.initial);
+  await expectReported(run);
   expect((await runBulkLoadPart(runOptions())).type).toBe("loaded");
   expect(await storedDocuments()).toEqual(plannedDocuments());
   expect(run.logs.map(({ event }) => event)).not.toContain(
     "case_law.bulk_load.population_fold_failed",
   );
-});
+};
+
+test.each([4, 3])("fold abort reports inserts at limit %i", abortDuringFold);
 
 test("operator cancellation during the fold stops after one committed chunk", async () => {
   const run = runOptions({

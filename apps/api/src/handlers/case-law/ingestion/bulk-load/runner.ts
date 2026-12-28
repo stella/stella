@@ -126,6 +126,12 @@ type BulkLoadChunking = {
 /** Why a load stopped before its part was loaded. */
 type BulkLoadRunStop =
   | { type: "limit-reached" }
+  | {
+      type: "unreported-commit";
+      shardId: string;
+      fromRecord: number;
+      toRecord: number;
+    }
   /** A refusal no retry changes: its message says what to correct. */
   | { type: "refused"; refusal: BulkLoadRefusal; message: string }
   /** The shared load governor held the load past its longest hold. */
@@ -404,10 +410,6 @@ const insertPilot = (options: BulkLoadRunOptions) => {
     );
   }
   let remaining = maxDecisions ?? Infinity;
-  const inserted: {
-    decisionId: SafeId<"caseLawDecision">;
-    sourceDocumentId: string;
-  }[] = [];
   return {
     end: (records: BulkChunkInput["records"], from: number, size: number) =>
       Math.min(records.length, from + Math.min(size, remaining)),
@@ -419,7 +421,8 @@ const insertPilot = (options: BulkLoadRunOptions) => {
       const excepted = new Set(loaded.exceptions.map(({ line }) => line));
       for (const { line, decisionId, record } of chunk.decisions) {
         if (!excepted.has(line)) {
-          inserted.push({
+          options.log("case_law.bulk_load.decision_inserted", {
+            sourceId: options.sourceId,
             decisionId,
             sourceDocumentId: record.sourceDocumentId,
           });
@@ -427,24 +430,23 @@ const insertPilot = (options: BulkLoadRunOptions) => {
       }
       remaining -= chunk.toRecord - chunk.fromRecord;
     },
-    stop: (): BulkLoadRunStop | null => {
-      if (remaining !== 0) {
-        return null;
-      }
-      for (const decision of inserted) {
-        options.log("case_law.bulk_load.decision_inserted", {
-          sourceId: options.sourceId,
-          ...decision,
-        });
-      }
-      return { type: "limit-reached" };
-    },
+    stop: (): BulkLoadRunStop | null =>
+      remaining === 0 ? { type: "limit-reached" } : null,
+    moved: (
+      shardId: string,
+      fromRecord: number,
+      toRecord: number,
+    ): BulkLoadRunStop | null =>
+      maxDecisions !== undefined && fromRecord !== toRecord
+        ? { type: "unreported-commit", shardId, fromRecord, toRecord }
+        : null,
   };
 };
 
 /** What every chunk of one load shares. */
 type RunContext = BulkLoadRunOptions & {
   pilot: ReturnType<typeof insertPilot>;
+  starts: ReadonlyMap<string, number>;
   location: string;
   admitted: AdmittedBulkPart;
   governor: BulkLoadGovernor;
@@ -886,6 +888,22 @@ const writesPerDecision = (delta: WriteDelta | null, decisions: number) => ({
     delta === null ? null : delta.tuplesUpdated / decisions,
 });
 
+const movedChunk = async (
+  context: RunContext,
+  { runId, shardId }: BulkLoadShardKey,
+  fromRecord: number,
+): Promise<ChunkOutcome | null> => {
+  const progress = await readPartProgress(context, runId);
+  const moved = progress.find((row) => row.shardId === shardId);
+  if (!moved || moved.nextRecord === fromRecord) {
+    return null;
+  }
+  const stop = context.pilot.moved(shardId, fromRecord, moved.nextRecord);
+  return stop
+    ? { type: "stopped", stop }
+    : { type: "advanced", nextRecord: moved.nextRecord };
+};
+
 /**
  * Load the chunk that starts where the shard's ledger stands: admitted by
  * the governor, sized by it and by the lease, tried again when a retry can
@@ -1032,6 +1050,13 @@ const loadNextChunk = async (
       return tried;
     }
     if (tried.type === "overran") {
+      if (context.maxDecisions !== undefined) {
+        // db-await-in-loop: a timeout can lose the commit reply even at the floor.
+        const moved = await movedChunk(context, shard.key, fromRecord);
+        if (moved) {
+          return moved;
+        }
+      }
       if (size <= chunking.floor) {
         return {
           type: "stopped",
@@ -1063,22 +1088,10 @@ const loadNextChunk = async (
       ...counters,
     });
     if (tried.reason === "ledger-moved") {
-      // Another load moved the shard: resume from where its ledger stands.
-      // db-await-in-loop: read again only after another load moved the ledger, within the bounded tries.
-      const progress = await context.read(
-        async (tx) =>
-          await readBulkLoadPartProgress(tx, {
-            sourceId: context.sourceId,
-            runId: shard.key.runId,
-            extract: context.extract,
-            part: context.part,
-          }),
-      );
-      const moved = progress.find(
-        ({ shardId }) => shardId === shard.key.shardId,
-      );
-      if (moved !== undefined && moved.nextRecord !== fromRecord) {
-        return { type: "advanced", nextRecord: moved.nextRecord };
+      // db-await-in-loop: one ledger read per contested position.
+      const moved = await movedChunk(context, shard.key, fromRecord);
+      if (moved) {
+        return moved;
       }
     }
     if (attempt >= chunking.attempts) {
@@ -1184,6 +1197,11 @@ const loadShard = async (
     record,
   }));
   let nextRecord = opened.value.value.nextRecord;
+  const start = context.starts.get(shard.shardId) ?? 0;
+  const moved = context.pilot.moved(shard.shardId, start, nextRecord);
+  if (moved) {
+    return moved;
+  }
   while (nextRecord < records.length) {
     // db-await-in-loop: one chunk at a time under the exclusive graph gate, as the governor admits them.
     const outcome = await loadNextChunk(
@@ -1576,6 +1594,7 @@ export const runBulkLoadPart = async (
     admitted: admitted.value,
     chunks,
     pilot,
+    starts: new Map(progress.map((row) => [row.shardId, row.nextRecord])),
     leaseCap: { size: chunking.initial },
     measures: [],
     refusedWrites: [],

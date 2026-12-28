@@ -41,8 +41,9 @@
  * With --apply --writes insert, --max-decisions (1..500) stops before
  * tagging once this invocation commits N shard records. Skips and exceptions
  * advance the ledger and count. Transform omissions have no shard record.
- * The stop logs each inserted id, source and publisher document id. Omit
- * the flag to resume through tagging.
+ * Each acknowledged commit logs inserted ids, sources and publisher document ids.
+ * Check any unreported shard range [fromRecord, toRecord) before resuming.
+ * Omit the flag to resume through tagging.
  *
  * A dry run (the default) checks the part is complete and admitted, and
  * surveys what a load would write; it writes nothing. For a replacement it
