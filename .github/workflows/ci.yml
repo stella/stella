@@ -3889,6 +3889,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Test UI playground visuals
+        id: playground
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.browser-runtime.outcome == 'success' && (startsWith(matrix.suite, 'playground-') && steps.ui-browser-tests.outputs.required == 'true') }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/test-ui-playground-visuals.json
@@ -3900,6 +3901,15 @@ jobs:
           # against each test file's absolute path.
           mapfile -t specs < <(bun -e 'for (const spec of JSON.parse(process.env.SELECTED_SPECS ?? "[]")) console.log(spec)')
           bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun run test:e2e:ui-playground "${specs[@]}"
+
+      - name: Upload UI playground failures
+        if: startsWith(matrix.suite, 'playground-') && failure() && steps.playground.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-playground-failures-${{ matrix.suite }}
+          path: apps/web/test-results/
+          retention-days: 3
+          if-no-files-found: ignore
 
       - name: Test extension browser boundary
         # On a pull request the UI leg runs only the changed extension specs.
