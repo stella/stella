@@ -1325,17 +1325,10 @@ for (const language of ["en", "ar"] as const) {
           "direction",
           language === "ar" ? "rtl" : "ltr",
         );
+        const macShortcut =
+          language === "ar" ? "تبديل الأوامر B" : "Shift Command B";
         await expect(welcome).toHaveAccessibleName(
-          new RegExp(
-            mac
-              ? [
-                  messages.clipboard.welcomeKeyShift,
-                  messages.clipboard.welcomeKeyCommand,
-                  "B",
-                ].join(" ")
-              : "Ctrl Shift B",
-            "u",
-          ),
+          new RegExp(mac ? macShortcut : "Ctrl Shift B", "u"),
         );
         await expect(welcome).toHaveAccessibleDescription(
           messages.clipboard.welcomeCaptureDescription,

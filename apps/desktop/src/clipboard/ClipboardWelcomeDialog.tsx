@@ -20,7 +20,7 @@ import chrome from "../shared/brand/google-chrome.svg";
 import outlook from "../shared/brand/microsoft-outlook.svg";
 import word from "../shared/brand/microsoft-word.svg";
 import { Keycaps } from "../shared/Keycaps";
-import { shortcutKeycaps } from "../shared/shortcut-keys";
+import { shortcutKeycaps, spokenShortcut } from "../shared/shortcut-keys";
 import {
   DESKTOP_PLATFORM,
   useClipboardShortcut,
@@ -100,34 +100,10 @@ export const ClipboardWelcomeDialog = ({
   const [shortcut] = useClipboardShortcut(onReadFailure);
   const layout = useKeyboardLayout();
   const locale = useLocale();
-  const caps =
+  const shortcutOptions =
     shortcut?.registration === "active"
-      ? shortcutKeycaps({
-          keys: shortcut.keys,
-          layout,
-          locale,
-          platform: DESKTOP_PLATFORM,
-        })
-      : [];
-  const spoken = caps
-    .map(({ id, label }) => {
-      if (DESKTOP_PLATFORM === "mac") {
-        switch (id) {
-          case "shift":
-            return t("welcomeKeyShift");
-          case "super":
-            return t("welcomeKeyCommand");
-          case "control":
-            return t("welcomeKeyControl");
-          case "alt":
-            return t("welcomeKeyOption");
-          default:
-            return label;
-        }
-      }
-      return label;
-    })
-    .join(" ");
+      ? { keys: shortcut.keys, layout, locale, platform: DESKTOP_PLATFORM }
+      : null;
   const managed = shortcut?.registration === "managed";
   return (
     <Dialog
@@ -185,14 +161,14 @@ export const ClipboardWelcomeDialog = ({
               </Sample>
             </div>
             <DialogTitle className="mb-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xl leading-(--text-xl--line-height) font-semibold max-[700px]:text-lg">
-              {caps.length > 0 ? (
+              {shortcutOptions !== null ? (
                 <>
                   {t(images ? "welcomeTitle" : "welcomeHistory")}
                   <span aria-hidden="true">
-                    <Keycaps caps={caps} />
+                    <Keycaps caps={shortcutKeycaps(shortcutOptions)} />
                   </span>
                   <bdi dir="ltr" className="sr-only">
-                    {spoken}
+                    {spokenShortcut(shortcutOptions)}
                   </bdi>
                 </>
               ) : (
