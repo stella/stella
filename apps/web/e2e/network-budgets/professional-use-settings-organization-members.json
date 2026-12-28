@@ -1,6 +1,6 @@
 {
   "route": "/settings/organization/members",
-  "reason": "Load professional-use acceptance before protected route data is requested. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The members page shows owners and admins who may connect AI assistants: the organization's choice and the members allowed one by one, one bounded read by organization key (members at most the organization's member limit) in one read-only transaction, requested with the member list once the role is known. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The members page requests knowhow groups and their member IDs alongside the directory. The seeded organization fits on one page.",
+  "reason": "Load professional-use acceptance before protected route data is requested. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The members page shows owners and admins who may connect AI assistants: the organization's choice and the members allowed one by one, one bounded read by organization key (members at most the organization's member limit) in one read-only transaction, requested with the member list once the role is known. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The members page requests knowhow groups and their member IDs alongside the directory. The seeded organization fits on one page. The preview replaces the signals badge with one shared personal Inbox count.",
   "budget": {
     "depth": 7,
     "requests": [
@@ -12,6 +12,7 @@
       "GET /health",
       "GET /v1/chat/runs/active",
       "GET /v1/chat/threads",
+      "GET /v1/inbox/count",
       "GET /v1/me/professional-use",
       "GET /v1/me/two-factor-requirement",
       "GET /v1/notifications",
@@ -21,7 +22,6 @@
       "GET /v1/organization-settings/ai-clients",
       "GET /v1/organization-settings/deployment-features",
       "GET /v1/organization-settings/groups",
-      "GET /v1/signals/count",
       "GET /v1/time-entries/approval-queue",
       "GET /v1/time-timers",
       "GET /v1/workspaces/navigation"
@@ -35,6 +35,7 @@
       "GET /health": 1,
       "GET /v1/chat/runs/active": 1,
       "GET /v1/chat/threads": 1,
+      "GET /v1/inbox/count": 1,
       "GET /v1/me/professional-use": 1,
       "GET /v1/me/two-factor-requirement": 1,
       "GET /v1/notifications": 1,
@@ -44,7 +45,6 @@
       "GET /v1/organization-settings/ai-clients": 1,
       "GET /v1/organization-settings/deployment-features": 1,
       "GET /v1/organization-settings/groups": 1,
-      "GET /v1/signals/count": 1,
       "GET /v1/time-entries/approval-queue": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/workspaces/navigation": 1
@@ -57,6 +57,7 @@
       "GET /api/auth/session-sign-ins": 4,
       "GET /health": 1,
       "GET /v1/chat/threads": 6,
+      "GET /v1/inbox/count": 4,
       "GET /v1/me/professional-use": 2,
       "GET /v1/me/two-factor-requirement": 2,
       "GET /v1/notifications": 7,
@@ -66,7 +67,6 @@
       "GET /v1/organization-settings/ai-clients": 10,
       "GET /v1/organization-settings/deployment-features": 5,
       "GET /v1/organization-settings/groups": 10,
-      "GET /v1/signals/count": 5,
       "GET /v1/time-entries/approval-queue": 10,
       "GET /v1/time-timers": 7,
       "GET /v1/workspaces/navigation": 7
@@ -79,6 +79,7 @@
       "GET /api/auth/session-sign-ins": 3072,
       "GET /health": 1024,
       "GET /v1/chat/threads": 4096,
+      "GET /v1/inbox/count": 1024,
       "GET /v1/me/professional-use": 1024,
       "GET /v1/me/two-factor-requirement": 1024,
       "GET /v1/notifications": 4096,
@@ -87,10 +88,12 @@
       "GET /v1/organization-settings/ai-clients": 1024,
       "GET /v1/organization-settings/deployment-features": 1024,
       "GET /v1/organization-settings/groups": 1024,
-      "GET /v1/signals/count": 1024,
       "GET /v1/time-entries/approval-queue": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/workspaces/navigation": 20480
+    },
+    "dbTransactions": {
+      "GET /v1/inbox/count": 2
     }
   }
 }

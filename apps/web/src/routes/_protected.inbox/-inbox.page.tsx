@@ -73,8 +73,8 @@ function PersonalInbox({
   // Only disappearance of this row ends its selection. A subsequent refresh
   // can bring the row back without reopening its panel and stealing focus.
   useExternalSyncEffect(() => {
-    if (!selected) {
-      return;
+    if (selected === null) {
+      return undefined;
     }
     const { queryKey } = inboxPageOptions(organizationId, userId, view);
     const hash = hashKey(queryKey);
@@ -106,8 +106,9 @@ function PersonalInbox({
   const listPane = useRef<HTMLDivElement>(null);
   // A completed item can disappear while focus is still in its panel.
   useLayoutSyncEffect(() => {
-    const closed = !current && trigger.current;
-    const removed = listFocus.current && !listFocus.current.isConnected;
+    const closed = current ? null : trigger.current;
+    const removed =
+      listFocus.current !== null && !listFocus.current.isConnected;
     if (!closed && !removed) {
       return;
     }

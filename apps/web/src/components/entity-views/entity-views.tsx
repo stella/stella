@@ -10,6 +10,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { VIEW_SORTS_MAX } from "@stll/api-contract";
+import { SIGNAL_VIEWS } from "@stll/api-contract/signals";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -40,7 +41,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { INBOX_VIEWS, inboxKeys } from "@/lib/inbox/queries";
+import { inboxKeys } from "@/lib/inbox/queries";
 import type { InboxView } from "@/lib/inbox/queries";
 import { toSafeId } from "@/lib/safe-id";
 import type { ViewLayout, WorkspaceView } from "@/lib/types";
@@ -568,7 +569,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                     </SelectValue>
                   </ViewToolbarSelectTrigger>
                   <SelectPopup>
-                    {INBOX_VIEWS.map((view) => (
+                    {SIGNAL_VIEWS.map((view) => (
                       <SelectItem key={view} value={view}>
                         {t(
                           view === "open"

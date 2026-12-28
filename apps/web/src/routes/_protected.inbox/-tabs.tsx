@@ -34,7 +34,7 @@ export const InboxTabs = ({
   ) : (
     <Tabs
       value={view}
-      onValueChange={(value) => {
+      onValueChange={(value: unknown) => {
         if (
           value === INBOX_LIST.NEEDS_YOU ||
           value === INBOX_LIST.WITH_OTHERS ||

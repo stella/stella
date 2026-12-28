@@ -1,17 +1,23 @@
 {
   "route": "/settings/organization/dictation",
-  "reason": "The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
+  "reason": "The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The preview replaces the signals badge with one shared personal Inbox count.",
   "budget": {
     "depth": 4,
-    "requests": ["GET /v1/me/two-factor-requirement"],
+    "requests": ["GET /v1/inbox/count", "GET /v1/me/two-factor-requirement"],
     "requestCounts": {
+      "GET /v1/inbox/count": 1,
       "GET /v1/me/two-factor-requirement": 1
     },
     "dbQueries": {
+      "GET /v1/inbox/count": 4,
       "GET /v1/me/two-factor-requirement": 2
     },
     "responseSizes": {
+      "GET /v1/inbox/count": 1024,
       "GET /v1/me/two-factor-requirement": 1024
+    },
+    "dbTransactions": {
+      "GET /v1/inbox/count": 2
     }
   }
 }

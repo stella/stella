@@ -142,8 +142,6 @@ const readerTaskCte = ({ userId }: InboxReader): SQL => sql`
     WHERE ${workObligations.ownerUserId} = ${userId}
   )`;
 
-const readerOnTask = sql`EXISTS (SELECT 1 FROM reader_task WHERE reader_task.id = ${entities.id})`;
-
 /** A personal mark ends at the next reopening, even for the same reader. */
 export const reopenedSince = (signalId: SQLWrapper, moment: SQLWrapper) =>
   sql<boolean>`coalesce(${moment} <= (
@@ -189,7 +187,7 @@ const markCte = ({ organizationId, userId }: InboxReader): SQL => sql`
 
 const readerCtes = (reader: InboxReader): SQL => {
   const { organizationId, userId } = reader;
-  return sql`${readerTaskCte(reader)}, ${markCte(reader)},
+  return sql`${markCte(reader)},
   matter AS MATERIALIZED (
     SELECT ${workspaces.id} AS id,
       ${workspaces.leadUserId} AS lead_user_id,
@@ -238,11 +236,12 @@ const horizon = ({ asOf }: InboxReader): SQL =>
 
 /** Only a request the reader took can bring an otherwise undated task.
  * Follow the stored result, never a title or a source description. */
-const acceptedUndatedTasks = ({
+const acceptedRequestTasks = ({
   organizationId,
   userId,
 }: InboxReader): SQL => sql`
-  SELECT ${entities.id} AS id
+  SELECT CASE WHEN pg_input_is_valid(accepted.entity_id, 'uuid')
+    THEN accepted.entity_id::uuid END
   FROM (
     SELECT ${signals.acceptedResult}->'result'->>'entityId' AS entity_id
     FROM ${signalEvents}
@@ -253,14 +252,14 @@ const acceptedUndatedTasks = ({
       AND ${signals.organizationId} = ${organizationId}
       AND ${signals.kind} = ${SIGNAL_KIND.REQUEST_SUBMITTED}
       AND ${signals.status} = ${SIGNAL_STATUS.ACCEPTED}
-  ) accepted
-  INNER JOIN ${entities} ON ${entities.id} = CASE WHEN pg_input_is_valid(accepted.entity_id, 'uuid')
-    THEN accepted.entity_id::uuid END
-  LEFT JOIN ${workObligations} ON ${workObligations.entityId} = ${entities.id}
-  WHERE ${entities.dueDate} IS NULL AND ${workObligations.hardDeadlineDate} IS NULL`;
+  ) accepted`;
 
-/** Unfinished tasks the reader could have on the list, before asking whose. */
-const waitingTasks = (reader: InboxReader): SQL => {
+/**
+ * Read open tasks once for both sides of a handoff. Test dates on the row
+ * itself so joining a task never has to rebuild a union of candidate IDs.
+ * With others can include tasks outside the waiting window.
+ */
+const openTasks = (reader: InboxReader): SQL => {
   const { organizationId, userId } = reader;
   const finishable = taskFinishableIn(sql`matter.status`);
   return sql`
@@ -273,40 +272,39 @@ const waitingTasks = (reader: InboxReader): SQL => {
       ${entities.createdAt} AS created_at,
       coalesce(${entities.updatedAt}, ${entities.createdAt}) AS updated_at,
       matter.lead_user_id,
-      ${readerOnTask} AS named,
+      ${workObligations.ownerUserId} AS owner_id,
+      ${entities.id} IN (
+        SELECT ${taskAssignees.entityId} FROM ${taskAssignees}
+        WHERE ${taskAssignees.userId} = ${userId}
+      ) AS assigned,
+      -- The task decides what is open, even when its obligation is closed.
+      (${entities.dueDate} <= ${horizon(reader)}
+        OR ${workObligations.hardDeadlineDate} <= ${horizon(reader)}
+        OR (${workObligations.ownerUserId} = ${userId}
+          AND ${workObligations.status} = ${WORK_OBLIGATION_STATUS.AWAITING_ACKNOWLEDGEMENT})
+      ) AS due_or_unacknowledged,
+      (${entities.dueDate} IS NULL AND ${workObligations.hardDeadlineDate} IS NULL
+        AND ${entities.id} IN (${acceptedRequestTasks(reader)})) AS accepted_undated,
+      ${entities.id} IN (
+        -- A warning has no row of its own, so it always brings its task.
+        SELECT CASE WHEN pg_input_is_valid(warning.entity_id, 'uuid')
+          THEN warning.entity_id::uuid END
+        FROM (
+          SELECT ${signals.evidence}->>'obligationEntityId' AS entity_id FROM ${signals}
+          WHERE ${signals.organizationId} = ${organizationId}
+            AND ${inArray(signals.status, OPEN_SIGNAL_STATUSES)}
+            AND ${inArray(signals.kind, REPORTS_ON_A_TASK)}
+        ) warning
+        UNION ALL
+        SELECT handed.entity_id FROM mark handed
+        WHERE handed.passed_on_to = ${userId} AND handed.entity_id IS NOT NULL
+      ) AS warned_or_handed_over,
       matter.place,
       ${passedOnBy(reader, sql`handed.entity_id = ${entities.id}`)} AS passed_on_by,
       ${finishable} AS finishable,
       ${putOff({ reader, until: sql`mine.later_until`, day: taskDay })} AS put_off,
       mine.seen_at IS NOT NULL AND NOT ${finishable} AS seen
-    FROM (
-      SELECT ${entities.id} AS id FROM ${entities}
-      WHERE ${entities.dueDate} <= ${horizon(reader)}
-      UNION
-      -- Whatever the state of the obligation: the task decides what is open.
-      SELECT ${workObligations.entityId} FROM ${workObligations}
-      WHERE ${workObligations.hardDeadlineDate} <= ${horizon(reader)}
-      UNION
-      SELECT ${workObligations.entityId} FROM ${workObligations}
-      WHERE ${workObligations.ownerUserId} = ${userId}
-        AND ${workObligations.status} = ${WORK_OBLIGATION_STATUS.AWAITING_ACKNOWLEDGEMENT}
-      UNION
-      ${acceptedUndatedTasks(reader)}
-      UNION
-      -- A warning has no row of its own, so it always brings its task.
-      SELECT CASE WHEN pg_input_is_valid(warning.entity_id, 'uuid')
-        THEN warning.entity_id::uuid END
-      FROM (
-        SELECT ${signals.evidence}->>'obligationEntityId' AS entity_id FROM ${signals}
-        WHERE ${signals.organizationId} = ${organizationId}
-          AND ${inArray(signals.status, OPEN_SIGNAL_STATUSES)}
-          AND ${inArray(signals.kind, REPORTS_ON_A_TASK)}
-      ) warning
-      UNION
-      SELECT handed.entity_id FROM mark handed
-      WHERE handed.passed_on_to = ${userId} AND handed.entity_id IS NOT NULL
-    ) near
-    INNER JOIN ${entities} ON ${entities.id} = near.id
+    FROM ${entities}
     INNER JOIN matter ON matter.id = ${entities.workspaceId}
     LEFT JOIN ${workObligations} ON ${workObligations.entityId} = ${entities.id}
     LEFT JOIN own_mark mine ON mine.entity_id = ${entities.id}
@@ -369,17 +367,16 @@ const responsible = (row: SQL): SQL =>
   )))`;
 
 /**
- * The tasks and signals of `waitingTasks` and `waitingSignals`, each with
+ * The tasks and signals of `openTasks` and `waitingSignals`, each with
  * whether it is the reader's. The people named on them are asked once each
  * what they can open, by the database's own access rule.
  */
 const audienceCtes = (reader: InboxReader): SQL => {
   const { organizationId } = reader;
   // sql-perf-allow: bounded by the rows of waiting_task, already in memory
-  const taskIsReaders = sql`t.named OR (NOT EXISTS (
-    SELECT 1 FROM task_person p
+  const taskIsReaders = sql`t.named OR (t.id NOT IN (
+    SELECT p.id FROM task_person p
     INNER JOIN reach r USING (user_id, workspace_id)
-    WHERE p.id = t.id
   ) AND ${responsible(sql`t`)})`;
   // sql-perf-allow: bounded by the rows of waiting_signal, already in memory
   const signalIsReaders = sql`s.named OR (NOT CASE
@@ -393,7 +390,13 @@ const audienceCtes = (reader: InboxReader): SQL => {
       WHERE r.user_id = s.assignee_user_id AND r.workspace_id = s.workspace_id
     ) END AND ${responsible(sql`s`)})`;
   return sql`${readerCtes(reader)},
-    waiting_task AS MATERIALIZED (${waitingTasks(reader)}),
+    open_task AS MATERIALIZED (
+      SELECT t.*, (t.assigned OR t.owner_id IS NOT DISTINCT FROM ${reader.userId}) AS named
+      FROM (${openTasks(reader)}) t
+    ),
+    waiting_task AS MATERIALIZED (
+      SELECT * FROM open_task WHERE due_or_unacknowledged OR accepted_undated OR warned_or_handed_over
+    ),
     waiting_signal AS MATERIALIZED (${waitingSignals(reader)}),
     task_person AS MATERIALIZED (
       SELECT t.id, t.workspace_id, ${taskAssignees.userId} AS user_id
@@ -401,10 +404,9 @@ const audienceCtes = (reader: InboxReader): SQL => {
       INNER JOIN ${taskAssignees} ON ${taskAssignees.entityId} = t.id
       WHERE NOT t.named
       UNION
-      SELECT t.id, t.workspace_id, ${workObligations.ownerUserId}
+      SELECT t.id, t.workspace_id, t.owner_id
       FROM waiting_task t
-      INNER JOIN ${workObligations} ON ${workObligations.entityId} = t.id
-      WHERE NOT t.named AND ${workObligations.ownerUserId} IS NOT NULL
+      WHERE NOT t.named AND t.owner_id IS NOT NULL
     ),
     reach AS MATERIALIZED (
       SELECT person.user_id, matter.workspace_id
@@ -509,20 +511,13 @@ const rowsWithOthers = (reader: InboxReader): SQL => {
   return sql`
     SELECT item.*, (coalesce(item.day, '9999-12-31') || ${instantKey(sql`item.created_at`)}) COLLATE "C" AS sort_key
     FROM (
-      SELECT ${INBOX_ITEM_TYPE.TASK} AS type, ${entities.id} AS id,
-        ${entities.workspaceId} AS workspace_id, ${entities.displayName} AS title,
-        ${isDeadline} AS is_deadline, NULL::text AS signal_kind, ${taskDay} AS day, NULL::text AS day_group,
+      SELECT ${INBOX_ITEM_TYPE.TASK} AS type, t.id, t.workspace_id, t.title,
+        t.is_deadline, NULL::text AS signal_kind, t.day, NULL::text AS day_group,
         NULL::text AS reason, NULL::text AS passed_on_by,
-        ${taskFinishableIn(sql`matter.status`)} AS finishable, NULL::text AS outcome,
-        ${entities.createdAt} AS created_at, coalesce(${entities.updatedAt}, ${entities.createdAt}) AS updated_at
-      FROM (${tasksWithOthers(reader)}) asked_task
-      INNER JOIN ${entities} ON ${entities.id} = asked_task.id
-      INNER JOIN matter ON matter.id = ${entities.workspaceId}
-      LEFT JOIN ${workObligations} ON ${workObligations.entityId} = ${entities.id}
-      WHERE ${workTask(entities)}
-        AND ${taskOpen}
-        AND NOT ${readerOnTask}
-        AND NOT EXISTS (SELECT 1 FROM audience_task t WHERE t.id = ${entities.id} AND t.readers)
+        t.finishable, NULL::text AS outcome, t.created_at, t.updated_at
+      FROM open_task t
+      WHERE NOT t.named AND t.id IN (${tasksWithOthers(reader)})
+        AND t.id NOT IN (SELECT a.id FROM audience_task a WHERE a.readers)
       UNION ALL
       SELECT ${INBOX_ITEM_TYPE.SIGNAL}, s.id, s.workspace_id, s.title, false, s.kind,
         s.day, NULL::text, NULL::text, NULL::text, true, NULL::text, s.created_at, s.updated_at

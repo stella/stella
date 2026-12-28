@@ -2,7 +2,6 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { InboxList } from "@stll/api-contract/inbox";
-import { SIGNAL_VIEWS } from "@stll/api-contract/signals";
 import type { SignalView } from "@stll/api-contract/signals";
 
 import { api } from "@/lib/api";
@@ -13,7 +12,6 @@ import { toSafeId } from "@/lib/safe-id";
 import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-export const INBOX_VIEWS = SIGNAL_VIEWS;
 export type InboxView = SignalView;
 
 const INBOX_STALE_TIME_MS = 60 * 1000;
@@ -119,7 +117,8 @@ export const inboxPageOptions = (
         view,
       ] as const,
       initialPageParam: stringCursorSeed(),
-      queryFn: ({ signal, pageParam }) => readPage(view, pageParam, signal),
+      queryFn: async ({ signal, pageParam }) =>
+        await readPage(view, pageParam, signal),
       getNextPageParam: ({ nextCursor }) => nextCursor ?? undefined,
       staleTime: INBOX_STALE_TIME_MS,
       refetchInterval: STALE_TIME.FIVE.MINUTES,

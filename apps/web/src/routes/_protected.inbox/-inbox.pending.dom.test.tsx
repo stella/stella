@@ -50,7 +50,12 @@ test("a cold Inbox hydrates with the three personal tabs and no saved board", as
 test("Later has a heading and a route back instead of selecting another list", () => {
   const chosen: string[] = [];
   const page = testing.render(
-    <InboxTabs view="later" onSelect={(value) => chosen.push(value)} />,
+    <InboxTabs
+      view="later"
+      onSelect={(value) => {
+        chosen.push(value);
+      }}
+    />,
   );
   expect(page.queryByRole("tab", { selected: true })).toBeNull();
   expect(page.getByRole("heading")).toBeTruthy();

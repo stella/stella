@@ -1,6 +1,6 @@
 {
   "route": "/admin/general target",
-  "reason": "The sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The letterhead control reads the organization’s configuration status and revision once, without fetching document bytes.",
+  "reason": "The sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The letterhead control reads the organization’s configuration status and revision once, without fetching document bytes. The preview replaces the signals badge with one shared personal Inbox count.",
   "budget": {
     "depth": 5,
     "requests": [
@@ -11,6 +11,7 @@
       "GET /health",
       "GET /v1/chat/runs/active",
       "GET /v1/chat/threads",
+      "GET /v1/inbox/count",
       "GET /v1/me/professional-use",
       "GET /v1/me/two-factor-requirement",
       "GET /v1/notifications",
@@ -20,7 +21,6 @@
       "GET /v1/organization-settings/correspondence/data-boxes",
       "GET /v1/organization-settings/letterhead",
       "GET /v1/organizations/audit-export",
-      "GET /v1/signals/count",
       "GET /v1/time-entries/approval-queue",
       "GET /v1/time-timers",
       "GET /v1/workspaces/navigation"
@@ -33,6 +33,7 @@
       "GET /health": 1,
       "GET /v1/chat/runs/active": 1,
       "GET /v1/chat/threads": 1,
+      "GET /v1/inbox/count": 1,
       "GET /v1/me/professional-use": 1,
       "GET /v1/me/two-factor-requirement": 1,
       "GET /v1/notifications": 1,
@@ -42,7 +43,6 @@
       "GET /v1/organization-settings/correspondence/data-boxes": 1,
       "GET /v1/organization-settings/letterhead": 1,
       "GET /v1/organizations/audit-export": 1,
-      "GET /v1/signals/count": 1,
       "GET /v1/time-entries/approval-queue": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/workspaces/navigation": 1
@@ -54,6 +54,7 @@
       "GET /api/auth/session-sign-ins": 4,
       "GET /health": 0,
       "GET /v1/chat/threads": 5,
+      "GET /v1/inbox/count": 4,
       "GET /v1/me/professional-use": 2,
       "GET /v1/me/two-factor-requirement": 2,
       "GET /v1/notifications": 7,
@@ -62,7 +63,6 @@
       "GET /v1/organization-settings/ai-availability": 3,
       "GET /v1/organization-settings/correspondence/data-boxes": 5,
       "GET /v1/organizations/audit-export": 8,
-      "GET /v1/signals/count": 5,
       "GET /v1/time-entries/approval-queue": 6,
       "GET /v1/time-timers": 5,
       "GET /v1/workspaces/navigation": 5
@@ -74,6 +74,7 @@
       "GET /api/auth/session-sign-ins": 3072,
       "GET /health": 1024,
       "GET /v1/chat/threads": 1024,
+      "GET /v1/inbox/count": 1024,
       "GET /v1/me/professional-use": 1024,
       "GET /v1/me/two-factor-requirement": 1024,
       "GET /v1/notifications": 1024,
@@ -81,10 +82,12 @@
       "GET /v1/organization-settings/ai-availability": 1024,
       "GET /v1/organization-settings/correspondence/data-boxes": 1024,
       "GET /v1/organizations/audit-export": 1024,
-      "GET /v1/signals/count": 1024,
       "GET /v1/time-entries/approval-queue": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/workspaces/navigation": 1024
+    },
+    "dbTransactions": {
+      "GET /v1/inbox/count": 2
     }
   }
 }

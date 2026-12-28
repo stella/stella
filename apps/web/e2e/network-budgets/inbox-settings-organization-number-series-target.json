@@ -1,0 +1,20 @@
+{
+  "route": "/settings/organization/number-series target",
+  "reason": "The preview replaces the signals badge with one shared personal Inbox count.",
+  "budget": {
+    "depth": 5,
+    "requests": ["GET /v1/inbox/count"],
+    "requestCounts": {
+      "GET /v1/inbox/count": 1
+    },
+    "responseSizes": {
+      "GET /v1/inbox/count": 1024
+    },
+    "dbTransactions": {
+      "GET /v1/inbox/count": 2
+    },
+    "dbQueries": {
+      "GET /v1/inbox/count": 4
+    }
+  }
+}

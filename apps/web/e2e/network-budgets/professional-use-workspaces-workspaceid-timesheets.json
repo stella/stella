@@ -1,6 +1,6 @@
 {
   "route": "/workspaces/$workspaceId/timesheets",
-  "reason": "Load professional-use acceptance before protected route data is requested. Time suggestions read decided activity, recorded timer windows and the matter's billing defaults once per request, so the suggestions read issues a fixed 15 statements. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. A month without time then asks for the day of the last entry, to lead there or to say that there never was one.",
+  "reason": "Load professional-use acceptance before protected route data is requested. Time suggestions read decided activity, recorded timer windows and the matter's billing defaults once per request, so the suggestions read issues a fixed 15 statements. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. A month without time then asks for the day of the last entry, to lead there or to say that there never was one. The preview replaces the signals badge with one shared personal Inbox count.",
   "budget": {
     "depth": 8,
     "requests": [
@@ -11,6 +11,7 @@
       "GET /health",
       "GET /v1/chat/runs/active",
       "GET /v1/chat/threads",
+      "GET /v1/inbox/count",
       "GET /v1/me/professional-use",
       "GET /v1/me/two-factor-requirement",
       "GET /v1/notifications",
@@ -19,7 +20,6 @@
       "GET /v1/organization-settings/ai-availability",
       "GET /v1/organization-settings/deployment-features",
       "GET /v1/properties/:id",
-      "GET /v1/signals/count",
       "GET /v1/time-entries/:id",
       "GET /v1/time-entries/:id/suggestions",
       "GET /v1/time-entries/:id/summary",
@@ -44,6 +44,7 @@
       "GET /health": 1,
       "GET /v1/chat/runs/active": 1,
       "GET /v1/chat/threads": 1,
+      "GET /v1/inbox/count": 1,
       "GET /v1/me/professional-use": 1,
       "GET /v1/me/two-factor-requirement": 1,
       "GET /v1/notifications": 1,
@@ -52,7 +53,6 @@
       "GET /v1/organization-settings/ai-availability": 1,
       "GET /v1/organization-settings/deployment-features": 1,
       "GET /v1/properties/:id": 1,
-      "GET /v1/signals/count": 1,
       "GET /v1/time-entries/:id": 1,
       "GET /v1/time-entries/:id/suggestions": 1,
       "GET /v1/time-entries/:id/summary": 1,
@@ -76,6 +76,7 @@
       "GET /api/auth/organization/list": 6,
       "GET /health": 0,
       "GET /v1/chat/threads": 6,
+      "GET /v1/inbox/count": 4,
       "GET /v1/me/professional-use": 2,
       "GET /v1/me/two-factor-requirement": 2,
       "GET /v1/notifications": 7,
@@ -84,7 +85,6 @@
       "GET /v1/organization-settings/ai-availability": 4,
       "GET /v1/organization-settings/deployment-features": 5,
       "GET /v1/properties/:id": 6,
-      "GET /v1/signals/count": 5,
       "GET /v1/time-entries/:id": 7,
       "GET /v1/time-entries/:id/suggestions": 15,
       "GET /v1/time-entries/:id/summary": 7,
@@ -108,6 +108,7 @@
       "GET /api/auth/organization/list": 1024,
       "GET /health": 1024,
       "GET /v1/chat/threads": 4096,
+      "GET /v1/inbox/count": 1024,
       "GET /v1/me/professional-use": 1024,
       "GET /v1/me/two-factor-requirement": 1024,
       "GET /v1/notifications": 4096,
@@ -115,7 +116,6 @@
       "GET /v1/organization-settings/ai-availability": 1024,
       "GET /v1/organization-settings/deployment-features": 1024,
       "GET /v1/properties/:id": 1024,
-      "GET /v1/signals/count": 1024,
       "GET /v1/time-entries/:id": 1024,
       "GET /v1/time-entries/:id/suggestions": 3072,
       "GET /v1/time-entries/:id/summary": 1024,
@@ -130,6 +130,9 @@
       "GET /v1/workspaces/:id/workflow": 1024,
       "GET /v1/workspaces/navigation": 20480,
       "POST /v1/workspaces/:id/active": 1024
+    },
+    "dbTransactions": {
+      "GET /v1/inbox/count": 2
     }
   }
 }

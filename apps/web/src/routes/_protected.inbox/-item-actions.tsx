@@ -148,19 +148,23 @@ export const ItemActions = ({
       return null;
     }
     if (deferred) {
-      return primary(t("inbox.personal.bringBack"), () => actions.later(null));
+      return primary(
+        t("inbox.personal.bringBack"),
+        async () => await actions.later(null),
+      );
     }
     if (done) {
       if (row.outcome === "seen") {
-        return primary(t("common.undo"), () => actions.seen(false));
+        return primary(t("common.undo"), async () => await actions.seen(false));
       }
       if (!canChange) {
         return open;
       }
       if (task && workspaceId) {
         return primary(
-          row.restoreStatus ? t("common.undo") : t("inbox.personal.reopen"),
-          () => actions.task(workspaceId, row.restoreStatus ?? "open"),
+          row.restoreStatus ? t("common.undo") : t("inspector.review.reopen"),
+          async () =>
+            await actions.task(workspaceId, row.restoreStatus ?? "open"),
         );
       }
       if (
@@ -172,15 +176,19 @@ export const ItemActions = ({
       return primary(t("common.undo"), actions.undo);
     }
     if (seen) {
-      return primary(t("inbox.personal.markSeen"), () => actions.seen(true));
+      return primary(
+        t("inbox.personal.markSeen"),
+        async () => await actions.seen(true),
+      );
     }
     if (!canChange) {
       return open;
     }
     if (task && workspaceId) {
       if (row.taskAction === "acknowledge") {
-        return primary(t("tasks.acknowledge"), () =>
-          actions.acknowledge(workspaceId),
+        return primary(
+          t("tasks.acknowledge"),
+          async () => await actions.acknowledge(workspaceId),
         );
       }
       if (row.taskAction !== "done") {
@@ -198,7 +206,10 @@ export const ItemActions = ({
           )
         );
       }
-      return primary(t("common.done"), () => actions.task(workspaceId, "done"));
+      return primary(
+        t("common.done"),
+        async () => await actions.task(workspaceId, "done"),
+      );
     }
     return signal ? (
       <Accept chosen={chosen ?? null} signal={signal} actions={actions} />

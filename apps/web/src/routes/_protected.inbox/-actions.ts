@@ -8,6 +8,7 @@ import { useIdempotentSignalActions } from "@/components/inbox/signal-actions";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { isVersionConflict, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -48,13 +49,23 @@ export const useInboxActions = (row: InboxItem) => {
       { workspaceId, entityId }: { workspaceId: string; entityId: string },
       request: IdempotentRequest,
     ) =>
-      unwrapApiResponse(
-        await api["work-obligations"]({
-          workspaceId: toSafeId<"workspace">(workspaceId),
-        })({ entityId: toSafeId<"entity">(entityId) }).acknowledge.post(
-          {},
-          request,
-        ),
+      await invokeCapability(
+        "work-obligations.acknowledgements.create",
+        async (capability) =>
+          unwrapApiResponse(
+            await api["work-obligations"]({
+              workspaceId: toSafeId<"workspace">(workspaceId),
+            })({ entityId: toSafeId<"entity">(entityId) }).acknowledge.post(
+              {},
+              {
+                ...capability,
+                headers: {
+                  "Idempotency-Key": request.headers["Idempotency-Key"],
+                  ...capability.headers,
+                },
+              },
+            ),
+          ),
       ),
   });
   const signals = useIdempotentSignalActions(key);
@@ -70,14 +81,19 @@ export const useInboxActions = (row: InboxItem) => {
       entityId: string;
       status: InboxTaskStatus;
     }) =>
-      unwrapApiResponse(
-        await api
-          .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
-          .patch({
-            taskId: toSafeId<"entity">(entityId),
-            status,
-            expectedUpdatedAt: row.updatedAt,
-          }),
+      await invokeCapability("tasks.update", async (request) =>
+        unwrapApiResponse(
+          await api
+            .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
+            .patch(
+              {
+                taskId: toSafeId<"entity">(entityId),
+                status,
+                expectedUpdatedAt: row.updatedAt,
+              },
+              request,
+            ),
+        ),
       ),
   });
   const decide = async (operation: () => Promise<Result<unknown, unknown>>) =>
@@ -90,7 +106,7 @@ export const useInboxActions = (row: InboxItem) => {
         ) {
           notifyUserProblem("expected", t("inbox.personal.taskChanged"));
         } else {
-          notifyUserError(answer.error, t("common.unexpectedError"));
+          notifyUserError(answer.error, t("inbox.personal.updateFailed"));
         }
       }
       // A lost reply can still mean the write committed. Read all views back.
@@ -109,48 +125,79 @@ export const useInboxActions = (row: InboxItem) => {
       ]);
       return Result.isOk(answer);
     })) ?? false;
-  const write = (operation: () => Promise<unknown>) =>
-    decide(() =>
-      Result.tryPromise({ try: operation, catch: (error) => error }),
+  const write = async (operation: () => Promise<unknown>) =>
+    await decide(
+      async () =>
+        await Result.tryPromise({ try: operation, catch: (error) => error }),
     );
   return {
     busy: flight.pending,
-    acknowledge: (workspaceId: string) =>
-      decide(() =>
-        submit.run({
-          operation: `inbox-acknowledge:${row.id}`,
-          body: { workspaceId, entityId: row.id },
-          send: (
-            body: { workspaceId: string; entityId: string },
-            request: IdempotentRequest,
-          ) => Result.tryPromise(() => acknowledge(body, request)),
-        }),
-      ),
-    task: (workspaceId: string, status: InboxTaskStatus) =>
-      write(() => saveTask({ workspaceId, entityId: row.id, status })),
-    later: (laterUntil: string | null) =>
-      write(async () =>
-        unwrapApiResponse(await api.inbox.later.put({ item, laterUntil })),
-      ),
-    pass: (id: string) =>
-      write(async () =>
-        unwrapApiResponse(
-          await api.inbox["passed-on"].put({
-            item,
-            toUserId: toSafeId<"user">(id),
+    acknowledge: async (workspaceId: string) =>
+      await decide(
+        async () =>
+          await submit.run({
+            operation: `inbox-acknowledge:${row.id}`,
+            body: { workspaceId, entityId: row.id },
+            send: async (
+              body: { workspaceId: string; entityId: string },
+              request: IdempotentRequest,
+            ) =>
+              await Result.tryPromise(
+                async () => await acknowledge(body, request),
+              ),
           }),
-        ),
       ),
-    seen: (seen: boolean) =>
-      write(async () =>
-        unwrapApiResponse(await api.inbox.seen.put({ item, seen })),
+    task: async (workspaceId: string, status: InboxTaskStatus) =>
+      await write(
+        async () => await saveTask({ workspaceId, entityId: row.id, status }),
       ),
-    undo: () => decide(() => signals.reopenSignal({ signalId: row.id })),
-    dismiss: (reason: string | null) =>
-      decide(() => signals.dismissSignal({ signalId: row.id, reason })),
-    accept: (
+    later: async (laterUntil: string | null) =>
+      await write(
+        async () =>
+          await invokeCapability("inbox.later.update", async (request) =>
+            unwrapApiResponse(
+              await api.inbox.later.put({ item, laterUntil }, request),
+            ),
+          ),
+      ),
+    pass: async (id: string) =>
+      await write(
+        async () =>
+          await invokeCapability("inbox.passed-on.update", async (request) =>
+            unwrapApiResponse(
+              await api.inbox["passed-on"].put(
+                {
+                  item,
+                  toUserId: toSafeId<"user">(id),
+                },
+                request,
+              ),
+            ),
+          ),
+      ),
+    seen: async (seen: boolean) =>
+      await write(
+        async () =>
+          await invokeCapability("inbox.seen.update", async (request) =>
+            unwrapApiResponse(
+              await api.inbox.seen.put({ item, seen }, request),
+            ),
+          ),
+      ),
+    undo: async () =>
+      await decide(
+        async () => await signals.reopenSignal({ signalId: row.id }),
+      ),
+    dismiss: async (reason: string | null) =>
+      await decide(
+        async () => await signals.dismissSignal({ signalId: row.id, reason }),
+      ),
+    accept: async (
       input: Omit<Parameters<typeof signals.acceptSignal>[0], "signalId">,
-    ) => decide(() => signals.acceptSignal({ ...input, signalId: row.id })),
+    ) =>
+      await decide(
+        async () => await signals.acceptSignal({ ...input, signalId: row.id }),
+      ),
   };
 };
 export type InboxActions = ReturnType<typeof useInboxActions>;

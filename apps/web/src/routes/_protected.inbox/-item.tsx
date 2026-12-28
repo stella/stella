@@ -39,6 +39,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import type { InboxItem, InboxSignalDetail } from "@/lib/inbox/queries";
 import { inboxSignalOptions } from "@/lib/inbox/queries";
 import { queryView } from "@/lib/query-view.logic";
+import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { taskDetailOptions } from "@/lib/workspaces/queries/tasks";
 
@@ -95,7 +96,7 @@ const Reason = ({ row, view }: ItemProps) => {
     case SIGNAL_KIND.HEARING_CHANGED:
       return view === INBOX_LIST.NEEDS_YOU
         ? t("inbox.personal.newHearing")
-        : t("inbox.personal.hearing");
+        : t("knowledge.agentSkills.icons.names.hearing");
     case SIGNAL_KIND.REQUEST_SUBMITTED:
       return row.askedBy && view !== INBOX_LIST.DONE
         ? t("inbox.personal.asks", { name: row.askedBy })
@@ -106,7 +107,9 @@ const Reason = ({ row, view }: ItemProps) => {
       return t("inbox.scout.lawChange");
     case SIGNAL_KIND.CONTRACT_REVIEWED:
       return t("inbox.scout.documentReview");
-    default:
+    case SIGNAL_KIND.WORK_DEADLINE_AT_RISK:
+    case SIGNAL_KIND.WORK_UNACKNOWLEDGED:
+    case null:
       return t("inbox.scout.workAttention");
   }
 };
@@ -121,10 +124,10 @@ const Day = (props: ItemProps) => {
       {until && (
         <span className="text-muted-foreground text-xs">
           {t("inbox.snoozedUntil", {
-            date: format.dateTime(new Date(until), {
-              dateStyle: "medium",
-              timeStyle: "short",
-            }),
+            date: format.dateTime(
+              new Date(until),
+              MEDIUM_DATE_SHORT_TIME_FORMAT,
+            ),
           })}
         </span>
       )}
@@ -184,7 +187,8 @@ export const ItemRow = ({
         >
           <Button
             id={titleId}
-            variant="plain"
+            variant="ghost"
+            size="inline"
             aria-expanded={open}
             className="static min-w-0 justify-start after:absolute after:inset-0"
             onClick={openRow}
@@ -240,10 +244,7 @@ const TaskDetails = ({
             (person) =>
               person.user && (
                 <p key={person.user.id} className="text-sm">
-                  {t("tasks.assignees")}{" "}
-                  <UserText>
-                    {person.user.name ?? t("common.unknownUser")}
-                  </UserText>
+                  {t("tasks.assignees")} <UserText>{person.user.name}</UserText>
                 </p>
               ),
           )}
