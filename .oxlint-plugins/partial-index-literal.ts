@@ -55,7 +55,12 @@ const RELATIONAL_READS = new Set(["findFirst", "findMany"]);
 /** Keys of a relational filter whose values are filters of the same table. */
 const FILTER_GROUPS = new Set(["AND", "OR", "NOT"]);
 
-const keyOf = (property: ESTree.ObjectProperty): string | null => {
+type FilterEntry = Exclude<
+  ESTree.ObjectExpression["properties"][number],
+  ESTree.SpreadElement
+>;
+
+const keyOf = (property: FilterEntry): string | null => {
   if (property.computed) {
     return null;
   }
@@ -100,18 +105,15 @@ const relationalTableOf = (callee: unknown): string | null => {
 
 /** The entries of a relational filter that name one of `columns`. */
 const boundFilterEntries = (
-  filter: unknown,
+  filter: ESTree.Node | null,
   columns: ReadonlySet<string>,
-): { column: string; node: ESTree.ObjectProperty }[] => {
-  if (!isAstNode(filter)) {
-    return [];
-  }
-  if (filter.type === "ArrayExpression") {
+): { column: string; node: FilterEntry }[] => {
+  if (filter?.type === "ArrayExpression") {
     return filter.elements.flatMap((element) =>
       boundFilterEntries(element, columns),
     );
   }
-  if (filter.type !== "ObjectExpression") {
+  if (filter?.type !== "ObjectExpression") {
     return [];
   }
   return filter.properties.flatMap((property) => {
