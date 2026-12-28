@@ -237,6 +237,7 @@ import {
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import {
   boundaryRestorationReader,
+  deanonymizeJsonFromBoundary,
   deanonymizeUnknownStringsFromBoundary,
   declaredPlacesOf,
   declaredSchemasOf,
@@ -5520,19 +5521,20 @@ const createOutgoingChunkTransformer = ({
   const emittedPlaceholders = new Set(initialRestorationPlaceholders);
   const toolNamesByCallId = new Map<string, string>();
   const unsentPairs: ChatAnonRestoration[] = [];
-  // The only restoration this stream has: it records each pair as it writes
-  // the pair's text, so no restored text is stored without it.
+  // Every restoration this stream has records each pair as it writes the
+  // pair's text, so no restored text is stored without it.
+  const recordPair = (pair: ChatAnonRestoration): void => {
+    if (emittedPlaceholders.has(pair.placeholder)) {
+      return;
+    }
+    emittedPlaceholders.add(pair.placeholder);
+    restorationPairs.push(pair);
+    unsentPairs.push(pair);
+  };
   const restore: BoundaryRestorer = (value, mode) =>
-    deanonymizeUnknownStringsFromBoundary(boundary, value, mode, (pair) => {
-      if (emittedPlaceholders.has(pair.placeholder)) {
-        return;
-      }
-      emittedPlaceholders.add(pair.placeholder);
-      restorationPairs.push(pair);
-      unsentPairs.push(pair);
-    });
-  const restoreText = (text: string, mode: "lenient" | "strict"): string => {
-    const restored = restore(text, mode);
+    deanonymizeUnknownStringsFromBoundary(boundary, value, mode, recordPair);
+  const restoreText = (text: string): string => {
+    const restored = restore(text, "strict");
     return typeof restored === "string"
       ? restored
       : panic("Restoring a text changed its type");
@@ -5566,7 +5568,7 @@ const createOutgoingChunkTransformer = ({
     const resolved = resolveAssistantTextRefs
       ? resolveAssistantTextRefs(text)
       : text;
-    return restoreText(resolved, "strict");
+    return restoreText(resolved);
   };
 
   /** `text` released as `chunk`'s delta, restored for the reader. */
@@ -5588,7 +5590,7 @@ const createOutgoingChunkTransformer = ({
           {
             type: EventType.TOOL_CALL_ARGS,
             toolCallId: chunk.toolCallId,
-            delta: restoreText(text, "lenient"),
+            delta: deanonymizeJsonFromBoundary(boundary, text, recordPair),
             timestamp,
             ...routing,
           },

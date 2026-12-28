@@ -923,7 +923,14 @@ const escapedPlaceholderIn = (written: string): string | null => {
 const restorePlaceholders = (
   text: string,
   { bare, exact, lookup }: PlaceholderReplacer,
-  onRestored: RestorationListener | undefined,
+  {
+    onRestored,
+    write = (value) => value,
+  }: {
+    onRestored?: RestorationListener | undefined;
+    /** How `text` spells a value. */
+    write?: (value: string) => string;
+  } = {},
 ): string => {
   // Brackets are token boundaries already. The bare form is one only as a whole
   // name, so `PERSON_10` is not read as `PERSON_1` and a `0`.
@@ -934,10 +941,10 @@ const restorePlaceholders = (
       return match;
     }
     if (token.type === "literal") {
-      return token.text;
+      return write(token.text);
     }
     onRestored?.(token.restoration);
-    return token.restoration.original;
+    return write(token.restoration.original);
   };
   const replaceBetween = (from: number, to: number): string =>
     replaceExactValues(text.slice(from, to), {
@@ -986,9 +993,27 @@ export const deanonymizeFromBoundary = ({
     return text;
   }
   const replacer = placeholderReplacerOf(boundary, "strict");
+  return replacer === null ? text : restorePlaceholders(text, replacer);
+};
+
+/** Restores a piece of JSON text, such as a call's streamed arguments, as
+ *  leniently as a call's input. A placeholder in JSON stands in a string, so
+ *  its value is written as the content of one. */
+export const deanonymizeJsonFromBoundary = (
+  boundary: ChatThirdPartyBoundary,
+  json: string,
+  onRestored: RestorationListener,
+): string => {
+  if (boundary.type === "raw") {
+    return json;
+  }
+  const replacer = placeholderReplacerOf(boundary, "lenient");
   return replacer === null
-    ? text
-    : restorePlaceholders(text, replacer, undefined);
+    ? json
+    : restorePlaceholders(json, replacer, {
+        onRestored,
+        write: (value) => JSON.stringify(value).slice(1, -1),
+      });
 };
 
 /**
@@ -1018,7 +1043,7 @@ export const deanonymizeUnknownStringsFromBoundary = (
   return replacer === null
     ? value
     : restoreStrings(value, (text) =>
-        restorePlaceholders(text, replacer, onRestored),
+        restorePlaceholders(text, replacer, { onRestored }),
       );
 };
 

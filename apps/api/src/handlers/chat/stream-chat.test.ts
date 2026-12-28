@@ -8013,6 +8013,100 @@ describe("decision passage court numbers", () => {
     ).toBe(JSON.stringify({ to: "Klára Hollensteiner" }));
   });
 
+  test("a call's arguments in pieces are the JSON of its input", async () => {
+    const values = new Map([
+      ["[PERSON_1]", 'Klára "Kája" Hollensteiner'],
+      ["[PERSON_10]", "Tomáš\\Vrbický\n\t\u0001"],
+      ["[ORGANIZATION_1]", "Harbourline"],
+    ]);
+    const boundary = createBoundary([...values]);
+    const literal = String.raw`\[PERSON\_1\]`;
+    boundary.literalPlaceholderAliases.set("[LITERAL_PLACEHOLDER_1]", literal);
+    const meantBy = new Map([
+      ...values,
+      ["[LITERAL_PLACEHOLDER_1]", literal],
+      ...[...values].map(
+        ([placeholder, value]) =>
+          [
+            placeholder
+              .replace("[", () => String.raw`\[`)
+              .replace("_", () => String.raw`\_`)
+              .replace("]", () => String.raw`\]`),
+            value,
+          ] as const,
+      ),
+    ]);
+    const word = fc.constantFrom(
+      ...meantBy.keys(),
+      "[PERSON_9]",
+      "[",
+      '"',
+      "\n",
+      "{}",
+      "č",
+      "PERSON",
+    );
+    const inputOf = (
+      words: readonly (readonly string[])[],
+      meaning: (written: string) => string,
+    ) => ({
+      items: words.map((group) => group.map(meaning).join(" ")),
+      nested: { first: words.at(0)?.map(meaning), count: words.length },
+    });
+    await assertProperty(
+      "a call's arguments in pieces are the JSON of its input",
+      fc.asyncProperty(
+        fc.array(fc.array(word, { minLength: 1, maxLength: 5 }), {
+          minLength: 1,
+          maxLength: 4,
+        }),
+        fc.array(fc.integer({ min: 1, max: 9 }), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        async (words, sizes) => {
+          const json = JSON.stringify(inputOf(words, (written) => written));
+          const deltas: string[] = [];
+          for (let piece = 0, read = 0; read < json.length; piece += 1) {
+            const size = sizes.at(piece % sizes.length) ?? 1;
+            deltas.push(json.slice(read, read + size));
+            read += size;
+          }
+          const chunks = await collectChunks(
+            transformOutgoingStream({
+              boundary,
+              initialRestorationPlaceholders: new Set(),
+              restorationPairs: [],
+              source: streamChunks([
+                {
+                  type: EventType.TOOL_CALL_START,
+                  toolCallId: "call",
+                  toolCallName: "ask",
+                },
+                ...deltas.map((delta): StreamChunk => ({
+                  type: EventType.TOOL_CALL_ARGS,
+                  toolCallId: "call",
+                  delta,
+                })),
+                { type: EventType.TOOL_CALL_END, toolCallId: "call" },
+              ]),
+            }),
+          );
+          const streamed: unknown = JSON.parse(
+            chunks
+              .map((chunk) =>
+                chunk.type === EventType.TOOL_CALL_ARGS ? chunk.delta : "",
+              )
+              .join(""),
+          );
+          expect(streamed).toEqual(
+            inputOf(words, (written) => meantBy.get(written) ?? written),
+          );
+        },
+      ),
+    );
+  });
+
   test("an answer in pieces reads as the same answer in one", async () => {
     const boundary = createBoundary([
       ["[PERSON_1]", "Klára Hollensteiner"],
