@@ -24,6 +24,8 @@ import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { registeredChatTool } from "@/api/lib/chat/chat-tool-types";
+import { connectorAccountOf } from "@/api/lib/chat/placeholder-origins";
+import type { ConnectorAccount } from "@/api/lib/chat/placeholder-origins";
 import { fitUnits } from "@/api/lib/chat/prompt-parts";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -76,7 +78,10 @@ export type LoadedExternalMcpTools = {
   tools: ConnectorChatTools;
 };
 
-export type StellaMcpToolSource = MCPToolSource;
+export type StellaMcpToolSource = MCPToolSource & {
+  /** The member's account with the service each tool calls, by its name. */
+  accounts: ReadonlyMap<string, ConnectorAccount>;
+};
 
 export type LoadedExternalMcpConnector = {
   /** Installed connector the tools come from; stored tool grants key on it. */
@@ -163,6 +168,7 @@ export const loadExternalMcpToolsForUser = async ({
 
   const clients: MCPClient[] = [];
   const connectors: LoadedExternalMcpConnector[] = [];
+  const accounts = new Map<string, ConnectorAccount>();
   const sourceTools = new Map<string, AnyServerTool>();
   const loadedTools = new Map<string, ChatTool | undefined>();
 
@@ -180,6 +186,7 @@ export const loadExternalMcpToolsForUser = async ({
     connectors.push(result.connector);
     for (const [name, tool] of Object.entries(result.tools)) {
       loadedTools.set(name, tool);
+      accounts.set(name, result.account);
     }
     copyServerTools({ sourceTools, tools: result.tools });
   }
@@ -193,6 +200,7 @@ export const loadExternalMcpToolsForUser = async ({
   };
 
   const source = createStellaMcpToolSource({
+    accounts,
     closeClients,
     sourceTools: Object.fromEntries(sourceTools),
   });
@@ -266,12 +274,15 @@ export const createLazyExternalMcpToolsLoader = (
 };
 
 export const createStellaMcpToolSource = ({
+  accounts,
   closeClients,
   sourceTools,
 }: {
+  accounts: StellaMcpToolSource["accounts"];
   closeClients: () => Promise<void>;
   sourceTools: Readonly<Record<string, AnyServerTool | undefined>>;
 }): StellaMcpToolSource => ({
+  accounts,
   close: closeClients,
   tools: async ({ lazy = true }: { lazy?: boolean } = {}) => {
     const discoveredTools = Object.values(sourceTools).filter(
@@ -321,6 +332,7 @@ export const partitionConnectorTools = async (
   return {
     connectors: {
       source: createStellaMcpToolSource({
+        accounts: source.accounts,
         sourceTools: connectorTools,
         closeClients: source.close,
       }),
@@ -350,6 +362,7 @@ const isServerTool = (tool: ChatTool | undefined): tool is AnyServerTool =>
   tool !== undefined && "__toolSide" in tool && tool.__toolSide === "server";
 
 type LoadedExternalMcpConnectorResult = {
+  account: ConnectorAccount;
   client: MCPClient;
   connector: LoadedExternalMcpConnector;
   tools: ChatToolMap;
@@ -451,6 +464,7 @@ const loadConnectorTools = async ({
       });
 
       return {
+        account: connectorAccountOf(row),
         client,
         connector: {
           connectorId: row.connectorId,

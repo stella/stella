@@ -184,6 +184,7 @@ const externalConnection = {
   slug: "registry",
   type: "none",
   url: "https://mcp.example.test",
+  accountRevision: 1,
   userConnectionId: toSafeId<"mcpUserConnection">("connection_1"),
 } satisfies LoadedMcpConnection;
 const externalGatewayDependencies = {

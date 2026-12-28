@@ -55,6 +55,7 @@
     "approvalAlwaysAllow": "Vienmēr atļaut",
     "approvalBrowserNote": "Pēc atļaušanas tas darbojas jūsu datora pārlūkā, ar stella paplašinājumu.",
     "approvalDeny": "Noraidīt",
+    "approvalPlaceholders": "Šo saņems pakalpojums. Vietturi, piemēram, {placeholder}, apzīmē datus, kurus neesam saņēmuši no tā.",
     "approvalTitle": "Atļaut šo darbību?",
     "attachFile": "Pievienot failu",
     "attachment": "Pielikums",

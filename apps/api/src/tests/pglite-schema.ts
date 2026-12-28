@@ -758,6 +758,28 @@ export const installPgliteWakeMemoryExtractionOnCloudReturn = async (
   });
 };
 
+/** Install the end of a turn's waiting call inputs, omitted by schema push. */
+export const installPgliteWaitingCallInputsEnd = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readFileSync(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261228160000_chat_connector_calls",
+      "migration.sql",
+    ),
+    "utf-8",
+  ).match(
+    /CREATE FUNCTION public\."stella_end_chat_waiting_call_inputs"\(\)[\s\S]*?\n\$\$;|REVOKE ALL ON FUNCTION public\."stella_end_chat_waiting_call_inputs"[^;]*;|CREATE TRIGGER "chat_turns_end_waiting_call_inputs"[\s\S]*?;/gu,
+  );
+  if (statements?.length !== 3) {
+    panic("Expected the waiting call inputs function, its revoke and trigger");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 const TREE_PARENT_CYCLE_GUARD_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261004003000_tree_parent_cycle_guard",

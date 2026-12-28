@@ -63,6 +63,7 @@ const loadExternalMcpToolsForTest = async () => {
     close,
     connectors: [],
     source: externalMcpToolsModule.createStellaMcpToolSource({
+      accounts: new Map(),
       closeClients: close,
       sourceTools: {},
     }),

@@ -198,6 +198,7 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
 // The role needs SELECT and INSERT, never UPDATE or DELETE.
 const POST_BOOTSTRAP_APPEND_ONLY_TABLES = new Set([
   "account_audit_logs",
+  "chat_placeholder_origins",
   "chat_thread_names",
   "chat_thread_placeholders",
   "chat_message_revisions",
@@ -238,6 +239,8 @@ const POST_BOOTSTRAP_MUTABLE_PROJECTION_TABLES = new Set([
 const REPLACE_ONLY_TABLES = new Set([
   // A save replaces the revision's complete set of citations.
   "agent_skill_citations",
+  // What a waiting call will send is written once and deleted with the call.
+  "chat_waiting_call_inputs",
   // Named letterheads are immutable. Replacements receive a new identity.
   "organization_letterheads",
 ]);

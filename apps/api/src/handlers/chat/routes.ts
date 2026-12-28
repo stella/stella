@@ -89,6 +89,7 @@ import cancelTurn from "@/api/handlers/chat/turns/cancel";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
 import steerTurn from "@/api/handlers/chat/turns/steer";
 import updateThreadModel from "@/api/handlers/chat/update-thread-model";
+import getWaitingCallInput from "@/api/handlers/chat/waiting-call-input";
 import { routes } from "@/api/http/route";
 
 export const chatRoute = routes(
@@ -130,6 +131,9 @@ export const chatRoute = routes(
     "/threads/:threadId": { DELETE: deleteThread, PATCH: updateThread },
     "/threads/:threadId/local-run-steps/:callId/content": {
       GET: getLocalRunStepContent,
+    },
+    "/threads/:threadId/waiting-calls/:toolCallId/input": {
+      GET: getWaitingCallInput,
     },
     "/threads/:threadId/model": { PATCH: updateThreadModel },
     "/threads/:threadId/limit-reminder": {

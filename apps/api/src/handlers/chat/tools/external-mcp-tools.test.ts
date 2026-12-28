@@ -215,6 +215,7 @@ describe("Stella MCP tool source", () => {
       serverTool("native"),
     ];
     const source = createStellaMcpToolSource({
+      accounts: new Map(),
       closeClients: async () => {},
       sourceTools: Object.fromEntries(
         tools.map((item) => [
@@ -249,6 +250,7 @@ describe("Stella MCP tool source", () => {
 
   test("satisfies TanStack MCP lifecycle and preserves lazy discovery by default", async () => {
     const source = createStellaMcpToolSource({
+      accounts: new Map(),
       closeClients: async () => {},
       sourceTools: {
         mcp__registry__lookup: serverTool("mcp__registry__lookup"),
@@ -268,6 +270,7 @@ describe("Stella MCP tool source", () => {
 
   test("can return eager tools when TanStack asks for eager MCP discovery", async () => {
     const source = createStellaMcpToolSource({
+      accounts: new Map(),
       closeClients: async () => {},
       sourceTools: {
         mcp__registry__lookup: serverTool("mcp__registry__lookup"),
@@ -309,6 +312,7 @@ describe("createLazyExternalMcpToolsLoader", () => {
     close: mock(async () => undefined),
     connectors: [],
     source: createStellaMcpToolSource({
+      accounts: new Map(),
       closeClients: async () => undefined,
       sourceTools: {},
     }),

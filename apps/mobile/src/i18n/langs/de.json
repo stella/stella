@@ -55,6 +55,7 @@
     "approvalAlwaysAllow": "Immer erlauben",
     "approvalBrowserNote": "Freigegeben läuft es in Ihrem Browser auf Ihrem Computer, über die stella-Erweiterung.",
     "approvalDeny": "Ablehnen",
+    "approvalPlaceholders": "Das erhält der Dienst. Platzhalter wie {placeholder} stehen für Angaben, die nicht von ihm stammen.",
     "approvalTitle": "Diese Aktion erlauben?",
     "attachFile": "Datei anhängen",
     "attachment": "Anhang",

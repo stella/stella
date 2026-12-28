@@ -28,6 +28,7 @@ import { chatLimitReminderOptions } from "@/features/chat/chat-limit-reminder";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { threadCommentsOptions } from "@/features/chat/comments/thread-comments-queries";
+import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { lawHistoryKeys } from "@/features/law-search-history/law-search-history-query";
 import { lawSuggestionComputerOptions } from "@/features/law-suggestions/law-suggestion-computer-query";
@@ -81,6 +82,7 @@ import {
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
+import { toSafeId } from "@/lib/safe-id";
 import {
   searchAggregationsOptions,
   searchFacetOptions,
@@ -439,6 +441,19 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       chatFileDocumentsOptions({
         activeOrganizationId: ORG,
         threadRef: { scope: "global", threadId: toChatThreadId("thread") },
+        userId: USER,
+      }).queryKey,
+    ],
+  },
+  "chat/waiting-call-input.ts": {
+    kind: "keyed",
+    calls: ['api.chat.threads()["waiting-calls"]().input.get'],
+    files: ["features/chat/waiting-call-input.ts"],
+    keys: () => [
+      waitingCallInputOptions({
+        activeOrganizationId: ORG,
+        threadId: toSafeId<"chatThread">("thread"),
+        toolCallId: "call",
         userId: USER,
       }).queryKey,
     ],

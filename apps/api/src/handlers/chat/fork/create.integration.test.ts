@@ -17,12 +17,15 @@ import {
   bufferObjectCleanupIntents,
   chatLocalRunStepContents,
   chatMessages,
+  chatPlaceholderOrigins,
   chatThreadPlaceholders,
   chatThreads,
   chatThreadShares,
   chatTurns,
   desktopRunnerRuns,
   desktopRunners,
+  mcpConnectors,
+  mcpUserConnections,
   organizationFileObjects,
   organizationFileUsage,
   searchProjectionRepairQueue,
@@ -2263,6 +2266,35 @@ test("a branch of an own chat keeps its placeholders, and a copy of a shared one
   await testDb
     .insert(chatThreadPlaceholders)
     .values(stored.map((row) => ({ ...row, threadId: source.threadId })));
+  // What a connected service returned under one of them.
+  const connectorId = createSafeId<"mcpConnector">();
+  await testDb.insert(mcpConnectors).values({
+    id: connectorId,
+    organizationId: ids.orgA,
+    slug: `registry-${connectorId}`,
+    displayName: "Registry",
+    description: "",
+    url: "https://mcp.example.test",
+    authType: "none",
+  });
+  const connectionId = createSafeId<"mcpUserConnection">();
+  await testDb.insert(mcpUserConnections).values({
+    id: connectionId,
+    connectorId,
+    organizationId: ids.orgA,
+    status: "connected",
+    userId: ids.userA1,
+  });
+  const returned = {
+    connectionId,
+    label: "PERSON",
+    number: 7,
+    sourceKey: "source",
+    value: "TOMÁŠ VRBICKÝ",
+  };
+  await testDb
+    .insert(chatPlaceholderOrigins)
+    .values({ ...returned, threadId: source.threadId });
   await testDb.insert(chatThreadShares).values({
     threadId: source.threadId,
     organizationId: ids.orgA,
@@ -2291,7 +2323,7 @@ test("a branch of an own chat keeps its placeholders, and a copy of a shared one
         }),
       ),
     );
-    return await testDb
+    const placeholders = await testDb
       .select({
         label: chatThreadPlaceholders.label,
         number: chatThreadPlaceholders.number,
@@ -2301,10 +2333,28 @@ test("a branch of an own chat keeps its placeholders, and a copy of a shared one
       .where(eq(chatThreadPlaceholders.threadId, newThreadId))
       .orderBy(asc(chatThreadPlaceholders.label))
       .limit(10);
+    const origins = await testDb
+      .select({
+        connectionId: chatPlaceholderOrigins.connectionId,
+        label: chatPlaceholderOrigins.label,
+        number: chatPlaceholderOrigins.number,
+        sourceKey: chatPlaceholderOrigins.sourceKey,
+        value: chatPlaceholderOrigins.value,
+      })
+      .from(chatPlaceholderOrigins)
+      .where(eq(chatPlaceholderOrigins.threadId, newThreadId));
+    return { origins, placeholders };
   };
 
-  expect(await placeholdersOfForkBy(ids.userA1)).toEqual(stored);
-  expect(await placeholdersOfForkBy(ids.userA2)).toEqual([]);
+  expect(await placeholdersOfForkBy(ids.userA1)).toEqual({
+    origins: [returned],
+    placeholders: stored,
+  });
+  expect(await placeholdersOfForkBy(ids.userA2)).toEqual({
+    origins: [],
+    placeholders: [],
+  });
+  await testDb.delete(mcpConnectors).where(eq(mcpConnectors.id, connectorId));
 });
 
 test("copying a shared computer chat clears the owner's run target and linked folder, while branching an own cloud chat keeps its approvals", async () => {

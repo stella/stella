@@ -70,6 +70,7 @@ const row = ({
 const activeConnection = {
   responseDisposition: "normal",
   writePolicy: "ask_before_writing",
+  accountRevision: 1,
   allowedTools: null,
   connectorId,
   description: "Registry connector",

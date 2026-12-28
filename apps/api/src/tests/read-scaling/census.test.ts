@@ -42,6 +42,7 @@ import {
 } from "./chat-queue";
 import { chatThreadShareScalingScenarios } from "./chat-thread-shares";
 import { chatPinnedThreadsScalingScenario } from "./chat-threads";
+import { chatWaitingCallInputScalingScenario } from "./chat-waiting-call-input";
 import { citationCheckApiScalingScenario } from "./citation-check";
 import { claimCommentScalingScenarios } from "./claim-comments";
 import { reviewHistoryScalingScenarios } from "./claim-review-history";
@@ -230,6 +231,7 @@ const measuredApiScenarios = [
   chatLocalFilesUndoScalingScenario,
   chatBackgroundTasksScalingScenario,
   chatLocalRunStepContentScalingScenario,
+  chatWaitingCallInputScalingScenario,
   chatActiveRunsScalingScenario,
   chatPinnedThreadsScalingScenario,
   ...chatThreadShareScalingScenarios,

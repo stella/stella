@@ -194,6 +194,7 @@
       "denied": "Abgelehnt",
       "deny": "Ablehnen",
       "externalMcpDescription": "Es werden nur die für diesen Tool-Aufruf erforderlichen Informationen gesendet.",
+      "externalMcpPlaceholders": "Das erhält der Dienst. Platzhalter wie {placeholder} stehen für Angaben, die nicht von ihm stammen.",
       "externalMcpQuestion": "Darf stella diese Anfrage an {provider} senden?",
       "externalMcpToolQuestion": "Darf stella das Tool „{tool}“ in {provider} ausführen?",
       "memory": {

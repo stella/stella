@@ -55,6 +55,7 @@
     "approvalAlwaysAllow": "Zawsze zezwalaj",
     "approvalBrowserNote": "Po zezwoleniu uruchomi się w Twojej przeglądarce na komputerze, przez rozszerzenie stella.",
     "approvalDeny": "Odmów",
+    "approvalPlaceholders": "To otrzyma usługa. Symbole zastępcze, takie jak {placeholder}, oznaczają dane, których od niej nie otrzymaliśmy.",
     "approvalTitle": "Zezwolić na to działanie?",
     "attachFile": "Załącz plik",
     "attachment": "Załącznik",

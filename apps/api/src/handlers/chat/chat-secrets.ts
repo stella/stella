@@ -19,6 +19,7 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { nextMcpAccountRevision } from "@/api/lib/mcp-upstream/account-revision";
 import type { EncryptedSecret } from "@/api/lib/mcp-upstream/crypto";
 
 const CHAT_SECRET_LIFETIME_MS = DAY_IN_MS;
@@ -328,7 +329,7 @@ export const saveChatSecretForFuture = async ({
         mcpUserConnections.userId,
       ],
       // Receipt reuse follows consent and enabled, independently of connection lifecycle.
-      set: saved,
+      set: { ...saved, accountRevision: nextMcpAccountRevision() },
       setWhere:
         normalConnectionAction === "replace-with-receipt-only"
           ? sql`true`

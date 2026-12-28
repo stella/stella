@@ -201,6 +201,7 @@ export const ROUTE_LATENCY_CLASSES = {
     "crud",
   "GET /v1/chat/threads/:threadId/messages/older": "crud",
   "GET /v1/chat/threads/:threadId/saved-secret": "crud",
+  "GET /v1/chat/threads/:threadId/waiting-calls/:toolCallId/input": "crud",
   "GET /v1/chat/threads/:threadId/title": "crud",
   "GET /v1/chat/threads/:threadId/shares": "crud",
   "POST /v1/chat/threads/:threadId/shares": "crud",

@@ -133,6 +133,7 @@ import type {
   WebChatContext,
 } from "@/api/tests/helpers/chat-web-client";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { connectorAccountsOf } from "@/api/tests/helpers/connector-accounts";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { findTranscriptViolations } from "@/api/tests/helpers/provider-request-transcript";
 import { installTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -435,6 +436,8 @@ export const createApprovalHarness = ({
    * default.
    */
   sources?: {
+    /** The member's connection the external tools are called with. */
+    connection?: Parameters<typeof connectorAccountsOf>[1];
     contextMatterIds?: readonly SafeId<"workspace">[] | undefined;
     lazyExternalTools?:
       | Parameters<typeof createStellaMcpToolSource>[0]["sourceTools"]
@@ -643,6 +646,13 @@ export const createApprovalHarness = ({
                 },
               ],
         source: createStellaMcpToolSource({
+          accounts: connectorAccountsOf(
+            [
+              APPROVAL_TOOL_NAME,
+              ...Object.keys(sources.lazyExternalTools ?? {}),
+            ],
+            sources.connection,
+          ),
           closeClients: close,
           sourceTools: sources.lazyExternalTools ?? {},
         }),

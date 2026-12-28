@@ -194,6 +194,7 @@
       "denied": "Negato",
       "deny": "Nega",
       "externalMcpDescription": "Verranno inviate solo le informazioni necessarie per questa chiamata allo strumento.",
+      "externalMcpPlaceholders": "Questo è ciò che riceve il servizio. I segnaposto come {placeholder} sostituiscono i dati che non ci ha fornito lui.",
       "externalMcpQuestion": "stella può inviare questa richiesta a {provider}?",
       "externalMcpToolQuestion": "stella può eseguire «{tool}» in {provider}?",
       "memory": {

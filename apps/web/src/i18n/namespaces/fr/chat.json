@@ -194,6 +194,7 @@
       "denied": "Refusé",
       "deny": "Refuser",
       "externalMcpDescription": "Seules les informations nécessaires à cet appel d’outil seront envoyées.",
+      "externalMcpPlaceholders": "Voici ce que le service reçoit. Les marqueurs comme {placeholder} remplacent les données qu’il ne nous a pas fournies.",
       "externalMcpQuestion": "stella peut-elle envoyer cette requête à {provider} ?",
       "externalMcpToolQuestion": "stella peut-elle exécuter « {tool} » dans {provider} ?",
       "memory": {

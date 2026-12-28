@@ -22,6 +22,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { getCuratedMcpOAuthApproval } from "@/api/lib/mcp-connectors/catalog-metadata";
+import { nextMcpAccountRevision } from "@/api/lib/mcp-upstream/account-revision";
 import {
   recordMcpAuthorizationReview,
   resolveMcpIssuerBinding,
@@ -130,6 +131,7 @@ export const createConnectMcpConnectorHandler = ({
                   mcpUserConnections.userId,
                 ],
                 set: {
+                  accountRevision: nextMcpAccountRevision(),
                   status: "connected",
                   responseDisposition: MCP_RESPONSE_DISPOSITION.normal,
                   responseTargetUrl: null,

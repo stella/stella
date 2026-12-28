@@ -264,6 +264,9 @@ export const mcpUserConnections = p.pgTable(
       .notNull()
       .$type<McpConnectionStatus>(),
     enabled: p.boolean().notNull().default(true),
+    /** Which of the accounts this connection has held it holds now; raised
+     *  when the member connects again (`nextMcpAccountRevision`). */
+    accountRevision: p.integer("account_revision").notNull().default(1),
     lastUsedAt: timestamptz("last_used_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")

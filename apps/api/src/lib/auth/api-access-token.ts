@@ -448,6 +448,12 @@ export const API_OAUTH_ROUTES = {
     handler: "apps/api/src/handlers/chat/local-run-step-content.ts",
     uncataloged: "chat_thread_ui",
   },
+  // What a waiting connector call will send, as the approval card shows it.
+  "GET /v1/chat/threads/:threadId/waiting-calls/:toolCallId/input": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/waiting-call-input.ts",
+    uncataloged: "chat_thread_ui",
+  },
   "GET /v1/user-files/:fileId/content": {
     scope: "stella:chat",
     handler: "apps/api/src/handlers/user-files/read-content.ts",

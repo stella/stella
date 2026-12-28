@@ -28,6 +28,7 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { oauthCallbackFailureReason } from "@/api/lib/errors/oauth-callback-failure";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { getCuratedMcpOAuthApproval } from "@/api/lib/mcp-connectors/catalog-metadata";
+import { nextMcpAccountRevision } from "@/api/lib/mcp-upstream/account-revision";
 import {
   recordMcpAuthorizationReview,
   resolveMcpIssuerBinding,
@@ -506,6 +507,7 @@ export const saveOAuthConnection = async ({
           mcpUserConnections.userId,
         ],
         set: {
+          accountRevision: nextMcpAccountRevision(),
           accessTokenEncrypted: encryptedAccess.ciphertext,
           accessTokenIv: encryptedAccess.iv,
           refreshTokenEncrypted: encryptedRefresh?.ciphertext ?? null,

@@ -1,0 +1,8 @@
+{
+  "add-column": "mcp_user_connections.account_revision has a constant default, so Postgres records it in the catalog without rewriting rows; the ACCESS EXCLUSIVE lock is awaited up to 1s and the statement runs up to 5s.",
+  "add-foreign-key": "Every foreign key starts at a table this migration creates empty, so no row is scanned; the SHARE ROW EXCLUSIVE locks on chat_thread_placeholders, mcp_user_connections, chat_turns and chat_threads are each awaited up to 1s. A refused lock aborts the transaction and the migration is run again.",
+  "create-index": "The indexes are built on the two new empty tables in the migration that creates them.",
+  "create-policy": "The policies are created on the two new empty tables in the migration that creates them, where no other session can wait for the lock.",
+  "create-trigger": "The AFTER UPDATE OF settled_at trigger on chat_turns takes SHARE ROW EXCLUSIVE without scanning rows, bounded by the 1s lock_timeout and 5s statement_timeout.",
+  "row-level-security": "ENABLE and FORCE affect only the two new empty tables and change only the catalog."
+}

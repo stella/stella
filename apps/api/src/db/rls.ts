@@ -3433,6 +3433,45 @@ export const chatThreadPlaceholderPolicies = () => [
   }),
 ];
 
+/** A connected service is one member's own, so only the thread's owner reads
+ *  what it returned under a placeholder, or adds to it. */
+export const chatPlaceholderOriginPolicies = () => [
+  p.pgPolicy("chat_placeholder_origin_select", {
+    for: "select",
+    to: stella,
+    using: chatDerivedThreadScopeCheck(sql`chat_placeholder_origins.thread_id`),
+  }),
+  p.pgPolicy("chat_placeholder_origin_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatDerivedThreadScopeCheck(
+      sql`chat_placeholder_origins.thread_id`,
+    ),
+  }),
+];
+
+/** What a waiting call will send is the thread owner's alone to read, also in
+ *  a thread others may read or write. */
+export const chatWaitingCallInputPolicies = () => [
+  p.pgPolicy("chat_waiting_call_input_select", {
+    for: "select",
+    to: stella,
+    using: chatDerivedThreadScopeCheck(sql`chat_waiting_call_inputs.thread_id`),
+  }),
+  p.pgPolicy("chat_waiting_call_input_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatDerivedThreadScopeCheck(
+      sql`chat_waiting_call_inputs.thread_id`,
+    ),
+  }),
+  p.pgPolicy("chat_waiting_call_input_delete", {
+    for: "delete",
+    to: stella,
+    using: chatDerivedThreadScopeCheck(sql`chat_waiting_call_inputs.thread_id`),
+  }),
+];
+
 export const fileChatThreadPolicies = () => [
   p.pgPolicy("file_chat_thread_select", {
     for: "select",

@@ -55,6 +55,7 @@
     "approvalAlwaysAllow": "Luba alati",
     "approvalBrowserNote": "Lubamisel töötab see teie arvuti brauseris, stella laienduse kaudu.",
     "approvalDeny": "Keela",
+    "approvalPlaceholders": "Selle saab teenus. Kohatäited nagu {placeholder} tähistavad andmeid, mida me ei saanud sellelt teenuselt.",
     "approvalTitle": "Kas lubada see toiming?",
     "attachFile": "Lisa fail",
     "attachment": "Manus",

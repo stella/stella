@@ -194,6 +194,7 @@
       "denied": "Zamítnuto",
       "deny": "Zamítnout",
       "externalMcpDescription": "Odešlou se jen informace potřebné pro tento dotaz.",
+      "externalMcpPlaceholders": "Toto službě odešleme. Zástupné hodnoty jako {placeholder} nahrazují údaje, které jsme nedostali od ní.",
       "externalMcpQuestion": "Může stella odeslat tento dotaz do {provider}?",
       "externalMcpToolQuestion": "Může stella spustit nástroj „{tool}“ v {provider}?",
       "memory": {

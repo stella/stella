@@ -404,6 +404,7 @@
     "./desktop-runner": "./src/desktop-runner.ts",
     "./chat-local-files-undo": "./src/chat-local-files-undo.ts",
     "./chat-background-tasks": "./src/chat-background-tasks.ts",
+    "./chat-waiting-call-input": "./src/chat-waiting-call-input.ts",
     "./chat-run-target": "./src/chat-run-target.ts",
     "./desktop-ai-actions": "./src/desktop-ai-actions.ts",
     "./local-run-network": "./src/local-run-network.ts",

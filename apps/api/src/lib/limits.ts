@@ -1168,6 +1168,13 @@ export const LIMITS = {
   /** Most of them one read returns. Room above the limit, which only a new
    *  value is held to: messages may list more than a chat now takes. */
   chatThreadPlaceholdersReadMax: 200_000,
+  /** Most values one result of a connected service is remembered for. Those
+   *  past it stay placeholders when they are sent to that service. */
+  chatPlaceholderOriginsPerResultMax: 5000,
+  /** Most different placeholders one call's arguments are looked up for. */
+  chatPlaceholderOriginsPerCallMax: 5000,
+  /** Largest arguments of one call an approval window shows (bytes). */
+  chatWaitingCallInputBytesMax: 1_048_576,
   /** Max DOCX size for stamp injection (bytes): every stored DOCX, so a
    *  download is never left without its reference for being large. Stamping
    *  rewrites the archive the same way finalizing an upload strips one. */

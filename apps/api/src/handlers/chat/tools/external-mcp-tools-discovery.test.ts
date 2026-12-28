@@ -77,6 +77,7 @@ const buildRow = (): LoadedMcpConnection => ({
   slug: "test-connector",
   type: "none",
   url: "https://mcp.example.test",
+  accountRevision: 1,
   userConnectionId: toSafeId<"mcpUserConnection">("connection-test"),
 });
 
@@ -330,12 +331,14 @@ describe("loadExternalMcpToolsForUser across connectors", () => {
       ...buildRow(),
       connectorId: toSafeId<"mcpConnector">("connector-first"),
       slug: "first",
+      accountRevision: 1,
       userConnectionId: toSafeId<"mcpUserConnection">("connection-first"),
     };
     const second: LoadedMcpConnection = {
       ...buildRow(),
       connectorId: toSafeId<"mcpConnector">("connector-second"),
       slug: "second",
+      accountRevision: 1,
       userConnectionId: toSafeId<"mcpUserConnection">("connection-second"),
     };
     loadActiveMcpConnectionsForUserMock.mockResolvedValue({

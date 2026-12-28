@@ -13,6 +13,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { nextMcpAccountRevision } from "@/api/lib/mcp-upstream/account-revision";
 import { refreshCachedMcpToolsForConnection } from "@/api/lib/mcp-upstream/connections";
 import { encryptMcpSecret } from "@/api/lib/mcp-upstream/crypto";
 import {
@@ -105,6 +106,7 @@ const createMcpConnection = createSafeRootHandler(
               mcpUserConnections.userId,
             ],
             set: {
+              accountRevision: nextMcpAccountRevision(),
               accessTokenEncrypted: null,
               accessTokenIv: null,
               expiresAt: null,

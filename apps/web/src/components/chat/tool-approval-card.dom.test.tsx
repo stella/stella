@@ -19,6 +19,7 @@ import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runne
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
 import { createShownQuestionAnswers } from "@/components/chat/chat-question-answers.test-fixtures";
 import type { ToolApprovalGrant } from "@/components/chat/chat-ui-tools-types";
@@ -41,6 +42,8 @@ const { SIGNED_OUT_QUERY_OWNER } =
   await import("@/lib/account/auth-query-owner");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
 const { askedLocalRunCall, awaitedLocalRunApproval } =
   await import("./local-run-request.logic");
 
@@ -1334,4 +1337,135 @@ test("an approval that does not say what it touches states that", () => {
       "It is not known which files this touches or what else it allows.",
     ),
   ).toBeDefined();
+});
+
+const MEMBER = {
+  activeOrganizationId: testChatApprovalContextValue.activeOrganizationId,
+  email: "clerk@harbourline.example",
+  id: "member",
+  image: null,
+  name: undefined,
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+
+/** A connected service's card whose arguments the conversation shows as the
+ *  model wrote them. */
+const renderServiceCard = () => {
+  const approved: string[] = [];
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const read = Promise.withResolvers<unknown>();
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (request: Parameters<typeof fetch>[0]) => {
+        const url = request instanceof Request ? request.url : String(request);
+        // Nothing else the card reads is answered.
+        return url.includes("/waiting-calls/")
+          ? Response.json(await read.promise)
+          : await Promise.withResolvers<never>().promise;
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  const input = { query: "Tomáš Vrbický" };
+  const view = render(
+    <AuthenticatedUserProvider user={MEMBER}>
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <AnsweringChat
+            answers={createShownQuestionAnswers()}
+            take={(how) => {
+              approved.push(how);
+            }}
+          >
+            <ToolApprovalCard
+              isAwaitingUser
+              isTurnActive={false}
+              part={{
+                ...pendingWebSearch,
+                arguments: JSON.stringify(input),
+                input,
+                name: "mcp__registry__search",
+              }}
+              asked={null}
+            />
+          </AnsweringChat>
+        </IntlProvider>
+      </QueryClientProvider>
+    </AuthenticatedUserProvider>,
+  );
+  const allow = () =>
+    view.getByRole("button", { name: messages.chat.approval.allowOnce });
+  const openDetails = () => {
+    act(() => {
+      view.getByRole("button", { name: messages.common.showDetails }).click();
+    });
+  };
+  return { allow, approved, openDetails, queryClient, read, view };
+};
+
+test("a connected service's call can be allowed once the card shows what it sends", async () => {
+  const { allow, approved, openDetails, queryClient, read, view } =
+    renderServiceCard();
+  expect(isDisabledControl(allow())).toBe(true);
+  expect(view.queryByText("Tomáš Vrbický")).toBeNull();
+
+  read.resolve({
+    type: "kept",
+    input: { query: "[PERSON_1]" },
+    placeholders: "some",
+  });
+  await waitFor(() => {
+    expect(isDisabledControl(allow())).toBe(false);
+  });
+  expect(
+    view.getByText(
+      messages.chat.approval.externalMcpPlaceholders.replace(
+        "{placeholder}",
+        "[PERSON_1]",
+      ),
+    ),
+  ).toBeDefined();
+  openDetails();
+  expect(view.getByText("[PERSON_1]")).toBeDefined();
+  expect(view.queryByText("Tomáš Vrbický")).toBeNull();
+  act(() => {
+    allow().click();
+  });
+  expect(approved).toEqual(["once"]);
+  queryClient.clear();
+});
+
+test("a connected service's call with nothing kept shows its arguments as before", async () => {
+  const { allow, openDetails, queryClient, read, view } = renderServiceCard();
+  read.resolve({ type: "none" });
+  await waitFor(() => {
+    expect(isDisabledControl(allow())).toBe(false);
+  });
+  expect(
+    view.getByText(messages.chat.approval.externalMcpDescription),
+  ).toBeDefined();
+  openDetails();
+  expect(view.getByText("Tomáš Vrbický")).toBeDefined();
+  queryClient.clear();
+});
+
+test("a connected service's call cannot be allowed while its arguments cannot be read", async () => {
+  const { allow, queryClient, read, view } = renderServiceCard();
+  read.reject(new TypeError("offline"));
+  await waitFor(() => {
+    expect(
+      view.getByRole("button", { name: messages.common.retry }),
+    ).toBeDefined();
+  });
+  expect(isDisabledControl(allow())).toBe(true);
+  expect(
+    isDisabledControl(
+      view.getByRole("button", { name: messages.chat.approval.deny }),
+    ),
+  ).toBe(false);
+  queryClient.clear();
 });

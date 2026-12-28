@@ -52,6 +52,10 @@ import {
   replaceFirstFieldDelimiterToken,
 } from "@/api/tests/helpers/anonymize-pipeline-fakes";
 import {
+  connectorAccountsOf,
+  NO_WAITING_CALLS,
+} from "@/api/tests/helpers/connector-accounts";
+import {
   asTestExecutable,
   asTestToolSet,
 } from "@/api/tests/helpers/test-tool-set";
@@ -1468,13 +1472,15 @@ describe("chat third-party anonymization boundary", () => {
       participants: ["Jan Novák", "Secret"],
       text: "Secret notes for Jan Novák",
     }));
-    const source = (
+    const { source } = (
       await prepareMcpToolSourceForThirdParty({
         boundary,
         source: {
+          accounts: connectorAccountsOf([sourceTool.name]),
           close: async () => {},
           tools: async () => [sourceTool],
         },
+        waitingInputs: NO_WAITING_CALLS,
       })
     ).unwrap();
     const [preparedTool] = await source.tools();
@@ -1492,10 +1498,12 @@ describe("chat third-party anonymization boundary", () => {
     { asks: "lazily", listing: { lazy: true }, lazy: true },
     { asks: "in full", listing: { lazy: false }, lazy: undefined },
   ])("lists prepared connector tools $asks", async ({ listing, lazy }) => {
-    const source = (
+    const { source } = (
       await prepareMcpToolSourceForThirdParty({
         boundary: createBoundary(),
+        waitingInputs: NO_WAITING_CALLS,
         source: createStellaMcpToolSource({
+          accounts: connectorAccountsOf(["mcp__test__read"]),
           closeClients: async () => {},
           sourceTools: {
             mcp__test__read: {
@@ -1570,13 +1578,15 @@ describe("chat third-party anonymization boundary", () => {
         },
       },
     });
-    const source = (
+    const { source } = (
       await prepareMcpToolSourceForThirdParty({
         boundary,
         source: {
+          accounts: connectorAccountsOf([sourceTool.name]),
           close: async () => {},
           tools: async () => [sourceTool],
         },
+        waitingInputs: NO_WAITING_CALLS,
       })
     ).unwrap();
 
@@ -1585,12 +1595,11 @@ describe("chat third-party anonymization boundary", () => {
       throw new TypeError("Expected an MCP tool");
     }
     const description: unknown = Reflect.get(preparedTool, "description");
-    const inputSchema: unknown = Reflect.get(preparedTool, "inputSchema");
 
     expect(description).toBe(
       "Read [PERSON_1]; preserve literal [LITERAL_PLACEHOLDER_1] in the description.",
     );
-    expect(inputSchema).toEqual({
+    expect(preparedTool).toHaveProperty("inputSchema", {
       type: "object",
       properties: {
         "[LITERAL_PLACEHOLDER_1]": {
@@ -1605,7 +1614,7 @@ describe("chat third-party anonymization boundary", () => {
       },
     });
     expect(
-      deanonymizeUnknownStringsFromBoundary(boundary, inputSchema),
+      deanonymizeUnknownStringsFromBoundary(boundary, preparedTool.inputSchema),
     ).toEqual({
       type: "object",
       properties: {
@@ -1665,13 +1674,15 @@ describe("chat third-party anonymization boundary", () => {
       },
       type: "object",
     });
-    const source = (
+    const { source } = (
       await prepareMcpToolSourceForThirdParty({
         boundary,
         source: {
+          accounts: connectorAccountsOf([sourceTool.name]),
           close: async () => {},
           tools: async () => [sourceTool],
         },
+        waitingInputs: NO_WAITING_CALLS,
       })
     ).unwrap();
 
@@ -1682,7 +1693,7 @@ describe("chat third-party anonymization boundary", () => {
     const executable = asTestExecutable<unknown, unknown>(preparedTool);
 
     expect(Reflect.get(preparedTool, "description")).toBe("[CUSTOM_1]");
-    expect(Reflect.get(preparedTool, "inputSchema")).toEqual({
+    expect(preparedTool).toHaveProperty("inputSchema", {
       properties: {
         "[PERSON_1]": { type: "string" },
       },
@@ -1726,9 +1737,11 @@ describe("chat third-party anonymization boundary", () => {
     const prepared = await prepareMcpToolSourceForThirdParty({
       boundary,
       source: {
+        accounts: connectorAccountsOf([sourceTool.name]),
         close: async () => {},
         tools: async () => [sourceTool],
       },
+      waitingInputs: NO_WAITING_CALLS,
     });
 
     expect(prepared.isErr() && prepared.error).toMatchObject({

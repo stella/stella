@@ -235,7 +235,10 @@ import {
   createTanStackTerminalHooks,
   tanStackStreamEventLifecycle,
 } from "@/api/handlers/chat/tanstack-chat-lifecycle";
-import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
+import type {
+  ChatThirdPartyBoundary,
+  ConnectorCall,
+} from "@/api/handlers/chat/third-party-boundary";
 import {
   boundaryRestorationReader,
   deanonymizeJsonFromBoundary,
@@ -352,6 +355,11 @@ import {
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { storedOriginalOf } from "@/api/lib/chat/thread-placeholders";
 import { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
+import { createWaitingCallInputs } from "@/api/lib/chat/waiting-call-inputs";
+import type {
+  WaitingCallInput,
+  WaitingCallInputs,
+} from "@/api/lib/chat/waiting-call-inputs";
 import type {
   LocalRunAttachment,
   MessageFileAttachment,
@@ -367,7 +375,10 @@ import {
   ChatEmptyCompletionError,
   ChatLoopDetectedError,
 } from "@/api/lib/errors/tagged-errors";
-import type { ChatTerminalError } from "@/api/lib/errors/tagged-errors";
+import type {
+  ChatTerminalError,
+  ChatToolError,
+} from "@/api/lib/errors/tagged-errors";
 import { errorFingerprint } from "@/api/lib/errors/utils";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -1227,16 +1238,24 @@ export const streamChat = async ({
     workspaceIds: tenantWorkspaceIds,
   });
 
-  const connectorToolSource = await prepareConnectorToolSource({
+  const waitingInputs = createWaitingCallInputs({
+    safeDb,
+    threadId,
+    turnId: run.execution.id,
+  });
+  const preparedConnectors = await prepareConnectorToolSource({
     boundary: thirdPartyBoundary,
     source: offer.connectors?.source,
+    waitingInputs,
   });
-  if (Result.isError(connectorToolSource)) {
+  if (Result.isError(preparedConnectors)) {
     return {
       type: "refused",
-      response: thirdPartyBoundaryRefusalResponse(connectorToolSource.error),
+      response: thirdPartyBoundaryRefusalResponse(preparedConnectors.error),
     };
   }
+  const { calls: connectorCalls, source: connectorToolSource } =
+    preparedConnectors.value;
 
   const { deadlineSignal } = run.control;
   const restorationPairs: ChatAnonRestoration[] = [];
@@ -1284,7 +1303,7 @@ export const streamChat = async ({
         servedTurnModel = turnModelOf(model);
       },
       source: answerSource,
-      externalMcpToolSource: connectorToolSource.value,
+      externalMcpToolSource: connectorToolSource,
       organizationId,
       modelAdmission,
       promptCacheKey,
@@ -1391,7 +1410,11 @@ export const streamChat = async ({
     run,
     runId,
     safeDb,
-    source: stream,
+    source: keepWaitingCallInputs({
+      calls: connectorCalls,
+      source: stream,
+      waitingInputs,
+    }),
     // A turn on the member's computer (or a local consult synthesizer) was
     // answered by its local harness, not by a cloud model: it names no cloud
     // turn model and its reasoning no cloud provenance.
@@ -2113,18 +2136,108 @@ const projectServerToolsForProvider = ({
 type PrepareConnectorToolSourceOptions = {
   boundary: ChatThirdPartyBoundary;
   source: StellaMcpToolSource | undefined;
+  waitingInputs: WaitingCallInputs;
+};
+
+/** The connectors' tools of a turn, and how its boundary has them called. */
+type PreparedConnectorToolSource = {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  source: StellaMcpToolSource | undefined;
 };
 
 /** The connectors' tools a turn offers, prepared for its boundary. */
 const prepareConnectorToolSource = async ({
   boundary,
   source,
+  waitingInputs,
 }: PrepareConnectorToolSourceOptions): Promise<
-  Result<StellaMcpToolSource | undefined, AnonymizationRefusalError>
+  Result<PreparedConnectorToolSource, AnonymizationRefusalError>
 > =>
   source === undefined
-    ? Result.ok(undefined)
-    : await prepareMcpToolSourceForThirdParty({ boundary, source });
+    ? Result.ok({ calls: new Map(), source })
+    : await prepareMcpToolSourceForThirdParty({
+        boundary,
+        source,
+        waitingInputs,
+      });
+
+type RunFinishedChunk = Extract<StreamChunk, { type: "RUN_FINISHED" }>;
+
+/** Keeps what the calls `chunk` leaves waiting will send. */
+const keepInputsOf = async ({
+  calls,
+  chunk,
+  waitingInputs,
+}: {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  chunk: RunFinishedChunk;
+  waitingInputs: WaitingCallInputs;
+}): Promise<
+  Result<void, AnonymizationRefusalError | ChatToolError | SafeDbError>
+> => {
+  const interrupts =
+    chunk.outcome?.type === "interrupt" ? chunk.outcome.interrupts : [];
+  const asked = interrupts.flatMap(({ metadata, toolCallId }) => {
+    const input: unknown = metadata?.["input"];
+    const toolName: unknown = metadata?.["toolName"];
+    const call =
+      metadata?.["kind"] === "approval" && typeof toolName === "string"
+        ? calls.get(toolName)
+        : undefined;
+    return call === undefined || toolCallId === undefined
+      ? []
+      : [{ call, input, toolCallId }];
+  });
+  const waiting: WaitingCallInput[] = [];
+  const sent = await Promise.all(
+    asked.map(async ({ call, input, toolCallId }) =>
+      (await call.sentInput(input)).map((sentInput) => ({
+        input: sentInput,
+        sourceKey: call.account.sourceKey,
+        toolCallId,
+      })),
+    ),
+  );
+  for (const read of sent) {
+    if (Result.isError(read)) {
+      return Result.err(read.error);
+    }
+    waiting.push(read.value);
+  }
+  return await waitingInputs.replace(waiting);
+};
+
+/**
+ * Keeps what each waiting call to a connected service will send before the
+ * member is asked: the approval window reads it, and the allowed call sends
+ * it. Reads the run before its restoration, where the arguments are the
+ * model's own.
+ */
+const keepWaitingCallInputs = async function* ({
+  calls,
+  source,
+  waitingInputs,
+}: {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  source: AsyncIterable<StreamChunk>;
+  waitingInputs: WaitingCallInputs;
+}): AsyncIterable<StreamChunk> {
+  for await (const chunk of source) {
+    if (
+      calls.size > 0 &&
+      chunk.type === EventType.RUN_FINISHED &&
+      chunk.outcome?.type === "interrupt"
+    ) {
+      const kept = await keepInputsOf({ calls, chunk, waitingInputs });
+      if (Result.isError(kept)) {
+        // A stream reports its failure by the error it throws.
+        const { error } = kept;
+        throw error;
+      }
+    }
+    yield chunk;
+  }
+};
 
 /**
  * The org's MCP connectors serve their tool schemas lazily, so the guard has
@@ -2156,6 +2269,7 @@ const projectMcpToolSourceSchemasForProvider = ({
   provider: string;
   source: StellaMcpToolSource;
 }): StellaMcpToolSource => ({
+  accounts: source.accounts,
   close: source.close,
   tools: async (options) =>
     projectServerToolsForProvider({

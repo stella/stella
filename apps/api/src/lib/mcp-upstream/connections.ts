@@ -197,6 +197,7 @@ type RawConnectionRow = {
   staticTokenEncrypted: Buffer | null;
   staticTokenIv: Buffer | null;
   url: string;
+  accountRevision: number;
   userConnectionId: SafeId<"mcpUserConnection">;
 };
 
@@ -209,6 +210,7 @@ type McpConnectionBase = {
   displayName: string;
   slug: string;
   url: string;
+  accountRevision: number;
   userConnectionId: SafeId<"mcpUserConnection">;
 };
 
@@ -269,6 +271,7 @@ const selectConnectionFields = {
   responseDisposition: mcpUserConnections.responseDisposition,
   writePolicy: mcpUserConnections.writePolicy,
   userConnectionId: mcpUserConnections.id,
+  accountRevision: mcpUserConnections.accountRevision,
   connectorId: mcpConnectors.id,
   slug: mcpConnectors.slug,
   displayName: mcpConnectors.displayName,
@@ -1791,6 +1794,7 @@ const normalizeMcpConnectionRow = (
     displayName: rawRow.displayName,
     slug: rawRow.slug,
     url: rawRow.url,
+    accountRevision: rawRow.accountRevision,
     userConnectionId: rawRow.userConnectionId,
   } satisfies McpConnectionBase;
 

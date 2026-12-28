@@ -42,6 +42,7 @@ export * from "./schema/corpus-index-projections";
 export * from "./schema/corpus-index-seedings";
 export * from "./schema/lists";
 export * from "./schema/chat";
+export * from "./schema/chat-connector-calls";
 export * from "./schema/chat-secrets";
 export * from "./schema/chat-subagent-runs";
 export * from "./schema/docx-suggestions";

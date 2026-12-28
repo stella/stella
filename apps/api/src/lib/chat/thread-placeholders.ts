@@ -6,6 +6,8 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { chatThreadPlaceholders } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { storePlaceholderOriginsOnTx } from "@/api/lib/chat/placeholder-origins";
+import type { ReturnedValues } from "@/api/lib/chat/placeholder-origins";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
@@ -87,6 +89,8 @@ type StoreThreadPlaceholdersOptions = {
    *  any label. Only such a value is held to the limit. */
   addsValues: boolean;
   placeholders: readonly ThreadPlaceholder[];
+  /** What a service returned under these placeholders or stored ones. */
+  returned?: ReturnedValues | undefined;
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
 };
@@ -109,6 +113,7 @@ type StoreThreadPlaceholdersResult = Result<
 export const storeThreadPlaceholders = async ({
   addsValues,
   placeholders,
+  returned,
   safeDb,
   threadId,
 }: StoreThreadPlaceholdersOptions): Promise<StoreThreadPlaceholdersResult> => {
@@ -146,6 +151,9 @@ export const storeThreadPlaceholders = async ({
         return Result.err(
           new PlaceholderTakenError({ message: "A number was taken" }),
         );
+      }
+      if (returned !== undefined) {
+        await storePlaceholderOriginsOnTx({ ...returned, threadId, tx });
       }
       if (!addsValues) {
         return Result.ok({ type: "stored" } as const);

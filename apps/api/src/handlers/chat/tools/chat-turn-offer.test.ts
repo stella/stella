@@ -78,6 +78,7 @@ describe("what a turn offers its model", () => {
     name: "mcp__external__lookup_company",
   } as const satisfies AnyServerTool;
   const connectorTools = createStellaMcpToolSource({
+    accounts: new Map(),
     closeClients: async () => await Promise.resolve(),
     sourceTools: { [CONNECTOR_TOOL.name]: CONNECTOR_TOOL },
   });

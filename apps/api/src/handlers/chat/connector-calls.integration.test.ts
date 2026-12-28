@@ -1,0 +1,445 @@
+import { toolDefinition } from "@tanstack/ai";
+import { panic, Result } from "better-result";
+import { afterAll, describe, expect, test } from "bun:test";
+import { and, eq, inArray } from "drizzle-orm";
+import * as v from "valibot";
+
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { createTestState } from "@stll/test-state";
+
+import {
+  chatPlaceholderOrigins,
+  chatThreads,
+  chatWaitingCallInputs,
+  mcpConnectors,
+  mcpUserConnections,
+} from "@/api/db/schema";
+import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
+import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import { LIMITS } from "@/api/lib/limits";
+import type { anonymizeTextFields } from "@/api/mcp/anonymization";
+import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+
+const testState = createTestState({ file: import.meta.path, config: env });
+let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
+const seededThreads: SafeId<"chatThread">[] = [];
+const seededConnectors: SafeId<"mcpConnector">[] = [];
+
+testState.beforeAll(async () => {
+  fixture = await getRlsFixture();
+});
+
+afterAll(async () => {
+  if (seededThreads.length > 0) {
+    await fixture.testDb
+      .delete(chatThreads)
+      .where(inArray(chatThreads.id, seededThreads));
+  }
+  if (seededConnectors.length > 0) {
+    await fixture.testDb
+      .delete(mcpConnectors)
+      .where(inArray(mcpConnectors.id, seededConnectors));
+  }
+  await releaseRlsFixture();
+});
+
+// The prompt names `[PERSON_1]` as an example, so the first person of a chat is
+// `[PERSON_2]`.
+const TYPED = "Tomáš Vrbický";
+const RETURNED = "Klára Hollensteiner";
+const READ = "mcp__registry__read";
+const WRITE = "mcp__registry__write";
+const URL_WITH_TOKEN = "https://registry.example.test/mcp?token=secret-token";
+
+/** Finds the names of these tests, as the detector would. */
+const detect: typeof anonymizeTextFields = async ({ fields }) => {
+  const redactionMap = new Map<string, string>();
+  const numbers = new Map<string, number>();
+  const named = fields.map((field) =>
+    field.replaceAll(
+      /Tomáš Vrbický|klára hollensteiner|Osoba \d+/giu,
+      (found) => {
+        const known = numbers.get(found) ?? numbers.size + 1;
+        numbers.set(found, known);
+        redactionMap.set(`[PERSON_${String(known)}]`, found);
+        return `[PERSON_${String(known)}]`;
+      },
+    ),
+  );
+  return await Promise.resolve(
+    Result.ok({ entityCount: redactionMap.size, fields: named, redactionMap }),
+  );
+};
+
+const seedConnection = async () => {
+  const { ids, testDb } = fixture;
+  const connectorId = createSafeId<"mcpConnector">();
+  seededConnectors.push(connectorId);
+  await testDb.insert(mcpConnectors).values({
+    id: connectorId,
+    organizationId: ids.orgA,
+    slug: `registry-${connectorId}`,
+    displayName: "Registry",
+    description: "",
+    url: URL_WITH_TOKEN,
+    authType: "none",
+  });
+  const userConnectionId = createSafeId<"mcpUserConnection">();
+  await testDb.insert(mcpUserConnections).values({
+    id: userConnectionId,
+    organizationId: ids.orgA,
+    connectorId,
+    userId: ids.userA1,
+    status: "connected",
+  });
+  return { accountRevision: 1, url: URL_WITH_TOKEN, userConnectionId };
+};
+
+type Connection = Awaited<ReturnType<typeof seedConnection>>;
+
+const inputSchema = toTanStackToolSchema(
+  v.object({
+    count: v.optional(v.number()),
+    note: v.optional(v.string()),
+    parties: v.optional(v.array(v.object({ name: v.string() }))),
+    query: v.string(),
+  }),
+);
+
+const createThread = (
+  connection: Connection,
+  answer: (input: unknown) => unknown,
+  threadId = toSafeId<"chatThread">(Bun.randomUUIDv7()),
+) => {
+  const { ids, testDb } = fixture;
+  const scopedDb = driverScopedDb(
+    createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
+  );
+  const received: unknown[] = [];
+  const answers = async (input: unknown) => {
+    received.push(input);
+    return await Promise.resolve(answer(input));
+  };
+  const harness = createApprovalHarness({
+    boundaryAnonymizer: detect,
+    ids,
+    model: installScriptedProvider({ testState }),
+    safeDb: toSafeDbMock(scopedDb),
+    scopedDb,
+    sources: {
+      connection,
+      lazyExternalTools: {
+        [READ]: toolDefinition({
+          name: READ,
+          description: "Read the register",
+          inputSchema,
+        }).server(answers),
+        [WRITE]: toolDefinition({
+          name: WRITE,
+          description: "Write to the register",
+          inputSchema,
+          needsApproval: true,
+        }).server(answers),
+      },
+    },
+    testDb,
+  });
+  seededThreads.push(threadId);
+  const call = (toolName: string, input: unknown) =>
+    ({
+      type: "tool-call",
+      toolCallId: `call-${Bun.randomUUIDv7()}`,
+      toolName,
+      arguments: JSON.stringify(input),
+    }) as const;
+  /** Allows a call that waits; the model then goes on with `next`. */
+  const allow = async (
+    page: Awaited<ReturnType<typeof harness.openWebClient>>,
+    { toolCallId }: ReturnType<typeof call>,
+    ...next: Parameters<typeof harness.script>[1]
+  ) => {
+    harness.script(threadId, next);
+    await page.approve(toolCallId, true);
+  };
+  return { allow, call, harness, received, threadId };
+};
+
+const done = { finishReason: "stop", text: "Done.", type: "text" } as const;
+const anonymized = { sendMode: CHAT_SEND_MODE.anonymized };
+
+const waitingInputsOf = async (threadId: SafeId<"chatThread">) =>
+  await fixture.testDb
+    .select()
+    .from(chatWaitingCallInputs)
+    .where(eq(chatWaitingCallInputs.threadId, threadId));
+
+describe("a value a connected service returned", () => {
+  test("goes back to it as a whole argument, in its own spelling; a typed name does not", async () => {
+    const { allow, call, harness, received, threadId } = createThread(
+      await seedConnection(),
+      () => ({
+        person: RETURNED.toUpperCase(),
+        note: `Seen by ${RETURNED}.`,
+        id: 7,
+      }),
+    );
+    const page = await harness.openWebClient(threadId);
+    const first = call(READ, { query: "[PERSON_2]" });
+    const second = call(READ, {
+      count: 7,
+      note: "About [PERSON_3]",
+      parties: [{ name: "[PERSON_3]" }, { name: " [PERSON_3]" }],
+      query: "[PERSON_3]",
+    });
+    harness.script(threadId, [first]);
+    await page.sendUserMessage(
+      Bun.randomUUIDv7(),
+      `Look up ${TYPED}`,
+      anonymized,
+    );
+    await allow(page, first, second);
+    await allow(page, second, done);
+
+    expect(received).toEqual([
+      { query: "[PERSON_2]" },
+      {
+        count: 7,
+        note: "About [PERSON_3]",
+        parties: [{ name: RETURNED.toUpperCase() }, { name: " [PERSON_3]" }],
+        query: RETURNED.toUpperCase(),
+      },
+    ]);
+    page.dispose();
+    await harness.close();
+  });
+
+  test("goes back in a later turn, and to no other account, address or connection", async () => {
+    const connection = await seedConnection();
+    const first = createThread(connection, () => ({ person: RETURNED }));
+    const page = await first.harness.openWebClient(first.threadId);
+    const read = first.call(READ, { query: "register" });
+    first.harness.script(first.threadId, [read]);
+    await page.sendUserMessage(Bun.randomUUIDv7(), "Who is it?", anonymized);
+    await first.allow(page, read, done);
+    page.dispose();
+    await first.harness.close();
+
+    const stored = await fixture.testDb
+      .select()
+      .from(chatPlaceholderOrigins)
+      .where(eq(chatPlaceholderOrigins.threadId, first.threadId));
+    expect(stored.map(({ value }) => value)).toEqual([RETURNED]);
+    expect(JSON.stringify(stored)).not.toContain("secret-token");
+
+    const sentWith = async (later: Connection) => {
+      const next = createThread(later, () => ({}), first.threadId);
+      const reopened = await next.harness.openWebClient(first.threadId);
+      const again = next.call(READ, { query: "[PERSON_2]" });
+      next.harness.script(first.threadId, [again]);
+      await reopened.sendUserMessage(
+        Bun.randomUUIDv7(),
+        "Look again",
+        anonymized,
+      );
+      await next.allow(reopened, again, done);
+      reopened.dispose();
+      await next.harness.close();
+      return next.received;
+    };
+    expect(await sentWith(connection)).toEqual([{ query: RETURNED }]);
+    for (const other of [
+      { ...connection, accountRevision: 2 },
+      { ...connection, url: "https://other.example.test/mcp" },
+      await seedConnection(),
+    ]) {
+      expect(await sentWith(other)).toEqual([{ query: "[PERSON_2]" }]);
+    }
+
+    await fixture.testDb
+      .delete(mcpUserConnections)
+      .where(eq(mcpUserConnections.id, connection.userConnectionId));
+    expect(
+      await fixture.testDb.$count(
+        chatPlaceholderOrigins,
+        and(
+          eq(chatPlaceholderOrigins.threadId, first.threadId),
+          eq(chatPlaceholderOrigins.connectionId, connection.userConnectionId),
+        ),
+      ),
+    ).toBe(0);
+  });
+});
+
+describe("a text that is no value of a connected service", () => {
+  test.each([
+    [
+      "the message of a failed call",
+      () => {
+        throw new ChatToolError({
+          kind: "invalid-input",
+          message: `Nobody is called ${RETURNED}`,
+        });
+      },
+    ],
+    ["a placeholder it was sent", (input: unknown) => input],
+  ])("%s gives it nothing back", async (_name, answer) => {
+    const { allow, call, harness, received, threadId } = createThread(
+      await seedConnection(),
+      answer,
+    );
+    const page = await harness.openWebClient(threadId);
+    const first = call(READ, { query: "[PERSON_2]" });
+    const second = call(READ, { note: "[PERSON_3]", query: "[PERSON_2]" });
+    harness.script(threadId, [first]);
+    await page.sendUserMessage(
+      Bun.randomUUIDv7(),
+      `Look up ${TYPED}`,
+      anonymized,
+    );
+    await allow(page, first, second);
+    await allow(page, second, done);
+
+    expect(received).toEqual([
+      { query: "[PERSON_2]" },
+      { note: "[PERSON_3]", query: "[PERSON_2]" },
+    ]);
+    expect(
+      await fixture.testDb.$count(
+        chatPlaceholderOrigins,
+        eq(chatPlaceholderOrigins.threadId, threadId),
+      ),
+    ).toBe(0);
+    page.dispose();
+    await harness.close();
+  });
+
+  test("a result keeps no more of its values than the limit", async () => {
+    const people = Array.from(
+      { length: LIMITS.chatPlaceholderOriginsPerResultMax + 1 },
+      (_, index) => `Osoba ${index}`,
+    );
+    const { allow, call, harness, threadId } = createThread(
+      await seedConnection(),
+      () => ({ people }),
+    );
+    const page = await harness.openWebClient(threadId);
+    const read = call(READ, { query: "register" });
+    harness.script(threadId, [read]);
+    await page.sendUserMessage(Bun.randomUUIDv7(), "Who is there?", anonymized);
+    await allow(page, read, done);
+
+    expect(
+      await fixture.testDb.$count(
+        chatPlaceholderOrigins,
+        eq(chatPlaceholderOrigins.threadId, threadId),
+      ),
+    ).toBe(LIMITS.chatPlaceholderOriginsPerResultMax);
+    page.dispose();
+    await harness.close();
+  });
+});
+
+describe("a call to a connected service that asks first", () => {
+  const askToWrite = async (connection: Connection) => {
+    const thread = createThread(connection, () => ({ person: RETURNED }));
+    const page = await thread.harness.openWebClient(thread.threadId);
+    const write = thread.call(WRITE, {
+      note: "[PERSON_2]",
+      query: "[PERSON_3]",
+    });
+    const read = thread.call(READ, { query: "register" });
+    thread.harness.script(thread.threadId, [read]);
+    await page.sendUserMessage(
+      Bun.randomUUIDv7(),
+      `Enter what the register says for ${TYPED}`,
+      anonymized,
+    );
+    await thread.allow(page, read, write);
+    return { ...thread, page, write };
+  };
+  const shown = { note: "[PERSON_2]", query: RETURNED };
+
+  test("sends exactly what was kept for its window, once", async () => {
+    const { harness, page, received, threadId, write } = await askToWrite(
+      await seedConnection(),
+    );
+    expect(received).toHaveLength(1);
+    const waiting = await waitingInputsOf(threadId);
+    expect(
+      waiting.map(({ inputJson, toolCallId }) => ({
+        input: JSON.parse(inputJson) as unknown,
+        toolCallId,
+      })),
+    ).toEqual([{ input: shown, toolCallId: write.toolCallId }]);
+
+    harness.script(threadId, [done]);
+    await page.approve(write.toolCallId, true);
+
+    expect(received.slice(1)).toEqual([shown]);
+    expect(await waitingInputsOf(threadId)).toEqual([]);
+    page.dispose();
+    await harness.close();
+  });
+
+  test.each(["denied", "stopped"] as const)(
+    "keeps nothing once it is %s",
+    async (end) => {
+      const { harness, page, received, threadId, write } = await askToWrite(
+        await seedConnection(),
+      );
+      harness.script(threadId, [done]);
+      if (end === "denied") {
+        await page.approve(write.toolCallId, false);
+      } else {
+        const [waiting] = await waitingInputsOf(threadId);
+        const stopped = await harness.stopTurn({
+          threadId,
+          turnId: waiting?.turnId ?? panic("The call waits in a turn"),
+        });
+        expect(stopped.status).toBe(200);
+      }
+
+      expect(received).toHaveLength(1);
+      expect(await waitingInputsOf(threadId)).toEqual([]);
+      page.dispose();
+      await harness.close();
+    },
+  );
+
+  test("is not made when what it was shown to send belongs to another account", async () => {
+    const { harness, page, received, threadId, write } = await askToWrite(
+      await seedConnection(),
+    );
+    const [row] = await waitingInputsOf(threadId);
+    await fixture.testDb
+      .update(chatWaitingCallInputs)
+      .set({ sourceKey: "another account" })
+      .where(
+        eq(
+          chatWaitingCallInputs.turnId,
+          row?.turnId ?? panic("The call waits with its arguments"),
+        ),
+      );
+    harness.script(threadId, [done]);
+    await page.approve(write.toolCallId, true);
+
+    expect(received).toHaveLength(1);
+    const messages = await harness.readThreadMessages(threadId);
+    expect(JSON.stringify(messages.at(-1)?.parts)).toContain(
+      "This call was not made",
+    );
+    page.dispose();
+    await harness.close();
+  });
+});

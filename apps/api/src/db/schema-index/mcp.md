@@ -83,22 +83,23 @@ mcp_user_connections.server_version             text                null        
 mcp_user_connections.instructions               text                null              mcp.ts:261
 mcp_user_connections.status                     text                not null          mcp.ts:262
 mcp_user_connections.enabled                    boolean             default,not null  mcp.ts:266
-mcp_user_connections.last_used_at               timestamptz         null              mcp.ts:267
-mcp_user_connections.created_at                 timestamptz         default,not null  mcp.ts:268
-mcp_user_connections.updated_at                 timestamptz         default,not null  mcp.ts:269
+mcp_user_connections.account_revision           integer             default,not null  mcp.ts:269  Which of the accounts this connection has held it holds now; raised when the member connects again (`nextMcpAccountRevision`).
+mcp_user_connections.last_used_at               timestamptz         null              mcp.ts:270
+mcp_user_connections.created_at                 timestamptz         default,not null  mcp.ts:271
+mcp_user_connections.updated_at                 timestamptz         default,not null  mcp.ts:272
 ```
 
-## mcp_oauth_state · `mcpOAuthState` · mcp.ts:310 · rls
+## mcp_oauth_state · `mcpOAuthState` · mcp.ts:313 · rls
 
 ```text
-mcp_oauth_state.state                           varchar             pk,not null       mcp.ts:313
-mcp_oauth_state.organization_id                 safeOrganizationId  fk,not null       mcp.ts:314
-mcp_oauth_state.connector_id                    safeUuid            fk,not null       mcp.ts:317
-mcp_oauth_state.user_id                         text                fk,not null       mcp.ts:320
-mcp_oauth_state.code_verifier                   text                not null          mcp.ts:324
-mcp_oauth_state.redirect_uri                    text                not null          mcp.ts:325
-mcp_oauth_state.resource_url                    text                not null          mcp.ts:326
-mcp_oauth_state.authorization_server_url        text                not null          mcp.ts:327
-mcp_oauth_state.authorization_response_binding  jsonb               null              mcp.ts:328
-mcp_oauth_state.created_at                      timestamptz         default,not null  mcp.ts:331
+mcp_oauth_state.state                           varchar             pk,not null       mcp.ts:316
+mcp_oauth_state.organization_id                 safeOrganizationId  fk,not null       mcp.ts:317
+mcp_oauth_state.connector_id                    safeUuid            fk,not null       mcp.ts:320
+mcp_oauth_state.user_id                         text                fk,not null       mcp.ts:323
+mcp_oauth_state.code_verifier                   text                not null          mcp.ts:327
+mcp_oauth_state.redirect_uri                    text                not null          mcp.ts:328
+mcp_oauth_state.resource_url                    text                not null          mcp.ts:329
+mcp_oauth_state.authorization_server_url        text                not null          mcp.ts:330
+mcp_oauth_state.authorization_response_binding  jsonb               null              mcp.ts:331
+mcp_oauth_state.created_at                      timestamptz         default,not null  mcp.ts:334
 ```

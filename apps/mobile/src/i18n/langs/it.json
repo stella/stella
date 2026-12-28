@@ -55,6 +55,7 @@
     "approvalAlwaysAllow": "Consenti sempre",
     "approvalBrowserNote": "Consentito: viene eseguito nel tuo browser sul tuo computer, tramite l’estensione stella.",
     "approvalDeny": "Nega",
+    "approvalPlaceholders": "Questo è ciò che riceve il servizio. I segnaposto come {placeholder} sostituiscono i dati che non ci ha fornito lui.",
     "approvalTitle": "Consentire questa azione?",
     "attachFile": "Allega file",
     "attachment": "Allegato",

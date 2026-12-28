@@ -40,6 +40,7 @@ const row: LoadedMcpConnection = {
   slug: "connector",
   type: "none",
   url: SERVER_URL,
+  accountRevision: 1,
   userConnectionId: toSafeId<"mcpUserConnection">("connection-test"),
 };
 const unusedSafeDb: SafeDb = () => {
