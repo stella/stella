@@ -1144,7 +1144,7 @@
     ],
     "./date-picker-popover": ["DatePickerPopover"],
     "./date-range-filter": ["DateRangeFilter"],
-    "./day-calendar": ["DayCalendar"],
+    "./day-calendar": ["DayCalendar", "DayCalendarTimeline"],
     "./day-calendar.logic": [
       "DAY_CALENDAR_GRANULARITIES",
       "DAY_CALENDAR_ONE_LINE_BLOCK_MIN_PX",
