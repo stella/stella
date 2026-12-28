@@ -705,6 +705,7 @@
     "customer": "Cliente",
     "documentTitle": "{documentType, select, invoice {Fattura} creditNote {Nota di credito} debitNote {Nota di debito} advance {Fattura di acconto} other {Altro documento}}",
     "documentTitleNumbered": "{documentType, select, invoice {Fattura {number}} creditNote {Nota di credito {number}} debitNote {Nota di debito {number}} advance {Fattura di acconto {number}} other {Documento {number}}}",
+    "dueOn": "Scadenza {date}",
     "exemptionReason": "Motivo dell’esenzione",
     "formatVersion": "{format}, versione {version}",
     "grossTotal": "Totale con IVA",

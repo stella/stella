@@ -705,6 +705,7 @@
     "customer": "Odběratel",
     "documentTitle": "{documentType, select, invoice {Faktura} creditNote {Dobropis} debitNote {Vrubopis} advance {Zálohová faktura} other {Jiný doklad}}",
     "documentTitleNumbered": "{documentType, select, invoice {Faktura {number}} creditNote {Dobropis {number}} debitNote {Vrubopis {number}} advance {Zálohová faktura {number}} other {Doklad {number}}}",
+    "dueOn": "Splatnost {date}",
     "exemptionReason": "Důvod osvobození",
     "formatVersion": "{format}, verze {version}",
     "grossTotal": "Celkem s DPH",
