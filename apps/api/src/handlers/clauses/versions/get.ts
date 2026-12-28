@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import * as v from "valibot";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -35,9 +36,8 @@ const getClauseVersion = createSafeRootHandler(
       clauseId: params.clauseId,
       versionId: params.versionId,
     });
-    return result.map(({ kind, ...version }) =>
-      kind === null ? version : { ...version, kind },
-    );
+    const { kind, ...version } = yield* result;
+    return Result.ok(kind === null ? version : { ...version, kind });
   },
 );
 

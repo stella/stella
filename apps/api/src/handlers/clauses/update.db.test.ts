@@ -30,6 +30,7 @@ import { fillTemplateDocx } from "@/api/lib/templates/template-fill-service";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   createTestHandlerContext,
+  NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
@@ -169,6 +170,7 @@ describe("clause body preconditions", () => {
           session: { activeOrganizationId: ids.orgA },
           user: { id: ids.userA1 },
           params: { clauseId, versionId },
+          audit: NO_AUDIT,
         }),
       );
     const publication = {
@@ -188,6 +190,9 @@ describe("clause body preconditions", () => {
       { ...publication, organizationId: ids.orgA, clauseId },
       { ...autosave, organizationId: ids.orgA, clauseId },
     ]);
+    expect(await read(createSafeId<"clauseVersion">())).toMatchObject({
+      code: 404,
+    });
     expect(await read(publication.id)).toStrictEqual(publication);
     expect(await read(autosave.id)).toStrictEqual(autosave);
   });
