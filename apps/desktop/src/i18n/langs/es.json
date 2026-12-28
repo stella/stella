@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: es posible que siga abierta una copia anterior con ediciones sin guardar. Cuando la cierres, la encontrarás en Configuración › Ediciones apartadas y podrás subirla a stella como una nueva versión.",
     "earlierEditsKeptTitle": "Se conservan las ediciones anteriores",
     "editingEndedTitle": "La edición en stella ha terminado",
-    "editsSetAsideBody": "Las ediciones sin guardar se conservan en este equipo, en Configuración › Ediciones apartadas. Abre allí la carpeta y sube la copia a stella como una nueva versión.",
+    "editsSetAsideBody": "Las ediciones sin guardar se conservan en este equipo, en Configuración › Ediciones apartadas, para la cuenta con la que las hiciste. Si el documento sigue en stella, abre allí la carpeta y sube la copia como una nueva versión.",
     "editsSetAsideTitle": "Ediciones apartadas",
     "finalizeDelayedPreserved": "Tu copia en este ordenador se conserva y stella volverá a intentarlo",
     "finalizeDelayedResumed": "stella volverá a intentarlo en breve",

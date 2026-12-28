@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: una copia precedente con modifiche non salvate potrebbe essere ancora aperta. Dopo averla chiusa, la trovi in Impostazioni › Modifiche accantonate e puoi caricarla in stella come nuova versione.",
     "earlierEditsKeptTitle": "Modifiche precedenti conservate",
     "editingEndedTitle": "Modifica terminata in stella",
-    "editsSetAsideBody": "Le modifiche non salvate sono conservate su questo computer in Impostazioni › Modifiche accantonate. Apri lì la cartella e carica la copia in stella come nuova versione.",
+    "editsSetAsideBody": "Le modifiche non salvate sono conservate su questo computer in Impostazioni › Modifiche accantonate, per l'account con cui le hai fatte. Se il documento è ancora in stella, apri lì la cartella e carica la copia come nuova versione.",
     "editsSetAsideTitle": "Modifiche messe da parte",
     "finalizeDelayedPreserved": "La tua copia su questo computer viene conservata e stella riproverà",
     "finalizeDelayedResumed": "stella riproverà a breve",

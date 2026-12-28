@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: iespējams, joprojām ir atvērta agrāka kopija ar nesaglabātām izmaiņām. Pēc aizvēršanas to atradīsiet sadaļā Iestatījumi › Malā atliktās izmaiņas un varēsiet augšupielādēt stella kā jaunu versiju.",
     "earlierEditsKeptTitle": "Agrākās izmaiņas ir saglabātas datorā",
     "editingEndedTitle": "Rediģēšana stella ir beigusies",
-    "editsSetAsideBody": "Nesaglabātās izmaiņas paliek šajā datorā sadaļā Iestatījumi › Malā atliktās izmaiņas. Atveriet tur mapi un augšupielādējiet kopiju stella kā jaunu versiju.",
+    "editsSetAsideBody": "Nesaglabātās izmaiņas paliek šajā datorā sadaļā Iestatījumi › Malā atliktās izmaiņas tam kontam, ar kuru tās veicāt. Ja dokuments joprojām ir stella, atveriet tur mapi un augšupielādējiet kopiju kā jaunu versiju.",
     "editsSetAsideTitle": "Izmaiņas atliktas",
     "finalizeDelayedPreserved": "Jūsu kopija šajā datorā ir saglabāta, un stella mēģinās vēlreiz",
     "finalizeDelayedResumed": "stella drīzumā mēģinās vēlreiz",
