@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (Slovakkia)",
         "spreadsheets": "Tabelid",
         "xlsx": "Arved (XLSX)",
-        "xlsxLines": "Arveread (XLSX)"
+        "xlsxLines": "Arveread (XLSX)",
+        "xlsxPayments": "Maksed ja tagasimaksed (XLSX)"
       },
       "finalize": "Lõpeta",
       "finalizedHere": "Arve {number} on lõpetatud. Kui tagastate selle mustandiks, jääb number samaks.",

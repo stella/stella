@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (Slovākija)",
         "spreadsheets": "Izklājlapas",
         "xlsx": "Rēķini (XLSX)",
-        "xlsxLines": "Rēķinu rindas (XLSX)"
+        "xlsxLines": "Rēķinu rindas (XLSX)",
+        "xlsxPayments": "Maksājumi un atmaksas (XLSX)"
       },
       "finalize": "Pabeigt",
       "finalizedHere": "Rēķins {number} ir pabeigts. Ja atgriezīsiet to kā melnrakstu, numurs paliks tas pats.",

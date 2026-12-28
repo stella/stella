@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (Słowacja)",
         "spreadsheets": "Arkusze",
         "xlsx": "Faktury (XLSX)",
-        "xlsxLines": "Pozycje faktur (XLSX)"
+        "xlsxLines": "Pozycje faktur (XLSX)",
+        "xlsxPayments": "Płatności i zwroty (XLSX)"
       },
       "finalize": "Zatwierdź",
       "finalizedHere": "Faktura {number} jest zatwierdzona. Po przywróceniu do wersji roboczej zachowa ten numer.",

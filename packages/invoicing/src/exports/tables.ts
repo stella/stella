@@ -1,7 +1,10 @@
+import type { InvoicePaymentMethod } from "@stll/api-contract/billing";
+
 import { advanceDeductionTotals } from "../advance-deduction";
 import {
   invoicePaymentAmounts,
   paidAmountOf,
+  signedInvoicePayment,
 } from "../invoice-payment-amounts";
 import {
   countryCodeOf,
@@ -66,6 +69,18 @@ const LABELS = {
     deductedNet: "Net deducted",
     deductedVat: "VAT deducted",
     deductedGross: "Total deducted",
+    seller: "Seller",
+    paymentDay: "Payment date",
+    paymentSource: "Payment evidence",
+    recorded: "Recorded",
+    legacy: "Legacy settlement",
+    method: "Payment method",
+    methods: {
+      bank_transfer: "Bank transfer",
+      card: "Card",
+      cash: "Cash",
+      other: "Other",
+    },
     settlement: "Current settlement",
     cash: "Payments (+) / refunds (−)",
     credited: "Credits applied",
@@ -124,6 +139,18 @@ const LABELS = {
     deductedNet: "Odečteno bez DPH",
     deductedVat: "Odečtená DPH",
     deductedGross: "Odečteno celkem",
+    seller: "Dodavatel",
+    paymentDay: "Datum úhrady",
+    paymentSource: "Doklad o úhradě",
+    recorded: "Evidovaná platba",
+    legacy: "Převzaté vypořádání",
+    method: "Způsob úhrady",
+    methods: {
+      bank_transfer: "Bankovní převod",
+      card: "Karta",
+      cash: "Hotovost",
+      other: "Jiné",
+    },
     settlement: "Aktuální vypořádání",
     cash: "Úhrady (+) / vratky (−)",
     credited: "Uplatněné dobropisy",
@@ -183,6 +210,32 @@ type InvoiceLedgerEntry = {
   creditedAmount: number;
 };
 
+type PaymentDocument = Pick<
+  InvoiceExportRecord,
+  | "id"
+  | "number"
+  | "documentType"
+  | "issueDate"
+  | "reference"
+  | "originalNumber"
+  | "currency"
+  | "status"
+> & {
+  seller: Pick<InvoiceExportRecord["seller"], "name">;
+  buyer: Pick<InvoiceExportRecord["buyer"], "name">;
+  totals: Pick<InvoiceExportRecord["totals"], "grossAmountMinor">;
+};
+
+// A paid mark on its own proves neither a receipt nor an outstanding balance.
+const unverifiedPayment = (
+  record: PaymentDocument,
+  entry: InvoiceLedgerEntry,
+) =>
+  record.status === "paid" &&
+  record.totals.grossAmountMinor !== 0 &&
+  entry.creditedAmount === 0 &&
+  paidAmountOf(entry.payments) === 0;
+
 type SettlementCellsOptions = {
   record: InvoiceExportRecord;
   entry: InvoiceLedgerEntry | undefined;
@@ -193,16 +246,7 @@ const settlementCells = ({ record, entry, lang }: SettlementCellsOptions) => {
   const { currency, status, documentType, totals } = record;
   const labels = LABELS[lang].settlements;
   const totalAmount = totals.grossAmountMinor;
-  const paidAmount = paidAmountOf(entry?.payments ?? []);
-  // A legacy paid mark alone proves neither cash received nor a balance due.
-  if (
-    !entry ||
-    status === "void" ||
-    (status === "paid" &&
-      totalAmount !== 0 &&
-      paidAmount === 0 &&
-      entry.creditedAmount === 0)
-  ) {
+  if (!entry || status === "void" || unverifiedPayment(record, entry)) {
     return [
       textCell(labels.unknown),
       textCell(""),
@@ -211,6 +255,7 @@ const settlementCells = ({ record, entry, lang }: SettlementCellsOptions) => {
       textCell(""),
     ];
   }
+  const paidAmount = paidAmountOf(entry.payments);
   const { settlement, outstandingAmount } = invoicePaymentAmounts({
     totalAmount,
     status,
@@ -222,7 +267,7 @@ const settlementCells = ({ record, entry, lang }: SettlementCellsOptions) => {
   const creditNote = documentType === "credit_note";
   return [
     textCell(labels[settlement.kind]),
-    amountCell(creditNote ? 0 - paidAmount : paidAmount, currency),
+    amountCell(signedInvoicePayment(documentType, paidAmount), currency),
     amountCell(entry.creditedAmount, currency),
     amountCell(creditNote ? 0 : outstandingAmount, currency),
     amountCell(
@@ -230,6 +275,91 @@ const settlementCells = ({ record, entry, lang }: SettlementCellsOptions) => {
       currency,
     ),
   ];
+};
+
+type ExportPayment = {
+  amount: number;
+  paidOn: string;
+  method: InvoicePaymentMethod;
+  origin: "recorded" | "legacy";
+  voidedAt: Date | null;
+};
+
+type InvoicePaymentsInput = {
+  records: readonly PaymentDocument[];
+  ledger: ReadonlyMap<
+    string,
+    { payments: readonly ExportPayment[]; creditedAmount: number }
+  >;
+};
+
+/** One row per active movement, including equal payments on the same day.
+ * A repaired settlement carries an amount but no witnessed day or method. */
+export const buildInvoicePaymentsTable = (
+  { records, ledger }: InvoicePaymentsInput,
+  lang: InvoiceTableLanguage,
+): InvoiceTable => {
+  const t = LABELS[lang];
+  const rows: InvoiceTableCell[][] = [];
+  for (const record of records) {
+    if (record.status === "void") {
+      continue;
+    }
+    const prefix = [
+      textCell(record.number),
+      textCell(t.documentTypes[record.documentType]),
+      textCell(record.issueDate),
+      textCell(record.seller.name),
+      textCell(record.buyer.name),
+      textCell(variableSymbolOf(record)),
+      textCell(record.originalNumber),
+      textCell(record.currency),
+    ];
+    const entry = ledger.get(record.id);
+    if (!entry || unverifiedPayment(record, entry)) {
+      rows.push([
+        ...prefix,
+        textCell(t.settlements.unknown),
+        textCell(""),
+        textCell(""),
+        textCell(""),
+      ]);
+      continue;
+    }
+    for (const payment of entry.payments) {
+      if (payment.voidedAt !== null) {
+        continue;
+      }
+      const recorded = payment.origin === "recorded";
+      rows.push([
+        ...prefix,
+        textCell(recorded ? t.recorded : t.legacy),
+        textCell(recorded ? payment.paidOn : ""),
+        textCell(recorded ? t.methods[payment.method] : ""),
+        amountCell(
+          signedInvoicePayment(record.documentType, payment.amount),
+          record.currency,
+        ),
+      ]);
+    }
+  }
+  return {
+    headers: [
+      t.number,
+      t.documentType,
+      t.issueDate,
+      t.seller,
+      t.buyer,
+      t.variableSymbol,
+      t.originalNumber,
+      t.currency,
+      t.paymentSource,
+      t.paymentDay,
+      t.method,
+      t.cash,
+    ],
+    rows,
+  };
 };
 
 type InvoiceSummaryInput =

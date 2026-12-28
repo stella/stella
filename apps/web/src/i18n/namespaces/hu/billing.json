@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (Szlovákia)",
         "spreadsheets": "Táblázatok",
         "xlsx": "Számlák (XLSX)",
-        "xlsxLines": "Számlatételek (XLSX)"
+        "xlsxLines": "Számlatételek (XLSX)",
+        "xlsxPayments": "Fizetések és visszatérítések (XLSX)"
       },
       "finalize": "Véglegesítés",
       "finalizedHere": "A(z) {number} számla véglegesítve. Ha visszaállítja tervezetre, megtartja ezt a számot.",

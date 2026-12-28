@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (Slovakija)",
         "spreadsheets": "Skaičiuoklės",
         "xlsx": "Sąskaitos (XLSX)",
-        "xlsxLines": "Sąskaitų eilutės (XLSX)"
+        "xlsxLines": "Sąskaitų eilutės (XLSX)",
+        "xlsxPayments": "Mokėjimai ir grąžinimai (XLSX)"
       },
       "finalize": "Užbaigti",
       "finalizedHere": "Sąskaita {number} užbaigta. Jei grąžinsite ją į juodraštį, numeris liks tas pats.",

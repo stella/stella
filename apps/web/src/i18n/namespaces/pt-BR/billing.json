@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (Eslováquia)",
         "spreadsheets": "Planilhas",
         "xlsx": "Faturas (XLSX)",
-        "xlsxLines": "Itens de fatura (XLSX)"
+        "xlsxLines": "Itens de fatura (XLSX)",
+        "xlsxPayments": "Pagamentos e reembolsos (XLSX)"
       },
       "finalize": "Finalizar",
       "finalizedHere": "A fatura {number} está finalizada. Se você a reverter para rascunho, ela mantém este número.",
