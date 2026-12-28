@@ -1999,6 +1999,11 @@ const ACCESS_ENDINGS = {
         .update(chatThreads)
         .set({ contextMatterIds: [fixture.otherMatter] })
         .where(eq(chatThreads.id, thread.threadId));
+      await unassign(fixture, "colleague", fixture.otherMatter);
+      const { threads } = await visibleRows(fixture, "colleague", thread);
+      if (threads.length > 0) {
+        panic("The colleague still reads the chat");
+      }
       await leaveAs(fixture, thread, "colleague");
     },
   },
