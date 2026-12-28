@@ -345,6 +345,8 @@ import {
   isSessionCreatingAuthPath,
 } from "@/api/lib/auth/session-path-classification";
 import {
+  admitsOrganization,
+  ORGANIZATION_SCOPE_REFUSAL,
   type SessionScope,
   sessionScope as storedSessionScope,
 } from "@/api/lib/auth/session-scope";
@@ -4389,6 +4391,7 @@ type ValidateAuthRefusal =
       body?:
         | typeof PROFESSIONAL_USE_REJECTION_BODY
         | typeof SSO_SIGN_IN_REJECTION_BODY
+        | typeof ORGANIZATION_SCOPE_REFUSAL
         | typeof TWO_FACTOR_SETUP_REJECTION_BODY
         | typeof AI_CLIENT_ACCESS_REJECTION_BODY;
     }
@@ -4512,6 +4515,12 @@ export const authenticateSession = async (
         });
   if (isPageElsewhere) {
     return { ok: false, answer: refusePageMember(ctx) };
+  }
+  if (
+    sessionScope?.organizationId &&
+    !admitsOrganization(sessionScope.signInScope, sessionScope.organizationId)
+  ) {
+    return { ok: false, answer: status(403, ORGANIZATION_SCOPE_REFUSAL) };
   }
 
   const stepUp = handoffStepUpRefusal({
@@ -5567,6 +5576,11 @@ export const resolveValidateAuth = async ({
     case SSO_ACCESS_STATUS.satisfied:
     case SSO_ACCESS_STATUS.notEvaluated:
       break;
+    case SSO_ACCESS_STATUS.outsideScope:
+      return rejectValidateAuth({
+        statusCode: 403,
+        body: ORGANIZATION_SCOPE_REFUSAL,
+      });
     case SSO_ACCESS_STATUS.signInRequired:
       return rejectValidateAuth({
         statusCode: 403,

@@ -6,7 +6,13 @@ import type { AuthSocialProviderId } from "@stll/auth-model";
 import type { getAuth } from "@/api/lib/auth";
 import type { MountedAuthEndpointPath } from "@/api/lib/auth/handoff-auth-endpoint-policy";
 import type { AUTH_USER_ADDITIONAL_FIELDS } from "@/api/lib/auth/user-additional-fields";
+import type { SafeId } from "@/api/lib/branded-types";
 import { isRecord } from "@/api/lib/type-guards";
+
+export const ORGANIZATION_SCOPE_REFUSAL = {
+  code: "organization_sign_in_required",
+  message: "Sign in again to open this organization.",
+} as const;
 
 export type SessionScope =
   | { kind: "independent" }
@@ -18,6 +24,24 @@ type StoredSessionScope = {
   ssoProviderId: string | null;
   originConsentId: string | null;
   scopeOrganizationId: string | null;
+};
+
+export const admitsOrganization = (
+  scope: SessionScope,
+  organizationId: SafeId<"organization">,
+): boolean => {
+  switch (scope.kind) {
+    case "independent":
+      return true;
+    case "company":
+    case "handoff":
+      return scope.organizationId === organizationId;
+    case "unavailable":
+      return false;
+    default:
+      scope satisfies never;
+      return panic("Unknown session scope");
+  }
 };
 
 /** Only for a stored human browser session. Social sign-in has no company generation. */

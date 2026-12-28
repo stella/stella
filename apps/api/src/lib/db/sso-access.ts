@@ -31,6 +31,7 @@ import { typedPgArray } from "@/api/lib/search/sql";
  */
 
 export const SSO_ACCESS_STATUS = {
+  outsideScope: "outside_scope",
   /** The organization does not require SSO. */
   notRequired: "not_required",
   /** One of the organization's providers created this browser session. */
@@ -107,7 +108,8 @@ export const sessionScopeAllowsOrganization = (
  * The caller keeps its own liveness and membership conditions.
  */
 export const ssoAdmitsSession = (organizationId: SQLWrapper): SQL<boolean> =>
-  sql<boolean>`(not ${organizationRequiresSso(organizationId)} or ${providerOfOrganization(session.ssoProviderId, organizationId)})`;
+  sql<boolean>`(${sessionScopeAllowsOrganization(organizationId)} and
+    (not ${organizationRequiresSso(organizationId)} or ${providerOfOrganization(session.ssoProviderId, organizationId)}))`;
 
 const constantStatus = (
   status: SsoAccess["status"],
@@ -127,18 +129,21 @@ export const ssoAccessColumn = (
     case "credential":
       return constantStatus(SSO_ACCESS_STATUS.notEvaluated);
     case "browser_session":
-      return sql<SsoAccess["status"]>`case
-        when not ${organizationRequiresSso(member.organizationId)}
-          then ${SSO_ACCESS_STATUS.notRequired}::text
-        when exists (
-          select 1 from ${session}
-          where ${session.id} = ${authentication.sessionId}
-            and ${session.userId} = ${member.userId}
-            and ${liveSessionPredicate(new Date(), session)}
-            and ${providerOfOrganization(session.ssoProviderId, member.organizationId)}
-        ) then ${SSO_ACCESS_STATUS.satisfied}::text
-        else ${SSO_ACCESS_STATUS.signInRequired}::text
-      end`;
+      // The member lookup already requires this live session. Scope also
+      // applies in organizations where signing in by SSO is optional.
+      return sql<SsoAccess["status"]>`(
+        select case
+          when not ${sessionScopeAllowsOrganization(member.organizationId)}
+            then ${SSO_ACCESS_STATUS.outsideScope}::text
+          when not ${organizationRequiresSso(member.organizationId)}
+            then ${SSO_ACCESS_STATUS.notRequired}::text
+          when ${session.ssoProviderId} is not null
+            then ${SSO_ACCESS_STATUS.satisfied}::text
+          else ${SSO_ACCESS_STATUS.signInRequired}::text
+        end from ${session}
+        where ${session.id} = ${authentication.sessionId}
+          and ${session.userId} = ${member.userId}
+      )`;
     default:
       authentication satisfies never;
       return panic("Unhandled member authentication");
