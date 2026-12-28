@@ -2363,7 +2363,7 @@ const AssistantMessageActions = ({
       {text && !latest && (
         <span className="pointer-fine:hidden">
           <ActionRowButton
-            aria-label={showCopy ? t("common.close") : t("common.actions")}
+            aria-label={showCopy ? t("common.showLess") : t("common.showMore")}
             aria-expanded={showCopy}
             onClick={() => setShowCopy(!showCopy)}
           >

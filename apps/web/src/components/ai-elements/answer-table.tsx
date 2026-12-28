@@ -145,6 +145,7 @@ export const AnswerTable = ({
   return (
     <div
       className="group/answer-table relative isolate my-4 min-w-0 pointer-fine:mt-0"
+      data-alternate-view={showsView || undefined}
       data-slot="answer-table"
       data-streamdown="table-wrapper"
       data-text-mode={mode}
@@ -152,6 +153,7 @@ export const AnswerTable = ({
       <div className="absolute end-1 top-1 z-50 flex items-center justify-end pointer-fine:hidden">
         <Button
           aria-expanded={tools}
+          id={answerTableControlId(idBase, "actions")}
           aria-label={t("common.actions")}
           onClick={() => setTools(!tools)}
           size="icon-xs"

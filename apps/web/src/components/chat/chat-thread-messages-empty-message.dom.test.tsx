@@ -121,12 +121,15 @@ for (const stickyUserMessages of [false, true]) {
           density,
         );
         const bubble = view.container.querySelector(
-          '.is-user [class*="group-[.is-user]:bg-secondary"]',
+          '.is-user [class*="group-[.is-user]:text-foreground"]',
         );
         expect(
           bubble?.classList.contains("group-[.is-user]:text-[0.8125rem]/5"),
         ).toBe(density === "compact");
-        expect(bubble?.classList.contains("group-[.is-user]:text-base/6")).toBe(
+        const defaultScale = stickyUserMessages
+          ? "group-[.is-user]:text-xl/7"
+          : "group-[.is-user]:text-base/6";
+        expect(bubble?.classList.contains(defaultScale)).toBe(
           density === "default",
         );
       });
