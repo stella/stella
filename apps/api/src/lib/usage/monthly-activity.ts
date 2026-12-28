@@ -143,7 +143,7 @@ export const readMonthlyActivity = async (
   }
   return {
     ...summary,
-    scope: "shared_matters",
+    scope: "all_matters",
     audience: "organization",
     contributors: total.contributors,
     matters: page,

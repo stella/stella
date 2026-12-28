@@ -192,8 +192,7 @@ export function ActivityResults({
   const personalScope = report.protectIndividuals
     ? a("protectedScope")
     : a("visible");
-  const scope =
-    report.audience === "organization" ? a("shared") : personalScope;
+  const scope = report.scope === "all_matters" ? a("shared") : personalScope;
   const save = () => {
     const exportRows = sections.flatMap((section) =>
       section.rows.map((row) => [

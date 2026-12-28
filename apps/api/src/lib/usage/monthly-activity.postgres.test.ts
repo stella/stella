@@ -121,7 +121,7 @@ if (!databaseUrl || !runPostgres) {
             const firmTotal = {
               type: "activity",
               audience: "organization",
-              scope: "shared_matters",
+              scope: "all_matters",
               moreMatters: false,
               contributors: 1,
               uses: 4,
@@ -167,7 +167,7 @@ if (!databaseUrl || !runPostgres) {
             };
             const aggregate = {
               ...summary,
-              scope: "shared_matters",
+              scope: "all_matters",
               audience: "organization",
               contributors: 5,
             } as const;
