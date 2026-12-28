@@ -7821,6 +7821,64 @@ describe("decision passage court numbers", () => {
     expect(live).toBe(expected);
   });
 
+  test("a text that only begins like a placeholder is held no longer than one", async () => {
+    const chunks = await collectChunks(
+      transformOutgoingStream({
+        boundary: createBoundary([["[PERSON_1]", "Klára Hollensteiner"]]),
+        initialRestorationPlaceholders: new Set(),
+        restorationPairs: [],
+        source: streamChunks([
+          {
+            type: EventType.TEXT_MESSAGE_CONTENT,
+            messageId: "answer",
+            delta: `[${"A".repeat(300)}`,
+          },
+          {
+            type: EventType.TEXT_MESSAGE_CONTENT,
+            messageId: "answer",
+            delta: " goes on",
+          },
+        ]),
+      }),
+    );
+
+    expect(chunks).toContainEqual(
+      expect.objectContaining({ delta: `[${"A".repeat(300)}` }),
+    );
+  });
+
+  test("a call's arguments in pieces name the value of an escaped placeholder", async () => {
+    const written = JSON.stringify({ to: String.raw`\[PERSON\_1\]` });
+    const chunks = await collectChunks(
+      transformOutgoingStream({
+        boundary: createBoundary([["[PERSON_1]", "Klára Hollensteiner"]]),
+        initialRestorationPlaceholders: new Set(),
+        restorationPairs: [],
+        source: streamChunks([
+          {
+            type: EventType.TOOL_CALL_START,
+            toolCallId: "call",
+            toolCallName: "ask",
+          },
+          ...Array.from(written, (delta): StreamChunk => ({
+            type: EventType.TOOL_CALL_ARGS,
+            toolCallId: "call",
+            delta,
+          })),
+          { type: EventType.TOOL_CALL_END, toolCallId: "call" },
+        ]),
+      }),
+    );
+
+    expect(
+      chunks
+        .map((chunk) =>
+          chunk.type === EventType.TOOL_CALL_ARGS ? chunk.delta : "",
+        )
+        .join(""),
+    ).toBe(JSON.stringify({ to: "Klára Hollensteiner" }));
+  });
+
   test("an answer in pieces reads as the same answer in one", async () => {
     const boundary = createBoundary([
       ["[PERSON_1]", "Klára Hollensteiner"],
@@ -7838,6 +7896,11 @@ describe("decision passage court numbers", () => {
             "[PERSON_1]",
             "[PERSON_10]",
             "[PERSON_9]",
+            String.raw`\[PERSON\_1\]`,
+            String.raw`[PERSON\_10]`,
+            String.raw`\\[PERSON_1\\]`,
+            String.raw`\[LITERAL\_PLACEHOLDER\_1\]`,
+            String.raw`PERSON\_1`,
             "[LITERAL_PLACEHOLDER_1]",
             "PERSON_1",
             "ŽPERSON_1č",

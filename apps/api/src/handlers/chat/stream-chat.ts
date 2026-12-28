@@ -5834,12 +5834,19 @@ const createOutgoingChunkTransformer = ({
   return transform;
 };
 
-const PARTIAL_PLACEHOLDER_TAIL = /\[[A-Z][A-Z0-9_]*$|\[$/u;
+/** The start of a placeholder at the end of a text, as Markdown or a JSON
+ *  string may write it. */
+const PARTIAL_PLACEHOLDER_TAIL =
+  /(?<!\\)\\*\[(?:[A-Z][A-Z0-9_\\]*)?$|(?<!\\)\\+$/u;
+/** More than any placeholder takes, each underscore escaped twice. */
+const PARTIAL_PLACEHOLDER_LENGTH_MAX = 256;
 const PLACEHOLDER_TOKEN = /\[[A-Z][A-Z0-9_]*\]/gu;
 
 const getDeanonymisablePrefixLength = (text: string): number => {
   const match = PARTIAL_PLACEHOLDER_TAIL.exec(text);
-  return match ? match.index : text.length;
+  return match === null || match[0].length > PARTIAL_PLACEHOLDER_LENGTH_MAX
+    ? text.length
+    : match.index;
 };
 
 export const collectInitialRestorationPlaceholders = ({

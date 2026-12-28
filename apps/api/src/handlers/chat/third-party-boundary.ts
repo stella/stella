@@ -907,6 +907,15 @@ const placeholderReplacerOf = (
   return replacer;
 };
 
+/** The placeholder a text writes with backslashes inside its brackets. One
+ *  before a placeholder that is written plainly is text beside it. */
+const escapedPlaceholderIn = (written: string): string | null => {
+  const open = written.indexOf("[");
+  return open === -1 || !written.includes("\\", open)
+    ? null
+    : written.replaceAll("\\", "");
+};
+
 /**
  * One pass, so a text it writes is never read as a placeholder again, and
  * the listener is told by the same step that writes it.
@@ -919,13 +928,6 @@ const restorePlaceholders = (
   // Brackets are token boundaries already. The bare form is one only as a whole
   // name, so `PERSON_10` is not read as `PERSON_1` and a `0`.
   const nameEnds = new Map<number, number>();
-  if (bare.size > 0) {
-    for (const { 0: name, index } of text.matchAll(PLACEHOLDER_OR_NAME)) {
-      nameEnds.set(index, index + name.length);
-    }
-  }
-  const fits = (value: string, start: number, end: number): boolean =>
-    !bare.has(value) || nameEnds.get(start) === end;
   const replace = (match: string): string => {
     const token = lookup.get(match);
     if (token === undefined) {
@@ -937,7 +939,34 @@ const restorePlaceholders = (
     onRestored?.(token.restoration);
     return token.restoration.original;
   };
-  return replaceExactValues(text, { exact, fits, replace });
+  const replaceBetween = (from: number, to: number): string =>
+    replaceExactValues(text.slice(from, to), {
+      exact,
+      fits: (value, start, end) =>
+        !bare.has(value) || nameEnds.get(from + start) === from + end,
+      replace,
+    });
+  if (bare.size === 0 && !text.includes("\\")) {
+    return replaceBetween(0, text.length);
+  }
+  // A source's own escaped spelling was sent as an alias, so one that comes
+  // back stands for what the placeholder does.
+  const escaped: { end: number; start: number; token: string }[] = [];
+  for (const { 0: written, index } of text.matchAll(PLACEHOLDER_OR_NAME)) {
+    const end = index + written.length;
+    nameEnds.set(index, end);
+    const placeholder = escapedPlaceholderIn(written);
+    if (placeholder !== null && lookup.has(placeholder)) {
+      escaped.push({ end, start: index, token: placeholder });
+    }
+  }
+  let restored = "";
+  let read = 0;
+  for (const { end, start, token } of escaped) {
+    restored += replaceBetween(read, start) + replace(token);
+    read = end;
+  }
+  return restored + replaceBetween(read, text.length);
 };
 
 /**
