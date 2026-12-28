@@ -1932,6 +1932,39 @@ for (const windows of [true, false]) {
         body: await page.screenshot(),
         contentType: "image/png",
       });
+      await page.setViewportSize({ width: 760, height: 520 });
+      await emitTauriEvent(page, "transcribe-finished", {
+        job: 1,
+        outcome: "failed",
+        failure: "local",
+      });
+      const error = page.locator("[data-recording-footer]").getByRole("alert");
+      await expect(error).toContainText(
+        messages.transcribe.failure.thisComputer,
+      );
+      await expect(error).toBeInViewport({ ratio: 1 });
+      await expect(button).toBeInViewport({ ratio: 1 });
+      const footers = await page
+        .locator("[data-slot=sidebar-footer],[data-recording-footer]")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const { top, height } = node.getBoundingClientRect();
+            return {
+              top,
+              height,
+              overflow:
+                node.scrollWidth > node.clientWidth + 1 ||
+                node.scrollHeight > node.clientHeight + 1,
+            };
+          }),
+        );
+      expect(footers).toHaveLength(2);
+      expect(footers.at(0)).toEqual(footers.at(1));
+      expect(footers.at(0)?.overflow).toBe(false);
+      await info.attach("failure", {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
       expect(await unexpectedTauriCalls(page)).toEqual([]);
     });
   }

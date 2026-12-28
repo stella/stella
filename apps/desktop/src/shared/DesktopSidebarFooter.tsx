@@ -12,7 +12,7 @@ import {
 import { AccountAvatar } from "../mainview/AccountAvatar";
 
 /** Side by side with the content footer, including its top border. */
-export const DESKTOP_FOOTER_HEIGHT = "h-15";
+export const DESKTOP_FOOTER_HEIGHT = "min-h-15";
 
 export type SidebarAccount = {
   /** `null` names the app instead: nothing is linked. */

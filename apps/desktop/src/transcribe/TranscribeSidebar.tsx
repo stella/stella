@@ -123,10 +123,10 @@ export const TranscribeSidebar = ({
   // the session itself.
   const sessionListed = items.some((item) => item.id === session?.keptId);
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-e">
+    <aside className="row-span-3 grid min-h-0 grid-rows-subgrid border-e">
       <nav
         aria-label={t("history.title")}
-        className="flex min-h-0 flex-1 flex-col"
+        className="row-span-2 flex min-h-0 flex-col"
       >
         <div
           data-recording-header=""

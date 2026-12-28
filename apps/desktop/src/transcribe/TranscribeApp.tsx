@@ -496,13 +496,13 @@ const TranscribeApp = () => {
       {shown.kind === "past" ? (
         <PastTranscript id={shown.id} key={shown.id} writers={writers} />
       ) : null}
-      {shown.kind === "new" ? startContent : null}
+      {shown.kind === "new" ? (
+        <div className="row-span-3 flex min-h-0 flex-col">{startContent}</div>
+      ) : null}
       {session === null ? null : (
         // Kept while another transcript is shown, so its transcription and
         // cleanup run on.
-        <div
-          className={showsSession ? "flex min-h-0 flex-1 flex-col" : "hidden"}
-        >
+        <div className={showsSession ? "contents" : "hidden"}>
           <LiveScreen
             key={session.job}
             onAnother={() => {
@@ -913,9 +913,13 @@ const Shell = ({
   <main className="bg-background text-foreground flex h-dvh flex-col">
     <WindowDragRegion />
     <WindowBar />
-    <div className="flex min-h-0 flex-1">
+    {/* Both footers share the last track. A longer translation or error
+        expands both sides without moving either header. */}
+    <div className="grid min-h-0 flex-1 grid-cols-[16rem_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto]">
       {sidebar}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      <div className="row-span-3 grid min-h-0 min-w-0 grid-rows-subgrid">
+        {children}
+      </div>
     </div>
   </main>
 );
@@ -930,7 +934,7 @@ const PaneFailed = ({
 }) => {
   const t = useTranslations("transcribe");
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-7 py-6 text-center">
+    <div className="row-span-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-7 py-6 text-center">
       <p className="text-destructive max-w-md text-sm text-pretty" role="alert">
         {message}
       </p>
@@ -1581,7 +1585,7 @@ const PastTranscript = ({
 
 /** The shape of an opened transcript while it is read. */
 const TranscriptLoading = () => (
-  <div aria-hidden="true" className="flex min-h-0 flex-1 flex-col">
+  <div aria-hidden="true" className="row-span-3 flex min-h-0 flex-1 flex-col">
     <div
       data-recording-header=""
       className={cn(
@@ -2215,7 +2219,7 @@ const StatusRow = ({
           data-recording-footer=""
           className={cn(
             DESKTOP_FOOTER_HEIGHT,
-            "text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 text-xs",
+            "text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 py-2 text-xs",
           )}
           role="status"
         >
@@ -2267,7 +2271,7 @@ const StatusRow = ({
         data-recording-footer=""
         className={cn(
           DESKTOP_FOOTER_HEIGHT,
-          "text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 text-xs",
+          "text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 py-2 text-xs",
         )}
         role="status"
       >
@@ -2310,7 +2314,7 @@ const StatusRow = ({
       data-recording-footer=""
       className={cn(
         DESKTOP_FOOTER_HEIGHT,
-        "flex shrink-0 items-center gap-3 border-t px-7 text-xs",
+        "flex shrink-0 items-center gap-3 border-t px-7 py-2 text-xs",
       )}
     >
       <div className="min-w-0 flex-1" role="status">
@@ -2323,7 +2327,7 @@ const StatusRow = ({
         />
       </div>
       {historyProblem === null ? null : (
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex max-w-1/2 min-w-0 items-center gap-2">
           <p className="text-destructive flex gap-1.5" role="alert">
             <TriangleAlertIcon
               aria-hidden="true"
