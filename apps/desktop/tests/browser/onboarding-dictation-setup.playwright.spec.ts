@@ -358,6 +358,7 @@ test("a model whose provider keeps the audio is used only once it is picked", as
     .click();
   await page.getByRole("option", { name: LABELLED_MODEL.displayName }).click();
   await expect(primary).toBeEnabled();
+  await expect(page.getByText(setup.transcription.cloudBody)).toHaveCount(0);
   await expect(
     page.getByText(
       en.dictation.destination.retainsDataTitle.replace(

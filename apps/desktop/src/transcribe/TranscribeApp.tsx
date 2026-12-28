@@ -1268,33 +1268,44 @@ const DestinationNote = ({
   if (model.status === "loading") {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
-        {t("destination.cloudDescription")}
+        {t("destination.loadingModel")}
       </p>
     );
   }
   const { displayName, provider, retainsData } = model.model;
   return (
     <>
-      <p className="text-muted-foreground text-xs text-pretty">
-        {provider?.trim()
-          ? t("destination.cloudDescriptionProvider", {
-              model: displayName,
-              provider,
-            })
-          : t("destination.cloudDescriptionModel", { model: displayName })}
-      </p>
-      {!localReady ? (
-        <p className="text-muted-foreground text-xs text-pretty">
-          {t("destination.localMissing")}
-        </p>
-      ) : null}
       {retainsData ? (
-        <p className="text-destructive-foreground mt-1 flex gap-1.5 text-xs text-pretty">
+        <p
+          className="text-destructive-foreground flex gap-1.5 text-xs text-pretty"
+          role="alert"
+        >
           <TriangleAlertIcon
             aria-hidden="true"
             className="mt-px size-3.5 shrink-0"
           />
-          {t("destination.retainsData", { provider: provider ?? displayName })}
+          <span>
+            <span className="block">
+              {displayName} · {dictationT("retainsData")}
+            </span>
+            {t("destination.retainsData", {
+              provider: provider?.trim() || displayName,
+            })}
+          </span>
+        </p>
+      ) : (
+        <p className="text-muted-foreground text-xs text-pretty">
+          {provider?.trim()
+            ? t("destination.cloudDescriptionProvider", {
+                model: displayName,
+                provider,
+              })
+            : t("destination.cloudDescriptionModel", { model: displayName })}
+        </p>
+      )}
+      {!localReady ? (
+        <p className="text-muted-foreground text-xs text-pretty">
+          {t("destination.localMissing")}
         </p>
       ) : null}
     </>

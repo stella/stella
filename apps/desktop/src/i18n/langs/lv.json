@@ -995,6 +995,7 @@
     "description": "Turiet {shortcut} un runājiet. Teksts parādās lietotnē, kuru izmantojat. Runa tiek pārveidota šajā datorā un netiek saglabāta.",
     "descriptionCloud": "Turiet {shortcut} un runājiet. Teksts parādās lietotnē, kuru izmantojat. Runu tekstā pārvērš stella AI, un stella to nesaglabā.",
     "destination": {
+      "audioLeaves": "Audio tiek nosūtīts ārpus šī datora.",
       "chooseModel": "Izvēlieties modeli",
       "cloud": "stella AI",
       "cloudDescription": "Audio pamet šo datoru: pārvēršanai tekstā tas tiek nosūtīts uz stella un caur stella AI pakalpojumu sniedzēju izvēlētā modeļa nodrošinātājam. stella to nesaglabā.",
@@ -1055,10 +1056,12 @@
       "writtenAs": "Pareizā rakstība"
     },
     "groups": {
+      "basics": "Pamati",
       "cleanup": "Labošana",
       "shortcut": "Īsinājumtaustiņš",
       "thisComputer": "Šajā datorā",
-      "transcription": "Transkripcija"
+      "transcription": "Transkripcija",
+      "wordsAndFixes": "Vārdi un labojumi"
     },
     "holdKey": {
       "description": "Citi īsinājumtaustiņi ar šo taustiņu joprojām darbojas.",
