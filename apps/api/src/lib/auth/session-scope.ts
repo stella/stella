@@ -40,6 +40,11 @@ export const sessionScope = ({
     : { kind: "company", organizationId };
 };
 
+type ConfirmationMethod = "email-code" | "password" | AuthSocialProviderId;
+type AccountConfirmation =
+  | { kind: "company-only" }
+  | { kind: "confirm"; methods: readonly ConfirmationMethod[] };
+
 type InstallationSignInMethods = {
   emailCode: boolean;
   password: boolean;
@@ -51,8 +56,8 @@ export const accountConfirmationPolicy = ({
   emailCode,
   password,
   socialProviders,
-}: InstallationSignInMethods) => {
-  const methods: ("email-code" | "password" | AuthSocialProviderId)[] = [];
+}: InstallationSignInMethods): AccountConfirmation => {
+  const methods: ConfirmationMethod[] = [];
   if (emailCode) {
     methods.push("email-code");
   }
@@ -65,8 +70,8 @@ export const accountConfirmationPolicy = ({
     }
   }
   return methods.length === 0
-    ? ({ kind: "company-only" } as const)
-    : ({ kind: "confirm", methods } as const);
+    ? { kind: "company-only" }
+    : { kind: "confirm", methods };
 };
 
 type UserUpdateInput = NonNullable<
@@ -255,7 +260,7 @@ export const AUTH_ENDPOINT_SCOPE = {
 type AuthEndpointDecisionOptions = {
   scope: SessionScope;
   purpose: EndpointPurpose;
-  confirmation: ReturnType<typeof accountConfirmationPolicy>;
+  confirmation: AccountConfirmation;
   body?: unknown;
 };
 

@@ -195,22 +195,22 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           scope: { kind: "independent" },
           first: true,
           second: true,
-        };
+        } as const;
         const unavailable = {
           scope: { kind: "unavailable" },
           first: false,
           second: false,
-        };
+        } as const;
         const bound = {
           scope: { kind: "company", organizationId: first.id },
           first: true,
           second: false,
-        };
+        } as const;
         const delegated = {
           scope: { kind: "handoff", organizationId: second.id },
           first: false,
           second: true,
-        };
+        } as const;
         const withoutLink = {
           [direct]: independent,
           [company]: unavailable,
