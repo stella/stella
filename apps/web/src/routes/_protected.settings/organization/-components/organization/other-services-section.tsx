@@ -176,7 +176,7 @@ const NativeReader = ({
       media={<StellaMark className="size-5" />}
       title={
         <DottedDetail title={title} detail={detail}>
-          {title}
+          <span className="text-foreground font-medium">{title}</span>
         </DottedDetail>
       }
       footer={
@@ -200,6 +200,7 @@ const NativeReader = ({
         <Button
           variant="muted"
           size="sm"
+          className="-me-2.5"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
@@ -258,7 +259,7 @@ const ServiceKeyRow = ({
       media={<Mark aria-hidden="true" className="size-5" />}
       title={
         <DottedDetail title={job} detail={detail}>
-          {job}
+          <span className="text-foreground font-medium">{job}</span>
         </DottedDetail>
       }
       control={controller.draft.action === "untouched" ? "end" : "fill"}
@@ -279,6 +280,7 @@ const ServiceKeyRow = ({
         <Button
           variant="muted"
           size="sm"
+          className="-me-2.5"
           aria-expanded={open}
           aria-describedby={settingsRowIds(copy.id).label}
           onClick={() => setOpen(!open)}

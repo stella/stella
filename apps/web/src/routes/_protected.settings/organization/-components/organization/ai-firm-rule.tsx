@@ -36,7 +36,7 @@ export const AIFirmRule = ({
         <div className="flex min-h-14 items-center justify-between gap-2 px-4 py-2 text-sm">
           <span id={titleId} className="min-w-0 font-medium">
             <DottedDetail title={title} detail={detail}>
-              {title}
+              <span className="text-foreground font-medium">{title}</span>
             </DottedDetail>
           </span>
           <CollapsibleTrigger
@@ -44,7 +44,7 @@ export const AIFirmRule = ({
               <Button
                 variant="ghost"
                 size="sm"
-                className="group/rule h-auto max-w-1/2 shrink-0 sm:h-auto"
+                className="group/rule -me-2.5 h-auto max-w-1/2 shrink-0 sm:h-auto"
               />
             }
             aria-labelledby={`${titleId} ${valueId}`}

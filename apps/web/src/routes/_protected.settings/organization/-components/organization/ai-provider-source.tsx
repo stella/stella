@@ -70,7 +70,7 @@ export const ProviderSource = ({
         title={
           current ? (
             <DottedDetail title={label} detail={detail}>
-              {label}
+              <span className="text-foreground font-medium">{label}</span>
             </DottedDetail>
           ) : (
             label

@@ -211,6 +211,9 @@ test.each([
     name: `${rule.title} ${status}`,
   });
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  if (shown !== null) {
+    expect(screen.getByText(shown)).toBeDefined();
+  }
   expect(screen.queryByRole("switch")).toBeNull();
   fireEvent.click(trigger);
   expect(screen.getByRole("switch", { name: rule.title })).toBeDefined();

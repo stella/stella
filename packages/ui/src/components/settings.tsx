@@ -35,13 +35,18 @@ export const SettingsSelectionMark = ({
   selectedLabel: string;
 }) => (
   <>
-    <CircleIcon
+    <span
       aria-hidden="true"
-      className={cn(
-        "size-5 shrink-0",
-        selected ? "fill-current" : "text-muted-foreground",
+      className="grid size-5 shrink-0 place-items-center"
+    >
+      {selected ? (
+        <span className="bg-foreground grid size-4 place-items-center rounded-full">
+          <span className="bg-background size-1.5 rounded-full" />
+        </span>
+      ) : (
+        <CircleIcon className="text-muted-foreground size-5" />
       )}
-    />
+    </span>
     {selected && <span className="sr-only">{selectedLabel}</span>}
   </>
 );
