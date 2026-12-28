@@ -2044,7 +2044,15 @@ export const deletePersonalWorkspaceViewTemplatesAndAgentSkills = async (
   await tx
     .delete(workspaceViewTemplates)
     .where(eq(workspaceViewTemplates.userId, currentUserId));
-  await tx.delete(agentSkills).where(eq(agentSkills.userId, currentUserId));
+  // Team skills belong to the organization. Their author row is anonymized.
+  await tx
+    .delete(agentSkills)
+    .where(
+      and(
+        eq(agentSkills.userId, currentUserId),
+        eq(agentSkills.scope, "private"),
+      ),
+    );
 };
 
 const DELETE_BILLING_RATES_TABLES = [
