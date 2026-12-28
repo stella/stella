@@ -27,6 +27,7 @@ describe("EntryName", () => {
       <EntryName kind="document" name={name} />,
     );
     expect(file).toContain(TRUNCATED);
+    expect(file).toContain(`title="${name}"`);
     expect(file).toContain("line-clamp-2");
     expect(file).toContain("<wbr");
     expect(file.replaceAll(/<[^>]+>/gu, "")).toContain(name);

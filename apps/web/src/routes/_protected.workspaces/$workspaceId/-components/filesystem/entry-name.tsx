@@ -31,6 +31,8 @@ export const EntryName = ({ kind, name }: EntryNameProps) => {
           className="font-medium [overflow-wrap:anywhere] whitespace-normal"
           dir="auto"
           lines={2}
+          title={name}
+          hint={false}
         >
           {Array.from(name.matchAll(/[^_.-]+[_.-]?|[_.-]/gu), (match) => (
             <Fragment key={match.index}>

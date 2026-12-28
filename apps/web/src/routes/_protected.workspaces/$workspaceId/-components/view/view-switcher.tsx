@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
@@ -51,6 +51,8 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { getLangDir, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import type { ViewLayout, ViewLayoutType } from "@/lib/api-contract";
+import { detached } from "@/lib/detached";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
@@ -155,9 +157,6 @@ export const ViewSwitcher = ({
   const allViews = allViewsView.type === "items" ? allViewsView.items : [];
   const views = switcherViews(allViews, avtEnabled);
   const getNamePlaceholder = useViewNamePlaceholder();
-  const properties = queryView(
-    useQuery({ ...propertiesOptions(workspaceId), enabled: canCreateView }),
-  );
   const createView = useCreateView(workspaceId);
   const reorderViews = useReorderViews(workspaceId);
   const [renamingViewId, setRenamingViewId] = useState<string | null>(null);
@@ -192,13 +191,50 @@ export const ViewSwitcher = ({
     });
   };
 
+  const queryClient = useQueryClient();
+  const [preparing, setPreparing] = useState(false);
+  const createBlankView = async (
+    layoutType: (typeof LAYOUT_OPTIONS)[number],
+  ) => {
+    let layout = defaultLayouts[layoutType];
+    // Capture visibility once, before the mutation records the request for retries.
+    if (layout.type === "filesystem") {
+      setPreparing(true);
+      try {
+        const properties = await queryClient.fetchQuery(
+          propertiesOptions(workspaceId),
+        );
+        layout = {
+          ...layout,
+          hiddenProperties: standardFilesHiddenProperties(properties),
+        };
+      } catch (error) {
+        notifyUserError(error, t("errors.failedToCreateView"));
+        return;
+      } finally {
+        setPreparing(false);
+      }
+    }
+    createView.mutate(
+      { name: "", layout },
+      {
+        onSuccess: (view) => {
+          onViewChange(view.id);
+          if (canUpdateView && !isSingleViewLayout(layoutType)) {
+            setRenamingViewId(view.id);
+          }
+        },
+      },
+    );
+  };
+
   const addControl = canCreateView ? (
     <Menu>
       <MenuTrigger
         aria-label={t("workspaces.views.addView")}
         render={
           <Button
-            disabled={createView.isPending}
+            disabled={preparing || createView.isPending}
             disabledReason={t("common.creating")}
             size="icon-xs"
             variant="ghost"
@@ -214,34 +250,11 @@ export const ViewSwitcher = ({
               kind: layoutType,
               icon: VIEW_LAYOUT_ICONS[layoutType],
               label: t(VIEW_LAYOUT_LABEL_KEYS[layoutType]),
-              disabled:
-                layoutType === "filesystem" && properties.type !== "items",
-              onSelect: () => {
-                const layout = defaultLayouts[layoutType];
-                createView.mutate(
-                  {
-                    name: "",
-                    layout:
-                      layout.type === "filesystem" &&
-                      properties.type === "items"
-                        ? {
-                            ...layout,
-                            hiddenProperties: standardFilesHiddenProperties(
-                              properties.items,
-                            ),
-                          }
-                        : layout,
-                  },
-                  {
-                    onSuccess: (view) => {
-                      onViewChange(view.id);
-                      if (canUpdateView && !isSingleViewLayout(layoutType)) {
-                        setRenamingViewId(view.id);
-                      }
-                    },
-                  },
-                );
-              },
+              onSelect: () =>
+                detached(
+                  createBlankView(layoutType),
+                  "view-switcher.create-blank",
+                ),
             })),
             {
               kind: "template",
