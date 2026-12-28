@@ -173,6 +173,19 @@ describe("gazette citations", () => {
   });
 
   test.each([
+    ["Dz.U. 2024 poz. 725 – 2 pozwolenia na budowę", "unread", "DU/2024/725"],
+    [
+      "Prawo budowlane, Dz.U. 2024 poz. 725 – 2 pozwolenia na budowę",
+      "unread",
+      "DU/2024/725",
+    ],
+    ["Dz. U. z 2020 r. poz. 100, 202 poz. 50", "unread", "DU/2020/100"],
+    ["Dz. U. z 2010 r. Nr 10, poz. 50, 123 poz. 45", "unread", "DU/2010/50"],
+    [
+      "Dz. U. z 2010 r. Nr 10, poz. 50, 123 nr. 5, poz. 45",
+      "unread",
+      "DU/2010/50",
+    ],
     [
       "Dz. U. z 2004 r. Nr 54, poz. 535, Nr 96, poz. 959, 960, Nr 173, poz. 1808",
       "several",
@@ -251,7 +264,8 @@ describe("gazette citations", () => {
     ["Dz.U. 2000 poz. 1, 1237, poz. 4/2", "unread", "DU/2000/1 DU/2000/1237"],
     ["Dz.U. 2000 poz. 1, 2019, poz. 4/2", "unread", "DU/2000/1"],
     ["Dz.U. 2000 poz. 1, 1237, poz.", "unread", "DU/2000/1 DU/2000/1237"],
-    ["Dz.U. 2000 poz. 1, 1237 poza tym", "unread", "DU/2000/1 DU/2000/1237"],
+    ["Dz.U. 2000 poz. 1, 1237 poza tym", "unread", "DU/2000/1"],
+    ["Dz.U. 2000 poz. 1, 2019, poza tym", "unread", "DU/2000/1 DU/2000/2019"],
     ["Dz.U. 2000 poz. 1, 2019", "several", "DU/2000/1 DU/2000/2019"],
   ])(
     "%s names the listed acts up to the first uncertainty",
@@ -266,7 +280,7 @@ describe("gazette citations", () => {
     },
   );
 
-  test("printed gazette lists preserve acts up to the first ambiguous pair", () => {
+  test("every text keeps the acts named by main up to ambiguity and adds only numbers directly followed by “, poz.” or “, Nr”", () => {
     const year = fc.integer({ min: 1918, max: 2100 });
     const outside = fc.oneof(
       fc.integer({ min: 1, max: 1917 }),
@@ -281,10 +295,16 @@ describe("gazette citations", () => {
           positions: [n],
         })),
       outside.map((n) => ({ text: String(n), positions: [n] })),
-      fc.tuple(outside, position).map(([a, b]) => ({
-        text: `${String(a)}, poz. ${String(b)}`,
-        positions: [a, b],
-      })),
+      fc
+        .tuple(
+          outside,
+          fc.constantFrom(", poz. ", ",POZ", ", Nr 2, poz. ", ",nr2,poz."),
+          position,
+        )
+        .map(([a, marker, b]) => ({
+          text: String(a) + marker + String(b),
+          positions: [a, b],
+        })),
       fc.tuple(year, position).map(([a, b]) => ({
         text: `${String(a)}, poz. ${String(b)}`,
         positions: [a, b],
@@ -303,7 +323,7 @@ describe("gazette citations", () => {
         })),
     );
     assertProperty(
-      "printed gazette lists preserve acts up to the first ambiguous pair",
+      "every text keeps the acts named by main up to ambiguity and adds only numbers directly followed by “, poz.” or “, Nr”",
       fc.property(
         actArb,
         fc.array(
@@ -313,7 +333,17 @@ describe("gazette citations", () => {
           ),
           { minLength: 1, maxLength: 4 },
         ),
-        (first, rest) => {
+        outside,
+        fc.constantFrom(
+          { suffix: "", namesCount: true },
+          { suffix: " § 5", namesCount: true },
+          { suffix: " pozwolenia na budowę", namesCount: false },
+          { suffix: " poza tym", namesCount: false },
+          { suffix: " poz. 50", namesCount: false },
+          { suffix: " nr. 5, poz. 45", namesCount: false },
+          { suffix: " r.", namesCount: false },
+        ),
+        (first, rest, count, { suffix, namesCount }) => {
           let text = polishActCitation(first);
           let current = first.year;
           const expected = new Map([[polishActWorkEli(first), first]]);
@@ -338,9 +368,20 @@ describe("gazette citations", () => {
               expected.set(polishActWorkEli(act), act);
             }
           }
+          text += ` – ${String(count)}${suffix}`;
+          if (!stopped && namesCount) {
+            const act = {
+              gazette: first.gazette,
+              year: current,
+              position: count,
+            };
+            expected.set(polishActWorkEli(act), act);
+          }
           const reading = readPolishActs(text);
           const complete = expected.size === 1 ? "one" : "several";
-          expect(reading.type).toBe(stopped ? "unread" : complete);
+          expect(reading.type).toBe(
+            stopped || !namesCount ? "unread" : complete,
+          );
           expect(mentionsOf(reading).map(({ act }) => act)).toEqual([
             ...expected.values(),
           ]);

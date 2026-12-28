@@ -256,7 +256,7 @@ const DOTTED_RE = new RegExp(
 /** What stands between two references, or two numbers of one. */
 const SEPARATOR_SOURCE = String.raw`(?:[,;] ?(?:(?:i|oraz|a takze|lub|albo) )?| (?:i|oraz|a takze|lub|albo) | ?[-–—] ?)`;
 const BARE_RE = new RegExp(
-  String.raw`${SEPARATOR_SOURCE}${POSITION_SOURCE}(?! ?(?:r(?!\p{L})|nr ?\d))`,
+  String.raw`${SEPARATOR_SOURCE}${POSITION_SOURCE}(?=, ?(?:(?<nextPosition>poz)(?!\p{L})|nr ?\d))`,
   "iuy",
 );
 
@@ -307,7 +307,7 @@ const citedActs = (
         match = bare;
         continue;
       }
-      if (/^, ?poz(?!\p{L})/iu.test(folded.slice(BARE_RE.lastIndex))) {
+      if (bare.groups?.["nextPosition"] !== undefined) {
         break;
       }
     }
