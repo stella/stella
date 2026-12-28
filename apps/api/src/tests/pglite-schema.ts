@@ -2632,7 +2632,7 @@ export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
 };
 
 export const installPgliteMatterActivity = async (db: PgliteSchemaDb) =>
-  installColumnTriggers(db, "_activity_matter_cohort");
+  await installColumnTriggers(db, "_activity_matter_cohort");
 
 export const installPgliteDocumentProcessingPreference = async (
   db: PgliteSchemaDb,
