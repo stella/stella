@@ -19,6 +19,8 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { useTaskDisplayName } from "@stll/ui/task-name";
+import { useIsMobile } from "@stll/ui/use-mobile";
+import { useViewportWidth } from "@stll/ui/use-viewport-width";
 import "@stll/folio-react/editor.css";
 
 import {
@@ -291,6 +293,8 @@ function RouteComponentInner({
   const canUpdateEntity = usePermissions({ entity: ["update"] });
   const canCreateEntity = usePermissions({ entity: ["create"] });
   useSyncJustifications({ workspaceId, entityIds: [entityId] });
+  const isPhone = useIsMobile();
+  const viewportWidth = useViewportWidth();
   const scaleOffset = useWorkspaceStore((s) => s.pdfViewer.scaleOffset);
   const docxLoadingFallback = useMemo(
     () => <DocxLoadingShell scaleOffset={scaleOffset} />,
@@ -996,9 +1000,9 @@ function RouteComponentInner({
               <PDFProvider
                 key={fieldId}
                 fieldId={fieldId}
-                // The full-screen page sets its own scale; it does not fit a
-                // measured box.
-                fitToWidth={null}
+                // The phone reader opens at the screen width. The PDF viewport
+                // follows its own box from there until the reader zooms.
+                fitToWidth={isPhone ? viewportWidth : null}
                 initialScaleOffset={scaleOffset}
                 startPage={pageNumber}
                 surface="document-pdf"
