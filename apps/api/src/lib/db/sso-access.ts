@@ -162,6 +162,38 @@ export const ssoAccessOf = (status: string): SsoAccess => ({
 
 type SsoDecisionDb = Pick<Transaction, "execute">;
 
+/** Deleted provider rows still leave their generation on surviving identities and sessions. */
+export const hasCompanyHistory = ({
+  userId,
+}: {
+  userId: SafeId<"user">;
+}) => sql<boolean>`exists(
+  select 1 from ${account} where ${account.userId} = ${userId} and ${account.ssoProviderId} is not null
+  union all
+  select 1 from ${session} where ${session.userId} = ${userId} and ${session.ssoProviderId} is not null
+)`;
+
+type AccountGrantLookup = {
+  userId: SafeId<"user">;
+  organizationId: string;
+  clientId: string;
+  /** Refresh tokens identify the current consent by client, user and organization. */
+  source: { kind: "refresh" } | { kind: "access"; grantId: string | undefined };
+};
+
+export const needsIndependentApproval = (
+  lookup: AccountGrantLookup,
+) => sql<boolean>`(
+  ${hasCompanyHistory(lookup)} and not exists(
+    select 1 from ${oauthConsent}
+    where ${oauthConsent.clientId} = ${lookup.clientId}
+      and ${oauthConsent.userId} = ${lookup.userId}
+      and ${oauthConsent.referenceId} = ${lookup.organizationId}
+      and ${oauthConsent.independentAt} is not null
+      ${lookup.source.kind === "access" ? sql`and ${oauthConsent.id} = ${lookup.source.grantId ?? null}` : sql``}
+  )
+)`;
+
 type SessionSsoLookup = {
   authority: "organization" | "account" | "refresh" | "service";
   organizationId: SafeId<"organization">;

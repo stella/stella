@@ -18,8 +18,10 @@ import {
 } from "@/api/lib/audit-log";
 import { revokeOAuthClientAuthArtifacts } from "@/api/lib/auth-artifacts";
 import { ACCESS_TOKEN_EXPIRES_IN_SECONDS } from "@/api/lib/auth/access-token-lifetime";
+import { isAccountScope } from "@/api/lib/auth/account-export-policy";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { hasCompanyHistory } from "@/api/lib/db/sso-access";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
@@ -345,6 +347,7 @@ const settleAnsweredOAuthGrant = async (
   {
     clientId,
     declinedScopes,
+    independent,
     held,
     keptScopes,
     referenceId,
@@ -357,10 +360,36 @@ const settleAnsweredOAuthGrant = async (
   // back to sign in again first.
   const answered = and(
     eq(oauthConsent.clientId, clientId),
+    eq(oauthConsent.userId, userId),
     eq(oauthConsent.referenceId, referenceId),
     eq(oauthConsent.scopes, keptScopes),
   );
+  // Only an explicit independent answer can certify account permissions.
+  // Read before stamping: a prior unproven grant with company history needs
+  // a new identity so its earlier credentials do not inherit this approval.
+  const approve = independent && keptScopes.some(isAccountScope);
+  const rotate =
+    approve &&
+    held !== null &&
+    held.scopes.some(isAccountScope) &&
+    (
+      await tx
+        .select({
+          rotate: sql<boolean>`(${oauthConsent.independentAt} is null and ${hasCompanyHistory({ userId })})`,
+        })
+        .from(oauthConsent)
+        .where(and(eq(oauthConsent.id, held.id), answered))
+        .limit(1)
+    ).at(0)?.rotate;
+  if (approve) {
+    // audit: skip - provenance of the consent written and audited by this transaction.
+    await tx
+      .update(oauthConsent)
+      .set({ independentAt: sql`CURRENT_TIMESTAMP` })
+      .where(answered);
+  }
   const endsAccess =
+    rotate ||
     held?.scopes.some((scope) => declined.has(scope)) ||
     (await hasRefreshTokenReaching(tx, {
       clientId,

@@ -139,7 +139,10 @@ import {
   admitsWorkspaceStatus,
   type WorkspaceStatusAccess,
 } from "@/api/lib/auth/accessible-workspace";
-import { isAccountScope } from "@/api/lib/auth/account-export-policy";
+import {
+  CONNECT_AGAIN_MESSAGE,
+  isAccountScope,
+} from "@/api/lib/auth/account-export-policy";
 import {
   dispatchAccountSecurityAlert,
   organizationRoleElevationAlertEvent,
@@ -453,6 +456,7 @@ import {
   liveSessionPredicate,
 } from "@/api/lib/db/session-liveness";
 import {
+  needsIndependentApproval,
   sessionScopeColumns,
   SSO_ACCESS_STATUS,
   ssoAccessColumn,
@@ -2320,6 +2324,29 @@ export const createAuth = (
                 userId: grant.userId,
                 sessionId: grant.sessionId,
               });
+              if (refresh && target === "account") {
+                const approval =
+                  grant.clientId === null
+                    ? undefined
+                    : (
+                        await tx
+                          .select({
+                            reconnect: needsIndependentApproval({
+                              clientId: grant.clientId,
+                              userId: grant.userId,
+                              organizationId: grant.organizationId,
+                              source: { kind: "refresh" },
+                            }),
+                          })
+                          .from(sql`(SELECT 1) AS refresh_decision`)
+                      ).at(0);
+                if (!approval || approval.reconnect) {
+                  throw new APIError("BAD_REQUEST", {
+                    error: "invalid_grant",
+                    error_description: CONNECT_AGAIN_MESSAGE,
+                  });
+                }
+              }
               // A grant that predates its recorded session takes the one its own
               // token names; a recorded one is never replaced by a refresh.
               if (grant.sessionId !== null && grant.clientId !== null) {
