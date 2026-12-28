@@ -473,7 +473,7 @@ backgrounds get a subtle `outline: 1px solid rgb(0 0 0 / 0.06)` edge.
   `TooltipProvider` groups them; do not mount another provider. [review]
 - **Pressable controls give feedback on press.** The shared `Button`
   already scales slightly while enabled; do not add per-call-site
-  press effects. [review]
+  press effects. [test: packages/ui/src/components/button.test.tsx]
 
 A list or grid that appears (page load, filter change) may cascade its items
 with a small stagger (30–60ms per item, capped at ~8 items). Icons in circles,
@@ -488,7 +488,9 @@ geometrically.
 - **Show where people are.** The current item in navigation and
   breadcrumbs is styled as current and carries `aria-current`. A tab
   shows its selected state through `aria-selected`, which
-  `@stll/ui/tabs` supplies; never add `aria-current` to it. [review]
+  `@stll/ui/tabs` supplies. Keep `aria-current` off tabs.
+  [test: apps/web/src/components/breadcrumbs/chat-breadcrumb.dom.test.tsx,
+  apps/web/src/routes/_protected.settings/-components/settings-shell/settings-shell.dom.test.tsx]
 - **Protect the submitted revision.** In web forms that pause editing during
   a save, use `BlockingForm` or `useBlockingSubmission` with `BlockingFields`.
   Two submits before render must start only one write. For text that
@@ -553,7 +555,8 @@ error next to the field.
 - **Make warnings easy to scan.** An amber dot and one line give the fact
   and consequence once, without a box or tag. Open the full text from that
   line. Show a lockout warning in full before the choice so nobody has to
-  discover the risk by clicking. [review]
+  discover the risk by clicking.
+  [test: apps/web/src/routes/_protected.settings/organization/-components/sso/sso-active.dom.test.tsx]
 - **Expand only what the person opened.** Give the edit room,
   with one quiet line of facts below. Put rare actions in “…” and reveal
   repeated actions on hover or focus to keep the list readable. Keep them
@@ -645,23 +648,21 @@ each:
   [test: packages/ui/src/components/landing.test.tsx,
   apps/web/src/features/knowledge/views/intelligence-library.dom.test.tsx]
 
-- An empty state earns one line, and that line is an **action**
-  (the gesture that fills it), not a definition. Teach
-  "Select text → right-click → Make field", not what a field is.
-  Conceptual education lives in tooltips or docs, never as
-  permanent panel prose. [review]
+- **Keep the way to add something.** An empty list within a page or
+  side panel needs no message or zero count. When the gesture is hard
+  to find, show it in one line (“Select text → right-click → Make field”)
+  so people can start. Keep background explanations in help. Search
+  results, unused pages and empty periods keep their own guidance. [review]
 - Reserve a full-width button for the main action so it stands out. A
   secondary add can use a quiet text action or a clickable list row.
   [review]
-- An empty list within a page or side panel needs no message or zero
-  count. Keep the add action so people can start it. Search results,
-  unused pages and empty periods keep their own guidance above. [review]
 
 ## Loading States
 
 - **Skeleton loaders must match the real layout.** The skeleton's
   dimensions, spacing, and column count should mirror the content
-  it replaces so the page doesn't shift on load. [review]
+  it replaces so the page doesn't shift on load.
+  [test: apps/web/e2e/ui-playground/inspector-phone-header.geometry.spec.ts]
 - **Inline spinners over full-page loaders.** Scope loading
   indicators to the region that's actually waiting. A full-page
   spinner for a sidebar fetch is disorienting. [review]
@@ -671,13 +672,14 @@ each:
   glowing logo (`DefaultPendingComponent`) is the last-resort
   fallback, not the default. Give each route its own
   `pendingComponent` so the route you navigate to picks its own shape.
-  [review]
+  [test: apps/web/src/routes/-route-pending-view.dom.test.tsx]
 - **Shimmer only what you do not know yet.** Chrome that needs no data
   (the logo, primary nav icons, rail toggles, fixed icons) renders for real
   in a skeleton, taken from the same definitions the real chrome uses; only
   data- or locale-dependent parts (labels, lists, the account, the page
   body) shimmer. A grey box where the stella logo belongs reads as broken.
-  [review]
+  [test: apps/web/e2e/specs/route-pending-shell.spec.ts,
+  apps/web/src/routes/_protected.settings/-components/settings-shell/settings-shell.pending.dom.test.tsx]
 - **What already works stays mounted.** An action offered while the page
   loads is one element before and after; drawing it once in the skeleton
   and again in the page loses the press that lands on the swap.
@@ -699,7 +701,8 @@ each:
   people will get on their phone. [review]
 - A surface fixed to a screen edge pads that edge with the
   `--safe-area-*` properties (`@stll/ui` `lib/safe-area.ts`); shared
-  sheets, dialogs, toasts and the shell already do. [review]
+  sheets, dialogs, toasts and the shell already do.
+  [test: packages/ui/src/components/sheet.playwright.spec.ts]
 - A new interactive primitive gets `select-none` and its own pressed
   state; never `select-none` on text people may copy. [review]
 
