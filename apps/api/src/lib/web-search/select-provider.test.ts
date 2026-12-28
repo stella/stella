@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { encryptContent } from "@/api/lib/content-encryption";
 import { maskWebSearchKey } from "@/api/lib/web-search/keys";
-import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
+import {
+  resolveWebSearchProvidersFromOrgSettingsRow,
+  webResearchMode,
+} from "@/api/lib/web-search/load-org-keys";
 import type { WebSearchDeployConfig } from "@/api/lib/web-search/select-provider";
 import { resolveWebSearchProviders } from "@/api/lib/web-search/select-provider";
 import { toolServiceSettings } from "@/api/lib/web-search/tool-services/settings";
@@ -230,4 +234,32 @@ test("an unavailable or unreadable reader leaves independent search intact", asy
     expect(providers.webSearchProvider?.name).toBe("tavily");
     expect(providers.urlFetcher).toBeNull();
   }
+});
+
+test("a saved blank translation key is unavailable", async () => {
+  const { ciphertext, iv } = await encryptContent(firm, "   ");
+  const settings = await toolServiceSettings(
+    deploy(),
+    {
+      ...savedSettings,
+      deeplApiKeyEncrypted: ciphertext,
+      deeplApiKeyIv: iv,
+    },
+    firm,
+  );
+  expect(settings.translate.available).toBe(false);
+  expect(settings.translate.options[0]?.hasFirmKey).toBe(true);
+});
+
+test("context estimates include only the resolved web tools", () => {
+  const shared = deploy({ platformSearchApiKey: "shared" });
+  expect(webResearchMode(resolveWebSearchProviders(deploy()))).toBe("none");
+  expect(
+    webResearchMode(
+      resolveWebSearchProviders(shared, { readUnreadable: true }),
+    ),
+  ).toBe("search");
+  expect(webResearchMode(resolveWebSearchProviders(shared))).toBe(
+    "search_and_fetch",
+  );
 });

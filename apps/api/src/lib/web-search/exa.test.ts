@@ -105,7 +105,7 @@ test.each(["eu", "standard"] as const)(
       expect(call.maxBytes).toBe(2 * 1024 * 1024);
       expect(call.timeout).toEqual({ type: "headers", ms: 10_000 });
     }
-    const bodies = calls.map(({ body }) =>
+    const bodies = calls.map(({ body }): unknown =>
       typeof body === "string" ? JSON.parse(body) : undefined,
     );
     expect(bodies[0]).toMatchObject({

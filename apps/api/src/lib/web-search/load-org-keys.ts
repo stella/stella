@@ -105,7 +105,9 @@ export const hasReadableTranslationKey = async (
         row?.deeplApiKeyEncrypted,
         row?.deeplApiKeyIv,
       )
-    ).unwrapOr(null),
+    )
+      .unwrapOr(null)
+      ?.trim(),
   );
 
 // Decrypt only eligible suppliers. A damaged key makes its job unavailable
@@ -231,3 +233,18 @@ export const resolveWebSearchProvidersResultFromOrgSettingsRow = async (
   }
   return Result.ok(resolveWebSearchProviders(deploy, keys));
 };
+
+export const webResearchMode = ({
+  webSearchProvider,
+  urlFetcher,
+}: ResolvedWebSearchProviders) => {
+  if (!webSearchProvider) {
+    return "none";
+  }
+  return urlFetcher ? "search_and_fetch" : "search";
+};
+
+export const loadWebResearchMode = async (
+  db: OrgSettingsReader,
+  organizationId: SafeId<"organization">,
+) => webResearchMode(await loadWebSearchProvidersForOrg(db, organizationId));
