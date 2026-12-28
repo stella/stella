@@ -178,6 +178,8 @@
     "severityUnspecified": "Bez závažnosti",
     "skipped": "Nelze použít: {reason}",
     "staleResolution": "Tento návrh byl již vyřešen jinde.",
+    "standingClauseKept": "Toto ustanovení už v dokumentu je, proto nebylo vloženo znovu.",
+    "standingClauseStays": "Text tohoto návrhu je stále v dokumentu. Pokud ho nechcete, smažte ho tam.",
     "suggestionOutOfDate": "Text se od vytvoření návrhu změnil.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Okomentovat odstavec} other {Okomentovat odstavec {label}}}",

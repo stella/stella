@@ -178,6 +178,8 @@
     "severityUnspecified": "Nenorādīta",
     "skipped": "Neizdevās lietot: {reason}",
     "staleResolution": "Šis ieteikums jau ir atrisināts citur.",
+    "standingClauseKept": "Šis noteikums jau ir dokumentā, tāpēc tas netika ievietots vēlreiz.",
+    "standingClauseStays": "Šī ieteikuma teksts joprojām ir dokumentā. Ja to nevēlaties, izdzēsiet to tur.",
     "suggestionOutOfDate": "Teksts ir mainījies kopš šī ieteikuma izveides.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Pievienot komentāru rindkopai} other {Pievienot komentāru rindkopai {label}}}",

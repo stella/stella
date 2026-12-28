@@ -178,6 +178,8 @@
     "severityUnspecified": "Nincs megadva",
     "skipped": "Nem sikerült alkalmazni: {reason}",
     "staleResolution": "Ezt a javaslatot már máshol elbírálták.",
+    "standingClauseKept": "Ez a rendelkezés már szerepel a dokumentumban, ezért nem lett újra beszúrva.",
+    "standingClauseStays": "A javaslat szövege továbbra is a dokumentumban van. Ha nincs rá szüksége, ott törölje.",
     "suggestionOutOfDate": "A szöveg a javaslat létrehozása óta megváltozott.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Megjegyzés hozzáadása egy bekezdéshez} other {Megjegyzés hozzáadása a(z) {label} bekezdéshez}}",
