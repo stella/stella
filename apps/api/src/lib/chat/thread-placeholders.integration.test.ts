@@ -170,19 +170,10 @@ describe("who reads and extends a thread's placeholders", () => {
     await fixture.testDb
       .delete(chatThreadShares)
       .where(inArray(chatThreadShares.threadId, [threadId]));
-    const { ids, testDb } = fixture;
-    const scopedDb = driverScopedDb(
-      createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA2),
-    );
 
-    expect(
-      await scopedDb(
-        async (tx) =>
-          await tx
-            .select({ original: chatThreadPlaceholders.original })
-            .from(chatThreadPlaceholders)
-            .where(inArray(chatThreadPlaceholders.threadId, [threadId])),
-      ),
-    ).toEqual([]);
+    expect(await accessTo(threadId, PEOPLE["a co-worker"].of)).toEqual({
+      read: 0,
+      refusal: PG_ERROR.INSUFFICIENT_PRIVILEGE,
+    });
   });
 });

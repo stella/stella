@@ -5941,6 +5941,7 @@ const createBoundary = (
   pipelineContext: createPipelineContext(),
   placeholderOffsets: new Map<string, number>(),
   literalPlaceholderAliases: new Map<string, string>(),
+  keeping: { type: "request" },
   historicalRedactionMap: new Map<string, string>(),
   redactionMap: new Map(pairs),
   sourcePlaceholders: new Set<string>(),

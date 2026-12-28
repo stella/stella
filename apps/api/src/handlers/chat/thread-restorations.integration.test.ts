@@ -13,8 +13,13 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
-import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
+import {
+  APPROVAL_TOOL_NAME,
+  approvalToolArguments,
+  createApprovalHarness,
+} from "@/api/tests/helpers/chat-approval-harness";
 import { seedActiveChatCompaction } from "@/api/tests/helpers/chat-compaction-checkpoint";
+import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -100,17 +105,20 @@ const createChat = () => {
   seededThreads.push(threadId);
   /** Sends `text` from a page that has just loaded the chat, and answers what
    *  the model was sent. */
-  const send = async (text: string): Promise<string> => {
+  const send = async (
+    text: string,
+    turn: ScriptedTurn = answer("Hotovo."),
+  ): Promise<string> => {
     const before = model.promptsOf(threadId).length;
     const page = await harness.openWebClient(threadId);
-    harness.script(threadId, [answer("Hotovo.")]);
+    harness.script(threadId, [turn]);
     await page.sendUserMessage(Bun.randomUUIDv7(), text, {
       sendMode: CHAT_SEND_MODE.anonymized,
     });
     page.dispose();
     return JSON.stringify(model.promptsOf(threadId).slice(before));
   };
-  return { detector, harness, send, threadId };
+  return { detector, harness, model, send, threadId };
 };
 
 type Chat = ReturnType<typeof createChat>;
@@ -160,6 +168,53 @@ const LOADED = {
     );
   },
 } as const satisfies Record<string, (chat: Chat) => Promise<void>>;
+
+describe("a value sent once stays known when its turn has no answer", () => {
+  test("because the model call failed", async () => {
+    const chat = createChat();
+    const placeholder = placeholderAfter(
+      "Dopis pro",
+      await chat.send(`Dopis pro ${NAME}`, {
+        message: "Provider unavailable",
+        type: "fail-before-output",
+      }),
+    );
+
+    chat.detector.recognise(null);
+    const later = await chat.send(`Ještě jednou pro ${NAME}`);
+
+    expect(later).not.toContain(NAME);
+    expect(later).toContain(`Ještě jednou pro ${placeholder}`);
+    await chat.harness.close();
+  });
+
+  test("because it waits for an approval", async () => {
+    const chat = createChat();
+    const { harness, model, threadId } = chat;
+    const callId = "call-NDA";
+    const placeholder = placeholderAfter(
+      "Dopis pro",
+      await chat.send(`Dopis pro ${NAME}`, {
+        arguments: approvalToolArguments("NDA"),
+        toolCallId: callId,
+        toolName: APPROVAL_TOOL_NAME,
+        type: "tool-call",
+      }),
+    );
+
+    chat.detector.recognise(null);
+    const before = model.promptsOf(threadId).length;
+    const page = await harness.openWebClient(threadId);
+    harness.script(threadId, [answer("Hotovo.")]);
+    await page.approve(callId, false);
+    page.dispose();
+
+    const later = JSON.stringify(model.promptsOf(threadId).slice(before));
+    expect(later).not.toContain(NAME);
+    expect(later).toContain(`Dopis pro ${placeholder}`);
+    await harness.close();
+  });
+});
 
 describe("a placeholder names one value for as long as the chat lives", () => {
   for (const [loaded, arrange] of Object.entries(LOADED)) {

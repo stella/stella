@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/chat/third-party-boundary.ts",
+  "delta": 1,
+  "reason": "A store that finds a number taken reads what the thread has and tries again with the next free ones. Each try depends on the answer to the one before it, and NAMING_ATTEMPTS_MAX bounds them to five."
+}

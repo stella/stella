@@ -515,6 +515,7 @@ export const TAGGED_FAILURE_REASON = {
   PdfSigningTimestampUnavailableError: "tagged_failure",
   PdfSigningWouldBreakSignaturesError: "tagged_failure",
   PlKioHtmlBudgetError: "publisher_resource_limit",
+  PlaceholderTakenError: "tagged_failure",
   PlainTextError: "tagged_failure",
   PolarityCompareArgumentError: "tagged_failure",
   PostDeploySmokeError: "tagged_failure",

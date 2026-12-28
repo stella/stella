@@ -102,13 +102,13 @@ const {
   createChatThirdPartyBoundary,
   deanonymizeFromBoundary,
   deanonymizeUnknownStringsFromBoundary,
+  listedPlaceholdersOf,
   prepareMcpToolSourceForThirdParty,
   prepareMessagesForThirdParty,
   prepareTextForThirdParty,
   prepareToolsForThirdParty,
   prepareUnknownForThirdParty,
   reserveThirdPartyBoundarySourcePlaceholders,
-  storedRestorationsOf,
   withContinuedMessageParts,
 } = await import("@/api/handlers/chat/third-party-boundary");
 const { createStellaMcpToolSource } =
@@ -125,6 +125,7 @@ const createBoundary = () => {
     ),
     scopedDb,
     sendMode: CHAT_SEND_MODE.anonymized,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
 };
@@ -140,6 +141,7 @@ const createRawBoundary = () => {
     ),
     scopedDb,
     sendMode: CHAT_SEND_MODE.rawOverride,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
 };
@@ -290,6 +292,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -348,6 +351,7 @@ describe("chat third-party anonymization boundary", () => {
       organizationId,
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -414,6 +418,7 @@ describe("chat third-party anonymization boundary", () => {
         organizationId: toSafeId<"organization">(organizationId),
         scopedDb,
         sendMode: CHAT_SEND_MODE.anonymized,
+        placeholderStore: { type: "none" },
         threadRestorations: [],
       });
       const value = { [`tenant:${organizationId}`]: 7, "[MISC_1]": 8 };
@@ -1145,6 +1150,7 @@ describe("chat third-party anonymization boundary", () => {
       organizationId,
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
     const messages: ChatMessage[] = [
@@ -1609,6 +1615,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
     let executedInput: unknown;
@@ -1676,6 +1683,7 @@ describe("chat third-party anonymization boundary", () => {
       organizationId,
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
     const sourceTool = toolDefinition({
@@ -1972,6 +1980,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -2033,6 +2042,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -2124,6 +2134,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -2166,6 +2177,7 @@ describe("chat third-party anonymization boundary", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
     const literal = "[MISC_9007199254740991]";
@@ -2355,6 +2367,7 @@ const createThreadBoundary = (
     ),
     scopedDb,
     sendMode: CHAT_SEND_MODE.anonymized,
+    placeholderStore: { type: "none" },
     threadRestorations,
   });
 };
@@ -2625,6 +2638,7 @@ describe("stored turns that gave one placeholder to several values", () => {
       ),
       scopedDb: createScopedDbMock({}).scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations,
     });
     const sent = Result.unwrap(
@@ -2978,9 +2992,9 @@ describe("the sources of a request", () => {
   });
 });
 
-describe("the restorations a request's history holds", () => {
+describe("the placeholders a request's history lists", () => {
   test("are read from stored turns, oldest first", () => {
-    const pairs = storedRestorationsOf([
+    const pairs = listedPlaceholdersOf([
       {
         id: toSafeId<"chatMessage">("00000000-0000-4000-8000-000000000001"),
         role: "assistant",
@@ -3030,6 +3044,7 @@ describe("anonymized boundary refusals", () => {
       organizationId,
       scopedDb: createScopedDbMock({}).scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -3176,6 +3191,7 @@ describe("anonymization output that lost its field structure", () => {
       ),
       scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [{ placeholder: "[PERSON_1]", original: "Alice" }],
     });
   };

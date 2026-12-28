@@ -8,7 +8,9 @@
  * would change, `agent_run_anonymized_refusal` for a turn in the
  * agent sandbox and `local_run_anonymized_refusal` for one on the member's
  * computer, whose agents read their matters as they are and so never run
- * anonymized, and `anonymization_failed` for an anonymizer that did not finish.
+ * anonymized, `anonymization_failed` for an anonymizer that did not finish, and
+ * `anonymization_limit_reached` for a chat that holds as many values as it can
+ * keep anonymous.
  */
 export const CHAT_TRANSPORT_ERROR_CODE = {
   thirdPartyBoundaryRefusal: "third_party_boundary_refusal",
@@ -18,6 +20,7 @@ export const CHAT_TRANSPORT_ERROR_CODE = {
   agentRunAnonymizedRefusal: "agent_run_anonymized_refusal",
   localRunAnonymizedRefusal: "local_run_anonymized_refusal",
   anonymizationFailed: "anonymization_failed",
+  anonymizationLimitReached: "anonymization_limit_reached",
 } as const;
 
 const CHAT_TRANSPORT_ERROR_CODE_VALUES = [
@@ -28,6 +31,7 @@ const CHAT_TRANSPORT_ERROR_CODE_VALUES = [
   CHAT_TRANSPORT_ERROR_CODE.agentRunAnonymizedRefusal,
   CHAT_TRANSPORT_ERROR_CODE.localRunAnonymizedRefusal,
   CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
+  CHAT_TRANSPORT_ERROR_CODE.anonymizationLimitReached,
 ] as const;
 
 type ChatTransportErrorCodeValue =
@@ -44,8 +48,9 @@ export type ChatTransportErrorCode = ChatTransportErrorCodeValue;
 
 /**
  * Whether a client offers to send the refused message without anonymization.
- * Never after a failed anonymization: the member asked for an anonymized send,
- * and the same send can succeed on another try.
+ * Never after a failed anonymization, where the member asked for an anonymized
+ * send and the same send can succeed on another try, nor at the limit, where
+ * the whole chat would go out as it is written.
  */
 export const CHAT_TRANSPORT_ERROR_OFFERS_RAW_SEND = {
   [CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal]: true,
@@ -55,4 +60,5 @@ export const CHAT_TRANSPORT_ERROR_OFFERS_RAW_SEND = {
   [CHAT_TRANSPORT_ERROR_CODE.agentRunAnonymizedRefusal]: true,
   [CHAT_TRANSPORT_ERROR_CODE.localRunAnonymizedRefusal]: true,
   [CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed]: false,
+  [CHAT_TRANSPORT_ERROR_CODE.anonymizationLimitReached]: false,
 } as const satisfies Record<ChatTransportErrorCode, boolean>;

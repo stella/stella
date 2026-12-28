@@ -913,6 +913,7 @@
     "sendErrorAgentRunsDisabled": "Běhy agenta tu nejsou k dispozici. Obraťte se na správce pracovního prostoru.",
     "sendErrorAnonymizationBlocked": "stella nedokázala anonymizovat jednu přílohu, takže se nic neodeslalo. Odeberte soubor, nebo odešlete zprávu bez anonymizace.",
     "sendErrorAnonymizationFailed": "stella nedokázala tuto zprávu anonymizovat, takže se nic neodeslalo. Zkuste to za chvíli znovu.",
+    "sendErrorAnonymizationLimit": "Tento chat dosáhl limitu jmen a údajů, které v něm stella dokáže anonymizovat, takže v něm nelze pokračovat. Začněte nový chat.",
     "sendErrorAnonymizedToolMedia": "Tento chat obsahuje obrázek nebo soubor z nástroje, který stella neumí anonymizovat, takže se nic neodeslalo. Začněte nový chat, nebo odešlete zprávu bez anonymizace.",
     "sendErrorAttachmentNoText": "V přiloženém souboru není text, který by stella dokázala přečíst. Odeberte ho, nebo přiložte jiný soubor.",
     "sendErrorAttachmentUnreadable": "Jednu přílohu se nepodařilo načíst. Soubor se po přiložení mohl přesunout nebo změnit. Odeberte soubor, přiložte ho znovu a pak zprávu odešlete.",

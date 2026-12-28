@@ -116,6 +116,7 @@ const handedOf = async (
         ),
         scopedDb: createScopedDbMock({}).scopedDb,
         sendMode,
+        placeholderStore: { type: "none" },
         threadRestorations: [],
       }),
       continuedMessageId: stored.id,

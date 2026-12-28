@@ -507,6 +507,7 @@ export const FAILURE_TAGS = [
   "PdfSigningTimestampUnavailableError",
   "PdfSigningWouldBreakSignaturesError",
   "PlKioHtmlBudgetError",
+  "PlaceholderTakenError",
   "PlainTextError",
   "PolarityCompareArgumentError",
   "PostDeploySmokeError",

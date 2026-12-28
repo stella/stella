@@ -1159,6 +1159,11 @@ export const LIMITS = {
    *  this so a send cannot load an unbounded history; sized well above the
    *  compaction trigger so a checkpointed thread's window is unaffected. */
   chatSendHistoryWindowMax: 500,
+  /** Most values one anonymized chat keeps a placeholder for. Every request of
+   *  the chat reads them all and looks them up in what it sends, which at this
+   *  many takes a few seconds of work. A chat at the limit takes no new value,
+   *  since one left out would be sent as it is written. */
+  chatThreadPlaceholdersMax: 100_000,
   /** Max DOCX size for stamp injection (bytes): every stored DOCX, so a
    *  download is never left without its reference for being large. Stamping
    *  rewrites the archive the same way finalizing an upload strips one. */
