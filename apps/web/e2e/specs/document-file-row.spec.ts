@@ -54,6 +54,20 @@ test("a failed save stands whole beside a file name that can be read", async ({
     await page.route(/\/checkpoint$/u, async (route) => {
       await respond(route, apiError(503, { message: "Saving is unavailable" }));
     });
+    // A refused checkpoint can still leave the changes in a private copy.
+    // Keep both destinations unavailable while measuring the warning.
+    let copyOffline = true;
+    const copies = `/entities/${workspace.id}/entity/${entityId}/unsaved-copies/`;
+    browserErrors.expectCaptured(
+      new RegExp(`net::ERR_FAILED .*${copies}`, "u"),
+    );
+    await page.route(`**${copies}*`, async (route) => {
+      if (copyOffline && route.request().method() === "PUT") {
+        await route.abort();
+        return;
+      }
+      await route.fallback();
+    });
     await page.setViewportSize({ height: 800, width: COMPUTER_WIDTHS[0] });
     await page.goto(
       `/workspaces/${workspace.id}/${workspace.viewId}/document` +
@@ -84,6 +98,23 @@ test("a failed save stands whole beside a file name that can be read", async ({
         `the name at ${width} px`,
       ).toBeGreaterThanOrEqual(READABLE_NAME_PX);
     }
+
+    // Only the copy can now reach the server. The document still refuses writes.
+    copyOffline = false;
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    const kept = page
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .getByRole("button", { name: "Kept as a copy" });
+    await expect(kept).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await kept.click();
+    await expect(
+      page.getByRole("button", { name: "Download copy", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Leave, keep my copy" }),
+    ).toBeVisible();
   } finally {
     await deleteTestWorkspace(request, workspace.id);
   }
