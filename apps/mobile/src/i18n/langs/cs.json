@@ -655,6 +655,7 @@
       "read": "Pouze čtení",
       "releaseRequest": "Tento dokument chce upravit někdo další. Chcete dokončit úpravy a uvolnit dokument?",
       "resumed": "Tento dokument máte rozpracovaný, úprava proto pokračuje odtamtud. To, co jste právě napsali, se nezachovalo.",
+      "resumedBehind": "Tento dokument máte rozpracovaný, úprava proto pokračuje odtamtud. Vychází z verze {baseVersion}; aktuální je už verze {currentVersion}. To, co jste právě napsali, se nezachovalo.",
       "saved": "Uloženo",
       "saving": "Ukládání…",
       "start": "Přímé úpravy",

@@ -354,6 +354,7 @@
     "rejectChange": "Reject Change",
     "removeLink": "Remove link",
     "renderErrorDescription": "Something went wrong showing this part of the document. Reload the page; if it keeps happening, let us know.",
+    "resumedOlderVersion": "Your saved edits started from version {baseVersion}; version {currentVersion} is now current.",
     "saveCheckpointFailedDescription": "The DOCX was created locally, but stella could not upload the checkpoint. Keep the editor open and try saving again.",
     "saveCheckpointFailedTitle": "Could not upload save",
     "saveEditorUnavailableDescription": "The editor is not ready yet. Wait for the document to finish loading, then try saving again.",

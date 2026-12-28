@@ -581,6 +581,7 @@
   "document.edit.read": "Read only",
   "document.edit.releaseRequest": "Someone else wants to edit this document. Finish editing so they can start?",
   "document.edit.resumed": "You have an unfinished edit of this document, so it continues from there. What you typed just now was not kept.",
+  "document.edit.resumedBehind": "You have an unfinished edit of this document, so it continues from there. It started from version {baseVersion}; version {currentVersion} is now current. What you typed just now was not kept.",
   "document.edit.saved": "Saved",
   "document.edit.saving": "Saving…",
   "document.edit.start": "Edit directly",

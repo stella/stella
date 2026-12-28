@@ -248,6 +248,11 @@ pub struct OpenFileRemoteSession {
   pub file_type: DesktopEditFileType,
   pub file_name: String,
   pub last_checkpoint_at: Option<String>,
+  /// The current version, when it is newer than the one these edits started
+  /// from. A server older than this field sends nothing.
+  #[serde(default)]
+  #[cfg_attr(test, ts(type = "number | null"))]
+  pub newer_version_number: Option<i64>,
   pub resumed_from_checkpoint: bool,
   pub session_id: String,
   pub session_token: String,
@@ -286,7 +291,7 @@ pub struct TrustedSelfHostConnection {
 /// Monotonic bridge contract revision. Increment whenever the bridge
 /// surface changes so the web app can require a minimum revision without
 /// coupling to the desktop's literal app version.
-pub const BRIDGE_VERSION: u32 = 71;
+pub const BRIDGE_VERSION: u32 = 72;
 
 /// Versioned contracts advertised to the web app. A client requires the
 /// capability it uses; breaking semantics receive a new capability id.
@@ -630,6 +635,7 @@ mod tests {
         file_type: DesktopEditFileType::Docx,
         file_name: "motion.docx".into(),
         last_checkpoint_at: None,
+        newer_version_number: None,
         resumed_from_checkpoint: false,
         session_id: "rs-1".into(),
         session_token: "tok-abc".into(),

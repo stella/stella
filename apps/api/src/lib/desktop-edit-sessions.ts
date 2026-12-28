@@ -59,6 +59,8 @@ type DesktopEditSessionAuthorizationResult =
     }
   | {
       status: "missing";
+      /** A session goes only with its document: moved, deleted, or its matter. */
+      reason: "document-removed" | "ended";
     }
   | {
       status: "token-expired";
@@ -269,6 +271,51 @@ export const DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE =
 export const DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE =
   "Desktop editing moved to another device. This local copy is preserved.";
 
+/**
+ * The edit is over and no retry can change that. The app sets its local copy
+ * aside on this code alone, so an answer that may still change never carries it.
+ */
+export const DESKTOP_EDIT_SESSION_ENDED_CODE = "desktop_edit_session_ended";
+
+/** The 404 body of a desktop edit; the app reads the code to say why it ended. */
+export const missingDesktopEditSessionBody = ({
+  reason,
+}: Extract<DesktopEditSessionAuthorizationResult, { status: "missing" }>) =>
+  reason === "document-removed"
+    ? {
+        code: "desktop_edit_session_document_removed",
+        message: "The document was moved or is no longer available.",
+      }
+    : {
+        code: DESKTOP_EDIT_SESSION_ENDED_CODE,
+        message: "Desktop edit session not found.",
+      };
+
+/** Why an edit that was live a moment ago is not, once its lock is reached. */
+export const readLapsedDesktopEditSession = async (
+  tx: Pick<Transaction, "select">,
+  sessionId: SafeId<"desktopEditSession">,
+): Promise<
+  Extract<
+    DesktopEditSessionAuthorizationResult,
+    { status: "missing" | "token-expired" }
+  >
+> => {
+  const session = (
+    await tx
+      .select({ status: desktopEditSessions.status })
+      .from(desktopEditSessions)
+      .where(eq(desktopEditSessions.id, sessionId))
+      .limit(1)
+  ).at(0);
+  if (!session) {
+    return { status: "missing", reason: "document-removed" };
+  }
+  return session.status === "open"
+    ? { status: "token-expired" }
+    : { status: "missing", reason: "ended" };
+};
+
 type AuthorizeDesktopEditSessionOptions = {
   sessionId: SafeId<"desktopEditSession">;
   sessionToken: string;
@@ -383,10 +430,11 @@ const authorizeSession = async (
     .limit(1);
 
   const session = rows.at(0);
-  if (!session || session.sessionStatus !== "open") {
-    return {
-      status: "missing",
-    };
+  if (!session) {
+    return { status: "missing", reason: "document-removed" };
+  }
+  if (session.sessionStatus !== "open") {
+    return { status: "missing", reason: "ended" };
   }
 
   if (!holdsSessionToken(session, authority)) {
@@ -691,11 +739,17 @@ export const readDesktopEditSessionEventState = async (
   };
 };
 
+type EditSession = typeof desktopEditSessions.$inferSelect;
+
+/** A browser has no copy of its own: the saved draft is the only one. */
+export const isBrowserDraft = ({
+  fileType,
+  onExpiry,
+}: Pick<EditSession, "fileType" | "onExpiry">) =>
+  onExpiry === "finalize" && fileType === "docx";
+
 type VersionConflictOptions = {
-  session: Pick<
-    typeof desktopEditSessions.$inferSelect,
-    "fileType" | "onExpiry" | "baseVersionId"
-  >;
+  session: Pick<EditSession, "fileType" | "onExpiry" | "baseVersionId">;
   currentVersionId: SafeId<"entityVersion"> | null;
   /** What the document's shared edits hold against a new version. */
   sharedEdit: FolioCollabRoomsOnReplace["type"];
@@ -704,9 +758,8 @@ type VersionConflictOptions = {
 
 /**
  * A draft diverges when the document has a newer version, or when a shared
- * edit holds text that a version of the draft would leave behind. A browser
- * has no local copy. Only a second, explicit request can retire a divergent
- * draft.
+ * edit holds text that a version of the draft would leave behind. Only a
+ * second, explicit request can retire a divergent browser draft.
  */
 export const resolveEditVersionConflict = ({
   session,
@@ -716,8 +769,7 @@ export const resolveEditVersionConflict = ({
 }: VersionConflictOptions) => {
   const diverged =
     session.baseVersionId !== currentVersionId || sharedEdit !== "replaceable";
-  const browser =
-    session.onExpiry === "finalize" && session.fileType === "docx";
+  const browser = isBrowserDraft(session);
   if (onConflict === "discard") {
     return diverged && browser ? "discard" : "stale";
   }

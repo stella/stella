@@ -354,6 +354,7 @@
     "rejectChange": "Rechazar cambio",
     "removeLink": "Eliminar enlace",
     "renderErrorDescription": "No se pudo mostrar esta parte del documento. Recarga la página y, si vuelve a ocurrir, avísanos.",
+    "resumedOlderVersion": "Sus ediciones guardadas parten de la versión {baseVersion}; la versión actual es la {currentVersion}.",
     "saveCheckpointFailedDescription": "El DOCX se creó localmente, pero stella no pudo subir el punto de control. Mantén el editor abierto e intenta guardar de nuevo.",
     "saveCheckpointFailedTitle": "No se pudo subir el guardado",
     "saveEditorUnavailableDescription": "El editor aún no está listo. Espera a que el documento termine de cargarse y vuelve a intentar guardar.",

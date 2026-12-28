@@ -354,6 +354,7 @@
     "rejectChange": "رفض التغيير",
     "removeLink": "إزالة الرابط",
     "renderErrorDescription": "حدث خطأ ما أثناء عرض هذا الجزء من المستند. أعد تحميل الصفحة، وإذا استمر الأمر فأخبرنا بذلك.",
+    "resumedOlderVersion": "تستند تعديلاتك المحفوظة إلى الإصدار {baseVersion}، والإصدار الحالي الآن هو {currentVersion}.",
     "saveCheckpointFailedDescription": "تم إنشاء ملف DOCX محليًا، لكن تعذّر على stella رفع نقطة الحفظ. أبقِ المحرر مفتوحًا وحاول الحفظ مرة أخرى.",
     "saveCheckpointFailedTitle": "تعذّر رفع الحفظ",
     "saveEditorUnavailableDescription": "المحرر غير جاهز بعد. انتظر حتى ينتهي تحميل المستند، ثم حاول الحفظ مرة أخرى.",

@@ -655,6 +655,7 @@
       "read": "Csak olvasás",
       "releaseRequest": "Valaki más is szerkesztené ezt a dokumentumot. Befejezi a szerkesztést, hogy ő is elkezdhesse?",
       "resumed": "Ennek a dokumentumnak van befejezetlen szerkesztése, ezért onnan folytatódik. Amit az imént beírt, nem maradt meg.",
+      "resumedBehind": "Ennek a dokumentumnak van befejezetlen szerkesztése, ezért onnan folytatódik. Alapja a(z) {baseVersion}. verzió; a jelenlegi már a(z) {currentVersion}. verzió. Amit az imént beírt, nem maradt meg.",
       "saved": "Mentve",
       "saving": "Mentés…",
       "start": "Közvetlen szerkesztés",

@@ -48,6 +48,7 @@ const {
   RouterContextProvider,
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useComposedRefs } = await import("@stll/ui/effects-refs");
 const { useLayoutSyncEffect } = await import("@stll/ui/effects");
 const { adoptServerIds, resolveDocxSuggestionRequest } =
@@ -986,17 +987,19 @@ const start = async () => {
   const tree = () => (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <RouterContextProvider router={router}>
-          {generation > 0 && (
-            <Page
-              createWords={() => createWordEditor(gates, isStored)}
-              key={generation}
-              ref={(handle: PageHandle | null) => {
-                pageRef.current = handle;
-              }}
-            />
-          )}
-        </RouterContextProvider>
+        <FormattingProvider locale="en" timeZone="UTC">
+          <RouterContextProvider router={router}>
+            {generation > 0 && (
+              <Page
+                createWords={() => createWordEditor(gates, isStored)}
+                key={generation}
+                ref={(handle: PageHandle | null) => {
+                  pageRef.current = handle;
+                }}
+              />
+            )}
+          </RouterContextProvider>
+        </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>
   );

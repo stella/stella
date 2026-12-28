@@ -655,6 +655,7 @@
       "read": "Read only",
       "releaseRequest": "Someone else wants to edit this document. Finish editing so they can start?",
       "resumed": "You have an unfinished edit of this document, so it continues from there. What you typed just now was not kept.",
+      "resumedBehind": "You have an unfinished edit of this document, so it continues from there. It started from version {baseVersion}; version {currentVersion} is now current. What you typed just now was not kept.",
       "saved": "Saved",
       "saving": "Saving…",
       "start": "Edit directly",

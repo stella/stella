@@ -655,6 +655,7 @@
       "read": "Lecture seule",
       "releaseRequest": "Une autre personne souhaite modifier ce document. Voulez-vous terminer pour qu’elle puisse commencer ?",
       "resumed": "Vous avez une modification inachevée de ce document : elle reprend là où vous l’aviez laissée. Ce que vous venez de saisir n’a pas été conservé.",
+      "resumedBehind": "Vous avez une modification inachevée de ce document : elle reprend là où vous l’aviez laissée. Elle part de la version {baseVersion} ; la version actuelle est désormais la {currentVersion}. Ce que vous venez de saisir n’a pas été conservé.",
       "saved": "Enregistré",
       "saving": "Enregistrement…",
       "start": "Modifier directement",
