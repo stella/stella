@@ -5,6 +5,7 @@ import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { createTestClock } from "@stll/test-kit";
 
 import { organization } from "@/api/db/auth-schema";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
@@ -16,6 +17,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockObjectCleanupIntentsForWriter,
   lockOrganizationObjectIntentsForWriter,
+  reserveObjectCleanupIntentsForKey,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { recordOrganizationStorageTeardown } from "@/api/lib/organization-storage-teardown";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -104,6 +106,85 @@ if (!databaseUrl || !enabled) {
             },
           });
         } finally {
+          await deleteOrganizationsForTest(db, [organizationId]);
+        }
+      });
+    });
+
+    test("a file reserved while its matter is being deleted waits, then is refused", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const organizationId = mintAuthProviderId<"organization">();
+        const workspaceId = createSafeId<"workspace">();
+        const reservedFiles = eq(
+          bufferObjectCleanupIntents.organizationId,
+          organizationId,
+        );
+        let reserved: unknown;
+        try {
+          await db.insert(organization).values({
+            id: organizationId,
+            name: "Reservation lock fixture",
+            slug: `reservation-lock-${organizationId}`,
+            createdAt: new Date(clock.now()),
+          });
+          await db.insert(workspaces).values({
+            id: workspaceId,
+            organizationId,
+            name: "Reservation lock fixture",
+            reference: workspaceId,
+          });
+          await withInterleaving({
+            databaseUrl,
+            schedules: [["a.seal", "b.reserve", "a.commit", "b.commit"]],
+            a: {
+              steps: [
+                {
+                  name: "seal",
+                  run: async (tx) =>
+                    await tx
+                      .update(workspaces)
+                      .set({ status: WORKSPACE_STATUS.deleting })
+                      .where(eq(workspaces.id, workspaceId)),
+                },
+              ],
+            },
+            b: {
+              steps: [
+                {
+                  name: "reserve",
+                  run: async (tx) => {
+                    reserved = await reserveObjectCleanupIntentsForKey({
+                      objectKey: `${organizationId}/${workspaceId}/late.docx`,
+                      organizationId,
+                      safeDb: safeDbFromScoped(async (run) => await run(tx)),
+                      workspaceIds: [workspaceId],
+                    });
+                  },
+                },
+              ],
+            },
+            reset: async () => {
+              await db
+                .update(workspaces)
+                .set({ status: WORKSPACE_STATUS.active })
+                .where(eq(workspaces.id, workspaceId));
+            },
+            readState: async () =>
+              await db.$count(bufferObjectCleanupIntents, reservedFiles),
+            invariant: ({ blocked, outcomes, state }) => {
+              expect(blocked).toEqual(["b.reserve"]);
+              expect(outcomes.a).toEqual({ status: "committed" });
+              expect(outcomes.b).toEqual({ status: "committed" });
+              expect(reserved).toMatchObject({
+                status: "error",
+                error: { cause: { message: "Workspace is not active" } },
+              });
+              expect(state).toBe(0);
+            },
+          });
+        } finally {
+          await db.delete(bufferObjectCleanupIntents).where(reservedFiles);
           await deleteOrganizationsForTest(db, [organizationId]);
         }
       });
