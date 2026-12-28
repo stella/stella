@@ -7236,6 +7236,8 @@
   "settings.organization.documentTypes.description": "stella sorts documents into these types, and playbooks apply to them.",
   "settings.organization.documentTypes.empty": "No document types yet",
   "settings.organization.documentTypes.labelAria": "Document type name",
+  "settings.organization.documentTypes.orderChanged": "The list changed. Your move was not saved.",
+  "settings.organization.documentTypes.orderFailed": "Your move was not saved.",
   "settings.organization.documentTypes.reorder": "Reorder document type",
   "settings.organization.documentTypes.title": "Document types",
   "settings.organization.knowhowGroupNameTaken": "A group with this name already exists.",

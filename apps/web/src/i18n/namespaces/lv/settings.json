@@ -1092,6 +1092,8 @@
         "description": "stella sašķiro dokumentus šajos tipos, un pārbaudes ceļveži attiecas uz tiem.",
         "empty": "Dokumentu tipu vēl nav",
         "labelAria": "Dokumenta tipa nosaukums",
+        "orderChanged": "Saraksts ir mainījies. Pārvietošana netika saglabāta.",
+        "orderFailed": "Pārvietošana netika saglabāta.",
         "reorder": "Pārkārtot dokumenta tipu",
         "title": "Dokumentu tipi"
       },

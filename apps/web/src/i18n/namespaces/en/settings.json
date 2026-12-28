@@ -1092,6 +1092,8 @@
         "description": "stella sorts documents into these types, and playbooks apply to them.",
         "empty": "No document types yet",
         "labelAria": "Document type name",
+        "orderChanged": "The list changed. Your move was not saved.",
+        "orderFailed": "Your move was not saved.",
         "reorder": "Reorder document type",
         "title": "Document types"
       },

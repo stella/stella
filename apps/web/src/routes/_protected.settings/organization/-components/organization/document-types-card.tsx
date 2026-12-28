@@ -36,6 +36,7 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isVersionConflict, unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { documentTypesOptions } from "@/lib/knowledge/queries";
 import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
@@ -68,6 +69,59 @@ const inDocumentTypeOrder = <TItem extends { id: SafeId<"documentType"> }>(
       (position.get(left.id) ?? orderedIds.length) -
       (position.get(right.id) ?? orderedIds.length),
   );
+};
+
+type DocumentTypeMove = {
+  observed: SafeId<"documentType">[];
+  queued: boolean;
+  draggedId: SafeId<"documentType">;
+  targetId: SafeId<"documentType">;
+  after: boolean;
+};
+
+// Reapply the insertion beside its target, not a stale index or a failed
+// predecessor's permutation. Membership changes still face the server check.
+const applyDocumentTypeMove = (
+  ids: SafeId<"documentType">[],
+  move: DocumentTypeMove,
+) => {
+  const from = ids.indexOf(move.draggedId);
+  const to = ids.indexOf(move.targetId);
+  // A refused predecessor may already leave the row on the requested side.
+  // Never turn a downward gesture into an upward move, or vice versa.
+  const downward = from < to;
+  if (from === -1 || to === -1 || downward !== move.after) {
+    return ids;
+  }
+  return ids.toSpliced(from, 1).toSpliced(to, 0, move.draggedId);
+};
+
+// Restart from what the person saw when starting a batch or when another
+// order became visible. A background read returning the same list while
+// a save is in flight must not erase that save from the queue's base.
+const createOrderWriter = () => {
+  let confirmed: SafeId<"documentType">[] = [];
+  let lastObserved: string | undefined;
+  return async (move: DocumentTypeMove) => {
+    const observed = move.observed.join(",");
+    if (!move.queued || lastObserved !== observed) {
+      confirmed = move.observed;
+      lastObserved = observed;
+    }
+    const orderedIds = applyDocumentTypeMove(confirmed, move);
+    if (orderedIds === confirmed) {
+      return null;
+    }
+    unwrapApiResponse(
+      await api["document-types"].reorder.post({
+        expectedOrder: confirmed.join(","),
+        orderedIds,
+      }),
+    );
+    const previous = confirmed;
+    confirmed = orderedIds;
+    return { previous, orderedIds };
+  };
 };
 
 export const DocumentTypesCard = () => {
@@ -106,14 +160,27 @@ export const DocumentTypesCard = () => {
     onSuccess: () => setNewLabel(""),
   });
 
+  const revision = () =>
+    queryClient.getQueryState(options.queryKey)?.dataUpdateCount ?? 0;
+  const [writeOrder] = useKeyedState(activeOrganizationId, createOrderWriter);
+  const [moves, setMoves] = useKeyedState<DocumentTypeMove[]>(
+    activeOrganizationId,
+    [],
+  );
+  const settleMove = (move: DocumentTypeMove) =>
+    setMoves((current) => current.filter((entry) => entry !== move));
+  const [confirmedMove, setConfirmedMove] = useKeyedState<{
+    itemId: string;
+  } | null>(activeOrganizationId, null);
   const reorderDocumentTypes = resourceMutation({
     mutation: "reorderDocumentTypes",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async (body: {
-      orderedIds: SafeId<"documentType">[];
-      expectedOrder: string;
-    }) => unwrapApiResponse(await api["document-types"].reorder.post(body)),
+    mutationFn: async (move: DocumentTypeMove) => {
+      const started = revision();
+      const saved = await writeOrder(move);
+      return saved && { ...saved, started };
+    },
   });
   const reorderMutation = useSettingsMutation({
     exceptionScope: {
@@ -122,33 +189,70 @@ export const DocumentTypesCard = () => {
     },
     mutationFn: reorderDocumentTypes,
     saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
-    errorToast: { title: t("errors.actionFailed") },
-    onError: (error) => {
-      if (isVersionConflict(error)) {
-        detached(
-          queryClient.invalidateQueries(options),
-          "document-types.refresh-order",
+    onError: (error, move) => {
+      settleMove(move);
+      if (!isVersionConflict(error)) {
+        notifyUserError(
+          error,
+          t("settings.organization.documentTypes.orderFailed"),
         );
+        return;
       }
-    },
-    // Shown until the refreshed list arrives.
-    onSuccess: (_data, { orderedIds }) => {
-      queryClient.setQueryData(options.queryKey, (current) =>
-        current === undefined
-          ? current
-          : {
-              ...current,
-              items: inDocumentTypeOrder(current.items, orderedIds),
-            },
+      notifyUserProblem(
+        "reported",
+        t("settings.organization.documentTypes.orderChanged"),
       );
+      detached(
+        queryClient.invalidateQueries(options),
+        "document-types.refresh-order",
+      );
+    },
+    onSuccess: (saved, move) => {
+      settleMove(move);
+      if (!saved) {
+        return;
+      }
+      const current = queryClient.getQueryData(options.queryKey);
+      if (!current) {
+        return;
+      }
+      const ids = current.items.map((item) => item.id);
+      if (
+        revision() === saved.started &&
+        ids.join(",") === saved.previous.join(",")
+      ) {
+        queryClient.setQueryData(options.queryKey, {
+          ...current,
+          items: inDocumentTypeOrder(current.items, saved.orderedIds),
+        });
+      } else {
+        // A refresh beat the response. A newly inserted row can coexist
+        // with the saved order, but a different order supersedes it.
+        const existing = new Set(ids);
+        const savedSet = new Set(saved.orderedIds);
+        if (
+          !existing.has(move.draggedId) ||
+          ids.filter((id) => savedSet.has(id)).join(",") !==
+            saved.orderedIds.filter((id) => existing.has(id)).join(",")
+        ) {
+          return;
+        }
+      }
+      setConfirmedMove({ itemId: move.draggedId });
     },
   });
 
-  // The order last submitted shows at once and is what the next move changes.
-  // A refusal leaves the stored order, which shows again.
-  const items = reorderMutation.isPending
-    ? inDocumentTypeOrder(storedItems, reorderMutation.variables.orderedIds)
-    : storedItems;
+  // Replay only unsettled gestures over the saved rows. A refusal removes
+  // its own effect even while a later request is still in flight.
+  const observed = storedItems.map((item) => item.id);
+  let projected = observed;
+  for (const move of moves) {
+    projected = applyDocumentTypeMove(projected, move);
+  }
+  const items =
+    projected === observed
+      ? storedItems
+      : inDocumentTypeOrder(storedItems, projected);
 
   // The screen reader label only names positions confirmed by the server.
   const savedPositions = new Map(
@@ -192,10 +296,15 @@ export const DocumentTypesCard = () => {
     if (from === -1 || to === -1) {
       return;
     }
-    reorderMutation.mutate({
-      expectedOrder: ids.join(","),
-      orderedIds: ids.toSpliced(from, 1).toSpliced(to, 0, draggedId),
-    });
+    const move = {
+      observed,
+      queued: moves.length > 0,
+      draggedId,
+      targetId,
+      after: from < to,
+    };
+    setMoves((current) => [...current, move]);
+    reorderMutation.mutate(move);
   };
 
   const submitNew = async () => {
@@ -253,7 +362,7 @@ export const DocumentTypesCard = () => {
       >
         {items.length > 0 ? (
           <ReorderList
-            pending={reorderMutation.isPending}
+            confirmedMove={confirmedMove}
             itemIds={items.map((item) => item.id)}
             onMove={(from, to) => {
               const source = items.at(from);

@@ -1092,6 +1092,8 @@
         "description": "stella liigitab dokumendid nende liikide järgi ja playbookid rakenduvad neile.",
         "empty": "Dokumenditüüpe veel pole",
         "labelAria": "Dokumendiliigi nimi",
+        "orderChanged": "Loend muutus. Teisaldamist ei salvestatud.",
+        "orderFailed": "Teisaldamist ei salvestatud.",
         "reorder": "Muuda dokumendiliigi järjestust",
         "title": "Dokumendiliigid"
       },

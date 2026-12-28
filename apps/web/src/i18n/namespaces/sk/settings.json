@@ -1092,6 +1092,8 @@
         "description": "stella zaraďuje dokumenty do týchto typov a playbooky sa vzťahujú na ne.",
         "empty": "Zatiaľ žiadne typy dokumentov",
         "labelAria": "Názov typu dokumentu",
+        "orderChanged": "Zoznam sa zmenil. Presunutie sa neuložilo.",
+        "orderFailed": "Presunutie sa neuložilo.",
         "reorder": "Zmeniť poradie typu dokumentu",
         "title": "Typy dokumentov"
       },

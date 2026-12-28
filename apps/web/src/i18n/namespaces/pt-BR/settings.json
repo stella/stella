@@ -1092,6 +1092,8 @@
         "description": "A stella organiza os documentos nesses tipos, e os playbooks se aplicam a eles.",
         "empty": "Ainda não há tipos de documento",
         "labelAria": "Nome do tipo de documento",
+        "orderChanged": "A lista mudou. A mudança de posição não foi salva.",
+        "orderFailed": "A mudança de posição não foi salva.",
         "reorder": "Reordenar tipo de documento",
         "title": "Tipos de documentos"
       },

@@ -108,7 +108,7 @@ test("a press opens the move choices and acts on the selected row only", async (
 for (const pointerType of ["touch", "mouse"]) {
   test(`${
     pointerType
-  } drag crosses multiple rows, cancels cleanly and never opens the menu`, () => {
+  } drag crosses multiple rows, cancels cleanly and closes an open menu`, async () => {
     const { grip, moves, order, view } = renderList();
     const a = grip("A");
     Object.defineProperty(a, "setPointerCapture", { value: () => undefined });
@@ -129,13 +129,16 @@ for (const pointerType of ["touch", "mouse"]) {
     fireEvent.pointerCancel(a, end);
     fireEvent.pointerUp(a, end);
     expect(moves).toEqual([]);
+    fireEvent.click(a);
+    expect(a.getAttribute("aria-expanded")).toBe("true");
     start();
     fireEvent.pointerMove(a, end);
     fireEvent.pointerUp(a, end);
     fireEvent.click(a, { detail: 1 });
+    expect(a.getAttribute("aria-expanded")).toBe("false");
     expect(order()).toEqual(["B", "C", "A"]);
     expect(moves).toEqual([[0, 2]]);
-    expect(view.queryByRole("menu")).toBeNull();
+    await waitFor(() => expect(view.queryByRole("menu") === null).toBe(true));
   });
 }
 
@@ -180,10 +183,14 @@ test("a touch press that shifts slightly still opens the move choices", async ()
 });
 
 test("an unrelated addition never announces a completed move again", () => {
-  const list = (items: string[], pending = false) => (
+  const saved = { itemId: "A" };
+  const list = (
+    items: string[],
+    confirmedMove: { itemId: string } | null = null,
+  ) => (
     <ReorderList
       itemIds={items}
-      pending={pending}
+      confirmedMove={confirmedMove}
       moveUpLabel="Up"
       moveDownLabel="Down"
       onMove={() => undefined}
@@ -197,7 +204,7 @@ test("an unrelated addition never announces a completed move again", () => {
   fireEvent.keyDown(view.getByRole("button", { name: "A" }), {
     key: "ArrowDown",
   });
-  view.rerender(list(["B", "A"], true));
+  view.rerender(list(["B", "A"]));
   expect(view.queryByText("A of 2")).toBeNull();
   view.rerender(list(["A", "B"]));
   expect(view.queryByText("A of 2")).toBeNull();
@@ -207,12 +214,93 @@ test("an unrelated addition never announces a completed move again", () => {
   fireEvent.keyDown(view.getByRole("button", { name: "A" }), {
     key: "ArrowDown",
   });
-  view.rerender(list(["B", "A"]));
+  view.rerender(list(["B", "A"], saved));
   expect(view.getByText("A of 2")).toBeDefined();
-  view.rerender(list(["A"]));
-  view.rerender(list(["B", "A"]));
+  view.rerender(list(["A"], saved));
+  view.rerender(list(["B", "A"], saved));
   expect(view.queryByText("A of 2")).toBeNull();
-  view.rerender(list(["B", "A", "C"]));
+  view.rerender(list(["B", "A", "C"], saved));
   expect(view.queryByText("A of 3")).toBeNull();
   expect(view.queryByText("A of 2")).toBeNull();
+});
+
+test("a second pointer press closes the menu on the grip", async () => {
+  const { grip, view } = renderList();
+  const button = grip("A");
+  const press = () => {
+    const point = {
+      pointerType: "mouse",
+      pointerId: 7,
+      isPrimary: true,
+      button: 0,
+      clientY: 20,
+    };
+    fireEvent.pointerDown(button, point);
+    fireEvent.mouseDown(button);
+    fireEvent.pointerUp(button, point);
+    fireEvent.mouseUp(button);
+    fireEvent.click(button, { detail: 1 });
+  };
+  press();
+  await view.findByRole("menuitem", { name: "Move down" });
+  press();
+  await waitFor(() =>
+    expect(button.getAttribute("aria-expanded")).toBe("false"),
+  );
+});
+
+test("an insertion during a save preserves confirmation even with a later move outstanding", () => {
+  const list = (items: string[], confirmedMove: { itemId: string } | null) => (
+    <ReorderList
+      itemIds={items}
+      confirmedMove={confirmedMove}
+      onMove={() => undefined}
+      moveUpLabel="Up"
+      moveDownLabel="Down"
+    >
+      {items.map((id, index) => (
+        <Row key={id} id={id} index={index} />
+      ))}
+    </ReorderList>
+  );
+  const view = render(list(["A", "B"], null));
+  fireEvent.keyDown(view.getByRole("button", { name: "A" }), {
+    key: "ArrowDown",
+  });
+  view.rerender(list(["B", "A", "C"], null));
+  fireEvent.keyDown(view.getByRole("button", { name: "C" }), {
+    key: "ArrowUp",
+  });
+  expect(view.queryByText("A at 2")).toBeNull();
+  const saved = { itemId: "A" };
+  view.rerender(list(["B", "A", "C"], saved));
+  expect(view.getByText("A at 2")).toBeDefined();
+  expect(view.queryByText("C at 2")).toBeNull();
+});
+
+test("two refused moves returning to the starting position stay silent", () => {
+  const list = (items: string[]) => (
+    <ReorderList
+      itemIds={items}
+      confirmedMove={null}
+      onMove={() => undefined}
+      moveUpLabel="Up"
+      moveDownLabel="Down"
+    >
+      {items.map((id, index) => (
+        <Row key={id} id={id} index={index} />
+      ))}
+    </ReorderList>
+  );
+  const view = render(list(["A", "B"]));
+  fireEvent.keyDown(view.getByRole("button", { name: "A" }), {
+    key: "ArrowDown",
+  });
+  view.rerender(list(["B", "A"]));
+  fireEvent.keyDown(view.getByRole("button", { name: "A" }), {
+    key: "ArrowUp",
+  });
+  view.rerender(list(["A", "B"]));
+  expect(view.queryByText("A at 1")).toBeNull();
+  expect(view.queryByText("A at 2")).toBeNull();
 });

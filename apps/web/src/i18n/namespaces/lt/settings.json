@@ -1092,6 +1092,8 @@
         "description": "stella skirsto dokumentus į šiuos tipus, o peržiūros vadovai taikomi jiems.",
         "empty": "Dokumentų tipų dar nėra",
         "labelAria": "Dokumento tipo pavadinimas",
+        "orderChanged": "Sąrašas pasikeitė. Perkėlimas neišsaugotas.",
+        "orderFailed": "Perkėlimas neišsaugotas.",
         "reorder": "Keisti dokumento tipo eilės tvarką",
         "title": "Dokumentų tipai"
       },

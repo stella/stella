@@ -19,7 +19,7 @@ export const ReorderList = ({
   moveDownLabel,
   disabled,
   disabledReason,
-  pending = false,
+  confirmedMove,
 }: ReorderListProps) => {
   const [rows] = useState(() => new Map<string, RowRef>());
   // A move belongs only to the same set of rows, even across a single-item state.
@@ -35,7 +35,7 @@ export const ReorderList = ({
       moveDownLabel,
       disabled,
       disabledReason,
-      pending,
+      confirmedMove,
       rows,
       request,
       setRequest,
@@ -47,7 +47,7 @@ export const ReorderList = ({
       moveDownLabel,
       disabled,
       disabledReason,
-      pending,
+      confirmedMove,
       rows,
       request,
       setRequest,
@@ -77,8 +77,9 @@ type Order = {
   moveDownLabel: string;
   disabled?: boolean | undefined;
   disabledReason?: string | undefined;
-  /** Optimistic orders follow focus immediately but await confirmation for speech. */
-  pending?: boolean;
+  /** Omit for local moves. For persisted moves start at null, then supply
+   * a new object for each successful save and its confirmed position label. */
+  confirmedMove?: { itemId: string } | null | undefined;
 };
 type ReorderListProps = Order & { children: ReactNode };
 type ReorderHandleProps = {
@@ -112,7 +113,7 @@ const Handle = ({
   const requested = order.request?.itemId === itemId ? order.request : null;
   const announcement = useRef<HTMLSpanElement>(null);
   const focused = useRef<MoveRequest | null>(null);
-  const awaiting = useRef<MoveRequest | null>(null);
+  const lastConfirmation = useRef(order.confirmedMove);
   const handled = useRef<MoveRequest | null>(null);
   const revision = JSON.stringify(itemIds);
   useLayoutSyncEffect(() => {
@@ -129,13 +130,17 @@ const Handle = ({
     if (!live || !target) {
       return;
     }
-    if (order.pending) {
-      awaiting.current = requested;
-      live.textContent = "";
-    } else if (requested?.to !== index) {
-      if (awaiting.current === requested) {
-        handled.current = requested;
+    const confirmation = order.confirmedMove;
+    if (confirmation !== undefined) {
+      if (confirmation !== lastConfirmation.current) {
+        live.textContent = confirmation?.itemId === itemId ? positionLabel : "";
+        lastConfirmation.current = confirmation;
+      } else if (live.textContent !== positionLabel) {
+        live.textContent = "";
       }
+      return;
+    }
+    if (requested?.to !== index) {
       live.textContent = "";
     } else if (handled.current !== requested) {
       handled.current = requested;
@@ -143,7 +148,7 @@ const Handle = ({
     } else if (live.textContent !== positionLabel) {
       live.textContent = "";
     }
-  }, [index, requested, positionLabel, order.pending]);
+  }, [index, requested, positionLabel, order.confirmedMove, itemId]);
   useLayoutSyncEffect(() => {
     const target = button.current;
     if (!target || requested?.to !== index || focused.current === requested) {
@@ -196,6 +201,9 @@ const Handle = ({
       Math.abs(event.clientY - current.origin) < threshold
     ) {
       return;
+    }
+    if (!current.active) {
+      setOpen(false);
     }
     current.active = true;
     suppressClick.current = true;
@@ -268,7 +276,24 @@ const Handle = ({
         <GripVerticalIcon />
       </Button>
       <span ref={announcement} aria-live="polite" className="sr-only" />
-      <Menu open={open && !disabled} onOpenChange={setOpen}>
+      <Menu
+        modal={false}
+        open={open && !disabled}
+        onOpenChange={(next, details) => {
+          // The grip toggles on click. Its pointer-down must not close the menu
+          // earlier in the very same press.
+          const target = details.event.target;
+          if (
+            details.reason === "outside-press" &&
+            target instanceof Node &&
+            button.current?.contains(target)
+          ) {
+            details.cancel();
+            return;
+          }
+          setOpen(next);
+        }}
+      >
         <MenuAnchor />
         <MenuPopup anchor={rowRef} align="start" finalFocus={button}>
           <MenuItem disabled={index === 0} onClick={() => move(index - 1)}>

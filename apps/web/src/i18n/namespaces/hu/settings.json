@@ -1092,6 +1092,8 @@
         "description": "A stella ezekbe a típusokba sorolja a dokumentumokat, és a playbookok ezekre vonatkoznak.",
         "empty": "Még nincsenek dokumentumtípusok",
         "labelAria": "Dokumentumtípus neve",
+        "orderChanged": "A lista megváltozott. Az áthelyezést nem sikerült menteni.",
+        "orderFailed": "Az áthelyezést nem sikerült menteni.",
         "reorder": "Dokumentumtípus átrendezése",
         "title": "Dokumentumtípusok"
       },
