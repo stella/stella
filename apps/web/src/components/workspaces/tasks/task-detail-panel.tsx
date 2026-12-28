@@ -826,7 +826,7 @@ const TaskDetailPanelContent = ({
         <div className="px-4 pt-3 pb-2">
           {editable ? (
             <TaskNameField
-              autoEdit={isNewTask}
+              autoEdit={isNewTask || (!!task.parentId && !task.name.trim())}
               name={task.name}
               updatedAt={task.updatedAt ?? task.createdAt}
               onRename={handleRename}
@@ -977,7 +977,9 @@ const TaskDetailPanelContent = ({
                 <time className="text-sm">
                   {format.dateTime(
                     new Date(task.updatedAt ?? task.createdAt).getTime(),
-                    { dateStyle: "medium" },
+                    {
+                      dateStyle: "medium",
+                    },
                   )}
                 </time>
               </MetadataRow>

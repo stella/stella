@@ -116,7 +116,7 @@ const signedInClient = (timeZone = "UTC") => {
   return client;
 };
 
-const renderPanel = (client: InstanceType<typeof QueryClient>) =>
+const renderPanel = (client: InstanceType<typeof QueryClient>, taskId = TASK) =>
   render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -133,7 +133,7 @@ const renderPanel = (client: InstanceType<typeof QueryClient>) =>
               wordEditShortcut: null,
             }}
           >
-            <TaskDetailPanel taskId={TASK} workspaceId={WORKSPACE} />
+            <TaskDetailPanel taskId={taskId} workspaceId={WORKSPACE} />
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -752,4 +752,61 @@ test("returning to the parent waits for its pending subtask creation", async () 
   reply.resolve(Response.json({ entityId: OTHER_TASK }));
   await waitFor(() => expect(client.isMutating()).toBe(0));
   expect(writes).toBe(1);
+});
+
+test("renaming an untitled child opens the name without assigning it", async () => {
+  const { useInspectorTabsStore } =
+    await import("@/components/inspector/inspector-tabs-store");
+  const child = {
+    ...taskIn(OTHER_TASK, "open"),
+    name: "",
+    parentId: TASK,
+    readOnly: false,
+  };
+  const writes: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (request.method !== "GET") {
+        writes.push(pathname);
+      }
+      if (pathname === `/v1/tasks/${WORKSPACE}/${TASK}`) {
+        return Response.json({ ...taskIn(TASK, "open"), children: [child] });
+      }
+      if (pathname === `/v1/tasks/${WORKSPACE}/${OTHER_TASK}`) {
+        return Response.json(child);
+      }
+      return await new Promise<Response>(() => {});
+    },
+    { preconnect: () => undefined },
+  );
+  const client = signedInClient();
+  const parent = renderPanel(client);
+  const subtasks = await screen.findByRole("button", {
+    name: `${messages.tasks.subtasks} (1)`,
+  });
+  await act(async () => {
+    fireEvent.click(subtasks);
+  });
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.rename }),
+    );
+  });
+  parent.unmount();
+  try {
+    expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+      expect.objectContaining({ id: OTHER_TASK, isNew: false }),
+    );
+    renderPanel(client, OTHER_TASK);
+    const input = await screen.findByRole("textbox", {
+      name: messages.common.name,
+    });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(writes).toEqual([]);
+  } finally {
+    cleanup();
+    useInspectorTabsStore.getState().closeTab(OTHER_TASK);
+  }
 });

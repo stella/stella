@@ -40,9 +40,7 @@ export const SubtasksSection = ({
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() =>
-                  openTask({ workspaceId, taskId: sub.id, isNew: true })
-                }
+                onClick={() => openTask({ workspaceId, taskId: sub.id })}
               >
                 {t("rename")}
               </Button>
