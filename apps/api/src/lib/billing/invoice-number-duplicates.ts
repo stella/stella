@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 import type { OnlineRepair } from "@/api/db/online-migration-connection";
 import { INVOICE_STATUS } from "@/api/db/schema";
 import {
@@ -18,6 +20,8 @@ import {
  */
 
 const REPAIR_NAME = "invoice-number-duplicates";
+const CANDIDATES_PER_READ = 500;
+const candidateRows = v.array(v.object({ id: v.pipe(v.string(), v.uuid()) }));
 
 const issued = (alias: "e" | "i") =>
   `${alias}.invoice_number IS NOT NULL AND ${alias}.seller_profile_id IS NOT NULL AND (${alias}.status <> '${INVOICE_STATUS.DRAFT}' OR ${alias}.finalized_at IS NOT NULL)`;
@@ -48,22 +52,40 @@ export const INVOICE_NUMBER_DUPLICATE_REPAIR = {
   ),
   repair: async (connection) => {
     let marked = 0;
-    const outcome = await untilEmpty(
-      async () =>
-        await lockedBackfillBatch(connection, {
-          predicate: UNMARKED_DUPLICATE,
-          repair: async (lockedIds) => {
-            const rows = await connection.query(
-              `UPDATE public.invoices i SET number_duplicate = true
-               WHERE i.id = ANY(string_to_array($1, ',')::uuid[])
-                 AND ${UNMARKED_DUPLICATE}
-               RETURNING i.id`,
-              [lockedIds],
-            );
-            marked += rows.length;
-          },
-        }),
-    );
+    const markOne = async (id: string) =>
+      await lockedBackfillBatch(connection, {
+        predicate: `i.id = '${id}'::uuid AND ${UNMARKED_DUPLICATE}`,
+        repair: async (lockedId) => {
+          const rows = await connection.query(
+            `UPDATE public.invoices i SET number_duplicate = true
+             WHERE i.id = $1::uuid AND ${UNMARKED_DUPLICATE}
+             RETURNING i.id`,
+            [lockedId],
+          );
+          marked += rows.length;
+        },
+      });
+    let candidates: { id: string }[] = [];
+    // One invoice per transaction. A credit note is locked before its original
+    // elsewhere; holding one row at a time, the repair cannot wait for the one
+    // while it holds the other.
+    const outcome = await untilEmpty(async () => {
+      if (candidates.length === 0) {
+        candidates = v.parse(
+          candidateRows,
+          await connection.query(
+            `SELECT i.id FROM public.invoices i WHERE ${UNMARKED_DUPLICATE} LIMIT $1`,
+            [CANDIDATES_PER_READ],
+          ),
+        );
+      }
+      const next = candidates.pop();
+      if (next === undefined) {
+        return [];
+      }
+      await markOne(next.id);
+      return [next];
+    });
     // The migrate task's log is its stderr. The count alone: no number,
     // invoice or organization.
     process.stderr.write(

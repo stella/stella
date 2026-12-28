@@ -23,6 +23,7 @@ import { toNumberPatternScopeKey } from "@/api/lib/billing/number-pattern";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockNumberSeriesCounter } from "@/api/lib/db/aggregate-lock";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 export const numberSeriesExhausted = () =>
@@ -85,19 +86,24 @@ const firstFreeNumber = async (
             documentType: series.documentType,
             numbers,
           });
-    const given = await tx
-      .select({ number: numberSeriesAllocations.number })
-      .from(numberSeriesAllocations)
-      .where(
-        and(
-          eq(numberSeriesAllocations.organizationId, series.organizationId),
-          eq(numberSeriesAllocations.documentType, series.documentType),
-          eq(numberSeriesAllocations.seriesId, series.id),
-          inArray(numberSeriesAllocations.number, numbers),
+    const given = await readBounded(
+      tx
+        .select({ number: numberSeriesAllocations.number })
+        .from(numberSeriesAllocations)
+        .where(
+          and(
+            eq(numberSeriesAllocations.organizationId, series.organizationId),
+            eq(numberSeriesAllocations.documentType, series.documentType),
+            eq(numberSeriesAllocations.seriesId, series.id),
+            inArray(numberSeriesAllocations.number, numbers),
+          ),
         ),
-      )
-      .limit(STEP_OVER_BLOCK);
-    const bySeries = new Set(given.map(({ number }) => number));
+      STEP_OVER_BLOCK,
+    );
+    if (given.type === "overflow") {
+      return panic("A series gave one number twice");
+    }
+    const bySeries = new Set(given.rows.map(({ number }) => number));
     const free = block.find(
       ({ number }) => !onInvoices.has(number) && !bySeries.has(number),
     );

@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import type { ReservedSQL, SQL } from "bun";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
@@ -38,6 +39,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 // timeout: each scenario seeds an organization, and one of them a thousand
 // invoices, against the real engine
@@ -293,7 +295,16 @@ if (!databaseUrl || !runPostgres) {
       );
     const refusal = (code: string) => ({ code: 409, response: { code } });
 
-    const runRepair = async () =>
+    const pidOf = async (sql: SQL | ReservedSQL) =>
+      (await sql<{ pid: number }[]>`select pg_backend_pid() as pid`).at(0)
+        ?.pid ?? panic("The session has no process id");
+    type RepairSession = {
+      connection: Parameters<typeof INVOICE_NUMBER_DUPLICATE_REPAIR.repair>[0];
+      pid: number;
+    };
+    const withRepairSession = async <T>(
+      use: (session: RepairSession) => Promise<T>,
+    ) =>
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const session = await openClient().sql.reserve();
         try {
@@ -308,13 +319,143 @@ if (!databaseUrl || !runPostgres) {
             ) => {
               await session.unsafe(statement, [...parameters]);
             },
-            release: () => session.release(),
+            release: async () => {
+              await session.release();
+            },
           };
-          return await INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection);
+          return await use({ connection, pid: await pidOf(session) });
         } finally {
           await session.release();
         }
       });
+    const runRepair = async () =>
+      await withRepairSession(
+        async ({ connection }) =>
+          await INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection),
+      );
+    const readCompletion = async () =>
+      await withRepairSession(
+        async ({ connection }) =>
+          await INVOICE_NUMBER_DUPLICATE_REPAIR.readCompletion(connection),
+      );
+
+    test("an issue waits for another one under its seller, and then sees its number", async () => {
+      const firm = await seedFirm();
+      const { secondMatter } = firm;
+      const first = await seedInvoice(firm, { number: "WAIT-1" });
+      const second = await seedInvoice(firm, {
+        number: "wait-1",
+        matter: secondMatter,
+      });
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().sql;
+        const holder = openClient();
+        const issuer = openClient();
+        const pair = {
+          waitingPid: await pidOf(issuer.sql),
+          holdingPid: await pidOf(holder.sql),
+        };
+        const pending: ReturnType<typeof transition>[] = [];
+        try {
+          await createScopedDb(
+            markRlsDatabase(holder.db),
+            [firm.matter],
+            firm.orgId,
+            firm.userId,
+          )(async (tx) => {
+            // A shared lock: an issue that only shared the seller would pass.
+            const held = await tx
+              .select({ id: sellerProfiles.id })
+              .from(sellerProfiles)
+              .where(eq(sellerProfiles.id, firm.seller))
+              .for("share");
+            expect(held).toHaveLength(1);
+            pending.push(
+              transition(firm, second, {
+                connection: issuer.db,
+                matter: secondMatter,
+              }),
+            );
+            await waitForBlockedPid(observer, pair);
+            await tx
+              .update(invoices)
+              .set({
+                status: INVOICE_STATUS.FINALIZED,
+                finalizedAt: new Date("2026-10-01T10:00:00Z"),
+              })
+              .where(eq(invoices.id, first));
+          });
+          expect(await Promise.all(pending)).toMatchObject([
+            refusal("invoice_number_taken"),
+          ]);
+        } finally {
+          await Promise.allSettled(pending);
+        }
+      });
+      expect(await stored(second)).toMatchObject({
+        status: INVOICE_STATUS.DRAFT,
+      });
+    });
+
+    test("the repair never holds an invoice while it waits for its credit note", async () => {
+      const firm = await seedFirm();
+      const day = (date: number) => new Date(Date.UTC(2026, 8, date));
+      const earlierOriginal = await seedInvoice(firm, {
+        number: "O1",
+        matter: firm.secondMatter,
+        issuedAt: day(1),
+      });
+      await db.insert(invoices).values({
+        ...invoiceRow(firm, {
+          number: "C1",
+          documentType: "credit_note",
+          matter: firm.secondMatter,
+          issuedAt: day(1),
+        }),
+        originalInvoiceId: earlierOriginal,
+      });
+      const original = invoiceRow(firm, { number: "O1", issuedAt: day(2) });
+      const creditNote = {
+        ...invoiceRow(firm, {
+          number: "C1",
+          documentType: "credit_note",
+          issuedAt: day(2),
+        }),
+        originalInvoiceId: original.id,
+      };
+      await db.insert(invoices).values(original);
+      await db.insert(invoices).values(creditNote);
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().sql;
+        const holder = openClient();
+        const holdingPid = await pidOf(holder.sql);
+        await withRepairSession(async ({ connection, pid: waitingPid }) => {
+          const pending: Promise<unknown>[] = [];
+          try {
+            await holder.db.transaction(async (tx) => {
+              const row = (id: SafeId<"invoice">) =>
+                tx
+                  .select({ id: invoices.id })
+                  .from(invoices)
+                  .where(eq(invoices.id, id));
+              // The order of an operation on a credit note.
+              await row(creditNote.id).for("update");
+              pending.push(INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection));
+              await waitForBlockedPid(observer, { waitingPid, holdingPid });
+              expect(
+                await row(original.id).for("update", { noWait: true }),
+              ).toHaveLength(1);
+            });
+            expect(await Promise.all(pending)).toEqual([{ type: "complete" }]);
+          } finally {
+            await Promise.allSettled(pending);
+          }
+        });
+      });
+      expect(
+        await Promise.all([original.id, creditNote.id].map(stored)),
+      ).toMatchObject([{ numberDuplicate: true }, { numberDuplicate: true }]);
+    });
 
     test("one number typed in two matters is issued once, however close the two issues are", async () => {
       const firm = await seedFirm();
@@ -349,7 +490,7 @@ if (!databaseUrl || !runPostgres) {
       });
     });
 
-    test("two credit notes of one invoice and its replacement are issued at once without waiting for each other", async () => {
+    test("two credit notes of one invoice and its replacement are issued at once without a deadlock", async () => {
       const firm = await seedFirm();
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const sessions = [openClient().db, openClient().db, openClient().db];
@@ -593,7 +734,7 @@ if (!databaseUrl || !runPostgres) {
           issuedAt: day(2),
         }),
       ];
-      const draft = await seedInvoice(firm, { number: "R-1" });
+      const draft = await seedInvoice(firm, { number: "R1" });
       const elsewhere = await seedInvoice(firm, {
         number: "r1",
         seller: firm.otherSeller,
@@ -612,10 +753,23 @@ if (!databaseUrl || !runPostgres) {
       );
       // Completion reads the rows: a duplicate an earlier release issues
       // between two runs is marked by the next.
+      expect((await readCompletion()).type).toBe("complete");
       const late = await seedInvoice(firm, { number: "R 1", issuedAt: day(5) });
+      expect((await readCompletion()).type).toBe("incomplete");
       expect((await runRepair()).type).toBe("complete");
+      expect((await readCompletion()).type).toBe("complete");
       expect(await stored(late)).toMatchObject({ numberDuplicate: true });
       expect(await read()).toEqual(marked);
+      // A marked invoice goes back to draft and is issued again as before.
+      expect(
+        await transition(firm, late, { action: "revert_to_draft" }),
+      ).toEqual({ id: late });
+      expect(await transition(firm, late)).toEqual({ id: late });
+      expect(await stored(late)).toMatchObject({
+        invoiceNumber: "R 1",
+        numberDuplicate: true,
+        status: INVOICE_STATUS.FINALIZED,
+      });
       // A marked invoice still holds its number once the earliest is gone.
       await db.delete(invoices).where(eq(invoices.id, first));
       expect((await runRepair()).type).toBe("complete");
