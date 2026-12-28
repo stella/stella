@@ -925,10 +925,14 @@ export class ChatSendLifecycle {
           }),
       cause: error,
     });
-    if (
-      this.claimedTurn.status === "preflight" &&
-      !(await this.restorePreExecutionCheckpoint())
-    ) {
+    if (this.claimedTurn.status !== "preflight") {
+      return Result.err(refusal);
+    }
+    const restored = await this.restorePreExecutionCheckpoint();
+    if (restored === "chat-gone") {
+      return Result.err(chatThreadNotFound());
+    }
+    if (restored === "not-restorable") {
       const settled = await this.refuseCurrentTurn(refusal);
       if (Result.isError(settled)) {
         return settled;
@@ -950,18 +954,25 @@ export class ChatSendLifecycle {
     return error.loss;
   }
 
-  private async restorePreExecutionCheckpoint(): Promise<boolean> {
+  /**
+   * Put a continuation that lost its admission back to the wait on the member
+   * it answered, and say what became of the turn; `not-restorable` for any
+   * other turn, which is still to be settled.
+   */
+  private async restorePreExecutionCheckpoint(): Promise<
+    Exclude<FailedPreflightEnd, "stored"> | "not-restorable"
+  > {
     if (
       (this.claimedTurn.status !== "preflight" &&
         this.claimedTurn.status !== "failure-pending") ||
       !this.admission?.signal.aborted ||
       this.checkpoint === undefined
     ) {
-      return false;
+      return "not-restorable";
     }
     const interaction = memberWaitsOf(this.checkpoint).at(0);
     if (interaction === undefined) {
-      return false;
+      return "not-restorable";
     }
     // No tools have executed before handoff. Restore only this original
     // awaiting snapshot, through the same execution fence as normal settlement.
@@ -983,16 +994,20 @@ export class ChatSendLifecycle {
     );
     if (Result.isOk(restored)) {
       this.claimedTurn = { status: "unclaimed" };
-    } else if (this.releaseLostTurn(restored.error) === undefined) {
-      observeFailure(restored.error, {
-        sink: CHECKPOINT_RESTORATION_FAILED,
-        ctx: {
-          source: "chat-admission-checkpoint-restoration",
-          threadId: this.options.threadId,
-        },
-      });
+      return "awaiting-user";
     }
-    return true;
+    const loss = this.releaseLostTurn(restored.error);
+    if (loss !== undefined) {
+      return loss;
+    }
+    observeFailure(restored.error, {
+      sink: CHECKPOINT_RESTORATION_FAILED,
+      ctx: {
+        source: "chat-admission-checkpoint-restoration",
+        threadId: this.options.threadId,
+      },
+    });
+    return "pending";
   }
 
   /**
@@ -1046,8 +1061,9 @@ export class ChatSendLifecycle {
     if (this.claimedTurn.status !== "preflight") {
       panic("Cannot fail a chat turn this send does not hold");
     }
-    if (await this.restorePreExecutionCheckpoint()) {
-      return "awaiting-user";
+    const restored = await this.restorePreExecutionCheckpoint();
+    if (restored !== "not-restorable") {
+      return restored;
     }
     const failureResult = await persistFailedChatTurn({
       code,
@@ -1129,17 +1145,20 @@ export class ChatSendLifecycle {
       workspaceId: this.options.workspaceId,
       flushSearchRepairs: this.options.flushSearchRepairs,
     });
-    if (
-      Result.isError(settled) &&
-      this.releaseLostTurn(settled.error) === undefined
-    ) {
-      return Result.err(
-        new HandlerError({
-          status: 500,
-          message: "Failed to store the refused chat turn",
-          cause: settled.error,
-        }),
-      );
+    if (Result.isError(settled)) {
+      const loss = this.releaseLostTurn(settled.error);
+      if (loss === "chat-gone") {
+        return Result.err(chatThreadNotFound());
+      }
+      if (loss === undefined) {
+        return Result.err(
+          new HandlerError({
+            status: 500,
+            message: "Failed to store the refused chat turn",
+            cause: settled.error,
+          }),
+        );
+      }
     }
     this.claimedTurn = { status: "unclaimed" };
     return Result.ok(undefined);
@@ -1174,7 +1193,7 @@ export class ChatSendLifecycle {
     if (this.claimedTurn.status !== "preflight") {
       return panic("Cannot interrupt a chat turn this send does not hold");
     }
-    if (await this.restorePreExecutionCheckpoint()) {
+    if ((await this.restorePreExecutionCheckpoint()) !== "not-restorable") {
       return Result.ok(undefined);
     }
     const settlementResult = await persistInterruptedChatTurn({
@@ -1191,13 +1210,17 @@ export class ChatSendLifecycle {
     if (Result.isOk(settlementResult)) {
       this.countPreflightSettlement("interrupted", null, settlementResult);
       this.claimedTurn = { status: "unclaimed" };
-    } else if (this.releaseLostTurn(settlementResult.error) !== undefined) {
       return Result.ok(undefined);
     }
-    // The request answers a settlement refusal as the unhandled failure it
-    // reached the handler as before the refusal was typed.
-    return settlementResult.mapError((error) =>
-      ChatTurnNotOwnedError.is(error) || ChatTurnStopRequestedError.is(error)
+    const { error } = settlementResult;
+    if (ChatTurnNotOwnedError.is(error)) {
+      this.releaseLostTurn(error);
+      return Result.ok(undefined);
+    }
+    // The request answers a refused stop as the unhandled failure it reached
+    // the handler as before the refusal was typed.
+    return Result.err(
+      ChatTurnStopRequestedError.is(error)
         ? new UnhandledException({ cause: error })
         : error,
     );
@@ -1208,7 +1231,7 @@ export class ChatSendLifecycle {
       const failureToPersist = await (async () => {
         // Admission can be lost while a failed settlement write is in flight.
         // Its original pending interaction still owns the turn in that case.
-        if (await this.restorePreExecutionCheckpoint()) {
+        if ((await this.restorePreExecutionCheckpoint()) !== "not-restorable") {
           return undefined;
         }
         switch (this.claimedTurn.status) {

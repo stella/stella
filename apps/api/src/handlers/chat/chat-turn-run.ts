@@ -786,11 +786,7 @@ export class ChatTurnRun {
     }
     return await ResumedAnswers.restoreAwaitingCheckpoint(
       continuation.answers,
-      {
-        checkpoint,
-        interaction,
-        owner,
-      },
+      { checkpoint, interaction, owner },
     );
   }
 
@@ -1309,10 +1305,7 @@ export class ChatTurnRun {
           async () =>
             await (this.options.waitForUpstream ?? withTimeout)(
               async () => await upstreamClosed,
-              {
-                label: "chat-upstream-finalization",
-                timeoutMs,
-              },
+              { label: "chat-upstream-finalization", timeoutMs },
             ),
         );
         if (Result.isError(closed)) {

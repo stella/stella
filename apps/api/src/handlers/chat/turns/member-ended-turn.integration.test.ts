@@ -1,24 +1,36 @@
 import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
+import {
+  chatMessages,
+  chatQueuedMessages,
+  chatThreads,
+  chatTurns,
+  usageEvents,
+  workspaceMembers,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { enqueueChatMessageOnTx } from "@/api/handlers/chat/queue/chat-queue-store";
 import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
 import deleteThread from "@/api/handlers/chat/threads/delete";
 import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readDrainableChatQueueHeadOnTx } from "@/api/lib/db/chat-queue-gate";
 import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import {
+  APPROVAL_TOOL_NAME,
+  approvalToolArguments,
   type ChatHarness,
   createApprovalHarness,
+  pendingApprovalCallOf,
   PLAIN_TOOL_ARGUMENTS,
   PLAIN_TOOL_NAME,
 } from "@/api/tests/helpers/chat-approval-harness";
@@ -32,7 +44,10 @@ import {
   installRecordingAnalytics,
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -97,9 +112,48 @@ const storedOf = async (threadId: SafeId<"chatThread">) => ({
     .select({ status: chatTurns.status })
     .from(chatTurns)
     .where(eq(chatTurns.threadId, threadId)),
+  queued: await testDb
+    .select({ id: chatQueuedMessages.id })
+    .from(chatQueuedMessages)
+    .where(eq(chatQueuedMessages.threadId, threadId)),
 });
 
-const NOTHING_STORED = { threads: [], messages: [], turns: [] };
+const NOTHING_STORED = { threads: [], messages: [], turns: [], queued: [] };
+
+/** The member's chat model calls in the usage ledger. */
+const chatUsage = async () =>
+  await testDb
+    .select({ id: usageEvents.id })
+    .from(usageEvents)
+    .where(
+      and(
+        eq(usageEvents.userId, ids.userA1),
+        eq(usageEvents.actionType, "chat"),
+      ),
+    );
+
+const queueNextMessage = async (threadId: SafeId<"chatThread">) => {
+  const id = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+  const queued = await testDb.transaction(
+    async (tx) =>
+      await enqueueChatMessageOnTx({
+        id,
+        send: {
+          message: {
+            id,
+            parts: [{ content: "And the annex", type: "text" }],
+            role: "user",
+          },
+          sendMode: CHAT_SEND_MODE.rawOverride,
+        },
+        senderUserId: ids.userA1,
+        threadId,
+        tx: testTransaction(tx),
+        uploadedFileIds: [],
+      }),
+  );
+  return queued.type;
+};
 
 /** Where the turn is when `act` happens. */
 const TURN_PHASES = [
@@ -113,6 +167,12 @@ const TURN_PHASES = [
   "answering",
   /** The answer is complete and about to be stored. */
   "answer complete",
+  /** The turn waits for the member to approve a call; nothing runs. */
+  "approval waiting",
+  /** The member approved the call; the run that continues has not started. */
+  "approval preparing",
+  /** The provider goes on writing after the approved call. */
+  "approval answered",
 ] as const;
 type TurnPhase = (typeof TURN_PHASES)[number];
 
@@ -120,6 +180,8 @@ type RunTurnOptions = {
   act: (threadId: SafeId<"chatThread">, harness: ChatHarness) => Promise<void>;
   /** What the turn stores its rows through. */
   database?: TestDatabase;
+  /** The request that answers the approval loses its admission. */
+  losesAdmission?: boolean;
   phase: TurnPhase;
   text: string;
 };
@@ -128,6 +190,7 @@ type RunTurnOptions = {
 const runTurn = async ({
   act,
   database = testDb,
+  losesAdmission = false,
   phase,
   text,
 }: RunTurnOptions) => {
@@ -143,10 +206,11 @@ const runTurn = async ({
       await acted.promise;
     }
   };
+  let approved = false;
   const harness = createApprovalHarness({
     beforeTurnSettles: async () => await actIn("answer complete"),
     compactMessages: async (options) => {
-      await actIn("preparing");
+      await actIn(approved ? "approval preparing" : "preparing");
       return await compactMessagesForContext(options);
     },
     ids,
@@ -164,6 +228,16 @@ const runTurn = async ({
       },
     ],
     type: "step",
+  } as const;
+  const askApproval = {
+    ...openCall,
+    toolCalls: [
+      {
+        arguments: approvalToolArguments("NDA"),
+        toolCallId: "call-approval",
+        toolName: APPROVAL_TOOL_NAME,
+      },
+    ],
   } as const;
   switch (phase) {
     case "preparing":
@@ -198,31 +272,100 @@ const runTurn = async ({
     case "answer complete":
       harness.script(threadId, [{ finishReason: "stop", text, type: "text" }]);
       break;
+    case "approval waiting":
+    case "approval preparing":
+      harness.script(threadId, [askApproval]);
+      break;
+    case "approval answered":
+      harness.script(
+        threadId,
+        [askApproval],
+        [
+          {
+            ...openCall,
+            pause: {
+              at: "before-tool-end",
+              wait: async () => await actIn("approval answered"),
+            },
+          },
+          { finishReason: "stop", text: "Done.", type: "text" },
+        ],
+      );
+      break;
     default:
       phase satisfies never;
       panic("Unhandled turn phase");
   }
   const stalled = model.stalled(threadId);
+  const usedBefore = new Set((await chatUsage()).map(({ id }) => id));
+  // Only an anonymized send compacts before its run starts.
+  const sendMode =
+    phase === "preparing" || phase === "approval preparing"
+      ? CHAT_SEND_MODE.anonymized
+      : undefined;
+  const deliver = async (ctx: ReturnType<ChatHarness["sendContext"]>) => {
+    const answer = await harness.sendUnchecked(ctx);
+    return answer instanceof Response ? await answer.text() : answer;
+  };
   try {
-    const sent = harness.sendUnchecked(
+    const runId = `run-${Bun.randomUUIDv7()}`;
+    const asked = deliver(
       harness.sendContext({
         message: {
           id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
           parts: [{ content: "Review the lease", type: "text" }],
           role: "user",
         },
-        runId: `run-${Bun.randomUUIDv7()}`,
-        // Only an anonymized send compacts before its run starts.
-        ...(phase === "preparing"
-          ? { sendMode: CHAT_SEND_MODE.anonymized }
-          : {}),
+        runId,
+        sendMode,
         threadId,
       }),
     );
-    const delivered = sent.then(async (answer) =>
-      answer instanceof Response ? await answer.text() : answer,
-    );
-    await (phase === "before output" ? stalled : reached.promise);
+    const approve = async () => {
+      await asked;
+      await harness.awaitSettledTurns(threadId);
+      const { id, parts } = await harness.lastAssistant(threadId);
+      approved = true;
+      if (losesAdmission) {
+        harness.loseNextAdmission(threadId, "preparing");
+      }
+      return {
+        delivered: deliver(
+          harness.approveContext({
+            call: pendingApprovalCallOf(parts),
+            interruptedRunId: runId,
+            messageId: id,
+            parts,
+            sendMode,
+            threadId,
+          }),
+        ),
+      };
+    };
+    let delivered = asked;
+    switch (phase) {
+      case "before output":
+        await stalled;
+        break;
+      case "approval waiting":
+        await asked;
+        await harness.awaitSettledTurns(threadId);
+        break;
+      case "approval preparing":
+      case "approval answered":
+        ({ delivered } = await approve());
+        await reached.promise;
+        break;
+      case "preparing":
+      case "tool call open":
+      case "answering":
+      case "answer complete":
+        await reached.promise;
+        break;
+      default:
+        phase satisfies never;
+        panic("Unhandled turn phase");
+    }
     await act(threadId, harness);
     acted.resolve(undefined);
     const answer = await delivered;
@@ -237,6 +380,7 @@ const runTurn = async ({
         ({ event }) => event === SERVER_ANALYTICS_EVENTS.aiGeneration,
       ).length,
       threadId,
+      usage: (await chatUsage()).filter(({ id }) => !usedBefore.has(id)),
     };
   } finally {
     acted.resolve(undefined);
@@ -265,15 +409,40 @@ const WROTE_TEXT = {
   "tool call open": true,
   answering: true,
   "answer complete": true,
+  "approval waiting": true,
+  "approval preparing": true,
+  "approval answered": true,
 } as const satisfies Record<TurnPhase, boolean>;
+
+/**
+ * The model calls whose use the provider had reported by the end of `phase`.
+ * It reports a call's use as the call ends, so a call cut before that reports
+ * none, however its turn ended.
+ */
+const REPORTED_CALLS = {
+  preparing: 0,
+  "before output": 0,
+  "tool call open": 0,
+  answering: 0,
+  "answer complete": 1,
+  "approval waiting": 1,
+  "approval preparing": 1,
+  "approval answered": 1,
+} as const satisfies Record<TurnPhase, number>;
+
+const NOT_FOUND = {
+  code: 404,
+  response: { code: CHAT_THREAD_NOT_FOUND_ERROR_CODE },
+};
 
 describe("deleting a chat while its turn runs", () => {
   test.each(CASES)(
     "ends the run and stores nothing: $phase, showing $shows",
     async ({ phase, textOf }) => {
       const deletions: unknown[] = [];
-      const { answer, defects, generations, threadId } = await runTurn({
+      const { answer, defects, generations, threadId, usage } = await runTurn({
         act: async (deleted) => {
+          expect(await queueNextMessage(deleted)).toBe("queued");
           deletions.push(await deleteChat(deleted));
         },
         phase,
@@ -283,18 +452,39 @@ describe("deleting a chat while its turn runs", () => {
       expect(deletions).toEqual([{}]);
       expect(await storedOf(threadId)).toEqual(NOTHING_STORED);
       expect(defects).toEqual([]);
-      if (phase === "preparing") {
-        expect(answer).toMatchObject({
-          code: 404,
-          response: { code: CHAT_THREAD_NOT_FOUND_ERROR_CODE },
-        });
-        expect(generations).toBe(0);
+      expect(usage).toHaveLength(REPORTED_CALLS[phase]);
+      // The queued message went with the chat, so nothing is left to send.
+      expect(
+        await testDb.transaction(
+          async (tx) =>
+            await readDrainableChatQueueHeadOnTx({
+              threadId,
+              tx: testTransaction(tx),
+            }),
+        ),
+      ).toEqual({ type: "not-due" });
+      if (phase === "preparing" || phase === "approval preparing") {
+        expect(answer).toMatchObject(NOT_FOUND);
       } else {
         // The provider call it made is recorded all the same.
         expect(generations).toBeGreaterThan(0);
       }
     },
   );
+
+  test("answers an approval as not found when its request also lost its admission", async () => {
+    const { answer, defects, threadId } = await runTurn({
+      act: async (deleted) => {
+        await deleteChat(deleted);
+      },
+      losesAdmission: true,
+      phase: "approval preparing",
+      text: "Looking at the lease.",
+    });
+    expect(answer).toMatchObject(NOT_FOUND);
+    expect(await storedOf(threadId)).toEqual(NOTHING_STORED);
+    expect(defects).toEqual([]);
+  });
 });
 
 describe("stopping a turn", () => {
@@ -303,12 +493,17 @@ describe("stopping a turn", () => {
     async ({ phase, textOf }) => {
       const text = textOf();
       const stops: boolean[] = [];
-      const { defects, threadId } = await runTurn({
+      const { defects, threadId, usage } = await runTurn({
         act: async (stopped, harness) => {
           const [turn] = await testDb
             .select({ id: chatTurns.id })
             .from(chatTurns)
-            .where(eq(chatTurns.threadId, stopped));
+            .where(
+              and(
+                eq(chatTurns.threadId, stopped),
+                inArray(chatTurns.status, ["running", "awaiting-user"]),
+              ),
+            );
           const response = await harness.stopTurn({
             threadId: stopped,
             turnId: turn?.id ?? panic("The send must hold a turn"),
@@ -323,6 +518,7 @@ describe("stopping a turn", () => {
         expect(stops).toEqual([true]);
         expect(stored.turns).toEqual([{ status: "cancelled" }]);
         expect(defects).toEqual([]);
+        expect(usage).toHaveLength(REPORTED_CALLS[phase]);
         const answers = JSON.stringify(
           stored.messages.filter(({ role }) => role === "assistant"),
         );
@@ -360,6 +556,47 @@ test("a refused write of an answer whose chat still exists is reported, and fail
     expect(defects).toContain("chat.turn.persist_failed");
     expect((await storedOf(threadId)).turns).toEqual([{ status: "failed" }]);
   } finally {
+    await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+  }
+});
+
+test("a matter closed to the member mid-turn takes the finished answer with it", async () => {
+  const membership = and(
+    eq(workspaceMembers.workspaceId, ids.wsA2),
+    eq(workspaceMembers.userId, ids.userA1),
+  );
+  const [member] = await testDb
+    .select()
+    .from(workspaceMembers)
+    .where(membership);
+  const { defects, threadId } = await runTurn({
+    act: async () => {
+      await testDb.delete(workspaceMembers).where(membership);
+    },
+    phase: "answer complete",
+    text: `See [Matter](#stella-workspace=${ids.wsA2}).`,
+  });
+  try {
+    // The run keeps the matters its request could read, and records the one
+    // it shows on the chat, so the member's next request does not see it.
+    expect(defects).toEqual([]);
+    expect((await storedOf(threadId)).turns).toEqual([{ status: "completed" }]);
+    const nextRequest = driverScopedDb(
+      createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+    );
+    expect(
+      await nextRequest(
+        async (tx) =>
+          await tx
+            .select({ id: chatThreads.id })
+            .from(chatThreads)
+            .where(eq(chatThreads.id, threadId)),
+      ),
+    ).toEqual([]);
+  } finally {
+    await testDb
+      .insert(workspaceMembers)
+      .values(member ?? panic("The member must have had the matter"));
     await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
   }
 });

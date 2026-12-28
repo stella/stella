@@ -2208,6 +2208,7 @@ export const createApprovalHarness = ({
     interruptedRunId,
     messageId,
     parts,
+    sendMode,
     threadId,
   }: {
     /** Deny the call instead. */
@@ -2216,6 +2217,8 @@ export const createApprovalHarness = ({
     interruptedRunId: string;
     messageId: SafeId<"chatMessage">;
     parts: readonly ChatPart[];
+    /** As the interrupted send; raw by default. */
+    sendMode?: ChatSendMode | undefined;
     threadId: SafeId<"chatThread">;
   }): SendMessageCtx =>
     sendContext({
@@ -2243,6 +2246,7 @@ export const createApprovalHarness = ({
         ],
       },
       runId: `run-${Bun.randomUUIDv7()}`,
+      sendMode,
       threadId,
     });
 
