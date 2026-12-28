@@ -132,7 +132,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 return await createOrganizationInTransaction(input);
               }
               // Another firm takes the address in its own session.
-              const { creating } = await rootDb.transaction(async (holder) => {
+              const race = await rootDb.transaction(async (holder) => {
                 await holder.insert(organization).values({
                   id: mintAuthProviderId<"organization">(),
                   name: "Another firm",
@@ -140,10 +140,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                   createdAt: new Date("2026-10-30T12:00:00Z"),
                 });
                 if (!takenDuringInsert) {
-                  return { creating: null };
+                  return null;
                 }
                 // The check cannot see it yet; the insert has to wait for it.
-                const attempt = createOrganizationInTransaction(input);
+                const creating = createOrganizationInTransaction(input);
+                // It can be refused before this transaction's commit returns,
+                // so its outcome is observed from the start.
+                const settled = Promise.allSettled([creating]);
                 await waitForExternalState({
                   description: "the insert waits for the other firm's",
                   read: async () =>
@@ -151,9 +154,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                       async (text) => await holder.execute(sql.raw(text)),
                     )) > 0,
                 });
-                return { creating: attempt };
+                return { creating, settled };
               });
-              return await (creating ?? createOrganizationInTransaction(input));
+              if (race === null) {
+                return await createOrganizationInTransaction(input);
+              }
+              await race.settled;
+              return await race.creating;
             },
           },
         );
