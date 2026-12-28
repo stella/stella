@@ -153,6 +153,22 @@ test("fragment structure follows the HTML reader", () => {
   expect(clean(once)).toBe(once);
 });
 
+test.each([
+  "<pre>June</pre>",
+  "<pre>\nJune</pre>",
+  "<pre>\n\nJune</pre>",
+  "<pre><u>\n\nJune</u></pre>",
+])("a code block keeps its leading blank line: %j", (input) => {
+  const clean = createHtmlSanitizer({
+    allowedTags: new Set(["pre"]),
+    allowedAttrs: {},
+    allowedHrefSchemes: new Set(),
+  });
+  const once = clean(input);
+  expect(visibleText(once)).toBe(visibleText(input));
+  expect(clean(once)).toBe(once);
+});
+
 test("text-only containers keep words and omit excluded subtrees", () => {
   expect(
     sanitizeLinks(

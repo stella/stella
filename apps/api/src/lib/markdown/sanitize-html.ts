@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 
-import { htmlTreeAdapter } from "@stll/html";
-import { loadWithNodeLimit } from "@stll/html/bounded";
+import { htmlTreeAdapter, load } from "@stll/html";
 import { hasChildren, isTag, isText, type ParentNode } from "@stll/html/nodes";
 
 const REMOVE_ENTIRELY = new Set([
@@ -36,7 +35,6 @@ const TEXT_ONLY = new Set([
 // Downstream Markdown rendering descends recursively. Keep deeper words
 // at the last supported level, without adding more formatting.
 const MAX_FORMATTING_DEPTH = 128;
-const MAX_FRAGMENT_NODES = 262_144;
 
 type Frame = {
   source: ParentNode["children"];
@@ -58,11 +56,7 @@ export const createHtmlSanitizer = ({
       allowedHrefSchemes.has(new URL(href, HREF_BASE).protocol));
 
   const tree = (html: string) => {
-    const { $ } = loadWithNodeLimit({
-      html,
-      isDocument: false,
-      maxNodes: MAX_FRAGMENT_NODES,
-    }).unwrap("HTML must parse within the fragment node budget");
+    const $ = load(html, undefined, false);
     const root = $.root().get(0) ?? panic("A parsed fragment has a root");
     const stack: Frame[] = [
       {
@@ -85,7 +79,16 @@ export const createHtmlSanitizer = ({
         continue;
       }
       if (isText(node)) {
-        htmlTreeAdapter.insertText(frame.target, node.data);
+        // A parser drops one newline right after <pre>; write the one it will drop.
+        const dropped =
+          isTag(frame.target) &&
+          frame.target.name === "pre" &&
+          frame.target.children.length === 0 &&
+          node.data.startsWith("\n");
+        htmlTreeAdapter.insertText(
+          frame.target,
+          dropped ? `\n${node.data}` : node.data,
+        );
         continue;
       }
       if (!hasChildren(node)) {
