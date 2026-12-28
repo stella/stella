@@ -992,7 +992,9 @@
       "fileCount": "{count, plural, one {# súbor} few {# súbory} other {# súborov} many {# súboru}}",
       "matchingFileCount": "{count, plural, one {# zodpovedajúci súbor} few {# zodpovedajúce súbory} other {# zodpovedajúcich súborov} many {# zodpovedajúceho súboru}}",
       "moveToRoot": "Presuňte sem pre presun do koreňovej úrovne",
-      "newSubfolder": "Nový podpriečinok"
+      "newSubfolder": "Nový podpriečinok",
+      "sharedColumns": "Zmeny uvidia všetci, ktorí používajú toto zobrazenie.",
+      "standardColumns": "Použiť štandardné stĺpce"
     },
     "filters": {
       "chips": {

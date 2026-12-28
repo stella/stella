@@ -8912,6 +8912,8 @@
   "workspaces.filesystem.matchingFileCount": "{count, plural, one {# matching file} other {# matching files}}",
   "workspaces.filesystem.moveToRoot": "Drop here to move to root level",
   "workspaces.filesystem.newSubfolder": "New subfolder",
+  "workspaces.filesystem.sharedColumns": "Everyone using this view sees these changes.",
+  "workspaces.filesystem.standardColumns": "Use standard columns",
   "workspaces.filters.chips.client": "{count, plural, one {Client: # selected} other {Clients: # selected}}",
   "workspaces.filters.chips.createdAt": "Created: {label}",
   "workspaces.filters.chips.items": "Items: {label}",
