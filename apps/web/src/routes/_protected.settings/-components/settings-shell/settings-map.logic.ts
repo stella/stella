@@ -332,7 +332,7 @@ export const SETTINGS_MENU = [
               {
                 to: "/settings/organization/tools",
                 labelKey: "knowledge.sections.tools.title",
-                finds: [],
+                finds: [{ labelKey: "admin.toolHints.other" }],
               },
             ],
           },
