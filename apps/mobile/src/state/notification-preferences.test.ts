@@ -156,12 +156,7 @@ describe("how each notification reaches the person", () => {
     const read = await readNotificationPreferences({ fetch, source });
 
     expect(read.isOk() && read.value.rows.map(({ kind }) => kind)).toEqual(
-      PHONE_KINDS.filter(
-        (kind) =>
-          kind !== NOTIFICATION_KIND.COMMENT &&
-          kind !== NOTIFICATION_KIND.CHAT_COMMENT &&
-          kind !== NOTIFICATION_KIND.CHAT_SHARED,
-      ),
+      PHONE_KINDS.filter((kind) => Object.hasOwn(older, kind)),
     );
   });
 
