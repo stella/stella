@@ -484,7 +484,27 @@ for (const [platform, language] of [
   }, testInfo) => {
     const messages = language === "ar" ? ar : en;
     await openImageClip(page, { platform, language });
+    const header = page.locator("main header");
+    await expect(
+      header.getByRole("textbox", { name: messages.clipboard.clipName }),
+    ).toBeVisible();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
     const initial = await page.locator("canvas").first().boundingBox();
+    for (const name of [
+      messages.clipboard.imageTextCopy,
+      messages.shortcut.action.undo,
+      messages.shortcut.action.redo,
+    ]) {
+      await expect(
+        page.getByRole("button", { name, exact: true }),
+      ).toBeInViewport({ ratio: 1 });
+    }
+    await testInfo.attach("image-editor", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
     await page.getByRole("combobox").click();
     await page
       .getByRole("option", { name: messages.clipboard.newGroupOption })
@@ -498,7 +518,7 @@ for (const [platform, language] of [
       contentType: "image/png",
     });
     expect(await page.locator("canvas").first().boundingBox()).toEqual(initial);
-    expect(initial?.height).toBeGreaterThan(150);
+    expect(initial?.height).toBeGreaterThan(300);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("combobox")).toBeFocused();
   });

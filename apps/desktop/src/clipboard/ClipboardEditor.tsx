@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ReactNode } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { panic, Result } from "better-result";
@@ -651,6 +652,22 @@ type ClipboardEditorProps = {
   onIdle: () => void;
 };
 
+/** Keep the name above the tools for text and beside the title for a picture. */
+const editorLayout = (picture: boolean, name: ReactNode) =>
+  picture
+    ? {
+        headerName: name,
+        bodyName: null,
+        headerHeight: "h-12",
+        bodySpacing: "gap-2 pt-1 after:h-1",
+      }
+    : {
+        headerName: null,
+        bodyName: name,
+        headerHeight: "h-14",
+        bodySpacing: "gap-3 pt-5 after:h-2",
+      };
+
 const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   const t = useTranslations("clipboard");
   const tTranscribe = useTranslations("transcribe");
@@ -1205,11 +1222,68 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
     },
   ] as const;
 
+  const layout = editorLayout(
+    item.type === "image",
+    <div
+      className={cn(
+        "flex shrink-0 items-center gap-3",
+        item.type === "image" && "w-[54%]",
+      )}
+    >
+      <Label className="shrink-0 text-xs font-normal" htmlFor={nameFieldId}>
+        <span className="text-muted-foreground">{t("clipName")}</span>
+      </Label>
+      <Input
+        id={nameFieldId}
+        className="h-10 min-w-0 flex-1 rounded-xl"
+        // On a picture, a press beside the name is a press on the picture.
+        data-clip-text-field={item.type === "image" ? undefined : ""}
+        data-clipboard-editor-name=""
+        disabled={state.save.type === "saving"}
+        maxLength={MAX_CLIPBOARD_ITEM_NAME_CHARACTERS}
+        onChange={(event) => {
+          setState({
+            context: state.context,
+            groupDraft: state.groupDraft,
+            groupId: state.groupId,
+            name: { type: "edited", value: event.target.value },
+            save: state.save,
+            type: "ready",
+          });
+        }}
+        onKeyDown={(event) => {
+          // A single-line field submits on Enter, as a form would.
+          if (
+            event.key === "Enter" &&
+            !event.nativeEvent.isComposing &&
+            !hasClipboardPrimaryModifier({
+              altGraphKey: event.getModifierState("AltGraph"),
+              altKey: event.altKey,
+              ctrlKey: event.ctrlKey,
+              metaKey: event.metaKey,
+            })
+          ) {
+            event.preventDefault();
+            if (!event.repeat) {
+              save();
+            }
+          }
+        }}
+        placeholder={clipboardUntitledName(item, {
+          dictation: t("dictation"),
+          image: t("image"),
+          text: t("unnamedClip"),
+        })}
+        value={state.name.value}
+      />
+    </div>,
+  );
   return (
     <main className="clipboard-editor-window text-foreground bg-background flex h-dvh flex-col overflow-hidden">
       <header
         className={cn(
-          "border-border flex h-14 shrink-0 items-center gap-3 border-b pe-5",
+          "border-border flex shrink-0 items-center gap-3 border-b pe-5",
+          layout.headerHeight,
           EDITOR_HEADER_PADDING_CLASS,
         )}
         data-tauri-drag-region
@@ -1255,6 +1329,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             </Tooltip>
           ) : null}
         </div>
+        {layout.headerName}
       </header>
 
       {/* In a short window the page scrolls, so a form never squeezes the
@@ -1262,60 +1337,13 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
       <ScrollArea axis="vertical" className="h-auto min-h-0 flex-1">
         {/* The space below is an item of its own: padding would be lost once
             the content is taller than the window. */}
-        <div className="flex h-full flex-col gap-3 p-5 pb-0 after:h-2 after:shrink-0 after:content-['']">
-          {/* The caption sits beside its field, in the muted small type of the
-            editor's other captions. */}
-          <div className="flex shrink-0 items-center gap-3">
-            <Label
-              className="shrink-0 text-xs font-normal"
-              htmlFor={nameFieldId}
-            >
-              <span className="text-muted-foreground">{t("clipName")}</span>
-            </Label>
-            <Input
-              id={nameFieldId}
-              className="h-10 min-w-0 flex-1 rounded-xl"
-              // On a picture, a press beside the name is a press on the picture.
-              data-clip-text-field={item.type === "image" ? undefined : ""}
-              data-clipboard-editor-name=""
-              disabled={state.save.type === "saving"}
-              maxLength={MAX_CLIPBOARD_ITEM_NAME_CHARACTERS}
-              onChange={(event) => {
-                setState({
-                  context: state.context,
-                  groupDraft: state.groupDraft,
-                  groupId: state.groupId,
-                  name: { type: "edited", value: event.target.value },
-                  save: state.save,
-                  type: "ready",
-                });
-              }}
-              onKeyDown={(event) => {
-                // A single-line field submits on Enter, as a form would.
-                if (
-                  event.key === "Enter" &&
-                  !event.nativeEvent.isComposing &&
-                  !hasClipboardPrimaryModifier({
-                    altGraphKey: event.getModifierState("AltGraph"),
-                    altKey: event.altKey,
-                    ctrlKey: event.ctrlKey,
-                    metaKey: event.metaKey,
-                  })
-                ) {
-                  event.preventDefault();
-                  if (!event.repeat) {
-                    save();
-                  }
-                }
-              }}
-              placeholder={clipboardUntitledName(item, {
-                dictation: t("dictation"),
-                image: t("image"),
-                text: t("unnamedClip"),
-              })}
-              value={state.name.value}
-            />
-          </div>
+        <div
+          className={cn(
+            "flex h-full flex-col px-5 after:shrink-0 after:content-['']",
+            layout.bodySpacing,
+          )}
+        >
+          {layout.bodyName}
           {item.type === "image" ? (
             <ClipImageEditor
               disabled={state.save.type === "saving"}

@@ -164,6 +164,7 @@ const MarkupToolbar = ({
           return (
             <ToggleGroupItem
               aria-label={labels[value]}
+              size={value === "redact" ? "sm" : "icon-sm"}
               key={value}
               value={value}
             >
@@ -172,13 +173,7 @@ const MarkupToolbar = ({
                 className={cn("size-4", value === "redact" && "fill-current")}
               />
               {/* A filled square alone does not say what it does. */}
-              <span
-                className={
-                  value === "redact" ? undefined : "hidden @3xl:inline"
-                }
-              >
-                {labels[value]}
-              </span>
+              {value === "redact" ? labels[value] : null}
             </ToggleGroupItem>
           );
         })}
