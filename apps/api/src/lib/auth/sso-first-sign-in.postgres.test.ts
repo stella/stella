@@ -217,6 +217,9 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
               { headers },
             );
             const events = await server.fetch(`${url}/events`, { headers });
+            if (events.ok) {
+              await events.body?.cancel();
+            }
             for (const response of [matter, chat, events]) {
               if (response.status === 403) {
                 expect(await response.json()).toMatchObject({
@@ -224,7 +227,6 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
                 });
               }
             }
-            await events.body?.cancel();
             return {
               chat: chat.status,
               matter: matter.status,
