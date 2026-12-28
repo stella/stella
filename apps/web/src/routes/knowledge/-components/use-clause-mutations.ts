@@ -14,11 +14,18 @@ export type ClauseRevision = {
 
 /** Shared by the fields and text of one mounted clause editor. */
 export const createClauseVersion = (opened: ClauseRevision) => {
-  let value = opened;
+  // A queued field edit may follow confirmations of our own writes, but
+  // never inherit a revision fetched after the edit was submitted.
+  let line = { head: opened };
   return {
-    read: () => value,
-    acknowledge: (next: ClauseRevision) => {
-      value = next;
+    read: () => line.head,
+    pin: () => line,
+    acknowledge: (head: ClauseRevision, external = false) => {
+      if (external && head !== line.head) {
+        line = { head };
+      } else {
+        line.head = head;
+      }
     },
   };
 };
@@ -43,8 +50,9 @@ export const clauseFieldsScopeId = (clauseId: string) =>
  */
 export const useUpdateClause = (clauseId: string, version: ClauseVersion) => {
   const queryClient = useQueryClient();
-  const postFields = async (patch: ClauseFieldsPatch) => {
-    const base = version.read();
+  type Submission = ClauseFieldsPatch & { revision: { head: ClauseRevision } };
+  const postFields = async ({ revision, ...patch }: Submission) => {
+    const base = revision.head;
     const saved = unwrapApiResponse(
       await invokeCapability("clauses.update", async (request) =>
         api
@@ -70,10 +78,14 @@ export const useUpdateClause = (clauseId: string, version: ClauseVersion) => {
     scope: { type: "organization" },
     mutationFn: postFields,
   });
-  return useMutation({
+  const { mutateAsync } = useMutation({
     scope: { id: clauseFieldsScopeId(clauseId) },
     meta: INLINE_FIELD_SAVE,
-    mutationFn: async (patch: ClauseFieldsPatch) =>
+    mutationFn: async (patch: Submission) =>
       await (patch.title === undefined ? updateClause : renameClause)(patch),
   });
+  return {
+    mutateAsync: async (patch: ClauseFieldsPatch) =>
+      await mutateAsync({ ...patch, revision: version.pin() }),
+  };
 };

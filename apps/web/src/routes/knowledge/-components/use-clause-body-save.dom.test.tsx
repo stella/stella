@@ -69,6 +69,7 @@ const mountSave = ({
   const hook = renderHook(
     ({ initialBody, stamp = updatedAt }) =>
       useClauseBodySave({
+        clauseId: "test-clause",
         initialHead: { body: initialBody, updatedAt: stamp },
         version,
         readHead: readHead ? async () => revision(await readHead()) : undefined,
@@ -147,6 +148,7 @@ const mountSave = ({
     });
   return {
     ...hook,
+    version,
     requests,
     errors,
     whenStarted,
@@ -338,6 +340,36 @@ describe("clause body publication", () => {
     expect(await outcome).toBe(true);
     expect(save.result.current.dirty).toBe(true);
   });
+  test.each(["restore", "promotion"])(
+    "two queued fields follow only a version-checked %s",
+    async (source) => {
+      const save = mountSave();
+      const first = save.version.pin();
+      const second = save.version.pin();
+      const confirmed = { body: HISTORY, updatedAt: "2026-01-01T00:01:00Z" };
+      const { outcome } = await save.start(async () =>
+        save.result.current.sequenceHead(
+          async () => confirmed,
+          source === "promotion" ? "promotion" : "restore",
+        ),
+      );
+      await act(async () => {
+        await outcome;
+      });
+      expect(await outcome).toBe(true);
+      expect(save.version.read()).toEqual(confirmed);
+      if (source === "restore") {
+        expect(first.head).toEqual(revision(A));
+        expect(second.head).toEqual(revision(A));
+        return;
+      }
+      expect(first.head).toEqual(confirmed);
+      const renamed = { ...first.head, updatedAt: "2026-01-01T00:02:00Z" };
+      save.version.acknowledge(renamed);
+      expect(second.head).toEqual(renamed);
+    },
+  );
+
   test("a head endpoint follows the flush and retains later typing while reporting success", async () => {
     const save = mountSave();
     const restored = Promise.withResolvers<ClauseParagraph[]>();

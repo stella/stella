@@ -54,7 +54,10 @@ afterEach(() => {
 });
 afterAll(async () => await unregisterDomEnvironment());
 
-type Answer = (call: string) => Promise<Response | null> | Response | null;
+type Answer = (
+  call: string,
+  request: Request,
+) => Promise<Response | null> | Response | null;
 
 /** The template API with every request logged, under one signed-in member. */
 const templateServer = () => {
@@ -70,7 +73,7 @@ const templateServer = () => {
       }
       const call = `${request.method} ${path}`;
       requests.push(call);
-      const special = await answer(call);
+      const special = await answer(call, request);
       if (special) {
         return special;
       }
@@ -183,6 +186,62 @@ test("one template's quick edits reach the server in the order they were made", 
   expect(requests.filter((call) => call === POST)).toHaveLength(2);
 });
 
+test.each(["document", "name"])(
+  "the template studio shares a revision across writes, %s first",
+  async (first) => {
+    const { write, answerWith, settled } = await mountWrite(() => ({
+      document: useSaveTemplateDocument(TEMPLATE),
+      name: useUpdateTemplate(),
+    }));
+    const stamps: [string, string, string] = [
+      "2026-03-16T00:00:00.000Z",
+      "2026-03-16T00:00:01.000Z",
+      "2026-03-16T00:00:02.000Z",
+    ];
+    const version = { current: "2026-03-16T00:00:00.000Z" };
+    const held = deferred<undefined>();
+    const revisions: unknown[] = [];
+    answerWith(async (call, req) => {
+      if (req.method !== "POST") {
+        return null;
+      }
+      if (call.endsWith("/document")) {
+        revisions.push((await req.formData()).get("expectedUpdatedAt"));
+      } else {
+        const body: { expectedUpdatedAt: string } = await req.json();
+        revisions.push(body.expectedUpdatedAt);
+      }
+      const index = revisions.length;
+      if (index === 1) {
+        await held.promise;
+      }
+      return Response.json({ id: TEMPLATE, updatedAt: stamps[index] });
+    });
+    const doc = async () =>
+      await write.current.document({
+        version,
+        file: new File(["docx"], "lease.docx"),
+        slotRenames: [],
+      });
+    const name = async () =>
+      await write.current.name({
+        templateId: TEMPLATE,
+        version,
+        patch: { name: "Sublease" },
+      });
+    const firstWrite = first === "document" ? doc() : name();
+    await waitFor(() => expect(revisions).toHaveLength(1));
+    const second = first === "document" ? name() : doc();
+    held.resolve(undefined);
+    await act(async () => {
+      await Promise.all([firstWrite, second]);
+    });
+    await settled();
+    expect(revisions).toEqual(stamps.slice(0, 2));
+    expect(version.current).toBe(stamps[2]);
+  },
+);
+
 test("a refused template edit rejects and reads nothing again", async () => {
   const { write, requests, answerWith } = await mountWrite(useUpdateTemplate);
   answerWith((call) => (call.startsWith("POST") ? refused() : null));
@@ -266,7 +325,7 @@ test("a document save is read back only after its last slot rename", async () =>
     return null;
   });
   const saving = write.current({
-    expectedUpdatedAt: "2026-03-16T00:00:00.000Z",
+    version: { current: "2026-03-16T00:00:00.000Z" },
     file: new File(["docx"], "lease.docx"),
     slotRenames: [rename(LINKS.first, "a"), rename(LINKS.second, "b")],
   });
@@ -305,7 +364,7 @@ test("a refused slot rename stops the later ones and keeps the stored document's
   ];
   await act(async () => {
     const saved = await write.current({
-      expectedUpdatedAt: "2026-03-16T00:00:00.000Z",
+      version: { current: "2026-03-16T00:00:00.000Z" },
       file: new File(["docx"], "lease.docx"),
       slotRenames: steps,
     });
@@ -332,7 +391,7 @@ test("a slot rename refused for lost access stays pending", async () => {
   );
   await act(async () => {
     const saved = await write.current({
-      expectedUpdatedAt: "2026-03-16T00:00:00.000Z",
+      version: { current: "2026-03-16T00:00:00.000Z" },
       file: new File(["docx"], "lease.docx"),
       slotRenames: [rename(LINKS.first, "a")],
     });
