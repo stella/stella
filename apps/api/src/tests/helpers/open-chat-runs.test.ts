@@ -1,3 +1,4 @@
+import { memoryStream } from "@tanstack/ai";
 import {
   afterEach,
   beforeEach,
@@ -13,6 +14,7 @@ import {
   ChatTurnRun,
   chatTurnRunBoundOf,
   processChatTurnOwnership,
+  relinquishChatTurnRuns,
 } from "@/api/handlers/chat/chat-turn-run";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -61,11 +63,22 @@ const openRun = () => {
   return run;
 };
 
+/** Starts `run` on a source that never answers. */
+const produceForever = async (run: ChatTurnRun) => {
+  const never = Promise.withResolvers<never>();
+  await run.pump(
+    {
+      [Symbol.asyncIterator]: () => ({ next: async () => await never.promise }),
+    },
+    memoryStream({ runId: Bun.randomUUIDv7() }),
+  );
+};
+
 /** What a file does with the shared database, and what is reported at its end. */
-const playFile = async (body: () => void) => {
+const playFile = async (body: () => Promise<void> | void) => {
   reported.mockClear();
   await getTestDb();
-  body();
+  await body();
   await releaseTestDb();
   return reported.mock.calls.map(([error]) => String(error));
 };
@@ -86,6 +99,29 @@ test("a run open before the file began is not reported by it", async () => {
 
   expect(await playFile(() => {})).toEqual([]);
 });
+
+test.each([{ state: "ready" }, { state: "producing" }] as const)(
+  "a $state run a file could not give up does not cut the runs of a later one",
+  async ({ state }) => {
+    const relinquish = spyOn(ChatTurnRun.prototype, "relinquish");
+    let givenUp: Promise<unknown> | undefined;
+    const own = await playFile(async () => {
+      const run = openRun();
+      if (state === "producing") {
+        await produceForever(run);
+      }
+      givenUp = relinquishChatTurnRuns({ type: "end" });
+    });
+    expect(own).toHaveLength(1);
+
+    const later = openRun();
+
+    expect(relinquish.mock.contexts).toHaveLength(1);
+    expect(relinquish.mock.contexts).not.toContain(later);
+    processChatTurnOwnership.release(later);
+    await givenUp;
+  },
+);
 
 test("a run that ends while its file is being released is not reported", async () => {
   let ending: Promise<void> | undefined;

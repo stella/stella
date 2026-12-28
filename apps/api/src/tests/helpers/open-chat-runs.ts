@@ -9,8 +9,18 @@ import type {
 const { cache, resolve } = createRequire(import.meta.url);
 const CHAT_TURN_RUN_MODULE = resolve("../../handlers/chat/chat-turn-run.ts");
 
-/** Below the 5 s a test hook has by default. */
+/** Waited twice at most, below the 5 s a test hook has by default. */
 const SETTLE_LIMIT_MS = 2000;
+
+/** Resolves once every one of `pending` is over, or once the limit passed. */
+const settleWithinLimit = async (
+  pending: readonly Promise<unknown>[],
+): Promise<void> => {
+  const limit = Promise.withResolvers<undefined>();
+  const timer = setTimeout(() => limit.resolve(undefined), SETTLE_LIMIT_MS);
+  await Promise.race([Promise.allSettled(pending), limit.promise]);
+  clearTimeout(timer);
+};
 
 /**
  * The process's chat runs, or none in a process that never loaded them: it is
@@ -25,6 +35,22 @@ const loadedOwnership = async (): Promise<ChatTurnOwnership | undefined> => {
   return processChatTurnOwnership;
 };
 
+/**
+ * End a run nothing else ends, so that whoever waits for its end goes on: an
+ * owner still giving up its runs would cut every run it adopts meanwhile.
+ */
+const endAbandonedRun = async (
+  ownership: ChatTurnOwnership,
+  run: ChatTurnRun,
+): Promise<void> => {
+  await run.fail("internal", true);
+  // `fail` ends a run that never produced; one that did ends with its producer.
+  if (ownership.openRuns().includes(run)) {
+    await run.failProduction("started");
+  }
+  await run.settled;
+};
+
 class OpenChatRunsError extends TaggedError("OpenChatRunsError")<{
   message: string;
 }> {}
@@ -34,7 +60,7 @@ class OpenChatRunsError extends TaggedError("OpenChatRunsError")<{
  * one file leaves open stops every later file that waits for all of them.
  * `start` when a file takes the shared test database and `end` when it gives
  * it up: a run started in between that is still open once it had its time to
- * settle is reported and no longer tracked, so only its own file fails.
+ * settle is reported, ended and no longer tracked, so only its own file fails.
  */
 export const createOpenChatRunWatch = () => {
   let earlier: ReadonlySet<ChatTurnRun> = new Set();
@@ -55,18 +81,15 @@ export const createOpenChatRunWatch = () => {
     if (settling.length === 0) {
       return;
     }
-    const limit = Promise.withResolvers<undefined>();
-    const timer = setTimeout(() => limit.resolve(undefined), SETTLE_LIMIT_MS);
-    await Promise.race([
-      Promise.allSettled(settling.map(async (run) => await run.settled)),
-      limit.promise,
-    ]);
-    clearTimeout(timer);
+    await settleWithinLimit(settling.map(async (run) => await run.settled));
 
     const open = ownOpenRuns();
     if (open.length === 0) {
       return;
     }
+    await settleWithinLimit(
+      open.map(async (run) => await endAbandonedRun(ownership, run)),
+    );
     for (const run of open) {
       ownership.release(run);
     }
