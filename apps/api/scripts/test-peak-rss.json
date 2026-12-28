@@ -34801,14 +34801,6 @@
         "job": "measure-1"
       }
     },
-    "src/lib/workspaces/matter-access-proof.test.ts": {
-      "peakMb": 229,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
-      }
-    },
     "src/lib/workspaces/matter-name.test.ts": {
       "peakMb": 233,
       "baselineMb": 233,
