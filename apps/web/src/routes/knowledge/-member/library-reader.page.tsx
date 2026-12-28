@@ -278,7 +278,7 @@ const TocTreeBranch = ({
                 <span className="w-2 shrink-0" />
               )}
               <Button
-                aria-current={isActive ? "location" : undefined}
+                aria-current={isActive ? "page" : undefined}
                 className="h-auto min-w-0 flex-1 justify-start text-start"
                 layout="wrap"
                 disabled={resolvedId === null}
@@ -362,12 +362,10 @@ const LibraryReaderLeftRail = ({
   const outline = useRef<HTMLElement | null>(null);
   useExternalSyncEffect(() => {
     if (leftTab === "contents" && activeSectionId && !jumpQuery.trim()) {
-      outline.current
-        ?.querySelector('[aria-current="location"]')
-        ?.scrollIntoView({
-          block: "nearest",
-          inline: "nearest",
-        });
+      outline.current?.querySelector('[aria-current="page"]')?.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+      });
     }
   }, [activeSectionId, leftTab, jumpQuery]);
 
@@ -413,9 +411,7 @@ const LibraryReaderLeftRail = ({
                     <li key={section.id}>
                       <Button
                         aria-current={
-                          section.id === activeSectionId
-                            ? "location"
-                            : undefined
+                          section.id === activeSectionId ? "page" : undefined
                         }
                         className="w-full justify-start text-start"
                         onClick={() => onSelectSection(section.id)}

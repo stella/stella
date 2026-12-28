@@ -94,6 +94,7 @@ test("Contents marks the heading in view and jumps within the open chapter", asy
   article.append(target);
   target.getBoundingClientRect = () => new DOMRect(0, -20, 60, 16);
   const scroll = spyOn(viewport, "scrollTo");
+  const reveal = spyOn(Element.prototype, "scrollIntoView");
   const close = mock(() => undefined);
   const view = render(
     <TooltipProvider>
@@ -115,6 +116,7 @@ test("Contents marks the heading in view and jumps within the open chapter", asy
   );
   const button = view.getByRole("button", { name: "Notice period" });
   expect(button.getAttribute("aria-current")).toBe("location");
+  expect(reveal).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
   target.getBoundingClientRect = () => new DOMRect(0, 360, 60, 16);
   button.click();
   expect(scroll).toHaveBeenCalledWith({

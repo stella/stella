@@ -1,4 +1,4 @@
-import { type RefObject, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 
 import { readerBlockByAnchor } from "@stll/decision-reader/reader-landing";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -24,7 +24,19 @@ export const ChapterHeadings = ({
   onJump: () => void;
 }) => {
   const [active, setActive] = useState<string | null>(null);
+  const outline = useRef<HTMLUListElement>(null);
   const { headings } = readerBreadcrumbPaths(blocks);
+  useExternalSyncEffect(() => {
+    const list = outline.current;
+    if (!list) {
+      return;
+    }
+    const current =
+      active === null
+        ? list.parentElement?.querySelector('[aria-current="page"]')
+        : list.querySelector('[aria-current="location"]');
+    current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
   useExternalSyncEffect(() => {
     const content = articleRef.current;
     const viewport = readerViewport(content);
@@ -43,7 +55,7 @@ export const ChapterHeadings = ({
     return null;
   }
   return (
-    <ul className="flex flex-col gap-0.5 ps-4">
+    <ul ref={outline} className="flex flex-col gap-0.5 ps-4">
       {headings.map(({ anchorId, title }) => (
         <li key={anchorId}>
           <Button
