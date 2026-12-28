@@ -20,6 +20,7 @@ import {
   waitForStableGeometry,
 } from "../helpers/stable-geometry";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
+import { pressTabWatched } from "./tab-watch";
 
 const CHIP = '[data-chip-kind="reference"]';
 // Subpixel layout can put an edge a fraction past its container.
@@ -185,7 +186,7 @@ test("inline pill hints follow keyboard focus without changing activation", asyn
   const section = page.locator('[data-playground-section="inline-pill-hints"]');
   await expect(section).toBeVisible();
   await section.getByTestId("hint-start").focus();
-  await page.keyboard.press("Tab");
+  await pressTabWatched(page);
   const title = section.getByRole("button", {
     name: "Title fallback",
     exact: true,

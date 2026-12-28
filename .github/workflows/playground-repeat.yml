@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [unchanged, file, probe]
+        machine: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
@@ -46,7 +46,7 @@ jobs:
       - name: Repeat the spec
         timeout-minutes: 20
         env:
-          MODE: ${{ matrix.mode }}
+          MODE: fresh
         run: |
           cd apps/web
           bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bash e2e/tab-hang.sh "$MODE"
@@ -54,7 +54,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playground-repeat-${{ matrix.mode }}
+          name: playground-repeat-${{ matrix.machine }}
           path: |
             apps/web/e2e/test-results/
             apps/web/test-results/
