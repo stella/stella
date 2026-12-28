@@ -2742,19 +2742,6 @@ describe("a text that is spelled like a placeholder", () => {
     },
   );
 
-  test("is that word in tool input where a source writes it after its value was named", async () => {
-    const boundary = createThreadBoundary([]);
-    await prepareTextForThirdParty({ boundary, text: "Alice signed." });
-    const query = { query: "PERSON_1 and [PERSON_1]" };
-    const read = () =>
-      deanonymizeUnknownStringsFromBoundary(boundary, query, "lenient");
-    expect(read()).toEqual({ query: "Alice and Alice" });
-
-    await prepareTextForThirdParty({ boundary, text: "Field PERSON_1" });
-
-    expect(read()).toEqual({ query: "PERSON_1 and Alice" });
-  });
-
   test("has a number without leading zeros where it is one", async () => {
     const boundary = createThreadBoundary([
       { placeholder: "[PERSON_1]", original: "PERSON_01" },
@@ -2795,6 +2782,7 @@ describe("a text that is spelled like a placeholder", () => {
             "PERSON_1",
             String.raw`PERSON\_2`,
             "[PERSON_2]",
+            "CUSTOM_1",
             "CUSTOM_2",
             "[SMLOUVA]",
           ),
@@ -2809,11 +2797,20 @@ describe("a text that is spelled like a placeholder", () => {
           ).unwrap();
 
           expect(prepared).not.toMatch(/\b(?:NOVAK|Alice|Bob)\b/u);
-          for (const mode of ["strict", "lenient"] as const) {
-            expect(
-              deanonymizeUnknownStringsFromBoundary(boundary, prepared, mode),
-            ).toBe(text);
-          }
+          expect(
+            deanonymizeUnknownStringsFromBoundary(boundary, prepared, "strict"),
+          ).toBe(text);
+          // The bare name of a number sent for a value is that value.
+          const bareValue = prepared.includes(KNOWN.placeholder)
+            ? KNOWN.original
+            : "CUSTOM_1";
+          expect(
+            deanonymizeUnknownStringsFromBoundary(
+              boundary,
+              prepared,
+              "lenient",
+            ),
+          ).toBe(text.replaceAll(/\bCUSTOM_1\b(?!\])/gu, () => bareValue));
         },
       ),
       { numRuns: 100 },

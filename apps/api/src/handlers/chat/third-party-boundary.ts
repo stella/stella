@@ -663,9 +663,8 @@ const buildPlaceholderReplacer = (
     if (mode === "strict" || !INDEXED_PLACEHOLDER.test(placeholder)) {
       return;
     }
-    // A name the sources write as a word of theirs is that word.
     const inner = placeholder.slice(1, -1);
-    if (!lookup.has(inner) && !boundary.sourcePlaceholders.has(inner)) {
+    if (!lookup.has(inner)) {
       lookup.set(inner, token);
       bare.add(inner);
     }
@@ -689,7 +688,6 @@ type CachedReplacer = {
   literals: number;
   redactions: number;
   replacer: PlaceholderReplacer | null;
-  sources: number;
 };
 
 const replacerCaches = {
@@ -700,8 +698,8 @@ const replacerCaches = {
   WeakMap<Map<string, string>, CachedReplacer>
 >;
 
-/** The replacer over everything the boundary names now. Its maps and its
- *  sources only grow, so their sizes say whether a cached one still holds. */
+/** The replacer over everything the boundary names now. Both maps only grow,
+ *  so their sizes say whether a cached one still holds. */
 const placeholderReplacerOf = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   mode: RestorationMode,
@@ -709,17 +707,12 @@ const placeholderReplacerOf = (
   const cache = replacerCaches[mode];
   const literals = boundary.literalPlaceholderAliases.size;
   const redactions = boundary.redactionMap.size;
-  const sources = boundary.sourcePlaceholders.size;
   const cached = cache.get(boundary.redactionMap);
-  if (
-    cached?.literals === literals &&
-    cached.redactions === redactions &&
-    cached.sources === sources
-  ) {
+  if (cached?.literals === literals && cached.redactions === redactions) {
     return cached.replacer;
   }
   const replacer = buildPlaceholderReplacer(boundary, mode);
-  cache.set(boundary.redactionMap, { literals, redactions, replacer, sources });
+  cache.set(boundary.redactionMap, { literals, redactions, replacer });
   return replacer;
 };
 
@@ -1064,7 +1057,7 @@ type EarlierMapping = { personOrder: number | undefined } & (
 /** The label the detector gives people's names. */
 const PERSON_LABEL = "PERSON";
 
-const BRACKETED_NAME_SPLIT = /(\[[A-Z][A-Z0-9_]*\])/u;
+const PLACEHOLDER_TOKEN_SPLIT = /(\[[A-Z][A-Z0-9_]*_[1-9]\d*\])/u;
 const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 /**
@@ -1158,8 +1151,7 @@ const knownValuesOfBoundary = (
 
 /**
  * Replace every whole-word occurrence of a value mapped earlier with the
- * placeholder it was sent under, outside existing placeholders: the indexed
- * ones and any other the detector gave this batch. The
+ * placeholder it was sent under, outside existing placeholder tokens. The
  * detector decides per batch; this keeps a value it recognised once from
  * reaching the provider in a later batch where it was not recognised again.
  * The ids of records follow the fields, in one list.
@@ -1238,23 +1230,17 @@ const applyEarlierMappings = (
     }
     return replaced + segment.slice(from);
   };
-  const isPlaceholder = (token: string): boolean =>
-    INDEXED_PLACEHOLDER.test(token) || batchRedactionMap.has(token);
   const replaceInFields = (): string[] => {
     const known = knownValuesOfBoundary(boundary, byOriginal);
-    return fields.map((field) => {
-      let replaced = "";
-      let text = "";
-      for (const segment of field.split(BRACKETED_NAME_SPLIT)) {
-        if (!isPlaceholder(segment)) {
-          text += segment;
-          continue;
-        }
-        replaced += replaceKnown(text, known) + segment;
-        text = "";
-      }
-      return replaced + replaceKnown(text, known);
-    });
+    return fields.map((field) =>
+      field
+        .split(PLACEHOLDER_TOKEN_SPLIT)
+        .map((segment, index) =>
+          // Odd indices are the captured placeholder tokens.
+          index % 2 === 1 ? segment : replaceKnown(segment, known),
+        )
+        .join(""),
+    );
   };
   return {
     fields: [
