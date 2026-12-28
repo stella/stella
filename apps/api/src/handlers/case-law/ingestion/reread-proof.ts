@@ -1,7 +1,5 @@
 import { panic } from "better-result";
-import { getColumns, sql, type SQLWrapper } from "drizzle-orm";
-
-import { isOwnKey } from "@stll/api-contract/own-key";
+import { sql, type SQLWrapper } from "drizzle-orm";
 
 import {
   caseLawCitations as citations,
@@ -49,70 +47,11 @@ export const contentDigest = (row: SQLWrapper) =>
 export const replacementProof = {
   [proofKey]: contentDigest(currentRowSql(contentColumns)),
 };
-type ExtractionProof = { count: number; digest: string };
-export type GraphProof = { links: ExtractionProof; reviews: ExtractionProof };
-function extractionProof<T extends typeof citations | typeof reviews>(
-  table: T,
-  owner: SQLWrapper,
-  fields: Record<keyof T["$inferSelect"], "text" | "live">,
-) {
-  const columns = Object.fromEntries(
-    Object.entries(getColumns(table)).filter(
-      ([key]) => isOwnKey(fields, key) && fields[key] === "text",
-    ),
-  );
-  // Canonical order includes duplicates and never depends on generated ids.
-  return sql`(select jsonb_build_object('count',count(*),'digest',
-    ${digest(sql`coalesce(jsonb_agg(e order by e::text collate "C"),'[]')::text`)})
-    from (select ${currentRowSql(columns)} e from ${table} where ${owner}=${d.id}) edges)`;
-}
-const links = extractionProof(citations, citations.citingDecisionId, {
-  id: "live",
-  citingDecisionId: "live",
-  citedDecisionId: "live",
-  createdAt: "live",
-  identifierMatchKey: "live",
-  resolutionStatus: "live",
-  resolutionAttemptedAt: "live",
-  resolutionRuleId: "live",
-  citationText: "text",
-  citationKey: "text",
-  identifierType: "text",
-  normalizedIdentifierValue: "text",
-  kind: "text",
-  citedDecisionTypeHint: "text",
-  citedCourtHint: "text",
-  citedCourtCountry: "text",
-  citedSheetNumber: "text",
-  citedDecisionDate: "text",
-  sectionIndex: "text",
-  polarity: "text",
-  doctrinalTreatment: "live",
-  polaritySource: "text",
-  polarityClassifierVersion: "text",
-  polarityEvidenceWindows: "text",
-  polarityConfidence: "text",
-  citedPart: "text",
-  polarityRuleId: "text",
-});
-const reviewProof = extractionProof(reviews, reviews.reviewingDecisionId, {
-  reviewingDecisionId: "live",
-  reviewedDecisionId: "live",
-  reviewedCaseNumber: "text",
-  reviewedCitationKey: "text",
-  reviewedDocketFamilyKey: "text",
-  reviewedCourt: "text",
-  reviewedDecisionDate: "text",
-  reviewedSheetNumber: "text",
-  outcome: "text",
-  source: "text",
-  evidenceClassification: "text",
-  openingEvidence: "text",
-  parserVersion: "text",
-});
-export const graphProof = sql<GraphProof>`jsonb_build_object('links',${links},'reviews',${reviewProof})`;
+type RowCounts = { kept: number; putBack: number; removed: number };
 export const state = sql`(${decisionStateSql(restoredColumns)}::text::jsonb || jsonb_build_object(
-  'graph', ${graphProof}, 'id',${d.id},
+  'id',${d.id},
+  'citations', (select coalesce(jsonb_agg(c), '[]') from ${citations} c where c.citing_decision_id=${d.id}),
+  'reviews', (select coalesce(jsonb_agg(r), '[]') from ${reviews} r where r.reviewing_decision_id=${d.id}),
   'supplements',(select jsonb_object_agg(s.source_document_id,s.merged_source_hash)
     from ${caseLawDecisionSupplements} s where s.decision_id=${d.id})))::text`;
 export const savedProof = sql`${items.priorSnapshot}->>${proofKey}::text`;
@@ -132,8 +71,7 @@ export const receipt = (
 export async function recordRereadTx(
   tx: Transaction,
   { runId, decisionId }: RereadItem,
-  phase:
-    Phase | Record<`${"removed" | "written"}${"Links" | "Reviews"}`, number>,
+  phase: "written" | { citations: RowCounts; reviews: RowCounts },
 ) {
   const row =
     systemAuditRow(AUDIT_ACTOR, {
@@ -142,11 +80,10 @@ export async function recordRereadTx(
       counts: {
         written: phase === "written" ? 1 : 0,
         restored: phase === "written" ? 0 : 1,
-        restoredLinksRebuilt: typeof phase === "object" ? 1 : 0,
-        removedLinks: typeof phase === "object" ? phase.removedLinks : 0,
-        writtenLinks: typeof phase === "object" ? phase.writtenLinks : 0,
-        removedReviews: typeof phase === "object" ? phase.removedReviews : 0,
-        writtenReviews: typeof phase === "object" ? phase.writtenReviews : 0,
+        removedLinks: phase === "written" ? 0 : phase.citations.removed,
+        writtenLinks: phase === "written" ? 0 : phase.citations.putBack,
+        removedReviews: phase === "written" ? 0 : phase.reviews.removed,
+        writtenReviews: phase === "written" ? 0 : phase.reviews.putBack,
       },
     }) ?? panic("A reread phase changes one decision");
   await tx.insert(systemAuditRuns).values({

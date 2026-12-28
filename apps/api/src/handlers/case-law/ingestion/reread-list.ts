@@ -277,7 +277,6 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
           select from ${decisions}
           where ${decisions.id}=${items.decisionId} and (${decisions.corpusMirrorStatus}<>'settled'
             or coalesce(${proof("restored")}, ${proof("written")})=${runId}::text || '/' || ${replacementProof.writtenDigest})))::int`,
-        restoredLinksRebuilt: sql<number>`coalesce(sum((${audits.counts}->>'restoredLinksRebuilt')::int),0)::int`,
         removedLinks: sql<number>`coalesce(sum((${audits.counts}->>'removedLinks')::int),0)::int`,
         writtenLinks: sql<number>`coalesce(sum((${audits.counts}->>'writtenLinks')::int),0)::int`,
         removedReviews: sql<number>`coalesce(sum((${audits.counts}->>'removedReviews')::int),0)::int`,
@@ -341,7 +340,6 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
     stopReason: run.stopReason,
     attempts: rows.reduce((n, r) => n + r.attempts, 0),
     openLeases: rows.reduce((n, r) => n + r.leases, 0),
-    restoredLinksRebuilt: rows.reduce((n, r) => n + r.restoredLinksRebuilt, 0),
     removedLinks: rows.reduce((n, r) => n + r.removedLinks, 0),
     writtenLinks: rows.reduce((n, r) => n + r.writtenLinks, 0),
     removedReviews: rows.reduce((n, r) => n + r.removedReviews, 0),
@@ -369,20 +367,7 @@ export async function* restoreCheck(
   signal?: AbortSignal,
 ) {
   for await (const row of savedItems(ctx, runId, signal)) {
-    const { id, until, readable, counts } = row;
-    if (!row.reason && counts?.["restoredLinksRebuilt"] === 1) {
-      yield {
-        id,
-        until,
-        readable,
-        reason: "restored_links_rebuilt",
-        removedLinks: counts["removedLinks"],
-        writtenLinks: counts["writtenLinks"],
-        removedReviews: counts["removedReviews"],
-        writtenReviews: counts["writtenReviews"],
-      };
-      continue;
-    }
+    const { id, until, readable } = row;
     // db-await-in-loop: Each decision needs its own restore transaction and independent outcome.
     const result = await restoreDecision(ctx, {
       ...row,
@@ -419,7 +404,6 @@ async function* savedItems(
       async (tx) =>
         await tx
           .select({
-            counts: audits.counts,
             refusal: rereadRefusal,
             seq: items.seq,
             id: items.decisionId,
@@ -429,7 +413,6 @@ async function* savedItems(
             live: sql<boolean>`${items.priorExpiresAt}>now()`,
           })
           .from(items)
-          .leftJoin(audits, restoration(runId))
           .leftJoin(decisions, eq(decisions.id, items.decisionId))
           .where(
             and(
@@ -461,7 +444,6 @@ async function* savedItems(
       id,
       until,
       prior: row.refusal ? null : prior,
-      counts: row.counts,
       reason: row.refusal ?? row.reason,
       payload: check.isOk() ? check.value : null,
       readable: check.isOk() ? !!check.value : "unknown",
@@ -552,11 +534,7 @@ export async function restoreList(
     const { reason } = outcome;
     progress?.({ id: row.id, ...outcome });
     processed++;
-    const rejected = ![
-      "restored",
-      "restored_links_rebuilt",
-      "already_restored",
-    ].includes(reason);
+    const rejected = !["restored", "already_restored"].includes(reason);
     if (rejected) {
       refused++;
     }

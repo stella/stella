@@ -5,7 +5,6 @@ import { and, eq, sql } from "drizzle-orm";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { validatedCitationScopes } from "@stll/case-law-parsers/citation-scopes";
-import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
@@ -89,8 +88,7 @@ type PlanStoredDerivationsOptions = {
    * The observation, read only for its identity: its language and the
    * identifiers a decision does not cite itself by. Never its document.
    */
-  identity:
-    IngestionResult | { language: string; identifiers: DecisionIdentifiers };
+  identity: IngestionResult;
   stored: StoredDerivationDocument;
   scopedDb: ScopedDb;
   polarityRules?: RuleCache | undefined;
@@ -162,13 +160,10 @@ export const planStoredDerivations = async ({
       }),
     );
   }
-  const decisionIdentifiers =
-    "caseNumber" in identity
-      ? plannedIdentifiers(
-          identity,
-          parsePrimaryReferenceType(identity.caseNumberType),
-        ).decisionIdentifiers
-      : [];
+  const { decisionIdentifiers } = plannedIdentifiers(
+    identity,
+    parsePrimaryReferenceType(identity.caseNumberType),
+  );
   const storedIdentifiers = decisionIdentifiersFromMetadata({
     caseNumber: stored.identity.caseNumber,
     caseNumberType: stored.identity.caseNumberType,
@@ -176,12 +171,11 @@ export const planStoredDerivations = async ({
     identifiers: identity.identifiers,
     jurisdiction: country,
   });
-  const citations = withoutSelfCitations(extraction.value.citations, [
-    ...storedIdentifiers,
-    ...decisionIdentifiers,
-  ]);
   const planned = await planDecisionDerivations({
-    citations,
+    citations: withoutSelfCitations(extraction.value.citations, [
+      ...decisionIdentifiers,
+      ...storedIdentifiers,
+    ]),
     citingDecisionId: decisionId,
     polarityRules,
     result: {
@@ -201,12 +195,7 @@ export const planStoredDerivations = async ({
       }),
     );
   }
-  return Result.ok({
-    decisionId,
-    country,
-    extracted: citations.length,
-    ...planned.value,
-  });
+  return Result.ok({ decisionId, country, ...planned.value });
 };
 
 /** The citation derivation version a written plan records, as a complete write of the document records it. */
@@ -257,24 +246,6 @@ export const writeStoredDerivationsTx = async (
     previousIdentity: null,
     reviews: plan.reviews,
   });
-  await writeStoredCitationsTx(tx, plan, observedAt);
-  const [versions] = await tx
-    .select({
-      citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
-      reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
-    })
-    .from(caseLawDecisions)
-    .where(eq(caseLawDecisions.id, plan.decisionId))
-    .limit(1);
-  // The watermark update this transaction made holds the row.
-  return versions ?? panic("The re-derived decision row is gone");
-};
-
-export const writeStoredCitationsTx = async (
-  tx: CitationGraphTransaction<Transaction>,
-  plan: StoredDerivationPlan,
-  observedAt: Date,
-) => {
   await rewriteStoredDecisionCitationsTx(tx, {
     decisionId: plan.decisionId,
     citations: plan.citations,
@@ -292,4 +263,14 @@ export const writeStoredCitationsTx = async (
       .set(write.set)
       .where(and(write.setWhere, eq(caseLawDecisions.id, plan.decisionId)));
   }
+  const [versions] = await tx
+    .select({
+      citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
+      reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
+    })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, plan.decisionId))
+    .limit(1);
+  // The watermark update this transaction made holds the row.
+  return versions ?? panic("The re-derived decision row is gone");
 };

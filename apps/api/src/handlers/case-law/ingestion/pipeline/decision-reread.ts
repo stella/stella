@@ -257,6 +257,8 @@ const matchesWrittenPayload = (
   );
 };
 
+const MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024;
+
 /** describeRowUpdateTx already owns this decision FOR UPDATE and read its identifiers. */
 export const admitReplacementTx = async (
   tx: Transaction,
@@ -336,6 +338,13 @@ export const admitReplacementTx = async (
         return null;
       }
       break;
+  }
+  if (Buffer.byteLength(row.decisionState) > MAX_SNAPSHOT_BYTES) {
+    await settleReplacementTx(tx, item, {
+      state: "refused",
+      refusalReason: "snapshot_too_large",
+    });
+    return null;
   }
   return {
     decisionState: row.decisionState,

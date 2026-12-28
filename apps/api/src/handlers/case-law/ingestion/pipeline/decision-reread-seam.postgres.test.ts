@@ -5,7 +5,6 @@ import {
   desc,
   eq,
   getColumns,
-  getTableName,
   inArray,
   isNotNull,
   lt,
@@ -65,6 +64,10 @@ import {
   relinkUnmatchedDecisionJudgesPage,
   replaceDecisionJudges,
 } from "@/api/handlers/case-law/judges/decision-judges";
+import {
+  applyCitationReviews,
+  applyDoctrineReviews,
+} from "@/api/handlers/case-law/polarity/reviews";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createDbAnalysisStore } from "@/api/lib/case-law/analysis-store-core";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -561,7 +564,7 @@ if (!databaseUrl || !runPostgresTests) {
               },
             }),
           ).toBe(0);
-          expect(lines.at(0)).toEqual({
+          expect(lines.at(0)).toMatchObject({
             id: row.id,
             reason: step === "restore" ? "already_restored" : "restored",
           });
@@ -1880,8 +1883,6 @@ if (!databaseUrl || !runPostgresTests) {
           sourceObservationHash: current.sourceObservationHash,
           sourceObservedAt: current.sourceObservedAt,
           sourceRedistribution: current.sourceRedistribution,
-          citationExtractionVersion: current.citationExtractionVersion,
-          reviewExtractionVersion: current.reviewExtractionVersion,
         };
         expect(after).toEqual({
           ...expected,
@@ -2058,7 +2059,12 @@ if (!databaseUrl || !runPostgresTests) {
         refusal.mockRestore();
       }
       expect(await apply()).toBe(0);
-      expect(lines).toContainEqual({ id, reason: "restored" });
+      expect(lines).toContainEqual({
+        id,
+        reason: "restored",
+        citations: empty,
+        reviews: empty,
+      });
       const restored = await decisionRow(id);
       expect(restored.corpusMirrorStatus).toBe("settled");
       expect(await readPrior(ctx, id, restored)).toEqual(original);
@@ -2130,7 +2136,10 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    const captureRestore = ({ ctx, runId }: Replacement) => {
+    const captureRestore = ({
+      ctx,
+      runId,
+    }: Pick<Replacement, "ctx" | "runId">) => {
       const lines: unknown[] = [];
       const restore = async (apply: boolean) =>
         await restoreList(ctx, runId, {
@@ -2142,6 +2151,7 @@ if (!databaseUrl || !runPostgresTests) {
         });
       return { lines, restore };
     };
+    const empty = { kept: 0, putBack: 0, removed: 0 };
     const seedReview = async (id: DecisionId) => {
       await db.insert(caseLawDecisionReviews).values({
         reviewingDecisionId: id,
@@ -2179,7 +2189,8 @@ if (!databaseUrl || !runPostgresTests) {
       expect(lines).toContainEqual({
         id,
         reason: "restored",
-        graph: "unchanged",
+        citations: { kept: 1, putBack: 0, removed: 0 },
+        reviews: empty,
       });
       expect(await restore(true)).toBe(0);
       expect(await readOutgoing(id)).toEqual(settled);
@@ -2189,186 +2200,290 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    // timeout: compare every table around the refused restore.
-    test("fewer citations than saved refuses before any write", async () => {
-      const fixture = await replacement(["derivation"], undefined, [
-        citedNumber,
-        "7 Cdo 101/2026",
-      ]);
-      const { id } = fixture;
-      await db
-        .delete(caseLawCitations)
-        .where(eq(caseLawCitations.citingDecisionId, id));
-      const { lines, restore } = captureRestore(fixture);
-      const before = await picture();
-      const refusal = {
-        id,
-        reason: "fewer_links",
-        savedLinks: 2,
-        nowLinks: 0,
-        afterLinks: 1,
-      };
-      expect(await restore(false)).toBe(1);
-      expect(lines).toContainEqual(refusal);
-      lines.length = 0;
-      expect(await restore(true)).toBe(1);
-      expect(lines).toContainEqual(refusal);
-      expect(await picture()).toEqual(before);
-    });
-
     const readReviews = async (id: DecisionId) =>
       await db
         .select()
         .from(caseLawDecisionReviews)
         .where(eq(caseLawDecisionReviews.reviewingDecisionId, id));
-    test("an explicit empty review plan clears stale reviews", async () => {
-      const fixture = await replacement();
-      await seedReview(fixture.id);
-      const { restore, lines } = captureRestore(fixture);
-      expect(await restore(true)).toBe(0);
-      expect(lines.at(0)).toMatchObject({
-        links: "unchanged",
-        reviews: { saved: 0, now: 1, after: 0 },
-      });
-      expect(await readReviews(fixture.id)).toHaveLength(0);
-    });
-
-    test("restored metadata supplies the reviewed decision", async () => {
-      const reader = retainMetadata();
-      try {
-        const reviewedCaseNumber = "25 A 3/2018-40";
-        const { id, ctx, runId } = await replacement(["derivation"], {
-          publisherReviews: [
-            {
-              reviewedCaseNumber,
-              reviewedCourt: "Krajský soud v Brně",
-              reviewedDecisionDate: "2018-11-20",
-              outcome: "upheld",
-            },
-          ],
-        });
-        await seedReview(id);
-        const citations = await readOutgoing(id);
-        expect(
-          await restoreList(ctx, runId, { ...controls, apply: true }),
-        ).toBe(0);
-        expect(await readReviews(id)).toMatchObject([
-          { reviewedCaseNumber, outcome: "upheld" },
+    const reread = async ({
+      ctx,
+      row: { id },
+    }: Awaited<ReturnType<typeof storedFixture>>) => {
+      const { runId } = await seal(ctx, [id]);
+      expect(await runList(ctx, runId, controls)).toBe(0);
+      return captureRestore({ ctx, runId });
+    };
+    const removeOutgoing = async (id: DecisionId) => {
+      await db
+        .delete(caseLawCitations)
+        .where(eq(caseLawCitations.citingDecisionId, id));
+      await db
+        .delete(caseLawDecisionReviews)
+        .where(eq(caseLawDecisionReviews.reviewingDecisionId, id));
+    };
+    for (const duplicate of [false, true]) {
+      test(`restore compares citation ids with equal counts, duplicate=${duplicate}`, async () => {
+        const fixture = await replacement([], undefined, [
+          citedNumber,
+          duplicate ? citedNumber : "7 Cdo 101/2026",
         ]);
-        expect(await reportList(scopedDb, runId, false)).toMatchObject({
-          writtenReviews: 1,
-          removedLinks: 0,
-        });
-        expect(await readOutgoing(id)).toEqual(citations);
-      } finally {
-        reader.mockRestore();
+        const { id } = fixture;
+        const saved = await readOutgoing(id);
+        const b = saved.at(1) ?? panic("Missing second citation");
+        await db.delete(caseLawCitations).where(eq(caseLawCitations.id, b.id));
+        await db
+          .insert(caseLawCitations)
+          .values({ citingDecisionId: id, citationText: "7 Cdo 102/2026" });
+        const { lines, restore } = captureRestore(fixture);
+        const expected = {
+          id,
+          reason: "restored",
+          citations: { kept: 1, putBack: 1, removed: 1 },
+          reviews: empty,
+        };
+        expect(await restore(false)).toBe(0);
+        expect(lines).toContainEqual(expected);
+        lines.length = 0;
+        expect(await restore(true)).toBe(0);
+        expect(lines).toContainEqual(expected);
+        expect(new Set(await readOutgoing(id))).toEqual(new Set(saved));
+      });
+    }
+    for (const [writer, change] of Object.entries({
+      classifier: {
+        polarity: "neutral",
+        polaritySource: "llm",
+        polarityClassifierVersion: "fixture",
+        polarityConfidence: 0.8,
+        doctrinalTreatment: "distinguishes",
+      },
+      backfill: {
+        citationKey: citationFixtureKeyOf(citedNumber),
+        identifierType: "case-number",
+        normalizedIdentifierValue: citedNumber,
+      },
+    } as const)) {
+      test(`restore preserves a kept citation after ${writer}`, async () => {
+        const fixture = await replacement(["derivation"]);
+        await db
+          .update(caseLawCitations)
+          .set(change)
+          .where(eq(caseLawCitations.citingDecisionId, fixture.id));
+        const live = await readOutgoing(fixture.id);
+        expect(await captureRestore(fixture).restore(true)).toBe(0);
+        expect(await readOutgoing(fixture.id)).toEqual(live);
+      });
+    }
+    test("restore returns both extraction versions even for empty sets", async () => {
+      const fixture = await replacement();
+      await db
+        .update(decisions)
+        .set({
+          citationExtractionVersion: 30_000,
+          reviewExtractionVersion: 30_000,
+        })
+        .where(eq(decisions.id, fixture.id));
+      expect(await captureRestore(fixture).restore(true)).toBe(0);
+      expect(await decisionRow(fixture.id)).toMatchObject({
+        citationExtractionVersion: fixture.before.citationExtractionVersion,
+        reviewExtractionVersion: fixture.before.reviewExtractionVersion,
+      });
+    });
+    test("restore puts back a missing generated review alone", async () => {
+      const fixture = await storedFixture();
+      const { id } = fixture.row;
+      await seedReview(id);
+      const saved = await readReviews(id);
+      const { restore, lines } = await reread(fixture);
+      await removeOutgoing(id);
+      expect(await restore(true)).toBe(0);
+      expect(await readReviews(id)).toEqual(saved);
+      expect(lines.at(0)).toEqual({
+        id,
+        reason: "restored",
+        citations: empty,
+        reviews: { ...empty, putBack: 1 },
+      });
+    });
+    test("review identity keeps live evidence and distinguishes a dated addition", async () => {
+      const fixture = await storedFixture();
+      const { id } = fixture.row;
+      await seedReview(id);
+      const { restore, lines } = await reread(fixture);
+      const [kept] = await db
+        .update(caseLawDecisionReviews)
+        .set({ parserVersion: 2 })
+        .where(eq(caseLawDecisionReviews.reviewingDecisionId, id))
+        .returning();
+      if (!kept) {
+        panic("Missing review");
       }
+      await db
+        .insert(caseLawDecisionReviews)
+        .values({ ...kept, reviewedDecisionDate: "2020-03-04" });
+      expect(await restore(true)).toBe(0);
+      expect(await readReviews(id)).toEqual([kept]);
+      expect(lines.at(0)).toMatchObject({
+        reviews: { kept: 1, putBack: 0, removed: 1 },
+      });
+    });
+    for (const change of [
+      "erased",
+      "alias",
+      "retired",
+      "deleted",
+      "unchanged",
+    ] as const) {
+      test(`restore checks a saved target: ${change}`, async () => {
+        const fixture = await storedFixture();
+        const { id } = fixture.row;
+        const target = (await storedFixture()).row.id;
+        await seedReview(id);
+        await db
+          .update(caseLawDecisionReviews)
+          .set({ reviewedDecisionId: target })
+          .where(eq(caseLawDecisionReviews.reviewingDecisionId, id));
+        await db.insert(caseLawCitations).values({
+          citingDecisionId: id,
+          citationText: citedNumber,
+          citedDecisionId: target,
+          resolutionStatus: "resolved",
+          resolutionRuleId: "unique-key",
+          resolutionAttemptedAt: sql`now()`,
+        });
+        const saved = await readOutgoing(id);
+        const { restore } = await reread(fixture);
+        await removeOutgoing(id);
+        switch (change) {
+          case "erased":
+            await db
+              .update(decisions)
+              .set(erased)
+              .where(eq(decisions.id, target));
+            break;
+          case "retired":
+            await db.insert(caseLawDecisionAliases).values({
+              retiredDecisionId: target,
+              canonicalDecisionId: (await storedFixture()).row.id,
+              pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+            });
+            expect((await decisionRow(target)).retiredAt).not.toBeNull();
+            break;
+          case "alias":
+            await legacyAlias(target);
+            break;
+          case "deleted":
+            await db.delete(decisions).where(eq(decisions.id, target));
+            break;
+          case "unchanged":
+            break;
+        }
+        expect(await restore(true)).toBe(0);
+        expect(await readOutgoing(id)).toEqual(
+          change === "unchanged"
+            ? saved
+            : saved.map((row) => ({
+                ...row,
+                citedDecisionId: null,
+                resolutionStatus: "pending",
+                resolutionRuleId: null,
+                resolutionAttemptedAt: null,
+              })),
+        );
+        expect(await readReviews(id)).toMatchObject([
+          { reviewedDecisionId: change === "unchanged" ? target : null },
+        ]);
+      });
+    }
+    test("oversized prior state refuses before replacement", async () => {
+      const {
+        ctx,
+        row: { id },
+      } = await storedFixture();
+      await db.insert(caseLawCitations).values({
+        citingDecisionId: id,
+        citationText: citedNumber,
+        polarityClassifierVersion: "x".repeat(4 * 1024 * 1024),
+      });
+      const before = await decisionRow(id);
+      const { runId } = await seal(ctx, [id]);
+      await runList(ctx, runId, controls);
+      expect(await reportList(scopedDb, runId, false)).toMatchObject({
+        changed: 0,
+        refused: { snapshot_too_large: 1 },
+      });
+      expect(await decisionRow(id)).toEqual(before);
     });
 
     // timeout: compare every table before and after the refused write.
-    test("an omitted citation rolls the whole restore back", async () => {
+    test("a substituted citation id rolls the whole restore back", async () => {
       const fixture = await replacement(["derivation"]);
-      await writeDerivation(fixture);
+      await removeOutgoing(fixture.id);
       const { id } = fixture;
       const { lines, restore } = captureRestore(fixture);
       await db.execute(
-        sql`CREATE FUNCTION omit_citation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$`,
+        sql`CREATE FUNCTION substitute_citation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.id := gen_random_uuid(); RETURN NEW; END $$`,
       );
       await db.execute(
-        sql`CREATE TRIGGER omit_citation BEFORE INSERT ON case_law_citations FOR EACH ROW EXECUTE FUNCTION omit_citation()`,
+        sql`CREATE TRIGGER substitute_citation BEFORE INSERT ON case_law_citations FOR EACH ROW EXECUTE FUNCTION substitute_citation()`,
       );
       try {
         const before = await picture();
         expect(await restore(true)).toBe(1);
-        expect(lines).toContainEqual({ id, reason: "incomplete_links" });
+        expect(lines).toContainEqual({ id, reason: "technical" });
         expect(await picture()).toEqual(before);
       } finally {
-        await db.execute(sql`DROP TRIGGER omit_citation ON case_law_citations`);
-        await db.execute(sql`DROP FUNCTION omit_citation()`);
+        await db.execute(
+          sql`DROP TRIGGER substitute_citation ON case_law_citations`,
+        );
+        await db.execute(sql`DROP FUNCTION substitute_citation()`);
       }
       expect(await restore(true)).toBe(0);
       expect(await readOutgoing(id)).toHaveLength(1);
     });
 
-    for (const [review, verdict] of Object.entries({
-      polarity: { polarity: "neutral", polaritySource: "review" },
-      doctrine: { doctrinalTreatment: "distinguishes" },
-      generated: {},
-    })) {
-      // timeout: compare every table around the read-only preview.
-      test(`changed graph accounts for ${review} reviews`, async () => {
-        const fixture = await replacement(["derivation"]);
-        const { id, ctx, runId } = fixture;
-        const citationKey =
-          citationFixtureKeyOf(citedNumber) ?? panic("Missing citation key");
-        await db
-          .delete(caseLawCitations)
-          .where(eq(caseLawCitations.citingDecisionId, id));
-        expect(await readOutgoing(id)).toHaveLength(0);
-        const fields = {
-          citingDecisionId: id,
-          citationKey,
-          origin: "human-review",
-          reviewRef: "fixture",
-        } as const;
-        if (review === "polarity") {
-          await db.insert(caseLawCitationReviews).values({
-            ...fields,
-            id: createSafeId<"caseLawCitationReview">(),
-            polarity: "neutral",
-          });
-        } else if (review === "doctrine") {
-          await db.insert(caseLawCitationDoctrineReviews).values({
-            ...fields,
-            id: createSafeId<"caseLawCitationDoctrineReview">(),
-            doctrinalTreatment: "distinguishes",
-            evidenceQuote: "Rozdíl.",
-          });
-        } else {
-          expect(fixture.before.sections).toMatchObject([{ type: "ruling" }]);
-          await seedReview(id);
-        }
-        const before = await picture();
-        const { lines, restore } = captureRestore(fixture);
-        const removed = {
-          removedLinks: 0,
-          removedReviews: 0,
-          writtenLinks: 1,
-          writtenReviews: 0,
-        };
-        const receipt = { id, reason: "restored_links_rebuilt", ...removed };
-        const expected = {
-          ...receipt,
-          links: { saved: 1, now: 0, after: 1 },
-          reviews: "unchanged",
-        };
-        expect(await restore(false)).toBe(0);
-        expect(lines).toContainEqual(expected);
-        expect(await picture()).toEqual(before);
-        lines.length = 0;
-        expect(await restore(true)).toBe(0);
-        expect(await readOutgoing(id)).toMatchObject([
-          { citationKey, ...verdict },
-        ]);
-        const after = await picture();
-        for (const table of [
-          caseLawCitationReviews,
-          caseLawCitationDoctrineReviews,
-          caseLawDecisionReviews,
-        ]) {
-          const name = getTableName(table);
-          expect(after.all.get(name)).toEqual(before.all.get(name));
-        }
-        expect(lines).toContainEqual(expected);
-        expect(await reportList(scopedDb, runId, false)).toMatchObject({
-          restoredLinksRebuilt: 1,
-          ...removed,
-        });
-        expect(
-          await Array.fromAsync(restoreCheck({ ...ctx, scopedDb }, runId)),
-        ).toMatchObject([receipt]);
+    test("restored ids and keys reconnect human polarity and doctrine reviews", async () => {
+      const fixture = await replacement(["derivation"]);
+      const { id } = fixture;
+      const saved = await readOutgoing(id);
+      await removeOutgoing(id);
+      const fields = {
+        citingDecisionId: id,
+        citationKey:
+          citationFixtureKeyOf(citedNumber) ?? panic("Missing citation key"),
+        origin: "human-review",
+        reviewRef: "fixture",
+      } as const;
+      await db.insert(caseLawCitationReviews).values({
+        ...fields,
+        id: createSafeId<"caseLawCitationReview">(),
+        polarity: "neutral",
       });
-    }
+      await db.insert(caseLawCitationDoctrineReviews).values({
+        ...fields,
+        id: createSafeId<"caseLawCitationDoctrineReview">(),
+        doctrinalTreatment: "distinguishes",
+        evidenceQuote: "Rozdíl.",
+      });
+      expect(await captureRestore(fixture).restore(true)).toBe(0);
+      const rows = await readOutgoing(id);
+      expect(rows).toEqual(saved);
+      expect(
+        await scopedDb(
+          async (tx) =>
+            await applyDoctrineReviews(
+              tx,
+              await applyCitationReviews(tx, rows),
+            ),
+        ),
+      ).toMatchObject([
+        {
+          polarity: "neutral",
+          polaritySource: "review",
+          doctrinalTreatment: "distinguishes",
+        },
+      ]);
+    });
 
     test("mirror settlement cannot certify a later edit", async () => {
       const { ctx, row } = await storedFixture();
@@ -2485,7 +2600,7 @@ if (!databaseUrl || !runPostgresTests) {
       ).toBe(1);
       expect(lines.slice(-3)).toEqual([
         { id: absent, reason: "not_in_run" },
-        { id: row.id, reason: "restored" },
+        { id: row.id, reason: "restored", citations: empty, reviews: empty },
         { processed: 2, refused: 1, reason: "completed" },
       ]);
     });
@@ -2621,7 +2736,12 @@ if (!databaseUrl || !runPostgresTests) {
         }),
       ).toBe(75);
       expect(await restoreList(worker, runId, selected)).toBe(0);
-      expect(results).toContainEqual({ id: first.row.id, reason: "restored" });
+      expect(results).toContainEqual({
+        id: first.row.id,
+        reason: "restored",
+        citations: empty,
+        reviews: empty,
+      });
       const [live] = await db
         .select({ hash: caseLawDecisions.contentHash })
         .from(caseLawDecisions)
@@ -2645,7 +2765,12 @@ if (!databaseUrl || !runPostgresTests) {
           selection: [second.row.id],
         }),
       ).toBe(0);
-      expect(results).toContainEqual({ id: second.row.id, reason: "restored" });
+      expect(results).toContainEqual({
+        id: second.row.id,
+        reason: "restored",
+        citations: empty,
+        reviews: empty,
+      });
       expect(
         await createList(worker, {
           apply: true,
@@ -2861,10 +2986,16 @@ if (!databaseUrl || !runPostgresTests) {
         normalizedValue: row.caseNumber,
       });
       await seedReview(row.id);
+      await db.insert(caseLawCitations).values({
+        citingDecisionId: row.id,
+        citationText: citedNumber,
+        doctrinalTreatment: "distinguishes",
+      });
       const { runId } = await seal(ctx, [row.id]);
       const before = await picture();
       expect(await runList(ctx, runId, controls)).toBe(0);
       const changed = await picture();
+      await removeOutgoing(row.id);
       await scopedDb(
         async (tx) =>
           await replaceDecisionJudges(tx, { decisionId: row.id, judges: [] }),
@@ -2886,7 +3017,12 @@ if (!databaseUrl || !runPostgresTests) {
         });
       expect(await restore(false)).toBe(0);
       expect(await restore(true)).toBe(0);
-      expect(results).toContainEqual({ id: row.id, reason: "restored" });
+      expect(results).toContainEqual({
+        id: row.id,
+        reason: "restored",
+        citations: { ...empty, putBack: 1 },
+        reviews: { ...empty, putBack: 1 },
+      });
       const restored = await picture();
       expect(await restore(true)).toBe(0);
       expect(await picture()).toEqual(restored);
@@ -2951,11 +3087,10 @@ if (!databaseUrl || !runPostgresTests) {
             counts: {
               written: Number(!undo),
               restored: Number(undo),
-              restoredLinksRebuilt: 0,
               removedLinks: 0,
               removedReviews: 0,
-              writtenLinks: 0,
-              writtenReviews: 0,
+              writtenLinks: Number(undo),
+              writtenReviews: Number(undo),
             },
             changed_ids: [row.id],
           },
@@ -3378,7 +3513,8 @@ if (!databaseUrl || !runPostgresTests) {
         expect(results).toContainEqual({
           id: row.id,
           reason: "restored",
-          graph: "unchanged",
+          citations: empty,
+          reviews: empty,
         });
         if (reason === "legacy_alias") {
           await legacyAlias(row.id);
@@ -3451,8 +3587,17 @@ if (!databaseUrl || !runPostgresTests) {
     for (const reason of ["erased", "withdrawn"] as const) {
       test(`a completed replacement releases its entire prior row when ${reason}`, async () => {
         const { options, item } = await seed();
+        await seedReview(options.decisionId);
+        await db.insert(caseLawCitations).values({
+          citingDecisionId: options.decisionId,
+          citationText: citedNumber,
+        });
         (await processStoredDecision(options, contract)).unwrap();
-        expect((await item())?.priorSnapshot).toBeTruthy();
+        const prior = (await item())?.priorSnapshot ?? panic("Missing prior");
+        expect(JSON.parse(prior.decisionState)).toMatchObject({
+          citations: [{ citation_text: citedNumber }],
+          reviews: [{ reviewing_decision_id: options.decisionId }],
+        });
         await db
           .update(caseLawDecisions)
           .set(reason === "erased" ? erased : { textWithdrawnAt: sql`now()` })
