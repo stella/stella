@@ -432,7 +432,7 @@ const useNotificationMessage = (
         actorName: parameter("actorName"),
         bdi,
         keptUntil: format.dateTime(
-          new Date(Number(metadata["keptUntil"])),
+          new Date(metadata["keptUntil"] ?? ""),
           KEPT_UNTIL_FORMAT,
         ),
       });

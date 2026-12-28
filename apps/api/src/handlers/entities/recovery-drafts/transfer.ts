@@ -57,7 +57,10 @@ export const readRetainedRecoveryDrafts = async ({
     // one transfer names, and a draft left out by a cap would be lost.
     // oxlint-disable-next-line require-query-limit/require-query-limit -- every retained draft must travel; see SAFETY above
     .orderBy(asc(drafts.id));
-  return rows.flatMap((row) => editOnDocument(row) ?? []);
+  return rows.flatMap((row) => {
+    const draft = editOnDocument(row);
+    return draft ? [draft] : [];
+  });
 };
 
 export type RetainedRecoveryDraft = Awaited<

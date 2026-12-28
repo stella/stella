@@ -18,11 +18,7 @@ type EditDocument = {
 export const editOnDocument = <TEdit extends EditDocument>(
   edit: TEdit | undefined,
 ) => {
-  if (
-    edit === undefined ||
-    edit.entityId === null ||
-    edit.baseVersionId === null
-  ) {
+  if (!edit?.entityId || !edit.baseVersionId) {
     return undefined;
   }
   const { entityId, baseVersionId } = edit;

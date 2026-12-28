@@ -995,7 +995,7 @@ const NotificationMessage = ({
       return t.rich("notifications.kind.draftKept", {
         actorName: parameter(metadata, "actorName"),
         bdi,
-        keptUntil: format.dateTime(new Date(Number(metadata["keptUntil"])), {
+        keptUntil: format.dateTime(new Date(metadata["keptUntil"] ?? ""), {
           dateStyle: "medium",
         }),
       });

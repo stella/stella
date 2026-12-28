@@ -1848,6 +1848,8 @@ if (!databaseUrl || !runPostgresTests) {
               hash: "2".repeat(64),
             },
           ]);
+          // Whoever ends the membership, the file of an edit it closes gets its
+          // removal date; an edit closed before is not this removal's.
           expect(
             await db
               .select({ objectKey: bufferObjectCleanupIntents.objectKey })
@@ -1856,8 +1858,9 @@ if (!databaseUrl || !runPostgresTests) {
                 eq(bufferObjectCleanupIntents.organizationId, organizationId),
               ),
           ).toEqual(
-            mode === "stable"
-              ? [
+            mode === "concurrent-close"
+              ? []
+              : [
                   {
                     objectKey: createFileKey({
                       fileId: checkpointFileId,
@@ -1866,8 +1869,7 @@ if (!databaseUrl || !runPostgresTests) {
                       organizationId,
                     }),
                   },
-                ]
-              : [],
+                ],
           );
           const expired = await db
             .select({ expiresAt: desktopEditHandoffs.expiresAt })
