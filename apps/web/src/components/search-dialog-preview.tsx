@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { documentFormat } from "@stll/api-contract/document-format";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -12,6 +13,7 @@ import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { contentDir } from "@stll/ui/use-content-dir";
 
+import { DocumentIcon } from "@/components/document-icon";
 import { SearchHitIcon } from "@/components/search-dialog-results";
 import {
   getEntityLocation,
@@ -141,7 +143,7 @@ export const RecentFilePreviewPanel = ({
   if (isNativeDocument && fieldQuery.isPending) {
     return (
       <aside className={SEARCH_PREVIEW_COLUMN_CLASS_NAME}>
-        <NativeDocumentPreviewSkeleton />
+        <SearchPagePending />
       </aside>
     );
   }
@@ -356,10 +358,10 @@ const SearchPreviewBody = (props: SearchPreviewBodyProps) => {
   if (nativePreviewTarget) {
     return (
       <div className="min-h-0 flex-1 overflow-hidden">
-        <Suspense fallback={<NativeDocumentPreviewSkeleton />}>
+        <Suspense fallback={<SearchPagePending />}>
           <NativeDocumentPreview
             controls={props.controls}
-            fallback={<NativeDocumentPreviewSkeleton />}
+            fallback={<SearchPagePending />}
             key={`${hit.id}:${searchTextQueryKey(searchText)}`}
             noMatchFallback={<SearchTextPreview {...props} />}
             searchText={searchText}
@@ -369,12 +371,45 @@ const SearchPreviewBody = (props: SearchPreviewBodyProps) => {
       </div>
     );
   }
+  if (
+    hit.type === "document" &&
+    documentFormat(hit.mimeType, hit.title).kind === "zip"
+  ) {
+    return <PreviewUnavailable hit={hit} />;
+  }
   return <SearchTextPreview {...props} />;
 };
 
-const NativeDocumentPreviewSkeleton = () => (
-  <div className="bg-muted/40 flex h-full justify-center overflow-hidden p-3">
-    <Skeleton className="h-[calc(100%+8rem)] w-full max-w-sm rounded-sm" />
+const PreviewUnavailable = ({
+  hit,
+}: {
+  hit: { mimeType?: string | null | undefined; title: string };
+}) => {
+  const t = useTranslations();
+  return (
+    <div className="text-muted-foreground flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-sm">
+      <DocumentIcon
+        className="size-12"
+        mimeType={hit.mimeType}
+        fileName={hit.title}
+      />
+      {t("search.previewUnavailable")}
+    </div>
+  );
+};
+
+const SearchPagePending = () => (
+  <div
+    aria-hidden="true"
+    className="document-preview-surface h-full overflow-hidden p-3"
+  >
+    <div className="bg-background animate-in fade-in-0 fill-mode-backwards animation-delay-150 animation-duration-150 mx-auto aspect-[210/297] w-full space-y-3 rounded-sm border p-12 motion-reduce:animate-none">
+      <Skeleton className="mb-8 h-5 w-2/3" />
+      <Skeleton className="h-3 w-full" />
+      <Skeleton className="h-3 w-11/12" />
+      <Skeleton className="h-3 w-4/5" />
+      <Skeleton className="h-3 w-1/2" />
+    </div>
   </div>
 );
 
@@ -405,6 +440,14 @@ const SearchTextPreview = ({
     }),
   );
   const authorizedData = selectAuthorizedSearchPreviewData({ data, isError });
+  if (
+    hit.type === "document" &&
+    authorizedData &&
+    "content" in authorizedData &&
+    !authorizedData.content.trim()
+  ) {
+    return <PreviewUnavailable hit={hit} />;
+  }
   const renderContent = authorizedData
     ? getSearchPreviewRenderContent(authorizedData)
     : null;

@@ -48,6 +48,7 @@ import {
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import {
   AiActionIcon,
+  BookmarkIcon,
   ChevronRightIcon,
   PanelRightIcon,
   XIcon,
@@ -855,6 +856,21 @@ const PreviewToggle = ({
   );
 };
 
+const searchWindowClass = (
+  recents: boolean,
+  fileCount: number,
+  searchCount: number,
+  showPreview: boolean,
+) =>
+  cn(
+    recents && fileCount === 0 && searchCount === 0
+      ? "sm:h-[min(23rem,calc(100dvh-80px))]"
+      : "sm:h-[min(820px,calc(100dvh-80px))]",
+    showPreview
+      ? "sm:w-[min(1120px,calc(100vw-32px))] xl:w-[min(1280px,calc(100vw-48px))]"
+      : "sm:w-[min(960px,calc(100vw-32px))]",
+  );
+
 export const SearchDialog = ({
   open,
   onOpenChange,
@@ -873,6 +889,7 @@ export const SearchDialog = ({
   const queryClient = useQueryClient();
   const user = useAuthenticatedUser();
   const isMobile = useIsMobile();
+  const [savedOpen, setSavedOpen] = useState(false);
   const publicLawEnabled = isPublicLawEnabled();
   const [closeActionQueue] = useState(createDialogCloseActionQueue);
   const owner = useStorageOwner();
@@ -893,7 +910,7 @@ export const SearchDialog = ({
   // Draggable column widths. `null` keeps the default responsive classes;
   // a drag pins the column to a px width via the CSS variables below
   // (session-only, like the inspector pane resize).
-  const contentAreaRef = useRef<HTMLDivElement>(null);
+  const [contentArea, setContentArea] = useState<HTMLDivElement | null>(null);
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   // Cmd/Ctrl held while activating a result switches "open the hit" to
   // "open its matter location". Tracked at the window (state, not a ref, so
@@ -937,7 +954,6 @@ export const SearchDialog = ({
       type: "internal",
     });
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
-  const [highlightedHitId, setHighlightedHitId] = useState<string | null>(null);
   const { value: previewEnabled, updateValue: setPreviewEnabled } =
     useUserStorageState({
       baseKey: "stella.search.preview:",
@@ -982,6 +998,11 @@ export const SearchDialog = ({
 
   const [filters, setFilterState] = useState<SearchFilters>(() =>
     initialFiltersForMode(mode, initialWorkspaceId),
+  );
+  // Autocomplete returns to the first option when the search changes.
+  const [highlightedHitId, setHighlightedHitId] = useKeyedState<string | null>(
+    [query, filters],
+    null,
   );
   const setFilters = (update: SearchFiltersUpdate) => {
     setFilterState((current) =>
@@ -1249,11 +1270,46 @@ export const SearchDialog = ({
   const filterMimeTypesKey = filters.mimeTypes.join("|");
   const filterWorkspaceIdsKey = filters.workspaceIds.join("|");
 
+  const summarizeSearchMutation = useMutation({
+    mutationFn: async (params: SearchAISummaryParams) => {
+      const response = await api.search.summary.post({
+        query: params.query,
+        locale: params.locale,
+        ...(params.originalQuery !== undefined && {
+          originalQuery: params.originalQuery,
+        }),
+        workspaceIds: params.workspaceIds.map((id) =>
+          toSafeId<"workspace">(id),
+        ),
+        types: params.types,
+        editedByUserIds: params.editedByUserIds,
+        mimeTypes: params.mimeTypes,
+        ...(params.updatedFrom ? { updatedFrom: params.updatedFrom } : {}),
+        ...(params.updatedTo ? { updatedTo: params.updatedTo } : {}),
+        ...(params.limit !== undefined ? { limit: params.limit } : {}),
+      });
+
+      return unwrapApiResponse(response);
+    },
+    onError: (error) => {
+      analytics.captureError(error, {
+        fingerprintKey: "SearchDialog:failure",
+        scope: { type: "handler", handlerId: "SearchDialog:failure" },
+      });
+    },
+  });
+
   // Measure in layout pixels. The opening animation scales viewport coordinates.
   const hitsScrollMargin = useLayoutMeasurement(
     hitsContainer,
     (element) => element.offsetTop,
-    [resultsElement, citationHits.length, totalCount, chatCoveragePartial],
+    [
+      resultsElement,
+      citationHits.length,
+      totalCount,
+      chatCoveragePartial,
+      summarizeSearchMutation.data,
+    ],
     0,
   );
   const hitVirtualizer = useVirtualizer({
@@ -1347,35 +1403,6 @@ export const SearchDialog = ({
     closeActionQueue.schedule(() => executeAction(actionId));
     onOpenChange(false);
   };
-
-  const summarizeSearchMutation = useMutation({
-    mutationFn: async (params: SearchAISummaryParams) => {
-      const response = await api.search.summary.post({
-        query: params.query,
-        locale: params.locale,
-        ...(params.originalQuery !== undefined && {
-          originalQuery: params.originalQuery,
-        }),
-        workspaceIds: params.workspaceIds.map((id) =>
-          toSafeId<"workspace">(id),
-        ),
-        types: params.types,
-        editedByUserIds: params.editedByUserIds,
-        mimeTypes: params.mimeTypes,
-        ...(params.updatedFrom ? { updatedFrom: params.updatedFrom } : {}),
-        ...(params.updatedTo ? { updatedTo: params.updatedTo } : {}),
-        ...(params.limit !== undefined ? { limit: params.limit } : {}),
-      });
-
-      return unwrapApiResponse(response);
-    },
-    onError: (error) => {
-      analytics.captureError(error, {
-        fingerprintKey: "SearchDialog:failure",
-        scope: { type: "handler", handlerId: "SearchDialog:failure" },
-      });
-    },
-  });
 
   const refineSearchMutation = useMutation({
     mutationFn: async (vars: { query: string; locale: string }) => {
@@ -1903,7 +1930,7 @@ export const SearchDialog = ({
   // Divider drags report the pointer's clientX; widths are measured from the
   // start edge of the columns row, so the math flips under RTL.
   const resizePreviewColumn = (clientX: number) => {
-    const container = contentAreaRef.current;
+    const container = contentArea;
     if (!container) {
       return;
     }
@@ -1920,9 +1947,26 @@ export const SearchDialog = ({
   };
 
   const columnsStyle = getSearchColumnsStyle({ previewWidth });
+  const windowClass = searchWindowClass(
+    scopeVisibility.recents,
+    recentFiles.length,
+    recentSearches.length,
+    showPreview,
+  );
+  const renderedPreviewWidth = useLayoutMeasurement(
+    contentArea,
+    (area) =>
+      area.lastElementChild?.clientWidth ?? SEARCH_PREVIEW_DEFAULT_WIDTH,
+    [previewWidth, showPreview],
+    SEARCH_PREVIEW_DEFAULT_WIDTH,
+  );
 
   const applySavedSearch = (criteria: SavedSearchCriteria) => {
     setSearchScope("all");
+    setRegistryExpanded(false);
+    setCaseLawExpansion(null);
+    setSupplementalPreview({ type: "internal" });
+    setHighlightedHitId(null);
     const savedFilters = toSearchFilters(criteria);
     debouncedSetQuery.cancel();
     setQuery(criteria.query);
@@ -1993,10 +2037,8 @@ export const SearchDialog = ({
           aria-label={t("common.search")}
           mobileLayout={DIALOG_MOBILE_LAYOUT.fullscreen}
           className={cn(
-            "flex h-full w-full max-w-none flex-col overflow-clip sm:h-[min(820px,calc(100dvh-80px))]",
-            showPreview
-              ? "sm:w-[min(1120px,calc(100vw-32px))] xl:w-[min(1280px,calc(100vw-48px))]"
-              : "sm:w-[min(960px,calc(100vw-32px))]",
+            "flex h-full w-full max-w-none flex-col overflow-clip",
+            windowClass,
           )}
           layer="search"
           showCloseButton={false}
@@ -2204,7 +2246,7 @@ export const SearchDialog = ({
                     <PopoverPopup
                       layer="search-child"
                       align="start"
-                      className="flex h-[min(31rem,65dvh)] w-72 flex-col overflow-hidden"
+                      className="flex max-h-[min(44rem,80dvh,var(--available-height))] w-72 flex-col overflow-hidden"
                       padding="none"
                     >
                       <ScrollArea axis="vertical">
@@ -2229,17 +2271,43 @@ export const SearchDialog = ({
                   </Popover>
                 )}
                 <div className="ms-auto" />
-                <SavedSearches
-                  filters={filters}
-                  showTrigger={
-                    searchScope === "all" || searchScope === "matters"
-                  }
-                  isOpen={open}
-                  onApply={applySavedSearch}
-                  overlayLayer="search-child"
-                  query={query}
-                  showList={false}
-                />
+                {(searchScope === "all" || searchScope === "matters") && (
+                  <Popover open={savedOpen} onOpenChange={setSavedOpen}>
+                    <PopoverTrigger
+                      render={
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={t("search.savedSearches")}
+                        />
+                      }
+                    >
+                      <BookmarkIcon className="size-4" />
+                      <span className="hidden sm:inline">
+                        {t("common.saved")}
+                      </span>
+                    </PopoverTrigger>
+                    <PopoverPopup
+                      layer="search-child"
+                      align="end"
+                      className="flex max-h-[65dvh] w-80 flex-col overflow-hidden"
+                      padding="none"
+                    >
+                      <ScrollArea axis="vertical">
+                        <SavedSearches
+                          filters={filters}
+                          isOpen={savedOpen}
+                          onApply={(criteria) => {
+                            setSavedOpen(false);
+                            applySavedSearch(criteria);
+                          }}
+                          overlayLayer="search-child"
+                          query={query}
+                        />
+                      </ScrollArea>
+                    </PopoverPopup>
+                  </Popover>
+                )}
                 <PreviewToggle
                   visible={hasVisibleSearch && !isMobile}
                   enabled={previewEnabled}
@@ -2251,7 +2319,7 @@ export const SearchDialog = ({
               <div
                 className="group/search-content flex min-h-0 flex-1 overflow-hidden"
                 data-registry-search={registryResultsPane.hideMatterChrome}
-                ref={contentAreaRef}
+                ref={setContentArea}
                 style={columnsStyle}
               >
                 {/* Results */}
@@ -2260,36 +2328,27 @@ export const SearchDialog = ({
                     <CommandList
                       className={cn(
                         "relative max-h-none min-w-0 flex-1 group-data-[registry-search=true]/search-content:hidden",
-                        hasVisibleSearch
+                        hasVisibleSearch || scopeVisibility.recents
                           ? "overflow-y-auto"
                           : "flex min-h-0 flex-col overflow-hidden",
                       )}
                       onKeyDown={handleEmptyScreenListKeyDown}
                       ref={setResultsElement}
                     >
-                      <div
-                        className="min-h-0 flex-1"
-                        hidden={!scopeVisibility.recents}
-                      >
-                        <ScrollArea axis="vertical">
-                          <SearchRecentsScreen
-                            filters={filters}
-                            onApplySavedSearch={applySavedSearch}
-                            onFileClick={openRecentFile}
-                            onClear={() => {
-                              clearRecentSearches(searchRecentsScope);
-                              setRecentSearches([]);
-                              searchInputRef.current?.focus();
-                            }}
-                            onSearchClick={applyRecentSearch}
-                            open={open}
-                            query={query}
-                            recentFiles={recentFiles}
-                            recentSearches={recentSearches}
-                            visible={scopeVisibility.recents}
-                          />
-                        </ScrollArea>
-                      </div>
+                      {scopeVisibility.recents && (
+                        <SearchRecents
+                          onFileClick={openRecentFile}
+                          onClear={() => {
+                            setRecentSearches(
+                              clearRecentSearches(searchRecentsScope),
+                            );
+                            searchInputRef.current?.focus();
+                          }}
+                          onSearchClick={applyRecentSearch}
+                          recentFiles={recentFiles}
+                          recentSearches={recentSearches}
+                        />
+                      )}
                       <SearchCaseLawScope
                         {...caseLawResultsProps}
                         prompt={scopeVisibility.caseLawPrompt}
@@ -2392,7 +2451,7 @@ export const SearchDialog = ({
                   onOpenSearchResult={openSearchResult}
                   onResize={resizePreviewColumn}
                   previewLocatorCandidates={previewLocatorCandidates}
-                  previewWidth={previewWidth}
+                  previewWidth={renderedPreviewWidth}
                   query={matterSearchQuery}
                   scope={searchRecentsScope}
                   visible={showPreview}
@@ -2720,55 +2779,6 @@ const SearchDialogFooter = ({
       </div>
       <div className="ms-auto min-w-0">{summaryAction}</div>
     </div>
-  );
-};
-
-type SearchRecentsScreenProps = {
-  onClear: () => void;
-  filters: SearchFilters;
-  onApplySavedSearch: (criteria: SavedSearchCriteria) => void;
-  onFileClick: (file: RecentFileWithIdentity) => void;
-  onSearchClick: (search: RecentSearch) => void;
-  open: boolean;
-  query: string;
-  recentFiles: RecentFileWithIdentity[];
-  recentSearches: RecentSearch[];
-  visible: boolean;
-};
-
-const SearchRecentsScreen = ({
-  onClear,
-  filters,
-  onApplySavedSearch,
-  onFileClick,
-  onSearchClick,
-  open,
-  query,
-  recentFiles,
-  recentSearches,
-  visible,
-}: SearchRecentsScreenProps) => {
-  if (!visible) {
-    return null;
-  }
-  return (
-    <>
-      <SavedSearches
-        filters={filters}
-        isOpen={open}
-        onApply={onApplySavedSearch}
-        overlayLayer="search-child"
-        query={query}
-        showTrigger={false}
-      />
-      <SearchRecents
-        onClear={onClear}
-        onFileClick={onFileClick}
-        onSearchClick={onSearchClick}
-        recentFiles={recentFiles}
-        recentSearches={recentSearches}
-      />
-    </>
   );
 };
 

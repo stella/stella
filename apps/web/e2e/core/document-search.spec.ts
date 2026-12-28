@@ -140,12 +140,14 @@ test(
     await expect(found).toHaveCount(1, ready);
     await expect(found.locator("mark")).toHaveText(RARE_WORD, ready);
     await expect(search.getByText(FIRST_NAME)).toHaveCount(0);
-    await found.hover();
+    await found.click(ready);
     await expect(
       search.locator(".layout-run-text", { hasText: PASSAGE }),
     ).toBeVisible(ready);
-    await expect(search.getByText("1 / 1", { exact: true })).toBeVisible(ready);
-    await found.click(ready);
+    await expect(search.getByText("Match 1 of 1", { exact: true })).toBeVisible(
+      ready,
+    );
+    await found.dblclick(ready);
     await expect(page).toHaveURL(
       (url) =>
         url.pathname.endsWith("/document") &&

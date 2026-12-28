@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { useTranslations } from "use-intl";
@@ -28,7 +28,7 @@ import { useWorkspaceViewParams } from "@/lib/workspaces/use-workspace-view-para
 
 type SearchDocumentPreviewProps = {
   controls: HTMLDivElement | null;
-  fallback: ReactNode;
+  fallback: ReactElement;
   noMatchFallback: ReactNode;
   searchText: SearchTextQuery;
   target: NativeSearchDocumentPreviewTarget;
@@ -78,6 +78,7 @@ export const SearchDocumentPreview = ({
   const viewer = (
     <PeekPdfViewer
       pdfPageSource="portfolio"
+      filePending={fallback}
       underOverlayBar={false}
       activeSearchMatchIndex={activeSearchMatchIndex}
       activePropertyId=""

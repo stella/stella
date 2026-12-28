@@ -954,7 +954,7 @@
     "enterRegistryCredential": "Inserisci le credenziali del registro.",
     "estimatedResultCount": "{count, plural, one {Circa # risultato} many {Circa # risultati} other {Circa # risultati}}",
     "hidePreview": "Nascondi anteprima",
-    "hintAskAI": "<kbd>Tab</kbd> Chiedi all’IA",
+    "hintAskAI": "<kbd>Tab</kbd> Chiedi all’AI",
     "hintClose": "<kbd>Esc</kbd> Chiudi",
     "hintNavigate": "<kbd>↑↓</kbd> Seleziona",
     "hintOpen": "<kbd>↵</kbd> Apri",

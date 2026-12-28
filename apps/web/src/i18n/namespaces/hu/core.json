@@ -954,7 +954,7 @@
     "enterRegistryCredential": "Adja meg a nyilvántartás hitelesítési adatát.",
     "estimatedResultCount": "{count, plural, one {Körülbelül # találat} other {Körülbelül # találat}}",
     "hidePreview": "Előnézet elrejtése",
-    "hintAskAI": "<kbd>Tab</kbd> Kérdezze az MI-t",
+    "hintAskAI": "<kbd>Tab</kbd> AI megkérdezése",
     "hintClose": "<kbd>Esc</kbd> Bezárás",
     "hintNavigate": "<kbd>↑↓</kbd> Kijelölés",
     "hintOpen": "<kbd>↵</kbd> Megnyitás",

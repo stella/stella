@@ -11,6 +11,7 @@ import { BidiText, stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { CommandItem } from "@stll/ui/command";
 import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
+import { Heading } from "@stll/ui/heading";
 import {
   AiActionIcon,
   HistoryIcon,
@@ -292,23 +293,18 @@ export const SearchRecents = ({
   onFileClick,
 }: SearchRecentsProps) => {
   const t = useTranslations();
-  const hasRecents = recentSearches.length > 0 || recentFiles.length > 0;
-  if (!hasRecents) {
-    return (
-      <div className="flex h-full items-center justify-center px-4 py-8">
-        <p className="text-muted-foreground text-sm">
-          {t("search.emptyState")}
-        </p>
-      </div>
-    );
-  }
   return (
     <>
       {recentSearches.length > 0 && (
-        <MenuSection title={t("search.recentSearches")}>
-          <Button size="xs" variant="muted" onClick={onClear}>
-            {t("search.clearRecent")}
-          </Button>
+        <section className="space-y-0.5 px-4 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <Heading level={3} tone="muted" variant="note">
+              {t("search.recentSearches")}
+            </Heading>
+            <Button size="xs" variant="muted" onClick={onClear}>
+              {t("search.clearRecent")}
+            </Button>
+          </div>
           {recentSearches.map((recent) => (
             <Button
               data-search-empty-row=""
@@ -321,10 +317,10 @@ export const SearchRecents = ({
               <TruncatedText>{recent.query}</TruncatedText>
             </Button>
           ))}
-        </MenuSection>
+        </section>
       )}
       {recentFiles.length > 0 && (
-        <MenuSection title={t("search.recentlyOpenedFiles")}>
+        <MenuSection title={t("search.recentDocuments")}>
           {recentFiles.map((file) => (
             <Button
               data-search-empty-row=""
@@ -425,7 +421,10 @@ export const SearchResultItem = ({
         <SearchHitIcon hit={hit} />
       </span>
       <div className="min-w-0 flex-1">
-        <TruncatedText className="text-sm leading-5 font-medium" render={<p />}>
+        <TruncatedText
+          className="w-fit text-sm leading-5 font-medium"
+          render={<p />}
+        >
           {hit.type === "task" ? (
             <TaskName name={hit.title} />
           ) : (
@@ -433,7 +432,7 @@ export const SearchResultItem = ({
           )}
         </TruncatedText>
         <TruncatedText
-          className="text-muted-foreground text-xs leading-4"
+          className="text-muted-foreground w-fit text-xs leading-4"
           render={<p />}
         >
           <BidiText>{subtitle}</BidiText>
@@ -449,7 +448,7 @@ export const SearchResultItem = ({
             render={
               <p
                 className={cn(
-                  "text-muted-foreground mt-0.5 text-xs font-normal",
+                  "text-muted-foreground mt-0.5 w-fit text-xs font-normal",
                   SEARCH_HIT_DESCENDANT_MARK_CLASS,
                 )}
               />

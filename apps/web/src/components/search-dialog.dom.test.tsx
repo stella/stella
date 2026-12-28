@@ -180,6 +180,15 @@ globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
+    if (url.pathname.endsWith("/saved-searches") && request.method === "GET") {
+      return Response.json({ items: [], nextCursor: null, limit: 25 });
+    }
+    if (url.pathname === `/v1/workspaces/${TEST_MATTER_ID}/workflow`) {
+      return Response.json({ status: "idle" });
+    }
+    if (url.pathname === `/v1/entities/${TEST_MATTER_ID}/summaries/count`) {
+      return Response.json({ totalCount: 0 });
+    }
     if (url.pathname.endsWith("/case/decisions/search")) {
       citationRequests.push(url.pathname);
       return Response.json({ ...citationResponse, hits: citationHits });
@@ -470,6 +479,20 @@ test("a member whose AI nothing can run is offered no summary", async () => {
 test("actions stay on the blank screen and never sit above results", async () => {
   await mount();
   expect(testing.screen.getByText(messages.common.actions)).toBeTruthy();
+  expect(testing.screen.queryByText(messages.search.emptyState)).toBeNull();
+  const saved = testing.screen.getByRole("button", {
+    name: messages.search.savedSearches,
+  });
+  expect(saved.textContent).toContain(messages.common.saved);
+  await testing.act(async () => {
+    testing.fireEvent.click(saved);
+  });
+  expect(
+    testing.screen.getByRole("button", { name: messages.search.saveSearch }),
+  ).toBeTruthy();
+  await testing.act(async () => {
+    testing.fireEvent.click(saved);
+  });
 
   await typeQuery();
   expect(testing.screen.queryByText(messages.common.actions)).toBeNull();
@@ -659,7 +682,9 @@ const mountCaseLawScope = async () => {
   await mount();
   await testing.act(async () => {
     testing.fireEvent.click(
-      testing.screen.getByRole("button", { name: messages.search.scopeFilter }),
+      testing.screen.getByRole("button", {
+        name: `${messages.search.scopeFilter} · ${messages.common.all}`,
+      }),
     );
   });
   await testing.act(async () => {
@@ -812,35 +837,59 @@ test.each([
   },
 );
 
-test("a folder result reveals the folder in the tree on screen, not the first tree", async () => {
-  searchHits = [folderHit];
+test("the preview can be hidden and restored while keeping the result list", async () => {
   assignUserStorage(user.id);
-  const appRouter = await mount(
-    async () =>
-      await createMatterViewTestRouter(
-        TEST_OTHER_TREE_DOCUMENT_PATH,
-        SearchDialogHarness,
-      ),
-  );
-  await typeQuery(folderHit.title);
-  const row = testing.screen
-    .getAllByText(folderHit.title)
-    .map((title) => title.closest<HTMLElement>("[data-slot=command-item]"))
-    .find((item) => item !== null);
-  if (!row) {
-    throw new TypeError("The folder result row must render");
-  }
-  await testing.act(async () => {
-    testing.fireEvent.click(row);
-  });
-
-  await testing.waitFor(() =>
-    expect({
-      pathname: appRouter.state.location.pathname,
-      search: appRouter.state.location.search,
-    }).toEqual(EXPECTED_OTHER_TREE_REVEAL),
-  );
+  await mount();
+  await typeQuery();
+  const toggle = async (name: string) => {
+    await testing.act(async () => {
+      testing.fireEvent.click(testing.screen.getByRole("button", { name }));
+    });
+  };
+  await toggle(messages.search.hidePreview);
+  expect(testing.screen.getByRole("option")).toBeTruthy();
+  await toggle(messages.search.showPreview);
+  expect(
+    testing.screen.getByRole("button", { name: messages.search.hidePreview }),
+  ).toBeTruthy();
 });
+
+test.each([0, 2])(
+  "a single press selects a folder, then activation (detail %i) reveals it in the tree on screen",
+  async (detail) => {
+    searchHits = [folderHit];
+    assignUserStorage(user.id);
+    const appRouter = await mount(
+      async () =>
+        await createMatterViewTestRouter(
+          TEST_OTHER_TREE_DOCUMENT_PATH,
+          SearchDialogHarness,
+        ),
+    );
+    await typeQuery(folderHit.title);
+    const row = testing.screen
+      .getAllByText(folderHit.title)
+      .map((title) => title.closest<HTMLElement>("[data-slot=command-item]"))
+      .find((item) => item !== null);
+    if (!row) {
+      throw new TypeError("The folder result row must render");
+    }
+    await testing.act(async () => {
+      testing.fireEvent.click(row, { detail: 1 });
+    });
+    expect(testing.screen.getByTestId("dialog-state").textContent).toBe("open");
+    await testing.act(async () => {
+      testing.fireEvent.click(row, { detail });
+    });
+
+    await testing.waitFor(() =>
+      expect({
+        pathname: appRouter.state.location.pathname,
+        search: appRouter.state.location.search,
+      }).toEqual(EXPECTED_OTHER_TREE_REVEAL),
+    );
+  },
+);
 
 test("partial chat coverage keeps every result and names what was not searched", async () => {
   searchChatCoverage = GLOBAL_SEARCH_CHAT_COVERAGE.PARTIAL;
@@ -854,6 +903,29 @@ test("partial chat coverage keeps every result and names what was not searched",
     ).toBeTruthy(),
   );
   expect(testing.screen.getAllByText(hit.title).length).toBeGreaterThan(0);
+});
+
+test("refining a search returns the preview to the first option even when both hits survive", async () => {
+  searchHits = [hit, folderHit];
+  await mount();
+  const input = await typeQuery(hit.title, "letter");
+  const folder = testing.screen.getByRole("option", { name: /Pleadings/u });
+  const preview = () =>
+    testing.screen.getByRole("complementary", {
+      name: messages.common.preview,
+    });
+  await testing.act(async () => {
+    testing.fireEvent.click(folder, { detail: 1 });
+  });
+  await testing.waitFor(() =>
+    expect(preview().textContent).toContain(folderHit.title),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.input(input, { target: { value: "letter review" } });
+  });
+  await testing.waitFor(() =>
+    expect(preview().textContent).toContain(hit.title),
+  );
 });
 
 test("a partial search with no results still says what was not searched", async () => {

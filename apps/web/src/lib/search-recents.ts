@@ -151,10 +151,12 @@ export const readRecentSearches = (
 export const clearRecentSearches = (
   scope: SearchRecentsScope,
   storage: Storage | null = getStorage(),
-): void => {
+): RecentSearch[] => {
   if (isSearchRecentsScopeCurrent(scope)) {
-    writeList(scopedKey(RECENT_SEARCHES_KEY, scope), [], storage);
+    storage?.removeItem(scopedKey(RECENT_SEARCHES_KEY, scope));
   }
+  // Browser storage can silently decline changes. Keep showing what remains.
+  return readRecentSearches(scope, storage);
 };
 
 export const recordRecentSearch = (

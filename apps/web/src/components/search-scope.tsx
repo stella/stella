@@ -60,7 +60,7 @@ export const SearchScopeFilter = ({
       <PopoverTrigger
         render={
           <Button
-            aria-label={t("search.scopeFilter")}
+            aria-label={`${t("search.scopeFilter")} · ${t(SCOPE_LABELS[scope])}`}
             title={t("search.scopeFilter")}
             size="sm"
             variant={scope === "all" ? "ghost" : "secondary"}

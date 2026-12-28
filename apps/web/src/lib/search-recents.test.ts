@@ -8,6 +8,7 @@ import {
   userStorageKey,
 } from "@/lib/account/user-scoped-storage";
 import {
+  clearRecentSearches,
   forgetRecentFilesOfMatters,
   readRecentFiles,
   readRecentSearches,
@@ -64,6 +65,27 @@ beforeEach(() => {
 });
 
 describe("search recents", () => {
+  test("clear keeps showing the saved searches if storage declines the removal", () => {
+    const storage = new MemoryStorage();
+    recordRecentSearch("still present", scope, storage);
+    storage.removeItem = () => undefined;
+    expect(
+      clearRecentSearches(scope, storage).map((item) => item.query),
+    ).toEqual(["still present"]);
+  });
+  test("clear removes only the current person's searches in this organization", () => {
+    const storage = new MemoryStorage();
+    const other = { ...scope, organizationId: "org-2" };
+    recordRecentSearch("first", scope, storage);
+    recordRecentSearch("second", other, storage);
+    clearRecentSearches({ ...scope, userId: "user-2" }, storage);
+    expect(readRecentSearches(scope, storage)).toHaveLength(1);
+    clearRecentSearches(scope, storage);
+    expect(readRecentSearches(scope, storage)).toEqual([]);
+    expect(
+      readRecentSearches(other, storage).map((item) => item.query),
+    ).toEqual(["second"]);
+  });
   test("records recent searches newest first and dedupes exact queries", () => {
     const storage = new MemoryStorage();
 

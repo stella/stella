@@ -954,7 +954,7 @@
     "enterRegistryCredential": "Ievadiet reģistra piekļuves datus.",
     "estimatedResultCount": "{count, plural, zero {Aptuveni # rezultātu} one {Aptuveni # rezultāts} other {Aptuveni # rezultāti}}",
     "hidePreview": "Paslēpt priekšskatījumu",
-    "hintAskAI": "<kbd>Tab</kbd> Jautāt MI",
+    "hintAskAI": "<kbd>Tab</kbd> Jautāt AI",
     "hintClose": "<kbd>Esc</kbd> Aizvērt",
     "hintNavigate": "<kbd>↑↓</kbd> Atlasīt",
     "hintOpen": "<kbd>↵</kbd> Atvērt",
