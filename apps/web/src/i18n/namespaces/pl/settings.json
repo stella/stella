@@ -703,7 +703,7 @@
       "integrationsOverLimit": "Połączono zbyt wiele usług. AI korzysta z narzędzi tylko pierwszych {max}; odłącz usługę, której nie potrzebujesz, aby zrobić miejsce na inną.",
       "integrationsTitle": "Połączone usługi",
       "mcpAnonymizedLabel": "Zanonimizowany punkt końcowy",
-      "mcpAnonymizedShortNote": "Te same narzędzia, dane osobowe zamaskowane. Dokładność nie wynosi 100%.",
+      "mcpAnonymizedShortNote": "Te same narzędzia. stella zastępuje znalezione dane osobowe. Dokładność nie wynosi 100%.",
       "mcpFullNote": "Pełny dostęp do Twoich spraw i dokumentów.",
       "mcpLawLabel": "Punkt końcowy korpusu prawnego",
       "mcpLawShortNote": "Tylko publiczne orzecznictwo i przepisy, bez danych spraw.",
@@ -804,7 +804,7 @@
         "unsavedSections": "Niezapisane zmiany: {sections}"
       },
       "anonymization": {
-        "addPlaceholder": "Nazwa lub słowo",
+        "addPlaceholder": "Nazwisko, nazwa lub słowo",
         "deleteAction": "Usuń termin",
         "deleteConfirm": "Usunąć „{value}”? stella nie będzie już zawsze tego szukać.",
         "emptyState": "Lista jest jeszcze pusta.",
@@ -814,7 +814,7 @@
         "importSuccessToast": "Zaimportowano {count, plural, one {# termin} few {# terminy} many {# terminów} other {# terminu}}.",
         "labelPickerAriaLabel": "Rodzaj danych",
         "labelPickerEmpty": "Brak pasującego rodzaju danych.",
-        "listDescription": "Nazwiska, nazwy i słowa, które stella ukrywa dla całego zespołu przy anonimizacji tekstu.",
+        "listDescription": "Przy anonimizacji tekstu stella zastępuje te nazwiska, nazwy i słowa wszędzie, gdzie je znajdzie. Lista obowiązuje cały zespół.",
         "listTitle": "Zawsze szukaj",
         "termAddedToast": "stella będzie teraz zawsze szukać „{value}” dla całego zespołu.",
         "title": "Anonimizacja"

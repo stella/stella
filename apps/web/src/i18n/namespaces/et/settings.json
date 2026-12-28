@@ -703,7 +703,7 @@
       "integrationsOverLimit": "Ühendatud on liiga palju teenuseid. AI kasutab ainult esimese {max} tööriistu; katkestage ühendus teenusega, mida te ei vaja, et teha ruumi teisele.",
       "integrationsTitle": "Ühendatud teenused",
       "mcpAnonymizedLabel": "Anonüümitud lõpp-punkt",
-      "mcpAnonymizedShortNote": "Samad tööriistad, isikuandmed maskitud. Täpsus ei ole sajaprotsendiline.",
+      "mcpAnonymizedShortNote": "Samad tööriistad. stella asendab leitud isikuandmed. Täpsus ei ole sajaprotsendiline.",
       "mcpFullNote": "Täielik juurdepääs teie toimikutele ja dokumentidele.",
       "mcpLawLabel": "Õigusallikate lõpp-punkt",
       "mcpLawShortNote": "Ainult avalik kohtupraktika ja õigusaktid, ilma toimikute andmeteta.",
@@ -814,7 +814,7 @@
         "importSuccessToast": "Imporditud {count, plural, one {# termin} other {# terminit}}.",
         "labelPickerAriaLabel": "Andmete liik",
         "labelPickerEmpty": "Sobivat andmete liiki pole.",
-        "listDescription": "Nimed ja sõnad, mille stella teksti anonüümimisel kogu meeskonna jaoks peidab.",
+        "listDescription": "Teksti anonüümimisel asendab stella need nimed ja sõnad kõikjal, kust ta need leiab. Loend kehtib kogu meeskonnale.",
         "listTitle": "Otsi alati",
         "termAddedToast": "stella otsib nüüd kogu meeskonna jaoks alati „{value}“.",
         "title": "Anonüümimine"

@@ -703,7 +703,7 @@
       "integrationsOverLimit": "Sono connessi troppi servizi. L’AI usa solo gli strumenti dei primi {max}; disconnetti un servizio che non ti serve per fare spazio a un altro.",
       "integrationsTitle": "Servizi connessi",
       "mcpAnonymizedLabel": "Endpoint anonimizzato",
-      "mcpAnonymizedShortNote": "Gli stessi strumenti, con i dati personali oscurati. La precisione non è del 100%.",
+      "mcpAnonymizedShortNote": "Gli stessi strumenti. stella sostituisce i dati personali che trova. La precisione non è del 100%.",
       "mcpFullNote": "Accesso completo alle tue pratiche e ai tuoi documenti.",
       "mcpLawLabel": "Endpoint del corpus giuridico",
       "mcpLawShortNote": "Solo giurisprudenza e normativa pubbliche, nessun dato delle pratiche.",
@@ -814,7 +814,7 @@
         "importSuccessToast": "{count, plural, one {Importato # termine.} many {Importati # termini.} other {Importati # termini.}}",
         "labelPickerAriaLabel": "Tipo di dato",
         "labelPickerEmpty": "Nessun tipo di dato corrispondente.",
-        "listDescription": "Nomi e parole che stella nasconde per tutto il team quando un testo viene anonimizzato.",
+        "listDescription": "Quando un testo viene anonimizzato, stella sostituisce questi nomi e parole ovunque li trovi. L’elenco vale per tutto il team.",
         "listTitle": "Cerca sempre",
         "termAddedToast": "stella ora cercherà sempre «{value}» per tutto il team.",
         "title": "Anonimizzazione"

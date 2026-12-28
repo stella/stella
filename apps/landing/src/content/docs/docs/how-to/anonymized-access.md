@@ -1,6 +1,6 @@
 ---
 title: Use the anonymized endpoint
-description: Give an assistant read access with names and other details replaced.
+description: Give an assistant read access with the names and other details stella finds replaced.
 sidebar:
   order: 2
 ---

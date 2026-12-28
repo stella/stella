@@ -703,7 +703,7 @@
       "integrationsOverLimit": "Hay demasiados servicios conectados. La IA solo usa las herramientas de los {max} primeros; desconecta uno que no necesites para dejar sitio a otro.",
       "integrationsTitle": "Servicios conectados",
       "mcpAnonymizedLabel": "Endpoint anonimizado",
-      "mcpAnonymizedShortNote": "Las mismas herramientas, con los datos personales enmascarados. La precisión no es del 100 %.",
+      "mcpAnonymizedShortNote": "Las mismas herramientas. stella sustituye los datos personales que encuentra. La precisión no es del 100 %.",
       "mcpFullNote": "Acceso completo a tus asuntos y documentos.",
       "mcpLawLabel": "Endpoint del corpus jurídico",
       "mcpLawShortNote": "Solo jurisprudencia y legislación públicas, sin datos de asuntos.",
@@ -814,7 +814,7 @@
         "importSuccessToast": "{count, plural, one {Se importó # término.} many {Se importaron # términos.} other {Se importaron # términos.}}",
         "labelPickerAriaLabel": "Tipo de dato",
         "labelPickerEmpty": "Ningún tipo de dato coincide.",
-        "listDescription": "Nombres y palabras que stella oculta para todo el equipo cuando se anonimiza un texto.",
+        "listDescription": "Al anonimizar un texto, stella sustituye estos nombres y palabras allí donde los encuentra. La lista vale para todo el equipo.",
         "listTitle": "Buscar siempre",
         "termAddedToast": "stella buscará siempre «{value}» para todo el equipo.",
         "title": "Anonimización"

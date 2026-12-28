@@ -703,7 +703,7 @@
       "integrationsOverLimit": "Ir pievienots pārāk daudz pakalpojumu. AI izmanto tikai pirmo {max} rīkus; atvienojiet nevajadzīgu pakalpojumu, lai atbrīvotu vietu citam.",
       "integrationsTitle": "Pievienotie pakalpojumi",
       "mcpAnonymizedLabel": "Anonimizēts galapunkts",
-      "mcpAnonymizedShortNote": "Tie paši rīki, personas dati maskēti. Precizitāte nav simtprocentīga.",
+      "mcpAnonymizedShortNote": "Tie paši rīki. stella aizstāj atrastos personas datus. Precizitāte nav simtprocentīga.",
       "mcpFullNote": "Pilna piekļuve jūsu lietām un dokumentiem.",
       "mcpLawLabel": "Tiesību korpusa galapunkts",
       "mcpLawShortNote": "Tikai publiskā tiesu prakse un tiesību akti, bez lietu datiem.",
@@ -814,7 +814,7 @@
         "importSuccessToast": "{count, plural, zero {Importēti # termini.} one {Importēts # termins.} other {Importēti # termini.}}",
         "labelPickerAriaLabel": "Datu veids",
         "labelPickerEmpty": "Nav atbilstoša datu veida.",
-        "listDescription": "Vārdi un nosaukumi, ko stella paslēpj visai komandai, kad teksts tiek anonimizēts.",
+        "listDescription": "Anonimizējot tekstu, stella aizstāj šos vārdus un nosaukumus visur, kur tos atrod. Saraksts attiecas uz visu komandu.",
         "listTitle": "Vienmēr meklēt",
         "termAddedToast": "stella turpmāk visai komandai vienmēr meklēs „{value}”.",
         "title": "Anonimizācija"

@@ -703,7 +703,7 @@
       "integrationsOverLimit": "Túl sok szolgáltatás van csatlakoztatva. Az AI csak az első {max} eszközeit használja; válasszon le egyet, amelyre nincs szüksége, hogy helyet adjon egy másiknak.",
       "integrationsTitle": "Csatlakoztatott szolgáltatások",
       "mcpAnonymizedLabel": "Anonimizált végpont",
-      "mcpAnonymizedShortNote": "Ugyanazok az eszközök, maszkolt személyes adatokkal. A pontosság nem 100%-os.",
+      "mcpAnonymizedShortNote": "Ugyanazok az eszközök. A stella lecseréli a megtalált személyes adatokat. A pontosság nem 100%-os.",
       "mcpFullNote": "Teljes hozzáférés az ügyeidhez és dokumentumaidhoz.",
       "mcpLawLabel": "Jogi korpusz végpont",
       "mcpLawShortNote": "Csak nyilvános ítélkezési gyakorlat és jogszabályok, ügyadatok nélkül.",
@@ -814,7 +814,7 @@
         "importSuccessToast": "{count, plural, one {# kifejezés} other {# kifejezés}} importálva.",
         "labelPickerAriaLabel": "Adat fajtája",
         "labelPickerEmpty": "Nincs megfelelő adatfajta.",
-        "listDescription": "Nevek és szavak, amelyeket a stella szöveg anonimizálásakor az egész csapat számára elrejt.",
+        "listDescription": "Szöveg anonimizálásakor a stella ezeket a neveket és szavakat mindenhol lecseréli, ahol megtalálja. A lista az egész csapatra érvényes.",
         "listTitle": "Mindig keresendő",
         "termAddedToast": "A stella mostantól az egész csapat számára mindig keresi ezt: „{value}”.",
         "title": "Anonimizálás"

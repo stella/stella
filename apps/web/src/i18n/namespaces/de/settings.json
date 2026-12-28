@@ -703,7 +703,7 @@
       "integrationsOverLimit": "Es sind zu viele Dienste verbunden. Die KI nutzt nur die Werkzeuge der ersten {max}; trennen Sie einen Dienst, den Sie nicht benötigen, um Platz für einen anderen zu schaffen.",
       "integrationsTitle": "Verbundene Dienste",
       "mcpAnonymizedLabel": "Anonymisierter Endpunkt",
-      "mcpAnonymizedShortNote": "Dieselben Tools, personenbezogene Daten maskiert. Die Genauigkeit liegt nicht bei 100 %.",
+      "mcpAnonymizedShortNote": "Dieselben Tools. stella ersetzt gefundene personenbezogene Daten. Die Genauigkeit liegt nicht bei 100 %.",
       "mcpFullNote": "Voller Zugriff auf Ihre Akten und Dokumente.",
       "mcpLawLabel": "Endpunkt für Rechtsquellen",
       "mcpLawShortNote": "Nur öffentliche Rechtsprechung und Gesetze, keine Aktendaten.",
@@ -814,7 +814,7 @@
         "importSuccessToast": "{count, plural, one {# Begriff} other {# Begriffe}} importiert.",
         "labelPickerAriaLabel": "Art der Angabe",
         "labelPickerEmpty": "Keine passende Art der Angabe.",
-        "listDescription": "Namen und Wörter, die stella beim Anonymisieren für das ganze Team unkenntlich macht.",
+        "listDescription": "Beim Anonymisieren ersetzt stella diese Namen und Wörter überall dort, wo sie gefunden werden. Die Liste gilt für das ganze Team.",
         "listTitle": "Immer suchen",
         "termAddedToast": "stella sucht jetzt für das ganze Team immer nach „{value}“.",
         "title": "Anonymisierung"

@@ -703,7 +703,7 @@
       "integrationsOverLimit": "Prijungta per daug paslaugų. DI naudoja tik pirmųjų {max} įrankius; atjunkite nereikalingą paslaugą, kad atsirastų vietos kitai.",
       "integrationsTitle": "Prijungtos paslaugos",
       "mcpAnonymizedLabel": "Anonimizuotas galutinis taškas",
-      "mcpAnonymizedShortNote": "Tie patys įrankiai, asmens duomenys užmaskuoti. Tikslumas nėra šimtaprocentinis.",
+      "mcpAnonymizedShortNote": "Tie patys įrankiai. stella pakeičia rastus asmens duomenis. Tikslumas nėra šimtaprocentinis.",
       "mcpFullNote": "Visa prieiga prie jūsų bylų ir dokumentų.",
       "mcpLawLabel": "Teisės korpuso galutinis taškas",
       "mcpLawShortNote": "Tik vieša teismų praktika ir teisės aktai, be bylų duomenų.",
@@ -814,7 +814,7 @@
         "importSuccessToast": "{count, plural, one {Importuotas # terminas.} few {Importuoti # terminai.} many {Importuota # termino.} other {Importuota # terminų.}}",
         "labelPickerAriaLabel": "Duomenų rūšis",
         "labelPickerEmpty": "Nėra tinkamos duomenų rūšies.",
-        "listDescription": "Vardai ir žodžiai, kuriuos stella paslepia visai komandai, kai tekstas anonimizuojamas.",
+        "listDescription": "Anonimizuojant tekstą, stella pakeičia šiuos vardus ir žodžius visur, kur juos randa. Sąrašas galioja visai komandai.",
         "listTitle": "Visada ieškoti",
         "termAddedToast": "stella nuo šiol visai komandai visada ieškos „{value}“.",
         "title": "Anonimizavimas"
