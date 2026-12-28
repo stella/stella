@@ -12,7 +12,10 @@ import type {
 import { escapeCSV } from "@stll/spreadsheet/csv";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  fileNameWithExtension,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 
 import { exportAmountText } from "./export-amount";
 import {
@@ -144,9 +147,10 @@ export const buildAccountantArchive = async ({
       if (pdf.isErr()) {
         return Result.err(pdf.error);
       }
-      const filename = sanitizeFilename(
-        `${position + 1}-${doc.number.slice(0, 48)}.pdf`,
-      );
+      const filename = fileNameWithExtension({
+        name: `${position + 1}-${doc.number.slice(0, 48)}`,
+        extension: ".pdf",
+      });
       if (!add(`${folder}/${filename}`, pdf.value)) {
         return tooLarge();
       }
