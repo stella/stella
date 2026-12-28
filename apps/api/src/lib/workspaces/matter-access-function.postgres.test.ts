@@ -154,7 +154,9 @@ const rowsOf = (name: string) =>
   ), ARRAY[]::text[])`);
 
 const planNodeSchema = v.looseObject({
+  "Node Type": v.string(),
   "Relation Name": v.optional(v.string()),
+  "CTE Name": v.optional(v.string()),
   "Actual Loops": v.number(),
   "Actual Rows": v.number(),
   "Rows Removed by Filter": v.optional(v.number(), 0),
@@ -167,25 +169,46 @@ const planNodes = (node: unknown): PlanNode[] => {
   return [plan, ...plan.Plans.flatMap(planNodes)];
 };
 
-/** How often a plan scans the assignments, and how many matters it reads. */
+/**
+ * How often a plan scans the assignments, and how many matters its assignment
+ * branch reads: null when no branch starts from the member's assignments.
+ */
 const planWork = (root: unknown) => {
   const nodes = planNodes(root);
-  const scansOf = (relation: string) =>
-    nodes.filter((node) => node["Relation Name"] === relation);
+  const branch = nodes
+    .filter((node) => node["Node Type"] === "Append")
+    .flatMap(({ Plans }) => Plans.map(planNodes))
+    .find((inBranch) =>
+      inBranch.some((node) => node["CTE Name"] === "assigned"),
+    );
   return {
-    assignmentScans: scansOf("workspace_members").reduce(
-      (sum, node) => sum + node["Actual Loops"],
-      0,
-    ),
-    mattersRead: scansOf("workspaces").reduce(
-      (sum, node) =>
-        sum +
-        node["Actual Loops"] *
-          (node["Actual Rows"] + node["Rows Removed by Filter"]),
-      0,
-    ),
+    assignmentScans: nodes
+      .filter((node) => node["Relation Name"] === "workspace_members")
+      .reduce((sum, node) => sum + node["Actual Loops"], 0),
+    assignedMattersRead:
+      branch
+        ?.filter((node) => node["Relation Name"] === "workspaces")
+        .reduce(
+          (sum, node) =>
+            sum +
+            node["Actual Loops"] *
+              (node["Actual Rows"] + node["Rows Removed by Filter"]),
+          0,
+        ) ?? null,
   };
 };
+
+/**
+ * With nested loops priced out, a plan that may join the matters reads them
+ * all, whatever the size of the tables; one that must read each by its key
+ * still does.
+ */
+const PLANNER_SETTINGS = [
+  { mode: "force_generic_plan", nestedLoops: "on" },
+  { mode: "force_generic_plan", nestedLoops: "off" },
+  { mode: "force_custom_plan", nestedLoops: "on" },
+  { mode: "force_custom_plan", nestedLoops: "off" },
+] as const;
 
 /** Matters each person of the plan fixture is assigned to. */
 const ASSIGNED = 2000;
@@ -365,8 +388,7 @@ describe.skipIf(!enabled)("the matter access function", () => {
       await inRolledBackTransaction(db, async (tx) => {
         const firm = mintAuthProviderId<"organization">();
         // Many small firms beside one with many matters and long assignment
-        // lists: the averages then favour asking matter by matter, or reading
-        // every matter there is.
+        // lists: the averages then favour asking matter by matter.
         await tx.execute(sql`
           INSERT INTO organization (id, name, slug, created_at)
           SELECT ${firm} || suffix, 'Access fixture', ${firm} || suffix, ${CREATED_AT.toISOString()}::timestamptz
@@ -415,11 +437,11 @@ describe.skipIf(!enabled)("the matter access function", () => {
               .replaceAll("p_user_id", () => "$2")}`,
           ),
         );
-        const work = new Map<string, ReturnType<typeof planWork>>();
-        for (const mode of ["force_generic_plan", "force_custom_plan"]) {
-          // db-await-in-loop: one plan mode after the other on the one connection.
+        const work: ReturnType<typeof planWork>[] = [];
+        for (const { mode, nestedLoops } of PLANNER_SETTINGS) {
+          // db-await-in-loop: one planner setting after the other on the one connection.
           await tx.execute(
-            sql`SELECT set_config('plan_cache_mode', ${mode}, true)`,
+            sql`SELECT set_config('plan_cache_mode', ${mode}, true), set_config('enable_nestloop', ${nestedLoops}, true)`,
           );
           const [explained] = v.parse(
             v.tuple([
@@ -428,7 +450,7 @@ describe.skipIf(!enabled)("the matter access function", () => {
               }),
             ]),
             executedRows(
-              // db-await-in-loop: the plan of the mode set above.
+              // db-await-in-loop: the plan of the settings above.
               await tx.execute(
                 sql.raw(
                   `EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) EXECUTE member_matters ('${firm}', '${firm}-p1')`,
@@ -436,14 +458,15 @@ describe.skipIf(!enabled)("the matter access function", () => {
               ),
             ),
           );
-          work.set(mode, planWork(explained["QUERY PLAN"][0].Plan));
+          work.push(planWork(explained["QUERY PLAN"][0].Plan));
         }
         await tx.execute(sql`DEALLOCATE member_matters`);
-        const expected = { assignmentScans: 1, mattersRead: ASSIGNED };
-        expect(Object.fromEntries(work)).toEqual({
-          force_generic_plan: expected,
-          force_custom_plan: expected,
-        });
+        expect(work).toEqual(
+          PLANNER_SETTINGS.map(() => ({
+            assignmentScans: 1,
+            assignedMattersRead: ASSIGNED,
+          })),
+        );
       });
     });
   });
