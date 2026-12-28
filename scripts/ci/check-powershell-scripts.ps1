@@ -9,9 +9,27 @@ if (-not $analyzer) {
 }
 Import-Module -Name PSScriptAnalyzer -RequiredVersion $analyzerVersion -Force -ErrorAction Stop
 
-$scriptPathOutput = [string]::Concat(@(& git ls-files -z -- '*.ps1'))
-if ($LASTEXITCODE -ne 0) {
-    throw 'Could not list tracked PowerShell scripts with git ls-files.'
+# Native command capture can split stdout at newlines before the NUL separators
+# are read, corrupting Git paths that contain a newline. Read git's raw stream.
+$gitProcess = [System.Diagnostics.Process]::new()
+try {
+    $gitProcess.StartInfo.FileName = 'git'
+    $gitProcess.StartInfo.UseShellExecute = $false
+    $gitProcess.StartInfo.RedirectStandardOutput = $true
+    foreach ($argument in @('ls-files', '-z', '--', '*.ps1')) {
+        [void]$gitProcess.StartInfo.ArgumentList.Add($argument)
+    }
+    if (-not $gitProcess.Start()) {
+        throw 'Could not start git ls-files.'
+    }
+    $scriptPathOutput = $gitProcess.StandardOutput.ReadToEnd()
+    $gitProcess.WaitForExit()
+    if ($gitProcess.ExitCode -ne 0) {
+        throw 'Could not list tracked PowerShell scripts with git ls-files.'
+    }
+}
+finally {
+    $gitProcess.Dispose()
 }
 $scriptPaths = @(
     $scriptPathOutput.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)
