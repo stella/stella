@@ -1,4 +1,5 @@
 import { escapeRegExp, normalizeUnicode } from "@stll/text-normalize";
+import { isUuid } from "@stll/uuid-codec";
 
 /** A stretch of a text, from `start` up to `end`. */
 export type TextRange = { start: number; end: number };
@@ -291,8 +292,8 @@ export type ValueSpellings = {
   written: RegExp;
   read: RegExp;
   /** The values that are also found starting with a small letter: those
-   *  written so, or without a letter, and e-mail addresses. Any other is a word
-   *  of the language there. */
+   *  written so, or without a letter, e-mail addresses and uuids. Any other is
+   *  a word of the language there. */
   readSmall: RegExp | undefined;
 };
 
@@ -310,6 +311,7 @@ export const valueSpellingsOf = (
     if (
       startsSmall(value) ||
       value.includes("@") ||
+      isUuid(key) ||
       !FIRST_LETTER.test(value)
     ) {
       smallKeys.add(key);

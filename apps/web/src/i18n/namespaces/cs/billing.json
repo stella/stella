@@ -274,6 +274,7 @@
         "advanceMeta": "Vystaveno {date} · uhrazeno {paid} · odečteno jinde {deducted}",
         "amountDue": "K úhradě po odečtení záloh: {amount}",
         "amountTooHigh": "Odečíst lze nejvýše {amount}",
+        "checkOnVoid": "V tomto přehledu nelze zobrazit všechny odpočty. Server je před stornováním platby zkontroluje.",
         "deduct": "Odečíst",
         "deductAdvance": "Odečíst zálohu",
         "deductedAdvances": "Odečtené zálohy",
@@ -281,11 +282,14 @@
         "description": "Uhrazené zálohy vystavené tomuto klientovi stejným dodavatelem v měně {currency}. Každý odpočet odečte DPH uvedenou na záloze.",
         "exportUnsupported": "Tento formát odpočty záloh neumí zapsat. Vyexportujte fakturu jako ISDOC nebo UBL, nebo stáhněte PDF.",
         "none": "Žádná uhrazená záloha už k odečtení nezbývá.",
+        "overTotal": "Odpočty převyšují částku faktury o {amount}.",
+        "projected": "K úhradě po schválení odpočtů: {amount}",
         "refused": "Odpočet zálohy byl odmítnut. Zkontrolujte částky, dodavatele a měnu faktury.",
         "save": "Uložit odpočty",
         "skip": "Neodečítat",
         "title": "Odečíst uhrazené zálohy",
-        "tooMany": "Uhrazených záloh je více, než tento dialog zobrazí."
+        "tooMany": "Uhrazených záloh je více, než tento dialog zobrazí.",
+        "unlisted": "Uložením odeberete stávající odpočty, které v tomto seznamu chybí."
       },
       "deleteDraftTitle": "Smazat tento koncept faktury?",
       "dueDate": "Datum splatnosti",

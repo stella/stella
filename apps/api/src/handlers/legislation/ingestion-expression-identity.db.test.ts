@@ -43,6 +43,7 @@ import type {
   VersionWindowEnd,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 import { logger } from "@/api/lib/observability/logger";
+import { PG_ERROR } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1868,7 +1869,12 @@ describe("legislation writer identity", () => {
       ),
     );
 
-    expect(conflict).toBeInstanceOf(Error);
+    expect(conflict).toMatchObject({
+      cause: {
+        code: PG_ERROR.UNIQUE_VIOLATION,
+        constraint: "legislation_documents_legacy_version_lang_idx",
+      },
+    });
     expect(await rowsOf("2016/93")).toEqual([
       expect.objectContaining({ publisherId: null, title: "Act 2016/93" }),
     ]);
@@ -1941,7 +1947,12 @@ describe("legislation writer identity", () => {
       }),
     );
 
-    expect(refused).toBeInstanceOf(Error);
+    expect(refused).toMatchObject({
+      cause: {
+        message:
+          "legislation publisher expression id does not carry its source namespace",
+      },
+    });
     expect(await rowsOf("2018/95")).toEqual([]);
   });
 
@@ -1976,7 +1987,9 @@ describe("legislation writer identity", () => {
           .set({ sourceHash: "0".repeat(64) })
           .where(eq(legislationDocuments.eli, `eli/cz/sb/${act}`)),
       );
-      expect(undeclared).toBeInstanceOf(Error);
+      expect(undeclared).toMatchObject({
+        cause: { message: "undeclared legislation writer" },
+      });
     } finally {
       await db.execute(
         sql`DROP TRIGGER test_writer_fence ON legislation_documents`,

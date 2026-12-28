@@ -12121,14 +12121,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/entities/copy.test.ts": {
-      "peakMb": 358,
-      "baselineMb": 218,
-      "source": {
-        "runId": "52145452589",
-        "job": "measure-outdated"
-      }
-    },
     "src/handlers/entities/create-from-buffer.test.ts": {
       "peakMb": 934,
       "baselineMb": 231,
@@ -13919,22 +13911,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-1"
-      }
-    },
-    "src/handlers/mcp-connectors/approve-authorization.test.ts": {
-      "peakMb": 346,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
-      }
-    },
-    "src/handlers/mcp-connectors/connect.test.ts": {
-      "peakMb": 383,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
       }
     },
     "src/handlers/mcp-connectors/connection-lifecycle-audit.test.ts": {
@@ -34703,14 +34679,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-1"
-      }
-    },
-    "src/lib/workspaces/matter-access-proof.test.ts": {
-      "peakMb": 229,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
       }
     },
     "src/lib/workspaces/matter-name.test.ts": {

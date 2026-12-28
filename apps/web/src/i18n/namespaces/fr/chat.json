@@ -280,7 +280,7 @@
       "cannotOpenYet": "{names} : pas encore d’accès à cette conversation.",
       "earlierVersion": "Commentaires sur une version antérieure de la réponse",
       "notSharedYet": "Pas encore partagé",
-      "onlyPeople": "Seules des personnes voient ceci.",
+      "onlyPeople": "Toute personne ayant accès à cette conversation peut lire votre commentaire. Il n’est pas envoyé à l’IA.",
       "shareAndComment": "Partager en lecture et commenter",
       "shareExplained": "Le partage montre toute la conversation, y compris les messages à venir. L’IA cesse alors d’utiliser ici votre mémoire personnelle et vos connecteurs."
     },
@@ -1095,6 +1095,8 @@
     "threadFiles": {
       "title": "Fichiers de cette conversation"
     },
+    "threadGreeting": "Quelle question souhaitez-vous poser ?",
+    "threadPlaceholder": "Saisissez votre question",
     "tool": {
       "add_comment": "Ajout d’un commentaire",
       "add_matter_member": "Ajouter un membre au dossier",

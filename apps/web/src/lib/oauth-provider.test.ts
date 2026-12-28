@@ -178,38 +178,36 @@ describe("getOauthRestartHref", () => {
   const authBaseUrl = "https://api.example.test/api/auth";
   const now = 1_800_000_000_000;
 
-  test("sends the page's request to the authorization endpoint without its signature", () => {
-    const href = getOauthRestartHref({
-      authBaseUrl,
+  test.each([
+    {
+      held: "fragment",
       hash: `#${getOauthHashFragment(signed)}`,
       searchStr: "",
-      lastRestartAt: null,
-      now,
-    });
-    const url = new URL(href ?? "");
-    expect(`${url.origin}${url.pathname}`).toBe(
-      `${authBaseUrl}/oauth2/authorize`,
-    );
-    expect([...url.searchParams]).toEqual([
-      ["client_id", "client-123"],
-      ["code_challenge", "abc"],
-      ["resource", "https://api.example.test/mcp"],
-      ["scope", "read:matters write:matters"],
-      ["state", "s1"],
-    ]);
-  });
-
-  test("reads a request the page holds in its query", () => {
-    expect(
-      getOauthRestartHref({
+    },
+    { held: "query", hash: "", searchStr: `?${signed}` },
+  ])(
+    "sends the request the page holds in its $held to the authorization endpoint without its signature",
+    ({ hash, searchStr }) => {
+      const href = getOauthRestartHref({
         authBaseUrl,
-        hash: "",
-        searchStr: `?${signed}`,
+        hash,
+        searchStr,
         lastRestartAt: null,
         now,
-      }),
-    ).not.toBeNull();
-  });
+      });
+      const url = new URL(href ?? "");
+      expect(`${url.origin}${url.pathname}`).toBe(
+        `${authBaseUrl}/oauth2/authorize`,
+      );
+      expect([...url.searchParams]).toEqual([
+        ["client_id", "client-123"],
+        ["code_challenge", "abc"],
+        ["resource", "https://api.example.test/mcp"],
+        ["scope", "read:matters write:matters"],
+        ["state", "s1"],
+      ]);
+    },
+  );
 
   test("a page without a signed request has nothing to restart", () => {
     expect(

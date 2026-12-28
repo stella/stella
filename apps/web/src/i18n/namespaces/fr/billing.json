@@ -274,6 +274,7 @@
         "advanceMeta": "Émis le {date} · payé {paid} · déduit ailleurs {deducted}",
         "amountDue": "Reste dû après acomptes : {amount}",
         "amountTooHigh": "Au plus {amount} peut être déduit",
+        "checkOnVoid": "Cette vue ne peut pas afficher toutes les déductions. Le serveur les vérifiera avant d’annuler le paiement.",
         "deduct": "Déduire",
         "deductAdvance": "Déduire un acompte",
         "deductedAdvances": "Acomptes déduits",
@@ -281,11 +282,14 @@
         "description": "Acomptes payés, émis pour ce client par le même vendeur en {currency}. Chaque déduction retire la TVA indiquée sur l’acompte.",
         "exportUnsupported": "Ce format ne peut pas indiquer les déductions d’acomptes. Exportez la facture en ISDOC ou UBL, ou téléchargez le PDF.",
         "none": "Aucun acompte payé ne reste à déduire.",
+        "overTotal": "Les déductions dépassent le total de la facture de {amount}.",
+        "projected": "Montant dû si ces déductions sont acceptées : {amount}",
         "refused": "La déduction de l’acompte a été refusée. Vérifiez les montants ainsi que le vendeur et la devise de la facture.",
         "save": "Enregistrer les déductions",
         "skip": "Ne pas déduire",
         "title": "Déduire les acomptes payés",
-        "tooMany": "Il existe plus d’acomptes payés que cette fenêtre n’en affiche."
+        "tooMany": "Il existe plus d’acomptes payés que cette fenêtre n’en affiche.",
+        "unlisted": "L’enregistrement supprime les déductions existantes qui ne figurent pas dans cette liste."
       },
       "deleteDraftTitle": "Supprimer ce brouillon de facture ?",
       "dueDate": "Date d'échéance",

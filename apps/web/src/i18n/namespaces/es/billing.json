@@ -274,6 +274,7 @@
         "advanceMeta": "Emitido el {date} · pagado {paid} · descontado en otras facturas {deducted}",
         "amountDue": "Pendiente tras los anticipos: {amount}",
         "amountTooHigh": "Se puede descontar como máximo {amount}",
+        "checkOnVoid": "Esta vista no puede mostrar todas las deducciones. El servidor las comprobará antes de anular el pago.",
         "deduct": "Descontar",
         "deductAdvance": "Descontar anticipo",
         "deductedAdvances": "Anticipos descontados",
@@ -281,11 +282,14 @@
         "description": "Anticipos pagados que el mismo vendedor emitió a este cliente en {currency}. Cada descuento resta el IVA que indicaba el anticipo.",
         "exportUnsupported": "Este formato no admite descuentos de anticipos. Exporte la factura como ISDOC o UBL, o descargue el PDF.",
         "none": "No queda ningún anticipo pagado por descontar.",
+        "overTotal": "Las deducciones superan el total de la factura en {amount}.",
+        "projected": "Importe a pagar si se aceptan estas deducciones: {amount}",
         "refused": "Se rechazó el descuento del anticipo. Revise los importes y el vendedor y la moneda de la factura.",
         "save": "Guardar descuentos",
         "skip": "No descontar",
         "title": "Descontar anticipos pagados",
-        "tooMany": "Hay más anticipos pagados de los que muestra este cuadro."
+        "tooMany": "Hay más anticipos pagados de los que muestra este cuadro.",
+        "unlisted": "Al guardar se eliminarán las deducciones existentes que no figuren en esta lista."
       },
       "deleteDraftTitle": "¿Eliminar este borrador de factura?",
       "dueDate": "Fecha de vencimiento",

@@ -218,12 +218,14 @@ const buildPreview = (
 };
 
 type BuildChatTurnNavigationItemsOptions = {
+  limit?: number;
   locale: string;
   messages: readonly PersistedChatMessage[];
   toUserPlainText: (value: string) => string;
 };
 
 export const buildChatTurnNavigationItems = ({
+  limit = MAX_NAVIGATION_ITEMS,
   locale,
   messages,
   toUserPlainText,
@@ -234,7 +236,7 @@ export const buildChatTurnNavigationItems = ({
 
   for (
     let index = turns.length - 1;
-    index >= 0 && items.length < MAX_NAVIGATION_ITEMS;
+    index >= 0 && items.length < limit;
     index -= 1
   ) {
     const turn = turns[index];
