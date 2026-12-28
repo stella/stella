@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Ajouter une variante",
     "aiStructureChanged": "La réécriture avec l’IA a modifié la structure de la clause et ne peut pas être affichée sous forme de modifications en ligne. Ajustez votre instruction et réessayez.",
+    "allCategories": "Toutes les catégories",
     "allClauses": "Toutes les clauses",
     "backToList": "Retour aux clauses",
     "body": "Corps",
@@ -419,7 +420,6 @@
       "designName": "Nom de la mise en page",
       "duplicate": "Ce nom est déjà utilisé. Choisissez un autre nom.",
       "example": "Afficher le texte d’exemple dans l’aperçu uniquement",
-      "formatting": "Mise en forme du texte",
       "heading": "Titre de section",
       "inUse": "Supprimez d’abord la mise en page enregistrée qui utilise cet élément.",
       "letterheadName": "Nom du papier à en-tête",
@@ -438,7 +438,8 @@
       "saveHint": "Seuls la mise en forme et le choix des sections sont partagés.",
       "saved": "Mises en page enregistrées",
       "signature": "Signature des parties",
-      "styleLabel": "Style",
+      "standardFormatting": "Mise en forme juridique standard",
+      "styleLabel": "Style de texte · <value>{name}</value>",
       "subheading": "Sous-titre",
       "terms": "Clauses",
       "withoutDesign": "Commencer sans mise en page"

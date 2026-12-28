@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Añadir variante",
     "aiStructureChanged": "La reescritura con IA cambió la estructura de la cláusula y no se puede mostrar como cambios en línea. Ajusta tu instrucción e inténtalo de nuevo.",
+    "allCategories": "Todas las categorías",
     "allClauses": "Todas las cláusulas",
     "backToList": "Volver a cláusulas",
     "body": "Cuerpo",
@@ -419,7 +420,6 @@
       "designName": "Nombre del diseño",
       "duplicate": "Este nombre ya está en uso. Elige otro nombre.",
       "example": "Mostrar texto de ejemplo solo en la vista previa",
-      "formatting": "Formato de texto",
       "heading": "Encabezado de sección",
       "inUse": "Elimina primero el diseño guardado que utiliza este elemento.",
       "letterheadName": "Nombre del papel membretado",
@@ -438,7 +438,8 @@
       "saveHint": "Solo se comparten el formato y las secciones elegidas.",
       "saved": "Diseños guardados",
       "signature": "Firmas",
-      "styleLabel": "Estilo",
+      "standardFormatting": "Formato jurídico estándar",
+      "styleLabel": "Estilo · <value>{name}</value>",
       "subheading": "Subtítulo",
       "terms": "Cláusulas",
       "withoutDesign": "Empezar sin diseño"

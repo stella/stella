@@ -887,10 +887,11 @@
     "starts_with": "zaczyna się od"
   },
   "guidance": {
-    "notCaseLaw": "Wytyczne wydane przez organ regulacyjny. To nie jest orzeczenie sądu.",
+    "notCaseLaw": "Wytyczne organu regulacyjnego, nie orzeczenie sądu",
     "openAtPublisher": "Otwórz u wydawcy",
     "source": "Źródło: {attribution}",
-    "textUnavailable": "Tekst tego dokumentu nie jest tu dostępny. Przeczytaj go u wydawcy."
+    "textUnavailable": "Tekst tego dokumentu nie jest tu dostępny. Przeczytaj go u wydawcy.",
+    "title": "Wytyczne"
   },
   "navigation": {
     "chat": "Czat",

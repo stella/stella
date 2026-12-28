@@ -887,10 +887,11 @@
     "starts_with": "začína na"
   },
   "guidance": {
-    "notCaseLaw": "Metodický dokument vydaný regulátorom. Nejde o súdne rozhodnutie.",
+    "notCaseLaw": "Usmernenie regulátora, nie súdne rozhodnutie",
     "openAtPublisher": "Otvoriť u vydavateľa",
     "source": "Zdroj: {attribution}",
-    "textUnavailable": "Text tohto dokumentu tu nie je k dispozícii. Prečítajte si ho u vydavateľa."
+    "textUnavailable": "Text tohto dokumentu tu nie je k dispozícii. Prečítajte si ho u vydavateľa.",
+    "title": "Usmernenie"
   },
   "navigation": {
     "chat": "Chat",

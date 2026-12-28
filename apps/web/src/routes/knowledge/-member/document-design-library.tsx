@@ -36,6 +36,7 @@ import {
 } from "@/components/blocking-form";
 import { OrganizationLetterheadRow } from "@/components/letterhead/organization-letterhead-row";
 import {
+  BUILT_IN_STYLE_NAME,
   StyleSetDefaultBadge,
   StyleSetRow,
 } from "@/components/letterhead/style-set-list.pending";
@@ -224,7 +225,7 @@ export const DocumentDesignLibrary = ({
   );
   const styleSets = (
     <StyleSetSection
-      title={t("styleSets.compose.formatting")}
+      title={t("folio.textFormattingGroup")}
       actions={
         catalog.designs.length === 0 || catalog.failed || catalog.pending
           ? addStyle
@@ -235,12 +236,12 @@ export const DocumentDesignLibrary = ({
       <StyleSetRow
         description={
           <TruncatedText className="text-muted-foreground text-xs">
-            {t("styleSets.stellaDescription")}
+            {t("styleSets.compose.standardFormatting")}
           </TruncatedText>
         }
         name={
           <TruncatedText className="text-sm font-medium">
-            {t("styleSets.stellaStyle")}
+            {BUILT_IN_STYLE_NAME}
           </TruncatedText>
         }
         trailing={

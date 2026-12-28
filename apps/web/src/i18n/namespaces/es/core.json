@@ -887,10 +887,11 @@
     "starts_with": "empieza por"
   },
   "guidance": {
-    "notCaseLaw": "Orientación emitida por un organismo regulador. No es una resolución judicial.",
+    "notCaseLaw": "Orientaciones del regulador, no una resolución judicial",
     "openAtPublisher": "Abrir en el sitio del editor",
     "source": "Fuente: {attribution}",
-    "textUnavailable": "El texto de este documento no está disponible aquí. Consúltelo en el sitio del editor."
+    "textUnavailable": "El texto de este documento no está disponible aquí. Consúltelo en el sitio del editor.",
+    "title": "Orientaciones"
   },
   "navigation": {
     "chat": "Chat",

@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Pievienot variantu",
     "aiStructureChanged": "Rediģēšana ar AI mainīja klauzulas struktūru, un to nevar parādīt kā iekļautās izmaiņas. Pielāgojiet norādījumu un mēģiniet vēlreiz.",
+    "allCategories": "Visas kategorijas",
     "allClauses": "Visas klauzulas",
     "backToList": "Atpakaļ uz klauzulu sarakstu",
     "body": "Saturs",
@@ -419,7 +420,6 @@
       "designName": "Izkārtojuma nosaukums",
       "duplicate": "Šis nosaukums jau tiek izmantots. Izvēlieties citu nosaukumu.",
       "example": "Rādīt paraugtekstu tikai priekšskatījumā",
-      "formatting": "Teksta formatēšana",
       "heading": "Sadaļas virsraksts",
       "inUse": "Vispirms noņemiet saglabāto izkārtojumu, kurā izmantots šis vienums.",
       "letterheadName": "Firmas veidlapas nosaukums",
@@ -438,7 +438,8 @@
       "saveHint": "Tiek kopīgots tikai formatējums un sadaļu izvēle.",
       "saved": "Saglabātie izkārtojumi",
       "signature": "Paraksti",
-      "styleLabel": "Stils",
+      "standardFormatting": "Juridisko tekstu standarta formatējums",
+      "styleLabel": "Stils · <value>{name}</value>",
       "subheading": "Apakšvirsraksts",
       "terms": "Noteikumi",
       "withoutDesign": "Sākt bez izkārtojuma"

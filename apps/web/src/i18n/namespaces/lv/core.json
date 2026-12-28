@@ -887,10 +887,11 @@
     "starts_with": "sākas ar"
   },
   "guidance": {
-    "notCaseLaw": "Regulatora izdotas vadlīnijas. Tas nav tiesas nolēmums.",
+    "notCaseLaw": "Regulatora vadlīnijas, nevis tiesas nolēmums",
     "openAtPublisher": "Atvērt izdevēja vietnē",
     "source": "Avots: {attribution}",
-    "textUnavailable": "Šī dokumenta teksts šeit nav pieejams. Izlasiet to izdevēja vietnē."
+    "textUnavailable": "Šī dokumenta teksts šeit nav pieejams. Izlasiet to izdevēja vietnē.",
+    "title": "Vadlīnijas"
   },
   "navigation": {
     "chat": "Tērzēšana",

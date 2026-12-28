@@ -484,7 +484,7 @@ const useClauseCategoryOps = (): CategoryOps => {
 const useClauseCategoryLabels = (): CategoryLabels => {
   const t = useTranslations();
   return {
-    all: t("clauses.allClauses"),
+    all: t("clauses.allCategories"),
     createCategory: t("common.createCategory"),
     editCategory: t("common.editCategory"),
     deleteCategory: t("common.deleteCategory"),

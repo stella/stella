@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Variante hinzufügen",
     "aiStructureChanged": "Die Überarbeitung mit KI hat die Struktur der Klausel verändert und kann nicht als Inline-Änderungen angezeigt werden. Passen Sie Ihre Anweisung an und versuchen Sie es erneut.",
+    "allCategories": "Alle Kategorien",
     "allClauses": "Alle Klauseln",
     "backToList": "Zurück zu Klauseln",
     "body": "Inhalt",
@@ -419,7 +420,6 @@
       "designName": "Designname",
       "duplicate": "Dieser Name wird bereits verwendet. Wählen Sie einen anderen Namen.",
       "example": "Beispieltext nur in der Vorschau anzeigen",
-      "formatting": "Textformatierung",
       "heading": "Abschnittsüberschrift",
       "inUse": "Entfernen Sie zuerst das gespeicherte Design, das dieses Element verwendet.",
       "letterheadName": "Name des Briefpapiers",
@@ -438,7 +438,8 @@
       "saveHint": "Es werden nur Formatierungen und Abschnittsauswahlen geteilt.",
       "saved": "Gespeicherte Designs",
       "signature": "Unterschriften",
-      "styleLabel": "Stil",
+      "standardFormatting": "Standardformat für Rechtstexte",
+      "styleLabel": "Stil · <value>{name}</value>",
       "subheading": "Unterüberschrift",
       "terms": "Bestimmungen",
       "withoutDesign": "Ohne Design starten"

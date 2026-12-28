@@ -887,10 +887,11 @@
     "starts_with": "začíná na"
   },
   "guidance": {
-    "notCaseLaw": "Metodický dokument vydaný regulátorem. Nejde o soudní rozhodnutí.",
+    "notCaseLaw": "Metodika regulátora, nikoli soudní rozhodnutí",
     "openAtPublisher": "Otevřít u vydavatele",
     "source": "Zdroj: {attribution}",
-    "textUnavailable": "Text tohoto dokumentu zde není k dispozici. Přečtěte si ho u vydavatele."
+    "textUnavailable": "Text tohoto dokumentu zde není k dispozici. Přečtěte si ho u vydavatele.",
+    "title": "Metodika"
   },
   "navigation": {
     "chat": "Chat",

@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Přidat variantu",
     "aiStructureChanged": "Přepis pomocí AI změnil strukturu ustanovení a nelze jej zobrazit jako vložené změny. Upravte pokyn a zkuste to znovu.",
+    "allCategories": "Všechny kategorie",
     "allClauses": "Všechna vzorová ustanovení",
     "backToList": "Zpět na vzorová ustanovení",
     "body": "Text",
@@ -419,7 +420,6 @@
       "designName": "Název návrhu",
       "duplicate": "Tento název se již používá. Zvolte jiný název.",
       "example": "Ukázkový text zobrazit jen v náhledu",
-      "formatting": "Formátování textu",
       "heading": "Nadpis oddílu",
       "inUse": "Nejprve odstraňte uložený návrh, který tuto položku používá.",
       "letterheadName": "Název hlavičkového papíru",
@@ -438,7 +438,8 @@
       "saveHint": "Sdílí se pouze formátování a volba oddílů.",
       "saved": "Uložené návrhy",
       "signature": "Podpisy",
-      "styleLabel": "Styl",
+      "standardFormatting": "Standardní právní formátování",
+      "styleLabel": "Styl · <value>{name}</value>",
       "subheading": "Podnadpis",
       "terms": "Ujednání",
       "withoutDesign": "Začít bez návrhu"

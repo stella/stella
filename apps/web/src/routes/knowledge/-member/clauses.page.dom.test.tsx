@@ -188,7 +188,7 @@ test("before the first clause there is nothing to search, sort or create twice",
   await waitFor(() => screen.getByText(messages.clauses.emptyDescription));
 
   expect(screen.queryAllByRole("searchbox").length).toBe(0);
-  expect(screen.queryAllByText(messages.clauses.allClauses).length).toBe(0);
+  expect(screen.queryAllByText(messages.clauses.allCategories).length).toBe(0);
   // One way to write a clause, not a second one in a bar above it.
   expect(
     screen.queryAllByRole("button", { name: messages.clauses.createClause })

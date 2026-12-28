@@ -887,10 +887,11 @@
     "starts_with": "starts with"
   },
   "guidance": {
-    "notCaseLaw": "Guidance issued by a regulator. This is not a court decision.",
+    "notCaseLaw": "Regulatory guidance, not a court decision",
     "openAtPublisher": "Open at the publisher",
     "source": "Source: {attribution}",
-    "textUnavailable": "The text of this document is not available here. Read it at the publisher."
+    "textUnavailable": "The text of this document is not available here. Read it at the publisher.",
+    "title": "Guidance"
   },
   "navigation": {
     "chat": "Chat",

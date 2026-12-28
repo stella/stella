@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Add variant",
     "aiStructureChanged": "The AI rewrite changed the clause structure and can't be shown as inline changes. Adjust your instruction and try again.",
+    "allCategories": "All categories",
     "allClauses": "All clauses",
     "backToList": "Back to clauses",
     "body": "Body",
@@ -419,7 +420,6 @@
       "designName": "Design name",
       "duplicate": "This name is already in use. Choose another name.",
       "example": "Show example text in preview only",
-      "formatting": "Text formatting",
       "heading": "Section heading",
       "inUse": "Remove the saved design that uses this item first.",
       "letterheadName": "Letterhead name",
@@ -438,7 +438,8 @@
       "saveHint": "Only formatting and section choices are shared.",
       "saved": "Saved designs",
       "signature": "Signatures",
-      "styleLabel": "Style",
+      "standardFormatting": "Standard legal formatting",
+      "styleLabel": "Style · <value>{name}</value>",
       "subheading": "Subheading",
       "terms": "Terms",
       "withoutDesign": "Start without a design"

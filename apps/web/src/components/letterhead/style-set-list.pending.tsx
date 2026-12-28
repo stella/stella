@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { LIST_ITEM_ROW_CLASS } from "@stll/ui/list-shell";
 import { cn } from "@stll/ui/utils";
 
+export const BUILT_IN_STYLE_NAME = "stella";
+
 /** A style set's row: its name, the line under it and its
  *  actions. */
 export const StyleSetRow = ({
@@ -21,12 +23,13 @@ export const StyleSetRow = ({
   <li
     className={cn(
       LIST_ITEM_ROW_CLASS,
+      "py-3",
       trailingLine === "own" && "max-sm:flex-wrap",
     )}
   >
     <div
       className={cn(
-        "flex min-w-0 flex-1 flex-col",
+        "flex min-w-0 flex-1 flex-col gap-1",
         trailingLine === "own" && "max-sm:basis-full",
       )}
     >

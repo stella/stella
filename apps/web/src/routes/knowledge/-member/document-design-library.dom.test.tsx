@@ -125,7 +125,11 @@ test("saved designs lead the library and their default is distinct from the defa
     screen
       .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent),
-  ).toEqual([compose.paired, compose.formatting, compose.letterheads]);
+  ).toEqual([
+    compose.paired,
+    messages.folio.textFormattingGroup,
+    compose.letterheads,
+  ]);
   const [design, style] = screen.getAllByRole("listitem");
   ok(design && style);
   expect(

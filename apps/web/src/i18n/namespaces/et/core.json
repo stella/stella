@@ -887,10 +887,11 @@
     "starts_with": "algab"
   },
   "guidance": {
-    "notCaseLaw": "Järelevalveasutuse välja antud juhend. See ei ole kohtulahend.",
+    "notCaseLaw": "Reguleeriva asutuse juhised, mitte kohtulahend",
     "openAtPublisher": "Ava väljaandja juures",
     "source": "Allikas: {attribution}",
-    "textUnavailable": "Selle dokumendi tekst ei ole siin saadaval. Lugege seda väljaandja juures."
+    "textUnavailable": "Selle dokumendi tekst ei ole siin saadaval. Lugege seda väljaandja juures.",
+    "title": "Juhised"
   },
   "navigation": {
     "chat": "Vestlus",

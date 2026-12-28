@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Lisa variant",
     "aiStructureChanged": "Muutmine AI-ga muutis klausli struktuuri ja seda ei saa kuvada tekstisiseste muudatustena. Kohanda juhist ja proovi uuesti.",
+    "allCategories": "Kõik kategooriad",
     "allClauses": "Kõik klauslid",
     "backToList": "Tagasi klauslite juurde",
     "body": "Sisu",
@@ -419,7 +420,6 @@
       "designName": "Kujunduse nimi",
       "duplicate": "See nimi on juba kasutusel. Vali teine nimi.",
       "example": "Näita näidisteksti ainult eelvaates",
-      "formatting": "Teksti vormindamine",
       "heading": "Jaotise pealkiri",
       "inUse": "Eemalda esmalt salvestatud kujundus, mis seda üksust kasutab.",
       "letterheadName": "Kirjaplangi nimi",
@@ -438,7 +438,8 @@
       "saveHint": "Jagatakse ainult vormindust ja jaotiste valikuid.",
       "saved": "Salvestatud kujundused",
       "signature": "Allkirjad",
-      "styleLabel": "Laad",
+      "standardFormatting": "Õigusteksti tavavorming",
+      "styleLabel": "Laad · <value>{name}</value>",
       "subheading": "Alapealkiri",
       "terms": "Tingimused",
       "withoutDesign": "Alusta kujunduseta"

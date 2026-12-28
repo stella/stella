@@ -887,10 +887,11 @@
     "starts_with": "ezzel kezdődik"
   },
   "guidance": {
-    "notCaseLaw": "Szabályozó hatóság által kiadott iránymutatás. Ez nem bírósági határozat.",
+    "notCaseLaw": "Hatósági útmutató, nem bírósági határozat",
     "openAtPublisher": "Megnyitás a kiadónál",
     "source": "Forrás: {attribution}",
-    "textUnavailable": "A dokumentum szövege itt nem érhető el. Olvassa el a kiadónál."
+    "textUnavailable": "A dokumentum szövege itt nem érhető el. Olvassa el a kiadónál.",
+    "title": "Útmutató"
   },
   "navigation": {
     "chat": "Csevegés",

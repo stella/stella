@@ -62,7 +62,10 @@ export const DesignDescription = ({
     return (
       <div className="text-muted-foreground text-xs wrap-anywhere">
         <div>
-          {t("styleSets.compose.styleLabel")} · <bdi>{style}</bdi>
+          {t.rich("styleSets.compose.styleLabel", {
+            name: style,
+            value: (name) => <bdi>{name}</bdi>,
+          })}
         </div>
         <div>
           {t("common.letterhead.name")} · <bdi>{paper}</bdi>

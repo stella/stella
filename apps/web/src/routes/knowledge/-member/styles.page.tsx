@@ -287,8 +287,10 @@ const MemberStyleSetsPage = () => {
               <StyleSetRow
                 description={
                   <RowDescription
-                    text={format.dateTime(new Date(styleSet.updatedAt), {
-                      dateStyle: "medium",
+                    text={t("templates.updatedAgo", {
+                      time: format.dateTime(new Date(styleSet.updatedAt), {
+                        dateStyle: "long",
+                      }),
                     })}
                   />
                 }

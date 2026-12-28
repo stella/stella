@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Aggiungi variante",
     "aiStructureChanged": "La riscrittura dell’AI ha modificato la struttura della clausola e non può essere mostrata come modifiche in linea. Modifica la tua istruzione e riprova.",
+    "allCategories": "Tutte le categorie",
     "allClauses": "Tutte le clausole",
     "backToList": "Torna alle clausole",
     "body": "Corpo",
@@ -419,7 +420,6 @@
       "designName": "Nome del layout",
       "duplicate": "Questo nome è già in uso. Scegli un altro nome.",
       "example": "Mostra il testo di esempio solo nell’anteprima",
-      "formatting": "Formattazione del testo",
       "heading": "Titolo di sezione",
       "inUse": "Rimuovi prima il layout salvato che utilizza questo elemento.",
       "letterheadName": "Nome carta intestata",
@@ -438,7 +438,8 @@
       "saveHint": "Vengono condivisi solo la formattazione e le sezioni selezionate.",
       "saved": "Layout salvati",
       "signature": "Firme",
-      "styleLabel": "Stile",
+      "standardFormatting": "Formattazione giuridica standard",
+      "styleLabel": "Stile · <value>{name}</value>",
       "subheading": "Sottotitolo",
       "terms": "Clausole",
       "withoutDesign": "Inizia senza layout"

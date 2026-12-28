@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Adicionar variante",
     "aiStructureChanged": "A reescrita com IA alterou a estrutura da cláusula e não pode ser exibida como alterações em linha. Ajuste sua instrução e tente novamente.",
+    "allCategories": "Todas as categorias",
     "allClauses": "Todas as cláusulas",
     "backToList": "Voltar às cláusulas",
     "body": "Corpo",
@@ -419,7 +420,6 @@
       "designName": "Nome do layout",
       "duplicate": "Este nome já está em uso. Escolha outro nome.",
       "example": "Mostrar texto de exemplo apenas na pré-visualização",
-      "formatting": "Formatação de texto",
       "heading": "Título da seção",
       "inUse": "Remova primeiro o layout salvo que usa este item.",
       "letterheadName": "Nome do papel timbrado",
@@ -438,7 +438,8 @@
       "saveHint": "Apenas a formatação e as seções escolhidas são compartilhadas.",
       "saved": "Layouts salvos",
       "signature": "Assinaturas",
-      "styleLabel": "Estilo",
+      "standardFormatting": "Formatação jurídica padrão",
+      "styleLabel": "Estilo · <value>{name}</value>",
       "subheading": "Subtítulo",
       "terms": "Cláusulas",
       "withoutDesign": "Começar sem layout"

@@ -100,7 +100,7 @@ export const ClauseListPending = ({ canCreate }: { canCreate: boolean }) => (
       <ButtonFace size="sm" variant="ghost">
         <ListFilterIcon />
         <span className="hidden sm:inline">
-          <PendingText barClassName="w-16" id="clauses.allClauses" />
+          <PendingText barClassName="w-16" id="clauses.allCategories" />
         </span>
         <ChevronDownIcon />
       </ButtonFace>

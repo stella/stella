@@ -35,7 +35,7 @@ export const SpreadsheetRowDetails = ({
     .filter(sheet.visible)
     .toSorted((a, b) => a - b);
   return (
-    <ScrollArea className="min-h-0 flex-1" key={row.index}>
+    <ScrollArea className="min-h-0 flex-1">
       <div className="mx-auto w-full max-w-2xl p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <Heading level={1} variant="title" aria-live="polite">

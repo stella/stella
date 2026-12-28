@@ -887,10 +887,11 @@
     "starts_with": "inizia con"
   },
   "guidance": {
-    "notCaseLaw": "Linee guida emesse da un’autorità di regolazione. Non è una decisione giudiziaria.",
+    "notCaseLaw": "Orientamenti dell’autorità di vigilanza, non una decisione giudiziaria",
     "openAtPublisher": "Apri presso l’editore",
     "source": "Fonte: {attribution}",
-    "textUnavailable": "Il testo di questo documento non è disponibile qui. Leggilo presso l’editore."
+    "textUnavailable": "Il testo di questo documento non è disponibile qui. Leggilo presso l’editore.",
+    "title": "Orientamenti"
   },
   "navigation": {
     "chat": "Chat",

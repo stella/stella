@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Változat hozzáadása",
     "aiStructureChanged": "Az AI-val végzett átírás megváltoztatta a záradék szerkezetét, ezért nem jeleníthető meg beágyazott módosításként. Módosítsa az utasítást, és próbálja újra.",
+    "allCategories": "Minden kategória",
     "allClauses": "Összes záradék",
     "backToList": "Vissza a záradékokhoz",
     "body": "Szövegtest",
@@ -419,7 +420,6 @@
       "designName": "Elrendezés neve",
       "duplicate": "Ez a név már használatban van. Válasszon másik nevet.",
       "example": "Példaszöveg megjelenítése csak az előnézetben",
-      "formatting": "Szövegformázás",
       "heading": "Szakaszcím",
       "inUse": "Előbb távolítsa el az ezt az elemet használó mentett elrendezést.",
       "letterheadName": "Fejléces papír neve",
@@ -438,7 +438,8 @@
       "saveHint": "Csak a formázás és a szakaszbeállítások kerülnek megosztásra.",
       "saved": "Mentett elrendezések",
       "signature": "Aláírások",
-      "styleLabel": "Stílus",
+      "standardFormatting": "Jogi szövegek szokásos formázása",
+      "styleLabel": "Stílus · <value>{name}</value>",
       "subheading": "Alcím",
       "terms": "Rendelkezések",
       "withoutDesign": "Indítás elrendezés nélkül"

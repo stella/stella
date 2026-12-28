@@ -14,6 +14,7 @@ import {
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 
 import {
+  BUILT_IN_STYLE_NAME,
   StyleSetDefaultBadge,
   StyleSetRow,
 } from "@/components/letterhead/style-set-list.pending";
@@ -74,10 +75,7 @@ export const StyleSetsPending = framePendingView(() => {
         <StyleSetsBody>
           <StyleSetSection
             title={
-              <PendingText
-                barClassName="w-24"
-                id="styleSets.compose.formatting"
-              />
+              <PendingText barClassName="w-24" id="folio.textFormattingGroup" />
             }
             actions={
               canCreate && (
@@ -97,19 +95,14 @@ export const StyleSetsPending = framePendingView(() => {
                   <TruncatedTextFace>
                     <PendingText
                       barClassName="w-48"
-                      id="styleSets.stellaDescription"
+                      id="styleSets.compose.standardFormatting"
                     />
                   </TruncatedTextFace>
                 </span>
               }
               name={
                 <span className="text-sm font-medium">
-                  <TruncatedTextFace>
-                    <PendingText
-                      barClassName="w-24"
-                      id="styleSets.stellaStyle"
-                    />
-                  </TruncatedTextFace>
+                  <TruncatedTextFace>{BUILT_IN_STYLE_NAME}</TruncatedTextFace>
                 </span>
               }
               trailing={
