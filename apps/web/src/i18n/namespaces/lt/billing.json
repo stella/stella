@@ -570,6 +570,7 @@
     "refunds": {
       "confirmVoid": "Grąžinimas liks pažymėtas kaip anuliuotas. Pinigai nebus pervesti.",
       "date": "Grąžinimo data",
+      "historical": "Pasirinkus ankstesnę datą, grąžinimo limitas priklauso nuo tos dienos likučio ir vėliau užregistruotų grąžinimų.",
       "record": "Registruoti grąžinimą",
       "remainingAfter": "Po šio grąžinimo dar būtų galima grąžinti iki {amount}.",
       "summary": "Grąžinta {amount}",

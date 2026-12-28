@@ -1117,6 +1117,7 @@
   "billing.rates.tableNamePlaceholder": "e.g. Standard 2025",
   "billing.refunds.confirmVoid": "This refund will stay on record as voided. No money will move.",
   "billing.refunds.date": "Refund date",
+  "billing.refunds.historical": "For an earlier date, the refund limit depends on the balance that day and any refunds recorded since then.",
   "billing.refunds.record": "Record refund",
   "billing.refunds.remainingAfter": "After this refund, up to {amount} could still be refunded.",
   "billing.refunds.summary": "Refunded {amount}",

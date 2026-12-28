@@ -107,6 +107,7 @@ const openDialog = (
     invoiceId: string,
     activeOrganizationId = "organization-1",
     open = true,
+    outstandingAmount = 5000,
   ) => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -126,11 +127,12 @@ const openDialog = (
             <OrganizationDay />
             <RecordPaymentDialog
               kind={kind}
+              invoiceDate="2026-01-03"
               {...props}
               open={open}
               invoiceId={invoiceId}
               currency={CURRENCY}
-              outstandingAmount={5000}
+              outstandingAmount={outstandingAmount}
             />
           </AuthenticatedUserProvider>
         </FormattingProvider>
@@ -140,6 +142,8 @@ const openDialog = (
   const view = render(surface(INVOICE));
   return {
     changes,
+    refreshLimit: (limit: number) =>
+      view.rerender(surface(INVOICE, "organization-1", true, limit)),
     replaceTenant: () => view.rerender(surface(INVOICE, "organization-2")),
     replaceInvoice: () => view.rerender(surface("invoice-2")),
     close: () => view.rerender(surface(INVOICE, "organization-1", false)),
@@ -446,7 +450,9 @@ const paymentAcrossMidnight = (
           document.querySelector(`button[data-date="${date}"]`) ??
           panic(`The calendar shows no ${date}`),
       );
+      const disabled = isDisabledControl(day);
       fireEvent.click(day);
+      return disabled ? "disabled" : "picked";
     },
   };
 };
@@ -478,6 +484,63 @@ test("an open payment follows the day until a date is picked", async () => {
   await save();
   await waitFor(() => expect(changes).toEqual([false]));
   expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-06"]);
+});
+
+test("refund dates run from the credit note date through the organization’s day", async () => {
+  const { pick, sent, save, changes } = paymentAcrossMidnight(
+    undefined,
+    "refund",
+  );
+  wake(AFTER_MIDNIGHT);
+  expect(screen.getByTestId("day").textContent).toBe("2026-01-06");
+  expect(await pick("2026-01-03")).toBe("picked");
+  const messagesForRefund = messages.billing.refunds;
+  expect(screen.getByText(messagesForRefund.historical)).toBeTruthy();
+  expect(
+    screen.queryByText(
+      messagesForRefund.remainingAfter.replace("{amount}", () =>
+        formatCurrencyAmount(0, CURRENCY),
+      ),
+    ),
+  ).toBeNull();
+  expect(await pick("2026-01-06")).toBe("picked");
+  expect(screen.queryByText(messagesForRefund.historical)).toBeNull();
+  expect(await pick("2026-01-03")).toBe("picked");
+  await save();
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-03"]);
+});
+
+test.each(["2026-01-02", "2026-01-06"])(
+  "a refund cannot pick an out-of-range day (%s)",
+  async (date) => {
+    const { pick, sent } = paymentAcrossMidnight(undefined, "refund");
+    expect(await pick(date)).toBe("disabled");
+    expect(sent).toHaveLength(0);
+  },
+);
+
+test("a chosen date is rechecked when the organization’s day changes", async () => {
+  const { pick, sent, save, changes } = paymentAcrossMidnight();
+  wake(AFTER_MIDNIGHT);
+  expect(await pick("2026-01-06")).toBe("picked");
+  wake(BEFORE_MIDNIGHT);
+  expect(screen.getByTestId("day").textContent).toBe("2026-01-05");
+  await save();
+  await screen.findByText(messages.billing.quickEntry.futureDate);
+  expect(sent).toHaveLength(0);
+  expect(await pick("2026-01-05")).toBe("picked");
+  await save();
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-05"]);
+});
+
+test("an ordinary receipt can predate issue", async () => {
+  const { pick, sent, save, changes } = paymentAcrossMidnight();
+  expect(await pick("2026-01-02")).toBe("picked");
+  await save();
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-02"]);
 });
 
 test("a picked payment date stays when the day changes", async () => {
@@ -572,6 +635,32 @@ describe.each([{ kind: "payment" }, { kind: "refund" }] as const)(
     afterEach(() => {
       mock.restore();
     });
+
+    test.each([{ picked: undefined }, { picked: "2026-01-03" }])(
+      "a reduced limit admits only the exact retry after reopening ($picked)",
+      async ({ picked }) => {
+        const { enter, changes, save, sent, pick, refreshLimit } =
+          await unconfirmedBeforeMidnight(picked ? { kind, picked } : { kind });
+        refreshLimit(500);
+        enter({ ...FIRST, reference: "A different entry" });
+        if (picked) {
+          await pick(picked);
+        }
+        await save();
+        const limit =
+          kind === "payment"
+            ? messages.billing.invoices.payments.amountTooHigh
+            : messages.billing.invoices.credit.amountTooHigh;
+        await screen.findByText(
+          limit.replace("{amount}", () => formatCurrencyAmount(500, CURRENCY)),
+        );
+        expect(sent).toHaveLength(1);
+        enter(FIRST);
+        await save();
+        await waitFor(() => expect(changes).toEqual([false]));
+        expect(sent.at(1)).toEqual(sent.at(0));
+      },
+    );
 
     test("has the current day when its entries differ", async () => {
       const { changes, enter, save, sent, shownDate } =

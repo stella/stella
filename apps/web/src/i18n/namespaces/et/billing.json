@@ -570,6 +570,7 @@
     "refunds": {
       "confirmVoid": "Tagasimakse jääb kirja tühistatuna. Raha ei kanta üle.",
       "date": "Tagasimakse kuupäev",
+      "historical": "Varasema kuupäeva korral sõltub tagasimakse ülempiir selle päeva saldost ja hiljem registreeritud tagasimaksetest.",
       "record": "Registreeri tagasimakse",
       "remainingAfter": "Pärast seda tagasimakset saaks veel tagasi maksta kuni {amount}.",
       "summary": "Tagastatud {amount}",

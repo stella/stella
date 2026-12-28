@@ -570,6 +570,7 @@
     "refunds": {
       "confirmVoid": "Il rimborso resterà registrato come annullato. Non verrà trasferito denaro.",
       "date": "Data del rimborso",
+      "historical": "Per una data precedente, il limite di rimborso dipende dal saldo di quel giorno e dai rimborsi registrati in seguito.",
       "record": "Registra rimborso",
       "remainingAfter": "Dopo questo rimborso si potrebbero ancora rimborsare fino a {amount}.",
       "summary": "Rimborsato {amount}",

@@ -570,6 +570,7 @@
     "refunds": {
       "confirmVoid": "A visszatérítés érvénytelenítve marad a nyilvántartásban. Pénzmozgás nem történik.",
       "date": "Visszatérítés dátuma",
+      "historical": "Korábbi dátum esetén a visszatérítés felső határa az aznapi egyenlegtől és az azóta rögzített visszatérítésektől függ.",
       "record": "Visszatérítés rögzítése",
       "remainingAfter": "A visszatérítés után még legfeljebb {amount} lenne visszatéríthető.",
       "summary": "Visszatérítve {amount}",

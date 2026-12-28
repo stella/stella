@@ -476,6 +476,7 @@ const InvoiceDetail = ({
         />
       )}
       <RecordPaymentDialog
+        invoiceDate={invoice.invoiceDate}
         kind={invoice.documentType === "credit_note" ? "refund" : "payment"}
         currency={invoice.currency}
         invoiceId={invoiceId}

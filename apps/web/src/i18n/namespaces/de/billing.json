@@ -570,6 +570,7 @@
     "refunds": {
       "confirmVoid": "Die Erstattung bleibt als storniert vermerkt. Es wird kein Geld überwiesen.",
       "date": "Erstattungsdatum",
+      "historical": "Für ein früheres Datum hängt die Erstattungsgrenze vom damaligen Saldo und allen seither erfassten Erstattungen ab.",
       "record": "Erstattung erfassen",
       "remainingAfter": "Nach dieser Erstattung könnten noch bis zu {amount} erstattet werden.",
       "summary": "Erstattet {amount}",

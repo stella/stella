@@ -570,6 +570,7 @@
     "refunds": {
       "confirmVoid": "Atmaksa paliks reģistrēta kā anulēta. Nauda netiks pārskaitīta.",
       "date": "Atmaksas datums",
+      "historical": "Izvēloties agrāku datumu, atmaksas limits ir atkarīgs no atlikuma attiecīgajā dienā un kopš tā laika reģistrētajām atmaksām.",
       "record": "Reģistrēt atmaksu",
       "remainingAfter": "Pēc šīs atmaksas vēl varētu atmaksāt līdz {amount}.",
       "summary": "Atmaksāts {amount}",

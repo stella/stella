@@ -470,6 +470,7 @@ export const InvoicePaymentsSection = ({
 };
 
 type RecordPaymentDialogProps = {
+  invoiceDate: string;
   workspaceId: string;
   invoiceId: string;
   currency: string;
@@ -570,29 +571,30 @@ const PaymentRemainder = ({
   );
 };
 
-const RecordPaymentForm = ({
-  invoice,
-  today,
-  onClose,
-}: {
+type RecordPaymentFormProps = {
   invoice: Omit<RecordPaymentDialogProps, "open" | "onOpenChange">;
   today: string;
   onClose: () => void;
+};
+
+const usePaymentFields = ({
+  invoice,
+  today,
+  operation,
+  submit,
+}: Pick<RecordPaymentFormProps, "invoice" | "today"> & {
+  operation: string;
+  submit: ReturnType<typeof useIdempotentSubmit>;
 }) => {
-  const { workspaceId, invoiceId, currency, outstandingAmount, kind } = invoice;
-  const paymentKey = recordPaymentKey(workspaceId, invoiceId);
-  const flight = useSharedFlight(paymentKey);
-  const submit = useIdempotentSubmit(paymentKey);
+  const { currency, outstandingAmount, kind } = invoice;
+  const refund = kind === "refund";
   const t = useTranslations();
   const locale = useFormattingLocale();
-  const invalidate = useInvalidateInvoices();
-  const refund = kind === "refund";
-  const paidOnLabelId = useId();
-  const isMounted = useIsMounted();
-  const operation = `invoices.${workspaceId}.${invoiceId}.payments.create`;
-  // An unconfirmed request may already be recorded and counted in the refreshed
-  // limit. Sending the same amount again replays it; the server has the last word.
-  const [unconfirmedAmount, setUnconfirmedAmount] = useState(0);
+  const minDate = refund ? invoice.invoiceDate : undefined;
+  const paymentDay = (paidOn: string | null) =>
+    paidOn === null
+      ? ({ type: "automatic", today } as const)
+      : ({ type: "picked", day: paidOn } as const);
 
   const schema = v.pipe(
     v.strictObject({
@@ -609,11 +611,18 @@ const RecordPaymentForm = ({
     // The amount is typed in major units of the invoice's own currency.
     v.rawTransform(({ addIssue, dataset, NEVER }) => {
       const { amountInputValue, ...rest } = dataset.value;
+      const day = paymentDay(rest.paidOn);
+      const replay = (amount: number) =>
+        submit.sentDay({
+          operation,
+          body: undatedPayment({ ...rest, amount }),
+          day,
+        });
       const check = checkPaymentAmount({
         input: amountInputValue,
         currency,
         outstandingAmount,
-        unconfirmedAmount,
+        isRetry: (amount) => replay(amount) !== null,
         locale,
       });
       if (check.type !== "ok") {
@@ -642,9 +651,59 @@ const RecordPaymentForm = ({
         });
         return NEVER;
       }
-      return { ...rest, amount: check.amount };
+      const sentDay = replay(check.amount);
+      const selected = rest.paidOn ?? today;
+      if (
+        sentDay === null &&
+        (selected > today || (minDate !== undefined && selected < minDate))
+      ) {
+        addIssue({
+          message:
+            selected > today
+              ? t("billing.quickEntry.futureDate")
+              : t("billing.refunds.unavailable"),
+          path: [
+            {
+              type: "object",
+              origin: "value",
+              input: dataset.value,
+              key: "paidOn",
+              value: rest.paidOn,
+            },
+          ],
+        });
+        return NEVER;
+      }
+      return { ...rest, amount: check.amount, sentDay };
     }),
   );
+
+  return { schema, minDate, paymentDay };
+};
+
+const RecordPaymentForm = ({
+  invoice,
+  today,
+  onClose,
+}: RecordPaymentFormProps) => {
+  const { workspaceId, invoiceId, currency, outstandingAmount, kind } = invoice;
+  const paymentKey = recordPaymentKey(workspaceId, invoiceId);
+  const flight = useSharedFlight(paymentKey);
+  const submit = useIdempotentSubmit(paymentKey);
+  const t = useTranslations();
+  const locale = useFormattingLocale();
+  const invalidate = useInvalidateInvoices();
+  const refund = kind === "refund";
+  const paidOnLabelId = useId();
+  const isMounted = useIsMounted();
+  const operation = `invoices.${workspaceId}.${invoiceId}.payments.create`;
+  const [attempted, setAttempted] = useState(false);
+  const { schema, minDate, paymentDay } = usePaymentFields({
+    invoice,
+    today,
+    operation,
+    submit,
+  });
 
   const form = useForm(
     schemaFormOptions({
@@ -657,13 +716,10 @@ const RecordPaymentForm = ({
         reference: "",
       },
       onSubmit: async ({ value }) => {
-        setUnconfirmedAmount(value.amount);
+        setAttempted(true);
         const response = await submit.runDated({
           operation,
-          day:
-            value.paidOn === null
-              ? { type: "automatic", today }
-              : { type: "picked", day: value.paidOn },
+          day: paymentDay(value.paidOn),
           body: undatedPayment(value),
           send: async (body, replay) =>
             await invokeCapability(
@@ -707,12 +763,10 @@ const RecordPaymentForm = ({
   // The date shown is the date sent: a repeated payment keeps its first day.
   const values = useSelector(form.store, (state) => state.values);
   const payment = v.safeParse(schema, values);
-  const sentDay = payment.success
-    ? submit.sentDay({ operation, body: undatedPayment(payment.output) })
-    : null;
+  const sentDay = payment.success ? payment.output.sentDay : null;
   // A retry can already be reflected in the current balance, even after
   // reopening the form. Never preview a second deduction for it.
-  const fresh = unconfirmedAmount === 0 && sentDay === null;
+  const fresh = !attempted && sentDay === null;
 
   const { formErrors, dirty, isSubmitting } = useSelector(form.store, (s) => ({
     isSubmitting: s.isSubmitting,
@@ -777,12 +831,22 @@ const RecordPaymentForm = ({
                     }
                     value={field.state.value}
                   />
-                  {fresh && payment.success && !submission.pending && (
-                    <PaymentRemainder
-                      invoice={invoice}
-                      amount={payment.output.amount}
-                    />
-                  )}
+                  {fresh &&
+                    payment.success &&
+                    !submission.pending &&
+                    (refund && (payment.output.paidOn ?? today) < today ? (
+                      <p
+                        role="status"
+                        className="text-muted-foreground text-sm"
+                      >
+                        {t("billing.refunds.historical")}
+                      </p>
+                    ) : (
+                      <PaymentRemainder
+                        invoice={invoice}
+                        amount={payment.output.amount}
+                      />
+                    ))}
                   <FieldError />
                 </Field>
               )}
@@ -799,6 +863,8 @@ const RecordPaymentForm = ({
                   </FieldLabel>
                   <DatePickerPopover
                     day="organization"
+                    minDate={minDate}
+                    maxDate={today}
                     {...submission.picker(field.name)}
                     labelledBy={paidOnLabelId}
                     onChange={(value) => {
@@ -809,6 +875,7 @@ const RecordPaymentForm = ({
                     value={field.state.value ?? sentDay ?? today}
                     variant="field"
                   />
+                  <FieldError />
                 </Field>
               )}
             </form.Field>
