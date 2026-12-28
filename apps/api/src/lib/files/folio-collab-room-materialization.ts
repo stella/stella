@@ -1,25 +1,63 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as Y from "yjs";
 
 import { canonicalSnapshotId } from "@stll/folio-core/canonical/canonicalRoomBase";
-import type { CanonicalSessionError } from "@stll/folio-core/canonical/canonicalSession";
+import { CanonicalSessionError } from "@stll/folio-core/canonical/canonicalSession";
 import { restoreCanonicalRoomAuthority } from "@stll/folio-core/controller/canonicalRoomAuthority";
 import {
   type CanonicalYjsRoomError,
   readCanonicalYjsJournal,
 } from "@stll/folio-core/controller/canonicalYjsRoom";
-import type { FolioRoomJournalError } from "@stll/folio-core/server";
+import {
+  type FolioDocxReviewer,
+  FolioRoomJournalError,
+} from "@stll/folio-core/server";
 
 import {
   loadFolioCollabRoomRecords,
   readFolioCollabRecordsSeed,
 } from "@/api/lib/entity-versions/folio-collab-room-records";
 import {
+  openScannedDocxReviewer,
   openScannedRoomBase,
-  replayRoomJournalOverScannedDocx,
 } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { FolioCollabSnapshotTarget } from "@/api/lib/folio-collab-rooms";
+
+/**
+ * A collaboration room's journal replayed over the scanned document the room
+ * was seeded from, as every peer applied it. A journal that does not replay
+ * is refused.
+ */
+const replayRoomJournalOverScannedDocx = async ({
+  source,
+  journal,
+}: {
+  source: ScannedFile;
+  journal: Parameters<FolioDocxReviewer["applyRoomJournal"]>[0];
+}): Promise<
+  Result<ArrayBuffer, FolioRoomJournalError | CanonicalSessionError>
+> => {
+  const reviewer = await openScannedDocxReviewer(source, {
+    session: "canonical",
+  });
+  const replayed = Result.try({
+    try: () => {
+      reviewer.applyRoomJournal(journal);
+    },
+    catch: (cause) =>
+      cause instanceof FolioRoomJournalError ||
+      (cause instanceof CanonicalSessionError &&
+        cause.reason === "refused" &&
+        cause.ground.condition === "stale")
+        ? cause
+        : panic("applyRoomJournal threw an unexpected error", cause),
+  });
+  if (Result.isError(replayed)) {
+    return Result.err(replayed.error);
+  }
+  return Result.ok(await reviewer.toBuffer());
+};
 
 /**
  * A collaboration room saved over the scanned document it was seeded from:

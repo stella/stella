@@ -12,10 +12,7 @@
  * `ScannedFile`: those bytes are the parser's output for scanned input, not
  * new untrusted content.
  */
-import { panic, Result } from "better-result";
-
 import { compareDocx } from "@stll/folio-core";
-import { CanonicalSessionError } from "@stll/folio-core/canonical/canonicalSession";
 import {
   compareDocxVersions,
   createBilingualDocx,
@@ -23,7 +20,6 @@ import {
   extractDocumentStyleSetFromDocx,
   extractDocxText,
   FolioDocxReviewer,
-  FolioRoomJournalError,
   parseDocx,
   readBilingualDocx,
 } from "@stll/folio-core/server";
@@ -98,41 +94,6 @@ export const extractScannedDocumentStyleSet = async (
   file: ScannedFile,
   options: Parameters<typeof extractDocumentStyleSetFromDocx>[1],
 ) => await extractDocumentStyleSetFromDocx(file.bytes, options);
-
-/**
- * A collaboration room's journal replayed over the scanned document the room
- * was seeded from, as every peer applied it. A journal that does not replay
- * is refused.
- */
-export const replayRoomJournalOverScannedDocx = async ({
-  source,
-  journal,
-}: {
-  source: ScannedFile;
-  journal: Parameters<FolioDocxReviewer["applyRoomJournal"]>[0];
-}): Promise<
-  Result<ArrayBuffer, FolioRoomJournalError | CanonicalSessionError>
-> => {
-  const reviewer = await FolioDocxReviewer.fromBuffer(source.bytes, {
-    session: "canonical",
-  });
-  const replayed = Result.try({
-    try: () => {
-      reviewer.applyRoomJournal(journal);
-    },
-    catch: (cause) =>
-      cause instanceof FolioRoomJournalError ||
-      (cause instanceof CanonicalSessionError &&
-        cause.reason === "refused" &&
-        cause.ground.condition === "stale")
-        ? cause
-        : panic("applyRoomJournal threw an unexpected error", cause),
-  });
-  if (Result.isError(replayed)) {
-    return Result.err(replayed.error);
-  }
-  return Result.ok(await reviewer.toBuffer());
-};
 
 export const openScannedDocxReviewer = async (
   file: ScannedFile,
