@@ -1,5 +1,0 @@
-{
-  "metric": "security-guards-no-unscoped-user-query-suppressions",
-  "delta": 1,
-  "reason": "An admission reads the account of the one person it is about to add, before any membership exists to scope the read by. The caller names the person from a completed sign-in, their stored request or the directory's entry; waiver SW-0036 covers it."
-}
