@@ -4182,7 +4182,7 @@ test("a failed API image run annotates the failing lines, escaped", () => {
         ].join("\n"),
       }),
     ).toEqual([
-      `::error title=infra-stall::kind=infra class=${failure} restore=cold idle_ms=120000`,
+      `::error title=${failure}::kind=infra class=${failure} restore=cold idle_ms=120000`,
     ]);
   }
   expect(

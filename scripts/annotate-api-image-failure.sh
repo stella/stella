@@ -30,9 +30,10 @@ if [[ -f "$smoke_log" ]]; then
 elif [[ -f "$build_log" ]]; then
   # Docker prefixes nested workflow commands with BuildKit progress.
   # Promote the install owner's fixed diagnostic to a runner annotation.
-  stall=$(grep -m 1 -oE 'kind=infra class=install-(stall|transport) .*' "$build_log" || true)
-  if [[ -n "$stall" ]]; then
-    printf '::error title=infra-stall::%s\n' "$stall"
+  failure=$(grep -m 1 -oE 'kind=infra class=install-(stall|transport) .*' "$build_log" || true)
+  if [[ -n "$failure" ]]; then
+    class=${failure#kind=infra class=}
+    printf '::error title=%s::%s\n' "${class%% *}" "$failure"
     exit 0
   fi
   # BuildKit prefixes each line with its step number; keep the
