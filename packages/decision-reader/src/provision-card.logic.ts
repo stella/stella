@@ -335,16 +335,20 @@ export const provisionCardPassage = (
   const seen = new Set<string>();
   const dates = new Map<string, PrintedWordingDate>();
   let language: string | null = null;
+  const first = quoted.at(0);
   const displayed =
-    fullRead === null
-      ? quoted.map(({ wording }) => wording)
-      : [fullRead.wording];
-  for (const wording of displayed) {
+    fullRead === null || first === undefined
+      ? quoted
+      : [{ target: first.target, wording: fullRead.wording }];
+  for (const { target, wording } of displayed) {
     if (!hasProvisionWording(wording)) {
       continue;
     }
     language ??= wording.language;
-    for (const [blockId, date] of printedWordingDates(wording)) {
+    for (const [blockId, date] of printedWordingDates(
+      wording,
+      target.windowEnd,
+    )) {
       dates.set(blockId, date);
     }
     for (const block of wording.blocks) {

@@ -20,6 +20,7 @@ import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
 import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
 import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
+import { focusHeading } from "@/components/focus-heading";
 import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import { MessagePage } from "@/components/message-page";
 import { InPlaceOfPage, PageMain } from "@/components/page-main";
@@ -300,10 +301,6 @@ type UnexpectedRouteErrorProps = {
   error: unknown;
   isPending: boolean;
   retry: () => void;
-};
-
-const focusHeading = (heading: HTMLHeadingElement | null) => {
-  heading?.focus();
 };
 
 const UnexpectedRouteError = ({

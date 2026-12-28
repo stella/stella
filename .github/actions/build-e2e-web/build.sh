@@ -9,5 +9,4 @@ export VITE_AUTH_MICROSOFT=true
 export VITE_FEATURE_INBOX=true
 export VITE_PUBLIC_KNOWLEDGE_ENABLED=true
 export VITE_PUBLIC_LAW_ENABLED=true
-export VITE_WORKFLOWS_ENABLED=true
 bun --filter @stll/web build

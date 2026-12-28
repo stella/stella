@@ -878,7 +878,7 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
         );
         expect(state.session.closedAt).toEqual(new Date(clock.now()));
         expect(state.intents).toEqual(
-          kind === "base_version_diverged"
+          kind === "base_version_diverged" || kind === "released"
             ? [
                 expect.objectContaining({
                   nextAttemptAt: new Date(

@@ -140,6 +140,7 @@ const provision = {
     slug: "civil-code",
     versionValidFrom: "2014-01-01",
   },
+  windowEnd: { type: "open" },
   payload: {
     anchorId: "section-1",
     documentId: "act-1",
@@ -232,6 +233,9 @@ const readerAdapters = {
       `Published by ${court} together with the decision.`,
     provisionPartTextUnavailable: (label) => `${label} is unavailable`,
     provisionEffectiveFrom: (date) => `in force since ${date}`,
+    wordingStatedUntil: ({ from, date }) =>
+      `from ${from}, stated until ${date}`,
+    statedUntil: (date) => `stated until ${date}`,
     textGapPage: (page) => `See page ${page} of the official PDF.`,
     openWithQuote: (label, quote) => `${label}: “${quote}”`,
     formatValidityDate: (date) => date,

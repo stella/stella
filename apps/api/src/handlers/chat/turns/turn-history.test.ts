@@ -48,6 +48,7 @@ const answer = (id: string): ChatMessage => ({
 const historyOf = async (messages: ChatMessage[], continuedMessageId: string) =>
   (
     await prepareTurnHistory({
+      tools: {},
       boundary: createChatThirdPartyBoundary({
         anonymizationScopeId: "turn-history",
         organizationId: toSafeId<"organization">(

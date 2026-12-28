@@ -136,9 +136,15 @@ for (const { locale, label } of [
           right,
         }));
       });
-      expect(lines.length).toBeGreaterThan(
-        width === 390 && locale === "en" ? 1 : 0,
-      );
+      expect(lines.length).toBeGreaterThan(0);
+      if (width === 390) {
+        // The source spans both numeric columns. Short status labels fit on one line.
+        const row = await source.locator("..").boundingBox();
+        expect(row).not.toBeNull();
+        if (row !== null) {
+          expect(bounds.right - bounds.left).toBeCloseTo(row.width, 0);
+        }
+      }
       const dotBounds = await dot.boundingBox();
       expect(dotBounds).not.toBeNull();
       if (dotBounds !== null) {

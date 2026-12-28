@@ -13,7 +13,7 @@
 
 import { sql } from "drizzle-orm";
 
-import { caseLawIndexJobs } from "@/api/db/schema";
+import { type CaseLawErasureReason, caseLawIndexJobs } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 
@@ -64,30 +64,30 @@ export const recordCorpusWithdrawalAuditEvent = async (
   );
 };
 
-type DecisionRemovalAuditEvent = {
-  decisionId: SafeId<"caseLawDecision">;
-  /** The import-rollback run that removed the row. */
-  runId: SafeId<"systemScriptRun">;
-  /** The succeeded `redact` row the removal relied on. */
-  erasureJobId: SafeId<"caseLawIndexJob">;
-};
+type DecisionRemovalAuditEvent =
+  | {
+      operation: "redact";
+      decisionId: SafeId<"caseLawDecision">;
+      detail: string | null;
+      erasureReason: CaseLawErasureReason;
+    }
+  | {
+      operation: "remove";
+      decisionId: SafeId<"caseLawDecision">;
+      /** The import-rollback run that removed the row. */
+      runId: SafeId<"systemScriptRun">;
+      /** The succeeded `redact` row the removal relied on. */
+      erasureJobId: SafeId<"caseLawIndexJob">;
+    };
 
-/**
- * Record that an erased decision's row was removed, in the transaction that
- * deletes it. The trail has no key on the decision, so the erasure's rows
- * and this one outlive the row; the id stays meaningful through
- * `case_law_removed_decisions`.
- */
+/** The trail survives the decision, linking physical removal to its redaction. */
 export const recordCaseLawDecisionRemovalAuditEvent = async (
   tx: Pick<Transaction, "insert">,
-  { decisionId, runId, erasureJobId }: DecisionRemovalAuditEvent,
+  event: DecisionRemovalAuditEvent,
 ): Promise<void> => {
   await tx.insert(caseLawIndexJobs).values({
-    decisionId,
-    operation: "remove",
+    ...event,
     status: "succeeded",
-    runId,
-    erasureJobId,
     createdAt: sql<Date>`clock_timestamp()`,
     contentHash: null,
   });

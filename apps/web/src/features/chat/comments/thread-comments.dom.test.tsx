@@ -284,6 +284,25 @@ test("a comment stands at its message, and says nothing where there is none", as
   expect(document.querySelector("[data-chat-message-comments]")).toBeNull();
 });
 
+test("a comment without an author's name shows the former member's label", async () => {
+  const id = "00000000-0000-7000-8000-00000000f011";
+  show(
+    chatServer([
+      stored,
+      { ...stored, authorId: "eva", authorName: null, id, mine: false },
+    ]).answer,
+  );
+  await screen.findByText(messages.avt.history.formerMember);
+  const cards = [
+    ...document.querySelectorAll('[data-slot="review-comment-card"]'),
+  ];
+  expect(
+    cards.map((card) =>
+      card.textContent.includes(messages.avt.history.formerMember),
+    ),
+  ).toEqual([false, true]);
+});
+
 test("naming someone without the chat says what sharing shows before one press shares and comments", async () => {
   const server = chatServer([]);
   show(server.answer);

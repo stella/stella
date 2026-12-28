@@ -16,6 +16,7 @@ import {
   publishedCopyColumns,
   publishedCopyVersion,
 } from "@/api/lib/agent-skills/copy-version";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -195,6 +196,7 @@ const listSkills = createSafeRootHandler(
             enabled: agentSkills.enabled,
             publication: agentSkills.publication,
             invocation: agentSkills.invocation,
+            icon: agentSkills.icon,
             boundWorkspaceId: agentSkills.boundWorkspaceId,
             boundClientId: agentSkills.boundClientId,
             command: agentSkills.command,
@@ -270,6 +272,7 @@ const listSkills = createSafeRootHandler(
           ...skill
         }) => ({
           ...skill,
+          icon: skillIconOf(skill),
           copyVersion: publishedCopyVersion({
             draftWrites,
             pending,

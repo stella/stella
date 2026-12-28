@@ -26,19 +26,43 @@ import {
  */
 
 /**
- * The one row that holds a view switcher and its toolbar. It never wraps: at
- * any width the tabs and the controls share a single line, the tabs taking the
- * free space and scrolling, the toolbar keeping its place at the end.
+ * The one row that holds a view switcher and its toolbar. At any width the tabs
+ * and the controls share a single line, the tabs taking the free space and
+ * scrolling, the toolbar keeping its place at the end. Only the active filters
+ * (`ViewToolbarChips`) take a line of their own, in a narrow row. What the row
+ * shows follows its own width, not the window's: a panel beside it narrows it.
  */
 export const ViewChromeBar = ({
   className,
   ...props
 }: ComponentProps<"div">) => (
   <div
-    className={cn("flex min-w-0 flex-nowrap items-center border-b", className)}
+    className={cn(
+      "@container/view-chrome flex min-w-0 flex-nowrap items-center border-b has-[[data-slot=view-toolbar-chips]]:flex-wrap",
+      className,
+    )}
     {...props}
   />
 );
+
+const ViewToolbarStrip = ({
+  className,
+  ref,
+  ...props
+}: ComponentProps<"div">) => {
+  const stripRef = useComposedRefs(fadeScrollEdges, ref);
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 [scrollbar-width:none] flex-nowrap items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
+        SCROLL_EDGE_FADE_CLASS,
+        className,
+      )}
+      ref={stripRef}
+      {...props}
+    />
+  );
+};
 
 /**
  * Shared view controls, placed at the end of a `ViewChromeBar`. They stay on
@@ -50,22 +74,36 @@ export const ViewChromeBar = ({
  */
 export const ViewToolbarChrome = ({
   className,
-  ref,
   ...props
-}: ComponentProps<"div">) => {
-  const stripRef = useComposedRefs(fadeScrollEdges, ref);
-  return (
-    <div
-      className={cn(
-        "ms-auto flex max-w-1/2 min-w-0 shrink-0 [scrollbar-width:none] flex-nowrap items-center gap-1 overflow-x-auto px-2 py-1 [-ms-overflow-style:none] md:max-w-2/3 [&::-webkit-scrollbar]:hidden",
-        SCROLL_EDGE_FADE_CLASS,
-        className,
-      )}
-      ref={stripRef}
-      {...props}
-    />
-  );
-};
+}: ComponentProps<"div">) => (
+  <ViewToolbarStrip
+    className={cn(
+      "ms-auto max-w-1/2 shrink-0 px-2 py-1 md:max-w-2/3",
+      className,
+    )}
+    {...props}
+  />
+);
+
+/**
+ * What narrows, orders and groups the rows now, in words, before the
+ * controls. The strip scrolls inside itself, so no control moves out of reach
+ * for it; in a narrow row it is a thin line below, there only while something
+ * is active.
+ */
+export const ViewToolbarChips = ({
+  children,
+  ...props
+}: Omit<ComponentProps<"div">, "className" | "ref">) => (
+  <ViewToolbarStrip
+    {...props}
+    className="max-w-3/10 shrink ps-1 @max-[60rem]/view-chrome:order-last @max-[60rem]/view-chrome:max-w-none @max-[60rem]/view-chrome:basis-full @max-[60rem]/view-chrome:border-t @max-[60rem]/view-chrome:px-3 @max-[60rem]/view-chrome:py-1"
+    ref={null}
+    data-slot="view-toolbar-chips"
+  >
+    {children}
+  </ViewToolbarStrip>
+);
 
 /** The face of `ViewFilterButton` (./view-toolbar.tsx), for a loading view. */
 export const ViewFilterButtonFace = () => (

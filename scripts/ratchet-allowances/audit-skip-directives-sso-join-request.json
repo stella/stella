@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "A sign-in replaces a settled join request with a new one. The review that settled it recorded its own audit event with the request, the person and the decision, so removing the row is sign-in bookkeeping."
-}

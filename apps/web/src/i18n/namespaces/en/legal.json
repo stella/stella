@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Not offered in chat. It needs a tool that isn't available there: {tools}",
     "toolDescriptions": {
-      "anonymize": "Hides client names, account numbers and addresses before anything goes to an AI provider, and puts them back for you.",
+      "anonymize": "Replaces names, account numbers and addresses before anything goes to an AI provider, and puts them back for you. Check your text before you send it: accuracy is not 100%.",
       "ares": "Look up a Czech company by its name or number (IČO) in the state register.",
       "boe": "Find Spanish laws in force, the daily gazette and company notices in the official state gazette.",
       "brreg": "Look up a Norwegian company by its name or number (organisasjonsnummer) in the state register.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Summarize the key obligations in this contract",
         "steps": {
           "anonymize": {
-            "body": "Hides personal data before sending, then restores it in the answer.",
+            "body": "Replaces personal data before sending, then restores it in the answer. Check your text first: accuracy is not 100%.",
             "title": "Send anonymized",
             "when": "Turn it on when the text carries personal data and the question does not turn on who the parties are. Leave it off when identity is the point, such as a conflict check, because placeholders take away exactly what you are asking about."
           },
@@ -685,35 +685,6 @@
           }
         },
         "title": "Review in a table"
-      },
-      "workflows": {
-        "description": "Chain steps into a repeatable workflow",
-        "steps": {
-          "create": {
-            "body": "Create opens an unsaved workflow draft. The next steps define when it starts, what it does, and where a person must decide whether it continues.",
-            "title": "Start a workflow draft"
-          },
-          "overview": {
-            "body": "A workflow connects a trigger to a sequence of actions, so a routine process runs the same way each time. It can prepare work automatically while keeping judgment with a reviewer where needed.",
-            "title": "Automate a repeatable process",
-            "when": "Automate work that has a stable trigger, repeatable steps, and a clear owner for exceptions. Keep changing or judgment-heavy work manual until the process itself is settled."
-          },
-          "reviewGate": {
-            "body": "A review gate pauses the run until a person approves or rejects it. Put the gate before the first action that should not happen solely on an automated result.",
-            "title": "Keep judgment with a reviewer",
-            "when": "Use a gate before sending, filing, escalating, or otherwise committing a consequential result. Skip it only when the next step is safely reversible and needs no human judgment."
-          },
-          "steps": {
-            "body": "Steps run in this order and pass their work forward. Keep each step responsible for one clear action so failures are understandable and the sequence is easy to change.",
-            "title": "Build the sequence"
-          },
-          "trigger": {
-            "body": "The trigger decides when a run begins: manually, on a schedule, or when matching files are uploaded. Narrow its matter and file conditions so unrelated work never starts the workflow.",
-            "title": "Choose what starts the workflow",
-            "when": "Use manual while the process is new, a schedule for time-based routines, and file upload only when an arriving document is the reliable signal to begin."
-          }
-        },
-        "title": "Automate a workflow"
       }
     },
     "unavailable": "This guide is not available right now",
@@ -732,6 +703,8 @@
     "bookTab": "Book",
     "bookUnreadable": "This file cannot be read. Remove it, or correct it and open it again.",
     "caseLawHeading": "Case law",
+    "chapterProgress": "Chapter {current} of {total}",
+    "chapters": "Chapters",
     "checkOriginalText": "Some characters in this section may be unreadable. Check the original before quoting.",
     "chooseFiles": "Choose files",
     "citationMissing": "Missing in the book’s details: {details}",
@@ -811,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filter collections…",
     "filterPrivate": "Private",
     "filterShared": "Shared",
-    "findAction": "Find",
+    "findInBook": "Find in book",
     "footnotesHeading": "Footnotes",
     "frontMatterBlockUnread": "Line {line}: the fields at the start of the file cannot be read, so they stay in the book as text. Correct them in the file.",
     "frontMatterCommentsOnUnread": "Line {line}: “comments-on” is not the address of an act. The headings are not linked to any act until you correct the file.",
@@ -882,9 +855,7 @@
     "searchBooksPlaceholder": "Search books, authors, statutes…",
     "searchEmptyHint": "Type to search across all chapters of this edition.",
     "searchInBookPlaceholder": "Search inside this book…",
-    "searchTab": "Search",
     "searching": "Searching…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Publication year",
     "sourceFileLabel": "Source file",
     "sourceFilesHeading": "Source files",
@@ -901,7 +872,6 @@
     "statedLinksImportHint": "You can import the book as it is. A link that was not found stays as the author wrote it.",
     "statedLinksNotStored": "The book was imported and its text is saved, but its links to the law were not saved.",
     "statedLinksSummary": "Links: {stated}. Found: {found}. Not found: {notFound}. Not checked: {notChecked}.",
-    "statedLinksTruncated": "Only the first {count} are listed.",
     "statedLinksUnavailable": "The links could not be checked now. The import checks them again.",
     "statusLinkingFailed": "Links to the law are missing",
     "statusLinkingLaw": "Linking the law…",
@@ -938,7 +908,7 @@
       "availabilityMatter": "One matter",
       "availabilityMatterBadgeHelp": "Available only in one matter.",
       "availabilityMatterHelp": "Usable only in this matter. This can't be changed later.",
-      "availabilityOrganization": "Whole organization",
+      "availabilityOrganization": "All clients and matters",
       "availabilityTeamNeedsMatter": "To share a skill with the team, choose the matter it is for. This can't be changed later.",
       "blindTests": {
         "addPoint": "Add a point",
@@ -1068,6 +1038,22 @@
         }
       },
       "builtInSection": "Built-in skills",
+      "citationReview": {
+        "breakdown": "{stella} by stella, {person} by {name}",
+        "by": "Checked by {name}, {date}",
+        "count": "{stella} checked by stella, {person} by {name}, {open} open",
+        "done": "All citations in this check reviewed",
+        "edit": "Edit the text",
+        "failed": "Open the citation again to review the latest text.",
+        "mark": "It is correct",
+        "missing": "stella has no copy of this source.",
+        "pending": "{count, plural, one {# citation to check} other {# citations to check}}",
+        "scope": "Latest citation check",
+        "source": "In the source",
+        "title": "Check the citations",
+        "total": "{count} checked",
+        "unmatched": "Some citations no longer match a single sentence. Check them in the text."
+      },
       "contextEmpty": "Attach reference documents, checklists, or templates the assistant can consult.",
       "create": {
         "addBook": "Add a book",
@@ -1108,6 +1094,16 @@
         "fromTemplate": "Start from a template",
         "fromYourLibrary": "From your library",
         "haveFiles": "I already have the files",
+        "interview": {
+          "check": "3. Check",
+          "choose": "Choose an answer or write your own.",
+          "colleagues": "4. Colleagues",
+          "own": "My own answer",
+          "ownHint": "Describe a different role or approach.",
+          "sources": "2. Sources",
+          "task": "1. The task",
+          "write": "Write your answer first."
+        },
         "keptAsTheyAre": "Kept as they are",
         "lawAsOf": "Law as of {date}",
         "letStellaBuild": "Let stella build it instead",
@@ -1161,6 +1157,81 @@
         "trigger": "Switch file"
       },
       "howItRuns": "How it runs",
+      "icons": {
+        "change": "Change icon: {name}",
+        "groups": {
+          "company": "Company and finance",
+          "contracts": "Contracts and property",
+          "disputes": "Courts and disputes",
+          "people": "People and family",
+          "public": "Public law and regulation",
+          "work": "Kinds of work"
+        },
+        "names": {
+          "accident": "Accident",
+          "advertising": "Advertising",
+          "agriculture": "Agriculture and food",
+          "arbitration": "Arbitration",
+          "argument": "Argument",
+          "aviation": "Aviation",
+          "banking": "Banking",
+          "calculation": "Calculation",
+          "cap": "General skill",
+          "checklist": "Checklist",
+          "company": "Companies",
+          "compare": "Comparison",
+          "construction": "Construction",
+          "consumer": "Consumer",
+          "contract": "Contracts",
+          "court": "Court proceedings",
+          "criminal": "Criminal law",
+          "deadline": "Time limits",
+          "education": "Education",
+          "employment": "Employment law",
+          "energy": "Energy law",
+          "enforcement": "Enforcement",
+          "environment": "Environment",
+          "evidence": "Proof and evidence",
+          "family": "Family law",
+          "health": "Health",
+          "hearing": "Hearing",
+          "immigration": "Immigration law",
+          "inheritance": "Inheritance",
+          "insolvency": "Insolvency law",
+          "insurance": "Insurance",
+          "invention": "Invention",
+          "investment": "Investments",
+          "lease": "Lease",
+          "letter": "Letters",
+          "media": "Media and copyright",
+          "medicine": "Medicines",
+          "meeting": "Meeting notes",
+          "merger": "Mergers and takeovers",
+          "money": "Money and payments",
+          "negotiation": "Negotiation",
+          "notary": "Notary",
+          "planning": "Planning",
+          "presentation": "Presentations",
+          "privacy": "Privacy",
+          "procurement": "Procurement",
+          "property": "Property",
+          "redaction": "Redaction",
+          "research": "Legal research",
+          "risk": "Risk",
+          "security": "Cybersecurity",
+          "shipping": "Shipping",
+          "sport": "Sport",
+          "strategy": "Strategy",
+          "summary": "Summaries",
+          "tax": "Tax law",
+          "technology": "Technology law",
+          "timeline": "Order of events",
+          "trademark": "Trade mark",
+          "translation": "Translation",
+          "transport": "Transport"
+        },
+        "search": "Search icons"
+      },
       "importFailureFetch": "The skill source could not be loaded.",
       "importFailureIntegrity": "The skill source changed after discovery. Review it again.",
       "importFailureLimit": "The skill limit has been reached.",
@@ -1173,7 +1244,7 @@
       "importedSkills": "{count, plural, one {Imported # skill} other {Imported # skills}}",
       "invalidPath": "Use a relative path. File and folder names can't be . or .., start or end with a space, end with a dot, or contain \\ : * ? \" |, angle brackets or control characters.",
       "invocationAuto": "Automatically",
-      "invocationAutoHelp": "The AI can use this skill on its own when it fits the request.",
+      "invocationAutoHelp": "stella uses it by itself when it fits your request.",
       "invocationManual": "Only when invoked",
       "invocationManualHelp": "Used only when you run it with / or add it to your message.",
       "license": "License: {license}",
@@ -1202,6 +1273,36 @@
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "New folder",
       "newSkill": "New skill",
+      "overview": {
+        "audienceClient": "People who can open a matter of its client can use it",
+        "audienceMatter": "People who can open its matter can use it",
+        "audienceNone": "Not published, so nobody else can use it",
+        "audiencePrivate": "Only you can use it",
+        "audienceTeam": "Everyone in the firm can use it",
+        "byLine": "Compare line by line",
+        "citationsAtBuild": "Citations were checked when the skill was built",
+        "citationsChanged": "Changed since the last check",
+        "citationsNone": "Citations were not checked",
+        "citationsRead": "Read the text",
+        "citationsSome": "Some citations are still open",
+        "citationsSomeBody": "stella could not find them. Look at them before you rely on the skill.",
+        "firstSkill": "Tell stella how you approach a task and which sources you rely on. You and your colleagues can then work with it that way.",
+        "lastCheck": "Last checked on {date}",
+        "ownSkills": "Your firm’s skills",
+        "sceneAsk": "Can the tenant leave this lease early?",
+        "sceneClause": "Clause 12.3 and our letter of 4 May",
+        "sceneFound": "Yes, if the notice arrives by 31 March",
+        "seeTest": "See the points",
+        "stellaSkills": "Come with stella",
+        "testNone": "Not tried on a finished matter yet",
+        "testNoneBody": "You see which points it finds, compared with how the matter ended.",
+        "testScore": "With your skill, {found, number} of {total, number} points in a finished matter",
+        "testWithout": "Before, {found, number} of {total, number}.",
+        "text": "Read or change the text",
+        "tryIt": "Try it",
+        "usage": "{people, plural, one {# person} other {# people}} used it {times, plural, one {once} other {# times}} in the last {days, number} days.",
+        "usageNone": "Nobody has used it in the last {days, number} days."
+      },
       "packageUnavailable": "Proposals for skill file changes are not available yet.",
       "pdfPreviewSoon": "PDF preview will be available once binary skill resources are supported.",
       "publishing": {
@@ -1259,6 +1360,25 @@
       "selectFiles": "Select files",
       "selectSkillToImport": "Select at least one skill.",
       "selectionLimit": "Select up to {count, plural, one {# skill} other {# skills}} at once.",
+      "settingsPage": {
+        "auto": "When stella finds it fits",
+        "command": "Chat command",
+        "downloadBody": "The skill with all its files.",
+        "icon": "Icon",
+        "manual": "Only when I pick it",
+        "off": "The skill is switched off",
+        "offBody": "It cannot be used in chat.",
+        "on": "The skill is switched on",
+        "onBody": "It can be used in chat.",
+        "switchOff": "Switch off",
+        "switchOn": "Switch on",
+        "who": "Who may use it",
+        "whoClient": "People who can open a matter of that client",
+        "whoFixed": "This cannot be changed yet.",
+        "whoMatter": "People who can open that matter",
+        "whoPrivate": "Only me",
+        "whoTeam": "Everyone in the firm"
+      },
       "skippedFiles": "{count, plural, one {# file was not imported} other {# files were not imported}}",
       "skippedReasonNotUtf8Text": "Not UTF-8 text",
       "skippedReasonOutsideSkillFolder": "Outside the skill folder",
@@ -1654,9 +1774,6 @@
       "tools": {
         "description": "Skills, integrations, and always-available tools the AI can use in chat",
         "title": "Tools"
-      },
-      "workflows": {
-        "description": "Automate document work with reusable, multi-step workflows."
       }
     },
     "skills": {
@@ -1701,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Clear recent",
     "clearRecentConfirmation": "Delete all your recent searches, decisions and statutes in this organization? This cannot be undone.",
+    "courtsIn": "Courts in {country}",
+    "decisionsByYear": "Decisions available by year",
+    "findCourt": "Find a court",
     "importFailed": "Local history could not be imported. It is still saved on this device.",
     "inForceFrom": "In force from {date}",
+    "newAndChangedLaws": "New and changed laws",
+    "newFromHighestCourts": "New from the highest courts",
     "noRecent": "No recent activity",
-    "prompt": "What are you looking for?",
     "recent": "Recent",
     "recentCasesFilter": "Cases",
     "recentLoadFailed": "Recent activity could not be loaded.",
@@ -1712,7 +1833,6 @@
     "recentUpdateFailed": "Recent activity could not be updated.",
     "searchLabel": "Search the legal database",
     "searchPlaceholder": "Case number, act number, ECLI or keywords",
-    "signals": "Signals",
     "topCourts": "From the top courts"
   },
   "legalReader": {
@@ -2004,6 +2124,7 @@
     "showFullProvision": "Show full provision",
     "showInText": "Show in the text",
     "sortNeedsYear": "Choose a year in Filters to sort by this column.",
+    "statedUntil": "stated until {date}",
     "statedWindow": "Dates stated by the publisher: {range}",
     "status": {
       "current": "In force",
@@ -2042,6 +2163,7 @@
     "versionChangesNone": "Wording unchanged",
     "versionChangesRemoved": "{count, plural, one {# provision removed} other {# provisions removed}}",
     "versionChangesWords": "{inserted, plural, one {# word inserted} other {# words inserted}}, {deleted, plural, one {# word deleted} other {# words deleted}}",
+    "wordingStatedUntil": "from {from}, stated until {date}",
     "wordingVersionUnknown": "Wording version date unavailable"
   }
 }

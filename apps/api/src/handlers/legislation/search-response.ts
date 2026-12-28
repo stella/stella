@@ -2,6 +2,10 @@ import { panic } from "better-result";
 import type * as v from "valibot";
 
 import {
+  type legislationWindowEnd,
+  openClaimCutoff,
+} from "@stll/api-contract/legislation-expression";
+import {
   LEGISLATION_SEARCH_MATCH_TYPES,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
@@ -24,7 +28,7 @@ type LegislationSearchHit = v.InferOutput<
   typeof searchLegislationSuccessResponseSchema
 >["items"][number];
 type TextField = {
-  [Key in keyof LegislationSearchHit]: LegislationSearchHit[Key] extends
+  [Key in keyof LegislationSearchHit]-?: LegislationSearchHit[Key] extends
     string | null
     ? Key
     : never;
@@ -35,11 +39,25 @@ const textBytes = LIMITS.legislationSearchTextBytes satisfies Record<
   number
 >;
 
+type SearchRow = Omit<
+  LegislationSearchHit,
+  "wordingCheck" | "claimCutoff" | "windowDispositionBasis"
+> &
+  Parameters<typeof legislationWindowEnd>[0];
+
+const searchClaimFields = (hit: SearchRow) => {
+  const claimCutoff = openClaimCutoff(hit);
+  return claimCutoff === null
+    ? {}
+    : { claimCutoff, windowDispositionBasis: hit.windowDispositionBasis };
+};
+
 export const projectLegislationSearchHit = (
-  hit: Omit<LegislationSearchHit, "wordingCheck">,
+  hit: SearchRow,
   asOf: string | null = null,
 ): LegislationSearchHit => ({
   wordingCheck: wordingDate(hit, asOf),
+  ...searchClaimFields(hit),
   match: hit.match,
   documentId: truncateTextBytes(hit.documentId, textBytes.documentId),
   eli: truncateTextBytes(hit.eli, textBytes.eli),
@@ -70,6 +88,8 @@ const longestMatchType =
 
 const emptyHit = {
   wordingCheck: "date_unchecked",
+  claimCutoff: "",
+  windowDispositionBasis: null,
   match: { type: longestMatchType },
   documentId: "",
   eli: "",
@@ -96,6 +116,7 @@ const nullableFields = Object.values(emptyHit).filter(
 ).length;
 const hitBytes =
   Buffer.byteLength(JSON.stringify(emptyHit), "utf-8") +
+  2 * textBytes.versionValidTo * JSON_ESCAPED_UTF8_BYTE_MAX_BYTES +
   Object.values(textBytes).reduce((sum, limit) => sum + limit, 0) *
     JSON_ESCAPED_UTF8_BYTE_MAX_BYTES +
   nullableFields * ("null".length - JSON.stringify("").length) +

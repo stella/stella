@@ -68,6 +68,7 @@ testPostgresWriteWorkflow(
             ),
             params: { templateId: id },
             body: v.parse(save.config.body, {
+              expectedUpdatedAt: stamp.toISOString(),
               file: new File([edited], "Lease.docx", { type: DOCX_MIME_TYPE }),
             }),
           });

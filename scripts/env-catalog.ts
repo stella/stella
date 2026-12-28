@@ -1213,7 +1213,6 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   VITE_SELFHOST: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SEO_INDEXABLE: ENV_CREDENTIAL_KIND.notCredential,
   VITE_TERMS_URL: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_WORKFLOWS_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   WEB_FETCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
   WEB_SEARCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
 } as const satisfies Record<
@@ -1307,7 +1306,7 @@ const sectionFor = (name: string) => {
     return "Email and feedback";
   }
   if (
-    /^(FEATURE_|VITE_FEATURE|VITE_PUBLIC_LAW|VITE_PLAYBOOKS|VITE_WORKFLOWS|VITE_SEO)/u.test(
+    /^(FEATURE_|VITE_FEATURE|VITE_PUBLIC_LAW|VITE_PLAYBOOKS|VITE_SEO)/u.test(
       name,
     )
   ) {
@@ -1896,6 +1895,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "API_SCOPE_UNKNOWN",
   // ci-plan tells its API test planners whether the generated sources exist.
   "RUNTIME_SOURCES_READY",
+  // Set on the API shards that leave the Tear models to the first one.
+  "API_TEAR_MODELS",
   "API_TEST_ARTIFACT_DIR",
   "API_TEST_CHILD_TIMEOUT_MS",
   // Resolved weight identity changes the Turbo test cache key.
@@ -2180,6 +2181,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_RUN_CONVERTER_TESTS",
   "STELLA_RUN_CORPUS_ENGINE_TESTS",
   "STELLA_RUN_POSTGRES_TESTS",
+  // The interrupted reread a parent test hands its child process.
+  "REREAD_TEST_CASE",
   "QUERY_PERF_SHARD",
   "STELLA_RUN_QUERY_PERF_TESTS",
   // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.

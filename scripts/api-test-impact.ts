@@ -34,6 +34,12 @@ const MAX_SHARDS = API_TEST_SHARD_IDS.length;
  * shard spends minutes on its setup, so smaller shards mostly add setup.
  */
 export const API_SHARD_SECONDS = 1200;
+/**
+ * Files one selected shard may carry when none has a recorded duration. The
+ * ten slowest files together record about 1700 seconds, so no choice of files
+ * makes a shard much longer than a full run's.
+ */
+const UNMEASURED_FILES_PER_SHARD = 10;
 const MODULE_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 
 // Test runner entrypoints whose transitive import closure must widen the full
@@ -68,6 +74,8 @@ export const API_ALL_RULES = {
   database: /^apps\/api\/src\/db\//u,
   runner:
     /^apps\/api\/scripts\/(?:(?:run-tests|build-pglite-snapshot|run-postgres-tests|run-valkey-tests|run-corpus-engine-suites|corpus-engine-test-env|run-perf-tests|prepare-postgres-tests|refresh-test-durations|generate-capability-runtime|load-test-env|shared-test-postgres|migrate-shared-test-template)\.ts|lib\/)/u,
+  // No test imports the runner of the Tear models, which an API shard runs.
+  models: /^scripts\/run-tear\.ts$/u,
   selector:
     /^(?:scripts\/(?:test-scope|test-shards|api-test-impact|derived-output-changes|ci-api-test-plan|ci-postgres-test-plan|ci-postgres-shard-plan|ci-postgres-selector-miss)\.(?:test\.)?ts|packages\/scripts\/src\/test-shard-planning\.ts)$/u,
   environment: /^apps\/api\/\.env/u,
@@ -1052,10 +1060,10 @@ const selectedShardCount = (
     0,
   );
   // Without one measurement the weights only compare files: their sum says
-  // nothing about time, so the work is spread as far as it goes.
+  // nothing about time, so the number of files sizes the shards.
   const wanted =
     Object.keys(measured).length === 0
-      ? MAX_SHARDS
+      ? Math.ceil(files.length / UNMEASURED_FILES_PER_SHARD)
       : Math.max(1, Math.ceil(seconds / API_SHARD_SECONDS));
   const shards = Math.min(MAX_SHARDS, files.length, wanted);
   partitionTestFiles({ files, durations, count: shards }); // Validate measurements before publishing a plan.

@@ -396,6 +396,7 @@ describe("active statute prompt", () => {
     title: "89/2012 Sb., občanský zákoník",
     versionValidFrom: "2024-01-01",
     versionValidTo: null,
+    claimCutoff: null,
     expressionKind: "consolidation",
     windowDisposition: "effective",
     windowDispositionBasis: null,
@@ -450,6 +451,27 @@ describe("active statute prompt", () => {
     expect(prompt).toContain("/eli/cz/sb/2012/89");
     expect(prompt).toContain("This wording applies from: 2024-01-01");
     expect(prompt).toContain("This wording has no recorded end date.");
+  });
+
+  test("limits a publisher statement without asserting the wording ended", () => {
+    const selection = selectStatuteProvisions({
+      annotatedAnchorIds: [],
+      blocks: provision("par_1", 40),
+      maxChars: 5000,
+    });
+    for (const windowDisposition of ["effective", "withdrawn"] as const) {
+      const prompt = buildActiveStatutePrompt({
+        ...ACT,
+        fulltext: "",
+        selection,
+        claimCutoff: "2025-01-01",
+        windowDisposition,
+      });
+      expect(prompt).toContain("From 2024-01-01, stated until 2025-01-01");
+      expect(prompt).toContain("Force unknown from then on");
+      expect(prompt).not.toContain("This wording applies");
+      expect(prompt).not.toContain("no recorded end date");
+    }
   });
 
   test("never presents the dates of a wording that cannot apply as a period it applied in", () => {

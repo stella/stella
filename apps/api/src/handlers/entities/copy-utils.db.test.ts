@@ -646,6 +646,8 @@ test("a move requires a complete live version snapshot before writing target row
             snapshot.versions = snapshot.versions.slice(-1);
             return snapshot;
           }),
+          savedText: { savedRooms: [], recoveryDrafts: [], files: [] },
+          confirmedTaskLinks: 0,
         },
         fieldMapping: { type: "omit" },
       });
@@ -705,6 +707,8 @@ test("a move carries every version with its frozen stamp and verification code",
                 with: EVERY_VERSION_SELECT,
                 limit: 1,
               }),
+              savedText: { savedRooms: [], recoveryDrafts: [], files: [] },
+              confirmedTaskLinks: 0,
             },
             fieldMapping: { type: "omit" },
           });

@@ -11,6 +11,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readLockedLegalHolds } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { oweHeldUploads } from "@/api/lib/uploads/held-upload-work";
 
 import { LegalHoldRecord } from "./errors";
 import { forgetClearHoldTargets, lockLegalHoldOrganization } from "./holds";
@@ -118,6 +119,10 @@ export const placeLegalHold = async (options: HoldMutationOptions) => {
     },
   });
   const hold = inserted.at(0) ?? panic("Legal hold insert returned no row");
+  await oweHeldUploads(tx, {
+    organizationId,
+    workspaceId: scope.workspaceId,
+  });
   return Result.ok(
     new LegalHoldRecord({
       id: hold.id,
@@ -188,7 +193,8 @@ export const releaseLegalHold = async (options: ReleaseHoldOptions) => {
     .update(legalHolds)
     .set({
       releasedBy: actorId,
-      releasedAt: sql`now()`,
+      // The release may have waited for the fence: `now()` would be earlier.
+      releasedAt: sql`clock_timestamp()`,
       releaseReason: reason.trim(),
     })
     .where(and(eq(legalHolds.id, holdId), isNull(legalHolds.releasedAt)))

@@ -1,466 +1,327 @@
-import { Result } from "better-result";
-import { describe, expect, mock, test } from "bun:test";
+/**
+ * Opening the stored chat a message goes to: a new one starts with the matters
+ * its message may draw on, an existing one stays what its owner made it, and a
+ * chat that vanishes or appears meanwhile is opened or created exactly once.
+ *
+ * What the first message stores is in `thread-pre-send-lifecycle`.
+ */
 
-import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-shares";
+import { panic, Result } from "better-result";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { eq } from "drizzle-orm";
+
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import type { chatThreads } from "@/api/db/schema";
+import {
+  auditLogs,
+  chatThreads,
+  chatThreadShares,
+  properties,
+} from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createAuditRecorder,
+} from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { toSafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR } from "@/api/lib/pg-error";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
-  createScopedDbMock,
-  createSelectQueryMock,
-} from "@/api/tests/scoped-db-mock";
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { loadThread } from "./send-message-thread";
 
-const organizationId = toSafeId<"organization">(
-  "00000000-0000-0000-0000-000000000001",
-);
-const userId = toSafeId<"user">("00000000-0000-0000-0000-000000000002");
-/** What a thread read selects about its owner and shares, for the caller's own private thread. */
-const OWN_PRIVATE_THREAD = {
-  userId,
-  sharedRole: null,
-  shared: false,
-  coworkShared: false,
-};
-const threadId = toSafeId<"chatThread">("00000000-0000-0000-0000-000000000003");
-const workspaceId = toSafeId<"workspace">(
-  "00000000-0000-0000-0000-000000000004",
-);
-const otherWorkspaceId = toSafeId<"workspace">(
-  "00000000-0000-0000-0000-000000000005",
-);
+let database: TestDatabase;
+let ids: TestIds;
+let threadId: SafeId<"chatThread">;
 
-describe("send-message thread loading", () => {
-  test("rejects an existing thread whose scope differs from the request", async () => {
-    const insert = mock(() => ({ values: async () => undefined }));
-    const findFirst = mock(async () => ({
-      chatModel: null,
-      chatReasoningEffort: null,
-      contextMatterIds: [],
-      dataWorkspaceIds: [otherWorkspaceId],
-      id: threadId,
-      title: "Existing thread",
-      rollbackToken: null,
-      webSearchEnabled: false,
-      workspaceId: otherWorkspaceId,
-    }));
-    const { safeDb } = createScopedDbMock({
-      insert,
-      query: {
-        chatThreads: {
-          findFirst,
-        },
-      },
-    });
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
 
-    const result = await loadThread({
-      initialDataWorkspaceIds: [],
-      initialContextMatterIds: [],
-      organizationId,
-      recordAuditEvent: async () => undefined,
-      safeDb,
-      subjectDecisionId: null,
-      threadId,
-      title: "Incoming title",
-      userId,
-      workspaceId,
-    });
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isOk(result)) {
-      throw new Error("Expected the scope mismatch to fail");
-    }
-    expect(result.error).toMatchObject({
-      message: "Chat thread scope does not match request",
-      status: 400,
-    });
-    expect(insert).not.toHaveBeenCalled();
-    expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: { eq: threadId },
-          organizationId: { eq: organizationId },
-          RAW: expect.any(Function),
-        },
-      }),
-    );
-  });
-
-  test("initializes a workspace thread with its workspace in the data scope", async () => {
-    await expectCreatedThreadDataScope(workspaceId, [workspaceId]);
-  });
-
-  test("initializes an organization thread with an empty data scope", async () => {
-    await expectCreatedThreadDataScope(null, []);
-  });
-
-  test("copies an origin draft's data scope before its first message persists", async () => {
-    await expectCreatedThreadDataScope(
-      null,
-      [workspaceId, otherWorkspaceId],
-      [workspaceId, otherWorkspaceId],
-    );
-  });
-
-  test("keeps the destination workspace in a draft thread's inherited scope", async () => {
-    await expectCreatedThreadDataScope(
-      workspaceId,
-      [workspaceId, otherWorkspaceId],
-      [otherWorkspaceId],
-    );
-  });
-
-  test("retries creation when rollback deletes before the adoption claim", async () => {
-    const rollbackToken = "rollback-token";
-    let lookupCount = 0;
-    const insertValues = mock(async () => undefined);
-    const claimReturning = mock(async () => []);
-    const { safeDb } = createScopedDbMock({
-      insert: () => ({ values: insertValues }),
-      query: {
-        chatThreads: {
-          findFirst: async () => {
-            lookupCount += 1;
-            if (lookupCount > 1) {
-              return null;
-            }
-            return {
-              ...OWN_PRIVATE_THREAD,
-              chatModel: null,
-              chatReasoningEffort: null,
-              contextMatterIds: [],
-              dataWorkspaceIds: [workspaceId],
-              id: threadId,
-              title: "Concurrent thread",
-              rollbackToken,
-              webSearchEnabled: false,
-              workspaceId,
-            };
-          },
-        },
-      },
-      update: () => ({
-        set: () => ({
-          where: () => ({ returning: claimReturning }),
-        }),
-      }),
-    });
-
-    const result = await loadThread({
-      initialDataWorkspaceIds: [],
-      initialContextMatterIds: [],
-      organizationId,
-      recordAuditEvent: async () => undefined,
-      safeDb,
-      subjectDecisionId: null,
-      threadId,
-      title: "New thread",
-      userId,
-      workspaceId,
-    });
-
-    expect(Result.isOk(result)).toBe(true);
-    if (Result.isError(result)) {
-      throw result.error;
-    }
-    expect(result.value.type).toBe("created");
-    expect(claimReturning).toHaveBeenCalledTimes(1);
-    expect(insertValues).toHaveBeenCalledTimes(1);
-  });
-
-  test("propagates an audit unique violation instead of treating it as a thread race", async () => {
-    const auditUniqueError = new DatabaseError({
-      code: PG_ERROR.UNIQUE_VIOLATION,
-      message: "Audit event already exists",
-      cause: Object.assign(new Error("duplicate audit event"), {
-        code: PG_ERROR.UNIQUE_VIOLATION,
-        constraint: "audit_log_event_id_key",
-      }),
-    });
-    const tx = transactionDouble({
-      insert: () => ({ values: async () => undefined }),
-      query: { chatThreads: { findFirst: async () => null } },
-    });
-    const safeDb: SafeDb = async (operation) =>
-      await Result.tryPromise({
-        try: async () => await operation(tx),
-        catch: () => auditUniqueError,
-      });
-    const recordAuditEvent = mock(async () => {
-      throw auditUniqueError;
-    });
-
-    const result = await loadThread({
-      initialDataWorkspaceIds: [],
-      initialContextMatterIds: [],
-      organizationId,
-      recordAuditEvent,
-      safeDb,
-      subjectDecisionId: null,
-      threadId,
-      title: "New thread",
-      userId,
-      workspaceId,
-    });
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isOk(result)) {
-      throw new Error("Expected the audit write to fail");
-    }
-    expect(result.error).toBe(auditUniqueError);
-    expect(recordAuditEvent).toHaveBeenCalledTimes(1);
-  });
+beforeEach(async () => {
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+  threadId = createSafeId<"chatThread">();
 });
 
-const expectCreatedThreadDataScope = async (
-  requestedWorkspaceId: SafeId<"workspace"> | null,
-  expectedDataWorkspaceIds: SafeId<"workspace">[],
-  initialDataWorkspaceIds: SafeId<"workspace">[] = [],
-) => {
-  const insertedRows: unknown[] = [];
-  const insertValues = mock(async (values: unknown) => {
-    insertedRows.push(values);
-  });
-  const recordAuditEvent = mock(async () => undefined);
-  const { safeDb } = createScopedDbMock({
-    insert: () => ({ values: insertValues }),
-    query: { chatThreads: { findFirst: async () => null } },
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+type OpenOptions = {
+  /** The matter the message is written in; none for a chat of its own. */
+  workspaceId?: SafeId<"workspace"> | null;
+  /** The matters behind the draft the chat starts from. */
+  draftMatters?: SafeId<"workspace">[];
+  /** The matters the sender may open. */
+  mayOpen?: SafeId<"workspace">[];
+  through?: TestDatabase;
+  recordAuditEvent?: AuditRecorder;
+};
+
+const recorder = () =>
+  createAuditRecorder({
+    organizationId: ids.orgA,
+    workspaceId: null,
+    userId: ids.userA1,
+    request: new Request("https://api.example.test/v1/chat"),
+    server: null,
   });
 
-  const result = await loadThread({
-    initialDataWorkspaceIds,
-    initialContextMatterIds: [],
-    organizationId,
+const open = async ({
+  workspaceId = null,
+  draftMatters = [],
+  mayOpen = [ids.wsA1, ids.wsA2],
+  through = database,
+  recordAuditEvent = recorder(),
+}: OpenOptions = {}) =>
+  await loadThread({
+    initialActiveSkill: { skillName: "review" },
+    initialContextMatterIds: undefined,
+    initialDataWorkspaceIds: draftMatters,
+    organizationId: ids.orgA,
     recordAuditEvent,
-    safeDb,
+    safeDb: asTestRaw<SafeDb>(
+      createSafeDb(through, mayOpen, ids.orgA, ids.userA1),
+    ),
     subjectDecisionId: null,
     threadId,
-    title: "New thread",
-    userId,
-    workspaceId: requestedWorkspaceId,
+    title: "Notice periods",
+    userId: ids.userA1,
+    workspaceId,
   });
 
-  expect(Result.isOk(result)).toBe(true);
-  if (Result.isError(result)) {
-    throw result.error;
-  }
-  if (result.value.type !== "created") {
-    throw new Error("Expected a newly created thread");
-  }
-  expect(result.value).toMatchObject({
-    type: "created",
-    data: {
-      dataWorkspaceIds: expectedDataWorkspaceIds,
-      workspaceId: requestedWorkspaceId,
-    },
-    rollbackToken: expect.any(String),
+const seedThread = async (
+  changes: Partial<typeof chatThreads.$inferInsert> = {},
+) => {
+  await database.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    title: CHAT_THREAD_PLACEHOLDER_TITLE,
+    ...changes,
   });
-  expect(insertedRows).toEqual([
-    expect.objectContaining({
-      dataWorkspaceIds: expectedDataWorkspaceIds,
-      rollbackToken: result.value.rollbackToken,
-      workspaceId: requestedWorkspaceId,
-    }),
-  ]);
-  expect(recordAuditEvent).toHaveBeenCalledTimes(1);
 };
 
-test("a co-worker's send into the owner's empty thread decides none of its fields", async () => {
-  const { safeDb } = createScopedDbMock({
-    query: {
-      chatThreadCompactions: {
-        findFirst: async () => await Promise.resolve(null),
-      },
-      chatThreads: {
-        findFirst: async () =>
-          await Promise.resolve({
-            activeSkill: null,
-            chatCloudApprovals: null,
-            chatLocalRunTarget: null,
-            contextMatterIds: [],
-            coworkShared: true,
-            dataWorkspaceIds: [otherWorkspaceId],
-            id: threadId,
-            rollbackToken: null,
-            shared: true,
-            sharedRole: CHAT_THREAD_PARTICIPANT_ROLE.cowork,
-            subjectDecisionId: null,
-            title: CHAT_THREAD_PLACEHOLDER_TITLE,
-            userId: toSafeId<"user">("00000000-0000-0000-0000-000000000007"),
-            webSearchEnabled: false,
-            workspaceId: null,
-          }),
-      },
+const storedThreads = async () =>
+  await database
+    .select({
+      title: chatThreads.title,
+      userId: chatThreads.userId,
+      workspaceId: chatThreads.workspaceId,
+      dataWorkspaceIds: chatThreads.dataWorkspaceIds,
+      rollbackToken: chatThreads.rollbackToken,
+    })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, threadId));
+
+describe("a new chat", () => {
+  test.each([
+    {
+      where: "in a matter draws on that matter",
+      options: () => ({ workspaceId: ids.wsA1 }),
+      drawsOn: () => [ids.wsA1],
     },
-    select: () => createSelectQueryMock([]),
-  });
-
-  const result = await loadThread({
-    initialActiveSkill: { skillName: "review" },
-    initialContextMatterIds: [workspaceId],
-    initialDataWorkspaceIds: [workspaceId],
-    organizationId,
-    recordAuditEvent: async () => undefined,
-    safeDb,
-    subjectDecisionId: toSafeId<"caseLawDecision">(
-      "00000000-0000-0000-0000-000000000006",
-    ),
-    threadId,
-    title: "Incoming title",
-    userId,
-    workspaceId: null,
-  });
-
-  expect(result.unwrap()).toMatchObject({
-    adoption: null,
-    data: {
-      firstSend: false,
-      sendFields: {
-        activeSkill: null,
-        contextMatterIds: [],
-        dataWorkspaceIds: [otherWorkspaceId],
-        subjectDecisionId: null,
-      },
-      title: CHAT_THREAD_PLACEHOLDER_TITLE,
-      writeAccess: { writer: { type: "coworker" } },
+    {
+      where: "of its own draws on none",
+      options: () => ({}),
+      drawsOn: () => [],
     },
-    type: "existing",
-  });
-});
+    {
+      where: "from a draft draws on the draft's matters",
+      options: () => ({ draftMatters: [ids.wsA1, ids.wsA2] }),
+      drawsOn: () => [ids.wsA1, ids.wsA2],
+    },
+    {
+      where: "in a matter from another matter's draft draws on both",
+      options: () => ({ workspaceId: ids.wsA1, draftMatters: [ids.wsA2] }),
+      drawsOn: () => [ids.wsA1, ids.wsA2],
+    },
+  ])("$where", async ({ drawsOn, options }) => {
+    const { workspaceId = null, ...rest }: OpenOptions = options();
+    const opened = await open({ workspaceId, ...rest });
 
-describe("the decision a thread is about", () => {
-  const decisionId = toSafeId<"caseLawDecision">(
-    "00000000-0000-0000-0000-000000000006",
-  );
-
-  test("a send that creates the thread records its decision", async () => {
-    const insertedRows: unknown[] = [];
-    const { safeDb } = createScopedDbMock({
-      insert: () => ({
-        values: async (values: unknown) => {
-          insertedRows.push(values);
-        },
-      }),
-      query: { chatThreads: { findFirst: async () => null } },
+    const state = opened.unwrap();
+    if (state.type !== "created") {
+      panic("The chat did not exist before");
+    }
+    expect(state.data).toMatchObject({
+      dataWorkspaceIds: drawsOn(),
+      firstSend: true,
+      workspaceId,
     });
-
-    const result = await loadThread({
-      initialDataWorkspaceIds: [],
-      initialContextMatterIds: [],
-      organizationId,
-      recordAuditEvent: async () => undefined,
-      safeDb,
-      subjectDecisionId: decisionId,
-      threadId,
-      title: "New thread",
-      userId,
-      workspaceId: null,
-    });
-
-    expect(Result.isOk(result)).toBe(true);
-    expect(insertedRows).toEqual([
-      expect.objectContaining({ subjectDecisionId: decisionId }),
+    expect(await storedThreads()).toEqual([
+      {
+        title: "Notice periods",
+        userId: ids.userA1,
+        workspaceId,
+        dataWorkspaceIds: drawsOn(),
+        rollbackToken: state.rollbackToken,
+      },
+    ]);
+    expect(
+      await database
+        .select({
+          action: auditLogs.action,
+          resourceType: auditLogs.resourceType,
+          workspaceId: auditLogs.workspaceId,
+        })
+        .from(auditLogs)
+        .where(eq(auditLogs.resourceId, threadId)),
+    ).toEqual([
+      {
+        action: AUDIT_ACTION.CREATE,
+        resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+        workspaceId,
+      },
     ]);
   });
 
-  test("the first send into a row a setting stored plans its decision and writes nothing", async () => {
-    // What a composer setting chosen before the first message stores.
-    const existingThread = {
-      id: threadId,
-      title: CHAT_THREAD_PLACEHOLDER_TITLE,
-      workspaceId: null,
-      activeSkill: null,
-      contextMatterIds: [],
-      dataWorkspaceIds: [],
-      webSearchEnabled: false,
-      chatModel: "openai::gpt-5.4",
-      chatReasoningEffort: null,
-      chatLocalRunTarget: null,
-      chatCloudApprovals: null,
-      rollbackToken: null,
-      subjectDecisionId: null,
-    } satisfies Partial<typeof chatThreads.$inferSelect>;
-    const insert = mock((_table: unknown) => ({
-      values: async () => await Promise.resolve(),
-    }));
-    const audits: unknown[] = [];
-    const { safeDb } = createScopedDbMock({
-      insert,
-      query: {
-        chatThreads: {
-          findFirst: async () =>
-            await Promise.resolve({ ...OWN_PRIVATE_THREAD, ...existingThread }),
-        },
-        chatThreadCompactions: {
-          findFirst: async () => await Promise.resolve(null),
-        },
+  test("is not left behind when its creation cannot be recorded, and the reason is passed on", async () => {
+    // Another table's duplicate must not read as "this chat exists already".
+    const opened = await open({
+      recordAuditEvent: async (tx) => {
+        await asTestRaw<TestDatabase>(tx)
+          .insert(properties)
+          .values({
+            id: ids.propertyA1,
+            workspaceId: ids.wsA1,
+            name: "Taken id",
+            content: { version: 1, type: "text" },
+            tool: { version: 1, type: "manual-input" },
+            status: "fresh",
+          });
       },
-      select: () => createSelectQueryMock([]),
-      update: () => ({
-        set: (values: Partial<typeof chatThreads.$inferInsert>) => ({
-          where: () => ({
-            returning: async () => {
-              Object.assign(existingThread, values);
-              return await Promise.resolve([{ id: threadId }]);
-            },
-          }),
-        }),
-      }),
     });
+    const error = Result.isError(opened)
+      ? opened.error
+      : panic("The chat must not open");
+    expect(DatabaseError.is(error)).toBe(true);
+    expect(error).toMatchObject({ code: PG_ERROR.UNIQUE_VIOLATION });
+    expect(await storedThreads()).toEqual([]);
+  });
+});
 
-    const recordAuditEvent = async (_tx: unknown, event: unknown) => {
-      audits.push(event);
-      await Promise.resolve();
-    };
-    const result = await loadThread({
-      initialActiveSkill: { skillName: "review" },
-      initialDataWorkspaceIds: [],
-      initialContextMatterIds: undefined,
-      organizationId,
-      recordAuditEvent,
-      safeDb,
-      subjectDecisionId: decisionId,
-      threadId,
-      title: "Incoming title",
-      userId,
-      workspaceId: null,
+describe("a stored chat", () => {
+  test("is not opened from another matter", async () => {
+    await seedThread({ workspaceId: ids.wsA2, dataWorkspaceIds: [ids.wsA2] });
+    const { changes, result } = await changedRows(database, {
+      act: async () => await open({ workspaceId: ids.wsA1 }),
     });
+    expect(Result.isError(result) ? result.error : null).toMatchObject({
+      message: "Chat thread scope does not match request",
+      status: 400,
+    });
+    expect(changes).toEqual({});
+  });
 
-    if (Result.isError(result)) {
-      throw result.error;
-    }
-    expect(result.value).toMatchObject({
+  test("that drew on a matter the sender may no longer open is not found", async () => {
+    await seedThread({ dataWorkspaceIds: [ids.wsA2] });
+    const { changes, result } = await changedRows(database, {
+      act: async () => await open({ mayOpen: [ids.wsA1] }),
+    });
+    expect(Result.isError(result) ? result.error : null).toMatchObject({
+      message: "Chat thread not found",
+      status: 404,
+    });
+    expect(changes).toEqual({});
+  });
+
+  test("that is still empty is to take the message's title and skill, with nothing written yet", async () => {
+    await seedThread();
+    const { changes, result } = await changedRows(database, {
+      act: async () => await open({ draftMatters: [ids.wsA1] }),
+    });
+    expect(result.unwrap()).toMatchObject({
       type: "existing",
       adoption: {
         request: {
           activeSkill: { skillName: "review" },
-          subjectDecisionId: decisionId,
+          dataWorkspaceIds: [ids.wsA1],
         },
-        title: "Incoming title",
+        title: "Notice periods",
       },
       data: {
         firstSend: true,
-        sendFields: {
-          activeSkill: { skillName: "review" },
-          subjectDecisionId: decisionId,
-        },
-        title: "Incoming title",
+        sendFields: { activeSkill: { skillName: "review" } },
+        title: "Notice periods",
       },
     });
-    // Accepting the send stores what loading its thread planned.
-    expect(existingThread).toMatchObject({
-      activeSkill: null,
-      subjectDecisionId: null,
-      title: CHAT_THREAD_PLACEHOLDER_TITLE,
+    expect(changes).toEqual({});
+  });
+
+  test("that is still empty stays its owner's when a colleague writes first", async () => {
+    await seedThread({ userId: ids.userA2, dataWorkspaceIds: [ids.wsA2] });
+    await database.insert(chatThreadShares).values({
+      organizationId: ids.orgA,
+      threadId,
+      userId: ids.userA1,
+      invitedByUserId: ids.userA2,
+      targetKind: "member",
+      role: "cowork",
     });
-    expect(audits).toEqual([]);
-    expect(insert).not.toHaveBeenCalled();
+
+    const opened = await open({ draftMatters: [ids.wsA1] });
+    expect(opened.unwrap()).toMatchObject({
+      type: "existing",
+      adoption: null,
+      data: {
+        firstSend: false,
+        sendFields: { activeSkill: null, dataWorkspaceIds: [ids.wsA2] },
+        title: CHAT_THREAD_PLACEHOLDER_TITLE,
+        writeAccess: { writer: { type: "coworker" } },
+      },
+    });
+  });
+});
+
+describe("a chat another request has just created", () => {
+  test("is created anew when that request takes it back meanwhile", async () => {
+    await seedThread({ rollbackToken: "unfinished" });
+    const { acted, database: through } = actBeforeStatement(database, {
+      matches: (statement) => statement.startsWith('update "chat_threads"'),
+      act: async (connection) =>
+        await connection
+          .delete(chatThreads)
+          .where(eq(chatThreads.id, threadId)),
+    });
+
+    const opened = await open({ through });
+    expect(acted()).toBe(true);
+    const state = opened.unwrap();
+    expect(state.type).toBe("created");
+    expect(await storedThreads()).toMatchObject([
+      { title: "Notice periods", rollbackToken: expect.any(String) },
+    ]);
+  });
+
+  test("can no longer be taken back once it is opened", async () => {
+    await seedThread({ title: "Created first", rollbackToken: "unfinished" });
+    const opened = await open();
+    expect(opened.unwrap()).toMatchObject({ type: "existing" });
+    expect(await storedThreads()).toMatchObject([
+      { title: "Created first", rollbackToken: null },
+    ]);
   });
 });

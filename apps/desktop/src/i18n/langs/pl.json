@@ -143,7 +143,7 @@
     "deletionOnly": "Nie można otworzyć zapisanej aktywności, ponieważ klucza, który ją odblokowuje, nie ma już na tym komputerze. Aby zacząć od nowa, możesz usunąć zapisaną aktywność i niedokończone wersje robocze.",
     "detailsManaged": "Twoja organizacja wyłączyła na tym komputerze rejestrowanie tytułów okien i dokumentów. Nazwy aplikacji są nadal rejestrowane.",
     "detailsUnavailable": "Szczegóły są niedostępne na tym urządzeniu. Nazwy aplikacji są nadal rejestrowane.",
-    "detectCalls": "Rejestruj rozmowy",
+    "detectCalls": "Mierz czas rozmów",
     "detectCallsDescription": "Czas, gdy obsługiwana aplikacja do rozmów lub przeglądarka używa mikrofonu, liczy się jako rozmowa. Dźwięk nigdy nie jest nagrywany.",
     "disclosure": {
       "aiDraftInputs": {
@@ -187,6 +187,16 @@
     "draftMarkerFailed": "Wersje robocze zostały utworzone, ale na tym komputerze nie udało się zapisać informacji o tym. Spróbuj ponownie, aby zakończyć; żadna wersja robocza nie zostanie utworzona dwa razy.",
     "draftedEntry": "Wersja robocza utworzona",
     "draftedRange": "{range} · wersja robocza",
+    "durationField": {
+      "hint": "Na przykład 1:30, 1,5 lub 90 min",
+      "hours": "Godziny",
+      "minutes": "Minuty",
+      "notWhole": "To nie daje pełnych minut.",
+      "pick": "Wybierz godziny i minuty",
+      "tooLong": "Jeden wpis może mieć najwyżej 24 godziny.",
+      "unclear": "Wpisz czas trwania, na przykład 1:30, 1,5 lub 90 min.",
+      "zero": "Wprowadź czas trwania większy od zera."
+    },
     "durationHoursMinutes": "{hours} godz. {minutes} min",
     "durationMinutes": "{minutes} min",
     "durationUnderMinute": "Poniżej 1 min",
@@ -207,7 +217,7 @@
     "entryTimeRecorded": "zapisano {worked}, do rozliczenia {billed}",
     "entryTimeSelected": "wybrano {worked}, do rozliczenia {billed}",
     "entryTimeSet": "przepracowano {worked}, do rozliczenia {billed}",
-    "entryWorked": "Przepracowane minuty",
+    "entryWorked": "Przepracowany czas",
     "errorCopy": "Nie udało się skopiować podsumowania. Spróbuj ponownie.",
     "errorMatterSearch": "Nie udało się wczytać spraw. Spróbuj innego wyszukiwania.",
     "errorRead": "Nie udało się wczytać aktywności. Zamknij to okno i otwórz je ponownie.",
@@ -1714,6 +1724,7 @@
       "cloud": "stella AI",
       "cloudDescription": "Dźwięk jest wysyłany do transkrypcji do stella i do dostawcy modelu wybranego w ustawieniach dyktowania. stella go nie przechowuje.",
       "cloudDescriptionModel": "Dźwięk jest wysyłany do transkrypcji do stella i do dostawcy modelu {model}. stella go nie przechowuje.",
+      "cloudDescriptionProvider": "Gdy korzystasz ze stella AI, stella wysyła nagranie do usługi transkrypcji, która używa modelu {model} firmy {provider}. stella nie przechowuje nagrania.",
       "loadingModel": "Sprawdzanie modelu transkrypcji stella AI…",
       "localDescription": "Nagranie zostaje na tym komputerze.",
       "localMissing": "Aby transkrybować na tym komputerze, pobierz model mowy w Ustawieniach, w sekcji Dyktowanie.",

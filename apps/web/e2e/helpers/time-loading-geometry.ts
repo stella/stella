@@ -146,30 +146,27 @@ const contactSurfaces = (contactId: string): readonly LoadingSurface[] => [
   {
     type: "steady",
     path: "/inbox",
-    // A table keeps its header over the rows it loads; a board does not.
-    busy: "[data-slot=entity-view-kanban-pending], [data-slot=entity-view-table-pending], [role=grid][aria-busy=true]",
-    loaded:
-      ":is([data-kanban-column-header], [data-slot=workspace-grid-head]):not([data-slot=entity-view-kanban-pending] *, [data-slot=entity-view-table-pending] *, [aria-busy=true] *)",
+    busy: "[data-slot=inbox-rows][aria-busy=true]",
+    loaded: "[data-slot=inbox-rows]:not([aria-busy=true])",
     landmarks: {
-      heading: "fieldset",
-      body: "[data-kanban-column-header], [data-slot=workspace-grid-head]",
+      heading: "[data-slot=inbox-tabs]",
+      body: "[data-slot=inbox-rows]",
     },
   },
 ];
 
 /**
  * An organization skill's page, recorded as evidence beside the others: the
- * editor's instructions and its files, on a skill the measurement creates.
+ * overview heading on a skill the measurement creates.
  */
 const skillSurfaces = (skillId: string): readonly LoadingSurface[] => [
   {
     type: "steady",
     path: `/knowledge/tools/skills/${skillId}`,
-    busy: "[data-slot=file-tree-row-pending]",
-    loaded:
-      "[data-slot=skill-editor-instructions]:not(:has([data-slot=skill-body-pending])) > div",
+    busy: "[data-slot=skill-overview-pending]",
+    loaded: "[data-slot=skill-overview] [data-slot=skill-title]",
     landmarks: {
-      heading: "[data-slot=skill-editor-instructions]",
+      heading: "[data-slot=skill-title]",
     },
   },
 ];
@@ -200,7 +197,7 @@ const KNOWLEDGE_SURFACES = [
       "[data-slot=clause-list-body] > ul:not([data-slot=knowledge-rows-pending]) > li",
     landmarks: {
       heading: "[data-slot=clause-list-toolbar]",
-      sidebar: "[data-slot=category-sidebar]",
+      filter: "[data-slot=clause-list-filter]",
       body: "[data-slot=clause-list-body]",
     },
   },

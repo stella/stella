@@ -4,9 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { FileTextIcon, MessageSquareIcon, SkillIcon } from "@stll/ui/icons";
+import { FileTextIcon, MessageSquareIcon } from "@stll/ui/icons";
 import { entityTabGlyph } from "@stll/ui/inspector";
 import { MatterIcon } from "@stll/ui/matter-icon";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 
 import { DocumentIcon } from "@/components/document-icon";
@@ -22,10 +23,16 @@ import { taskTabDetailOptions } from "@/components/inspector/task-tab-query";
 import { getInspectorView } from "@/components/inspector/view-registry";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { useSkillLabel } from "@/lib/knowledge/built-in-skills";
+import { useSkillIconOf, useSkillLabel } from "@/lib/knowledge/built-in-skills";
 import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+
+const ActiveSkillTabIcon = ({
+  skill,
+}: {
+  skill: NonNullable<ChatTab["activeSkill"]>;
+}) => <SkillMark icon={useSkillIconOf()(skill)} size={16} />;
 
 /*
  * How an open inspector tab presents itself: its icon and its label. The
@@ -117,7 +124,7 @@ export const InspectorTabIcon = ({ tab }: { tab: InspectorTab }) => {
       return tab.activeSkill === undefined ? (
         <MessageSquareIcon className="size-3.5" />
       ) : (
-        <SkillIcon className="size-3.5" />
+        <ActiveSkillTabIcon skill={tab.activeSkill} />
       );
     case "matter":
       return (

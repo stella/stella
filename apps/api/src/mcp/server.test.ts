@@ -2022,11 +2022,19 @@ describe("handleMcpHttpRequest", () => {
       requests.map(async (request) => await handleMcpHttpRequest(request)),
     );
 
-    for (const response of responses) {
-      const contentType = response.headers.get("content-type") ?? "";
-
-      expect(contentType).not.toContain("text/event-stream");
-    }
+    expect(
+      responses.map((response) => ({
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+      })),
+    ).toEqual([
+      { status: 200, contentType: "application/json" },
+      { status: 405, contentType: "application/json" },
+    ]);
+    expect(await responses[0]?.json()).toMatchObject({
+      id: 1,
+      result: { tools: expect.any(Array) },
+    });
   });
 
   // fill_template ends its texts within the time one body has. A protocol whose

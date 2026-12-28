@@ -233,15 +233,12 @@ const detailPlan = async (
           metadataText(metadata, "actorName"),
         ],
       ];
-    case NOTIFICATION_KIND.FLOW_RUN_COMPLETED:
-    case NOTIFICATION_KIND.FLOW_RUN_FAILED:
-    case NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL:
-      return [
-        [
-          NOTIFICATION_DETAIL_FIELD.WORKFLOW,
-          metadataText(metadata, "flowName"),
-        ],
-      ];
+    // What an item of the Inbox says stays there.
+    case NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON:
+    case NOTIFICATION_KIND.REQUEST_ACCEPTED:
+    case NOTIFICATION_KIND.REQUEST_DECLINED:
+    case NOTIFICATION_KIND.REQUEST_REOPENED:
+      return [];
     case NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED:
     case NOTIFICATION_KIND.REPORT_EXPORT_FAILED:
       return [

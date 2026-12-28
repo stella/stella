@@ -321,9 +321,9 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         expect(await run({ signalId: early, at: hours(47) })).toBe("drafted");
         await members.disconnect(fixture.userId);
         expect(await run({ signalId: late, at: hours(47) })).toBe("waiting");
-        expect(await waitingUntil(db, late)).toMatchObject({
-          waitsUntil: hours(48),
-        });
+        expect(await waitingUntil(db, late)).toEqual(
+          expect.objectContaining({ waitsUntil: hours(48) }),
+        );
 
         await members.connect(fixture.userId, hours(49));
         expect(await run({ signalId: late, at: hours(49) })).toBe("idle");
@@ -613,14 +613,14 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         await members.decline(fixture.userId, START);
         expect(await run()).toBe("idle");
         expect(await isRung(db, signalId, START)).toBe(false);
-        expect(await waitingUntil(db, signalId)).toMatchObject({
-          waitsUntil: hours(48),
-        });
+        expect(await waitingUntil(db, signalId)).toEqual(
+          expect.objectContaining({ waitsUntil: hours(48) }),
+        );
         // A later watch leaves the first end alone.
         expect(await isRung(db, signalId, hours(20))).toBe(false);
-        expect(await waitingUntil(db, signalId)).toMatchObject({
-          waitsUntil: hours(48),
-        });
+        expect(await waitingUntil(db, signalId)).toEqual(
+          expect.objectContaining({ waitsUntil: hours(48) }),
+        );
         await isRung(db, signalId, hours(48));
         expect(await jobOf(db, signalId)).toBeUndefined();
         expect(await fixture.signalIds()).toContain(signalId);
@@ -670,9 +670,9 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               }),
             ).toBe("member_ended");
             // db-await-in-loop: one member after the other
-            expect(await waitingUntil(db, signalId)).toMatchObject({
-              waitsUntil: hours(48),
-            });
+            expect(await waitingUntil(db, signalId)).toEqual(
+              expect.objectContaining({ waitsUntil: hours(48) }),
+            );
           }
           expect(members.asked).not.toContain(fixture.userId);
           await isRung(db, signalId, hours(48));
@@ -1162,9 +1162,9 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         await members.stop(userId, START);
         expect(await run()).toBe("waiting");
         const nextDay = new Date("2098-02-02T00:00:00Z");
-        expect(await waitingUntil(db, signalId)).toMatchObject({
-          runAt: nextDay,
-        });
+        expect(await waitingUntil(db, signalId)).toEqual(
+          expect.objectContaining({ runAt: nextDay }),
+        );
         // A ready computer of a member who stopped wakes nothing.
         await members.connect(userId, hours(1));
         expect(await isRung(db, signalId, hours(1))).toBe(false);

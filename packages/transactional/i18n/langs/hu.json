@@ -56,8 +56,7 @@
     "mentionedBy": "Megemlítette",
     "report": "Jelentés",
     "sharedBy": "Megosztotta",
-    "task": "Feladat",
-    "workflow": "Munkafolyamat"
+    "task": "Feladat"
   },
   "notificationEmail": {
     "action": "Megnyitás a stella alkalmazásban",
@@ -65,9 +64,7 @@
     "line": {
       "announcement": "Nyissa meg a stella alkalmazást az elolvasásához.",
       "chatShared": "Nyissa meg a stella alkalmazást a csevegés elolvasásához.",
-      "flowRunAwaitingApproval": "Nyissa meg a stella alkalmazást a lépés áttekintéséhez és jóváhagyásához.",
-      "flowRunCompleted": "Nyissa meg a stella alkalmazást az eredmény megtekintéséhez.",
-      "flowRunFailed": "Nyissa meg a stella alkalmazást, és nézze meg, mi történt.",
+      "inboxItem": "Nyissa meg a stella alkalmazást a részletek megtekintéséhez.",
       "localRunLimitReset": "Nyissa meg a stella alkalmazást a csevegés folytatásához.",
       "mention": "Nyissa meg a stella alkalmazást a megjegyzés elolvasásához.",
       "taskAssigned": "Nyissa meg a stella alkalmazást a feladat megtekintéséhez."
@@ -98,11 +95,12 @@
     "chatComment": "Új megjegyzés érkezett egy csevegésben",
     "chatShared": "Megosztottak Önnel egy csevegést",
     "comment": "Új megjegyzés érkezett egy feladathoz",
-    "flowRunAwaitingApproval": "Egy munkafolyamat a jóváhagyására vár",
-    "flowRunCompleted": "Egy munkafolyamat befejeződött",
-    "flowRunFailed": "Egy munkafolyamat sikertelen",
+    "inboxItemPassedOn": "Továbbadtak Önnek egy elemet",
     "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
     "mention": "Megemlítették Önt egy hozzászólásban",
+    "requestAccepted": "Elfogadták a kérését",
+    "requestDeclined": "Elutasították a kérését",
+    "requestReopened": "A kérése újra nyitva van",
     "taskAssigned": "Feladatot rendeltek önhöz"
   },
   "reportExportStatus": {

@@ -143,7 +143,7 @@
     "deletionOnly": "Die gespeicherte Aktivität kann nicht geöffnet werden, weil der Schlüssel, der sie entsperrt, nicht mehr auf diesem Computer ist. Sie können die gespeicherte Aktivität und die unfertigen Entwürfe löschen, um neu zu beginnen.",
     "detailsManaged": "Ihre Organisation hat Fenstertitel und Dokumente auf diesem Computer deaktiviert. App-Namen werden weiter aufgezeichnet.",
     "detailsUnavailable": "Details sind auf diesem Gerät nicht verfügbar. App-Namen werden weiterhin erfasst.",
-    "detectCalls": "Anrufe erfassen",
+    "detectCalls": "Gesprächszeit erfassen",
     "detectCallsDescription": "Zeit, in der eine unterstützte Anruf-App oder ein Browser Ihr Mikrofon nutzt, zählt als Anruf. Ton wird nie aufgezeichnet.",
     "disclosure": {
       "aiDraftInputs": {
@@ -187,6 +187,16 @@
     "draftMarkerFailed": "Die Entwürfe wurden erstellt, aber dieser Computer konnte das nicht vermerken. Versuchen Sie es erneut, um den Vorgang abzuschließen; kein Entwurf wird doppelt erstellt.",
     "draftedEntry": "Entwurf erstellt",
     "draftedRange": "{range} · als Entwurf",
+    "durationField": {
+      "hint": "Zum Beispiel 1:30, 1,5 oder 90 Min.",
+      "hours": "Stunden",
+      "minutes": "Minuten",
+      "notWhole": "Das ergibt keine ganzen Minuten.",
+      "pick": "Stunden und Minuten wählen",
+      "tooLong": "Ein Eintrag kann höchstens 24 Stunden umfassen.",
+      "unclear": "Geben Sie eine Dauer wie 1:30, 1,5 oder 90 Min. ein.",
+      "zero": "Geben Sie eine Dauer größer als null ein."
+    },
     "durationHoursMinutes": "{hours} Std. {minutes} Min.",
     "durationMinutes": "{minutes} Min.",
     "durationUnderMinute": "Unter 1 Min.",
@@ -207,7 +217,7 @@
     "entryTimeRecorded": "aufgezeichnet: {worked}, abzurechnen: {billed}",
     "entryTimeSelected": "ausgewählt: {worked}, abzurechnen: {billed}",
     "entryTimeSet": "gearbeitet: {worked}, abzurechnen: {billed}",
-    "entryWorked": "Gearbeitete Minuten",
+    "entryWorked": "Gearbeitete Zeit",
     "errorCopy": "Die Zusammenfassung konnte nicht kopiert werden. Versuchen Sie es erneut.",
     "errorMatterSearch": "Akten konnten nicht geladen werden. Versuchen Sie eine andere Suche.",
     "errorRead": "Die Aktivität konnte nicht geladen werden. Schließen Sie dieses Fenster und öffnen Sie es erneut.",
@@ -1714,6 +1724,7 @@
       "cloud": "stella KI",
       "cloudDescription": "Der Ton wird zur Transkription an stella und an den Anbieter des in den Diktiereinstellungen gewählten Modells gesendet. stella speichert ihn nicht.",
       "cloudDescriptionModel": "Der Ton wird zur Transkription an stella und an den Anbieter von {model} gesendet. stella speichert ihn nicht.",
+      "cloudDescriptionProvider": "Mit stella KI sendet stella Ihre Audiodaten an einen Transkriptionsdienst, der {model} von {provider} verwendet. stella speichert die Audiodaten nicht.",
       "loadingModel": "Das Transkriptionsmodell von stella KI wird geprüft…",
       "localDescription": "Die Aufnahme bleibt auf diesem Computer.",
       "localMissing": "Laden Sie das Sprachmodell in den Einstellungen unter Diktieren herunter, um auf diesem Computer zu transkribieren.",

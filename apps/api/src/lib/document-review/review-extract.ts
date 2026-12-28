@@ -118,7 +118,7 @@ export type ExtractAskContentsArgs = {
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   serviceTier: AIRequestServiceTier;
-  usageMetering?: AIUsageMetering | undefined;
+  usageMetering: AIUsageMetering;
   authorizeModelDispatch?: (() => Promise<void>) | undefined;
   /** External file and model boundaries; supplied by focused tests. */
   fetchAndPrepareFiles?: typeof fetchAndPrepareFiles | undefined;

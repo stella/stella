@@ -406,6 +406,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/work-obligations/:workspaceId/:entityId",
     },
   ],
+  acknowledgeWorkObligation: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/acknowledge",
+    },
+  ],
   advanceWorkObligation: [
     {
       type: "handler-route",
@@ -943,6 +950,13 @@ export const RESOURCE_MUTATION_WRITES = {
   ],
   createSkillBuild: [
     { type: "handler-route", method: "POST", route: "/skill-builds" },
+  ],
+  decideSkillCitation: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/skill-builds/skills/:skillId/citation-review",
+    },
   ],
   editSkillBuild: [
     { type: "handler-route", method: "POST", route: "/skill-builds" },

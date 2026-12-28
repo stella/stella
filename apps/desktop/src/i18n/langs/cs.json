@@ -143,7 +143,7 @@
     "deletionOnly": "Uloženou aktivitu nelze otevřít, protože klíč, který ji odemyká, už v tomto počítači není. Pro nový začátek můžete smazat uloženou aktivitu a nedokončené koncepty.",
     "detailsManaged": "Vaše organizace v tomto počítači vypnula záznam názvů oken a dokumentů. Názvy aplikací se zaznamenávají dál.",
     "detailsUnavailable": "Podrobnosti na tomto zařízení nejsou dostupné. Názvy aplikací se nadále zaznamenávají.",
-    "detectCalls": "Zaznamenávat hovory",
+    "detectCalls": "Měřit čas strávený hovory",
     "detectCallsDescription": "Čas, kdy podporovaná aplikace pro hovory nebo prohlížeč používá mikrofon, se počítá jako hovor. Zvuk se nikdy nenahrává.",
     "disclosure": {
       "aiDraftInputs": {
@@ -187,6 +187,16 @@
     "draftMarkerFailed": "Koncepty byly vytvořeny, ale tento počítač o tom nedokázal uložit záznam. Dokončete to opakováním akce; žádný koncept se nevytvoří dvakrát.",
     "draftedEntry": "Koncept vytvořen",
     "draftedRange": "{range} · koncept",
+    "durationField": {
+      "hint": "Například 1:30, 1,5 nebo 90 min",
+      "hours": "Hodiny",
+      "minutes": "Minuty",
+      "notWhole": "Nevychází na celé minuty.",
+      "pick": "Vybrat hodiny a minuty",
+      "tooLong": "Jeden záznam může mít nejvýše 24 hodin.",
+      "unclear": "Napište délku, například 1:30, 1,5 nebo 90 min.",
+      "zero": "Zadejte délku větší než nula."
+    },
     "durationHoursMinutes": "{hours} h {minutes} min",
     "durationMinutes": "{minutes} min",
     "durationUnderMinute": "Méně než 1 min",
@@ -207,7 +217,7 @@
     "entryTimeRecorded": "zaznamenáno {worked}, k fakturaci {billed}",
     "entryTimeSelected": "vybráno {worked}, k fakturaci {billed}",
     "entryTimeSet": "odpracováno {worked}, k fakturaci {billed}",
-    "entryWorked": "Odpracované minuty",
+    "entryWorked": "Odpracovaný čas",
     "errorCopy": "Souhrn se nepodařilo zkopírovat. Zkuste to znovu.",
     "errorMatterSearch": "Spisy se nepodařilo načíst. Zkuste jiné hledání.",
     "errorRead": "Aktivitu se nepodařilo načíst. Zavřete toto okno a znovu ho otevřete.",
@@ -1714,6 +1724,7 @@
       "cloud": "stella AI",
       "cloudDescription": "Zvuk se k přepisu odešle do služby stella AI a poskytovateli modelu vybraného v nastavení Diktování. stella ho neukládá.",
       "cloudDescriptionModel": "Zvuk se k přepisu odešle do služby stella AI a poskytovateli modelu {model}. stella ho neukládá.",
+      "cloudDescriptionProvider": "Se stella AI odešle stella zvuk přepisovací službě, která používá model {model} od {provider}. stella zvuk neukládá.",
       "loadingModel": "Kontroluje se model stella AI pro přepis…",
       "localDescription": "Nahrávka zůstane v tomto počítači.",
       "localMissing": "Abyste mohli přepisovat v tomto počítači, stáhněte si v Nastavení v části Diktování řečový model.",

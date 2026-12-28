@@ -25,6 +25,7 @@ import {
   organizationSsoSettingsResponseSchema,
 } from "@stll/api-contract/sso";
 import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
+import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 
 import {
   account,
@@ -388,6 +389,8 @@ type Outcome = {
     resourceId: string;
     metadata: Record<string, unknown>;
   };
+  /** Who joins by this request, and so starts with the starter skills. */
+  joins?: string;
 };
 
 type Endpoint = {
@@ -480,6 +483,7 @@ const ENDPOINTS: Endpoint[] = [
               userId,
             },
           },
+          joins: userId,
         }),
       };
     },
@@ -909,7 +913,17 @@ describe.each(ENDPOINTS)("$name", ({ prepare, outsider }) => {
 
       const known = new Set(auditBefore.map(({ id }) => id));
       expect(auditAfter.filter(({ id }) => known.has(id))).toEqual(auditBefore);
-      expect(auditAfter.filter(({ id }) => !known.has(id))).toEqual([
+      const starterSkills = expected.joins === undefined ? [] : STARTER_SKILLS;
+      const written: unknown = auditAfter.filter(({ id }) => !known.has(id));
+      expect(written).toEqual([
+        ...starterSkills.map(() => ({
+          id: expect.any(String),
+          userId: expected.joins,
+          action: "create",
+          resourceType: "agent_skill",
+          resourceId: expect.any(String),
+          metadata: expect.objectContaining({ seeded: true }),
+        })),
         {
           id: expect.any(String),
           userId: actor.userId,
@@ -985,8 +999,8 @@ const REFUSALS: Refusal[] = [
   },
   {
     name: "connecting SAML beyond fifty identity providers",
-    status: 400,
-    code: "invalid_config",
+    status: 409,
+    code: "sso_provider_limit_reached",
     prepare: async ({ organizationId, owner, domain }) => {
       for (let connected = 0; connected < 49; connected += 1) {
         await registerProvider(db, organizationId, [domain]);
@@ -1382,7 +1396,12 @@ test("a verified domain stays verified when its DNS record is later gone", async
   expect(response.status, response.text).toBe(200);
   expect(
     (await storedState(firm)).domains.find((row) => row.id === id),
-  ).toMatchObject({ verifiedAt: SEEDED_AT, lastCheckedAt: expect.any(Date) });
+  ).toEqual(
+    expect.objectContaining({
+      verifiedAt: SEEDED_AT,
+      lastCheckedAt: expect.any(Date),
+    }),
+  );
 });
 
 test("one of two identity providers can be disconnected while SSO is required", async () => {

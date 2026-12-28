@@ -7,6 +7,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -18,6 +19,7 @@ import {
   type HarnessEvent,
   harnessEventsToChunks,
   harnessSessionId,
+  type HarnessToolCall,
 } from "@stll/agent-engine";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 import {
@@ -98,6 +100,7 @@ import {
   desktopRunnerFolderRestores,
   desktopRunnerRuns,
   desktopRunners,
+  desktopRunnerToolGrants,
   featureEnrolments,
   userFiles,
   workspaceMembers,
@@ -192,6 +195,7 @@ import {
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { normalizeChatMessageHtml } from "@/api/lib/markdown/chat-message";
+import { logger } from "@/api/lib/observability/logger";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { abortControllerFromSignal } from "@/api/lib/tanstack-ai-generate";
@@ -6696,6 +6700,112 @@ describe("chat turns on a computer", () => {
     expect(await commandsOf(runId, "run.approval")).toEqual([]);
     expect(await commandsOf(runId, "run.answer")).toEqual([]);
     await stopRead(asked);
+  });
+
+  test("an approval holds for the arguments the run asked about, and only its hash is kept of them", async () => {
+    const info = spyOn(logger, "info");
+    const warn = spyOn(logger, "warn");
+    const error = spyOn(logger, "error");
+    try {
+      const chatThreadId = await newThread();
+      const { desktop } = shared();
+      const requestId = Bun.randomUUIDv7();
+      const asked = CREDENTIALS.openai;
+      const other = `${asked.slice(0, -1)}X`;
+      const argsWith = (token: string) => ({
+        title: "Renew the key",
+        note: `It is ${token} until Friday`,
+      });
+      const toolCall: HarnessToolCall = {
+        id: "item_save",
+        name: "mcp__stella__save_task",
+        servedBy: "stella",
+        input: argsWith(asked),
+      };
+      const events: HarnessEvent[] = [
+        {
+          type: "session.started",
+          sessionId: harnessSessionId("codex-session-exact"),
+          continuation: { type: "fresh" },
+        },
+        { type: "tool.started", toolCall },
+        {
+          type: "approval.requested",
+          request: {
+            requestId,
+            kind: "mcp_tool",
+            toolCall,
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
+            reason: null,
+            options: [{ id: "accept", decision: "approve" }],
+          },
+        },
+      ];
+      const turn = collect(
+        createLocalChatRun(contextFor(chatThreadId), START_PLAN).stream({
+          chatRunId: "chat-run-exact",
+          chatTurnId: turnOf(chatThreadId),
+          messages: [{ role: "user", content: "Note the key" }],
+          instructions: "You are stella.",
+          resume: undefined,
+          abortSignal: new AbortController().signal,
+          handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
+        }),
+      );
+      const { runId } = await desktop.receive("run.start");
+      desktop.send({ type: "run.accepted", runId });
+      const run = desktopRun(desktop, runId);
+      await run.events(stillAsking(await harnessChunks(runId, events)));
+      await run.approvalRequest(requestId);
+      await turn.reached(restates(requestId, "pending"));
+
+      expect(requestsOf(turn.chunks)).toMatchObject([
+        { ask: { input: argsWith("[redacted-secret]") } },
+      ]);
+      const answered = await control.answerApproval({
+        owner,
+        runId,
+        requestId,
+        decision: "approve",
+      });
+      expect(answered.unwrap()).toEqual({ type: "queued" });
+      const callWith = async (token: string) =>
+        (
+          await control.admitRunCall({
+            owner,
+            runId,
+            toolName: "save_task",
+            args: argsWith(token),
+          })
+        ).unwrap().type;
+      expect(await callWith(other)).toBe("not_approved");
+      expect(await callWith("[redacted-secret]")).toBe("not_approved");
+      expect(await callWith(asked)).toBe("approved");
+      expect(await callWith(asked)).toBe("not_approved");
+
+      await run.finish("completed", "codex-session-exact");
+      const kept = JSON.stringify({
+        events: await storedSeqs(runId),
+        grants: await db
+          .select()
+          .from(desktopRunnerToolGrants)
+          .where(eq(desktopRunnerToolGrants.runId, runId)),
+        logs: [info, warn, error].map(({ mock }) => mock.calls),
+        shown: await turn.done,
+      });
+      expect(kept).toContain("[redacted-secret]");
+      expect(kept).not.toContain(asked);
+      expect(kept).not.toContain(other);
+    } finally {
+      info.mockRestore();
+      warn.mockRestore();
+      error.mockRestore();
+    }
   });
 
   test("stopping the turn interrupts the run on the computer", async () => {

@@ -9,6 +9,7 @@ import {
   folioCollabRooms,
   pdfSigningSessions,
   timeEntries,
+  unsavedDocumentCopies,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -16,6 +17,16 @@ import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { livePdfSigningSessionPredicates } from "@/api/lib/files/pdf-signing/session-predicates";
 import { FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS } from "@/api/lib/folio-collab-room-contract";
+
+/** Someone or something is working on the document; it ends by itself. */
+export const entityInUseRefusal = () =>
+  new HandlerError({
+    status: 409,
+    code: "entity_transfer_source_in_use",
+    retryable: true,
+    message:
+      "Wait for document processing, editing, collaboration, or signing to finish before moving",
+  });
 
 type EntityRemovalStateOptions = {
   tx: Transaction;
@@ -46,16 +57,7 @@ export const validateEntityRemovalState = async ({
       ),
     )
     .limit(1);
-  const inUse = () =>
-    Result.err(
-      new HandlerError({
-        status: 409,
-        code: "entity_transfer_source_in_use",
-        retryable: true,
-        message:
-          "Wait for document processing, editing, collaboration, or signing to finish before moving",
-      }),
-    );
+  const inUse = () => Result.err(entityInUseRefusal());
   // Deletion owns cancellation and stored-room cleanup; a transfer cannot
   // carry those states, so its stricter refusal is deliberately separate.
   if (operation === "delete") {
@@ -112,6 +114,29 @@ export const validateEntityRemovalState = async ({
     .limit(1);
   if (signing.at(0)) {
     return inUse();
+  }
+  // A move deletes the source, and with it text that only its author may read
+  // and carry over.
+  const unsaved = await tx
+    .select({ id: unsavedDocumentCopies.id })
+    .from(unsavedDocumentCopies)
+    .where(
+      and(
+        eq(unsavedDocumentCopies.workspaceId, workspaceId),
+        inArray(unsavedDocumentCopies.entityId, entityIds),
+      ),
+    )
+    .limit(1);
+  if (unsaved.at(0)) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "entity_transfer_source_unsaved_copy",
+        retryable: false,
+        message: "Entities with an unsaved copy cannot be moved",
+        hint: "Whoever typed the text opens the document and saves or deletes the copy.",
+      }),
+    );
   }
   const time = await tx
     .select({ id: timeEntries.id })

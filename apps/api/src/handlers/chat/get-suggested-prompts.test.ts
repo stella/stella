@@ -17,6 +17,7 @@ import * as textGeneration from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -292,6 +293,7 @@ const generateFrom = async (model: ResolvedTanStackTextModel) =>
   await generateSuggestedPrompts(
     "User: Co se změnilo v zákoně?",
     {
+      analytics: testModelAnalytics(),
       admission: testModelAdmission(
         SUGGESTIONS_ORGANIZATION,
         "chat.suggested-prompts",

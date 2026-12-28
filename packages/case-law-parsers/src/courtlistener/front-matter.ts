@@ -15,6 +15,7 @@ import {
 } from "./source-defects";
 import { escapeStrayMarks } from "./stray-marks";
 import { courtListenerValidationPolicy } from "./validation-policy";
+import type { WalkRanges } from "./walk-ranges";
 
 export type CourtListenerFrontMatter = {
   readonly headmatter?: string;
@@ -23,9 +24,14 @@ export type CourtListenerFrontMatter = {
   readonly summary?: string;
 };
 
+export type FrontRecords = Map<
+  keyof CourtListenerFrontMatter,
+  { blocks: Block[]; ranges: WalkRanges | undefined; shared?: string[] }
+>;
 type FrontMatterOutcome =
   | {
       status: "parsed";
+      recorded: FrontRecords | undefined;
       blocks: Block[];
       sourceDefects: PublishedTextDefect[];
       textFields: { headnotes: string; syllabus: string; summary: string };
@@ -38,18 +44,21 @@ type FrontMatterOutcome =
 const APPARATUS = ["headnotes", "syllabus", "summary"] as const;
 
 /** Semantic runs only: matching body words never suppress publisher apparatus. */
-const semanticTexts = (blocks: readonly Block[], role: string): Set<string> => {
-  const texts = new Set<string>();
-  let run: string[] = [];
+const semanticTexts = (
+  blocks: readonly Block[],
+  role: string,
+): Map<string, Block[]> => {
+  const texts = new Map<string, Block[]>();
+  let run: Block[] = [];
   const flush = () => {
     if (run.length > 0) {
-      texts.add(run.join("\n\n"));
+      texts.set(run.map((block) => block.plainText).join("\n\n"), run);
     }
     run = [];
   };
   for (const block of blocks) {
     if (block.type === "paragraph" && block.role === role) {
-      run.push(block.plainText);
+      run.push(block);
     } else {
       flush();
     }
@@ -67,6 +76,9 @@ export const composeFrontMatter = ({
   readonly existing: readonly Block[];
   readonly source: CourtListenerFrontMatter;
 }): FrontMatterOutcome => {
+  const recorded: FrontRecords | undefined = budget.recordRanges
+    ? new Map()
+    : undefined;
   const blocks: Block[] = [];
   const sourceDefects: PublishedTextDefect[] = [];
   const textFields = { headnotes: "", syllabus: "", summary: "" };
@@ -127,6 +139,7 @@ export const composeFrontMatter = ({
     if (defects === null) {
       return { status: "held", reason: "no-usable-text" };
     }
+    recorded?.set(field, { blocks: added, ranges: parsed.text.ranges });
     if (field !== "headmatter") {
       const visible = added.map((block) => block.plainText).join("\n\n");
       switch (field) {
@@ -140,7 +153,15 @@ export const composeFrontMatter = ({
           textFields.summary = visible;
           break;
       }
-      if (semanticTexts([...blocks, ...existing], field).has(visible)) {
+      const shared = semanticTexts([...blocks, ...existing], field).get(
+        visible,
+      );
+      if (shared) {
+        recorded?.set(field, {
+          blocks: added,
+          ranges: parsed.text.ranges,
+          shared: shared.map((block) => block.id),
+        });
         continue;
       }
     }
@@ -148,5 +169,5 @@ export const composeFrontMatter = ({
     pushEach(blocks, added);
     budget.blocks += added.length;
   }
-  return { status: "parsed", blocks, textFields, sourceDefects };
+  return { status: "parsed", recorded, blocks, textFields, sourceDefects };
 };

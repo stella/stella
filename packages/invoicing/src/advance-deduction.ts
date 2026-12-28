@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 
-import type { CentsAmount } from "@stll/money";
+import { cents, type CentsAmount } from "@stll/money";
 
 import { invalidInput, type InvoicingResult } from "./errors";
 import {
@@ -9,6 +9,25 @@ import {
   vatBucketKey,
 } from "./invoice-document";
 import type { AdvanceDeductionAmounts, VatBreakdownLine } from "./types";
+
+/** Sum the issued buckets, preserving the VAT already rounded on each advance. */
+export const advanceDeductionTotals = (
+  deductions: readonly AdvanceDeductionAmounts[],
+) => {
+  let net = 0;
+  let vat = 0;
+  let gross = 0;
+  for (const deduction of deductions) {
+    net += deduction.netAmountMinor;
+    vat += deduction.vatAmountMinor;
+    gross += deduction.grossAmountMinor;
+  }
+  return {
+    netAmountMinor: cents(net),
+    vatAmountMinor: cents(vat),
+    grossAmountMinor: cents(gross),
+  };
+};
 
 type AllocateAdvanceDeductionInput = {
   /** The advance's own VAT breakdown, as issued (non-negative). */

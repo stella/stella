@@ -62,6 +62,11 @@ const UNANSWERED_AGENT_SKILL_COLUMNS = [
   "metadata",
   // The opaque `copyVersion` carries this count.
   "copyWrites",
+  // Only the citation summary reads these. A prior hash stays private.
+  "citationReview",
+  "citationsCheckedBuildId",
+  "citationsCheckedAt",
+  "citationsCheckedHash",
 ] as const satisfies readonly (keyof typeof agentSkills.$inferSelect)[];
 
 const getSkill = createSafeRootHandler(

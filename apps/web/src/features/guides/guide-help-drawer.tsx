@@ -34,7 +34,6 @@ import {
 import { useGuideRunner } from "@/features/guides/use-guide-runner";
 import { useOnboardingProgress } from "@/features/guides/use-onboarding-progress";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useWorkflowsPreviewEnabled } from "@/hooks/use-workflows-preview";
 import { roleOptions } from "@/lib/auth-queries";
 import { COMMUNITY_FORUM_URL, GITHUB_FEEDBACK_URL } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -75,12 +74,10 @@ export const GuideHelpDrawer = ({
   // drawer would briefly render a checklist missing every permission-gated
   // tour instead of the skeleton.
   const { isPending: rolePending } = useQuery(roleOptions);
-  const workflowsEnabled = useWorkflowsPreviewEnabled();
   const canUseChat = usePermissions({ chat: ["create"] });
   const canCreateDocument = usePermissions({ entity: ["create"] });
   const canCreateProperty = usePermissions({ property: ["create"] });
   const canCreatePlaybook = usePermissions({ playbook: ["create"] });
-  const canCreateWorkflow = usePermissions({ flow: ["create"] });
   const availabilityWorkspaceId = workspaceId ?? "";
   const matterToursPermitted = canCreateDocument || canCreateProperty;
   const entitiesCountQuery = useQuery({
@@ -132,9 +129,7 @@ export const GuideHelpDrawer = ({
         propertiesCount !== undefined &&
         viewsAvailable &&
         propertiesCount < PROPERTIES_PER_WORKSPACE_MAX,
-      workflowsAvailable: workflowsEnabled,
       canCreatePlaybook,
-      canCreateWorkflow,
     }),
   );
   const expectedTours = GUIDE_TOURS.filter((tour) =>
@@ -152,9 +147,7 @@ export const GuideHelpDrawer = ({
         (viewsQuery.data === undefined || viewsAvailable) &&
         (propertiesCount === undefined ||
           propertiesCount < PROPERTIES_PER_WORKSPACE_MAX),
-      workflowsAvailable: workflowsEnabled,
       canCreatePlaybook,
-      canCreateWorkflow,
     }),
   );
   const progress = useOnboardingProgress(tours);

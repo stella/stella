@@ -1,7 +1,7 @@
 /**
  * Notifications: per-user, transient awareness pointers ("you were mentioned",
- * "you were assigned a task", "your export finished", "your flow run needs
- * approval", "your computer's agent can continue", "announcement").
+ * "you were assigned a task", "your export finished", "your computer's agent
+ * can continue", "announcement").
  *
  * A notification carries no actionable work state and never represents a
  * deadline or governed work — that is the signals/obligations system. Its only
@@ -19,11 +19,12 @@ export const NOTIFICATION_KIND = {
   CHAT_COMMENT: "chat_comment",
   CHAT_SHARED: "chat_shared",
   TASK_ASSIGNED: "task_assigned",
+  INBOX_ITEM_PASSED_ON: "inbox_item_passed_on",
+  REQUEST_ACCEPTED: "request_accepted",
+  REQUEST_DECLINED: "request_declined",
+  REQUEST_REOPENED: "request_reopened",
   REPORT_EXPORT_SUCCEEDED: "report_export_succeeded",
   REPORT_EXPORT_FAILED: "report_export_failed",
-  FLOW_RUN_COMPLETED: "flow_run_completed",
-  FLOW_RUN_FAILED: "flow_run_failed",
-  FLOW_RUN_AWAITING_APPROVAL: "flow_run_awaiting_approval",
   LOCAL_RUN_LIMIT_RESET: "local_run_limit_reset",
   ANNOUNCEMENT: "announcement",
 } as const;
@@ -35,14 +36,46 @@ export const NOTIFICATION_KINDS = [
   NOTIFICATION_KIND.CHAT_COMMENT,
   NOTIFICATION_KIND.CHAT_SHARED,
   NOTIFICATION_KIND.TASK_ASSIGNED,
+  NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON,
+  NOTIFICATION_KIND.REQUEST_ACCEPTED,
+  NOTIFICATION_KIND.REQUEST_DECLINED,
+  NOTIFICATION_KIND.REQUEST_REOPENED,
   NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
   NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
-  NOTIFICATION_KIND.FLOW_RUN_COMPLETED,
-  NOTIFICATION_KIND.FLOW_RUN_FAILED,
-  NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL,
   NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET,
   NOTIFICATION_KIND.ANNOUNCEMENT,
 ] as const satisfies readonly NotificationKind[];
+
+/**
+ * Kinds nothing files any more. Rows filed under them stay stored, and no
+ * list, count, alert or email reads them.
+ */
+export const RETIRED_NOTIFICATION_KINDS = [
+  "flow_run_completed",
+  "flow_run_failed",
+  "flow_run_awaiting_approval",
+] as const;
+export type RetiredNotificationKind =
+  (typeof RETIRED_NOTIFICATION_KINDS)[number];
+
+/** Every kind a stored row may have. The database's check lists them in this
+ *  order, so a change here is a migration. */
+export const STORED_NOTIFICATION_KINDS = [
+  NOTIFICATION_KIND.MENTION,
+  NOTIFICATION_KIND.COMMENT,
+  NOTIFICATION_KIND.CHAT_COMMENT,
+  NOTIFICATION_KIND.CHAT_SHARED,
+  NOTIFICATION_KIND.TASK_ASSIGNED,
+  NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON,
+  NOTIFICATION_KIND.REQUEST_ACCEPTED,
+  NOTIFICATION_KIND.REQUEST_DECLINED,
+  NOTIFICATION_KIND.REQUEST_REOPENED,
+  NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
+  NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
+  ...RETIRED_NOTIFICATION_KINDS,
+  NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET,
+  NOTIFICATION_KIND.ANNOUNCEMENT,
+] as const satisfies readonly (NotificationKind | RetiredNotificationKind)[];
 
 // Where each kind sits, by who causes it: someone asking something of you
 // first, then your own work's results, then what the organization posts. A
@@ -52,14 +85,15 @@ const NOTIFICATION_KIND_RANK = {
   [NOTIFICATION_KIND.COMMENT]: 2,
   [NOTIFICATION_KIND.CHAT_COMMENT]: 3,
   [NOTIFICATION_KIND.TASK_ASSIGNED]: 4,
-  [NOTIFICATION_KIND.CHAT_SHARED]: 5,
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: 6,
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: 7,
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: 8,
-  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: 9,
-  [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: 10,
-  [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: 11,
-  [NOTIFICATION_KIND.ANNOUNCEMENT]: 12,
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: 5,
+  [NOTIFICATION_KIND.CHAT_SHARED]: 6,
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: 7,
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: 8,
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: 9,
+  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: 10,
+  [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: 11,
+  [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: 12,
+  [NOTIFICATION_KIND.ANNOUNCEMENT]: 13,
 } as const satisfies Record<NotificationKind, number>;
 
 /**
@@ -83,11 +117,12 @@ export const NOTIFICATION_KIND_MESSAGE_KEY = {
   [NOTIFICATION_KIND.CHAT_COMMENT]: "chatComment",
   [NOTIFICATION_KIND.CHAT_SHARED]: "chatShared",
   [NOTIFICATION_KIND.TASK_ASSIGNED]: "taskAssigned",
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: "inboxItemPassedOn",
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: "requestAccepted",
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: "requestDeclined",
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: "requestReopened",
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: "reportExportSucceeded",
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: "reportExportFailed",
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: "flowRunCompleted",
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: "flowRunFailed",
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: "flowRunAwaitingApproval",
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: "localRunLimitReset",
   [NOTIFICATION_KIND.ANNOUNCEMENT]: "announcement",
 } as const satisfies Record<NotificationKind, string>;
@@ -100,6 +135,25 @@ export const NOTIFICATION_KIND_ORDER: readonly NotificationKind[] = [
   (left, right) => NOTIFICATION_KIND_RANK[left] - NOTIFICATION_KIND_RANK[right],
 );
 
+const INBOX_NOTIFICATION_KINDS: ReadonlySet<NotificationKind> = new Set([
+  NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON,
+  NOTIFICATION_KIND.REQUEST_ACCEPTED,
+  NOTIFICATION_KIND.REQUEST_DECLINED,
+  NOTIFICATION_KIND.REQUEST_REOPENED,
+]);
+
+/** The kinds a client lists: those of the Inbox only where it has one. */
+export const listedNotificationKinds = ({
+  inbox,
+}: {
+  inbox: boolean;
+}): readonly NotificationKind[] =>
+  inbox
+    ? NOTIFICATION_KIND_ORDER
+    : NOTIFICATION_KIND_ORDER.filter(
+        (kind) => !INBOX_NOTIFICATION_KINDS.has(kind),
+      );
+
 /**
  * The entity a notification points at. Closed so a pointer can only name a
  * shape the client knows how to resolve; `null` is the announcement case,
@@ -109,8 +163,8 @@ export const NOTIFICATION_ENTITY_TYPE = {
   CHAT_THREAD: "chat_thread",
   DOCUMENT: "document",
   ENTITY: "entity",
-  FLOW_RUN: "flow_run",
   REPORT_EXPORT: "report_export",
+  SIGNAL: "signal",
   TASK: "task",
 } as const;
 export type NotificationEntityType =
@@ -119,10 +173,27 @@ export const NOTIFICATION_ENTITY_TYPES = [
   NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
   NOTIFICATION_ENTITY_TYPE.DOCUMENT,
   NOTIFICATION_ENTITY_TYPE.ENTITY,
-  NOTIFICATION_ENTITY_TYPE.FLOW_RUN,
   NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT,
+  NOTIFICATION_ENTITY_TYPE.SIGNAL,
   NOTIFICATION_ENTITY_TYPE.TASK,
 ] as const satisfies readonly NotificationEntityType[];
+
+/** What a row of a retired kind points at. */
+export const RETIRED_NOTIFICATION_ENTITY_TYPE = "flow_run";
+
+/** Every entity type a stored row may point at, in the order the database's
+ *  check lists them. */
+export const STORED_NOTIFICATION_ENTITY_TYPES = [
+  NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+  NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+  NOTIFICATION_ENTITY_TYPE.ENTITY,
+  RETIRED_NOTIFICATION_ENTITY_TYPE,
+  NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT,
+  NOTIFICATION_ENTITY_TYPE.SIGNAL,
+  NOTIFICATION_ENTITY_TYPE.TASK,
+] as const satisfies readonly (
+  NotificationEntityType | typeof RETIRED_NOTIFICATION_ENTITY_TYPE
+)[];
 
 /**
  * One value per item an inbox lists: what its rows point at, or the row itself
@@ -185,11 +256,13 @@ export type NotificationMetadataByKind = TotalMetadataMap<{
   // pointer, and the link opens the task as it is now rather than a title
   // frozen at the moment of assignment.
   [NOTIFICATION_KIND.TASK_ASSIGNED]: { actorName: string };
+  // Who passed it on or decided it, never what the item says.
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: { actorName: string };
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: { actorName: string };
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: { actorName: string };
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: { actorName: string };
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: Record<string, never>;
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: Record<string, never>;
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: { flowName: string };
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: { flowName: string };
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: { flowName: string };
   // Points at the chat; the reset time already passed when it is filed.
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: Record<string, never>;
   [NOTIFICATION_KIND.ANNOUNCEMENT]: { title: string };

@@ -71,7 +71,7 @@ import type {
   SamlMetadataDraft,
   SamlServiceProviderUrls,
 } from "./sso-setup.logic";
-import { WizardStep } from "./sso-shared";
+import { SsoListTruncated, WizardStep } from "./sso-shared";
 
 /** Where a guide reads the identity provider's metadata from. */
 type MetadataSource = { type: "url"; label: string | null } | { type: "file" };
@@ -104,6 +104,7 @@ const withExclusion = (
 
 type SsoDomainsNeededProps = {
   domains: readonly OrganizationSsoDomainSummary[];
+  domainsTruncated: boolean;
   onChanged: () => Promise<void>;
 };
 
@@ -113,6 +114,7 @@ type SsoDomainsNeededProps = {
  */
 export const SsoDomainsNeeded = ({
   domains,
+  domainsTruncated,
   onChanged,
 }: SsoDomainsNeededProps) => {
   const t = useTranslations();
@@ -126,13 +128,18 @@ export const SsoDomainsNeeded = ({
           {t("settings.organization.sso.overview.domainDescription")}
         </p>
       </div>
-      <SsoDomains domains={domains} onChanged={onChanged} />
+      <SsoDomains
+        domains={domains}
+        domainsTruncated={domainsTruncated}
+        onChanged={onChanged}
+      />
     </section>
   );
 };
 
 type DomainChoiceProps = {
   domains: readonly OrganizationSsoDomainSummary[];
+  domainsTruncated: boolean;
   verifiedDomains: readonly string[];
   excluded: ReadonlySet<string>;
   onToggle: (domain: string, checked: boolean) => void;
@@ -145,6 +152,7 @@ type DomainChoiceProps = {
  */
 const DomainChoice = ({
   domains,
+  domainsTruncated,
   excluded,
   onChanged,
   onToggle,
@@ -153,7 +161,13 @@ const DomainChoice = ({
   const t = useTranslations();
   const idPrefix = useId();
   if (verifiedDomains.length === 0) {
-    return <SsoDomainsNeeded domains={domains} onChanged={onChanged} />;
+    return (
+      <SsoDomainsNeeded
+        domains={domains}
+        domainsTruncated={domainsTruncated}
+        onChanged={onChanged}
+      />
+    );
   }
   const only = verifiedDomains.length === 1 ? verifiedDomains.at(0) : undefined;
   return (
@@ -185,6 +199,7 @@ const DomainChoice = ({
           <bdi dir="ltr">{only}</bdi>
         </p>
       )}
+      {domainsTruncated && <SsoListTruncated shown={verifiedDomains.length} />}
     </fieldset>
   );
 };
@@ -292,8 +307,9 @@ type SamlConnectStepProps = {
   providerId: string;
   /** The service-provider values built from that id. */
   serviceProviderUrls: SamlServiceProviderUrls;
-  /** Every domain of the organization, for verifying one in place. */
+  /** The organization's domains, for verifying one in place. */
   domains: readonly OrganizationSsoDomainSummary[];
+  domainsTruncated: boolean;
   verifiedDomains: readonly string[];
   onChanged: () => Promise<void>;
   onSaved: (providerId: string) => Promise<void>;
@@ -364,6 +380,7 @@ const oidcSaveBlocker = ({
  */
 export const SamlConnectStep = ({
   domains: organizationDomains,
+  domainsTruncated,
   kind,
   onChanged,
   onSaved,
@@ -646,6 +663,7 @@ export const SamlConnectStep = ({
 
         <DomainChoice
           domains={organizationDomains}
+          domainsTruncated={domainsTruncated}
           excluded={excluded}
           onChanged={onChanged}
           onToggle={(domain, checked) =>
@@ -659,8 +677,9 @@ export const SamlConnectStep = ({
 };
 
 type OidcConnectStepProps = {
-  /** Every domain of the organization, for verifying one in place. */
+  /** The organization's domains, for verifying one in place. */
   domains: readonly OrganizationSsoDomainSummary[];
+  domainsTruncated: boolean;
   verifiedDomains: readonly string[];
   onChanged: () => Promise<void>;
   /** Called with the id the API gave the new provider. */
@@ -673,6 +692,7 @@ type OidcConnectStepProps = {
  */
 export const OidcConnectStep = ({
   domains: organizationDomains,
+  domainsTruncated,
   onChanged,
   onSaved,
   verifiedDomains,
@@ -909,6 +929,7 @@ export const OidcConnectStep = ({
         </Form>
         <DomainChoice
           domains={organizationDomains}
+          domainsTruncated={domainsTruncated}
           excluded={excluded}
           onChanged={onChanged}
           onToggle={(domain, checked) =>

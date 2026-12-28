@@ -1785,6 +1785,12 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "us-courtlistener",
+    "parserVersion": 35,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "cz-nss",
     "parserVersion": 54,
     "type": "pending-enrolment-wave",
@@ -1887,6 +1893,12 @@
   {
     "source": "cz-ns",
     "parserVersion": 40,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-ns",
+    "parserVersion": 41,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
   }

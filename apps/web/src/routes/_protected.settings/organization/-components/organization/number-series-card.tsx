@@ -301,6 +301,8 @@ const NumberSeriesCardBody = ({
                     setPickedDate(next);
                   }
                 }}
+                yearlessDate="nearest"
+                variant="field"
               />
             ) : (
               <QueryViewFeedback view={today} />

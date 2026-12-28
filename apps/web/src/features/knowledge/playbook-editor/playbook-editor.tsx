@@ -1227,11 +1227,11 @@ const PlaybookEditorForm = ({
             .playbooks({
               playbookId: toSafeId<"playbookDefinition">(playbookId),
             })
-            // Sent whenever the editor has a token: a save that would clobber
-            // someone else's is refused rather than silently winning.
             .put({
               ...payload,
-              ...(expectedUpdatedAt === null ? {} : { expectedUpdatedAt }),
+              expectedUpdatedAt:
+                expectedUpdatedAt ??
+                panic("An existing playbook must have a version"),
             });
     if (response.error) {
       return isApiVersionConflict(response.error)

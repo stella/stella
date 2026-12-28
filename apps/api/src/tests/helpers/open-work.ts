@@ -53,6 +53,22 @@ export const openWork = (
   );
 };
 
+/** Every transaction a test holds open, released together when it ends. */
+export const openWorks = () => {
+  const opened: ReturnType<typeof openWork>[] = [];
+  return {
+    open: (...work: Parameters<typeof openWork>) => {
+      const held = openWork(...work);
+      opened.push(held);
+      return held;
+    },
+    /** Releases all of them before it waits for any: one may hold another. */
+    finish: async () => {
+      await Promise.all(opened.map(async ({ finish }) => await finish()));
+    },
+  };
+};
+
 /** Lock state or a settled promise decides, never elapsed time. */
 export const waitUntilWaitingOrSettled = async (
   db: GatedTestDb,

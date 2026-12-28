@@ -4,6 +4,8 @@ import * as v from "valibot";
 
 import { INBOX_ITEM_TYPE, INBOX_LIST } from "@stll/api-contract/inbox";
 import type { InboxList } from "@stll/api-contract/inbox";
+import { WORK_OBLIGATION_STATUS } from "@stll/api-contract/workflow-status";
+import type { WorkObligationStatus } from "@stll/api-contract/workflow-status";
 
 import { member, user } from "@/api/db/auth-schema";
 import {
@@ -32,6 +34,7 @@ import {
   inboxItems,
 } from "@/api/lib/signals/inbox/items";
 import type { InboxReader } from "@/api/lib/signals/inbox/items";
+import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 const cursorSchema = v.tuple([
@@ -77,6 +80,22 @@ export const readInboxPage = async (
   const rows = await tx
     .select({
       ...INBOX_ITEM_COLUMNS,
+      snoozedUntil:
+        view === INBOX_LIST.LATER
+          ? sql<
+              string | null
+            >`to_char(item.snoozed_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
+          : sql<null>`NULL`,
+      cancelled:
+        view === INBOX_LIST.DONE
+          ? sql<boolean>`item.cancelled`
+          : sql<boolean>`false`,
+      restoreStatus:
+        view === INBOX_LIST.DONE
+          ? sql<
+              "open" | "in_progress" | "in_review" | null
+            >`item.restore_status`
+          : sql<null>`NULL`,
       matterName: workspaces.name,
       matterColor: workspaces.color,
     })
@@ -94,11 +113,22 @@ export const readInboxPage = async (
     limit,
     cursorForItem: (item) => encodePaginationCursor([item.sortKey, item.id]),
   });
+  const { governedWorkflow } = deployedTaskFeatures();
   const people = await readHolders(tx, reader.organizationId, page.items);
   return Result.ok({
     ...page,
     items: page.items.map(({ sortKey: _, passedOnBy, ...item }) => ({
       ...item,
+      taskAction:
+        item.type === INBOX_ITEM_TYPE.TASK &&
+        item.finishable &&
+        view === INBOX_LIST.NEEDS_YOU
+          ? taskAction(
+              governedWorkflow,
+              people.owners.get(item.id),
+              reader.userId,
+            )
+          : null,
       passedOnBy:
         passedOnBy === null ? null : (people.names.get(passedOnBy) ?? null),
       askedBy: nameOf(people, people.askers.get(item.id)),
@@ -107,7 +137,28 @@ export const readInboxPage = async (
   });
 };
 
+type WorkOwner = { userId: string; status: WorkObligationStatus };
+
+/** A collaborator can read a task while only its acknowledged owner can finish it. */
+const taskAction = (
+  governed: boolean,
+  owner: WorkOwner | undefined,
+  userId: SafeId<"user">,
+): "done" | "acknowledge" | "open" => {
+  if (!governed) {
+    return "done";
+  }
+  if (owner?.userId !== userId) {
+    return "open";
+  }
+  if (owner.status === WORK_OBLIGATION_STATUS.AWAITING_ACKNOWLEDGEMENT) {
+    return "acknowledge";
+  }
+  return owner.status === WORK_OBLIGATION_STATUS.ACTIVE ? "done" : "open";
+};
+
 type Holders = {
+  owners: ReadonlyMap<string, WorkOwner>;
   /** Who has each item now and can still open it, by item. */
   holders: ReadonlyMap<string, SafeId<"user">>;
   /** Who asked, for the requests among the items. */
@@ -135,6 +186,7 @@ const readHolders = async (
   const signalIds = items
     .filter(({ type }) => type === INBOX_ITEM_TYPE.SIGNAL)
     .map((item) => brandPersistedSignalId(item.id));
+  const owners = new Map<string, WorkOwner>();
   const holders = new Map<string, SafeId<"user">>();
   const askers = new Map<string, SafeId<"user">>();
   if (taskIds.length > 0) {
@@ -163,6 +215,7 @@ const readHolders = async (
       .select({
         id: workObligations.entityId,
         userId: workObligations.ownerUserId,
+        status: workObligations.status,
       })
       .from(workObligations)
       .where(
@@ -174,6 +227,11 @@ const readHolders = async (
           ),
         ),
       );
+    for (const { id, userId, status } of owned) {
+      if (userId !== null) {
+        owners.set(id, { userId, status });
+      }
+    }
     // The one who answers for the work, or else who was put on it first.
     for (const { id, userId } of [...assigned, ...owned]) {
       if (userId !== null) {
@@ -238,6 +296,7 @@ const readHolders = async (
           )
           .where(inArray(user.id, [...userIds]));
   return {
+    owners,
     holders,
     askers,
     names: new Map(named.map(({ id, name }) => [id, name])),

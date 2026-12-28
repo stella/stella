@@ -93,11 +93,6 @@ export const UTC_LONG_DATE_FORMAT = {
   timeZone: "UTC",
 } as const satisfies Intl.DateTimeFormatOptions;
 
-/** "Monday" — a weekday named in running text. */
-export const WEEKDAY_NAME_FORMAT = {
-  weekday: "long",
-} as const satisfies Intl.DateTimeFormatOptions;
-
 const relativeTimeFormatters = new BoundedLruCache<
   string,
   Intl.RelativeTimeFormat

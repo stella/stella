@@ -29,6 +29,7 @@ describe("appendCustomSkillEntries", () => {
           publication: "published",
           userId,
           invocation: "auto",
+          icon: null,
           boundWorkspaceId: null,
           boundClientId: null,
           license: null,
@@ -66,6 +67,7 @@ describe("appendCustomSkillEntries", () => {
           publication: "published",
           userId,
           invocation: "auto",
+          icon: null,
           boundWorkspaceId: null,
           boundClientId: null,
           license: null,
@@ -81,6 +83,7 @@ describe("appendCustomSkillEntries", () => {
           publication: "published",
           userId,
           invocation: "manual",
+          icon: null,
           boundWorkspaceId: toSafeId<"workspace">(
             "0199a1b2-0000-7000-8000-0000000000aa",
           ),
@@ -123,6 +126,7 @@ describe("appendCustomSkillEntries", () => {
           publication: "published",
           userId,
           invocation: "auto",
+          icon: null,
           boundWorkspaceId: null,
           boundClientId: null,
           license: null,
@@ -155,6 +159,7 @@ describe("appendCustomSkillEntries", () => {
           publication: "published",
           userId,
           invocation: "auto",
+          icon: null,
           boundWorkspaceId: null,
           boundClientId: null,
           license: null,
@@ -171,5 +176,60 @@ describe("appendCustomSkillEntries", () => {
       installedSkillId: "skill-team",
       slug: "review",
     });
+  });
+
+  test("tells the organization's own skills from the ones stella added", () => {
+    const response: Parameters<typeof appendCustomSkillEntries>[0]["response"] =
+      [];
+    const skill = {
+      description: "Review contracts.",
+      enabled: true,
+      userId,
+      invocation: "auto",
+      icon: null,
+      boundWorkspaceId: null,
+      boundClientId: null,
+      license: null,
+      name: "Contract review",
+      scope: "team",
+    } as const;
+
+    appendCustomSkillEntries({
+      memberRole: sessionMemberRole("owner"),
+      userId,
+      curatedSlugs: new Set(),
+      organizationId,
+      response,
+      skills: [
+        {
+          ...skill,
+          id: toSafeId<"agentSkill">("skill-own"),
+          origin: "authored",
+          publication: "published",
+          slug: "own",
+        },
+        {
+          ...skill,
+          enabled: false,
+          id: toSafeId<"agentSkill">("skill-waiting"),
+          origin: "authored",
+          publication: "unpublished",
+          slug: "waiting",
+        },
+        {
+          ...skill,
+          id: toSafeId<"agentSkill">("skill-starter"),
+          origin: "default",
+          publication: "published",
+          slug: "starter",
+        },
+      ],
+    });
+
+    expect(response.map(({ ownSkill, slug }) => [slug, ownSkill])).toEqual([
+      ["own", { published: true }],
+      ["waiting", { published: false }],
+      ["starter", null],
+    ]);
   });
 });

@@ -1,4 +1,8 @@
-import type { SnapshotEditor, SnapshotRecord } from "./editor-snapshot";
+import type {
+  SnapshotEditor,
+  SnapshotRecord,
+  UnwrittenText,
+} from "./editor-snapshot";
 
 /** A record nothing asks: the test looks at the checkpoints alone. */
 export const UNWATCHED: SnapshotRecord = {
@@ -6,6 +10,10 @@ export const UNWATCHED: SnapshotRecord = {
   markStored: () => undefined,
   markUnsaved: () => undefined,
 };
+
+/** For an editor that writes its document every time. */
+export const neverUnwritten = async (): Promise<UnwrittenText> =>
+  await Promise.reject(new Error("The document was written"));
 
 /** An editor holding changes it writes, and has written, once `save` answers. */
 export const changedEditor = (save: SnapshotEditor["save"]): SnapshotEditor => {

@@ -91,7 +91,7 @@ jobs:
         id: removal-pr
         if: steps.decision.outputs.outcome == 'write'
         timeout-minutes: 3
-        uses: stella/.github/.github/actions/signed-commit@3696140ee165bd795c038c15e48d33806a8856ac
+        uses: stella/.github/.github/actions/signed-commit@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           token: ${{ steps.app-token.outputs.token }}
           mode: refresh-pr

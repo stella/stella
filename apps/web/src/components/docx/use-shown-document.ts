@@ -1,4 +1,10 @@
-import { useKeyedState, useLatestCallback } from "@stll/ui/effects";
+import { useRef, useState } from "react";
+
+import {
+  useKeyedState,
+  useLatestCallback,
+  useLayoutSyncEffect,
+} from "@stll/ui/effects";
 
 import type {
   DocxDocumentLoad,
@@ -47,5 +53,41 @@ export const useShownDocument = ({
     noteEditorError: useLatestCallback(() => {
       setDocumentLoad((load) => (load === "loading" ? "unreadable" : load));
     }),
+  };
+};
+
+/**
+ * A replacement keeps the outgoing document scrollable while it parses.
+ * Capture its last position when the editor accepts the new document.
+ * Feeding later scroll events back as an opening position can interrupt
+ * the first animation to a citation.
+ */
+export const useOpeningScrollTop = (
+  savedScrollTop: number | undefined,
+  onScrollTopChange?: (top: number) => void,
+) => {
+  // The host can move this same mounted editor into full view, where the
+  // inspector no longer owns either the opening position or scroll reports.
+  const bound = onScrollTopChange !== undefined;
+  // Moving the live editor between panes is not a new document load.
+  const [initialScrollTop, setInitialScrollTop] = useState(savedScrollTop);
+  const lastScroll = useRef<number | null>(null);
+  useLayoutSyncEffect(() => {
+    if (!bound) {
+      lastScroll.current = null;
+    }
+  }, [bound]);
+  const noteScroll = (top: number) => {
+    lastScroll.current = top;
+    onScrollTopChange?.(top);
+  };
+  const noteDocumentLoaded = () => {
+    setInitialScrollTop(lastScroll.current ?? savedScrollTop);
+    lastScroll.current = null;
+  };
+  return {
+    initialScrollTop,
+    noteDocumentLoaded,
+    onScrollTopChange: onScrollTopChange === undefined ? undefined : noteScroll,
   };
 };

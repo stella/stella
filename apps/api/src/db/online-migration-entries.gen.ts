@@ -1,6 +1,7 @@
 export { default as constraints_account_audit_constraint } from "./online-migration-entries/constraints-account-audit-constraint";
 export { default as constraints_agent_skill_binding_constraints } from "./online-migration-entries/constraints-agent-skill-binding-constraints";
 export { default as constraints_agent_skill_grants } from "./online-migration-entries/constraints-agent-skill-grants";
+export { default as constraints_agent_skill_icon } from "./online-migration-entries/constraints-agent-skill-icon";
 export { default as constraints_agent_skill_publication } from "./online-migration-entries/constraints-agent-skill-publication";
 export { default as constraints_billing_activity_hour_cap_constraints } from "./online-migration-entries/constraints-billing-activity-hour-cap-constraints";
 export { default as constraints_billing_drafts_constraints } from "./online-migration-entries/constraints-billing-drafts-constraints";
@@ -102,8 +103,10 @@ export { default as constraints_sharepoint_file_link_push_constraints } from "./
 export { default as constraints_sharepoint_file_link_sync_constraints } from "./online-migration-entries/constraints-sharepoint-file-link-sync-constraints";
 export { default as constraints_sharepoint_file_write_policy_constraints } from "./online-migration-entries/constraints-sharepoint-file-write-policy-constraints";
 export { default as constraints_sharepoint_push_attempt_create_constraints } from "./online-migration-entries/constraints-sharepoint-push-attempt-create-constraints";
+export { default as constraints_signal_events } from "./online-migration-entries/constraints-signal-events";
 export { default as constraints_skill_law_proposals } from "./online-migration-entries/constraints-skill-law-proposals";
 export { default as constraints_skill_law_signals } from "./online-migration-entries/constraints-skill-law-signals";
+export { default as constraints_sso_pending_member_route } from "./online-migration-entries/constraints-sso-pending-member-route";
 export { default as constraints_system_audit_changed_ids_constraints } from "./online-migration-entries/constraints-system-audit-changed-ids-constraints";
 export { default as constraints_thread_comments } from "./online-migration-entries/constraints-thread-comments";
 export { default as constraints_time_entry_submitted_constraints } from "./online-migration-entries/constraints-time-entry-submitted-constraints";
@@ -205,13 +208,17 @@ export { default as indexes_corpus_projection_unserved_gauge } from "./online-mi
 export { default as indexes_corpus_projection_withdrawn_census } from "./online-migration-entries/indexes-corpus-projection-withdrawn-census";
 export { default as indexes_correspondence_attachments_ws_entity_idx } from "./online-migration-entries/indexes-correspondence-attachments-ws-entity-idx";
 export { default as indexes_correspondence_ws_source_entity_uidx } from "./online-migration-entries/indexes-correspondence-ws-source-entity-uidx";
+export { default as indexes_desktop_edit_handoffs_created_by_idx } from "./online-migration-entries/indexes-desktop-edit-handoffs-created-by-idx";
+export { default as indexes_desktop_edit_sessions_created_by_idx } from "./online-migration-entries/indexes-desktop-edit-sessions-created-by-idx";
 export { default as indexes_document_open_outstanding_indexes } from "./online-migration-entries/indexes-document-open-outstanding-indexes";
 export { default as indexes_docx_suggestion_drafts } from "./online-migration-entries/indexes-docx-suggestion-drafts";
 export { default as indexes_entity_versions_entity_number_uidx } from "./online-migration-entries/indexes-entity-versions-entity-number-uidx";
 export { default as indexes_entity_versions_id_entity_ws_uidx } from "./online-migration-entries/indexes-entity-versions-id-entity-ws-uidx";
 export { default as indexes_fallback_decision_indexes } from "./online-migration-entries/indexes-fallback-decision-indexes";
 export { default as indexes_fields_workspace_file_sha256_idx } from "./online-migration-entries/indexes-fields-workspace-file-sha256-idx";
+export { default as indexes_file_chat_threads_user_idx } from "./online-migration-entries/indexes-file-chat-threads-user-idx";
 export { default as indexes_file_comparison_uploads_org_user_idx } from "./online-migration-entries/indexes-file-comparison-uploads-org-user-idx";
+export { default as indexes_folio_collab_rooms_seed_claimed_by_idx } from "./online-migration-entries/indexes-folio-collab-rooms-seed-claimed-by-idx";
 export { default as indexes_folio_collab_rooms_workspace_source_version_idx } from "./online-migration-entries/indexes-folio-collab-rooms-workspace-source-version-idx";
 export { default as indexes_import_provenance_unique_indexes } from "./online-migration-entries/indexes-import-provenance-unique-indexes";
 export { default as indexes_invoice_amount_credits } from "./online-migration-entries/indexes-invoice-amount-credits";
@@ -223,6 +230,7 @@ export { default as indexes_invoices_id_workspace_unique } from "./online-migrat
 export { default as indexes_invoices_org_client_created_idx } from "./online-migration-entries/indexes-invoices-org-client-created-idx";
 export { default as indexes_invoices_original_credit_idx } from "./online-migration-entries/indexes-invoices-original-credit-idx";
 export { default as indexes_invoices_ws_original_idx } from "./online-migration-entries/indexes-invoices-ws-original-idx";
+export { default as indexes_legal_holds_released_org_idx } from "./online-migration-entries/indexes-legal-holds-released-org-idx";
 export { default as indexes_legal_list_claims_asserted_on_pending_idx } from "./online-migration-entries/indexes-legal-list-claims-asserted-on-pending-idx";
 export { default as indexes_legal_list_generation_runs_stella_active_idx } from "./online-migration-entries/indexes-legal-list-generation-runs-stella-active-idx";
 export { default as indexes_legal_list_verification_runs_list_document_idx } from "./online-migration-entries/indexes-legal-list-verification-runs-list-document-idx";
@@ -246,6 +254,8 @@ export { default as indexes_number_series_allocations_invoice_idx } from "./onli
 export { default as indexes_organization_file_objects_active_reconcile_idx } from "./online-migration-entries/indexes-organization-file-objects-active-reconcile-idx";
 export { default as indexes_organization_file_objects_org_active_reconcile_idx } from "./online-migration-entries/indexes-organization-file-objects-org-active-reconcile-idx";
 export { default as indexes_organization_settings_memory_extraction_queue_idx } from "./online-migration-entries/indexes-organization-settings-memory-extraction-queue-idx";
+export { default as indexes_pdf_signing_sessions_created_by_idx } from "./online-migration-entries/indexes-pdf-signing-sessions-created-by-idx";
+export { default as indexes_pending_uploads_user_idx } from "./online-migration-entries/indexes-pending-uploads-user-idx";
 export { default as indexes_playbook_definitions_org_starter_id_uidx } from "./online-migration-entries/indexes-playbook-definitions-org-starter-id-uidx";
 export { default as indexes_rate_card_owner_indexes } from "./online-migration-entries/indexes-rate-card-owner-indexes";
 export { default as indexes_rate_entries_table_role_from_idx } from "./online-migration-entries/indexes-rate-entries-table-role-from-idx";
@@ -282,6 +292,7 @@ export { default as maintenance_space_reclaim } from "./online-migration-entries
 export { default as repairs_account_audit_constraint_validation } from "./online-migration-entries/repairs-account-audit-constraint-validation";
 export { default as repairs_agent_skill_binding_constraint_validations } from "./online-migration-entries/repairs-agent-skill-binding-constraint-validations";
 export { default as repairs_agent_skill_grants } from "./online-migration-entries/repairs-agent-skill-grants";
+export { default as repairs_agent_skill_icon } from "./online-migration-entries/repairs-agent-skill-icon";
 export { default as repairs_agent_skill_publication } from "./online-migration-entries/repairs-agent-skill-publication";
 export { default as repairs_better_auth_oauth_resource_repair } from "./online-migration-entries/repairs-better-auth-oauth-resource-repair";
 export { default as repairs_billing_activity_hour_cap_constraint_validations } from "./online-migration-entries/repairs-billing-activity-hour-cap-constraint-validations";
@@ -413,8 +424,10 @@ export { default as repairs_sharepoint_file_link_push_constraint_validation } fr
 export { default as repairs_sharepoint_file_link_sync_constraint_validation } from "./online-migration-entries/repairs-sharepoint-file-link-sync-constraint-validation";
 export { default as repairs_sharepoint_file_write_policy_constraint_validation } from "./online-migration-entries/repairs-sharepoint-file-write-policy-constraint-validation";
 export { default as repairs_sharepoint_push_attempt_create_constraint_validation } from "./online-migration-entries/repairs-sharepoint-push-attempt-create-constraint-validation";
+export { default as repairs_signal_events } from "./online-migration-entries/repairs-signal-events";
 export { default as repairs_skill_law_proposals } from "./online-migration-entries/repairs-skill-law-proposals";
 export { default as repairs_skill_law_signals } from "./online-migration-entries/repairs-skill-law-signals";
+export { default as repairs_sso_pending_member_route } from "./online-migration-entries/repairs-sso-pending-member-route";
 export { default as repairs_system_audit_changed_ids_constraint_validation } from "./online-migration-entries/repairs-system-audit-changed-ids-constraint-validation";
 export { default as repairs_thread_comments } from "./online-migration-entries/repairs-thread-comments";
 export { default as repairs_time_entry_submitted_constraint_validation } from "./online-migration-entries/repairs-time-entry-submitted-constraint-validation";

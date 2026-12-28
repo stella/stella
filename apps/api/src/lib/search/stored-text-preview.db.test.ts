@@ -117,6 +117,8 @@ const previewOf = async ({
       executeRowsScopedDb(transactionScopedDb(db)),
       {
         provider,
+        readDecision: async (statement) =>
+          (await db.execute<Record<string, unknown>>(statement)).rows,
         readCaseLawText: async () =>
           provider === "pg-fts"
             ? panic("The projection's preview read the stored text")
@@ -452,6 +454,8 @@ describe("a decision whose text is not shown previews no text", () => {
         executeRowsScopedDb(transactionScopedDb(db)),
         {
           provider: "corpus-index",
+          readDecision: async (statement) =>
+            (await db.execute<Record<string, unknown>>(statement)).rows,
           readCaseLawText: async (source) =>
             await readCaseLawDecisionText(source, {
               storageMode: "canonical",

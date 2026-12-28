@@ -31,7 +31,7 @@ const { QueryClient, QueryClientProvider } =
 const { cleanup, render, waitFor, fireEvent, act, within } =
   await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
-const { IntlProvider } = await import("use-intl");
+const { createTranslator, IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
@@ -121,6 +121,7 @@ const invoice = {
   deductibleAdvances: { type: "complete", rows: [] },
   deductedBy: { type: "complete", rows: [] },
   removal: { type: "correct-only" },
+  workOnRemoval: { type: "freed" },
   sentAt: "2026-01-15T10:00:00.000Z",
   paidAt: null,
   finalizedAt: "2026-01-15T10:00:00.000Z",
@@ -403,28 +404,30 @@ const mountInvoice = async (
     isServer: false,
   });
   await appRouter.load();
-  const view = render(
-    <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider
-            user={{
-              activeOrganizationId: invoice.organizationId,
-              email: "member@example.test",
-              id: "member-1",
-              image: null,
-              name: "Member",
-              preferredName: null,
-              timezoneId: "UTC",
-              wordEditShortcut: null,
-            }}
-          >
-            <router.RouterProvider router={appRouter} />
-          </AuthenticatedUserProvider>
-        </FormattingProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
-  );
+  const renderInvoice = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <AuthenticatedUserProvider
+              user={{
+                activeOrganizationId: invoice.organizationId,
+                email: "member@example.test",
+                id: "member-1",
+                image: null,
+                name: "Member",
+                preferredName: null,
+                timezoneId: "UTC",
+                wordEditShortcut: null,
+              }}
+            >
+              <router.RouterProvider router={appRouter} />
+            </AuthenticatedUserProvider>
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+  const view = await act(async () => renderInvoice());
   return { client, view, history: appRouter.history };
 };
 
@@ -464,6 +467,67 @@ const draftInvoice = {
   sentAt: null,
   finalizedAt: null,
 } satisfies Invoice;
+
+test.each([true, false])(
+  "a draft credit separates the original's balance from its potential excess (preview available %s)",
+  async (available) => {
+    const { formatCurrencyAmount } =
+      await import("@/components/billing/format-currency");
+    const id = toSafeId<"invoice">("019a0000-0000-7000-8000-000000000009");
+    const { client, view } = await mountInvoice("external", true, true, [], {
+      ...draftInvoice,
+      documentType: "credit_note",
+      originalInvoiceId: id,
+      totalAmount: cents(-3000),
+      netAmount: cents(-3000),
+      totals: {
+        ...draftInvoice.totals,
+        netAmountMinor: cents(-3000),
+        grossAmountMinor: cents(-3000),
+      },
+      outstandingAmount: cents(3000),
+      refundLimit: cents(0),
+      originalInvoice: {
+        id,
+        invoiceNumber: "INV-2025-012",
+        status: "sent",
+        creditPreview: available
+          ? {
+              current: {
+                outstandingAmount: cents(2500),
+                excessAmount: cents(0),
+              },
+              projected: {
+                outstandingAmount: cents(0),
+                excessAmount: cents(500),
+              },
+            }
+          : null,
+      },
+    });
+    const t = createTranslator({
+      locale: "en",
+      messages,
+      namespace: "billing.invoices",
+    });
+    const expected = available
+      ? t("creditPreview", {
+          current: t("payments.outstandingAmount", {
+            amount: formatCurrencyAmount(2500, invoice.currency),
+          }),
+          projected: t("creditExcess", {
+            amount: formatCurrencyAmount(500, invoice.currency),
+          }),
+        })
+      : t("creditPreviewUnavailable");
+    expect(
+      await view.findByText(expected, { normalizer: (value) => value }),
+    ).toBeDefined();
+    expect(view.queryByText(t("payments.refundDue"))).toBeNull();
+    view.unmount();
+    client.clear();
+  },
+);
 
 const openEditForm = async () => {
   const mounted = await mountInvoice("member", true, true, [], draftInvoice);
@@ -1509,6 +1573,87 @@ test.each([
       }
     } finally {
       page.close();
+    }
+  },
+);
+
+test.each([
+  {
+    asks: "deleting a draft",
+    from: "draft",
+    action: messages.billing.invoices.removal.deleteInvoice,
+    removal: { type: "deletable-draft" },
+  },
+  {
+    asks: "deleting an issued invoice",
+    from: "finalized",
+    action: messages.billing.invoices.removal.deleteInvoice,
+    removal: {
+      type: "deletable-unsent",
+      invoiceNumber: "2026-002",
+      numberRelease: "next_reuses",
+    },
+  },
+  {
+    asks: "voiding",
+    from: "finalized",
+    action: messages.billing.invoices.voidInvoice,
+    removal: { type: "correct-only" },
+  },
+] satisfies readonly {
+  asks: string;
+  from: InvoiceStatus;
+  action: string;
+  removal: Invoice["removal"];
+}[])(
+  "$asks says where the billed work goes",
+  async ({ from, action, removal }) => {
+    const {
+      workFreed: freed,
+      workFreedWhenCredited,
+      workFreedWhenReissued,
+      workPartlyFreed,
+      workStaysBilled,
+    } = messages.billing.invoices.removal;
+    const original = { invoiceId: FOLLOW_UP_ID, invoiceNumber: "2026-001" };
+    const outcomes = [
+      { work: { type: "freed" }, says: freed },
+      {
+        work: {
+          type: "freed_when_credited",
+          creditNoteId: "019a0000-0000-7000-8000-000000000009",
+          ...original,
+        },
+        says: workFreedWhenCredited.replace("{number}", "2026-001"),
+      },
+      {
+        work: { type: "freed_when_reissued", ...original },
+        says: workFreedWhenReissued.replaceAll("{number}", "2026-001"),
+      },
+      {
+        work: { type: "partly_freed", ...original },
+        says: workPartlyFreed.replace("{number}", "2026-001"),
+      },
+      {
+        work: { type: "stays_billed", ...original },
+        says: workStaysBilled.replace("{number}", "2026-001"),
+      },
+    ] satisfies { work: Invoice["workOnRemoval"]; says: string }[];
+    for (const { work, says } of outcomes) {
+      const page = await mountStatusActions(from, {
+        shown: { removal, workOnRemoval: work },
+      });
+      try {
+        await page.choose(action);
+        expect(await page.view.findByText(says)).toBeDefined();
+        for (const other of outcomes) {
+          if (other.says !== says) {
+            expect(page.view.queryByText(other.says)).toBeNull();
+          }
+        }
+      } finally {
+        page.close();
+      }
     }
   },
 );

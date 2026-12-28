@@ -7,7 +7,6 @@ export const GUIDE_PROGRESS_TOUR_IDS = [
   "chat-power",
   "documents",
   "playbooks",
-  "workflows",
   "tabular-review",
 ] as const;
 

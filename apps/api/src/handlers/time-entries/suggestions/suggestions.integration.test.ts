@@ -1,6 +1,7 @@
 import {
   afterAll,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   setDefaultTimeout,
@@ -41,10 +42,11 @@ import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-conte
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
-  getRlsFixture,
-  releaseRlsFixture,
-} from "@/api/tests/security/rls-fixture";
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import splitEntry from "../split";
@@ -66,15 +68,7 @@ const DAY = Temporal.Now.plainDateISO("UTC").subtract({ days: 1 }).toString();
 const TIMEZONE = "UTC";
 const at = (time: string) => new Date(`${DAY}T${time}Z`);
 
-const threadId = createSafeId<"chatThread">();
-const messageIds = [
-  createSafeId<"chatMessage">(),
-  createSafeId<"chatMessage">(),
-  createSafeId<"chatMessage">(),
-];
-const auditIds: SafeId<"auditLog">[] = [];
-const rateTableId = createSafeId<"rateTable">();
-const rateEntryId = createSafeId<"rateEntry">();
+let threadId: SafeId<"chatThread">;
 
 type SeedAuditRowOptions = {
   userId: SafeId<"user">;
@@ -129,33 +123,39 @@ const seedAuditRow = async ({
     .update(auditLogs)
     .set({ createdAt })
     .where(eq(auditLogs.id, row.id));
-  auditIds.push(row.id);
 };
 
 beforeAll(async () => {
-  const fixture = await getRlsFixture();
-  testDb = fixture.testDb;
-  ids = fixture.ids;
+  testDb = await getTestDb();
+});
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+// Every test owns its organization, people and activity, so what one accepts,
+// dismisses or adds never changes what another is suggested.
+beforeEach(async () => {
+  ids = createTestIds();
+  threadId = createSafeId<"chatThread">();
+  await setupRlsTestData(testDb, ids);
 
   await testDb
     .update(authUser)
     .set({ emailVerified: true })
     .where(inArray(authUser.id, [ids.userA1, ids.userA2]));
-  await testDb
-    .insert(featureEnrolments)
-    .values([
-      {
-        organizationId: ids.orgA,
-        userId: ids.userA1,
-        featureId: "time-billing",
-      },
-      {
-        organizationId: ids.orgA,
-        userId: ids.userA2,
-        featureId: "time-billing",
-      },
-    ])
-    .onConflictDoNothing();
+  await testDb.insert(featureEnrolments).values([
+    {
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      featureId: "time-billing",
+    },
+    {
+      organizationId: ids.orgA,
+      userId: ids.userA2,
+      featureId: "time-billing",
+    },
+  ]);
 
   await testDb.insert(chatThreads).values({
     id: threadId,
@@ -170,7 +170,7 @@ beforeAll(async () => {
     });
   await testDb.insert(chatMessages).values([
     {
-      id: messageIds[0],
+      id: createSafeId<"chatMessage">(),
       threadId,
       workspaceId: ids.wsA1,
       userId: ids.userA1,
@@ -179,7 +179,7 @@ beforeAll(async () => {
       createdAt: at("09:00:00"),
     },
     {
-      id: messageIds[1],
+      id: createSafeId<"chatMessage">(),
       threadId,
       workspaceId: ids.wsA1,
       userId: ids.userA1,
@@ -188,7 +188,7 @@ beforeAll(async () => {
       createdAt: at("09:08:00"),
     },
     {
-      id: messageIds[2],
+      id: createSafeId<"chatMessage">(),
       threadId,
       workspaceId: ids.wsA1,
       userId: ids.userA1,
@@ -220,23 +220,6 @@ beforeAll(async () => {
     resourceId: ids.entityA1,
     createdAt: at("12:00:00"),
   });
-});
-
-afterAll(async () => {
-  try {
-    await testDb
-      .delete(timeEntrySuggestions)
-      .where(eq(timeEntrySuggestions.userId, ids.userA1));
-    await testDb.delete(timeEntries).where(eq(timeEntries.source, "suggested"));
-    await testDb.delete(rateTables).where(eq(rateTables.id, rateTableId));
-    await testDb.delete(auditLogs).where(inArray(auditLogs.id, auditIds));
-    await testDb
-      .delete(chatMessages)
-      .where(inArray(chatMessages.id, messageIds));
-    await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
-  } finally {
-    await releaseRlsFixture();
-  }
 });
 
 const baseContext = (userId: SafeId<"user">) => ({
@@ -348,6 +331,7 @@ describe("time entry suggestions integration", () => {
   });
 
   test("accepting records a suggested entry once, then the fingerprint is spent", async () => {
+    const rateTableId = createSafeId<"rateTable">();
     await testDb.insert(rateTables).values({
       id: rateTableId,
       organizationId: ids.orgA,
@@ -357,7 +341,7 @@ describe("time entry suggestions integration", () => {
       isDefault: true,
     });
     await testDb.insert(rateEntries).values({
-      id: rateEntryId,
+      id: createSafeId<"rateEntry">(),
       workspaceId: ids.wsA1,
       rateTableId,
       userId: ids.userA1,
@@ -425,7 +409,6 @@ describe("time entry suggestions integration", () => {
     expect(stored?.evidence).toEqual(first.evidence);
 
     const extensionId = createSafeId<"chatMessage">();
-    messageIds.push(extensionId);
     await testDb.insert(chatMessages).values({
       id: extensionId,
       threadId,
@@ -539,7 +522,6 @@ describe("time entry suggestions integration", () => {
     ).toBe(0);
 
     const extensionId = createSafeId<"chatMessage">();
-    messageIds.push(extensionId);
     await testDb.insert(chatMessages).values({
       id: extensionId,
       threadId,
@@ -622,26 +604,13 @@ describe("time entry suggestions integration", () => {
         evidence: null,
       },
     ]);
-    try {
-      const relisted = await listFor(ids.userA1);
-      if (!isListResponse(relisted)) {
-        throw new Error(
-          `unexpected list response: ${JSON.stringify(relisted)}`,
-        );
-      }
-      const pending = relisted.items.map((item) => item.fingerprint);
-      expect(pending).not.toContain(withoutSignals);
-      expect(pending).not.toContain(withoutEvidence);
-    } finally {
-      await testDb
-        .delete(timeEntrySuggestions)
-        .where(
-          inArray(timeEntrySuggestions.fingerprint, [
-            withoutSignals,
-            withoutEvidence,
-          ]),
-        );
+    const relisted = await listFor(ids.userA1);
+    if (!isListResponse(relisted)) {
+      throw new Error(`unexpected list response: ${JSON.stringify(relisted)}`);
     }
+    const pending = relisted.items.map((item) => item.fingerprint);
+    expect(pending).not.toContain(withoutSignals);
+    expect(pending).not.toContain(withoutEvidence);
   });
 
   const insertRecordedTime = async (
@@ -654,9 +623,8 @@ describe("time entry suggestions integration", () => {
       | "timerStoppedAt"
     >,
   ) => {
-    const id = brandPersistedTimeEntryId(createSafeId<"timeEntry">());
     await testDb.insert(timeEntries).values({
-      id,
+      id: brandPersistedTimeEntryId(createSafeId<"timeEntry">()),
       organizationId: ids.orgA,
       workspaceId: ids.wsA1,
       userId: ids.userA1,
@@ -669,7 +637,6 @@ describe("time entry suggestions integration", () => {
       status: "draft",
       ...values,
     });
-    return id;
   };
 
   test("a previous day's timer that runs past midnight covers this day's activity", async () => {
@@ -681,44 +648,34 @@ describe("time entry suggestions integration", () => {
     const previousDay = Temporal.PlainDate.from(DAY)
       .subtract({ days: 1 })
       .toString();
-    const timerId = await insertRecordedTime({
+    await insertRecordedTime({
       dateWorked: previousDay,
       durationMinutes: 24 * 60,
       source: "timer",
       timerStartedAt: new Date(`${previousDay}T23:30:00Z`),
       timerStoppedAt: at("23:30:00"),
     });
-    try {
-      const after = await listFor(ids.userA1);
-      if (!isListResponse(after)) {
-        throw new Error(`unexpected list response: ${JSON.stringify(after)}`);
-      }
-      expect(after.items).toEqual([]);
-    } finally {
-      await testDb.delete(timeEntries).where(eq(timeEntries.id, timerId));
+    const after = await listFor(ids.userA1);
+    if (!isListResponse(after)) {
+      throw new Error(`unexpected list response: ${JSON.stringify(after)}`);
     }
+    expect(after.items).toEqual([]);
   });
 
   test("an accepted suggestion's minutes never mark other activity as covered", async () => {
-    const acceptedId = await insertRecordedTime({
+    await insertRecordedTime({
       dateWorked: DAY,
       durationMinutes: 600,
       source: "suggested",
       timerStartedAt: null,
       timerStoppedAt: null,
     });
-    try {
-      const listed = await listFor(ids.userA1);
-      if (!isListResponse(listed)) {
-        throw new Error(`unexpected list response: ${JSON.stringify(listed)}`);
-      }
-      expect(listed.items.length).toBeGreaterThan(0);
-      expect(listed.items.map((item) => item.alreadyCovered)).not.toContain(
-        true,
-      );
-    } finally {
-      await testDb.delete(timeEntries).where(eq(timeEntries.id, acceptedId));
+    const listed = await listFor(ids.userA1);
+    if (!isListResponse(listed)) {
+      throw new Error(`unexpected list response: ${JSON.stringify(listed)}`);
     }
+    expect(listed.items.length).toBeGreaterThan(0);
+    expect(listed.items.map((item) => item.alreadyCovered)).not.toContain(true);
   });
 
   test("decisions are invisible to other members of the matter", async () => {
@@ -743,7 +700,6 @@ describe("time entry suggestions integration", () => {
     const laterId = createSafeId<"chatMessage">();
     const nextDayId = createSafeId<"chatMessage">();
     const unrelatedCurrentDayId = createSafeId<"chatMessage">();
-    messageIds.push(lateId, laterId, nextDayId, unrelatedCurrentDayId);
     const atWorkDay = (time: string) => new Date(`${workDay}T${time}Z`);
     const message = (
       id: SafeId<"chatMessage">,
@@ -774,56 +730,42 @@ describe("time entry suggestions integration", () => {
           "unrelated current-day activity",
         ),
       ]);
-    try {
-      const listed = await listFor(ids.userA1, workDay);
-      if (!isListResponse(listed)) {
-        throw new Error(`unexpected list response: ${JSON.stringify(listed)}`);
-      }
-      const late = listed.items.find((item) =>
-        JSON.stringify(item.evidence).includes(laterId),
-      );
-      if (!late) {
-        throw new Error("expected the late suggestion");
-      }
-      expect(
-        await decide(
-          late.fingerprint,
-          {
-            type: "accept",
-            durationMinutes: late.durationMinutes,
-            narrative: "late work",
-          },
-          workDay,
-        ),
-      ).toMatchObject({ status: "accepted" });
-
-      await testDb
-        .insert(chatMessages)
-        .values(message(nextDayId, new Date(`${nextDay}T00:01:00Z`), "early"));
-      const nextListed = await listFor(ids.userA1, nextDay);
-      if (!isListResponse(nextListed)) {
-        throw new Error(
-          `unexpected list response: ${JSON.stringify(nextListed)}`,
-        );
-      }
-      // 00:01 to 00:06, of which the minute to 00:02 was billed yesterday.
-      expect(
-        nextListed.items.find((item) =>
-          JSON.stringify(item.evidence).includes(nextDayId),
-        ),
-      ).toMatchObject({ engagedMinutes: 4 });
-    } finally {
-      // The decision and its entry go with the suite's own cleanup.
-      await testDb
-        .delete(chatMessages)
-        .where(
-          inArray(chatMessages.id, [
-            lateId,
-            laterId,
-            nextDayId,
-            unrelatedCurrentDayId,
-          ]),
-        );
+    const listed = await listFor(ids.userA1, workDay);
+    if (!isListResponse(listed)) {
+      throw new Error(`unexpected list response: ${JSON.stringify(listed)}`);
     }
+    const late = listed.items.find((item) =>
+      JSON.stringify(item.evidence).includes(laterId),
+    );
+    if (!late) {
+      throw new Error("expected the late suggestion");
+    }
+    expect(
+      await decide(
+        late.fingerprint,
+        {
+          type: "accept",
+          durationMinutes: late.durationMinutes,
+          narrative: "late work",
+        },
+        workDay,
+      ),
+    ).toMatchObject({ status: "accepted" });
+
+    await testDb
+      .insert(chatMessages)
+      .values(message(nextDayId, new Date(`${nextDay}T00:01:00Z`), "early"));
+    const nextListed = await listFor(ids.userA1, nextDay);
+    if (!isListResponse(nextListed)) {
+      throw new Error(
+        `unexpected list response: ${JSON.stringify(nextListed)}`,
+      );
+    }
+    // 00:01 to 00:06, of which the minute to 00:02 was billed yesterday.
+    expect(
+      nextListed.items.find((item) =>
+        JSON.stringify(item.evidence).includes(nextDayId),
+      ),
+    ).toMatchObject({ engagedMinutes: 4 });
   });
 });

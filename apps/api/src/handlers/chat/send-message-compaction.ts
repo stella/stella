@@ -33,6 +33,7 @@ import { markChatThreadCompactionDue } from "@/api/lib/chat/thread-compaction";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 type ChatCompactionModelProps = {
   /** Effective chat model override for this turn; see `resolveEffectiveChatModelSelection`. */
@@ -132,7 +133,7 @@ export const compactMessagesForContext = async ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId,
+      workspaceId: workspaceId ?? noMatter("unscoped_chat"),
     },
     feature: "chat.context_compaction",
     modelTask: "chat",

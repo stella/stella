@@ -18,6 +18,7 @@ import {
 } from "../helpers/api";
 import { findFileFieldForProperty, readEntity } from "../helpers/docx";
 import { buildLetterheadDocx } from "../helpers/letterhead";
+import { readOrganizationSession } from "../helpers/member-test";
 import { readOrganizations } from "../helpers/organization";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer } from "../helpers/people";
@@ -329,7 +330,10 @@ test(
     // 4. Removing the letterhead leaves the letter already written as it is.
     await openDocumentDesign();
     await letterhead
-      .getByRole("button", { name: "Remove", exact: true })
+      .getByRole("button", { name: "Actions", exact: true })
+      .click(ready);
+    await page
+      .getByRole("menuitem", { name: "Remove", exact: true })
       .click(ready);
     const question = page.getByRole("alertdialog", {
       name: "Are you sure?",
@@ -365,14 +369,16 @@ test(
     await page
       .getByRole("textbox", { name: "Item type", exact: true })
       .fill("organization settings", ready);
-    // One person's changes to one item, one after another, stand as one row.
-    const settingsChanges = page.getByRole("button", { name: /\d+ times/u });
-    await expect(settingsChanges).toHaveCount(1, ready);
-    // An entry of another kind in between starts a new row, so every row of
-    // changes is opened.
-    const changeRows = page.getByRole("button", {
-      name: /^Changed the organization settings/u,
-    });
+    // The colleague's invitation and membership have their own activity row.
+    const { user: owner } = await readOrganizationSession(request);
+    const changeRows = page
+      .getByRole("button", { name: /^Changed the organization settings/u })
+      .filter({ hasText: owner.name });
+    await expect(changeRows.filter({ hasText: /\d+ times/u })).toHaveCount(
+      1,
+      ready,
+    );
+    // An intervening action starts another row for the same owner.
     for (const row of await changeRows.all()) {
       await row.click(ready);
       await expect(row).toHaveAttribute("aria-expanded", "true", ready);

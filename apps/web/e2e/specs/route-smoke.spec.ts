@@ -755,12 +755,6 @@ const declareRemainingStandaloneTests = () => {
           loaded,
           `${sample.locale} ${sample.route} ${landmark}`,
         ).not.toBeNull();
-        // The inbox's body is drawn from the layout this browser keeps, which
-        // the server's paint cannot read: it is absent there, never elsewhere.
-        if (sample.route === "/inbox" && landmark === "body") {
-          expect(sample.server[landmark]).toBeNull();
-          continue;
-        }
         expect
           .soft(
             sample.server[landmark],

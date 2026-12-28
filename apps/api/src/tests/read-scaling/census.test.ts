@@ -19,6 +19,7 @@ import {
 } from "../../../../../scripts/ledger-membership.ts";
 import { accountExportDownloadScalingScenario } from "./account-exports";
 import apiLedger from "./api-scaling-ledger.json";
+import { approvalQueueCountScalingScenario } from "./approval-queue-count";
 import { asicPreviewScalingScenario } from "./asic-preview";
 import { businessRegistryFilingsScalingScenario } from "./business-registry-filings";
 import { cadesPreviewScalingScenario } from "./cades-preview";
@@ -73,6 +74,7 @@ import {
 } from "./document-annotations";
 import { eInvoicePreviewScalingScenario } from "./e-invoice";
 import { emailReadingScalingScenario } from "./email-reading";
+import { emailSkillsScalingScenario } from "./email-skills";
 import { fileContentScalingScenario } from "./file-content";
 import { fileDeliveryScalingScenario } from "./file-delivery";
 import { filePartListScalingScenario } from "./file-part-list";
@@ -142,6 +144,8 @@ import {
 import {
   skillBuildReadScalingScenario,
   skillCitationCheckScalingScenario,
+  skillCitationDecisionScalingScenario,
+  skillCitationReviewScalingScenario,
 } from "./skill-builds";
 import { skillExportScalingScenarios } from "./skill-export";
 import { skillMonitorScalingScenarios } from "./skill-monitor";
@@ -170,6 +174,12 @@ import {
 import { timeEntryReportScalingScenario } from "./time-entry-report";
 import { suggestionRangeScalingScenario } from "./time-suggestion-range";
 import {
+  unsavedCopyDeleteScalingScenario,
+  unsavedCopyDownloadScalingScenario,
+  unsavedCopyKeepScalingScenario,
+  unsavedCopyListScalingScenario,
+} from "./unsaved-copies";
+import {
   verificationChronologyScalingScenarios,
   verificationGraphScalingScenarios,
 } from "./verification-graph";
@@ -186,6 +196,8 @@ const measuredApiScenarios = [
   skillBlindTestListScalingScenario,
   skillBuildReadScalingScenario,
   skillCitationCheckScalingScenario,
+  skillCitationReviewScalingScenario,
+  skillCitationDecisionScalingScenario,
   ...dataExportReadScalingScenarios,
   ...skillExportScalingScenarios,
   ...skillMonitorScalingScenarios,
@@ -248,6 +260,7 @@ const measuredApiScenarios = [
   ...dictationVocabularyScalingScenarios,
   suggestionRangeScalingScenario,
   timeEntryReportScalingScenario,
+  approvalQueueCountScalingScenario,
   mobileClientMetadataScalingScenario,
   memberRoleScalingScenario,
   outlookClientMetadataScalingScenario,
@@ -255,6 +268,10 @@ const measuredApiScenarios = [
   ...recordingTranscriptionsScalingScenarios,
   recoveryDraftListScalingScenario,
   recoveryDraftDownloadScalingScenario,
+  unsavedCopyListScalingScenario,
+  unsavedCopyDownloadScalingScenario,
+  unsavedCopyKeepScalingScenario,
+  unsavedCopyDeleteScalingScenario,
   ...similarDocumentsScalingScenarios,
   markedPdfDownloadScalingScenario,
   myOpenTasksScalingScenario,
@@ -294,6 +311,7 @@ const measuredApiScenarios = [
   ...rateCardScalingScenarios,
   ...internalLibraryScalingScenarios,
   myLawSuggestionsScalingScenario,
+  emailSkillsScalingScenario,
 ];
 const measuredApiReads = [
   ...apiApp.routes

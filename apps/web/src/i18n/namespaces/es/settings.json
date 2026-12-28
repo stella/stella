@@ -67,7 +67,7 @@
     "changeInSettings": "Inicia sesión en stella para cambiar la configuración de correo.",
     "confirmAction": "Desactivar estos correos",
     "confirmAllAction": "Desactivar todos los correos",
-    "confirmBody": "Desactiva los correos de este tipo de notificación o todos los correos de notificaciones de stella. Puedes volver a activarlos en tu configuración.",
+    "confirmBody": "Dejarás de recibir correos de este tipo de notificación. Puedes volver a activarlos en tu configuración.",
     "confirmTitle": "¿Dejar de recibir estos correos?",
     "doneAllBody": "Ya no recibirás correos de notificaciones de stella. Puedes volver a activarlos en tu configuración.",
     "doneKindBody": "Ya no recibirás correos de: {kind}. Puedes volver a activarlos en tu configuración de stella.",
@@ -90,13 +90,14 @@
       "chatComment": "<bdi>{actorName}</bdi> ha comentado en un chat",
       "chatShared": "<bdi>{actorName}</bdi> ha compartido un chat contigo",
       "comment": "<bdi>{actorName}</bdi> ha comentado una tarea",
-      "flowRunAwaitingApproval": "El flujo de trabajo <bdi>{flowName}</bdi> espera tu aprobación",
-      "flowRunCompleted": "El flujo de trabajo <bdi>{flowName}</bdi> ha finalizado",
-      "flowRunFailed": "El flujo de trabajo <bdi>{flowName}</bdi> ha fallado",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> te ha pasado un elemento",
       "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
       "mention": "<bdi>{actorName}</bdi> te ha mencionado en un comentario",
       "reportExportFailed": "Error al exportar tu informe",
       "reportExportSucceeded": "Tu informe está listo",
+      "requestAccepted": "<bdi>{actorName}</bdi> ha aceptado tu solicitud",
+      "requestDeclined": "<bdi>{actorName}</bdi> ha rechazado tu solicitud",
+      "requestReopened": "<bdi>{actorName}</bdi> ha reabierto tu solicitud",
       "taskAssigned": "<bdi>{actorName}</bdi> te ha asignado una tarea"
     },
     "loadOlder": "Cargar anteriores",
@@ -129,17 +130,9 @@
           "description": "Cuando alguien comenta tu tarea o una que has comentado.",
           "title": "Comentarios en tareas"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Cuando un flujo de trabajo espera tu aprobación.",
-          "title": "Aprobaciones"
-        },
-        "flowRunCompleted": {
-          "description": "Cuando termina un flujo de trabajo que iniciaste.",
-          "title": "Flujos de trabajo finalizados"
-        },
-        "flowRunFailed": {
-          "description": "Cuando falla un flujo de trabajo que iniciaste.",
-          "title": "Flujos de trabajo fallidos"
+        "inboxItemPassedOn": {
+          "description": "Cuando alguien te pasa un elemento.",
+          "title": "Elementos que te han pasado"
         },
         "localRunLimitReset": {
           "description": "Cuando el agente de programación de tu computadora puede continuar un chat por el que preguntaste.",
@@ -156,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Cuando está lista una exportación de informe que iniciaste.",
           "title": "Exportaciones de informes listas"
+        },
+        "requestAccepted": {
+          "description": "Cuando alguien acepta una solicitud tuya.",
+          "title": "Solicitudes aceptadas"
+        },
+        "requestDeclined": {
+          "description": "Cuando alguien rechaza una solicitud tuya.",
+          "title": "Solicitudes rechazadas"
+        },
+        "requestReopened": {
+          "description": "Cuando alguien reabre una solicitud tuya.",
+          "title": "Solicitudes reabiertas"
         },
         "taskAssigned": {
           "description": "Cuando alguien te asigna una tarea.",
@@ -472,7 +477,7 @@
       "confirmDelete": "Confirmar eliminación de cuenta",
       "dangerZone": "Zona de peligro",
       "deleteAccount": "Eliminar cuenta",
-      "deleteAccountConfirmDescription": "¿Está seguro de que desea eliminar su cuenta? Perderá el acceso de forma permanente.",
+      "deleteAccountConfirmDescription": "Perderás el acceso para siempre. También se eliminarán los cambios sin guardar en los documentos, salvo si se aplica una retención legal. Descarga primero lo que quieras conservar.",
       "deleteAccountConfirmationLabel": "Escriba esta frase para continuar",
       "deleteAccountConfirmationPhrase": "La eliminación es irreversible.",
       "deleteAccountOtpDescription": "Hemos enviado un código de verificación de 6 dígitos a su correo electrónico. Ingréselo a continuación para confirmar la eliminación.",
@@ -677,7 +682,7 @@
       "integrationsOverLimit": "Hay demasiados servicios conectados. La IA solo usa las herramientas de los {max} primeros; desconecta uno que no necesites para dejar sitio a otro.",
       "integrationsTitle": "Servicios conectados",
       "mcpAnonymizedLabel": "Endpoint anonimizado",
-      "mcpAnonymizedShortNote": "Las mismas herramientas, con los datos personales enmascarados.",
+      "mcpAnonymizedShortNote": "Las mismas herramientas, con los datos personales enmascarados. La precisión no es del 100 %.",
       "mcpFullNote": "Acceso completo a tus asuntos y documentos.",
       "mcpLawLabel": "Endpoint del corpus jurídico",
       "mcpLawShortNote": "Solo jurisprudencia y legislación públicas, sin datos de asuntos.",
@@ -716,8 +721,11 @@
     "organization": {
       "aiClientsAllMembers": "Todos los miembros",
       "aiClientsAllMembersHint": "Los miembros a los que permitas en la columna Asistentes de IA de la tabla de arriba conservan sus conexiones cuando limites el acceso.",
+      "aiClientsAllMembersMenuHint": "Elige «Puede conectar asistentes de IA» en el menú … del miembro en la lista de arriba. Los miembros seleccionados conservarán sus conexiones al limitar el acceso.",
       "aiClientsAllowedMembers": "Solo los miembros que permitas",
       "aiClientsAllowedMembersHint": "Permite a los miembros en la columna Asistentes de IA de la tabla de arriba. Los miembros sin permiso pierden los asistentes de IA que conectaron.",
+      "aiClientsAllowedMembersMenuHint": "Elige «Puede conectar asistentes de IA» en el menú … del miembro en la lista de arriba. Si desmarcas la opción, se desconectarán los asistentes de ese miembro.",
+      "aiClientsCanConnect": "Puede conectar asistentes de IA",
       "aiClientsDisconnected": "{count, plural, one {Se desconectó # conexión de asistente de IA.} other {Se desconectaron # conexiones de asistentes de IA.} many {Se desconectaron # conexiones de asistentes de IA.}}",
       "aiClientsLimitConfirm": "Limitar el acceso",
       "aiClientsLimitDescription": "{count, plural, =0 {Ningún miembro pierde una conexión de asistente de IA.} one {# miembro sin permiso pierde los asistentes de IA que conectó.} many {# miembros sin permiso pierden los asistentes de IA que conectaron.} other {# miembros sin permiso pierden los asistentes de IA que conectaron.}} Los miembros nuevos no tienen permiso hasta que se lo des.",

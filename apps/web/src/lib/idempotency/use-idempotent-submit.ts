@@ -9,6 +9,7 @@ import { clientKeyedState } from "@/lib/account/query-client-state";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
   createSubmitState,
+  datedRequest,
   runDatedSubmit,
   runSubmit,
 } from "@/lib/idempotency/idempotent-submit.logic";
@@ -16,6 +17,7 @@ import type {
   DatedSend,
   DatedSubmitRunOptions,
   RepeatableSend,
+  SubmitDay,
   SubmitOptions,
   SubmitRunOptions,
   TakesRequest,
@@ -111,17 +113,21 @@ export const useIdempotentSubmit = (shared?: QueryKey) => {
         operation: scopeOperation(operation),
         send,
       }),
-    /**
-     * The day `runDated` keeps for this request while it is unconfirmed, or
-     * null when it would be sent with today. A form shows it as its date.
-     */
-    sentDay: <TBody>({ body, operation }: FileFreeSubmit<TBody>) =>
-      sentDays.get(
-        state.undatedRequest({
-          fingerprint: SubmissionFingerprint.ofFileFree<TBody>(body),
-          operation: scopeOperation(operation),
-        }),
-      )?.day ?? null,
+    /** Only an unconfirmed request with the same body and day is a retry. */
+    sentDay: <TBody>({
+      body,
+      operation,
+      day,
+    }: FileFreeSubmit<TBody> & { day: SubmitDay }) => {
+      const match = datedRequest({
+        state,
+        day,
+        sentDays,
+        fingerprint: SubmissionFingerprint.ofFileFree<TBody>(body),
+        operation: scopeOperation(operation),
+      });
+      return match.unconfirmed ? match.sentDay : null;
+    },
     reset: state.reset,
   };
 };

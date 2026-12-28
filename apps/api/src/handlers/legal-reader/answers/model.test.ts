@@ -13,6 +13,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { ReaderAnswerCorpusError } from "@/api/lib/case-law/reader-answer-corpus";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 
@@ -179,7 +180,7 @@ const inputFixture = () => {
       userId,
       actionType: "chat",
       serviceTier: "standard",
-      workspaceId: null,
+      workspaceId: noMatter("public_corpus"),
       safeDb: async (_run) =>
         Result.err(
           new DatabaseError({

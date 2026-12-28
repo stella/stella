@@ -101,7 +101,11 @@ test(
     // Export the new table view as a DOCX report through the toolbar dialog.
     const startReportExport = async () => {
       await page
-        .getByRole("button", { name: "Export table", exact: true })
+        .locator('[data-slot="workspace-view-toolbar"]')
+        .getByRole("button", { name: "Actions", exact: true })
+        .click(ready);
+      await page
+        .getByRole("menuitem", { name: "Export table", exact: true })
         .click(ready);
       await page
         .getByRole("menuitem", {

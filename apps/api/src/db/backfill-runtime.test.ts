@@ -667,12 +667,14 @@ for (const mode of ["database", "script"] as const) {
         expect(stopped).toBeInstanceOf(BackfillStoppedError);
         // The stop quarantines the checkpoint durably for the backoff cap.
         const quarantineEnd = now + config.holdBackoffCapMs;
-        expect(stopped).toMatchObject({
-          reason: "statement_timeout_at_min_size",
-          timeouts: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
-          holdUntil: quarantineEnd,
-          cause,
-        });
+        expect(stopped).toEqual(
+          expect.objectContaining({
+            reason: "statement_timeout_at_min_size",
+            timeouts: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
+            holdUntil: quarantineEnd,
+            cause,
+          }),
+        );
         expect(checkpoint).toMatchObject({
           cursor: "saved",
           batch: {

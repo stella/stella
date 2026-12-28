@@ -32,9 +32,6 @@ export const allExpensesQueryRoot = () => ["expenses"] as const;
 export const expensesQueryRoot = (workspaceId: string) =>
   [...allExpensesQueryRoot(), workspaceId] as const;
 
-export const flowRunsQueryRoot = (workspaceId: string) =>
-  ["flow-runs", workspaceId] as const;
-
 export const allInvoicesQueryRoot = () => ["invoices"] as const;
 
 export const invoicesQueryRoot = (workspaceId: string) =>

@@ -143,7 +143,7 @@
     "deletionOnly": "A atividade salva não pode ser aberta porque a chave que a desbloqueia não está mais neste computador. Você pode apagar a atividade salva e os rascunhos inacabados para começar de novo.",
     "detailsManaged": "Sua organização desativou títulos de janelas e documentos neste computador. Os nomes dos apps continuam sendo registrados.",
     "detailsUnavailable": "Os detalhes não estão disponíveis neste dispositivo. Os nomes dos aplicativos continuam sendo registrados.",
-    "detectCalls": "Registrar chamadas",
+    "detectCalls": "Medir o tempo em chamadas",
     "detectCallsDescription": "O tempo em que um app de chamadas compatível ou um navegador usa seu microfone conta como chamada. O áudio nunca é gravado.",
     "disclosure": {
       "aiDraftInputs": {
@@ -187,6 +187,16 @@
     "draftMarkerFailed": "Os rascunhos foram criados, mas este computador não conseguiu salvar o registro disso. Tente novamente para concluir; nenhum rascunho é criado duas vezes.",
     "draftedEntry": "Rascunho criado",
     "draftedRange": "{range} · em rascunho",
+    "durationField": {
+      "hint": "Por exemplo, 1:30, 1,5 ou 90 min",
+      "hours": "Horas",
+      "minutes": "Minutos",
+      "notWhole": "Isso não corresponde a minutos inteiros.",
+      "pick": "Escolher horas e minutos",
+      "tooLong": "Um lançamento pode ter no máximo 24 horas.",
+      "unclear": "Escreva uma duração como 1:30, 1,5 ou 90 min.",
+      "zero": "Insira uma duração maior que zero."
+    },
     "durationHoursMinutes": "{hours} h {minutes} min",
     "durationMinutes": "{minutes} min",
     "durationUnderMinute": "Menos de 1 min",
@@ -207,7 +217,7 @@
     "entryTimeRecorded": "registrado: {worked}, a faturar: {billed}",
     "entryTimeSelected": "selecionado: {worked}, a faturar: {billed}",
     "entryTimeSet": "trabalhado: {worked}, a faturar: {billed}",
-    "entryWorked": "Minutos trabalhados",
+    "entryWorked": "Tempo trabalhado",
     "errorCopy": "Não foi possível copiar o resumo. Tente novamente.",
     "errorMatterSearch": "Não foi possível carregar os casos. Tente outra busca.",
     "errorRead": "Não foi possível carregar a atividade. Feche esta janela e abra-a novamente.",
@@ -1714,6 +1724,7 @@
       "cloud": "stella IA",
       "cloudDescription": "O áudio é enviado para a stella e para o provedor do modelo escolhido nas configurações de Ditado para ser transcrito. A stella não o armazena.",
       "cloudDescriptionModel": "O áudio é enviado para a stella e para o provedor de {model} para ser transcrito. A stella não o armazena.",
+      "cloudDescriptionProvider": "Com a IA da stella, a stella envia seu áudio a um serviço de transcrição que usa o modelo {model} da {provider}. A stella não armazena seu áudio.",
       "loadingModel": "Verificando o modelo de transcrição da stella IA…",
       "localDescription": "A gravação fica neste computador.",
       "localMissing": "Baixe o modelo de voz em Configurações, em Ditado, para transcrever neste computador.",

@@ -51,7 +51,7 @@ import { admitCourtListenerRecord } from "./record";
 import { hasVisibleText } from "./snapshot-columns";
 
 export const COURTLISTENER_IMPORT_KEY = IMPORT_SOURCE_KEYS.COURTLISTENER;
-export const COURTLISTENER_PARSER_VERSION = 33;
+export const COURTLISTENER_PARSER_VERSION = 35;
 
 const textField = (value: string) =>
   hasVisibleText(value)
@@ -63,7 +63,9 @@ export const courtListenerTextRejectionReason = (
 ) => {
   switch (outcome.status) {
     case "held":
-      return outcome.reason;
+      return outcome.reason === "columns hold different decisions"
+        ? COURTLISTENER_REJECTION_REASON.UNRESOLVED_OVERLAP
+        : outcome.reason;
     case "scope-defect":
       return COURTLISTENER_REJECTION_REASON.SCOPE_DEFECT;
     default:
@@ -160,7 +162,7 @@ export const mapCourtListenerWithReport = (
             detail:
               composed.status === "scope-defect"
                 ? `scope defect: ${composed.defect}`
-                : composed.status,
+                : composed.reason,
           },
           ...composed.opinions.flatMap(({ opinionId, attempts }) =>
             attempts.flatMap(({ format, reason }) => {

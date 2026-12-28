@@ -1223,7 +1223,10 @@ describe("cz-nss listSlicePage", () => {
       await rejectionOf(
         reconciliation.listSlicePage({ slice: SLICE, page: 0 }),
       ),
-    ).toBeInstanceOf(Error);
+    ).toMatchObject({
+      message: "NSS search failed: 503",
+      stopKind: "source_unreachable",
+    });
   });
 
   test("a recorded results page with its count removed holds the day", async () => {
@@ -1293,7 +1296,10 @@ describe("cz-nss listSlicePage", () => {
       await rejectionOf(
         reconciliation.listSlicePage({ slice: SLICE, page: 0 }),
       ),
-    ).toBeInstanceOf(Error);
+    ).toMatchObject({
+      message: `NSS stated no records for ${SLICE} while rendering result rows`,
+      stopKind: "adapter_error",
+    });
   });
 
   test("a results page with no pagination state throws", async () => {
@@ -1313,7 +1319,10 @@ describe("cz-nss listSlicePage", () => {
       await rejectionOf(
         reconciliation.listSlicePage({ slice: SLICE, page: 1 }),
       ),
-    ).toBeInstanceOf(Error);
+    ).toMatchObject({
+      message: `NSS results for ${SLICE} carried no pagination state`,
+      stopKind: "adapter_error",
+    });
   });
 
   test("a failed continuation request throws", async () => {
@@ -1328,7 +1337,10 @@ describe("cz-nss listSlicePage", () => {
       await rejectionOf(
         reconciliation.listSlicePage({ slice: SLICE, page: 1 }),
       ),
-    ).toBeInstanceOf(Error);
+    ).toMatchObject({
+      message: "NSS pagination failed: 500",
+      stopKind: "source_unreachable",
+    });
   });
 });
 

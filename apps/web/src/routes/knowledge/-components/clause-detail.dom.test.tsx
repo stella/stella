@@ -23,6 +23,8 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { clauseCategoriesOptions, clauseListOptions, templateClausesOptions } =
   await import("@/lib/knowledge/queries");
+const { Editor } = await import("@tiptap/core");
+const { clauseBodyToTipTap } = await import("./clause-editor-tiptap");
 const { ClauseDetailView } = await import("./clause-detail");
 
 const ORG = MEMBER_SESSION.session.activeOrganizationId;
@@ -47,7 +49,9 @@ const CATEGORIES = [
 type Refusal = (method: string, path: string) => boolean;
 
 /** The clause API over one stored clause, with every read and write logged. */
-const mountClause = async () => {
+const mountClause = async (advanceRevision = false) => {
+  const revisions: string[] = [];
+  let stamp = STAMP;
   let refuses: Refusal = () => false;
   let loses: Refusal = () => false;
   let misses: Refusal = () => false;
@@ -55,6 +59,7 @@ const mountClause = async () => {
   let deleted = false;
   const stored = {
     title: "Term",
+    body: [{ text: "One year." }],
     description: "Initial",
     categoryId: null,
     language: null,
@@ -105,7 +110,24 @@ const mountClause = async () => {
       const variant = stored.variants.find(({ id }) => path.endsWith(id));
       if (request.method === "POST") {
         await arrival();
-        const body: { sortOrder?: number } = await request.json();
+        const body: { sortOrder?: number; expectedUpdatedAt: string } =
+          await request.json();
+        if (!advanceRevision) {
+          expect(body.expectedUpdatedAt).toBe(STAMP);
+        }
+        revisions.push(body.expectedUpdatedAt);
+        if (body.expectedUpdatedAt !== stamp) {
+          return Response.json(
+            { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Changed" },
+            { status: 409 },
+          );
+        }
+        if (advanceRevision) {
+          stamp =
+            revisions.length === 1
+              ? "2026-01-01T00:00:01.000Z"
+              : "2026-01-01T00:00:02.000Z";
+        }
         if (variant && body.sortOrder !== undefined) {
           // The server numbers the variants by place once one has moved.
           const others = stored.variants.filter(({ id }) => id !== variant.id);
@@ -134,14 +156,15 @@ const mountClause = async () => {
         description: stored.description,
         usageNotes: null,
         language: stored.language,
-        body: [{ text: "One year." }],
+        body: stored.body,
         currentVersion: 1,
         createdAt: STAMP,
-        updatedAt: STAMP,
+        updatedAt: stamp,
         variants: stored.variants
           .toSorted((a, b) => a.sortOrder - b.sortOrder)
           .map((entry) => ({
             ...entry,
+            updatedAt: STAMP,
             body: [{ text: entry.label }],
             createdAt: STAMP,
           })),
@@ -186,6 +209,11 @@ const mountClause = async () => {
   requests.length = 0;
   return {
     client,
+    revisions,
+    renameElsewhere: () => {
+      stamp = "2026-01-01T00:00:04.000Z";
+      stored.title = "Their title";
+    },
     requests,
     stored,
     toast,
@@ -231,6 +259,85 @@ const variantLabels = () =>
   screen
     .getAllByRole("listitem")
     .map((row) => (row.textContent.startsWith("Short") ? "Short" : "Long"));
+
+test.each(["text", "title"])(
+  "a concurrent rename and text save share one revision queue, %s first",
+  async (first) => {
+    const clause = await mountClause(true);
+    const el = document.querySelector(".tiptap");
+    if (!el || !("editor" in el) || !(el.editor instanceof Editor)) {
+      throw new Error("Missing clause editor");
+    }
+    const editor = el.editor;
+    const text = async () =>
+      await act(async () => {
+        editor.commands.setContent(
+          clauseBodyToTipTap([{ text: "Two years." }]),
+        );
+        fireEvent.blur(editor.view.dom);
+        await Promise.resolve();
+      });
+    const title = async () => {
+      rename("Duration");
+      await act(async () => await Promise.resolve());
+    };
+    const release = clause.holdFirstWrite();
+    const posts = () =>
+      clause.requests.filter((call) => call.startsWith("POST"));
+    try {
+      await (first === "text" ? text() : title());
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      await (first === "text" ? title() : text());
+      await waitFor(() =>
+        expect(
+          clause.client.getMutationCache().getAll().length,
+        ).toBeGreaterThanOrEqual(2),
+      );
+    } finally {
+      release();
+    }
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    await clause.settled();
+    expect(clause.revisions).toEqual([STAMP, "2026-01-01T00:00:01.000Z"]);
+    expect(clause.stored).toMatchObject({
+      title: "Duration",
+      body: [{ text: "Two years." }],
+    });
+    expect(screen.queryByText(messages.clauses.saveConflictTitle)).toBeNull();
+  },
+);
+
+test("a refused publication cannot lend an unseen title revision to a queued rename", async () => {
+  const clause = await mountClause(true);
+  const el = document.querySelector(".tiptap");
+  if (!el || !("editor" in el) || !(el.editor instanceof Editor)) {
+    throw new Error("Missing clause editor");
+  }
+  const editor = el.editor;
+  act(() => {
+    editor.commands.setContent(clauseBodyToTipTap([{ text: "Two years." }]));
+    fireEvent.blur(editor.view.dom);
+  });
+  await waitFor(() => expect(clause.revisions).toHaveLength(1));
+  await clause.settled();
+  const release = clause.holdFirstWrite();
+  const posts = () => clause.requests.filter((call) => call.startsWith("POST"));
+  try {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.clauses.saveAsVersion }),
+    );
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    rename("Duration");
+    await waitFor(() => expect(clause.client.isMutating()).toBe(2));
+    clause.renameElsewhere();
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(posts()).toHaveLength(3));
+  await clause.settled();
+  expect(clause.stored.title).toBe("Their title");
+  expect(clause.revisions[2]).toBe(clause.revisions[1]);
+});
 
 test("a renamed clause is read again wherever its title shows", async () => {
   const clause = await mountClause();
