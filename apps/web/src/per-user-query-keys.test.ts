@@ -58,6 +58,7 @@ import {
   skillDetailOptions,
   skillMonitorOptions,
   skillProposalOptions,
+  skillProposalsOptions,
   skillReviewOptions,
   skillsOptions,
 } from "@/lib/knowledge/queries";
@@ -1115,6 +1116,12 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     calls: ["api.skills().proposals().get"],
     files: ["lib/knowledge/queries.ts"],
     keys: () => [skillProposalOptions(ORG, USER, "skill", "proposal").queryKey],
+  },
+  "skills/proposals/list.ts": {
+    kind: "keyed",
+    calls: ["api.skills().proposals.get"],
+    files: ["lib/knowledge/queries.ts"],
+    keys: () => [skillProposalsOptions(ORG, USER, "skill").queryKey],
   },
   "tasks/list.ts": { kind: "no-web-caller", calls: ["api.tasks.get"] },
   "templates/condition-decisions/get.ts": {
