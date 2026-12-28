@@ -44,7 +44,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
   type GatedTestTransaction,
   isWaiting,
-  openWork,
+  openWorks,
   someoneWaitsFor,
   waitUntilWaitingOrSettled,
 } from "@/api/tests/helpers/open-work";
@@ -370,13 +370,17 @@ describe.skipIf(!runPostgresTests)(
           const { db: writerDb } = openClient();
           const { db: adminDb } = openClient();
           const data = await fixture(db, settings);
-          const gate = openWork(
+          const works = openWorks();
+          const gate = works.open(
             gateDb,
             async (tx) => await HOLD_DEPARTURE[departure](tx, data),
           );
           const running: Promise<unknown>[] = [];
           try {
             await gate.worked;
+            expect(
+              await db.$count(timeTimers, eq(timeTimers.id, data.timerId)),
+            ).toBe(1);
             const departed = DEPART[departure](departureDb, data);
             running.push(departed);
             await waitUntilWaitingOrSettled(db, {
@@ -386,7 +390,7 @@ describe.skipIf(!runPostgresTests)(
             expect(Bun.peek.status(departed)).toBe("pending");
 
             // It holds the policy, and waits for the member's timers.
-            const writing = openWork(
+            const writing = works.open(
               writerDb,
               async (tx) => await WRITE[writer](tx, data),
             );
@@ -398,7 +402,7 @@ describe.skipIf(!runPostgresTests)(
             expect(Bun.peek.status(writing.worked)).toBe("pending");
 
             if (settings === "a row an administrator changes") {
-              const changing = openWork(
+              const changing = works.open(
                 adminDb,
                 async (tx) =>
                   await tx
@@ -431,24 +435,10 @@ describe.skipIf(!runPostgresTests)(
             expect(
               await db.$count(member, eq(member.userId, data.leaverId)),
             ).toBe(0);
-            // Whoever came first recorded the timer, and once.
+            // Whoever came first recorded the timer, and once. This connection
+            // owns the table and sees every row, whoever is still a member.
             expect(
-              await db.transaction(
-                async (tx) =>
-                  await asMember(
-                    tx,
-                    {
-                      organizationId: data.organizationId,
-                      userId: data.leaverId,
-                      workspaceId: data.workspaceId,
-                    },
-                    async (scoped) =>
-                      await scoped.$count(
-                        timeTimers,
-                        eq(timeTimers.id, data.timerId),
-                      ),
-                  ),
-              ),
+              await db.$count(timeTimers, eq(timeTimers.id, data.timerId)),
             ).toBe(0);
             expect(
               await db.$count(
@@ -471,7 +461,7 @@ describe.skipIf(!runPostgresTests)(
               ),
             ).toBe(1);
           } finally {
-            await gate.finish();
+            await works.finish();
             await Promise.allSettled(running);
             await data.cleanUp();
           }
@@ -484,7 +474,8 @@ describe.skipIf(!runPostgresTests)(
         const { db } = openClient();
         const { db: adminDb } = openClient();
         const data = await fixture(db);
-        const changing = openWork(
+        const works = openWorks();
+        const changing = works.open(
           adminDb,
           async (tx) =>
             await tx
@@ -514,7 +505,7 @@ describe.skipIf(!runPostgresTests)(
           );
           expect(Result.isOk(retried)).toBe(true);
         } finally {
-          await changing.finish();
+          await works.finish();
           await data.cleanUp();
         }
       });
@@ -525,7 +516,8 @@ describe.skipIf(!runPostgresTests)(
         const { db } = openClient();
         const { db: adminDb } = openClient();
         const data = await fixture(db, "no row");
-        const creating = openWork(
+        const works = openWorks();
+        const creating = works.open(
           adminDb,
           async (tx) =>
             await tx.insert(organizationSettings).values({
@@ -547,7 +539,7 @@ describe.skipIf(!runPostgresTests)(
           expect(Bun.peek.status(deleted)).toBe("fulfilled");
           expect(Result.isOk(await deleted)).toBe(true);
         } finally {
-          await creating.finish();
+          await works.finish();
           await data.cleanUp();
         }
       });
@@ -558,7 +550,8 @@ describe.skipIf(!runPostgresTests)(
         const { db } = openClient();
         const { db: holderDb } = openClient();
         const data = await fixture(db);
-        const holder = openWork(
+        const works = openWorks();
+        const holder = works.open(
           holderDb,
           async (tx) =>
             await tx
@@ -604,7 +597,7 @@ describe.skipIf(!runPostgresTests)(
             ),
           ).toBe(1);
         } finally {
-          await holder.finish();
+          await works.finish();
           await Promise.allSettled([changing]);
           await data.cleanUp();
         }
@@ -664,7 +657,8 @@ describe.skipIf(!runPostgresTests)(
           const { db: departureDb } = openClient();
           const { db: organizationDb } = openClient();
           const data = await fixture(db, settings, role);
-          const gate = openWork(
+          const works = openWorks();
+          const gate = works.open(
             gateDb,
             async (tx) => await HOLD_DEPARTURE[departure](tx, data),
           );
@@ -679,7 +673,7 @@ describe.skipIf(!runPostgresTests)(
             });
             expect(Bun.peek.status(departed)).toBe("pending");
 
-            const deleting = openWork(
+            const deleting = works.open(
               organizationDb,
               async (tx) => await deleteOrganization(tx, data),
             );
@@ -702,7 +696,7 @@ describe.skipIf(!runPostgresTests)(
               ),
             ).toBe(0);
           } finally {
-            await gate.finish();
+            await works.finish();
             await Promise.allSettled(running);
             await data.cleanUp();
           }
@@ -719,14 +713,15 @@ describe.skipIf(!runPostgresTests)(
           const { db: departureDb } = openClient();
           const { db: organizationDb } = openClient();
           const data = await fixture(db, settings, role);
-          const gate = openWork(
+          const works = openWorks();
+          const gate = works.open(
             gateDb,
             async (tx) => await holdOrganizationDeletion(tx, data),
           );
           const running: Promise<unknown>[] = [];
           try {
             await gate.worked;
-            const deleting = openWork(
+            const deleting = works.open(
               organizationDb,
               async (tx) => await deleteOrganization(tx, data),
             );
@@ -756,7 +751,7 @@ describe.skipIf(!runPostgresTests)(
               ),
             ).toBe(0);
           } finally {
-            await gate.finish();
+            await works.finish();
             await Promise.allSettled(running);
             await data.cleanUp();
           }
@@ -779,8 +774,9 @@ describe.skipIf(!runPostgresTests)(
           const { db: firstDb } = openClient();
           const { db: secondDb } = openClient();
           const data = await fixture(db, "a row", role);
+          const works = openWorks();
           const other = { ...data, ...(await addLeaver(db, data, "member")) };
-          const gate = openWork(
+          const gate = works.open(
             gateDb,
             async (tx) => await HOLD_DEPARTURE[first](tx, data),
           );
@@ -817,7 +813,7 @@ describe.skipIf(!runPostgresTests)(
               ),
             ).toBe(1);
           } finally {
-            await gate.finish();
+            await works.finish();
             await Promise.allSettled(running);
             await other.cleanUp();
             await data.cleanUp();
