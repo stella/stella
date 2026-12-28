@@ -122,7 +122,7 @@ export const MemoryCreateForm = (
 
   const writing = content.length > 0;
   return (
-    <>
+    <div className="flex flex-col gap-4">
       {props.examples && !writing && (
         <EmptyScreenShell
           compactExampleLabel={t("examples")}
@@ -261,7 +261,7 @@ export const MemoryCreateForm = (
           </Form>
         </SettingsPanel>
       </SettingsSection>
-    </>
+    </div>
   );
 };
 

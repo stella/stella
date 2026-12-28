@@ -197,6 +197,10 @@ export const MemoryRow = ({
         dateStyle: "medium",
       }),
     };
+    // A manually added firm or matter memory can come from another member.
+    if (memory.source === "user" && memory.scope !== "user") {
+      return provenance.date;
+    }
     return isConfined && memory.sourceMatters.length > 0
       ? t("provenanceConfined", {
           ...provenance,
@@ -206,7 +210,10 @@ export const MemoryRow = ({
   };
 
   return (
-    <li data-slot="memory-row" className="flex min-w-0 flex-col py-3">
+    <li
+      data-slot="memory-row"
+      className="group/memory-row flex min-w-0 flex-col py-3"
+    >
       {editDraft && canManage && !archived ? (
         <MemoryEditor
           busy={busy}
@@ -263,67 +270,69 @@ export const MemoryRow = ({
             </Button>
           )}
           {canManage && (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={commonT("actions")}
-                    variant="ghost"
-                    size="icon-sm"
-                    disabled={busy}
-                    disabledReason={commonT("saving")}
-                  />
-                }
-              >
-                <EllipsisIcon />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuGroup>
-                  <MenuGroupLabel>{describe()}</MenuGroupLabel>
-                  {!archived && (
-                    <>
-                      <MenuItem onClick={edit}>{commonT("edit")}</MenuItem>
-                      <MenuItem
-                        onClick={() =>
-                          updateMemory.mutate({ pinned: !memory.pinned })
-                        }
-                      >
-                        {memory.pinned ? commonT("unpin") : commonT("pin")}
-                      </MenuItem>
-                      {isConfined && (
-                        <MenuItem
-                          onClick={() => {
-                            setConfirmingContent(memory.content);
-                            setIsWidening(true);
-                          }}
-                        >
-                          {t("everywhere.action")}
-                        </MenuItem>
-                      )}
-                      <MenuItem
-                        onClick={() =>
-                          updateMemory.mutate({ status: "archived" })
-                        }
-                      >
-                        {commonT("archive")}
-                      </MenuItem>
-                    </>
-                  )}
-                  {onSelectedChange && !selecting && (
-                    <MenuItem onClick={() => onSelectedChange(true)}>
-                      {commonT("selectRow", { label: memory.content })}
-                    </MenuItem>
-                  )}
-                </MenuGroup>
-                <MenuSeparator />
-                <MenuItem
-                  variant="destructive"
-                  onClick={() => setRemoving(true)}
+            <div className="group-focus-within/memory-row:opacity-100 group-hover/memory-row:opacity-100 has-[[aria-expanded=true]]:opacity-100 md:pointer-fine:[@media_not_(any-pointer:coarse)]:opacity-0">
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      aria-label={commonT("actions")}
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={busy}
+                      disabledReason={commonT("saving")}
+                    />
+                  }
                 >
-                  {t("remove")}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
+                  <EllipsisIcon />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <MenuGroup>
+                    <MenuGroupLabel>{describe()}</MenuGroupLabel>
+                    {!archived && (
+                      <>
+                        <MenuItem onClick={edit}>{commonT("edit")}</MenuItem>
+                        <MenuItem
+                          onClick={() =>
+                            updateMemory.mutate({ pinned: !memory.pinned })
+                          }
+                        >
+                          {memory.pinned ? commonT("unpin") : commonT("pin")}
+                        </MenuItem>
+                        {isConfined && (
+                          <MenuItem
+                            onClick={() => {
+                              setConfirmingContent(memory.content);
+                              setIsWidening(true);
+                            }}
+                          >
+                            {t("everywhere.action")}
+                          </MenuItem>
+                        )}
+                        <MenuItem
+                          onClick={() =>
+                            updateMemory.mutate({ status: "archived" })
+                          }
+                        >
+                          {commonT("archive")}
+                        </MenuItem>
+                      </>
+                    )}
+                    {onSelectedChange && !selecting && (
+                      <MenuItem onClick={() => onSelectedChange(true)}>
+                        {commonT("selectRow", { label: memory.content })}
+                      </MenuItem>
+                    )}
+                  </MenuGroup>
+                  <MenuSeparator />
+                  <MenuItem
+                    variant="destructive"
+                    onClick={() => setRemoving(true)}
+                  >
+                    {t("remove")}
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
+            </div>
           )}
         </div>
       )}
