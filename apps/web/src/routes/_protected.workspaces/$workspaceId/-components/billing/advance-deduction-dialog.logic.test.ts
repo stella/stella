@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { localeInputText } from "@stll/money";
 
 import {
+  advanceBalance,
   type AdvanceDeductionChoice,
   advanceDeductionsOf,
   deductChoiceFor,
@@ -108,4 +109,34 @@ describe("advance deduction choices", () => {
       deductions: [{ advanceInvoiceId: "advance-b", amount: 60_500 }],
     });
   });
+});
+
+test("replacing advances restores the grouped gross once and clearing restores it all", () => {
+  const prior = [
+    { advanceInvoiceId: "a", amount: 126 },
+    { advanceInvoiceId: "b", amount: 200 },
+  ];
+  const draft = {
+    totalAmount: 500,
+    totals: { grossAmountMinor: 500 },
+    advanceDeductions: prior,
+  };
+  expect(advanceBalance(draft, prior)).toEqual({
+    kind: "remaining",
+    amount: 500,
+  });
+  expect(advanceBalance(draft, [])).toEqual({ kind: "remaining", amount: 826 });
+  expect(
+    advanceBalance(draft, [{ advanceInvoiceId: "a", amount: 826 }]),
+  ).toEqual({ kind: "remaining", amount: 0 });
+  expect(
+    advanceBalance(draft, [
+      { advanceInvoiceId: "a", amount: 500 },
+      { advanceInvoiceId: "b", amount: 327 },
+    ]),
+  ).toEqual({ kind: "excess", amount: 1 });
+  expect(advanceBalance({ ...draft, totalAmount: 501 }, prior)).toBeNull();
+  expect(
+    advanceBalance({ ...draft, advanceDeductions: [...prior, ...prior] }, []),
+  ).toBeNull();
 });

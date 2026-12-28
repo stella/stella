@@ -282,11 +282,14 @@
         "description": "Opłacone zaliczki wystawione temu klientowi przez tego samego sprzedawcę w walucie {currency}. Każde rozliczenie pomniejsza VAT o kwotę wykazaną na zaliczce.",
         "exportUnsupported": "Ten format nie obsługuje rozliczenia zaliczek. Wyeksportuj fakturę jako ISDOC lub UBL albo pobierz PDF.",
         "none": "Nie została żadna opłacona zaliczka do rozliczenia.",
+        "overTotal": "Odliczenia przekraczają kwotę faktury o {amount}.",
+        "projected": "Do zapłaty po przyjęciu tych odliczeń: {amount}",
         "refused": "Rozliczenie zaliczki zostało odrzucone. Sprawdź kwoty oraz sprzedawcę i walutę faktury.",
         "save": "Zapisz rozliczenia",
         "skip": "Nie rozliczaj",
         "title": "Rozlicz otrzymane zaliczki",
-        "tooMany": "Opłaconych zaliczek jest więcej, niż pokazuje to okno."
+        "tooMany": "Opłaconych zaliczek jest więcej, niż pokazuje to okno.",
+        "unlisted": "Zapisanie usunie istniejące odliczenia, których nie ma na tej liście."
       },
       "deleteDraftTitle": "Usunąć tę wersję roboczą faktury?",
       "dueDate": "Termin płatności",

@@ -282,11 +282,14 @@
         "description": "Samaksātie avansi, ko tas pats pārdevējs šim klientam izrakstījis valūtā {currency}. Katrs ieskaits atskaita avansā norādīto PVN.",
         "exportUnsupported": "Šis formāts nevar ietvert avansu ieskaitus. Eksportējiet rēķinu ISDOC vai UBL formātā vai lejupielādējiet PDF.",
         "none": "Nav palicis neviens samaksāts avanss, ko ieskaitīt.",
+        "overTotal": "Atskaitījumi pārsniedz rēķina kopsummu par {amount}.",
+        "projected": "Ja šie atskaitījumi tiks apstiprināti, jāmaksā: {amount}",
         "refused": "Avansa ieskaits tika noraidīts. Pārbaudiet summas, kā arī rēķina pārdevēju un valūtu.",
         "save": "Saglabāt ieskaitus",
         "skip": "Neieskaitīt",
         "title": "Ieskaitīt samaksātos avansus",
-        "tooMany": "Samaksāto avansu ir vairāk, nekā šis logs parāda."
+        "tooMany": "Samaksāto avansu ir vairāk, nekā šis logs parāda.",
+        "unlisted": "Saglabājot tiks noņemti esošie atskaitījumi, kas nav šajā sarakstā."
       },
       "deleteDraftTitle": "Vai dzēst šo rēķina melnrakstu?",
       "dueDate": "Apmaksas termiņš",

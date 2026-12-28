@@ -282,11 +282,14 @@
         "description": "Uhradené zálohy vystavené tomuto klientovi rovnakým dodávateľom v mene {currency}. Každý odpočet odpočíta DPH uvedenú na zálohe.",
         "exportUnsupported": "Tento formát odpočty záloh nevie zapísať. Exportujte faktúru ako ISDOC alebo UBL, alebo si stiahnite PDF.",
         "none": "Žiadna uhradená záloha už na odpočet nezostáva.",
+        "overTotal": "Odpočty presahujú sumu faktúry o {amount}.",
+        "projected": "Na úhradu po prijatí odpočtov: {amount}",
         "refused": "Odpočet zálohy bol odmietnutý. Skontrolujte sumy, dodávateľa a menu faktúry.",
         "save": "Uložiť odpočty",
         "skip": "Neodpočítať",
         "title": "Odpočítať uhradené zálohy",
-        "tooMany": "Uhradených záloh je viac, než tento dialóg zobrazí."
+        "tooMany": "Uhradených záloh je viac, než tento dialóg zobrazí.",
+        "unlisted": "Uložením odstránite existujúce odpočty, ktoré v tomto zozname chýbajú."
       },
       "deleteDraftTitle": "Odstrániť tento koncept faktúry?",
       "dueDate": "Dátum splatnosti",
