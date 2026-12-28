@@ -31,9 +31,12 @@ const NO_THREAD = { activeOrganizationId: "", userId: "", threadId: "" };
  */
 export const ChatBackgroundTasks = ({
   threadId,
+  stored,
   generationActive,
 }: {
   threadId: string;
+  /** Whether the server stores the chat: before that it has no count to read. */
+  stored: boolean;
   generationActive: boolean;
 }) => {
   const user = useMaybeAuthenticatedUser();
@@ -48,7 +51,7 @@ export const ChatBackgroundTasks = ({
   const view = queryView(
     useQuery({
       ...chatBackgroundTasksOptions(thread ?? NO_THREAD),
-      enabled: thread !== null,
+      enabled: stored && thread !== null,
     }),
   );
   useQueryViewError(view, "ChatBackgroundTasks:query");
