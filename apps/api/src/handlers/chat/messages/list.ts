@@ -85,7 +85,10 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
 import { readManagedModelTierOnTx } from "@/api/lib/usage/organization-access-state";
-import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
+import {
+  loadOrgWebSearchRow,
+  resolveWebSearchProvidersFromOrgSettingsRow,
+} from "@/api/lib/web-search/load-org-keys";
 
 /**
  * Where a thread runs, as a reader it is shared with sees it: the computer's
@@ -391,20 +394,10 @@ const getMessages = createSafeRootHandler(
         // and web-search provider resolution — replacing a second,
         // independent read of the same organizationSettings row.
 
-        const orgSettingsForChat =
-          await tx.query.organizationSettings.findFirst({
-            where: {
-              organizationId: { eq: session.activeOrganizationId },
-            },
-            columns: {
-              practiceJurisdictions: true,
-              nativeToolOverrides: true,
-              webSearchApiKeyEncrypted: true,
-              webSearchApiKeyIv: true,
-              urlFetchApiKeyEncrypted: true,
-              urlFetchApiKeyIv: true,
-            },
-          });
+        const orgSettingsForChat = await loadOrgWebSearchRow(
+          tx,
+          session.activeOrganizationId,
+        );
         const disabledNativeToolSlugs =
           getDisabledNativeToolSlugsFromSettingsRow(orgSettingsForChat);
         const { webSearchProvider } =

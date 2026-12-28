@@ -191,6 +191,7 @@ const createWebSearchTool = (
       const normalizedMaxResults = maxResults ?? 6;
       try {
         const { results, answer } = await searchWeb({
+          permit: grantThirdPartyOutboundPermit(),
           provider,
           observer: observeWebSearch,
           query,

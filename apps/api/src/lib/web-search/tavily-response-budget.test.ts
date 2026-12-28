@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { createTavilyProvider } from "@/api/lib/web-search/tavily";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
@@ -13,6 +14,7 @@ afterEach(() => {
 });
 const search = async (signal = new AbortController().signal) =>
   await createTavilyProvider({ apiKey: "test-key" }).search({
+    permit: grantThirdPartyOutboundPermit(),
     query: "ordinary query",
     jurisdiction: "global",
     freshness: "any",

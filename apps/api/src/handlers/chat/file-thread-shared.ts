@@ -63,7 +63,10 @@ import { headOf } from "@/api/lib/chat/text-head";
 import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
 import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { readManagedModelTierOnTx } from "@/api/lib/usage/organization-access-state";
-import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
+import {
+  loadOrgWebSearchRow,
+  resolveWebSearchProvidersFromOrgSettingsRow,
+} from "@/api/lib/web-search/load-org-keys";
 
 /**
  * Shared read helpers for the two file-thread endpoints: the read-only
@@ -159,19 +162,7 @@ export const loadWebSearchAvailable = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
 ): Promise<boolean> => {
-  const orgSettingsForChat = await tx.query.organizationSettings.findFirst({
-    where: {
-      organizationId: { eq: organizationId },
-    },
-    columns: {
-      practiceJurisdictions: true,
-      nativeToolOverrides: true,
-      webSearchApiKeyEncrypted: true,
-      webSearchApiKeyIv: true,
-      urlFetchApiKeyEncrypted: true,
-      urlFetchApiKeyIv: true,
-    },
-  });
+  const orgSettingsForChat = await loadOrgWebSearchRow(tx, organizationId);
   const disabledNativeToolSlugs =
     getDisabledNativeToolSlugsFromSettingsRow(orgSettingsForChat);
   const { webSearchProvider } =

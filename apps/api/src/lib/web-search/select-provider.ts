@@ -3,16 +3,22 @@ import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { createJinaFetcher } from "@/api/lib/web-search/jina";
 import { createNativeUrlFetcher } from "@/api/lib/web-search/native-reader";
 import { createTavilyProvider } from "@/api/lib/web-search/tavily";
+import { selectedWebServices } from "@/api/lib/web-search/tool-services/choices";
+import type {
+  ToolDeployment,
+  WebChoices,
+} from "@/api/lib/web-search/tool-services/choices";
 import type { UrlFetcher, WebSearchProvider } from "@/api/lib/web-search/types";
 
-/**
- * Per-organization BYOK web-search credentials. Either value may be
- * absent; resolution falls back to the platform's deploy-level env
- * key (and Jina works keyless, so its key is purely a rate-limit
- * elevation). Page reading needs no key: the built-in reader serves every
- * deployment that did not choose Jina.
- */
+import { createExaReader, createExaSearch } from "./exa";
+import type { ExaCredential } from "./exa";
+
+/** The historic search and fetch slots belong exclusively to Tavily and Jina. */
 export type WebSearchKeys = {
+  searchUnreadable?: boolean;
+  readUnreadable?: boolean;
+  choices?: WebChoices;
+  exa?: ExaCredential;
   searchApiKey?: string | null | undefined;
   fetchApiKey?: string | null | undefined;
 };
@@ -27,51 +33,47 @@ export type ResolvedWebSearchProviders = {
  * the resolver stays pure and unit-testable; `webSearchDeployConfigFromEnv`
  * supplies the live values.
  */
-export type WebSearchDeployConfig = {
-  featureEnabled: boolean;
-  searchProvider: "tavily" | undefined;
-  fetchProvider: "jina" | undefined;
+export type WebSearchDeployConfig = ToolDeployment & {
   platformSearchApiKey: string | undefined;
   platformFetchApiKey: string | undefined;
 };
 
-/**
- * Resolve the web-search + url-fetch providers for one organization.
- *
- * The org's BYOK key wins; the platform key is the shared fallback.
- * The provider selector still decides which implementation runs, so a
- * deploy that wants BYOK-only sets `WEB_SEARCH_PROVIDER` (and
- * `WEB_FETCH_PROVIDER`) while leaving its own keys unset. A null
- * provider means "feature unavailable for this org"; callers must skip
- * tool registration rather than assume a default.
- */
+/** Null means the job is unavailable. A missing key or disabled choice
+ * never authorizes another supplier to perform this job. */
 export const resolveWebSearchProviders = (
   deploy: WebSearchDeployConfig,
   keys?: WebSearchKeys,
 ): ResolvedWebSearchProviders => {
-  if (!deploy.featureEnabled) {
-    return { webSearchProvider: null, urlFetcher: null };
+  const selected = selectedWebServices(deploy, keys?.choices);
+  if (keys?.searchUnreadable) {
+    selected.search = null;
   }
-
-  const searchApiKey = keys?.searchApiKey || deploy.platformSearchApiKey;
-  const webSearchProvider =
-    deploy.searchProvider === "tavily" && searchApiKey
-      ? createTavilyProvider({ apiKey: searchApiKey })
-      : null;
-
-  // The built-in reader is the default; the external reader runs only where
-  // the deployment chose it, and a failure there never falls back to ours.
-  const fetchApiKey = keys?.fetchApiKey || deploy.platformFetchApiKey;
-  const urlFetcher =
-    deploy.fetchProvider === "jina"
-      ? createJinaFetcher({ apiKey: fetchApiKey || undefined })
-      : createNativeUrlFetcher();
-
+  if (keys?.readUnreadable) {
+    selected.read = null;
+  }
+  const tavily = keys?.searchApiKey || deploy.platformSearchApiKey;
+  const jina = keys?.fetchApiKey || deploy.platformFetchApiKey;
+  const exa = keys?.exa;
+  let webSearchProvider: WebSearchProvider | null = null;
+  let urlFetcher: UrlFetcher | null = null;
+  if (selected.search === "tavily" && tavily) {
+    webSearchProvider = createTavilyProvider({ apiKey: tavily });
+  } else if (selected.search === "exa" && exa?.apiKey) {
+    webSearchProvider = createExaSearch(exa);
+  }
+  if (selected.read === "native") {
+    urlFetcher = createNativeUrlFetcher();
+  } else if (selected.read === "jina") {
+    urlFetcher = createJinaFetcher({ apiKey: jina || undefined });
+  } else if (selected.read === "exa" && exa?.apiKey) {
+    urlFetcher = createExaReader(exa);
+  }
   return { webSearchProvider, urlFetcher };
 };
 
 export const webSearchDeployConfigFromEnv = (): WebSearchDeployConfig => ({
   featureEnabled: isDeploymentFeatureEnabled("FEATURE_WEB_SEARCH"),
+  exaEnabled: env.WEB_EXA_ENABLED,
   searchProvider: env.WEB_SEARCH_PROVIDER,
   fetchProvider: env.WEB_FETCH_PROVIDER,
   platformSearchApiKey: env.TAVILY_API_KEY,

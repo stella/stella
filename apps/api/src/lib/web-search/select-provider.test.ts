@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { toSafeId } from "@/api/lib/branded-types";
 import { maskWebSearchKey } from "@/api/lib/web-search/keys";
+import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
 import type { WebSearchDeployConfig } from "@/api/lib/web-search/select-provider";
 import { resolveWebSearchProviders } from "@/api/lib/web-search/select-provider";
+import { toolServiceSettings } from "@/api/lib/web-search/tool-services/settings";
 
 const deploy = (
   overrides: Partial<WebSearchDeployConfig> = {},
@@ -78,4 +81,141 @@ describe("maskWebSearchKey", () => {
     expect(masked).not.toContain("def0123456789");
     expect(masked).toContain("****************");
   });
+});
+
+describe("firm service choices", () => {
+  const installation = deploy({
+    exaEnabled: true,
+    platformSearchApiKey: "shared-tavily",
+    platformFetchApiKey: "shared-jina",
+  });
+  const choices = { searchService: "exa", readService: "exa" } as const;
+  const exa = { apiKey: "firm-exa", region: "eu" } as const;
+
+  test("an explicit choice never borrows a different supplier's key", () => {
+    const resolved = resolveWebSearchProviders(installation, {
+      choices,
+      searchApiKey: "firm-tavily",
+      fetchApiKey: "firm-jina",
+    });
+    expect(resolved.webSearchProvider).toBeNull();
+    expect(resolved.urlFetcher).toBeNull();
+  });
+
+  test("deployment restrictions do not silently substitute the default", () => {
+    const resolved = resolveWebSearchProviders(
+      { ...installation, exaEnabled: false },
+      { choices, exa },
+    );
+    expect(resolved.webSearchProvider).toBeNull();
+    expect(resolved.urlFetcher).toBeNull();
+  });
+
+  test("a saved key does not select either job", () => {
+    const original = resolveWebSearchProviders(installation, { exa });
+    expect(original.webSearchProvider?.name).toBe("tavily");
+    expect(original.urlFetcher?.name).toBe("jina");
+    const search = resolveWebSearchProviders(installation, {
+      choices: { ...choices, readService: null },
+      exa,
+    });
+    expect(search.webSearchProvider?.name).toBe("exa");
+    expect(search.urlFetcher?.name).toBe("jina");
+    const read = resolveWebSearchProviders(installation, {
+      choices: { ...choices, searchService: null },
+      exa,
+    });
+    expect(read.webSearchProvider?.name).toBe("tavily");
+    expect(read.urlFetcher?.name).toBe("exa");
+  });
+});
+
+const firm = toSafeId<"organization">("fixture-org");
+const savedSettings = {
+  practiceJurisdictions: [],
+  nativeToolOverrides: {},
+  searchService: null,
+  readService: null,
+  translateService: null,
+  exaSupplier: null,
+  exaCiphertext: null,
+  exaIv: null,
+  exaRegion: null,
+  webSearchApiKeyEncrypted: null,
+  webSearchApiKeyIv: null,
+  urlFetchApiKeyEncrypted: null,
+  urlFetchApiKeyIv: null,
+  deeplApiKeyEncrypted: null,
+  deeplApiKeyIv: null,
+};
+test("reading requires permitted, configured search while retaining its selection", async () => {
+  const shared = deploy({ platformSearchApiKey: "fixture-shared" });
+  expect(
+    (await toolServiceSettings(deploy(), undefined, firm)).read,
+  ).toMatchObject({ selected: "jina", available: false });
+  expect(
+    (await toolServiceSettings(shared, undefined, firm)).read.available,
+  ).toBe(true);
+  const disabled = {
+    ...savedSettings,
+    nativeToolOverrides: { "web-search": false },
+  };
+  expect(
+    (await toolServiceSettings(shared, disabled, firm)).read.available,
+  ).toBe(false);
+  expect(
+    (
+      await toolServiceSettings(
+        { ...shared, featureEnabled: false },
+        undefined,
+        firm,
+      )
+    ).search.available,
+  ).toBe(false);
+});
+test("discovery distinguishes a saved key from an available reader", async () => {
+  const shared = deploy({
+    platformSearchApiKey: "fixture-search",
+    platformFetchApiKey: "fixture-reader",
+  });
+  const damaged = await toolServiceSettings(
+    shared,
+    {
+      ...savedSettings,
+      urlFetchApiKeyEncrypted: Buffer.from("invalid"),
+      urlFetchApiKeyIv: Buffer.from("invalid"),
+    },
+    firm,
+  );
+  expect(damaged.search.available).toBe(true);
+  expect(damaged.read).toMatchObject({
+    available: false,
+    selected: "jina",
+    options: [{ id: "jina", hasFirmKey: true, sharedAvailable: true }],
+  });
+  const incomplete = await toolServiceSettings(
+    shared,
+    { ...savedSettings, webSearchApiKeyIv: Buffer.from("invalid") },
+    firm,
+  );
+  expect(incomplete.search.available).toBe(false);
+  expect(incomplete.read.available).toBe(false);
+});
+test("an unavailable or unreadable reader leaves independent search intact", async () => {
+  for (const exaEnabled of [false, true]) {
+    const providers = await resolveWebSearchProvidersFromOrgSettingsRow(
+      toSafeId<"organization">("fixture-org"),
+      {
+        ...savedSettings,
+        readService: "exa",
+        exaSupplier: "exa",
+        exaRegion: "eu",
+        exaCiphertext: Buffer.from("invalid"),
+        exaIv: Buffer.alloc(12, 1),
+      },
+      deploy({ exaEnabled, platformSearchApiKey: "fixture-search" }),
+    );
+    expect(providers.webSearchProvider?.name).toBe("tavily");
+    expect(providers.urlFetcher).toBeNull();
+  }
 });

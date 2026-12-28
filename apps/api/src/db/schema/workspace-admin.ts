@@ -35,6 +35,13 @@ import {
 } from "@/api/lib/chat/ai-data-policy";
 import { SANCTIONS_MONITORING_MODES } from "@/api/lib/lists/sanctions/monitoring-vocabulary";
 import { PERSONAL_API_KEY_POLICIES } from "@/api/lib/machine-api-key-config";
+import {
+  EXA_REGIONS,
+  READING_SERVICES,
+  SEARCH_SERVICES,
+  TOOL_KEY_SUPPLIERS,
+  TRANSLATION_SERVICES,
+} from "@/api/lib/web-search/tool-services/ids";
 
 import {
   entityFeatureGateChecks,
@@ -317,6 +324,39 @@ export const owedWork = p.pgTable(
   ],
 );
 
+export const organizationToolCredentials = p.pgTable(
+  "organization_tool_credentials",
+  {
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    supplier: p.text("supplier", { enum: TOOL_KEY_SUPPLIERS }).notNull(),
+    ciphertext: bytea("ciphertext").notNull(),
+    iv: bytea("iv").notNull(),
+    region: p.text("region", { enum: EXA_REGIONS }),
+    updatedBy: p
+      .text("updated_by")
+      .references(() => user.id, { onDelete: "set null" }),
+    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    p.primaryKey({ columns: [table.organizationId, table.supplier] }),
+    p.index("organization_tool_credentials_actor_idx").on(table.updatedBy),
+    p.check(
+      "organization_tool_credentials_region_check",
+      sql`${table.supplier} = 'exa' AND ${table.region} IS NOT NULL AND ${table.region} IN (${sql.join(
+        EXA_REGIONS.map((item) => sql.raw(`'${item}'`)),
+        sql`, `,
+      )})`,
+    ),
+    p.pgPolicy("organization_select", {
+      for: "select",
+      to: stella,
+      using: organizationCheck,
+    }),
+  ],
+);
+
 export const organizationSettings = p.pgTable(
   "organization_settings",
   {
@@ -498,6 +538,14 @@ export const organizationSettings = p.pgTable(
     aiConfigEncrypted: bytea("ai_config_encrypted"),
     /** AES-GCM initialization vector for aiConfigEncrypted. */
     aiConfigIv: bytea("ai_config_iv"),
+    /** Null keeps the installation default for document translation. */
+    translateService: p.text("translate_service", {
+      enum: TRANSLATION_SERVICES,
+    }),
+    /** Null follows the installation's search provider. */
+    searchService: p.text("search_service", { enum: SEARCH_SERVICES }),
+    /** Null follows the installation's reader. */
+    readService: p.text("read_service", { enum: READING_SERVICES }),
     /** Encrypted DeepL API key (single opaque string, AES-256-GCM). */
     deeplApiKeyEncrypted: bytea("deepl_api_key_encrypted"),
     /** AES-GCM initialization vector for deeplApiKeyEncrypted. */
@@ -602,6 +650,22 @@ export const organizationSettings = p.pgTable(
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
+    p.check(
+      "organization_settings_tool_services_check",
+      sql`
+      ${table.translateService} IN (${sql.join(
+        TRANSLATION_SERVICES.map((item) => sql.raw(`'${item}'`)),
+        sql`, `,
+      )}) AND
+      ${table.searchService} IN (${sql.join(
+        SEARCH_SERVICES.map((item) => sql.raw(`'${item}'`)),
+        sql`, `,
+      )}) AND
+      ${table.readService} IN (${sql.join(
+        READING_SERVICES.map((item) => sql.raw(`'${item}'`)),
+        sql`, `,
+      )})`,
+    ),
     p.check(
       "organization_settings_ai_instructions_length_check",
       sql`char_length(${table.aiInstructions}) <= ${sql.raw(String(ORGANIZATION_AI_INSTRUCTIONS_MAX_LENGTH))}`,

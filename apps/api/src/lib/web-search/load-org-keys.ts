@@ -1,118 +1,233 @@
-/**
- * Load an organization's stored web-search BYOK keys and resolve them
- * into ready-to-use providers (org key first, platform env key as
- * fallback).
- *
- * Mirrors `ai-config-loader`: a single indexed select on `organization_id`
- * through the handle the caller passes (a request's scoped transaction or a
- * worker's database), with key material decrypted in process.
- */
-
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
-import { organizationSettings } from "@/api/db/schema";
+import {
+  organizationSettings,
+  organizationToolCredentials,
+} from "@/api/db/schema";
 import type { OrgSettingsReader } from "@/api/lib/ai-config-loader";
 import type { SafeId } from "@/api/lib/branded-types";
-import { decryptContent } from "@/api/lib/content-encryption";
+import {
+  decryptContent,
+  toolCredentialCipher,
+} from "@/api/lib/content-encryption";
+import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
 import type {
   ResolvedWebSearchProviders,
+  WebSearchDeployConfig,
   WebSearchKeys,
 } from "@/api/lib/web-search/select-provider";
-import { resolveWebSearchProvidersFromEnv } from "@/api/lib/web-search/select-provider";
+import {
+  resolveWebSearchProviders,
+  webSearchDeployConfigFromEnv,
+} from "@/api/lib/web-search/select-provider";
+import { selectedWebServices } from "@/api/lib/web-search/tool-services/choices";
 
 const decryptOptional = async (
   organizationId: SafeId<"organization">,
   ciphertext: Buffer | null | undefined,
   iv: Buffer | null | undefined,
-): Promise<string | null> =>
-  ciphertext && iv
-    ? await decryptContent(organizationId, ciphertext, iv)
-    : null;
-
-/** The `organizationSettings` columns web-search key resolution reads. */
-export type OrgWebSearchKeyRow = {
-  webSearchApiKeyEncrypted: Buffer | null;
-  webSearchApiKeyIv: Buffer | null;
-  urlFetchApiKeyEncrypted: Buffer | null;
-  urlFetchApiKeyIv: Buffer | null;
+) => {
+  if (!ciphertext && !iv) {
+    return Result.ok(null);
+  }
+  if (!ciphertext || !iv) {
+    return Result.err("incomplete");
+  }
+  return await Result.tryPromise(
+    async () => await decryptContent(organizationId, ciphertext, iv),
+  );
 };
 
-/**
- * Resolve web-search keys from an `organizationSettings` row a caller
- * already fetched (e.g. alongside other columns in its own scoped
- * read), instead of issuing this module's own `organizationSettings`
- * lookup. Used by callers that already hold the row.
- */
+const webColumns = {
+  practiceJurisdictions: organizationSettings.practiceJurisdictions,
+  nativeToolOverrides: organizationSettings.nativeToolOverrides,
+  searchService: organizationSettings.searchService,
+  readService: organizationSettings.readService,
+  webSearchApiKeyEncrypted: organizationSettings.webSearchApiKeyEncrypted,
+  webSearchApiKeyIv: organizationSettings.webSearchApiKeyIv,
+  urlFetchApiKeyEncrypted: organizationSettings.urlFetchApiKeyEncrypted,
+  urlFetchApiKeyIv: organizationSettings.urlFetchApiKeyIv,
+  exaSupplier: organizationToolCredentials.supplier,
+  exaCiphertext: organizationToolCredentials.ciphertext,
+  exaIv: organizationToolCredentials.iv,
+  exaRegion: organizationToolCredentials.region,
+};
+const exaJoin = and(
+  eq(
+    organizationToolCredentials.organizationId,
+    organizationSettings.organizationId,
+  ),
+  eq(organizationToolCredentials.supplier, "exa"),
+);
+export const loadToolServiceRow = async (
+  db: OrgSettingsReader,
+  organizationId: SafeId<"organization">,
+) => {
+  const [row] = await db
+    .select({
+      ...webColumns,
+      translateService: organizationSettings.translateService,
+      deeplApiKeyEncrypted: organizationSettings.deeplApiKeyEncrypted,
+      deeplApiKeyIv: organizationSettings.deeplApiKeyIv,
+    })
+    .from(organizationSettings)
+    .leftJoin(organizationToolCredentials, exaJoin)
+    .where(eq(organizationSettings.organizationId, organizationId))
+    .limit(1);
+  return row;
+};
+/** One tenant-scoped snapshot of the choices, credentials and native tool policy. */
+export const loadOrgWebSearchRow = async (
+  db: OrgSettingsReader,
+  organizationId: SafeId<"organization">,
+) => {
+  const [row] = await db
+    .select(webColumns)
+    .from(organizationSettings)
+    .leftJoin(organizationToolCredentials, exaJoin)
+    .where(eq(organizationSettings.organizationId, organizationId))
+    .limit(1);
+  return row;
+};
+
+export type OrgWebSearchKeyRow = NonNullable<
+  Awaited<ReturnType<typeof loadOrgWebSearchRow>>
+>;
+export const hasReadableTranslationKey = async (
+  organizationId: SafeId<"organization">,
+  row: Awaited<ReturnType<typeof loadToolServiceRow>>,
+) =>
+  Boolean(
+    (
+      await decryptOptional(
+        organizationId,
+        row?.deeplApiKeyEncrypted,
+        row?.deeplApiKeyIv,
+      )
+    ).unwrapOr(null),
+  );
+
+// Decrypt only eligible suppliers. A damaged key makes its job unavailable
+// even if the deployment has a shared key or the supplier accepts no key.
 const resolveWebSearchKeysFromRow = async (
   organizationId: SafeId<"organization">,
   row: OrgWebSearchKeyRow | null | undefined,
-): Promise<Result<WebSearchKeys, unknown>> =>
-  await Result.tryPromise({
-    try: async () => {
-      const [searchApiKey, fetchApiKey] = await Promise.all([
-        decryptOptional(
+  deploy: WebSearchDeployConfig,
+): Promise<WebSearchKeys> => {
+  const selected = selectedWebServices(deploy, row ?? undefined);
+  const keys: WebSearchKeys = { searchApiKey: null, fetchApiKey: null };
+  if (!row) {
+    return keys;
+  }
+  if (row.searchService !== null || row.readService !== null) {
+    keys.choices = {
+      searchService: row.searchService,
+      readService: row.readService,
+    };
+  }
+  if (selected.search === "tavily") {
+    const result = await decryptOptional(
+      organizationId,
+      row.webSearchApiKeyEncrypted,
+      row.webSearchApiKeyIv,
+    );
+    if (result.isErr()) {
+      keys.searchUnreadable = true;
+    } else {
+      keys.searchApiKey = result.value;
+    }
+  }
+  if (selected.read === "jina") {
+    const result = await decryptOptional(
+      organizationId,
+      row.urlFetchApiKeyEncrypted,
+      row.urlFetchApiKeyIv,
+    );
+    if (result.isErr()) {
+      keys.readUnreadable = true;
+    } else {
+      keys.fetchApiKey = result.value;
+    }
+  }
+  const { exaSupplier, exaCiphertext, exaIv, exaRegion } = row;
+  if (
+    (selected.search === "exa" || selected.read === "exa") &&
+    exaSupplier === "exa" &&
+    exaCiphertext &&
+    exaIv &&
+    (exaRegion === "eu" || exaRegion === "standard")
+  ) {
+    const result = await Result.tryPromise(
+      async () =>
+        await toolCredentialCipher(
           organizationId,
-          row?.webSearchApiKeyEncrypted,
-          row?.webSearchApiKeyIv,
-        ),
-        decryptOptional(
-          organizationId,
-          row?.urlFetchApiKeyEncrypted,
-          row?.urlFetchApiKeyIv,
-        ),
-      ]);
-      return { searchApiKey, fetchApiKey };
-    },
-    catch: (error) => error,
-  });
+          exaSupplier,
+          exaRegion,
+        ).decrypt(exaCiphertext, exaIv),
+    );
+    if (result.isErr()) {
+      if (selected.search === "exa") {
+        keys.searchUnreadable = true;
+      }
+      if (selected.read === "exa") {
+        keys.readUnreadable = true;
+      }
+    } else {
+      keys.exa = { apiKey: result.value, region: exaRegion };
+    }
+  }
+  return keys;
+};
 
 export const loadWebSearchKeys = async (
   db: OrgSettingsReader,
   organizationId: SafeId<"organization">,
-): Promise<WebSearchKeys> => {
-  const rows = await db
-    .select({
-      webSearchApiKeyEncrypted: organizationSettings.webSearchApiKeyEncrypted,
-      webSearchApiKeyIv: organizationSettings.webSearchApiKeyIv,
-      urlFetchApiKeyEncrypted: organizationSettings.urlFetchApiKeyEncrypted,
-      urlFetchApiKeyIv: organizationSettings.urlFetchApiKeyIv,
-    })
-    .from(organizationSettings)
-    .where(eq(organizationSettings.organizationId, organizationId))
-    .limit(1);
+  deploy: WebSearchDeployConfig,
+): Promise<WebSearchKeys> =>
+  await resolveWebSearchKeysFromRow(
+    organizationId,
+    await loadOrgWebSearchRow(db, organizationId),
+    deploy,
+  );
 
-  return (await resolveWebSearchKeysFromRow(organizationId, rows.at(0))).unwrap(
-    "Could not resolve organization web-search credentials",
+export const resolveWebSearchProvidersFromOrgSettingsRow = async (
+  organizationId: SafeId<"organization">,
+  row: OrgWebSearchKeyRow | null | undefined,
+  deploy = webSearchDeployConfigFromEnv(),
+): Promise<ResolvedWebSearchProviders> => {
+  if (
+    getDisabledNativeToolSlugsFromSettingsRow(row ?? undefined).includes(
+      "web-search",
+    )
+  ) {
+    return { webSearchProvider: null, urlFetcher: null };
+  }
+  return resolveWebSearchProviders(
+    deploy,
+    await resolveWebSearchKeysFromRow(organizationId, row, deploy),
   );
 };
 
 export const loadWebSearchProvidersForOrg = async (
   db: OrgSettingsReader,
   organizationId: SafeId<"organization">,
+  deploy = webSearchDeployConfigFromEnv(),
 ): Promise<ResolvedWebSearchProviders> =>
-  resolveWebSearchProvidersFromEnv(await loadWebSearchKeys(db, organizationId));
-
-/**
- * Resolve web-search providers from an `organizationSettings` row a
- * caller already fetched, instead of this module re-reading the row.
- * `handlers/chat/messages/list.ts` uses this after widening its own scoped
- * select to include the web-search key columns.
- */
-export const resolveWebSearchProvidersFromOrgSettingsRow = async (
-  organizationId: SafeId<"organization">,
-  row: OrgWebSearchKeyRow | null | undefined,
-): Promise<ResolvedWebSearchProviders> =>
-  resolveWebSearchProvidersFromEnv(
-    (await resolveWebSearchKeysFromRow(organizationId, row)).unwrap(
-      "Could not resolve organization web-search credentials",
-    ),
+  await resolveWebSearchProvidersFromOrgSettingsRow(
+    organizationId,
+    await loadOrgWebSearchRow(db, organizationId),
+    deploy,
   );
 
 export const resolveWebSearchProvidersResultFromOrgSettingsRow = async (
   organizationId: SafeId<"organization">,
   row: OrgWebSearchKeyRow | null | undefined,
+  deploy = webSearchDeployConfigFromEnv(),
 ): Promise<Result<ResolvedWebSearchProviders, unknown>> => {
-  const keys = await resolveWebSearchKeysFromRow(organizationId, row);
-  return keys.map(resolveWebSearchProvidersFromEnv);
+  const keys = await resolveWebSearchKeysFromRow(organizationId, row, deploy);
+  if (keys.searchUnreadable) {
+    return Result.err("key-unreadable");
+  }
+  return Result.ok(resolveWebSearchProviders(deploy, keys));
 };

@@ -15,7 +15,7 @@ import nodePath from "node:path";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { waitForExternalState } from "@stll/property-testing/external-state";
-import { settledWithin } from "@stll/test-kit";
+import { createTestClock, settledWithin } from "@stll/test-kit";
 
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
@@ -1429,6 +1429,65 @@ if (!runPostgresTests || databaseUrl === undefined) {
           );
         },
       );
+    });
+
+    test("a settings lock rolls back the complete firm tool migration before a clean retry", async () => {
+      const clock = createTestClock();
+      const name = "20261228125837_firm_tool_services";
+      const sql = readFileSync(
+        nodePath.join(CORPUS_DIR, name, "migration.sql"),
+        "utf-8",
+      );
+      await withBundle([{ name, sql }], async (folder) => {
+        await withScratch(async ({ observer, openClient, run, scratchUrl }) => {
+          await observer.unsafe(`
+            CREATE TABLE organization(id text PRIMARY KEY);
+            CREATE TABLE "user"(id text PRIMARY KEY);
+            CREATE TABLE organization_settings(organization_id varchar(128) PRIMARY KEY);
+          `);
+          const holder = holdLockProbe(openClient(), "organization_settings");
+          const connection = await openClient().reserve();
+          try {
+            await holder.held;
+            const error = await rejectionOf(
+              async () =>
+                await runMigrations({
+                  connection,
+                  databaseUrl: scratchUrl,
+                  ebs: DISABLED_EBS,
+                  migrationsFolder: folder,
+                  runOnline: async () => ONLINE_COMPLETE,
+                  lockWaitRetry: {
+                    lockTimeoutsMs: [250],
+                    pauseBaseMs: 10,
+                    pauseCapMs: 10,
+                    random: () => 1,
+                    budgetMs: MIGRATION_LOCK_WAIT_RETRY_BUDGET_MS,
+                    now: () => clock.now(),
+                    sleep: async () => await Promise.resolve(),
+                  },
+                }),
+            );
+            expect(isPgError(error, PG_ERROR.LOCK_NOT_AVAILABLE)).toBe(true);
+            expect([...(await ledgerRows(observer))]).toEqual([]);
+            const [probe] = await observer.unsafe<{ absent: boolean }[]>(
+              "SELECT to_regclass('organization_tool_credentials') IS NULL AS absent",
+            );
+            expect(probe?.absent).toBe(true);
+          } finally {
+            await holder.release();
+            await connection.release();
+          }
+          expect(appliedResult(await run(folder)).insertedNames).toEqual([
+            name,
+          ]);
+          expect(appliedResult(await run(folder)).insertedNames).toEqual([]);
+          const [installed] = await observer.unsafe<{ present: boolean }[]>(
+            "SELECT to_regclass('organization_tool_credentials') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='organization_settings' AND column_name='search_service') AS present",
+          );
+          expect(installed?.present).toBe(true);
+        });
+      });
     });
 
     const LEDGER = "drizzle.__drizzle_migrations";
