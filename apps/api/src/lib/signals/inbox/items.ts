@@ -232,33 +232,47 @@ const putOff = ({
 const horizon = ({ asOf }: InboxReader): SQL =>
   sql`(${asOf}::date + ${INBOX_DAYS_AHEAD}::int)`;
 
-/** One read of the accepted links for both sides of a request. */
-const acceptedLinks = ({ organizationId }: InboxReader): SQL => sql`
+/** Follow only signals this reader wrote, passed on or accepted. */
+const acceptedLinks = ({ organizationId, userId }: InboxReader): SQL => sql`
+  reader_signal AS MATERIALIZED (
+    SELECT ${signals.id} AS id, true AS asked FROM ${signals}
+    WHERE ${signals.organizationId} = ${organizationId}
+      AND ${signals.createdByUserId} = ${userId}
+      AND ${signals.status} = ${SIGNAL_STATUS.ACCEPTED}
+    UNION
+    SELECT handed.signal_id, true FROM mark handed
+    WHERE handed.user_id = ${userId} AND handed.passed_on_at IS NOT NULL
+      AND handed.signal_id IS NOT NULL
+    UNION
+    SELECT ${signalEvents.signalId}, false FROM ${signalEvents}
+    WHERE ${signalEvents.actorUserId} = ${userId}
+      AND ${signalEvents.organizationId} = ${organizationId}
+      AND ${signalEvents.type} = ${SIGNAL_EVENT_TYPE.ACCEPTED}
+  ),
   accepted_link AS MATERIALIZED (
-    SELECT link.id, link.kind, link.author,
+    SELECT link.asked, link.kind,
       CASE WHEN pg_input_is_valid(link.entity_id, 'uuid') THEN link.entity_id::uuid END AS task_id
     FROM (
-      SELECT ${signals.id} AS id, ${signals.kind} AS kind,
-        ${signals.createdByUserId} AS author,
+      SELECT r.asked, ${signals.kind} AS kind,
         ${signals.acceptedResult}->'result'->>'entityId' AS entity_id
-      FROM ${signals}
+      FROM reader_signal r
+      INNER JOIN ${signals} ON ${signals.id} = r.id
       WHERE ${signals.organizationId} = ${organizationId}
         AND ${signals.status} = ${SIGNAL_STATUS.ACCEPTED}
     ) link
     WHERE link.entity_id IS NOT NULL
   )`;
 
-/** Only a request the reader took can bring an otherwise undated task. */
-const acceptedRequestTasks = ({
-  organizationId,
-  userId,
-}: InboxReader): SQL => sql`
-  SELECT a.task_id FROM accepted_link a
-  INNER JOIN ${signalEvents} ON ${signalEvents.signalId} = a.id
-  WHERE ${signalEvents.actorUserId} = ${userId}
-    AND ${signalEvents.organizationId} = ${organizationId}
-    AND ${signalEvents.type} = ${SIGNAL_EVENT_TYPE.ACCEPTED}
-    AND a.kind = ${SIGNAL_KIND.REQUEST_SUBMITTED}`;
+/**
+ * The tasks the reader waits for: passed on by them, or made from a request
+ * they wrote or passed on. An answer names its task in stored text.
+ */
+const tasksWithOthers = ({ userId }: InboxReader): SQL => sql`
+  SELECT handed.entity_id AS id FROM mark handed
+  WHERE handed.user_id = ${userId} AND handed.passed_on_at IS NOT NULL
+    AND handed.entity_id IS NOT NULL
+  UNION
+  SELECT task_id FROM accepted_link WHERE asked`;
 
 /**
  * Read open tasks once for both sides of a handoff. Test dates on the row
@@ -286,7 +300,10 @@ const openTasks = (reader: InboxReader): SQL => {
           AND ${workObligations.status} = ${WORK_OBLIGATION_STATUS.AWAITING_ACKNOWLEDGEMENT})
       ) AS due_or_unacknowledged,
       (${entities.dueDate} IS NULL AND ${workObligations.hardDeadlineDate} IS NULL
-        AND ${entities.id} IN (${acceptedRequestTasks(reader)})) AS accepted_undated,
+        AND ${entities.id} IN (
+          SELECT task_id FROM accepted_link WHERE NOT asked AND kind = ${SIGNAL_KIND.REQUEST_SUBMITTED}
+        )) AS accepted_undated,
+      ${entities.id} IN (${tasksWithOthers(reader)}) AS asked,
       ${entities.id} IN (
         -- A warning has no row of its own, so it always brings its task.
         SELECT CASE WHEN pg_input_is_valid(warning.entity_id, 'uuid')
@@ -397,14 +414,18 @@ const audienceCtes = (reader: InboxReader): SQL => {
     open_task AS MATERIALIZED (
       SELECT t.*, people.ids AS assignees,
         (${reader.userId} = ANY(people.ids) OR t.owner_id IS NOT DISTINCT FROM ${reader.userId}) AS named
-      FROM (${openTasks(reader)}) t
+      FROM (
+        SELECT candidate.*, (due_or_unacknowledged OR accepted_undated OR warned_or_handed_over) AS waiting
+        FROM (${openTasks(reader)}) candidate
+      ) t
       CROSS JOIN LATERAL (
         SELECT coalesce(array_agg(${taskAssignees.userId}), ARRAY[]::text[]) AS ids
         FROM ${taskAssignees} WHERE ${taskAssignees.entityId} = t.id
       ) people
+      WHERE t.waiting OR t.asked
     ),
     waiting_task AS MATERIALIZED (
-      SELECT * FROM open_task WHERE due_or_unacknowledged OR accepted_undated OR warned_or_handed_over
+      SELECT * FROM open_task WHERE waiting
     ),
     waiting_signal AS MATERIALIZED (SELECT * FROM open_signal WHERE NOT reports_task),
     task_person AS MATERIALIZED (
@@ -495,21 +516,6 @@ const waitingRows = (reader: InboxReader): SQL => sql`
     FROM (${attributedRows(reader, sql`audience_signal`, sql`handed.signal_id`)}) s
   ) item`;
 
-/**
- * The tasks the reader waits for: passed on by them, or made from a request
- * they wrote or passed on. An answer names its task in stored text.
- */
-const tasksWithOthers = ({ userId }: InboxReader): SQL => sql`
-  SELECT handed.entity_id AS id FROM mark handed
-  WHERE handed.user_id = ${userId} AND handed.passed_on_at IS NOT NULL
-    AND handed.entity_id IS NOT NULL
-  UNION
-  SELECT task_id FROM accepted_link WHERE author = ${userId}
-  UNION
-  SELECT a.task_id FROM accepted_link a
-  INNER JOIN mark handed ON handed.signal_id = a.id
-  WHERE handed.user_id = ${userId} AND handed.passed_on_at IS NOT NULL`;
-
 /** What the reader passed on or asked for, until it is finished. */
 const rowsWithOthers = (reader: InboxReader): SQL => {
   const { userId } = reader;
@@ -521,7 +527,7 @@ const rowsWithOthers = (reader: InboxReader): SQL => {
         NULL::text AS reason, NULL::text AS passed_on_by,
         t.finishable, NULL::text AS outcome, t.created_at, t.updated_at
       FROM open_task t
-      WHERE NOT t.named AND t.id IN (${tasksWithOthers(reader)})
+      WHERE NOT t.named AND t.asked
         AND t.id NOT IN (SELECT a.id FROM audience_task a WHERE a.readers)
       UNION ALL
       SELECT ${INBOX_ITEM_TYPE.SIGNAL}, s.id, s.workspace_id, s.title, false, s.kind,
