@@ -345,6 +345,7 @@ export const UnsavedChangesDialog = ({
   onStay: () => void;
 }) => {
   const t = useTranslations("transcribe");
+  const stay = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog
       onOpenChange={(next) => {
@@ -354,7 +355,7 @@ export const UnsavedChangesDialog = ({
       }}
       open={open}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup initialFocus={stay}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("history.unsavedTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -364,12 +365,15 @@ export const UnsavedChangesDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("history.cancel")}
-          </AlertDialogClose>
           <Button onClick={onDiscard} variant="destructive-ghost">
             {t("history.discardChanges")}
           </Button>
+          <AlertDialogClose
+            ref={stay}
+            render={<Button variant={retryable ? "ghost" : "default"} />}
+          >
+            {t("history.cancel")}
+          </AlertDialogClose>
           {retryable ? <Button onClick={onRetry}>{t("retry")}</Button> : null}
         </AlertDialogFooter>
       </AlertDialogPopup>

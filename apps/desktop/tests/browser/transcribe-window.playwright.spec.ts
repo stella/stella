@@ -1416,6 +1416,13 @@ test("an edit to a transcript no longer kept is never shown as kept, and stays u
   await newTranscription(page).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText(t.history.goneDescription);
+  await expect(dialog.getByRole("button")).toHaveText([
+    t.history.discardChanges,
+    t.history.cancel,
+  ]);
+  await expect(
+    dialog.getByRole("button", { name: t.history.cancel }),
+  ).toBeFocused();
   await expect(dialog.getByRole("button", { name: t.retry })).toHaveCount(0);
   await dialog.getByRole("button", { name: t.history.cancel }).click();
   await expect(dialog).toHaveCount(0);
