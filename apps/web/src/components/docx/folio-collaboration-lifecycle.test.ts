@@ -354,8 +354,8 @@ const unsentHistory = fc
     ...rest,
   ]);
 
-test("unconfirmed text is never replaced without the click", () => {
-  assertProperty(
+test("unconfirmed text is never replaced without the click", async () => {
+  await assertProperty(
     "unconfirmed text is never replaced without the click",
     fc.property(unsentHistory, (events) => {
       // Kept apart from the state: what the editor on screen said last.

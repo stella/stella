@@ -211,8 +211,8 @@ test(
 
 test(
   "a title set directly behind the docket stays whole",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "a title set directly behind the docket stays whole",
       fc.property(
         captionPreamble,
@@ -246,8 +246,8 @@ test(
 
 test(
   "whitespace between inline elements separates words, not spaced letters",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "whitespace between inline elements separates words, not spaced letters",
       fc.property(
         // At most three, so single letters stay words of their own.

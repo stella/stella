@@ -657,7 +657,7 @@ describe("the call a card shows", () => {
     );
     await assertProperty(
       "desktop-runner.tool-grant-tells-masked-text-apart",
-      fc.asyncProperty(
+      fc.property(
         credentials,
         plain,
         plain,

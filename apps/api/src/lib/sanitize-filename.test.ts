@@ -198,8 +198,8 @@ describe("fileNameWithExtension", () => {
     ).toBe("Alfa s.r.o.tar.gz");
   });
 
-  test("the extension stays whole behind any name", () => {
-    assertProperty(
+  test("the extension stays whole behind any name", async () => {
+    await assertProperty(
       "the extension stays whole behind any name",
       fc.property(
         fc.array(fc.constantFrom(".", " ", "a", "/", "😀", "\u202E"), {

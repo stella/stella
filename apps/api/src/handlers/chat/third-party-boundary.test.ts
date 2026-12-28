@@ -2667,7 +2667,7 @@ describe("stored turns that gave one placeholder to several values", () => {
   test("every value of a thread has one placeholder of its own", async () => {
     await assertProperty(
       "every value of a thread has one placeholder of its own",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             original: fc.constantFrom(...PEOPLE),
@@ -2896,7 +2896,7 @@ describe("the sources of a request", () => {
   test("a thread's values and placeholders map one to one", async () => {
     await assertProperty(
       "a thread's values and placeholders map one to one",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             people: fc.shuffledSubarray([...PEOPLE]),

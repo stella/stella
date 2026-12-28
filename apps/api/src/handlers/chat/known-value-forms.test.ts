@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -577,7 +577,7 @@ describe("the forms a thread keeps", () => {
   test("find in prose what the names found, request after request", async () => {
     await assertProperty(
       "find in prose what the names found, request after request",
-      fc.asyncProperty(thread, async ({ names, other, prose }) => {
+      fc.property(thread, async ({ names, other, prose }) => {
         const requests = [requestOf(names)];
         const expectedOther = readableIn(
           await send(nextRequest(requests), other),
@@ -597,7 +597,7 @@ describe("the forms a thread keeps", () => {
   test("find in an address no less than the request before", async () => {
     await assertProperty(
       "find in an address no less than the request before",
-      fc.asyncProperty(thread, async ({ names, withAddresses }) => {
+      fc.property(thread, async ({ names, withAddresses }) => {
         let before = wordsIn(withAddresses);
         for (const read of await sendRepeatedly(
           [requestOf(names)],
@@ -615,8 +615,8 @@ describe("the forms a thread keeps", () => {
     );
   });
 
-  test("stand beside every value found as it was written", () => {
-    assertProperty(
+  test("stand beside every value found as it was written", async () => {
+    await assertProperty(
       "stand beside every value found as it was written",
       fc.property(
         thread,

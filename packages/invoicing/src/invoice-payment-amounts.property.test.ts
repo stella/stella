@@ -198,8 +198,8 @@ describe("invoice payment amounts properties", () => {
   });
 });
 
-test("open and overdue amounts reconcile per currency in any invoice order", () => {
-  assertProperty(
+test("open and overdue amounts reconcile per currency in any invoice order", async () => {
+  await assertProperty(
     "open and overdue amounts reconcile per currency in any invoice order",
     fc.property(
       fc.array(
@@ -243,8 +243,8 @@ test("open and overdue amounts reconcile per currency in any invoice order", () 
   );
 });
 
-test("a draft credit reduces the original balance before adding to its excess", () => {
-  assertProperty(
+test("a draft credit reduces the original balance before adding to its excess", async () => {
+  await assertProperty(
     "a draft credit reduces the original balance before adding to its excess",
     fc.property(
       fc.integer({ min: 1, max: 10_000_000 }),
@@ -284,8 +284,8 @@ test("a draft credit reduces the original balance before adding to its excess", 
   );
 });
 
-test("a refund uses up excess without restoring credit capacity", () => {
-  assertProperty(
+test("a refund uses up excess without restoring credit capacity", async () => {
+  await assertProperty(
     "a refund uses up excess without restoring credit capacity",
     fc.property(
       fc.integer({ min: 1, max: 10_000_000 }),
@@ -410,8 +410,8 @@ test("a credit preview requires an issued, evidenced original and a bounded nega
   }
 });
 
-test("signed payments reconcile independently by method regardless of row order", () => {
-  assertProperty(
+test("signed payments reconcile independently by method regardless of row order", async () => {
+  await assertProperty(
     "signed payments reconcile independently by method regardless of row order",
     fc.property(
       fc.array(
@@ -449,8 +449,8 @@ test("signed payments reconcile independently by method regardless of row order"
   );
 });
 
-test("an entry and its remaining allowance conserve the exact available amount", () => {
-  assertProperty(
+test("an entry and its remaining allowance conserve the exact available amount", async () => {
+  await assertProperty(
     "an entry and its remaining allowance conserve the exact available amount",
     fc.property(
       fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
@@ -492,8 +492,8 @@ test("a preview requires positive whole minor units within a safe allowance", ()
   }
 });
 
-test("an allocation conserves the available amount regardless of entry order", () => {
-  assertProperty(
+test("an allocation conserves the available amount regardless of entry order", async () => {
+  await assertProperty(
     "an allocation conserves the available amount regardless of entry order",
     fc.property(
       fc.integer({ min: 0, max: 1_000_000 }),
@@ -568,8 +568,8 @@ test("incomplete or inexact shares never produce a balance", () => {
   ).toEqual({ kind: "remaining", amount: cents(0) });
 });
 
-test("removing one receipt agrees with settlement from the remaining receipts and issued credits", () => {
-  assertProperty(
+test("removing one receipt agrees with settlement from the remaining receipts and issued credits", async () => {
+  await assertProperty(
     "removing one receipt agrees with settlement from the remaining receipts and issued credits",
     fc.property(
       fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
@@ -636,8 +636,8 @@ test("void previews require a coherent receipt and balance in safe minor units",
   }
 });
 
-test("a refund void keeps the other recorded amounts and the full credit reconciled", () => {
-  assertProperty(
+test("a refund void keeps the other recorded amounts and the full credit reconciled", async () => {
+  await assertProperty(
     "a refund void keeps the other recorded amounts and the full credit reconciled",
     fc.property(
       fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),

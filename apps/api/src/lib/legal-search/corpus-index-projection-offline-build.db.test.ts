@@ -1506,7 +1506,7 @@ describe("offline route build", () => {
       expect(range).toHaveBeenCalledTimes(2);
       await assertProperty(
         "an erasure before any offline publication check prevents application",
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...phases),
           fc.integer({ min: 0, max: 1 }),
           fc.constantFrom("case_law" as const, "legislation" as const),

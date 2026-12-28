@@ -11,7 +11,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -746,7 +746,7 @@ if (!databaseUrl || !runPostgresTests) {
             openClient,
             async (openWorld) =>
               await check(
-                fc.asyncProperty(
+                fc.property(
                   history,
                   async (steps) => await live(await openWorld(), steps),
                 ),

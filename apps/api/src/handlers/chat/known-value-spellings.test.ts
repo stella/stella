@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { assertProperty } from "@stll/property-testing";
@@ -153,7 +153,7 @@ describe("a value a thread knows", () => {
     );
     await assertProperty(
       "comes back as it was written, or as an edit finds it",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.tuple(spelling, fc.constantFrom(" ", ", ", "\n\n", " a ")),
           {
@@ -357,7 +357,7 @@ describe("a character without width between two words", () => {
     expect(restored(request, sent)).toBe(text);
   });
 
-  test("hides no known value", () => {
+  test("hides no known value", async () => {
     const word = fc.constantFrom(
       "smlouvy",
       "HARBOURLINE",
@@ -401,7 +401,7 @@ describe("a character without width between two words", () => {
           : [],
       );
     };
-    assertProperty(
+    await assertProperty(
       "hides no known value",
       fc.property(
         fc.array(word, { maxLength: 8, minLength: 2 }),

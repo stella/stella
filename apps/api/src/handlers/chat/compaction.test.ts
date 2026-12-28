@@ -452,7 +452,7 @@ describe("chat history compaction", () => {
     expect(transcript).not.toContain("JVBE");
   });
 
-  test("a step's ledger changes neither what a compaction keeps nor its transcript", () => {
+  test("a step's ledger changes neither what a compaction keeps nor its transcript", async () => {
     // The page alone reads a ledger; no request to a model carries it.
     const history = (extra: Record<string, unknown>): ChatMessage[] => {
       const output = { success: true, result: "Two leases found", ...extra };
@@ -517,7 +517,7 @@ describe("chat history compaction", () => {
     };
     const plain = history({});
 
-    assertProperty(
+    await assertProperty(
       "a step's ledger changes neither what a compaction keeps nor its transcript",
       fc.property(fc.jsonValue(), (ledger) => {
         const extra = { [CHAT_STEP_LEDGER_KEY]: ledger };

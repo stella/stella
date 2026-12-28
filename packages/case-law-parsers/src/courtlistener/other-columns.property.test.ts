@@ -259,8 +259,8 @@ describe("columns of one opinion", () => {
     });
   }
 
-  test("recording places reciprocal returns in their own note", () => {
-    assertProperty(
+  test("recording places reciprocal returns in their own note", async () => {
+    await assertProperty(
       "recording places reciprocal returns in their own note",
       fc.property(
         fc.constantFrom("1", "[1]", "*", "†", "↩"),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PUBLIC_COUNTRIES } from "@stll/api-contract/public-country-capability";
 import { assertProperty } from "@stll/property-testing";
@@ -64,8 +64,8 @@ const input = {
   },
 } as const satisfies LegislationDocumentInput;
 
-test("every jurisdiction enforces cutoff admission before revision writes", () => {
-  assertProperty(
+test("every jurisdiction enforces cutoff admission before revision writes", async () => {
+  await assertProperty(
     "every jurisdiction enforces cutoff admission before revision writes",
     fc.property(fc.integer({ min: 1900, max: 2099 }), (year) => {
       const claimCutoff = `${year}-06-01`;

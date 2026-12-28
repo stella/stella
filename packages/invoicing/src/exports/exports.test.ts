@@ -403,9 +403,9 @@ describe("invoice summary settlement", () => {
     ]);
   });
 
-  test("receivables and overpayments reconcile to the issued total", () => {
+  test("receivables and overpayments reconcile to the issued total", async () => {
     const gross = DOMESTIC_INVOICE.totals.grossAmountMinor;
-    assertProperty(
+    await assertProperty(
       "receivables and overpayments reconcile to the issued total",
       fc.property(
         fc.integer({ min: 0, max: gross }),
@@ -753,8 +753,8 @@ describe("final invoices after paid advances", () => {
     },
   );
 
-  test("deducted amounts reconcile the summary to work lines across VAT bands", () => {
-    assertProperty(
+  test("deducted amounts reconcile the summary to work lines across VAT bands", async () => {
+    await assertProperty(
       "deducted amounts reconcile the summary to work lines across VAT bands",
       fc.property(
         fc.tuple(

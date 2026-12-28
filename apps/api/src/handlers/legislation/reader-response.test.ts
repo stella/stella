@@ -746,8 +746,8 @@ test("effect dates label only eligible version openings across every expression 
   }
 });
 
-test("ordinary legislation keeps the recorded public response fields", () => {
-  assertProperty(
+test("ordinary legislation keeps the recorded public response fields", async () => {
+  await assertProperty(
     "ordinary legislation keeps the recorded public response fields",
     fc.property(
       fc.constantFrom(null, "2024-12-01"),
