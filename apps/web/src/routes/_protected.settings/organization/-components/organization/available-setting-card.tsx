@@ -52,17 +52,13 @@ export const AvailableSettingControl = ({
   const row = (
     <AvailableSettingFrame
       detail={
-        copy.section !== null || view.unavailable || line !== undefined ? (
+        copy.section !== null ? (
           <span className="ms-1">
             <DottedDetail
               title={t(copy.title)}
-              detail={
-                copy.section === null
-                  ? t("settings.organization.lawSuggestions.description")
-                  : t(
-                      "settings.organization.verificationDecisionModel.description",
-                    )
-              }
+              detail={t(
+                "settings.organization.verificationDecisionModel.description",
+              )}
             >
               {t("common.details")}
             </DottedDetail>
@@ -95,7 +91,7 @@ export const AvailableSettingControl = ({
       title={copy.title}
     />
   );
-  if (copy.section !== null || view.unavailable || line !== undefined) {
+  if (copy.section !== null) {
     return row;
   }
   return (

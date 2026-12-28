@@ -2082,6 +2082,7 @@
       "SettingsPanel",
       "SettingsRow",
       "SettingsSection",
+      "SettingsSelectionMark",
       "settingsRowIds"
     ],
     "./setup-arrival": ["SetupArrival"],

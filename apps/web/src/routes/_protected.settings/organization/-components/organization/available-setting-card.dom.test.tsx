@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -69,8 +70,11 @@ describe.each([
     const disclosure = screen.queryByRole("button", {
       name: new RegExp(`${copy.title} .+`, "u"),
     });
-    if (disclosure) {
-      fireEvent.click(disclosure);
+    if (keys.section === null) {
+      expect(screen.queryByRole("switch")).toBeNull();
+      fireEvent.click(
+        disclosure ?? panic("Expected law suggestions disclosure"),
+      );
     }
     return {
       changes,
@@ -199,6 +203,17 @@ test.each([
       </FormattingProvider>
     </IntlProvider>,
   );
+  const rule = messages.settings.organization.lawSuggestions;
+  const status = enabled
+    ? messages.knowledge.mcp.on
+    : messages.knowledge.mcp.off;
+  const trigger = screen.getByRole("button", {
+    name: `${rule.title} ${status}`,
+  });
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("switch")).toBeNull();
+  fireEvent.click(trigger);
+  expect(screen.getByRole("switch", { name: rule.title })).toBeDefined();
   expect(
     [USED_UP, nobodyAgreed].filter(
       (line) => screen.queryAllByText(line).length > 0,

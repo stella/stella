@@ -16,13 +16,11 @@ import { DottedDetail } from "@stll/ui/dotted-detail";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
-  CircleDotIcon,
-  CircleIcon,
   MonitorIcon,
   PlusIcon,
 } from "@stll/ui/icons";
 import { ListItem } from "@stll/ui/list";
-import { SettingsRow } from "@stll/ui/settings";
+import { SettingsRow, SettingsSelectionMark } from "@stll/ui/settings";
 
 import type { ProviderValue } from "@/components/ai-providers.logic";
 import { useProviderLabel } from "@/components/use-provider-label";
@@ -45,18 +43,6 @@ export const ProviderMark = ({ provider }: { provider: ProviderValue }) => {
   return <Mark className="size-5 shrink-0" aria-hidden="true" />;
 };
 
-const SourceMark = ({ current }: { current: boolean }) => {
-  const common = useTranslations("common");
-  return current ? (
-    <>
-      <CircleDotIcon aria-hidden="true" className="size-5" />
-      <span className="sr-only">{common("selected")}</span>
-    </>
-  ) : (
-    <CircleIcon aria-hidden="true" className="text-muted-foreground size-5" />
-  );
-};
-
 // Selection describes the saved source. Opening the picker cannot switch
 // sources, remove a credential or reset the firm's model choices.
 export const ProviderSource = ({
@@ -75,7 +61,12 @@ export const ProviderSource = ({
         : t("organization.aiConfig.keyNeed.ownKeys");
     return (
       <SettingsRow
-        media={<SourceMark current={current} />}
+        media={
+          <SettingsSelectionMark
+            selected={current}
+            selectedLabel={t("common.selected")}
+          />
+        }
         title={
           current ? (
             <DottedDetail title={label} detail={detail}>
@@ -139,7 +130,10 @@ export const ProviderChoices = ({
         }
       >
         {empty ? (
-          <SourceMark current={need === "ownKeys"} />
+          <SettingsSelectionMark
+            selected={need === "ownKeys"}
+            selectedLabel={common("selected")}
+          />
         ) : (
           <PlusIcon aria-hidden="true" className="size-5" />
         )}
