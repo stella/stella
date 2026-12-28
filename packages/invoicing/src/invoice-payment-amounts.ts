@@ -293,6 +293,60 @@ export const invoicePaymentRemainder = ({
     ? cents(available - amount)
     : null;
 
+type AllocationShare = { id: string; amount: number };
+
+const allocationTotal = (shares: readonly AllocationShare[]) => {
+  const seen = new Set<string>();
+  let total = 0;
+  for (const { id, amount } of shares) {
+    if (
+      !id.trim() ||
+      seen.has(id) ||
+      !Number.isSafeInteger(amount) ||
+      amount <= 0
+    ) {
+      return null;
+    }
+    seen.add(id);
+    total += amount;
+    if (!Number.isSafeInteger(total)) {
+      return null;
+    }
+  }
+  return total;
+};
+
+/**
+ * What a set of positive allocations would leave or exceed, in minor units
+ * of one currency. Replacing a set releases its shares first. Each source
+ * contributes once per set. Individual limits still apply.
+ */
+export const invoiceAllocationBalance = ({
+  available,
+  replacing = [],
+  shares,
+}: {
+  available: number;
+  replacing?: readonly AllocationShare[];
+  shares: readonly AllocationShare[];
+}) => {
+  const prior = allocationTotal(replacing);
+  const total = allocationTotal(shares);
+  if (
+    !Number.isSafeInteger(available) ||
+    available < 0 ||
+    prior === null ||
+    total === null ||
+    !Number.isSafeInteger(available + prior)
+  ) {
+    return null;
+  }
+  const difference = available + prior - total;
+  return difference < 0
+    ? { kind: "excess" as const, amount: cents(-difference) }
+    : { kind: "remaining" as const, amount: cents(difference) };
+};
+
 type SignedPayment = {
   id: string;
   method: InvoicePaymentMethod;

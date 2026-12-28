@@ -10,6 +10,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   amountDueCents,
+  invoiceAllocationBalance,
   invoiceAmountDue,
   invoiceCreditPreview,
   invoicePaymentAmounts,
@@ -406,4 +407,80 @@ test("a preview requires positive whole minor units within a safe allowance", ()
       }),
     ).toBeNull();
   }
+});
+
+test("an allocation conserves the available amount regardless of entry order", () => {
+  assertProperty(
+    "an allocation conserves the available amount regardless of entry order",
+    fc.property(
+      fc.integer({ min: 0, max: 1_000_000 }),
+      fc.array(fc.integer({ min: 1, max: 100_000 }), { maxLength: 40 }),
+      (available, amounts) => {
+        const shares = amounts.map((amount, index) => ({
+          id: String(index),
+          amount,
+        }));
+        const difference =
+          BigInt(available) -
+          amounts.reduce((sum, value) => sum + BigInt(value), 0n);
+        const expected = {
+          kind: difference < 0n ? "excess" : "remaining",
+          amount: cents(Math.abs(Number(difference))),
+        } as const;
+        expect(invoiceAllocationBalance({ available, shares })).toEqual(
+          expected,
+        );
+        expect(
+          invoiceAllocationBalance({ available, shares: shares.toReversed() }),
+        ).toEqual(expected);
+        expect(
+          invoiceAllocationBalance({
+            available,
+            replacing: shares,
+            shares: shares.toReversed(),
+          }),
+        ).toEqual({ kind: "remaining", amount: cents(available) });
+        const first = shares.at(0);
+        if (first) {
+          expect(
+            invoiceAllocationBalance({ available, shares: [...shares, first] }),
+          ).toBeNull();
+        }
+      },
+    ),
+  );
+});
+
+test("incomplete or inexact shares never produce a balance", () => {
+  const available = Number.MAX_SAFE_INTEGER;
+  for (const amount of [0, -1, 0.5, Number.NaN, available + 1]) {
+    expect(
+      invoiceAllocationBalance({ available, shares: [{ id: "a", amount }] }),
+    ).toBeNull();
+  }
+  expect(
+    invoiceAllocationBalance({
+      available,
+      replacing: [{ id: "a", amount: 1 }],
+      shares: [],
+    }),
+  ).toBeNull();
+  expect(
+    invoiceAllocationBalance({ available, shares: [{ id: " ", amount: 1 }] }),
+  ).toBeNull();
+  expect(
+    invoiceAllocationBalance({
+      available,
+      shares: [
+        { id: "a", amount: available },
+        { id: "b", amount: 1 },
+      ],
+    }),
+  ).toBeNull();
+  expect(
+    invoiceAllocationBalance({
+      available,
+      shares: [{ id: "a", amount: available }],
+    }),
+  ).toEqual({ kind: "remaining", amount: cents(0) });
 });

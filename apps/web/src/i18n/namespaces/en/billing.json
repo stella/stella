@@ -282,11 +282,14 @@
         "description": "Paid advances issued to this client by the same seller in {currency}. Each deduction takes off the VAT the advance stated.",
         "exportUnsupported": "This format cannot carry advance deductions. Export the invoice as ISDOC or UBL, or download the PDF.",
         "none": "No paid advance is left to deduct.",
+        "overTotal": "Deductions exceed the invoice total by {amount}.",
+        "projected": "Due if these deductions are accepted: {amount}",
         "refused": "The advance deduction was refused. Check the amounts and the invoice's seller and currency.",
         "save": "Save deductions",
         "skip": "Do not deduct",
         "title": "Deduct paid advances",
-        "tooMany": "More paid advances exist than this dialog lists."
+        "tooMany": "More paid advances exist than this dialog lists.",
+        "unlisted": "Saving removes any existing deductions missing from this list."
       },
       "deleteDraftTitle": "Delete this draft invoice?",
       "dueDate": "Due date",

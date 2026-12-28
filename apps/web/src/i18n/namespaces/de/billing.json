@@ -282,11 +282,14 @@
         "description": "Bezahlte Anzahlungen, die derselbe Verkäufer diesem Mandanten in {currency} gestellt hat. Jeder Abzug zieht die Umsatzsteuer ab, die die Anzahlung ausgewiesen hat.",
         "exportUnsupported": "Dieses Format kann Anzahlungsabzüge nicht abbilden. Exportieren Sie die Rechnung als ISDOC oder UBL oder laden Sie das PDF herunter.",
         "none": "Keine bezahlte Anzahlung ist mehr abzuziehen.",
+        "overTotal": "Die Abzüge übersteigen den Rechnungsbetrag um {amount}.",
+        "projected": "Bei Annahme der Abzüge zu zahlen: {amount}",
         "refused": "Der Abzug der Anzahlung wurde abgelehnt. Prüfen Sie die Beträge sowie Verkäufer und Währung der Rechnung.",
         "save": "Abzüge speichern",
         "skip": "Nicht abziehen",
         "title": "Bezahlte Anzahlungen abziehen",
-        "tooMany": "Es gibt mehr bezahlte Anzahlungen, als dieser Dialog anzeigt."
+        "tooMany": "Es gibt mehr bezahlte Anzahlungen, als dieser Dialog anzeigt.",
+        "unlisted": "Beim Speichern werden bestehende Abzüge entfernt, die in dieser Liste fehlen."
       },
       "deleteDraftTitle": "Diesen Rechnungsentwurf löschen?",
       "dueDate": "Fälligkeitsdatum",

@@ -282,11 +282,14 @@
         "description": "Az ugyanazon eladó által ennek az ügyfélnek {currency} pénznemben kiállított, kifizetett előlegek. Minden levonás az előlegen feltüntetett áfát vonja le.",
         "exportUnsupported": "Ez a formátum nem tudja rögzíteni az előleglevonásokat. Exportálja a számlát ISDOC vagy UBL formátumban, vagy töltse le a PDF-et.",
         "none": "Nem maradt levonható kifizetett előleg.",
+        "overTotal": "A levonások {amount} összeggel meghaladják a számla végösszegét.",
+        "projected": "A levonások elfogadása esetén fizetendő: {amount}",
         "refused": "Az előleg levonását elutasították. Ellenőrizze az összegeket, valamint a számla eladóját és pénznemét.",
         "save": "Levonások mentése",
         "skip": "Nincs levonás",
         "title": "Kifizetett előlegek levonása",
-        "tooMany": "Több kifizetett előleg van, mint amennyit ez az ablak megjelenít."
+        "tooMany": "Több kifizetett előleg van, mint amennyit ez az ablak megjelenít.",
+        "unlisted": "A mentés eltávolítja a listán nem szereplő meglévő levonásokat."
       },
       "deleteDraftTitle": "Törli ezt a számlatervezetet?",
       "dueDate": "Fizetési határidő",

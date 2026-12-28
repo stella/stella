@@ -282,11 +282,14 @@
         "description": "Adiantamentos pagos emitidos a este cliente pelo mesmo vendedor em {currency}. Cada abatimento retira o imposto indicado no adiantamento.",
         "exportUnsupported": "Este formato não comporta abatimentos de adiantamentos. Exporte a fatura como ISDOC ou UBL ou baixe o PDF.",
         "none": "Não resta nenhum adiantamento pago para abater.",
+        "overTotal": "As deduções excedem o total da fatura em {amount}.",
+        "projected": "Valor a pagar se estas deduções forem aceitas: {amount}",
         "refused": "O abatimento do adiantamento foi recusado. Confira os valores e o vendedor e a moeda da fatura.",
         "save": "Salvar abatimentos",
         "skip": "Não abater",
         "title": "Abater adiantamentos pagos",
-        "tooMany": "Há mais adiantamentos pagos do que esta janela mostra."
+        "tooMany": "Há mais adiantamentos pagos do que esta janela mostra.",
+        "unlisted": "Ao salvar, as deduções existentes que não aparecem nesta lista serão removidas."
       },
       "deleteDraftTitle": "Excluir este rascunho de fatura?",
       "dueDate": "Data de vencimento",
