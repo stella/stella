@@ -1,15 +1,18 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { databaseRelations } from "@/api/db/database-relations";
 import {
+  chatThreads,
   chatTurns,
   desktopEditSessions,
   RUNNING_TIME_TIMER_INDEX_NAME,
   timeEntries,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { reserveChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
 import { hasActiveTurnOnTx } from "@/api/handlers/chat/messages/revisions/has-active-turn";
 import { sharedRewriteWaitsForOnTx } from "@/api/handlers/chat/thread-shares/rewrites";
@@ -70,7 +73,7 @@ type PlannedRead = {
   run: (tx: Transaction) => Promise<unknown>;
 };
 
-/** One line per read; a new read of a partial index adds its own. */
+/** One entry per read; a new read of a partial index adds its own. */
 const READS: readonly PlannedRead[] = [
   {
     name: "a thread's active turn status",
@@ -86,6 +89,14 @@ const READS: readonly PlannedRead[] = [
     name: "whether a thread has an active turn",
     ...ACTIVE_TURN,
     run: async (tx) => await hasActiveTurnOnTx({ threadId, tx }),
+  },
+  {
+    name: "whether a thread takes a new turn",
+    ...ACTIVE_TURN,
+    run: async (tx) =>
+      await withChatRunPings(
+        async (pings) => await reserveChatTurnOnTx({ pings, threadId, tx }),
+      ),
   },
   {
     name: "what a shared rewrite waits for",
@@ -208,6 +219,16 @@ let client: PGlite;
 // timeout: boots the whole schema.
 beforeAll(async () => {
   client = await createTestPglite();
+  // Some reads ask for the turn only of a thread that exists.
+  await drizzle({ client }).transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx.insert(chatThreads).values({
+      id: threadId,
+      organizationId,
+      title: "Plan thread",
+      userId,
+    });
+  });
 }, 120_000);
 
 afterAll(async () => {
@@ -227,6 +248,7 @@ const plannedIndexes = async ({
   const statements: string[] = [];
   const db = drizzle({
     client,
+    relations: databaseRelations,
     logger: {
       logQuery: (query) => {
         statements.push(query);

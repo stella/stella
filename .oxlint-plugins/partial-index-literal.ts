@@ -20,7 +20,8 @@
 // The second is a relational read's own filter: a configured column as a key
 // of the `where` object of `<db>.query.<table>.findFirst` or `findMany`, also
 // inside its `AND`, `OR` and `NOT`. Drizzle binds those values too; the literal
-// form is `RAW: (row) => lifecycleIs(row.status, "settled")`.
+// form is `RAW: (row) => lifecycleIs(row.status, "settled")`, and the row such
+// a callback receives counts as its table for the first shape.
 //
 // Out of reach: a column written as text inside a `sql` template, a filter
 // object built outside the call, and a filter on a related table under `with`
@@ -31,16 +32,19 @@
 //   inArray(corpusIndexProjectionStates.workStatus, ["eligible"])
 //   const states = corpusIndexProjectionStates; eq(states.desiredAction, "upsert")
 //   tx.query.chatTurns.findFirst({ where: { status: { eq: "accepted" } } })
+//   tx.query.chatTurns.findFirst({ where: { RAW: (row) => eq(row.status, "accepted") } })
 //
 // Allows:
 //   lifecycleIs(corpusIndexProjectionIntents.status, "settled")
 //   eq(corpusIndexProjectionIntents.indexId, indexId)
-//   (states) => eq(states.workStatus, "eligible"), `states` a parameter
+//   (states) => eq(states.workStatus, "eligible"), `states` a
+//     parameter of any other function
 
 import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import type { AstNode } from "./utils.ts";
 import {
   filenameForContext,
   getCalleeName,
@@ -73,6 +77,12 @@ const keyOf = (property: FilterEntry): string | null => {
     : null;
 };
 
+/** The plain name of a property reached through its untyped parent links. */
+const filterKeyOf = (node: AstNode): string | null =>
+  node.type === "Property" && node.computed !== true && isIdentifier(node.key)
+    ? node.key.name
+    : null;
+
 /** The table of `<db>.query.<table>.findFirst|findMany`, or null. */
 const relationalTableOf = (callee: unknown): string | null => {
   if (
@@ -101,6 +111,48 @@ const relationalTableOf = (callee: unknown): string | null => {
     query.property.name === "query"
     ? table.property.name
     : null;
+};
+
+/**
+ * The table whose row `parameter` is: the first parameter of a relational
+ * filter's `RAW` callback, read from the callback up to its
+ * `<db>.query.<table>.findFirst|findMany`; null for any other parameter.
+ */
+const rawCallbackTable = (
+  callback: AstNode,
+  parameter: string,
+): string | null => {
+  const [row] = Array.isArray(callback.params) ? callback.params : [];
+  if (!isIdentifier(row) || row.name !== parameter) {
+    return null;
+  }
+  const raw: unknown = callback.parent;
+  if (!isAstNode(raw) || filterKeyOf(raw) !== "RAW") {
+    return null;
+  }
+  let current: unknown = raw.parent;
+  while (isAstNode(current)) {
+    if (current.type === "Property") {
+      const key = filterKeyOf(current);
+      if (key === "where") {
+        const config: unknown = current.parent;
+        const call: unknown = isAstNode(config) ? config.parent : null;
+        return isAstNode(call) && call.type === "CallExpression"
+          ? relationalTableOf(call.callee)
+          : null;
+      }
+      if (key === null || !FILTER_GROUPS.has(key)) {
+        return null;
+      }
+    } else if (
+      current.type !== "ObjectExpression" &&
+      current.type !== "ArrayExpression"
+    ) {
+      return null;
+    }
+    current = current.parent;
+  }
+  return null;
 };
 
 /** The entries of a relational filter that name one of `columns`. */
@@ -207,6 +259,9 @@ export default {
           const node: unknown = definition.node;
           if (!isAstNode(node)) {
             return null;
+          }
+          if (definition.type === "Parameter") {
+            return rawCallbackTable(node, identifier.name);
           }
           if (node.type === "ImportSpecifier") {
             const imported = isIdentifier(node.imported)

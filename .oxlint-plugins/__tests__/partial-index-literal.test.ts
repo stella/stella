@@ -101,6 +101,38 @@ test("reports a configured column in a relational filter, also in its groups", a
   ).toEqual([13]);
 });
 
+test("reports a bound comparison on the row of a RAW callback", async () => {
+  expect(
+    await lint(
+      `${RELATIONAL}export const a = tx.query.corpusIndexProjectionIntents.findFirst({
+  where: { RAW: (row: { status: unknown }) => eq(row.status, "settled") },
+});`,
+    ),
+  ).toEqual([13]);
+  expect(
+    await lint(
+      `${RELATIONAL}export const a = tx.query.corpusIndexProjectionStates.findMany({
+  where: { OR: [{ RAW: (row: { workStatus: unknown }) => and(eq(row.workStatus, "eligible")) }] },
+});`,
+    ),
+  ).toEqual([13]);
+});
+
+test("a callback's row is its table only as the first parameter of that table's RAW", async () => {
+  expect(
+    await lint(
+      `${RELATIONAL}export const a = tx.query.organizations.findFirst({
+  where: { RAW: (row: { status: unknown }) => eq(row.status, "settled") },
+});
+export const b = tx.query.corpusIndexProjectionIntents.findFirst({
+  where: { RAW: (_: unknown, operators: { status: unknown }) => eq(operators.status, "settled") },
+  extras: { RAW: (row: { status: unknown }) => eq(row.status, "settled") },
+});
+export const c = [1].map((row) => eq(row.status, "settled"));`,
+    ),
+  ).toEqual([]);
+});
+
 test("allows a literal in a relational filter, selected columns and other tables", async () => {
   expect(
     await lint(

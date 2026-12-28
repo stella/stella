@@ -78,6 +78,12 @@ export const viaRelationalGroup = tx.query.corpusIndexProjectionIntents.findMany
     OR: [{ indexId: "case_law_v5" }, { NOT: { status: "settled" } }],
   },
 });
+export const viaRawCallback = tx.query.corpusIndexProjectionIntents.findFirst({
+  where: {
+    // oxlint-disable-next-line partial-index-literal/partial-index-literal -- A bound status on the row of a RAW callback.
+    RAW: (row: typeof corpusIndexProjectionIntents) => eq(row.status, "settled"),
+  },
+});
 
 // expect-clean: partial-index-literal/partial-index-literal
 export const rebound = (() => {
