@@ -3,6 +3,11 @@ import { and, arrayContains, arrayOverlaps, desc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
+  ACCOUNT_CAPABILITY_SCOPES,
+  isAccountScope,
+} from "@stll/api-contract/oauth-consent-scopes";
+
+import {
   oauthClient,
   oauthConsent,
   oauthRefreshToken,
@@ -18,7 +23,6 @@ import {
 } from "@/api/lib/audit-log";
 import { revokeOAuthClientAuthArtifacts } from "@/api/lib/auth-artifacts";
 import { ACCESS_TOKEN_EXPIRES_IN_SECONDS } from "@/api/lib/auth/access-token-lifetime";
-import { isAccountScope } from "@/api/lib/auth/account-export-policy";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { hasCompanyHistory } from "@/api/lib/db/sso-access";
@@ -371,7 +375,13 @@ const settleAnsweredOAuthGrant = async (
   const rotate =
     approve &&
     held !== null &&
-    held.scopes.some(isAccountScope) &&
+    (held.scopes.some(isAccountScope) ||
+      (await hasRefreshTokenReaching(tx, {
+        clientId,
+        referenceId,
+        userId,
+        scopes: [...ACCOUNT_CAPABILITY_SCOPES],
+      }))) &&
     (
       await tx
         .select({

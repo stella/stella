@@ -4,13 +4,13 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { panic, Result } from "better-result";
 
 import {
+  isAccountScope,
   isVerifiedOAuthConsentClient,
   keptOAuthScopes,
   oauthScopeSwitches,
   reachesStella,
 } from "@stll/api-contract/oauth-consent-scopes";
 
-import { isAccountScope } from "@/api/lib/auth/account-export-policy";
 import {
   getOAuthConsentInfo,
   getVerifiedOAuthOrigins,

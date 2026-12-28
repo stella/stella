@@ -1,11 +1,10 @@
 import { panic, Result } from "better-result";
 import type { JWTPayload } from "jose";
 
+import { isAccountScope } from "@stll/api-contract/oauth-consent-scopes";
+
 import { readAgentRunStanding, readOAuthGrantAdmission } from "@/api/db/root";
-import {
-  CONNECT_AGAIN_MESSAGE,
-  isAccountScope,
-} from "@/api/lib/auth/account-export-policy";
+import { CONNECT_AGAIN_MESSAGE } from "@/api/lib/auth/account-export-policy";
 import {
   AUTO_CONNECT_ISSUER_CLAIM,
   OAUTH_GRANT_ID_CLAIM,

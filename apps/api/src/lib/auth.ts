@@ -36,6 +36,7 @@ import {
 import { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "@stll/api-contract/billing-money";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
+import { isAccountScope } from "@stll/api-contract/oauth-consent-scopes";
 import {
   PROFESSIONAL_USE_REQUIRED_CODE,
   PROFESSIONAL_USE_STATUS,
@@ -139,10 +140,7 @@ import {
   admitsWorkspaceStatus,
   type WorkspaceStatusAccess,
 } from "@/api/lib/auth/accessible-workspace";
-import {
-  CONNECT_AGAIN_MESSAGE,
-  isAccountScope,
-} from "@/api/lib/auth/account-export-policy";
+import { CONNECT_AGAIN_MESSAGE } from "@/api/lib/auth/account-export-policy";
 import {
   dispatchAccountSecurityAlert,
   organizationRoleElevationAlertEvent,

@@ -422,7 +422,7 @@ describe("stella CLI client document", () => {
     ).toBe(200);
   });
 
-  for (const history of ["never", "company"] as const) {
+  for (const history of ["never", "company", "narrower"] as const) {
     test(`two CLI approvals with ${history} company history`, async () => {
       const browser = await signInWithOrganization(
         `cli-two-${history}@example.test`,
@@ -437,7 +437,14 @@ describe("stella CLI client document", () => {
         .update(oauthConsent)
         .set({ independentAt: null, grantingSessionId: null })
         .where(grant);
-      if (history === "company") {
+      if (history === "narrower") {
+        // Earlier answers could leave a refresh token with more permissions.
+        await rootDb
+          .update(oauthConsent)
+          .set({ scopes: ["stella:read"] })
+          .where(grant);
+      }
+      if (history !== "never") {
         await addCompany(browser);
       }
       const other = await signInHuman(browser.email);
@@ -447,7 +454,7 @@ describe("stella CLI client document", () => {
       const renewed = await refreshCli(second.refreshToken);
       expect(renewed.status).toBe(200);
       expect(original.status).toBe(history === "never" ? 200 : 400);
-      if (history === "company") {
+      if (history !== "never") {
         expect(await original.json()).toMatchObject({ error: "invalid_grant" });
       }
       for (const response of history === "never"

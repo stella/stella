@@ -14,6 +14,7 @@ import {
   safeHandlerErrorResponseSchema,
   safeHandlerErrorResponseSchemas,
 } from "@stll/api-contract/handler-refusal";
+import type { AccountCapabilityScope } from "@stll/api-contract/oauth-consent-scopes";
 import { resourceMutationDigest } from "@stll/api-contract/realtime-mutation-digest";
 import type { FailureGrade } from "@stll/errors";
 import type { CentsAmount } from "@stll/money";
@@ -71,10 +72,7 @@ import type { SessionCaller, SessionRouteAccess } from "@/api/lib/auth";
 import { ACCOUNT_ACCESS } from "@/api/lib/auth/account-access";
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import { hasAccountCapabilityAuthority } from "@/api/lib/auth/account-export-policy";
-import type {
-  AccountCapabilityAuthority,
-  AccountCapabilityScope,
-} from "@/api/lib/auth/account-export-policy";
+import type { AccountCapabilityAuthority } from "@/api/lib/auth/account-export-policy";
 import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import type {
   MemberCaller,

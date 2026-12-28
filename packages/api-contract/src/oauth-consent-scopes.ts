@@ -1,4 +1,16 @@
 import type { McpOAuthScope, OAuthConsentClient } from "./mcp";
+import { ACCOUNT_EXPORT_SCOPES } from "./mcp";
+import { ORGANIZATION_CREATE_SCOPE } from "./organization-create";
+
+export const ACCOUNT_CAPABILITY_SCOPES = [
+  ...Object.values(ACCOUNT_EXPORT_SCOPES),
+  ORGANIZATION_CREATE_SCOPE,
+] as const;
+export type AccountCapabilityScope = (typeof ACCOUNT_CAPABILITY_SCOPES)[number];
+const accountScopeSet: ReadonlySet<string> = new Set(ACCOUNT_CAPABILITY_SCOPES);
+export const isAccountScope = (
+  scope: string,
+): scope is AccountCapabilityScope => accountScopeSet.has(scope);
 
 /** The rows the consent page files every permission under. */
 export type OAuthScopeGroup = "read" | "change" | "use" | "other";
