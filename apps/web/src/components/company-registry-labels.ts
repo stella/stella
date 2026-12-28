@@ -9,6 +9,7 @@ type CompaniesHouseRecord = Extract<
   Details,
   { registry: "companies-house" }
 >["company"];
+type FdicRecord = Extract<Details, { registry: "us-fdic" }>["institution"];
 
 const COMPANIES_HOUSE_STATUS = {
   active: "common.active",
@@ -85,6 +86,12 @@ const COMPANY_TYPES: Readonly<
   "registered-overseas-entity": "Overseas entity",
 };
 
+const FDIC_STATUS = {
+  active: "common.active",
+  inactive: "billing.codes.inactive",
+  unknown: "search.registryDetails.companiesHouseStatus.unknown",
+} as const satisfies Record<FdicRecord["status"], TranslationKey>;
+
 type RegisterField =
   | { kind: "status"; keys: Readonly<Record<string, TranslationKey>> }
   | { kind: "legalForm"; names: Readonly<Record<string, string>> };
@@ -103,6 +110,10 @@ const REGISTER_TERMS: Partial<Record<Registry, RegisterTerms>> = {
       status: { kind: "status", keys: COMPANIES_HOUSE_STATUS },
       type: { kind: "legalForm", names: COMPANY_TYPES },
     },
+  },
+  "us-fdic": {
+    language: "en",
+    fields: { status: { kind: "status", keys: FDIC_STATUS } },
   },
 };
 
