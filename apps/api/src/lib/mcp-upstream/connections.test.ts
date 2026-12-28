@@ -15,6 +15,7 @@ import {
   MCP_OAUTH_DISCOVERY_TIMEOUT_CODE,
   MCP_OAUTH_INVALID_GRANT_CODE,
 } from "@/api/lib/mcp-upstream/oauth";
+import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -253,6 +254,8 @@ const makeSafeDb = () => {
     },
   };
   const tx = {
+    execute: async (statement: Parameters<typeof aggregateExecutionRows>[0]) =>
+      aggregateExecutionRows(statement),
     select: () => selectChain,
     update,
     insert: (table: unknown) => ({

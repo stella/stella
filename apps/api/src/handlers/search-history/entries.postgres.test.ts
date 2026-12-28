@@ -264,7 +264,7 @@ if (!databaseUrl || !enabled) {
           await clear.handler(
             createTestHandlerContext<Parameters<typeof clear.handler>[0]>({
               ...context,
-              query: { ...context.query, country: "CZE" },
+              query: { country: "CZE" },
             }),
           ),
         ).toEqual({ deleted: 1 });
@@ -324,7 +324,7 @@ if (!databaseUrl || !enabled) {
         await clear.handler(
           createTestHandlerContext<Parameters<typeof clear.handler>[0]>({
             ...context,
-            query: { ...context.query, country: "CZE" },
+            query: { country: "CZE" },
           }),
         );
         await recordQuery(fixture, query, "POL");
@@ -351,7 +351,7 @@ if (!databaseUrl || !enabled) {
         await clear.handler(
           createTestHandlerContext<Parameters<typeof clear.handler>[0]>({
             ...context,
-            query: { ...context.query, country: "CZE" },
+            query: { country: "CZE" },
           }),
         );
         const cutoff = (
@@ -435,7 +435,7 @@ if (!databaseUrl || !enabled) {
           await clear.handler(
             createTestHandlerContext<Parameters<typeof clear.handler>[0]>({
               ...context,
-              query: { ...context.query, country: "POL" },
+              query: { country: "POL" },
             }),
           );
         }
@@ -506,7 +506,7 @@ if (!databaseUrl || !enabled) {
           await clear.handler(
             createTestHandlerContext<Parameters<typeof clear.handler>[0]>({
               ...context,
-              query: { ...context.query, country: "CZE" },
+              query: { country: "CZE" },
             }),
           );
         const unclassifiable = await clearCountry();

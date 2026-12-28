@@ -2,6 +2,13 @@ import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { asc, eq, sql } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+import {
+  SCOUT_KEY,
+  SIGNAL_KIND,
+  SIGNAL_ORIGIN,
+  SIGNAL_SEVERITY,
+} from "@stll/api-contract/signals";
 import { createTestClock } from "@stll/test-kit";
 
 import { ACCOUNT_ERASURE_USER_SETTING } from "@/api/db/account-erasure-policies";
@@ -12,12 +19,16 @@ import {
 } from "@/api/db/rls";
 import { rootDb } from "@/api/db/root";
 import {
+  agentSkillLawMemberSettings,
   billingDraftUserSettings,
+  chatRunOnUserChoices,
   citationStyleUserChoices,
   feedbackReports,
+  inboxItemMarks,
   legalReaderAnnotations,
   savedSearches,
   savedTimeNarratives,
+  signals,
   templateLookupFormats,
   templateLookupFormatUserDefaults,
   userProfessionalUseAcceptances,
@@ -32,6 +43,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 // timeout: Account deletion runs every erasure step against real PostgreSQL.
@@ -140,10 +152,70 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
           userId: targetUserId,
           preference: "Personal billing preference",
         });
+        await tx.insert(agentSkillLawMemberSettings).values({
+          organizationId,
+          userId: targetUserId,
+          answer: "agreed",
+          answeredAt: new Date(clock.now()),
+        });
+        await tx.insert(chatRunOnUserChoices).values({
+          organizationId,
+          userId: targetUserId,
+          lastRunOn: { kind: "cloud" },
+        });
         await tx.insert(citationStyleUserChoices).values({
           organizationId,
           userId: targetUserId,
           style: "oscola",
+        });
+      });
+      const requestIds = [
+        createSafeId<"signal">(),
+        createSafeId<"signal">(),
+      ] as const;
+      await rootDb.insert(signals).values(
+        requestIds.map((id) => ({
+          id,
+          organizationId,
+          kind: SIGNAL_KIND.REQUEST_SUBMITTED,
+          origin: SIGNAL_ORIGIN.MANUAL,
+          scoutKey: SCOUT_KEY.MANUAL_REQUEST,
+          severity: SIGNAL_SEVERITY.NOTICE,
+          title: "Check the rent review clause",
+          summary: "Check the rent review clause",
+          subject: { type: "none" as const },
+          evidence: {
+            kind: SIGNAL_KIND.REQUEST_SUBMITTED,
+            description: "Is the cap still there?",
+            attachments: [],
+          },
+          suggestions: [],
+          dedupeKey: id,
+        })),
+      );
+      await targetDb(async (tx) => {
+        await tx.insert(inboxItemMarks).values({
+          id: createSafeId<"inboxItemMark">(),
+          organizationId,
+          userId: targetUserId,
+          signalId: requestIds[0],
+          laterUntil: "2030-01-01",
+        });
+      });
+      const colleagueDb = createScopedDb(
+        markRlsDatabase(rootDb),
+        [],
+        organizationId,
+        retainedOwnerId,
+      );
+      await colleagueDb(async (tx) => {
+        await tx.insert(inboxItemMarks).values({
+          id: createSafeId<"inboxItemMark">(),
+          organizationId,
+          userId: retainedOwnerId,
+          signalId: requestIds[1],
+          passedOnAt: new Date(clock.now()),
+          passedOnTo: targetUserId,
         });
       });
       await rootDb.insert(savedSearches).values({
@@ -203,14 +275,26 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
       if (Result.isError(otp)) {
         panic(otp.error.message);
       }
+      using colleague = openOrganizationTab({
+        organizationId,
+        userId: retainedOwnerId,
+      });
       const deletion = await verifyAndDeleteUser(
         brandPersistedUserId(targetUserId),
         targetEmail,
         otp.value,
       );
+      const announced = await colleague.announcementsOf(
+        RESOURCE_TYPE.ORGANIZATION,
+      );
+      const signalsAnnounced = await colleague.announcementsOf(
+        RESOURCE_TYPE.SIGNAL,
+      );
       if (Result.isError(deletion)) {
         panic(deletion.error.message);
       }
+      expect(announced).toBe(1);
+      expect(signalsAnnounced).toBe(1);
 
       const deletedAccount = (
         await rootDb
@@ -249,17 +333,36 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
             .select({ userId: billingDraftUserSettings.userId })
             .from(billingDraftUserSettings)
             .where(eq(billingDraftUserSettings.userId, targetUserId)),
+          lawSuggestionAnswers: await tx
+            .select({ answer: agentSkillLawMemberSettings.answer })
+            .from(agentSkillLawMemberSettings)
+            .where(eq(agentSkillLawMemberSettings.userId, targetUserId)),
+          chatRunOn: await tx
+            .select({ lastRunOn: chatRunOnUserChoices.lastRunOn })
+            .from(chatRunOnUserChoices)
+            .where(eq(chatRunOnUserChoices.userId, targetUserId)),
           citationStyles: await tx
             .select({ style: citationStyleUserChoices.style })
             .from(citationStyleUserChoices)
             .where(eq(citationStyleUserChoices.userId, targetUserId)),
+          // The colleague's mark stays and no longer names the account.
+          inboxMarks: await tx
+            .select({
+              userId: inboxItemMarks.userId,
+              passedOnTo: inboxItemMarks.passedOnTo,
+            })
+            .from(inboxItemMarks)
+            .where(eq(inboxItemMarks.organizationId, organizationId)),
         };
       });
       expect(remaining).toEqual({
         notes: [{ id: sharedNoteId, visibility: "shared" }],
         narratives: [],
         billingSettings: [],
+        lawSuggestionAnswers: [],
+        chatRunOn: [],
         citationStyles: [],
+        inboxMarks: [{ userId: retainedOwnerId, passedOnTo: null }],
       });
       expect(
         await rootDb

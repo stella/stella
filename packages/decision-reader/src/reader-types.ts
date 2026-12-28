@@ -7,11 +7,13 @@ import type {
   DecisionBodyUnavailableReason,
   ReadDecisionTextFields,
 } from "@stll/api-contract/case-law-text-field";
+import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import type { ProvisionWordingOnDay } from "@stll/api-contract/provision-wording-on-day";
 import type { SourceAttribution } from "@stll/api-contract/source-attribution";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { HeadingLevel } from "@stll/legal-ast/document-ast";
 import type { ProvisionWordingChoice } from "@stll/legal-ast/provision-wording";
+import type { PreviewBlock } from "@stll/legal-ast/statute-list";
 
 import type { ReaderCitationTreatment } from "./citation-treatment";
 import type { StatuteCitationAnchor } from "./fallback-legal-anchors";
@@ -109,8 +111,9 @@ export type ProvisionPreviewData = {
     anchorId: string;
     level: HeadingLevel;
     text: string;
+    gaps?: PreviewBlock["gaps"];
   } | null;
-  blocks: readonly { id: string; anchorId: string; text: string }[];
+  blocks: readonly PreviewBlock[];
 };
 export type CitedStatuteTarget = {
   document: {
@@ -123,6 +126,7 @@ export type CitedStatuteTarget = {
   statuteTitle: string;
 };
 export type CitedProvisionTarget = {
+  windowEnd: LegislationWindowEnd;
   document: CitedStatuteTarget["document"];
   /** A citation is read for a day, never for a wording picked off a page. */
   payload: ProvisionViewPayload & {

@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "@base-ui/react": "catalog:",
-    "@modelcontextprotocol/ext-apps": "^2.1.0",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
     "@stll/collation": "workspace:*",
@@ -42,7 +42,7 @@
     "@stll/locales": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",
-    "@stll/time": "0.5.2",
+    "@stll/time": "0.5.3",
     "@stll/ui": "workspace:*",
     "@tanstack/charts": "catalog:",
     "better-result": "catalog:",

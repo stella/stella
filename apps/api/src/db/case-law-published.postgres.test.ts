@@ -5,6 +5,7 @@ import type { SQL } from "drizzle-orm";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -55,23 +56,23 @@ const insertDecision = async (
   return id;
 };
 
-type Write = { kind: "row"; set: SQL } | { kind: "retire" | "restore" };
+type Write =
+  | { kind: "row"; set: SQL }
+  | { kind: "redact" | "clear-redacted" | "retire" | "restore" };
 
 // Every way a write reaches an input: the listing-only marker through the
 // ingestion writers' expression or a plain metadata write, the redaction,
-// the retirement through an alias, a writer claiming the column outright,
-// and a write that names no input.
+// an attempted clear of redacted_at (refused once erased), the retirement
+// through an alias, a writer claiming the column outright, and a write that
+// names no input.
 const writeArbitrary: fc.Arbitrary<Write> = fc.oneof(
   fc.constant<Write>({
     kind: "row",
     set: sql`metadata = ${metadataMarkedListingOnly(sql`metadata`)}`,
   }),
   fc.constant<Write>({ kind: "row", set: sql`metadata = '{}'::jsonb` }),
-  fc.constant<Write>({
-    kind: "row",
-    set: sql`redacted_at = statement_timestamp()`,
-  }),
-  fc.constant<Write>({ kind: "row", set: sql`redacted_at = NULL` }),
+  fc.constant<Write>({ kind: "redact" }),
+  fc.constant<Write>({ kind: "clear-redacted" }),
   fc.constantFrom<Write>({ kind: "retire" }, { kind: "restore" }),
   fc.constantFrom<Write>(
     { kind: "row", set: sql`published = true` },
@@ -90,6 +91,16 @@ const apply = async (
     case "row":
       await tx.execute(
         sql`UPDATE case_law_decisions SET ${write.set} WHERE id = ${id}`,
+      );
+      return;
+    case "redact":
+      await tx.execute(
+        sql`UPDATE case_law_decisions SET redacted_at = statement_timestamp() WHERE id = ${id}`,
+      );
+      return;
+    case "clear-redacted":
+      await tx.execute(
+        sql`UPDATE case_law_decisions SET redacted_at = NULL WHERE id = ${id}`,
       );
       return;
     case "retire":
@@ -112,12 +123,14 @@ const publishedOf = async (tx: Transaction, id: string) =>
       stored: boolean | null;
       derived: boolean | null;
       expected: boolean | null;
+      redacted: boolean;
     }>(sql`
       SELECT published AS stored,
         case_law_published(redacted_at, listing_only, retired_at) AS derived,
         CASE WHEN listing_only IS NULL THEN NULL
           ELSE redacted_at IS NULL AND listing_only = false AND retired_at IS NULL
-        END AS expected
+        END AS expected,
+        redacted_at IS NOT NULL AS redacted
       FROM case_law_decisions WHERE id = ${id}`)
   ).at(0);
 
@@ -146,9 +159,31 @@ if (!databaseUrl || !runPostgresTests) {
                 const id = await insertDecision(tx, sourceId, claimed);
                 const inserted = await publishedOf(tx, id);
                 expect(inserted?.stored).toBe(true);
+                let redacted = false;
                 for (const write of writes) {
+                  if (write.kind === "clear-redacted" && redacted) {
+                    const before = await publishedOf(tx, id);
+                    // db-await-in-loop: each write is the step whose refusal and unchanged state the property checks.
+                    const refused = await rejectionOf(
+                      tx.transaction(async (savepoint) => {
+                        await apply(savepoint, { id, canonical }, write);
+                      }),
+                    );
+                    expect(Bun.inspect(refused)).toContain(
+                      "Cannot clear redacted_at on an erased case-law decision",
+                    );
+                    const state = await publishedOf(tx, id);
+                    expect(state).toEqual(before);
+                    expect(state?.stored).not.toBeNull();
+                    expect(state?.stored).toBe(state?.derived);
+                    expect(state?.stored).toBe(state?.expected);
+                    continue;
+                  }
                   // db-await-in-loop: each write is the step whose result the property checks.
                   await apply(tx, { id, canonical }, write);
+                  if (write.kind === "redact") {
+                    redacted = true;
+                  }
                   const state = await publishedOf(tx, id);
                   expect(state?.stored).not.toBeNull();
                   expect(state?.stored).toBe(state?.derived);

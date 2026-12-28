@@ -29,6 +29,7 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 import { openFilePicker } from "@stll/ui/file-picker";
+import { Heading } from "@stll/ui/heading";
 import {
   CropIcon,
   DownloadIcon,
@@ -1363,9 +1364,10 @@ const LoadedPDFPageOrganizer = ({
     });
   };
 
-  const downloadLabel = tPageEditor(
-    selectedIds.size > 0 ? "downloadSelectedPages" : "downloadCopy",
-  );
+  const downloadLabel =
+    selectedIds.size > 0
+      ? tPageEditor("downloadSelectedPages")
+      : tCommon("downloadCopy");
   const allPagesSelected = selectedIds.size === plan.pages.length;
   const multiSelectModifier = hotkeyPlatform === "mac" ? "Cmd" : "Ctrl";
   const cleanScanSession = state.cleanScan;
@@ -1755,7 +1757,9 @@ const UnsupportedPDFPageOrganizer = () => {
       <div className="flex flex-1 items-center justify-center p-6 text-center">
         <div className="max-w-md space-y-2">
           <TriangleAlertIcon className="text-muted-foreground mx-auto size-8" />
-          <h3 className="font-medium">{tPageEditor("unsupportedTitle")}</h3>
+          <Heading level={3} variant="label">
+            {tPageEditor("unsupportedTitle")}
+          </Heading>
           <p className="text-muted-foreground text-sm">
             {tPageEditor("unsupportedDescription")}
           </p>

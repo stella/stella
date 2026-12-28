@@ -145,6 +145,7 @@ const chatBoundary = async (rows: StoredTerm[]) => {
 const preparedParts = async (rows: StoredTerm[], parts: ChatPart[]) =>
   (
     await prepareMessagesForThirdParty({
+      tools: {},
       boundary: await chatBoundary(rows),
       messages: [{ id: "message", role: "user", parts }],
     })
@@ -252,17 +253,20 @@ describe("a listed term is hidden under any stored label", () => {
     propertyTestTimeout(60_000),
   );
 
-  test("document mask", () => {
-    assertProperty(
-      "document mask",
-      fc.property(storedTerms, (rows) => {
-        expect(
-          documentMaskMatches(TEXT, rows)
-            .map(({ surface }) => surface)
-            .toSorted(),
-        ).toEqual(SPELLINGS.toSorted());
-      }),
-      { numRuns: 100, seed: propertySeed() },
-    );
-  });
+  test(
+    "document mask",
+    async () => {
+      await assertProperty(
+        "document mask",
+        fc.asyncProperty(storedTerms, async (rows) => {
+          const matches = await documentMaskMatches(TEXT, rows);
+          expect(matches.map(({ surface }) => surface).toSorted()).toEqual(
+            SPELLINGS.toSorted(),
+          );
+        }),
+        { numRuns: 100, seed: propertySeed() },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
 });

@@ -40,7 +40,8 @@ const config = {
   description:
     "List a matter's lists, newest first, with cursor pagination, filtered " +
     "by status (active by default, archived on request). Each entry carries " +
-    "the name, description, status, and timestamps.",
+    "the name, description, purpose (null when none was recorded), status, " +
+    "and timestamps.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -100,6 +101,7 @@ const readLists = createSafeHandler(
             id: legalLists.id,
             name: legalLists.name,
             description: legalLists.description,
+            purpose: legalLists.purpose,
             status: legalLists.status,
             createdAt: legalLists.createdAt,
             updatedAt: legalLists.updatedAt,

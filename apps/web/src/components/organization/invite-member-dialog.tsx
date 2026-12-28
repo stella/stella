@@ -1,13 +1,11 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ComponentProps } from "react";
 
-import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
-import * as v from "valibot";
 
 import { assignableRoles } from "@stll/permissions";
+import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -20,9 +18,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@stll/ui/dialog";
-import { Field, FieldError, FieldLabel } from "@stll/ui/field";
+import { useLatest } from "@stll/ui/effects";
+import { Field, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
-import { Input } from "@stll/ui/input";
+import { Label } from "@stll/ui/label";
 import {
   Select,
   SelectItem,
@@ -32,27 +31,36 @@ import {
 } from "@stll/ui/select";
 import { stellaToast } from "@stll/ui/toast";
 
+import { InviteAddressField } from "@/components/organization/invite-address-field";
 import {
   INVITE_MEMBER_BUTTON_SIZE,
   INVITE_MEMBER_BUTTON_VARIANT,
   InviteMemberTriggerContent,
 } from "@/components/organization/invite-member-trigger.pending";
+import { InviteOutcomeList } from "@/components/organization/invite-outcome-list";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { useAsyncOwner } from "@/hooks/use-async-owner";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import type { Role } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { AuthClientError } from "@/lib/errors/auth";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { roleTranslationKeys } from "@/lib/organization/consts";
-import { useInviteMember } from "@/lib/organization/mutations";
+import {
+  inviteDraft,
+  takeInviteText,
+} from "@/lib/organization/invite-addresses.logic";
+import { useSendInvitations } from "@/lib/organization/mutations";
+import { organizationOptions } from "@/lib/organization/queries";
 import {
   defaultInviteRole,
-  inviteMemberSchema,
   roleAssignmentOptions,
 } from "@/lib/organization/role-assignment.logic";
+import {
+  refusedAddresses,
+  retryableAddresses,
+} from "@/lib/organization/send-invitations";
+import type { InviteOutcomes } from "@/lib/organization/send-invitations";
 import { queryView } from "@/lib/query-view.logic";
-import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 type InviteMemberDialogProps = {
@@ -105,6 +113,46 @@ type InviteMemberFormProps = InviteMemberDialogProps & {
   defaultRole: Role;
 };
 
+/** A list on its way: what the server has said about each address so far. */
+type InviteRun = { outcomes: InviteOutcomes; role: Role; settled: boolean };
+
+/** Who needs no invitation, read when the dialog opens. The server has the
+ *  last word, so a list that cannot be read only costs the early hint. */
+const useAddressNote = (isOpen: boolean) => {
+  const t = useTranslations();
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const query = useQuery({
+    ...organizationOptions(activeOrganizationId),
+    enabled: isOpen,
+    staleTime: 0,
+  });
+  const directory = queryView(query);
+  useQueryViewError(directory, "InviteMemberDialog:directory");
+  const notes = new Map<string, string>();
+  // Who is named here is left out, so an old answer will not do.
+  const isCurrent = query.isSuccess && !query.isFetching;
+  if (isCurrent && directory.type === "items") {
+    const { invitations, members } = directory.items;
+    const now = Temporal.Now.instant().epochMilliseconds;
+    for (const { email, expiresAt, status } of invitations) {
+      // An invitation that ran out keeps its status; the server takes a new one.
+      if (status === "pending" && new Date(expiresAt).getTime() > now) {
+        notes.set(
+          email.toLowerCase(),
+          t("organization.invitations.alreadyInvited"),
+        );
+      }
+    }
+    for (const { user } of members) {
+      notes.set(
+        user.email.toLowerCase(),
+        t("organization.invitations.alreadyMember"),
+      );
+    }
+  }
+  return (email: string) => notes.get(email);
+};
+
 const InviteMemberForm = ({
   buttonLabel,
   buttonSize = INVITE_MEMBER_BUTTON_SIZE,
@@ -118,86 +166,143 @@ const InviteMemberForm = ({
 }: InviteMemberFormProps) => {
   const t = useTranslations();
   const [isOpen, setIsOpen] = useState(false);
-  const visit = useAsyncOwner(isOpen);
-  const inviteMember = useInviteMember("dialog");
-  const schema = inviteMemberSchema(
-    currentUserRole,
-    t("validation.invalidEmail"),
-  );
-  // The address the dialog opened with; it is the form's default, so a
-  // prefilled address is not an unsaved change.
-  const [openingEmail, setOpeningEmail] = useState("");
-  const defaultValues = { email: openingEmail, role: defaultRole };
+  const openNow = useLatest(isOpen);
+  const [opening, setOpening] = useState(() => inviteDraft());
+  const [draft, setDraft] = useState(opening);
+  const [role, setRole] = useState(defaultRole);
+  const [run, setRun] = useState<InviteRun | null>(null);
+  const sendInvitations = useSendInvitations();
+  const flight = useSingleFlight();
+  /** Addresses the server will not take, for as long as the list is open. */
+  const [refusals, setRefusals] = useState<InviteOutcomes>(new Map());
+  const directoryNote = useAddressNote(isOpen);
+  const noteOf = (email: string) =>
+    refusals.has(email)
+      ? t("organization.invitations.outcomeRefused")
+      : directoryNote(email);
   const roles = roleAssignmentOptions(currentUserRole).map(({ value }) => ({
-    description: t(roleTranslationKeys[value].descriptionKey),
     label: t(roleTranslationKeys[value].labelKey),
     value,
   }));
 
-  const form = useForm(
-    schemaFormOptions({
-      schema,
-      defaultValues,
-      submitValues: "schema-output",
-      onSubmit: async ({ value, formApi }) => {
-        // The form stays editable and can reopen before the response arrives.
-        // Editing back to the same email still starts a new draft.
-        const submitted = formApi.state.values;
-        const inviteResult = await Result.tryPromise(
-          async () =>
-            await inviteMember.mutateAsync({
-              email: value.email,
-              role: value.role,
-            }),
-        );
+  // Text still being typed counts, as it does when the list is sent.
+  const taken = takeInviteText(draft, draft.text);
+  const invitable = (addresses: readonly string[]) =>
+    addresses.filter((email) => noteOf(email) === undefined);
+  const count = invitable(taken.addresses).length;
+  const dirty =
+    run === null &&
+    (role !== defaultRole ||
+      draft.text.trim() !== "" ||
+      draft.addresses.join(",") !== opening.addresses.join(","));
 
-        const current = visit.isCurrent() && formApi.state.values === submitted;
-        if (Result.isError(inviteResult)) {
-          const { cause } = inviteResult.error;
-          // A transport failure says nothing about the address. A field error
-          // would prevent retrying until the user changed a valid address.
-          if (!current || !AuthClientError.is(cause)) {
-            notifyUserError(inviteResult.error, t("errors.actionFailed"));
-            return;
-          }
-          const { message } = cause;
-          formApi.setErrorMap({
-            onSubmit: { fields: { email: message } },
-          });
-          return;
-        }
+  const start = (from: string | undefined) => {
+    const read = takeInviteText(inviteDraft(), from ?? "");
+    const next = inviteDraft(read.invalid.length > 0 ? [] : read.addresses);
+    setOpening(next);
+    setDraft(next);
+    setRole(defaultRole);
+    setRefusals(new Map());
+    setRun(null);
+  };
 
-        stellaToast.add({
-          title: t("success.invitationSent"),
-          type: "success",
-        });
-        if (!current) {
-          return;
-        }
-        formApi.reset();
-        setIsOpen(false);
-        onInvited?.();
-      },
-    }),
-  );
+  const finish = (outcomes: InviteOutcomes) => {
+    const others = [...outcomes].flatMap(([email, { type }]) =>
+      type === "invited" ? [] : [email],
+    );
+    const invited = outcomes.size - others.length;
+    const everyoneInvited = others.length === 0;
+    if (everyoneInvited) {
+      setIsOpen(false);
+      start(undefined);
+    }
+    // While the dialog is open its list says it all.
+    if (everyoneInvited || !openNow.current) {
+      stellaToast.add(
+        everyoneInvited
+          ? {
+              title: t("organization.invitations.peopleInvited", {
+                count: invited,
+              }),
+              type: "success",
+            }
+          : {
+              description: others.join(", "),
+              title: t("organization.invitations.checkThese"),
+              type: "warning",
+            },
+      );
+    }
+    if (invited > 0) {
+      onInvited?.();
+    }
+  };
 
-  const { formErrors, dirty } = useSelector(form.store, (s) => ({
-    formErrors: toFormErrors(s.fieldMeta),
-    dirty: !s.isDefaultValue,
-  }));
+  const send = async (
+    emails: readonly string[],
+    before: InviteOutcomes,
+    as: Role,
+  ) => {
+    const withBefore = (outcomes: InviteOutcomes): InviteOutcomes =>
+      new Map([...before, ...outcomes]);
+    const outcomes = withBefore(
+      await sendInvitations.mutateAsync({
+        emails,
+        onProgress: (progress) =>
+          setRun({
+            outcomes: withBefore(progress),
+            role: as,
+            settled: false,
+          }),
+        role: as,
+      }),
+    );
+    setRun({ outcomes, role: as, settled: true });
+    finish(outcomes);
+  };
+
+  const submit = () => {
+    setDraft(taken);
+    const emails = invitable(taken.addresses);
+    if (run !== null || taken.invalid.length > 0 || emails.length === 0) {
+      return;
+    }
+    // Refused before and still the same: not asked for, but not forgotten.
+    const refusedAgain = new Map(
+      [...refusals].filter(([email]) => taken.addresses.includes(email)),
+    );
+    detached(
+      flight.run(async () => await send(emails, refusedAgain, role)),
+      "invite-member-dialog.submit",
+    );
+  };
+
+  const retryable = run === null ? [] : retryableAddresses(run.outcomes);
+
+  /** Back to the list with everyone not invited yet: the refused addresses in
+   *  the field, `email` first, and the rest as they were. */
+  const edit = ({ outcomes, role: as }: InviteRun, email: string) => {
+    const refused = refusedAddresses(outcomes);
+    setRefusals(
+      new Map([...outcomes].filter(([, { type }]) => type === "refused")),
+    );
+    setOpening(inviteDraft());
+    setDraft({
+      ...inviteDraft(retryableAddresses(outcomes)),
+      text: [...new Set([email, ...refused])].join(", "),
+    });
+    setRole(as);
+    setRun(null);
+  };
 
   return (
     <Dialog
       onOpenChange={(open) => {
         setIsOpen(open);
-        if (!open) {
-          form.reset();
-          return;
+        // A list closed on its way keeps going, and is shown again on return.
+        if (run === null || (run.settled && !open)) {
+          start(open ? suggestedEmail : undefined);
         }
-        const suggested = v.safeParse(schema.entries.email, suggestedEmail);
-        const email = suggested.success ? suggested.output : "";
-        setOpeningEmail(email);
-        form.reset({ email, role: defaultRole });
       }}
       open={isOpen}
     >
@@ -213,56 +318,40 @@ const InviteMemberForm = ({
         <Form
           dirty={dirty}
           layout="sections"
-          errors={formErrors}
-          onSubmit={(e) => {
-            e.preventDefault();
-            detached(form.handleSubmit(), "invite-member-dialog.submit");
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
           }}
         >
           <DialogHeader>
             <DialogTitle>
-              {t("organization.invitations.inviteMember")}
+              {t("organization.invitations.invitePeople")}
             </DialogTitle>
             <DialogDescription>
               {description ??
-                t("organization.invitations.inviteMemberDescription")}
+                t("organization.invitations.invitePeopleDescription")}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel className="flex flex-col gap-4">
-            <form.Field name="email">
-              {(field) => (
-                <Field name={field.name}>
+            {run === null ? (
+              <>
+                <AddressSection
+                  draft={draft}
+                  noteOf={noteOf}
+                  onDraftChange={setDraft}
+                />
+                <Field>
                   <FieldLabel>
-                    {t("organization.invitations.emailAddressLabel")}
+                    {t("organization.invitations.roleForAll")}
                   </FieldLabel>
-                  <Input
-                    autoFocus
-                    onBlur={field.handleBlur}
-                    onChange={(e) => field.handleChange(e.target.value)}
-                    placeholder={t(
-                      "organization.invitations.emailAddressPlaceholder",
-                    )}
-                    required
-                    type="email"
-                    value={field.state.value}
-                  />
-                  <FieldError />
-                </Field>
-              )}
-            </form.Field>
-
-            <form.Field name="role">
-              {(field) => (
-                <Field name={field.name}>
-                  <FieldLabel>{t("common.role")}</FieldLabel>
                   <Select
                     items={roles}
-                    onValueChange={(val) => {
-                      if (val) {
-                        field.handleChange(val);
+                    onValueChange={(value) => {
+                      if (value) {
+                        setRole(value);
                       }
                     }}
-                    value={field.state.value}
+                    value={role}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder={t("common.selectARole")} />
@@ -275,25 +364,90 @@ const InviteMemberForm = ({
                       ))}
                     </SelectPopup>
                   </Select>
-                  <FieldError />
                 </Field>
-              )}
-            </form.Field>
+              </>
+            ) : (
+              <InviteOutcomeList
+                onEdit={run.settled ? (email) => edit(run, email) : undefined}
+                outcomes={run.outcomes}
+              />
+            )}
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <form.Subscribe selector={(s) => s.isSubmitting}>
-              {(isSubmitting) => (
-                <Button loading={isSubmitting} type="submit">
-                  {t("organization.invitations.sendInvitation")}
+            {run === null ? (
+              <>
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
+                <Button
+                  disabled={count === 0 && taken.invalid.length === 0}
+                  disabledReason={t("organization.invitations.nobodyToInvite")}
+                  type="submit"
+                >
+                  {t("organization.invitations.sendInvitations", {
+                    count: Math.max(count, 1),
+                  })}
                 </Button>
-              )}
-            </form.Subscribe>
+              </>
+            ) : (
+              <>
+                <DialogClose
+                  render={
+                    <Button
+                      variant={
+                        run.settled && retryable.length === 0
+                          ? "default"
+                          : "outline"
+                      }
+                    />
+                  }
+                >
+                  {run.settled ? t("common.done") : t("common.close")}
+                </DialogClose>
+                {(!run.settled || retryable.length > 0) && (
+                  <Button
+                    loading={!run.settled}
+                    onClick={() =>
+                      detached(
+                        flight.run(
+                          async () =>
+                            await send(retryable, run.outcomes, run.role),
+                        ),
+                        "invite-member-dialog.retry",
+                      )
+                    }
+                    type="button"
+                  >
+                    {run.settled
+                      ? t("organization.invitations.retryAddresses", {
+                          count: retryable.length,
+                        })
+                      : t("common.sending")}
+                  </Button>
+                )}
+              </>
+            )}
           </DialogFooter>
         </Form>
       </DialogPopup>
     </Dialog>
+  );
+};
+
+const AddressSection = (
+  props: Pick<
+    ComponentProps<typeof InviteAddressField>,
+    "draft" | "noteOf" | "onDraftChange"
+  >,
+) => {
+  const t = useTranslations();
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>
+        {t("organization.invitations.emailAddressesLabel")}
+      </Label>
+      <InviteAddressField {...props} id={id} />
+    </div>
   );
 };

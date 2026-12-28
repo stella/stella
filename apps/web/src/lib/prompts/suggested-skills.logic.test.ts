@@ -18,6 +18,7 @@ const skill = {
 test("skills still being read are pending, not none", () => {
   expect(
     suggestedSkillsFrom({
+      availabilityPending: false,
       hasNextPage: false,
       skills: [],
       view: { type: "pending" },
@@ -25,13 +26,34 @@ test("skills still being read are pending, not none", () => {
   ).toEqual({ type: "pending" });
 });
 
+test("the last page waits for skill availability before settling empty", () => {
+  const page = { hasNextPage: false, skills: [], view: loadedPage };
+  expect(suggestedSkillsFrom({ ...page, availabilityPending: true })).toEqual({
+    type: "pending",
+  });
+  expect(suggestedSkillsFrom({ ...page, availabilityPending: false })).toEqual({
+    type: "loaded",
+    feedback: loadedPage,
+    skills: [],
+  });
+});
+
 test("a page with nothing to offer stays pending while another page can", () => {
   expect(
-    suggestedSkillsFrom({ hasNextPage: true, skills: [], view: loadedPage })
-      .type,
+    suggestedSkillsFrom({
+      availabilityPending: false,
+      hasNextPage: true,
+      skills: [],
+      view: loadedPage,
+    }).type,
   ).toBe("pending");
   expect(
-    suggestedSkillsFrom({ hasNextPage: false, skills: [], view: loadedPage }),
+    suggestedSkillsFrom({
+      availabilityPending: false,
+      hasNextPage: false,
+      skills: [],
+      view: loadedPage,
+    }),
   ).toEqual({ type: "loaded", feedback: loadedPage, skills: [] });
 });
 
@@ -42,6 +64,7 @@ test("a failed page read settles the suggestions with its error", () => {
   } as const;
   expect(
     suggestedSkillsFrom({
+      availabilityPending: false,
       hasNextPage: true,
       skills: [],
       view: failedNextPage,
@@ -53,13 +76,19 @@ test("a failed page read settles the suggestions with its error", () => {
     retry,
   } as const;
   expect(
-    suggestedSkillsFrom({ hasNextPage: false, skills: [], view: failedRead }),
+    suggestedSkillsFrom({
+      availabilityPending: true,
+      hasNextPage: false,
+      skills: [],
+      view: failedRead,
+    }),
   ).toEqual({ type: "error", feedback: failedRead });
 });
 
 test("found suggestions show even while later pages load", () => {
   expect(
     suggestedSkillsFrom({
+      availabilityPending: false,
       hasNextPage: true,
       skills: [skill],
       view: loadedPage,

@@ -13,7 +13,6 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import * as v from "valibot";
 
 import {
   SHAREPOINT_FILE_LINK_MODE,
@@ -35,6 +34,7 @@ import {
   entities,
   entityVersions,
   fields,
+  folioCollabRooms,
   organizationSettings,
   sharepointConnections,
   sharepointFileLinks,
@@ -57,6 +57,7 @@ import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
+import { documentFileName } from "@/api/lib/entities/document-file-name";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { readCurrentFileField } from "@/api/lib/entity-versions/current-file-field";
 import {
@@ -68,7 +69,6 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import { secretSchema } from "@/api/lib/secret-brands";
 import {
   createFakeGraph,
   FAKE_GRAPH_REQUEST,
@@ -76,16 +76,20 @@ import {
   fakeGraphBytes,
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  testGraphAccess,
+  withOutboundTestFetch,
+} from "@/api/tests/helpers/outbound-test-fetch";
 import { executeRowsSafeDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   connectSharepointMember,
   currentDocumentFile,
   documentVersionCount,
   importSharepointDocument,
+  openCollabRoom,
   openDesktopEditSession,
   SHAREPOINT_TEST_ACCESS_TOKEN,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -105,13 +109,15 @@ const s3 = startFakeS3();
 
 const DRIVE_ID = "b!engagementLetters";
 const ITEM_ID = "01LETTER";
+/** What an automatic edit calls its file; the document has another name. */
+const SUBMITTED_FILE_NAME = "Automatic edit.txt";
 const TAGS = {
   original: { eTag: '"{7A3C},1"', cTag: '"c:{7A3C},1"' },
   edited: { eTag: '"{7A3C},2"', cTag: '"c:{7A3C},2"' },
   newer: { eTag: '"{7A3C},3"', cTag: '"c:{7A3C},3"' },
 } as const;
 const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
-const ACCESS_TOKEN = v.parse(secretSchema, SHAREPOINT_TEST_ACCESS_TOKEN);
+const GRAPH_ACCESS = testGraphAccess(SHAREPOINT_TEST_ACCESS_TOKEN);
 const EDITED = new TextEncoder().encode("Revised by an automatic edit.");
 
 let graph: FakeGraph;
@@ -124,7 +130,7 @@ const recordAuditEvent: AuditRecorder = async (_tx, event) => {
 };
 
 const operations = () =>
-  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+  events.map(({ metadata }) => metadata?.operation).filter(Boolean);
 
 testState.beforeAll(async () => {
   fixture = await getRlsFixture();
@@ -209,7 +215,7 @@ const clear = async (
   bytes: Uint8Array = EDITED,
 ) => {
   const { versionId, propertyId } = await fileTarget(entityId);
-  return await withTestFetch(
+  return await withOutboundTestFetch(
     graph.fetch,
     async () =>
       await clearLinkedAgentWrite({
@@ -239,7 +245,7 @@ const writeVersion = async (
     userId: ids.userA1,
     recordAuditEvent,
     buffer: EDITED.slice().buffer,
-    fileName: `${ITEM_ID}.txt`,
+    fileName: SUBMITTED_FILE_NAME,
     mimeType: "text/plain",
     encryption: serverBuiltFileEncryption(),
     source: null,
@@ -335,11 +341,11 @@ const pullForCheck = async (entityId: SafeId<"entity">) => {
           await readDocumentLink(tx, { workspaceId: ids.wsA1, entityId }),
       )
     ).unwrap() ?? panic("The document has no link");
-  return await withTestFetch(
+  return await withOutboundTestFetch(
     graph.fetch,
     async () =>
       await pullLink({
-        accessToken: ACCESS_TOKEN,
+        graphAccess: GRAPH_ACCESS,
         link,
         writer: writer(),
         trigger: { type: "refresh" },
@@ -452,6 +458,16 @@ describe("an automatic edit of a linked document", () => {
     expect(graph.requests).toEqual([]);
     expect(await storedLink(entityId)).toEqual(before);
     expect(await versionFileHashes(entityId)).toContain(sha256Hex(EDITED));
+    const document = await testDb.query.entities.findFirst({
+      where: { id: { eq: entityId } },
+      columns: { name: true },
+    });
+    const documentName =
+      document?.name ?? panic("The edited document is missing");
+    expect(documentName).not.toBe(SUBMITTED_FILE_NAME);
+    expect(outcome).toMatchObject({
+      version: { fileName: String(documentFileName(documentName, ".txt")) },
+    });
   });
 
   test("SharePoint takes the edit first; the version and the link commit together", async () => {
@@ -611,7 +627,7 @@ describe("an automatic edit of a linked document", () => {
     );
     const { versionId, propertyId } = await fileTarget(entityId);
 
-    const cleared = await withTestFetch(
+    const cleared = await withOutboundTestFetch(
       revokeRestart,
       async () =>
         await clearLinkedAgentWrite({
@@ -665,6 +681,33 @@ describe("an automatic edit of a linked document", () => {
     expect(refusal).toMatchObject({
       type: "document",
       code: "edit-session-open",
+    });
+    expect(graph.requests).toEqual([]);
+    expect(storesTheEdit()).toBe(false);
+  });
+
+  test("a shared edit nobody saved refuses the edit before any Graph call", async () => {
+    const entityId = await seedDocument();
+    await grantWrite();
+    await openCollabRoom(fixture, entityId);
+    await testDb
+      .update(folioCollabRooms)
+      .set({
+        seedState: "seeded",
+        seedClaimedAt: new Date(0),
+        seededAt: new Date(0),
+        lastActivityAt: new Date(0),
+        yjsSnapshotRevision: 1,
+        yjsSnapshotSizeBytes: 3,
+        yjsSnapshotUpdatedAt: new Date(0),
+      })
+      .where(eq(folioCollabRooms.entityId, entityId));
+
+    const refusal = refusalOf(await automaticEdit(entityId));
+
+    expect(refusal).toMatchObject({
+      type: "document",
+      code: "unsaved-shared-edit",
     });
     expect(graph.requests).toEqual([]);
     expect(storesTheEdit()).toBe(false);
@@ -774,7 +817,7 @@ describe("an automatic edit of a linked document", () => {
     const before = await storedLink(entityId);
     const { versionId, propertyId } = await fileTarget(entityId);
 
-    const cleared = await withTestFetch(
+    const cleared = await withOutboundTestFetch(
       graph.fetch,
       async () =>
         await clearLinkedAgentWrite({
@@ -868,7 +911,7 @@ describe("an automatic edit of a linked document", () => {
 
 describe("the check before an automatic edit starts", () => {
   const refresh = async (entityId: SafeId<"entity">) =>
-    await withTestFetch(
+    await withOutboundTestFetch(
       graph.fetch,
       async () =>
         await refreshLinkedDocumentBeforeAgentEdit({

@@ -110,6 +110,24 @@ type ReaderSelectionSnapshot = {
   focusOffset: number;
 };
 
+/** Select the snapshot again; `onSettled` runs whether or not that worked. */
+const restoreSelection = (
+  selection: Selection,
+  snapshot: ReaderSelectionSnapshot,
+  onSettled: () => void,
+): void => {
+  try {
+    selection.setBaseAndExtent(
+      snapshot.anchorNode,
+      snapshot.anchorOffset,
+      snapshot.focusNode,
+      snapshot.focusOffset,
+    );
+  } finally {
+    onSettled();
+  }
+};
+
 const NO_SELECTED_SPANS: readonly SelectionAnchor[] = [];
 
 // The container's document, read from the container itself once it has
@@ -262,13 +280,9 @@ export const AnnotationToolbar = ({
             return;
           }
           restoringReaderSelection = true;
-          selection.setBaseAndExtent(
-            readerSelectionSnapshot.anchorNode,
-            readerSelectionSnapshot.anchorOffset,
-            readerSelectionSnapshot.focusNode,
-            readerSelectionSnapshot.focusOffset,
-          );
-          restoringReaderSelection = false;
+          restoreSelection(selection, readerSelectionSnapshot, () => {
+            restoringReaderSelection = false;
+          });
           return;
         }
         default: {
@@ -544,6 +558,10 @@ export const AnnotationToolbar = ({
     spans: readonly SelectionAnchor[];
   }) => (
     <SelectionAIActions
+      askCapability="chat"
+      // The page's own explanation runs on stella; without one it is a turn
+      // in the document's chat.
+      explainCapability={onExplain === undefined ? "chat" : "cloudChat"}
       explainOptions={explainOptions}
       explainRefusal={explainRefusal?.(spans)}
       onAsk={() => {

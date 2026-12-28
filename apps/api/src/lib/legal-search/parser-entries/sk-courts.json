@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "SK_COURTS",
   "key": "sk-courts",
-  "parserVersion": 41,
+  "parserVersion": 43,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Any stored decision whose PDF sets the heading of the reasons in bold without its colon, opens a line of plain type with a bold paragraph number, date or amount, or heads its pages with the page number and the docket, can change: its reasons begin at that heading, its paragraphs join over their printed lines and pages and take their printed numbers. Stored decisions do not index the type a line is set in or the headers of their pages."
+    "reason": "Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."
   }
 }

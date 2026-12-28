@@ -604,14 +604,29 @@ describe("version conflict decisions", () => {
       const decide = (
         currentVersionId: typeof baseVersionId,
         onConflict?: "discard",
+        sharedEdit: "editing" | "unsaved" | "replaceable" = "replaceable",
       ) =>
-        resolveEditVersionConflict({ session, currentVersionId, onConflict });
+        resolveEditVersionConflict({
+          session,
+          currentVersionId,
+          sharedEdit,
+          onConflict,
+        });
       expect(decide(baseVersionId)).toBe("continue");
       expect(decide(baseVersionId, "discard")).toBe("stale");
       expect(decide(newer)).toBe(onExpiry === "finalize" ? "retain" : "cancel");
       expect(decide(newer, "discard")).toBe(
         onExpiry === "finalize" ? "discard" : "stale",
       );
+      // Text in a shared edit diverges from the draft like a newer version.
+      for (const sharedEdit of ["editing", "unsaved"] as const) {
+        expect(decide(baseVersionId, undefined, sharedEdit)).toBe(
+          onExpiry === "finalize" ? "retain" : "cancel",
+        );
+        expect(decide(baseVersionId, "discard", sharedEdit)).toBe(
+          onExpiry === "finalize" ? "discard" : "stale",
+        );
+      }
     }
   });
 });

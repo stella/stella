@@ -22,12 +22,16 @@ import {
   type StringLiteral,
 } from "../packages/scripts/src/syntax-tree";
 import { BASELINE_PATHS } from "./baseline-paths";
+import { guardEnforcesLine } from "./guard-rollouts.ts";
 import {
   generateMutationQueryCensus,
+  installedQueryLibrary,
   type MutationQueryCensus,
+  queryLibraryGaps,
+  READER_INPUTS,
+  type ReaderInput,
   RESOURCE_MUTATION_WRITES,
   revisionTree,
-  ROUTE_READER_HELPERS,
 } from "./mutation-query-census.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -43,23 +47,13 @@ const MUTATION_HELPER = "resourceMutation";
 const MUTATION_HOOK_HELPER = "useResourceMutation";
 const READER_HELPER = "resourceQueryOptions";
 const READER_HOOK_HELPER = "useResourceQuery";
+/** Readers no write refreshes: nothing saved is read, or reading costs. */
+const UNREFRESHED_READER_TYPES = new Set(["independent", "no-live-refresh"]);
+const SHOWS_AHEAD_GUARD = "save-shows-ahead";
+/** Hands on the `onMutate` and the `meta` of its caller, who declares them. */
+const MUTATION_FORWARDER =
+  "apps/web/src/lib/idempotency/use-idempotent-mutation.ts";
 const READER_PRIMITIVES = new Set(["queryOptions", "infiniteQueryOptions"]);
-const READER_EXECUTORS = new Set([
-  ...READER_PRIMITIVES,
-  ...ROUTE_READER_HELPERS,
-  "useQuery",
-  "useSuspenseQuery",
-  "useInfiniteQuery",
-  "useSuspenseInfiniteQuery",
-  "fetchQuery",
-  "prefetchQuery",
-  "ensureQueryData",
-  "fetchInfiniteQuery",
-  "prefetchInfiniteQuery",
-  "query",
-  "infiniteQuery",
-  "ensureInfiniteQueryData",
-]);
 const READER_SPREAD_OVERRIDES = new Set([
   "enabled",
   "select",
@@ -68,6 +62,7 @@ const READER_SPREAD_OVERRIDES = new Set([
   "networkMode",
   "placeholderData",
   "initialData",
+  "initialDataUpdatedAt",
   "refetchInterval",
   "refetchIntervalInBackground",
   "refetchOnMount",
@@ -133,6 +128,9 @@ type Finding = {
   file: string;
   reason: string;
   disposition: "legacy" | "invalid-declaration";
+  /** The guard whose rollout decides whether the finding counts, by the lines
+   *  it is about; without one it always counts. */
+  rollout?: { guard: string; lines: readonly number[] };
 };
 type ImportMap = Map<string, { module: string; imported: string }>;
 /** A function value: what a binding or an export can name and a call runs. */
@@ -144,6 +142,100 @@ type Binding = {
   mutable: boolean;
   functionLike?: FunctionNode;
 };
+type ImportedConstantArgs = {
+  module: ModuleIndex;
+  identifier: Extract<Node, { type: "Identifier" }>;
+  reference: Node;
+  modules: ReadonlyMap<string, ModuleIndex>;
+};
+
+/** An imported constant's initializer, and whether no importer changes it. */
+const importedConstant = ({
+  module,
+  identifier,
+  reference,
+  modules,
+}: ImportedConstantArgs) => {
+  if (localBinding(module, identifier.name, reference)) {
+    return undefined;
+  }
+  const imported = module.imports.get(identifier.name);
+  const owner = imported && importedModule(module, imported.module, modules);
+  if (!owner) {
+    return undefined;
+  }
+  const statement = owner.source.body
+    .map(variableStatement)
+    .find(
+      (item) =>
+        item?.exported === true &&
+        declarationNamed(item.list, imported.imported) !== undefined,
+    );
+  const declaration =
+    statement && declarationNamed(statement.list, imported.imported);
+  if (declaration?.id.type !== "Identifier") {
+    return undefined;
+  }
+  const resolved = unchangedOptionsBinding({
+    module: owner,
+    identifier: declaration.id,
+    reference: declaration,
+  });
+  if (!resolved) {
+    return undefined;
+  }
+  const isUnchanged = () => {
+    for (const consumer of modules.values()) {
+      for (const [name, candidate] of consumer.imports) {
+        if (
+          candidate.imported === imported.imported &&
+          importedModule(consumer, candidate.module, modules) === owner &&
+          importedReaderOptionsMutation(consumer, name)
+        ) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  return {
+    module: owner,
+    expression: resolved.expression,
+    reference: resolved.reference,
+    isUnchanged,
+  };
+};
+
+type ConstantMemberArgs = Omit<ImportedConstantArgs, "identifier"> & {
+  access: Node;
+};
+
+/** What `object.member` names, for a constant object nothing writes to. */
+const constantMember = ({
+  module,
+  access,
+  reference,
+  modules,
+}: ConstantMemberArgs):
+  { module: ModuleIndex; expression: Node; reference: Node } | undefined => {
+  const identifier = unwrap(accessObject(access));
+  if (identifier.type !== "Identifier") {
+    return undefined;
+  }
+  const local = unchangedOptionsBinding({ module, identifier, reference });
+  const owner = local
+    ? { module, ...local, isUnchanged: () => true }
+    : importedConstant({ module, identifier, reference, modules });
+  const name = accessName(access);
+  if (!owner || !hasExactProperty(owner.expression, name)) {
+    return undefined;
+  }
+  const expression = objectProperty(owner.expression, name);
+  return expression && owner.isUnchanged()
+    ? { module: owner.module, expression, reference: expression }
+    : undefined;
+};
+
 type FactoryFunctionArgs = {
   module: ModuleIndex;
   expression: Node;
@@ -170,6 +262,8 @@ type ModuleIndex = {
   /** Where each comment ending at an offset starts. */
   commentStarts: ReadonlyMap<number, number>;
   imports: ImportMap;
+  /** Modules it loads with `import()`. */
+  dynamicImports: Set<string>;
   bindings: Binding[];
 };
 
@@ -309,8 +403,13 @@ const accessName = (node: Node): string => {
     ? `#${node.property.name}`
     : node.property.name;
 };
-const calleeOf = (call: CallExpression): Node => bare(call.callee);
-const argumentsOf = (call: CallExpression): Node[] =>
+/** A call, or the construction of a reader such as `new QueryObserver`. */
+type CallNode = CallExpression | Extract<Node, { type: "NewExpression" }>;
+type IdentifierNode = Extract<Node, { type: "Identifier" }>;
+const isCallNode = (node: Node): node is CallNode =>
+  node.type === "CallExpression" || node.type === "NewExpression";
+const calleeOf = (call: CallNode): Node => bare(call.callee);
+const argumentsOf = (call: CallNode): Node[] =>
   call.arguments.map((argument) => bare(argument));
 
 type Member = ObjectExpression["properties"][number];
@@ -450,11 +549,15 @@ const indexSource = ({ file, text }: Source): ModuleIndex => {
       parsed.comments.map((comment) => [comment.end, comment.start]),
     ),
     imports: new Map(),
+    dynamicImports: new Set(),
     bindings: [],
   };
   moduleOfNode.set(source, module);
   for (const node of parents.keys()) {
     moduleOfNode.set(node, module);
+    if (node.type === "ImportExpression" && isStringLiteral(node.source)) {
+      module.dynamicImports.add(node.source.value);
+    }
   }
   const { imports, bindings } = module;
   const visit = (node: Node) => {
@@ -591,7 +694,9 @@ const hasExactProperty = (object: Node, key: string): boolean => {
     return false;
   }
   return (
-    !value.properties.some(isSpreadMember) &&
+    !value.properties.some(
+      (item) => isSpreadMember(item) || isComputedMember(item),
+    ) &&
     value.properties.filter((item) => memberName(item) === key).length === 1
   );
 };
@@ -617,7 +722,7 @@ const hasExactProperties = (object: Node, keys: readonly string[]): boolean => {
   );
 };
 
-const callName = (call: CallExpression) => {
+const callName = (call: CallNode) => {
   const callee = unwrap(calleeOf(call));
   if (callee.type === "Identifier") {
     return callee.name;
@@ -702,7 +807,7 @@ const importedFrom = (
 
 const canonicalCall = (
   module: ModuleIndex,
-  call: CallExpression,
+  call: CallNode,
   exportName: string,
 ): boolean =>
   importedFrom(
@@ -954,7 +1059,7 @@ const isValidHelperConfig = (
     return (
       hasExactProperties(config, ["type"]) &&
       isStringLiteral(value) &&
-      value.value === "independent"
+      UNREFRESHED_READER_TYPES.has(value.value)
     );
   }
   const organizationReads = objectProperty(config, "organizationReads");
@@ -1117,7 +1222,7 @@ const mutationContracts = (
 type DeclaredMutation = MutationQueryCensus["declaredMutations"][number];
 
 type MutationContractErrorArgs = {
-  call: CallExpression;
+  call: CallNode;
   entry: DeclaredMutation;
   contracts: ReadonlyMap<string, MutationContract>;
 };
@@ -1392,36 +1497,39 @@ const validateTaggedSpreadOverrides = ({
   if (value.type !== "ObjectExpression") {
     return "unresolved";
   }
+  // The declared options bring their own key and function only if nothing else
+  // in the literal can stand in for them, before or after the spread.
   let tagged = false;
+  let hasOwnOptions = false;
   for (const property of value.properties) {
-    if (isSpreadMember(property)) {
-      const spread = spreadArgument(property);
-      if (tagged) {
-        if (isReaderOverrideSpread(spread)) {
-          continue;
-        }
-        return "invalid";
-      }
-      const nested = validateTaggedSpreadOverrides({
-        module,
-        expression: spread,
-        reference: property,
-        isTaggedSpread,
-        seen: new Set(seen),
-      });
-      if (nested === "invalid") {
-        return "invalid";
-      }
-      tagged = nested === "tagged" || isTaggedSpread(spread, property);
+    if (!isSpreadMember(property)) {
+      hasOwnOptions ||=
+        isComputedMember(property) ||
+        !READER_SPREAD_OVERRIDES.has(memberName(property) ?? "");
       continue;
     }
-    if (
-      tagged &&
-      (isComputedMember(property) ||
-        !READER_SPREAD_OVERRIDES.has(memberName(property) ?? ""))
-    ) {
+    const spread = spreadArgument(property);
+    if (isReaderOverrideSpread(spread)) {
+      continue;
+    }
+    const nested = validateTaggedSpreadOverrides({
+      module,
+      expression: spread,
+      reference: property,
+      isTaggedSpread,
+      seen: new Set(seen),
+    });
+    if (nested === "invalid") {
       return "invalid";
     }
+    if (!tagged && (nested === "tagged" || isTaggedSpread(spread, property))) {
+      tagged = true;
+    } else {
+      hasOwnOptions = true;
+    }
+  }
+  if (tagged && hasOwnOptions) {
+    return "invalid";
   }
   return tagged ? "tagged" : "untagged";
 };
@@ -1484,7 +1592,7 @@ const mutationOptionsShape = ({
 
 const hasNestedMutationHelper = (
   module: ModuleIndex,
-  call: CallExpression,
+  call: CallNode,
 ): boolean => {
   const nestedHelpers = new Set<CallExpression>();
   const visit = (node: Node) => {
@@ -1593,7 +1701,7 @@ const validateResourceMutationHook = ({
   contracts,
 }: {
   module: ModuleIndex;
-  call: CallExpression;
+  call: CallNode;
   entry: DeclaredMutation;
   contracts: ReadonlyMap<string, MutationContract>;
 }): string | undefined => {
@@ -1626,10 +1734,29 @@ const validateResourceMutationHook = ({
     : validateResourceMutationContract({ resource, entry, contracts });
 };
 
+const callIndexes = new WeakMap<ModuleIndex, Map<number, CallNode[]>>();
+/** A module's calls by the offset they start at, outermost first. */
+const callsByStart = (module: ModuleIndex): Map<number, CallNode[]> => {
+  const cached = callIndexes.get(module);
+  if (cached) {
+    return cached;
+  }
+  const calls = new Map<number, CallNode[]>();
+  const visit = (node: Node) => {
+    if (isCallNode(node)) {
+      calls.set(node.start, [...(calls.get(node.start) ?? []), node]);
+    }
+    forEachChild(node, visit);
+  };
+  visit(module.source);
+  callIndexes.set(module, calls);
+  return calls;
+};
+
 const findCall = (
   module: ModuleIndex,
   location: { line: number; column: number; callee: string },
-): CallExpression | undefined => {
+): CallNode | undefined => {
   const starts = lineStarts(module.text);
   if (location.line < 1 || location.line > starts.length) {
     return undefined;
@@ -1654,19 +1781,12 @@ const findCall = (
     // The compiler asserts a position within its line.
     return panic("Debug Failure. False expression.");
   }
-  let result: CallExpression | undefined;
-  const visit = (node: Node) => {
-    if (
-      node.type === "CallExpression" &&
-      node.start === start &&
-      textOf(calleeOf(node)).replace(/\s+/gu, " ").trim() === location.callee
-    ) {
-      result = node;
-    }
-    forEachChild(node, visit);
-  };
-  visit(module.source);
-  return result;
+  return callsByStart(module)
+    .get(start)
+    ?.findLast(
+      (call) =>
+        textOf(calleeOf(call)).replace(/\s+/gu, " ").trim() === location.callee,
+    );
 };
 
 const declaredMutationFindings = (
@@ -1735,7 +1855,7 @@ const enclosingFunctionName = (node: Node): string | undefined => {
 
 const wrappedReaderCall = (
   module: ModuleIndex,
-  reader: CallExpression,
+  reader: CallNode,
   names: ReadonlySet<string>,
 ): boolean => {
   for (
@@ -1877,6 +1997,21 @@ const factoryFunction = ({
 }: FactoryFunctionArgs):
   { module: ModuleIndex; functionLike: FunctionNode } | undefined => {
   const callee = unwrap(expression);
+  if (isPropertyAccess(callee)) {
+    const member = constantMember({
+      module,
+      access: callee,
+      reference,
+      modules,
+    });
+    if (!member) {
+      return undefined;
+    }
+    const key = `${member.module.file}:member:${String(tsPos(member.module, member.expression))}`;
+    return seen.has(key)
+      ? undefined
+      : factoryFunction({ ...member, modules, seen: new Set(seen).add(key) });
+  }
   if (callee.type !== "Identifier") {
     return undefined;
   }
@@ -1944,65 +2079,60 @@ type TaggedFactoryArgs = Omit<
   functionLike: FunctionNode;
   names: ReadonlySet<string>;
 };
+/** What a function returns, or nothing if a path can end without a value. */
+const returnedExpressions = (
+  functionLike: FunctionNode,
+): Node[] | undefined => {
+  const body = functionBody(functionLike);
+  if (!body) {
+    return undefined;
+  }
+  if (body.type !== "BlockStatement") {
+    return [body];
+  }
+  const returned: (Node | null)[] = [];
+  const collect = (node: Node) => {
+    if (isFunctionLike(node) && node !== functionLike) {
+      return;
+    }
+    if (node.type === "ReturnStatement") {
+      returned.push(node.argument ? bare(node.argument) : null);
+      return;
+    }
+    forEachChild(node, collect);
+  };
+  collect(body);
+  const expressions = returned.filter((item) => item !== null);
+  return body.body.at(-1)?.type === "ReturnStatement" &&
+    expressions.length === returned.length
+    ? expressions
+    : undefined;
+};
+
 const functionReturnsTaggedReader = ({
   module,
   functionLike,
   names,
   modules,
   seen,
-}: TaggedFactoryArgs): boolean => {
-  const body = functionBody(functionLike);
-  if (!body) {
-    return false;
-  }
-  if (body.type !== "BlockStatement") {
-    return isTaggedReaderValue({
+}: TaggedFactoryArgs): boolean =>
+  returnedExpressions(functionLike)?.every((expression) =>
+    isTaggedReaderValue({
       module,
-      expression: body,
-      reference: body,
+      expression,
+      reference: expression,
       names,
       modules,
-      seen,
-    });
-  }
-  const returns: Extract<Node, { type: "ReturnStatement" }>[] = [];
-  const collect = (node: Node) => {
-    if (isFunctionLike(node) && node !== functionLike) {
-      return;
-    }
-    if (node.type === "ReturnStatement") {
-      returns.push(node);
-      return;
-    }
-    forEachChild(node, collect);
-  };
-  collect(body);
-  const lastStatement = body.body.at(-1);
-  return (
-    returns.length > 0 &&
-    lastStatement?.type === "ReturnStatement" &&
-    returns.every((item) => {
-      if (!item.argument) {
-        return false;
-      }
-      const returned = bare(item.argument);
-      return isTaggedReaderValue({
-        module,
-        expression: returned,
-        reference: returned,
-        names,
-        modules,
-        seen: new Set(seen),
-      });
-    })
-  );
-};
+      seen: new Set(seen),
+    }),
+  ) === true;
 
 type ForwardedReaderOptionsArgs = {
   module: ModuleIndex;
   expression: Node;
   reference: Node;
   parameter: Node;
+  modules: ReadonlyMap<string, ModuleIndex>;
   seen: Set<Binding>;
 };
 
@@ -2011,14 +2141,16 @@ const forwardsReaderOptions = ({
   expression,
   reference,
   parameter,
+  modules,
   seen,
 }: ForwardedReaderOptionsArgs): boolean => {
   const value = unwrap(expression);
   if (value.type === "Identifier") {
     const parameterBinding = localBinding(module, value.name, reference);
+    // A default or a rest would read options the caller did not give.
     if (
-      parameterName(parameter) !== undefined &&
-      value.name === parameterName(parameter)?.name &&
+      parameter.type === "Identifier" &&
+      value.name === parameter.name &&
       parameterBinding !== undefined &&
       parameterBinding.scope === parentOf(parameter) &&
       !hasBindingPropertyMutation(module, parameterBinding)
@@ -2038,6 +2170,7 @@ const forwardsReaderOptions = ({
       expression: resolved.expression,
       reference: resolved.reference,
       parameter,
+      modules,
       seen: new Set(seen).add(resolved.binding),
     });
   }
@@ -2048,8 +2181,32 @@ const forwardsReaderOptions = ({
         expression: branch,
         reference,
         parameter,
+        modules,
         seen: new Set(seen),
       }),
+    );
+  }
+  if (value.type === "CallExpression") {
+    const argument = argumentsOf(value).at(0);
+    const target = factoryFunction({
+      module,
+      expression: calleeOf(value),
+      reference: value,
+      modules,
+      seen: new Set(),
+    });
+    return (
+      argument !== undefined &&
+      target !== undefined &&
+      returnsItsOptions({ ...target, modules }) &&
+      forwardsReaderOptions({
+        module,
+        expression: argument,
+        reference: value,
+        parameter,
+        modules,
+        seen: new Set(seen),
+      })
     );
   }
   if (value.type !== "ObjectExpression") {
@@ -2066,9 +2223,41 @@ const forwardsReaderOptions = ({
           expression: spread,
           reference: spreadReference,
           parameter,
+          modules,
           seen: new Set(seen),
         }),
     }) === "tagged"
+  );
+};
+
+type ReturnsItsOptionsArgs = RunFunction & {
+  modules: ReadonlyMap<string, ModuleIndex>;
+};
+
+/**
+ * Whether every way out of a function hands on the options it was given. A
+ * return that calls another function is not followed.
+ */
+const returnsItsOptions = ({
+  module,
+  functionLike,
+  modules,
+}: ReturnsItsOptionsArgs): boolean => {
+  const parameter = functionLike.params.at(0);
+  return (
+    parameter !== undefined &&
+    returnedExpressions(functionLike)?.every(
+      (expression) =>
+        unwrap(expression).type !== "CallExpression" &&
+        forwardsReaderOptions({
+          module,
+          expression,
+          reference: expression,
+          parameter,
+          modules,
+          seen: new Set(),
+        }),
+    ) === true
   );
 };
 
@@ -2098,15 +2287,16 @@ const wrapperForwardsReaderOptions = ({
     if (isFunctionLike(node) && node !== functionLike) {
       return;
     }
-    if (node.type !== "CallExpression") {
+    if (!isCallNode(node)) {
       forEachChild(node, visit);
       return;
     }
-    const name = callName(node);
-    if (name && READER_EXECUTORS.has(name)) {
-      const options = argumentsOf(node).at(0);
+    const input = READER_INPUTS.get(callName(node) ?? "");
+    if (input) {
+      const options = argumentsOf(node).at(input.argument);
       readerForwards.push(
-        parameter !== undefined &&
+        input.shape === "options" &&
+          parameter !== undefined &&
           parameterName(parameter) !== undefined &&
           options !== undefined &&
           forwardsReaderOptions({
@@ -2114,6 +2304,7 @@ const wrapperForwardsReaderOptions = ({
             expression: options,
             reference: node,
             parameter,
+            modules,
             seen: new Set(),
           }),
       );
@@ -2148,6 +2339,7 @@ const wrapperForwardsReaderOptions = ({
               expression: argument,
               reference: node,
               parameter,
+              modules,
               seen: new Set(),
             }),
         );
@@ -2177,68 +2369,27 @@ const importedReaderOptions = ({
   identifier,
   reference,
   modules,
-}: {
-  module: ModuleIndex;
-  identifier: Extract<Node, { type: "Identifier" }>;
-  reference: Node;
-  modules: ReadonlyMap<string, ModuleIndex>;
-}): { module: ModuleIndex; expression: Node; reference: Node } | undefined => {
-  if (localBinding(module, identifier.name, reference)) {
-    return undefined;
-  }
-  const imported = module.imports.get(identifier.name);
-  if (!imported) {
-    return undefined;
-  }
-  const owner = importedModule(module, imported.module, modules);
-  if (!owner) {
-    return undefined;
-  }
-  const statement = owner.source.body
-    .map(variableStatement)
-    .find(
-      (item) =>
-        item?.exported === true &&
-        declarationNamed(item.list, imported.imported) !== undefined,
-    );
-  if (!statement) {
-    return undefined;
-  }
-  const declaration = declarationNamed(statement.list, imported.imported);
-  if (declaration?.id.type !== "Identifier") {
-    return undefined;
-  }
-  const resolved = unchangedOptionsBinding({
-    module: owner,
-    identifier: declaration.id,
-    reference: declaration,
+}: ImportedConstantArgs):
+  { module: ModuleIndex; expression: Node; reference: Node } | undefined => {
+  const constant = importedConstant({
+    module,
+    identifier,
+    reference,
+    modules,
   });
   // Only an actual canonical construction earns imported-constant ownership.
   // Re-exports and opaque initializer factories remain unresolved.
-  const initializer = resolved && unwrap(resolved.expression);
-  if (
-    !resolved ||
-    initializer?.type !== "CallExpression" ||
-    !canonicalCall(owner, initializer, READER_HELPER)
-  ) {
-    return undefined;
-  }
-  for (const consumer of modules.values()) {
-    for (const [name, candidate] of consumer.imports) {
-      if (
-        candidate.imported === imported.imported &&
-        importedModule(consumer, candidate.module, modules) === owner &&
-        importedReaderOptionsMutation(consumer, name)
-      ) {
-        return undefined;
+  const initializer = constant && unwrap(constant.expression);
+  return constant &&
+    initializer?.type === "CallExpression" &&
+    canonicalCall(constant.module, initializer, READER_HELPER) &&
+    constant.isUnchanged()
+    ? {
+        module: constant.module,
+        expression: constant.expression,
+        reference: constant.reference,
       }
-    }
-  }
-  return {
-    module: owner,
-    expression: resolved.expression,
-    reference: resolved.reference,
-  };
+    : undefined;
 };
 
 const isTaggedReaderValue = ({
@@ -2357,9 +2508,235 @@ const isTaggedReaderValue = ({
   });
 };
 
+type ListedReaderOptionsArgs = {
+  module: ModuleIndex;
+  expression: Node;
+  reference: Node;
+};
+
+/** Whether a constant is named only where it is read, so nothing adds to it. */
+const isReadOnce = (module: ModuleIndex, binding: Binding): boolean =>
+  new Set(
+    (identifiersOf(module).get(binding.name) ?? [])
+      .filter((node) => {
+        const parent = parentOf(node);
+        const isPropertyName =
+          (parent?.type === "Property" &&
+            parent.key === node &&
+            !parent.computed &&
+            !parent.shorthand) ||
+          (parent !== undefined &&
+            isPropertyAccess(parent) &&
+            accessObject(parent) !== node);
+        return (
+          !isPropertyName &&
+          !(parent?.type === "VariableDeclarator" && parent.id === node) &&
+          localBinding(module, node.name, node) === binding
+        );
+      })
+      // A shorthand property is one use, though its key and value are two nodes.
+      .map((node) => node.start),
+  ).size === 1;
+
+/** Whether a value is an object or instance made here, whose `map` is its own. */
+const hasOwnMethods = ({
+  module,
+  expression,
+  reference,
+}: ListedReaderOptionsArgs): boolean => {
+  const value = unwrap(expression);
+  if (value.type !== "Identifier") {
+    return (
+      value.type === "ObjectExpression" ||
+      value.type === "NewExpression" ||
+      value.type === "ClassExpression"
+    );
+  }
+  const binding = localBinding(module, value.name, reference);
+  return (
+    binding?.value !== undefined &&
+    binding.value !== value &&
+    hasOwnMethods({
+      module,
+      expression: binding.value,
+      reference: binding.scope,
+    })
+  );
+};
+
+/**
+ * Every options expression a list of queries can hold: written out, spread,
+ * chosen by a condition, or built by an inline `map` or `flatMap`. A list made
+ * in another way is not followed.
+ */
+const listedReaderOptions = ({
+  module,
+  expression,
+  reference,
+}: ListedReaderOptionsArgs):
+  { expression: Node; reference: Node }[] | undefined => {
+  const value = unwrap(expression);
+  const listed = (parts: readonly Node[]) => {
+    const lists = parts.map((part) =>
+      listedReaderOptions({ module, expression: part, reference: part }),
+    );
+    return lists.every((list) => list !== undefined) ? lists.flat() : undefined;
+  };
+  if (value.type === "Identifier") {
+    const resolved = unchangedOptionsBinding({
+      module,
+      identifier: value,
+      reference,
+    });
+    return resolved && isReadOnce(module, resolved.binding)
+      ? listedReaderOptions({ module, ...resolved })
+      : undefined;
+  }
+  if (value.type === "ConditionalExpression") {
+    return listed([value.consequent, value.alternate]);
+  }
+  if (value.type === "ArrayExpression") {
+    const lists = value.elements
+      .filter((element) => element !== null)
+      .map((element) =>
+        element.type === "SpreadElement"
+          ? listed([element.argument])
+          : [{ expression: bare(element), reference: element }],
+      );
+    return lists.every((list) => list !== undefined) ? lists.flat() : undefined;
+  }
+  if (value.type !== "CallExpression") {
+    return undefined;
+  }
+  const callee = calleeOf(value);
+  const build = argumentsOf(value).at(0);
+  if (
+    !isPropertyAccess(callee) ||
+    !build ||
+    !isFunctionValue(build) ||
+    hasOwnMethods({ module, expression: accessObject(callee), reference })
+  ) {
+    return undefined;
+  }
+  const returned = returnedExpressions(build);
+  switch (accessName(callee)) {
+    case "map":
+      return returned?.map((item) => ({ expression: item, reference: item }));
+    case "flatMap":
+      return returned && listed(returned);
+    default:
+      return undefined;
+  }
+};
+
+type ReadsDeclaredListArgs = {
+  module: ModuleIndex;
+  call: CallNode;
+  input: ReaderInput;
+  names: ReadonlySet<string>;
+  modules: ReadonlyMap<string, ModuleIndex>;
+};
+
+/** Whether each query a list reader is given declares what it reads. */
+const readsDeclaredList = ({
+  module,
+  call,
+  input,
+  names,
+  modules,
+}: ReadsDeclaredListArgs): boolean => {
+  const argument = argumentsOf(call).at(input.argument);
+  let list = argument;
+  if (input.shape === "queries") {
+    list =
+      argument !== undefined && hasExactProperty(argument, "queries")
+        ? objectProperty(argument, "queries")
+        : undefined;
+  }
+  return (
+    list !== undefined &&
+    listedReaderOptions({ module, expression: list, reference: call })?.every(
+      (options) =>
+        isTaggedReaderValue({
+          module,
+          ...options,
+          names,
+          modules,
+          seen: new Set(),
+        }),
+    ) === true
+  );
+};
+
+type KeepsOwnOptionsArgs = {
+  module: ModuleIndex;
+  /** A call of an observer's method, `observer.setOptions(options)`. */
+  call: CallNode;
+  expression: Node;
+  reference: Node;
+};
+
+/** Whether an observer is given back the options it already has, so it keeps
+ *  what they declare: `observer.options`, or a constant that holds them. */
+const keepsOwnOptions = ({
+  module,
+  call,
+  expression,
+  reference,
+}: KeepsOwnOptionsArgs): boolean => {
+  const callee = calleeOf(call);
+  const receiver = unwrap(accessObject(callee));
+  const observer =
+    isPropertyAccess(callee) && receiver.type === "Identifier"
+      ? localBinding(module, receiver.name, call)
+      : undefined;
+  if (
+    !observer ||
+    observer.mutable ||
+    hasBindingPropertyMutation(module, observer)
+  ) {
+    return false;
+  }
+  const value = unwrap(expression);
+  if (value.type === "ObjectExpression") {
+    return (
+      validateTaggedSpreadOverrides({
+        module,
+        expression: value,
+        reference,
+        isTaggedSpread: (spread, spreadReference) =>
+          keepsOwnOptions({
+            module,
+            call,
+            expression: spread,
+            reference: spreadReference,
+          }),
+      }) === "tagged"
+    );
+  }
+  if (value.type === "Identifier") {
+    const resolved = unchangedOptionsBinding({
+      module,
+      identifier: value,
+      reference,
+    });
+    return (
+      resolved !== undefined && keepsOwnOptions({ module, call, ...resolved })
+    );
+  }
+  const owner = isPropertyAccess(value)
+    ? unwrap(accessObject(value))
+    : undefined;
+  return (
+    owner?.type === "Identifier" &&
+    accessName(value) === "options" &&
+    localBinding(module, owner.name, reference) === observer
+  );
+};
+
 const hasNestedReaderHelper = (
   module: ModuleIndex,
-  call: CallExpression,
+  call: CallNode,
 ): boolean => {
   let found = false;
   const visit = (node: Node) => {
@@ -2410,7 +2787,7 @@ const validateResourceQueryHook = ({
   contracts,
 }: {
   module: ModuleIndex;
-  call: CallExpression;
+  call: CallNode;
   names: ReadonlySet<string>;
   contracts: ReadonlySet<string>;
 }): { status: "valid" } | { status: "invalid"; reason: string } => {
@@ -2450,31 +2827,41 @@ const validateResourceQueryHook = ({
     return {
       status: "invalid",
       reason:
-        "useResourceQuery requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit independent declaration.",
+        'useResourceQuery requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit "independent" or "no-live-refresh" declaration.',
     };
   }
   return { status: "valid" };
 };
 
+type RunFunction = { module: ModuleIndex; functionLike: FunctionNode };
 type ReaderState =
   | {
       status: "valid";
       entry: MutationQueryCensus["readers"][number];
       module: ModuleIndex;
-      call: CallExpression;
+      call: CallNode;
     }
   | {
       status: "invalid";
       entry: MutationQueryCensus["readers"][number];
       module: ModuleIndex;
-      call: CallExpression;
+      call: CallNode;
       reason: string;
+    }
+  | {
+      /** Reads what its caller hands it; every call of it is a reader itself. */
+      status: "forwarding";
+      entry: MutationQueryCensus["readers"][number];
+      module: ModuleIndex;
+      call: CallNode;
     }
   | {
       status: "legacy";
       entry: MutationQueryCensus["readers"][number];
       module: ModuleIndex | undefined;
-      call: CallExpression | undefined;
+      call: CallNode | undefined;
+      /** The function a call runs, whose own reads may all be declared. */
+      runs?: RunFunction;
     };
 type ReaderStatesArgs = {
   entries: MutationQueryCensus["readers"];
@@ -2487,16 +2874,258 @@ type ReaderStatesArgs = {
     line: number;
     column: number;
     callee: string;
-  }) => CallExpression | undefined;
+  }) => CallNode | undefined;
 };
+const identifierIndexes = new WeakMap<
+  ModuleIndex,
+  Map<string, IdentifierNode[]>
+>();
+/** A module's identifiers by name, those of its imports left out. */
+const identifiersOf = (
+  module: ModuleIndex,
+): ReadonlyMap<string, IdentifierNode[]> => {
+  const cached = identifierIndexes.get(module);
+  if (cached) {
+    return cached;
+  }
+  const identifiers = new Map<string, IdentifierNode[]>();
+  const visit = (node: Node) => {
+    if (node.type === "ImportDeclaration") {
+      return;
+    }
+    if (node.type === "Identifier") {
+      const named = identifiers.get(node.name);
+      if (named) {
+        named.push(node);
+      } else {
+        identifiers.set(node.name, [node]);
+      }
+    }
+    forEachChild(node, visit);
+  };
+  visit(module.source);
+  identifierIndexes.set(module, identifiers);
+  return identifiers;
+};
+
+type ModuleUses = {
+  /** The names other modules import from a module, one by one. */
+  importers: ReadonlyMap<
+    ModuleIndex,
+    readonly { module: ModuleIndex; local: string; imported: string }[]
+  >;
+  /** Modules taken hold of as a whole: a namespace import, a re-export or an
+   *  `import()`. What becomes of their exports is not followed. */
+  opened: ReadonlySet<ModuleIndex>;
+};
+
+const moduleUses = (modules: ReadonlyMap<string, ModuleIndex>): ModuleUses => {
+  const importers = new Map<
+    ModuleIndex,
+    { module: ModuleIndex; local: string; imported: string }[]
+  >();
+  const opened = new Set<ModuleIndex>();
+  const open = (module: ModuleIndex, specifier: string) => {
+    const owner = importedModule(module, specifier, modules);
+    if (owner) {
+      opened.add(owner);
+    }
+  };
+  for (const module of modules.values()) {
+    for (const [local, { module: specifier, imported }] of module.imports) {
+      if (imported === "*") {
+        open(module, specifier);
+        continue;
+      }
+      const owner = importedModule(module, specifier, modules);
+      if (owner) {
+        const uses = importers.get(owner) ?? [];
+        uses.push({ module, local, imported });
+        importers.set(owner, uses);
+      }
+    }
+    for (const statement of module.source.body) {
+      if (
+        (statement.type === "ExportAllDeclaration" ||
+          statement.type === "ExportNamedDeclaration") &&
+        statement.source !== null
+      ) {
+        open(module, statement.source.value);
+      }
+    }
+    for (const specifier of module.dynamicImports) {
+      open(module, specifier);
+    }
+  }
+  return { importers, opened };
+};
+
+type ReferencesArgs = RunFunction & {
+  name: string;
+  uses: ModuleUses;
+};
+
+/**
+ * Every place that uses a top-level function, or nothing if a module takes
+ * hold of it in a way that is not followed.
+ */
+const functionReferences = ({
+  module: owner,
+  functionLike,
+  name,
+  uses,
+}: ReferencesArgs): Node[] | undefined => {
+  if (uses.opened.has(owner)) {
+    return undefined;
+  }
+  const named = [
+    { module: owner, local: name },
+    ...(uses.importers.get(owner) ?? []).filter(
+      ({ imported }) => imported === name,
+    ),
+  ];
+  return named.flatMap(({ module, local }) =>
+    (identifiersOf(module).get(local) ?? []).filter((node) => {
+      const parent = parentOf(node);
+      const isName =
+        (parent !== undefined &&
+          isPropertyAccess(parent) &&
+          accessObject(parent) !== node) ||
+        (parent?.type === "VariableDeclarator" && parent.id === node) ||
+        node === functionLike.id;
+      const binding = localBinding(module, node.name, node);
+      const isShadowed =
+        binding !== undefined &&
+        (module !== owner || binding.scope !== owner.source);
+      return !isName && !isShadowed;
+    }),
+  );
+};
+
+/** The name a module gives a top-level function. */
+const topLevelFunctionName = ({
+  module,
+  functionLike,
+}: RunFunction): string | undefined =>
+  module.bindings.find(
+    ({ scope, mutable, functionLike: declared, value }) =>
+      scope === module.source &&
+      (declared === functionLike ||
+        (!mutable && value !== undefined && unwrap(value) === functionLike)),
+  )?.name;
+
+type ForwardsToReaderCallersArgs = {
+  module: ModuleIndex;
+  options: Node;
+  call: CallNode;
+  modules: ReadonlyMap<string, ModuleIndex>;
+  uses: ModuleUses;
+  readerCalls: ReadonlySet<CallNode | undefined>;
+};
+
+/**
+ * Whether a reader hands on exactly the options its helper was called with,
+ * and every use of that helper is a call checked as a reader of its own.
+ */
+const forwardsToReaderCallers = ({
+  module,
+  options,
+  call,
+  modules,
+  uses,
+  readerCalls,
+}: ForwardsToReaderCallersArgs): boolean => {
+  for (
+    let node: Node | undefined = parentOf(call);
+    node !== undefined;
+    node = parentOf(node)
+  ) {
+    if (!isFunctionValue(node)) {
+      continue;
+    }
+    const functionLike = node;
+    const name = topLevelFunctionName({ module, functionLike });
+    if (name === undefined) {
+      continue;
+    }
+    const parameter = functionLike.params.at(
+      READER_INPUTS.get(name)?.argument ?? 0,
+    );
+    const references = functionReferences({
+      module,
+      functionLike,
+      name,
+      uses,
+    });
+    return (
+      parameter !== undefined &&
+      forwardsReaderOptions({
+        module,
+        expression: options,
+        reference: call,
+        parameter,
+        modules,
+        seen: new Set(),
+      }) &&
+      references !== undefined &&
+      references.length > 0 &&
+      references.every((reference) => {
+        const user = parentOf(reference);
+        return (
+          user?.type === "CallExpression" &&
+          calleeOf(user) === reference &&
+          readerCalls.has(user)
+        );
+      })
+    );
+  }
+  return false;
+};
+
+/** The primitive a reader stands for: the census resolves an imported name. */
+const primitiveOf = (
+  entry: MutationQueryCensus["readers"][number],
+  call: CallNode,
+): string => (entry.kind === "wrapper" ? (callName(call) ?? "") : entry.kind);
+
+type ReadsDirectlyArgs = Omit<ReadsDeclaredListArgs, "input"> & {
+  primitive: string;
+  isWrapper: boolean;
+};
+
+/** The state of a reader decided without its options argument alone: one that
+ *  takes a list, or an observer given back the options it has. */
+const readsDirectly = ({
+  primitive,
+  isWrapper,
+  ...read
+}: ReadsDirectlyArgs): "valid" | "legacy" | undefined => {
+  const input = READER_INPUTS.get(primitive);
+  if (!input || isWrapper) {
+    return undefined;
+  }
+  if (input.shape !== "options") {
+    return readsDeclaredList({ ...read, input }) ? "valid" : "legacy";
+  }
+  const { module, call } = read;
+  const options = argumentsOf(call).at(input.argument);
+  return primitive === "setOptions" &&
+    options !== undefined &&
+    keepsOwnOptions({ module, call, expression: options, reference: call })
+    ? "valid"
+    : undefined;
+};
+
 const createReaderStates = ({
   entries,
   indexed,
   names,
   contracts,
   find,
-}: ReaderStatesArgs): ReaderState[] =>
-  entries.map((entry) => {
+}: ReaderStatesArgs): ReaderState[] => {
+  const readerCalls = new Set(entries.map(find));
+  const uses = moduleUses(indexed);
+  return entries.map((entry) => {
     const module = indexed.get(entry.file);
     const call = find(entry);
     if (!module || !call) {
@@ -2525,9 +3154,20 @@ const createReaderStates = ({
             reason: validation.reason,
           };
     }
-    const options = argumentsOf(call).at(
-      ROUTE_READER_HELPERS.has(callName(call) ?? "") ? 1 : 0,
-    );
+    const primitive = primitiveOf(entry, call);
+    const input = READER_INPUTS.get(primitive);
+    const direct = readsDirectly({
+      module,
+      call,
+      primitive,
+      isWrapper: entry.kind === "wrapper",
+      names,
+      modules: indexed,
+    });
+    if (direct !== undefined) {
+      return { status: direct, entry, module, call };
+    }
+    const options = argumentsOf(call).at(input?.argument ?? 0);
     const target = factoryFunction({
       module,
       expression: calleeOf(call),
@@ -2536,7 +3176,7 @@ const createReaderStates = ({
       seen: new Set(),
     });
     let tagged: boolean;
-    if (ROUTE_READER_HELPERS.has(callName(call) ?? "")) {
+    if (input?.argument === 1) {
       tagged =
         options !== undefined &&
         isTaggedReaderValue({
@@ -2564,10 +3204,7 @@ const createReaderStates = ({
           modules: indexed,
           seen: new Set(),
         });
-    } else if (
-      entry.kind === "wrapper" ||
-      !READER_PRIMITIVES.has(callName(call) ?? "")
-    ) {
+    } else if (entry.kind === "wrapper" || !READER_PRIMITIVES.has(primitive)) {
       tagged =
         options !== undefined &&
         isTaggedReaderValue({
@@ -2591,39 +3228,68 @@ const createReaderStates = ({
             seen: new Set(),
           }));
     }
-    return tagged
-      ? { status: "valid", entry, module, call }
-      : { status: "legacy", entry, module, call };
+    if (tagged) {
+      return { status: "valid", entry, module, call };
+    }
+    if (
+      options !== undefined &&
+      forwardsToReaderCallers({
+        module,
+        options,
+        call,
+        modules: indexed,
+        uses,
+        readerCalls,
+      })
+    ) {
+      return { status: "forwarding", entry, module, call };
+    }
+    return {
+      status: "legacy",
+      entry,
+      module,
+      call,
+      ...(target !== undefined && { runs: target }),
+    };
   });
+};
 
 const coveredReaderIds = (
   readerStates: readonly ReaderState[],
 ): Set<string> => {
-  const readersById = new Map(
-    readerStates.map(({ entry }) => [entry.id, entry]),
-  );
   const validReaderIds = new Set(
     readerStates
       .filter((state) => state.status === "valid")
       .map(({ entry }) => entry.id),
   );
+  /** The reads written in the function a call runs, also in one it returns. */
+  const readsWithin = ({ module, functionLike }: RunFunction) =>
+    readerStates
+      .filter(
+        (state) =>
+          state.module === module &&
+          state.call !== undefined &&
+          isWithin(state.call, functionLike),
+      )
+      .map(({ entry }) => entry.id);
+  const areValid = (ids: readonly string[]) =>
+    ids.length > 0 && ids.every((id) => validReaderIds.has(id));
   let changed = true;
   while (changed) {
     changed = false;
     for (const state of readerStates) {
-      const { entry } = state;
       if (
-        state.status === "invalid" ||
-        entry.kind !== "wrapper" ||
-        validReaderIds.has(entry.id) ||
-        entry.wrapperOf.length === 0 ||
-        !entry.wrapperOf.every(
-          (id) => readersById.has(id) && validReaderIds.has(id),
+        state.status !== "legacy" ||
+        state.entry.kind !== "wrapper" ||
+        validReaderIds.has(state.entry.id) ||
+        !(
+          areValid(state.entry.wrapperOf) ||
+          (state.runs !== undefined && areValid(readsWithin(state.runs)))
         )
       ) {
         continue;
       }
-      validReaderIds.add(entry.id);
+      validReaderIds.add(state.entry.id);
       changed = true;
     }
   }
@@ -2671,8 +3337,145 @@ const invalidReaderHelperFindings = (
           id: `${module.file}:${READER_HELPER}:${String(line)}:${String(column)}:reader-helper`,
           file: module.file,
           reason:
-            "resourceQueryOptions requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit independent declaration.",
+            'resourceQueryOptions requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit "independent" or "no-live-refresh" declaration.',
           disposition: "invalid-declaration",
+        });
+      }
+      forEachChild(node, visit);
+    };
+    visit(module.source);
+  }
+  return findings;
+};
+
+const CACHE_WRITERS = new Set(["setQueryData", "setQueriesData"]);
+
+type CacheWriteArgs = {
+  module: ModuleIndex;
+  node: Node;
+  modules: ReadonlyMap<string, ModuleIndex>;
+  seen: Set<string>;
+};
+
+/** Whether the code writes to the query cache, itself or in a function it
+ *  calls by name. */
+const writesCache = ({
+  module,
+  node,
+  modules,
+  seen,
+}: CacheWriteArgs): boolean => {
+  const called = node.type === "CallExpression" ? calleeOf(node) : node;
+  if (
+    node.type === "CallExpression" &&
+    isPropertyAccess(called) &&
+    CACHE_WRITERS.has(accessName(called))
+  ) {
+    return true;
+  }
+  if (called.type === "Identifier") {
+    const target = factoryFunction({
+      module,
+      expression: called,
+      reference: node,
+      modules,
+      seen: new Set(),
+    });
+    const key = target && functionKey(target.module, target.functionLike);
+    if (target !== undefined && key !== undefined && !seen.has(key)) {
+      seen.add(key);
+      const body = functionBody(target.functionLike);
+      if (
+        body !== undefined &&
+        writesCache({ module: target.module, node: body, modules, seen })
+      ) {
+        return true;
+      }
+    }
+  }
+  let found = false;
+  forEachChild(node, (child) => {
+    found ||= writesCache({ module, node: child, modules, seen });
+  });
+  return found;
+};
+
+type ShowsAheadArgs = {
+  module: ModuleIndex;
+  options: Node;
+  onMutate: Node;
+  modules: ReadonlyMap<string, ModuleIndex>;
+};
+
+/** Every line the nodes stand on. */
+const linesOf = (module: ModuleIndex, nodes: readonly Node[]): number[] =>
+  nodes.flatMap((node) => {
+    const first = module.locate(node.start).line;
+    const last = module.locate(node.end).line;
+    return Array.from(
+      { length: last - first + 1 },
+      (_, offset) => first + offset,
+    );
+  });
+
+const showsAheadError = ({
+  module,
+  options,
+  onMutate,
+  modules,
+}: ShowsAheadArgs): string | undefined => {
+  const meta = objectProperty(options, "meta");
+  const declared = meta && objectProperty(meta, "showsAhead");
+  const targets = declared && arrayElements(unwrap(declared));
+  if (targets === undefined) {
+    return "A save with an onMutate names the reads that step writes ahead, as a list in place: meta: { showsAhead: [{ queryKey }] }, or [] when it writes nothing to the query cache.";
+  }
+  return targets.length === 0 &&
+    writesCache({ module, node: onMutate, modules, seen: new Set() })
+    ? "This save writes to the query cache in onMutate, so its meta.showsAhead cannot be empty."
+    : undefined;
+};
+
+/**
+ * A live refresh waits for the saves its query shows ahead, and knows them
+ * only by what they declare, so every `onMutate` has to say. An empty list is
+ * checked against the writes in that step and in the functions it calls by
+ * name. Not seen: a write behind an object's method, a destructured or handed
+ * over writer, a default or namespace import, and an `onMutate` that a spread
+ * brings in. `meta` is read in place, so a spread or a shared one is reported.
+ */
+const showsAheadFindings = (
+  modules: ReadonlyMap<string, ModuleIndex>,
+): Finding[] => {
+  const findings: Finding[] = [];
+  for (const module of modules.values()) {
+    if (module.file === MUTATION_FORWARDER) {
+      continue;
+    }
+    const visit = (node: Node) => {
+      const properties =
+        node.type === "ObjectExpression" ? node.properties : [];
+      const member = properties.find((item) => memberName(item) === "onMutate");
+      const reason =
+        member &&
+        showsAheadError({ module, options: node, onMutate: member, modules });
+      if (reason !== undefined) {
+        const { line, column } = module.locate(node.start);
+        findings.push({
+          id: `${module.file}:onMutate:${String(line)}:${String(column)}:shows-ahead`,
+          file: module.file,
+          reason,
+          disposition: "invalid-declaration",
+          rollout: {
+            guard: SHOWS_AHEAD_GUARD,
+            lines: linesOf(
+              module,
+              properties.filter((item) => {
+                const name = memberName(item);
+                return name === "onMutate" || name === "meta";
+              }),
+            ),
+          },
         });
       }
       forEachChild(node, visit);
@@ -2707,7 +3510,7 @@ const collectReaderFindings = (
       });
       continue;
     }
-    if (!validReaderIds.has(state.entry.id)) {
+    if (state.status !== "forwarding" && !validReaderIds.has(state.entry.id)) {
       findings.push({
         id: `${state.entry.id}:reader`,
         file: state.entry.file,
@@ -2737,7 +3540,7 @@ export const inspectMutationQueryInvalidation = (
     indexed.get(RESOURCE_MUTATION_WRITES.file),
     names,
   );
-  const calls = new Map<string, CallExpression>();
+  const calls = new Map<string, CallNode>();
   const find = (entry: {
     id: string;
     file: string;
@@ -2777,6 +3580,7 @@ export const inspectMutationQueryInvalidation = (
     findings,
     invalidReaderHelperFindings(indexed, names, contractNames),
   );
+  pushEach(findings, showsAheadFindings(indexed));
   return findings.toSorted((left, right) => compareCodeUnit(left.id, right.id));
 };
 
@@ -2970,7 +3774,32 @@ export const checkBaseline = ({
   };
 };
 
-const main = () => {
+type RolledOutArgs = {
+  findings: readonly Finding[];
+  enforces?: typeof guardEnforcesLine;
+};
+
+/** The findings that count while a guard's rollout covers changed lines only. */
+export const rolledOutFindings = ({
+  findings,
+  enforces = guardEnforcesLine,
+}: RolledOutArgs): Finding[] =>
+  findings.filter(
+    ({ file, rollout }) =>
+      rollout === undefined ||
+      rollout.lines.some((line) =>
+        enforces({ guard: rollout.guard, file, line }),
+      ),
+  );
+
+const main = async () => {
+  const gaps = queryLibraryGaps(await installedQueryLibrary(ROOT));
+  if (gaps.length > 0) {
+    process.stderr.write(
+      `The query library offers something the check does not know.\n${gaps.join("\n")}\nFix: classify it in scripts/mutation-query-census.ts.\n`,
+    );
+    process.exit(1);
+  }
   const census = generateMutationQueryCensus(ROOT);
   const sources = census.scope.files.map((file) => ({
     file,
@@ -2988,7 +3817,9 @@ const main = () => {
       });
     }
   }
-  const observed = inspectMutationQueryInvalidation(census, sources);
+  const observed = rolledOutFindings({
+    findings: inspectMutationQueryInvalidation(census, sources),
+  });
   const baselinePath = path.join(ROOT, BASELINE);
   const baseline = v.parse(
     baselineSchema,
@@ -3058,5 +3889,5 @@ const main = () => {
 };
 
 if (import.meta.main) {
-  main();
+  await main();
 }

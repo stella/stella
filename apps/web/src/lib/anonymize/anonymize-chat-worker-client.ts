@@ -1,3 +1,5 @@
+import type { ListedTerm } from "@stll/anonymize-chat/listed-terms";
+
 import { getAnalytics } from "@/lib/analytics/provider";
 
 // oxlint-disable-next-line import/default -- Vite ?worker&url import returns the emitted worker script URL as default export
@@ -63,7 +65,8 @@ const client = createAnonymizeChatWorkerClient({
 export const anonymizeChatTextInWorker = ({
   text,
   workspaceId,
-  excludedCanonicals,
+  excludedCanonicals = [],
+  listedTerms = [],
 }: {
   text: string;
   workspaceId: string;
@@ -73,12 +76,9 @@ export const anonymizeChatTextInWorker = ({
    * applies its own NFKC + case-insensitive comparison.
    */
   excludedCanonicals?: readonly string[];
-}) =>
-  client.anonymize(
-    excludedCanonicals === undefined
-      ? { text, workspaceId }
-      : { text, workspaceId, excludedCanonicals },
-  );
+  /** Terms whose passages the result reports as `listed`. */
+  listedTerms?: readonly ListedTerm[];
+}) => client.anonymize({ text, workspaceId, excludedCanonicals, listedTerms });
 
 let warmedUp = false;
 

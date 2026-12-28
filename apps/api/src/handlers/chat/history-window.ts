@@ -11,7 +11,9 @@ import {
   decodeChatCompactionDeltaCursor,
   readLatestChatCompactionOnTx,
 } from "@/api/handlers/chat/persistent-compaction";
+import { storedRestorationsOf } from "@/api/handlers/chat/third-party-boundary";
 import type {
+  ChatAnonRestoration,
   ChatMessageRole,
   PersistedChatMessageContent,
 } from "@/api/handlers/chat/types";
@@ -207,6 +209,57 @@ export const loadWindowedThreadMessages = async (
 ): Promise<Result<WindowedThreadMessage[], SafeDbError>> =>
   (await loadWindowedThreadHistory(args)).map(({ messages }) => messages);
 
+/** The placeholders a thread's messages store, oldest first, in one row and
+ *  with nothing else of the messages. */
+export const threadRestorationsQuery = ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Pick<Transaction, "select">;
+}) => {
+  const pairs = sql`${chatMessages.content} #> '{metadata,anonRestorations,pairs}'`;
+  return tx
+    .select({
+      pairsByMessage: sql<ChatAnonRestoration[][]>`coalesce(
+        jsonb_agg(${pairs} ORDER BY ${chatMessages.createdAt}, ${chatMessages.id})
+          FILTER (WHERE ${pairs} IS NOT NULL),
+        '[]'::jsonb
+      )`,
+    })
+    .from(chatMessages)
+    .where(eq(chatMessages.threadId, threadId));
+};
+
+type ReadThreadRestorationsArgs = {
+  history: WindowedThreadHistory;
+  safeDb: SafeDb;
+  threadId: SafeId<"chatThread">;
+};
+
+/**
+ * The placeholders the whole thread already sent, oldest first. A placeholder
+ * names one value for as long as the thread lives, so a window that starts
+ * later than the thread does not say which are taken.
+ */
+export const readThreadRestorations = async ({
+  history: { messages, snapshot },
+  safeDb,
+  threadId,
+}: ReadThreadRestorationsArgs): Promise<
+  Result<ChatAnonRestoration[], SafeDbError>
+> => {
+  if (snapshot.scope.type === "thread") {
+    return Result.ok(storedRestorationsOf(messages));
+  }
+  const rows = await safeDb(
+    async (tx) => await threadRestorationsQuery({ threadId, tx }),
+  );
+  return rows.map((stored) =>
+    stored.flatMap(({ pairsByMessage }) => pairsByMessage.flat()),
+  );
+};
+
 /**
  * Whether the rows a history decision read are still exactly the thread's
  * rows in that read's range: none added, removed, or rewritten. A caller that
@@ -387,6 +440,8 @@ export type TruncationTarget = {
   deleteMessageIdsBeforeLatest: SafeId<"chatMessage">[];
   /** Whether replaying this target would discard a newer user turn. */
   hasLaterUserMessage: boolean;
+  /** Every message of the thread as this resolution read it, ascending. */
+  storedMessages: Pick<ChatMessagePrefixRow, "content" | "id" | "role">[];
   /** The whole thread as this resolution read it. */
   snapshot: ChatHistorySnapshot;
 };
@@ -395,8 +450,9 @@ export type TruncationTarget = {
  * Resolve a truncation target by id against the full thread history, not the
  * (windowed) in-memory list, so an edit/replay target older than the window
  * stays findable. Returns the retained prefix (needed to recompute the thread
- * data scope) and the set of ids strictly newer than the target (deleted on
- * replay). Returns null when the target id does not belong to this thread.
+ * data scope), the set of ids strictly newer than the target (deleted on
+ * replay) and the whole thread as it stood. Returns null when the target id
+ * does not belong to this thread.
  */
 export const resolveTruncationTarget = async ({
   safeDb,
@@ -417,8 +473,9 @@ export const resolveTruncationTarget = async ({
       return null;
     }
 
-    const idsAfterTarget = await tx
+    const rowsAfterTarget = await tx
       .select({
+        content: chatMessages.content,
         id: chatMessages.id,
         role: chatMessages.role,
         version: chatMessageRowVersion,
@@ -434,23 +491,24 @@ export const resolveTruncationTarget = async ({
           }),
         ),
       )
-      // SAFETY: ids only, of one thread's rows after one of its messages. A
-      // replay deletes every one of them, so a page limit would leave later
-      // turns behind; there is no smaller correct result.
+      // SAFETY: one thread's rows after one of its messages. A replay deletes
+      // every one of them, so a page limit would leave later turns behind;
+      // there is no smaller correct result. Their content is read for the
+      // matters they name, which may leave the thread's list with them.
       // oxlint-disable-next-line require-query-limit/require-query-limit -- a replay deletes every row after the target, so a limit would leave some behind; see SAFETY above
       .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
 
     return {
       messagesForPersistence: retainedPrefix,
-      deleteMessageIdsBeforeLatest: idsAfterTarget.map((row) => row.id),
-      hasLaterUserMessage: idsAfterTarget.some((row) => row.role === "user"),
+      deleteMessageIdsBeforeLatest: rowsAfterTarget.map((row) => row.id),
+      hasLaterUserMessage: rowsAfterTarget.some((row) => row.role === "user"),
+      storedMessages: [...retainedPrefix, ...rowsAfterTarget],
       // Exactly the rows every decision above came from, so whenever the
       // snapshot still matches the thread, so do they.
       snapshot: {
-        rows: [...retainedPrefix, ...idsAfterTarget].map(({ id, version }) => ({
-          id,
-          version,
-        })),
+        rows: [...retainedPrefix, ...rowsAfterTarget].map(
+          ({ id, version }) => ({ id, version }),
+        ),
         scope: { type: "thread" },
       },
     };

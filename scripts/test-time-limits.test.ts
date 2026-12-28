@@ -162,12 +162,12 @@ describe("group", () => {
         runner: "bun",
         command: [process.execPath, "test", "./a.test.ts"],
       },
-      seed: 2,
+      trial: { kind: "repeated-in-process", seed: 1 },
       timeoutMs: 60_000,
     });
     const times =
       outcome.type === "executed" ? (outcome.passedTests ?? []) : [];
-    // Seed 2 runs the file twice in one process.
+    // This trial runs the file twice in one process.
     expect(
       times.map(({ name, line }) => `${String(line)} ${name}`).toSorted(),
     ).toEqual(["4 adds", "4 adds", "8 row 1", "8 row 1", "8 row 2", "8 row 2"]);

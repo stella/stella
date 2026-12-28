@@ -1,3 +1,4 @@
+import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import {
@@ -16,6 +17,7 @@ export type StatuteTextVersion = {
   country: string;
   versionValidFrom: string | null;
   versionValidTo: string | null;
+  windowDispositionBasis: LegislationWindowDispositionBasis | null;
 };
 
 type VersionAnchorsOptions = {

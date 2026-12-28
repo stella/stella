@@ -56,6 +56,7 @@ const TEST_TASK_SUFFIX = "#test";
 const TEST_FILE_GLOBS = [
   "**/*.test.{ts,tsx}",
   "**/tests/helpers/**/*.{ts,tsx}",
+  "**/test-support/**/*.{ts,tsx}",
 ];
 const WORKSPACE_DEPENDENCY_PROTOCOL = "workspace:";
 

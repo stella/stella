@@ -1,22 +1,19 @@
 import type { Query } from "@tanstack/react-query";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { GlobeIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
+import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
-import {
-  invalidateChatThread,
-  matchesChatThread,
-} from "@/features/chat/queries";
-import { api } from "@/lib/api";
+import { writeChatWebSearch } from "@/features/chat/chat-web-search-write";
+import { matchesChatThread } from "@/features/chat/queries";
 import { useChatWebSearchPreferenceStore } from "@/lib/chat-web-search-store";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { toSafeId } from "@/lib/safe-id";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import { restoreChatWebSearchQuerySnapshots } from "./chat-web-search-toggle.logic";
 
@@ -26,6 +23,14 @@ type ChatWebSearchToggleProps = {
   threadRef: ChatThreadRef;
   size?: "icon-sm" | "icon-xs" | undefined;
 };
+
+const carriesWebSearch = (
+  data: unknown,
+): data is { webSearchEnabled: unknown } =>
+  data !== undefined &&
+  data !== null &&
+  typeof data === "object" &&
+  "webSearchEnabled" in data;
 
 /**
  * Turns the thread's web search on or off: remembers the choice for new
@@ -41,42 +46,40 @@ export const useSetChatWebSearch = (
     (state) => state.setEnabledPreference,
   );
 
-  const { mutate } = useMutation({
+  // Every cached query for this thread (the thread page's
+  // `chatThreadOptions` and the new-chat hero's draft-meta both hang off
+  // `chatKeys.threadPrefix`) that carries a `webSearchEnabled` field.
+  const filters = {
+    queryKey: chatKeys.all,
+    predicate: (q: Query) => matchesChatThread(q.queryKey, threadRef),
+  };
+  const { mutate } = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Changes one setting of the thread; onSettled reads the thread again.",
+    },
+    meta: {
+      showsAhead: [
+        {
+          predicate: (query) =>
+            matchesChatThread(query.queryKey, threadRef) &&
+            carriesWebSearch(query.state.data),
+        },
+      ],
+    },
     scope: {
       id: `chat-web-search-toggle:${threadRef.scope}:${threadRef.threadId}`,
     },
-    mutationFn: async (nextEnabled: boolean) => {
-      const response = await api.chat
-        .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
-        .patch(
-          { webSearchEnabled: nextEnabled },
-          {
-            query:
-              threadRef.scope === "workspace"
-                ? { workspaceId: toSafeId<"workspace">(threadRef.workspaceId) }
-                : {},
-          },
-        );
-      return unwrapApiResponse(response);
-    },
+    mutationFn: async (nextEnabled: boolean) =>
+      await writeChatWebSearch(threadRef, nextEnabled),
     onMutate: async (nextEnabled) => {
-      // Every cached query for this thread (the thread page's
-      // `chatThreadOptions` and the new-chat hero's draft-meta both hang off
-      // `chatKeys.threadPrefix`) that carries a `webSearchEnabled` field.
       // Flipping them here turns the icon on/off instantly and smoothly
       // instead of snapping only once the PATCH round-trips.
-      const filters = {
-        predicate: (q: Query) => matchesChatThread(q.queryKey, threadRef),
-      };
       await queryClient.cancelQueries(filters);
       const previous = queryClient.getQueriesData(filters);
       queryClient.setQueriesData(filters, (old) =>
-        old !== undefined &&
-        old !== null &&
-        typeof old === "object" &&
-        "webSearchEnabled" in old
-          ? { ...old, webSearchEnabled: nextEnabled }
-          : old,
+        carriesWebSearch(old) ? { ...old, webSearchEnabled: nextEnabled } : old,
       );
       return { previous };
     },
@@ -90,7 +93,7 @@ export const useSetChatWebSearch = (
     // on success, or land the rolled-back truth after an error.
     onSettled: () => {
       detached(
-        invalidateChatThread({ queryClient, threadRef }),
+        queryClient.invalidateQueries(filters),
         "chat-web-search-toggle.invalidate-chat-thread",
       );
     },
@@ -121,7 +124,7 @@ export const ChatWebSearchToggle = ({
 
   return (
     <Button
-      aria-label={t("chat.webSearch.toggleLabel")}
+      aria-label={t("catalogue.toolNames.webSearch")}
       aria-pressed={enabled}
       // Quiet status-row control: muted at rest, borderless, only the
       // usual ghost hover surface. The enabled state speaks through

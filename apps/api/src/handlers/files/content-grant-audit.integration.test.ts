@@ -6,7 +6,6 @@ import {
   beforeEach,
   describe,
   expect,
-  onTestFinished,
   test,
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -118,7 +117,11 @@ import {
 } from "@/api/lib/files/read-file";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import { createFileKey } from "@/api/lib/files/utils";
-import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
+import { LIMITS } from "@/api/lib/limits";
+import {
+  admitWork,
+  resetWorkAdmissionForTesting,
+} from "@/api/lib/load/work-admission";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
@@ -160,6 +163,7 @@ import { makeZipArchive } from "@/api/tests/fixtures/zip-archive";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { testRequestBudget } from "@/api/tests/helpers/request-budget";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -3804,8 +3808,24 @@ const seedPdf = async () =>
     await pdfBytes(),
   );
 
+test("the PDF view of a file named after a company keeps its extension", async () => {
+  const { fieldId } = await seedStored(
+    { fileName: "Alfa s.r.o..pdf", mimeType: PDF_MIME_TYPE, pdfFileId: null },
+    await pdfBytes(),
+  );
+  const response = await printPdfHandler({
+    scopedDb: scopedDbA(),
+    fieldId,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+    recordAuditEvent: recorderA(),
+  });
+  expect(
+    response instanceof Response && response.headers.get("content-disposition"),
+  ).toContain('filename="Alfa s.r.o.pdf"');
+});
+
 test("document masking exposes only the live rendition alias and follows policy changes", async () => {
-  onTestFinished(() => resetWorkAdmissionForTesting());
   const { fieldId, entityId, entityVersionId } = await seedPdf();
   const id = createSafeId<"anonymizationBlacklistEntry">();
   const read = async () =>
@@ -3815,6 +3835,7 @@ test("document masking exposes only the live rendition alias and follows policy 
       organizationId: ids.orgA,
       scopedDb: scopedDbA(),
       recordAuditEvent: recorderA(),
+      signal: new AbortController().signal,
     });
   await testDb.insert(anonymizationBlacklistEntries).values({
     id,
@@ -3836,7 +3857,7 @@ test("document masking exposes only the live rendition alias and follows policy 
       retryable: true,
       retryAfterMs: expect.any(Number),
     });
-    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+    resetWorkAdmissionForTesting();
     const policy = (await read()).unwrap();
     expect(policy).toEqual({
       matches: [{ surface: "Rozsudek", label: "organization" }],
@@ -3857,6 +3878,78 @@ test("document masking exposes only the live rendition alias and follows policy 
       .where(eq(entityVersions.id, entityVersionId));
     const withdrawn = await read();
     expect(withdrawn.isErr() && withdrawn.error.status).toBe(404);
+  } finally {
+    await testDb
+      .delete(anonymizationBlacklistEntries)
+      .where(eq(anonymizationBlacklistEntries.id, id));
+  }
+});
+
+test("a document mask search is bounded, cancellable and says when to ask again", async () => {
+  const { fieldId } = await seedPdf();
+  const id = createSafeId<"anonymizationBlacklistEntry">();
+  const read = async (
+    options: Partial<Parameters<typeof readDocumentMask>[0]> = {},
+  ) =>
+    await readDocumentMask({
+      fieldId,
+      workspaceId: ids.wsA1,
+      organizationId: ids.orgA,
+      scopedDb: scopedDbA(),
+      recordAuditEvent: recorderA(),
+      signal: new AbortController().signal,
+      ...options,
+    });
+  await testDb.insert(anonymizationBlacklistEntries).values({
+    id,
+    organizationId: ids.orgA,
+    canonical: "ROZSUDEK",
+    variants: [],
+    label: "organization",
+    createdBy: ids.userA1,
+    updatedBy: ids.userA1,
+    enabled: true,
+  });
+  try {
+    // Asking again repeats a search over its limit, so no client retries it.
+    const overLimit = await read({ searchTimeoutMs: 1 });
+    expect(overLimit.isErr() && overLimit.error).toMatchObject({
+      status: 422,
+      code: "document_mask_over_limit",
+      hint: expect.stringContaining("Remove listed terms"),
+    });
+
+    const closed = new AbortController();
+    closed.abort();
+    const abandoned = await read({ signal: closed.signal });
+    expect(abandoned.isErr() && abandoned.error.status).toBe(502);
+
+    const slot = Promise.withResolvers<undefined>();
+    const holders = Array.from(
+      { length: 1 + LIMITS.workPoolDocumentMaskMaxWaiters },
+      async () =>
+        await admitWork({
+          pool: "document-mask",
+          kind: "test",
+          run: async () => {
+            await slot.promise;
+          },
+        }),
+    );
+    const refused = await read();
+    slot.resolve(undefined);
+    await Promise.all(holders);
+    expect(refused.isErr() && refused.error).toMatchObject({
+      status: 503,
+      retryable: true,
+      retryAfterMs: LIMITS.workPoolDocumentMaskMaxWaitMs,
+    });
+
+    // Every search above gave its slot back.
+    expect((await read()).unwrap().matches).toContainEqual({
+      surface: "Rozsudek",
+      label: "organization",
+    });
   } finally {
     await testDb
       .delete(anonymizationBlacklistEntries)
@@ -3970,6 +4063,7 @@ const STREAMED_PATHS: readonly StreamedPath[] = [
     read: async ({ fieldId }, scopedDb) => {
       const result = await Result.gen(async function* () {
         return yield* readMarkedDownload({
+          budget: testRequestBudget(),
           fieldId,
           mode: "highlights",
           organizationId: ids.orgA,

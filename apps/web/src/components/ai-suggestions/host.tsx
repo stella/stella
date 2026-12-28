@@ -62,6 +62,8 @@ import { ChatComposerActionButton } from "@/components/chat/chat-composer-action
 import { ChatDraftAttachmentChips } from "@/components/chat/chat-draft-attachment-chips";
 import type { ComposerEditModeMenuProps } from "@/components/chat/chat-edit-mode-menu";
 import type { ComposerModelsMenuProps } from "@/components/chat/chat-model-options-menu";
+import { ChatSendGateNotice } from "@/components/chat/chat-send-gate";
+import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import { ComposerPlusMenu } from "@/components/chat/composer-plus-menu";
 import type { ComposerContextMenuProps } from "@/components/chat/composer-plus-menu";
 import {
@@ -70,7 +72,7 @@ import {
   isPressOutsideDockedChat,
 } from "@/components/chat/docked-chat-stack";
 import { DockedComposer } from "@/components/chat/docked-composer";
-import { FLOATING_GLASS_CLASS } from "@/components/floating-surface";
+import { FLOATING_SURFACE_CLASS } from "@/components/floating-surface";
 import { PromptEditorContent } from "@/components/prompt-editor";
 import { usePulse } from "@/hooks/use-pulse";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -162,6 +164,8 @@ type PromptBarProps = {
   status: FileAIChatStatus;
   canSubmitNow?: (() => boolean) | undefined;
   sendDisabled?: boolean;
+  /** Send waits until a turn can start where the chat runs next. */
+  sendGate: ChatSendGate;
   /**
    * Emitted on send. `files` carries any attachments the user added via
    * the shared (+) menu, always an array (empty for preset chips, which
@@ -411,7 +415,7 @@ export const ChatThreadCard = ({
         aria-label={t("chat.aiThread")}
         className={cn(
           "relative flex max-h-[min(45dvh,380px)] min-h-0 w-full flex-col overflow-hidden rounded-2xl",
-          FLOATING_GLASS_CLASS,
+          FLOATING_SURFACE_CLASS,
           "before:bg-foreground/[0.06] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px",
           "animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 motion-reduce:animate-none",
         )}
@@ -529,7 +533,8 @@ export const PromptBar = (props: PromptBarProps) => {
     status,
     pendingCount,
     canSubmitNow,
-    sendDisabled,
+    sendDisabled: sendDisabledByOwner = false,
+    sendGate,
     onSubmit,
     onSubmitError,
     presetScopeChooser,
@@ -556,6 +561,8 @@ export const PromptBar = (props: PromptBarProps) => {
     minimizedThreadAction,
   } = props;
 
+  const sendDisabled =
+    sendDisabledByOwner || sendGate.availability !== "available";
   const t = useTranslations();
   const format = useFormatter();
   const {
@@ -587,6 +594,7 @@ export const PromptBar = (props: PromptBarProps) => {
   const sendDisabledText = resolveSendDisabledText({
     canSubmit,
     composerSubmitDisabled,
+    gateBlockReason: sendGate.blockReason,
     sendDisabledReason,
     status,
     t,
@@ -643,8 +651,11 @@ export const PromptBar = (props: PromptBarProps) => {
   // path that bypasses `buildChatRequestMessage`, so leaving the chips up would
   // silently drop the attached file. With attachments present the user sends
   // through the normal composer path instead.
+  // They stay while it is read whether a turn can start: a click waits for
+  // that answer, and the row does not move when it lands.
   const presetChipsVisible =
-    !sendDisabled &&
+    !sendDisabledByOwner &&
+    sendGate.availability !== "unavailable" &&
     layout === "floating" &&
     !threadHasMessages &&
     presets !== undefined &&
@@ -958,7 +969,11 @@ export const PromptBar = (props: PromptBarProps) => {
   // (preset chips, the pending badge, the thread-toggle chevron) stay
   // gated on props above; only geometry is unified here.
   return (
-    <DockedComposer bar={shell} {...(dock === undefined ? {} : { dock })} />
+    <DockedComposer
+      bar={shell}
+      chips={<ChatSendGateNotice sendGate={sendGate} />}
+      {...(dock === undefined ? {} : { dock })}
+    />
   );
 };
 
@@ -970,12 +985,14 @@ export const PromptBar = (props: PromptBarProps) => {
 const resolveSendDisabledText = ({
   canSubmit,
   composerSubmitDisabled,
+  gateBlockReason,
   sendDisabledReason,
   status,
   t,
 }: {
   canSubmit: boolean;
   composerSubmitDisabled: boolean;
+  gateBlockReason: string | undefined;
   status: PromptBarProps["status"];
   sendDisabledReason: PromptBarProps["sendDisabledReason"];
   t: (
@@ -994,6 +1011,9 @@ const resolveSendDisabledText = ({
     case undefined:
       if (status === "applying") {
         return t("folio.savingDocument");
+      }
+      if (gateBlockReason !== undefined) {
+        return gateBlockReason;
       }
       if (composerSubmitDisabled) {
         return t("chat.composer.waitForChat");
@@ -1113,17 +1133,17 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
             </>
           )}
           {suggestion.status === "stale" && (
-            <span className="bg-destructive/12 text-destructive text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium tracking-wider uppercase">
+            <span className="bg-destructive/12 text-destructive text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium">
               {t("common.stale")}
             </span>
           )}
           {suggestion.status === "accepted" && (
-            <span className="bg-success/15 text-success text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium tracking-wider uppercase">
+            <span className="bg-success/15 text-success text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium">
               {t("chat.suggestionStatus.accepted")}
             </span>
           )}
           {suggestion.status === "rejected" && (
-            <span className="bg-muted text-muted-foreground text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium tracking-wider uppercase">
+            <span className="bg-muted text-muted-foreground text-3xs ms-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium">
               {t("chat.suggestionStatus.rejected")}
             </span>
           )}

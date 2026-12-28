@@ -29,6 +29,7 @@ import { DrizzleQueryError } from "drizzle-orm";
 import * as v from "valibot";
 
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
+import { PAGE_USER_HEADER } from "@stll/api-contract/page-member";
 
 import { createHttpApp } from "@/api/http/app";
 import type { HttpApp } from "@/api/http/app";
@@ -606,6 +607,44 @@ describe("the request lifecycle", () => {
       logs.records.find(({ message }) => message === "request.completed")
         ?.attributes?.["http.route"],
     ).toBe("/api/auth/get-session");
+  });
+
+  test("a browser's write says when it does not name its page's member", async () => {
+    const server = serve(
+      createHttpApp({
+        middleware: LIFECYCLE,
+        routes: routes({
+          "/v1/signals/": {
+            GET: defineEndpoint.public({ effect: "read" }, () => "ok"),
+            POST: defineEndpoint.public({ effect: "write" }, () => "ok"),
+          },
+        }),
+      }),
+    );
+    const cookie = "__Secure-stella.session_token=value";
+    const browser = { cookie, "sec-fetch-site": "same-site" };
+    const recordOf = async (
+      method: string,
+      headers: Record<string, string>,
+    ) => {
+      logs.records.length = 0;
+      await server.fetch(
+        new Request("http://localhost/v1/signals/", { method, headers }),
+      );
+      return logs.records.find(({ message }) => message === "request.completed")
+        ?.attributes?.["page.member"];
+    };
+
+    expect(await recordOf("POST", browser)).toBe("unnamed");
+    // Named, only read, signed out, or sent by no browser: nothing to count.
+    expect(
+      await recordOf("POST", { ...browser, [PAGE_USER_HEADER]: "ada" }),
+    ).toBeUndefined();
+    expect(await recordOf("GET", browser)).toBeUndefined();
+    expect(
+      await recordOf("POST", { "sec-fetch-site": "same-site" }),
+    ).toBeUndefined();
+    expect(await recordOf("POST", { cookie })).toBeUndefined();
   });
 
   test.each(["before", "handler"] as const)(

@@ -211,7 +211,7 @@ const isUnknownArray = (value: unknown): value is unknown[] =>
 const joinPath = (path: string, segment: string): string =>
   path.length === 0 ? segment : `${path}.${segment}`;
 
-const annotationOf = (
+export const annotationOf = (
   schema: Record<string, unknown>,
 ): AgentInputNormalizationAnnotation | undefined => {
   const annotation = schema[AGENT_INPUT_NORMALIZATION_KEY];
@@ -274,7 +274,7 @@ const countryAnnotationOf = (
   };
 };
 
-const stringEnumOf = (
+export const stringEnumOf = (
   schema: Record<string, unknown>,
 ): readonly string[] | undefined => {
   const values = schema["enum"];
@@ -311,7 +311,7 @@ const stringEnumOf = (
   return undefined;
 };
 
-const inferredAnnotationOf = (
+export const inferredAnnotationOf = (
   schema: Record<string, unknown>,
 ): AgentInputNormalizationAnnotation | undefined => {
   const explicit = annotationOf(schema);
@@ -727,7 +727,7 @@ const walkUnion = ({
   return canonical.values().next().value ?? { status: "not-applicable" };
 };
 
-const resolveLocalReference = (
+export const resolveLocalReference = (
   reference: string,
   rootSchema: unknown,
 ): unknown => {
@@ -983,7 +983,7 @@ const walkSchema = ({
 };
 
 /** The schemas one property of an object is read against, in order. */
-const childSchemasOf = (
+export const childSchemasOf = (
   schema: Record<string, unknown>,
   key: string,
 ): unknown[] => {

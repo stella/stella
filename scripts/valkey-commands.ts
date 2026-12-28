@@ -543,6 +543,8 @@ export const COMPUTED_CALLS: Readonly<Record<string, string>> = {
     "an authorization check from its table",
   "apps/api/src/handlers/chat/local-run-chunks.ts: [CHAT_LOCAL_RUN_MODEL_METADATA_KEY]:reportedModel":
     "chunk metadata, whose binding shares its name with a called function",
+  "apps/api/src/handlers/organization-settings/feature-enrolments/unenrol.ts: FEATURE_TURNED_OFF[featureId]":
+    "what follows a turned-off feature, from its table",
   "apps/api/src/handlers/outbound-actions/confirm.ts: executors[action.kind]":
     "an outbound action executor from its table",
   "apps/api/src/lib/templates/configure-field-input.ts: atDefault[property]":
@@ -551,8 +553,6 @@ export const COMPUTED_CALLS: Readonly<Record<string, string>> = {
     "a reconciliation phase runner from its table",
   "apps/api/src/lib/redis-client.ts: Reflect.get(target,key,target)":
     "the classified client's proxy hands each property its caller reads on to the client, whose calls count where the caller makes them",
-  "apps/api/src/lib/workflow-queue.ts: executionPlan[level]":
-    "a level's batches from the workflow execution plan",
   "apps/api/src/mcp/compat-tools.ts: LEGAL_FILE_READERS[doc.format.kind]":
     "a legal file reader from its table",
   "apps/api/src/mcp/document-file-upload.ts: CAPABILITY_TOOL_HANDLERS[MCP_CAPABILITY_EXECUTORS.write]":

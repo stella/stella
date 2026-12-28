@@ -10,7 +10,7 @@ import { PlusIcon } from "@stll/ui/icons";
 GlobalRegistrator.register();
 
 const { createRef, useRef, useState } = await import("react");
-const { cleanup, fireEvent, render, waitFor } =
+const { cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { Menu, MenuItem, MenuPopup, MenuTrigger } =
   await import("@stll/ui/menu");
@@ -19,6 +19,9 @@ const { CollectionEmpty } = await import("./collection-empty");
 const { toSearchQuery } = await import("./collection-empty.logic");
 const { detached } = await import("@/lib/detached");
 const { EmptyScreen } = await import("./empty-screen");
+const { ContactsPreview, InvoicesPreview } =
+  await import("./empty-screen-scenes");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
 afterEach(cleanup);
@@ -37,6 +40,7 @@ const firstUseScreen = (
     icon={PlusIcon}
     onClick={() => {}}
     label={messages.contacts.emptyTitle}
+    preview={<ContactsPreview />}
   />
 );
 
@@ -66,6 +70,22 @@ const renderPage = ({
   );
   return { view, clearSearch, clearFilters };
 };
+
+test("a page never used yet shows an example that answers a press, with the action that starts it", () => {
+  const { view } = renderPage({ query: "" });
+  // Its people are nobody's records, and the group's name says so.
+  const example = within(
+    view.getByRole("group", { name: messages.common.emptyScreen.example }),
+  );
+  const person = (name: string) => example.getByRole("button", { name });
+  expect(person("Eva Svobodová").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(person("Lukas Weber"));
+  expect(person("Lukas Weber").getAttribute("aria-pressed")).toBe("true");
+  expect(person("Eva Svobodová").getAttribute("aria-pressed")).toBe("false");
+  expect(
+    view.getByRole("button", { name: messages.contacts.emptyTitle }),
+  ).toBeTruthy();
+});
 
 test("a search that matches nothing names the query and offers to clear it, never the first-use copy", () => {
   const { view, clearSearch } = renderPage({ query: `  ${MISS_QUERY} ` });
@@ -153,25 +173,46 @@ test("filters that hide every record say so and offer to clear them", () => {
   expect(clearFilters).toHaveBeenCalledTimes(1);
 });
 
-test("an empty collection with nothing narrowing it offers one action and help on demand", async () => {
+test("an empty collection says what the page is for and offers one action", () => {
   const { view } = renderPage({ query: "   " });
   expect(
-    view.getByRole("button", { name: messages.contacts.emptyTitle }),
+    view.getByRole("heading", { name: messages.contacts.emptyDescription }),
   ).toBeDefined();
-  expect(view.queryByText(messages.contacts.emptyDescription)).toBeNull();
+  // The example's own buttons act on the example alone.
+  const example = view.getByRole("group", {
+    name: messages.common.emptyScreen.example,
+  });
+  expect(
+    view
+      .getAllByRole("button")
+      .filter((button) => !example.contains(button))
+      .map(({ textContent }) => textContent),
+  ).toEqual([messages.contacts.emptyTitle]);
   expect(view.queryByText(noMatchesLine(""))).toBeNull();
   expect(
     view.queryByRole("button", { name: messages.common.clearSearch }),
   ).toBeNull();
-  fireEvent.click(
-    view.getByRole("button", { name: messages.common.emptyScreen.needHelp }),
+});
+
+const renderScene = (scene: ReactNode) =>
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        {scene}
+      </FormattingProvider>
+    </IntlProvider>,
   );
-  expect(
-    await view.findByText(messages.contacts.emptyDescription),
-  ).toBeDefined();
-  expect(view.getByRole("link").getAttribute("href")).toBe(
-    "mailto:hello@stll.app",
-  );
+
+test("an entry left off the example invoice is left out for a screen reader too", () => {
+  const { container } = renderScene(<InvoicesPreview />);
+  const left = () => container.querySelectorAll("[inert]").length;
+  expect(left()).toBe(1);
+  for (const entry of container.querySelectorAll("label")) {
+    if (entry.querySelector('[aria-checked="true"]') !== null) {
+      fireEvent.click(entry);
+    }
+  }
+  expect(left()).toBe(3);
 });
 
 test("an empty list row says the same things inside a list", () => {

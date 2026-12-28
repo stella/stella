@@ -4,7 +4,7 @@ import {
   type ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
 
-import type { ChatSendRefusalAction } from "@/features/chat/hooks/use-chat-session";
+import type { ChatSendRefusalAction } from "@/features/chat/chat-send-notice";
 
 type OrganizationMember = {
   userId: string;

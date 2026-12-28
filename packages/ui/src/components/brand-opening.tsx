@@ -29,9 +29,14 @@ export const BrandOpening = ({
 }: BrandOpeningProps) => {
   const pane = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(false);
+  // Back from the first step, it is on view again and plays from its start.
+  const over = gone && leaving;
 
   // Whoever presses anything has seen enough.
   useExternalSyncEffect(() => {
+    if (over) {
+      return undefined;
+    }
     const onPress = () => {
       hurry(pane.current);
     };
@@ -47,10 +52,9 @@ export const BrandOpening = ({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onPress);
     };
-  }, []);
+  }, [over]);
 
-  // Back from the first step, it is on view again and plays from its start.
-  if (gone && leaving) {
+  if (over) {
     return null;
   }
   return (

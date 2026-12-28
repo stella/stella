@@ -64,6 +64,11 @@ import {
   isFeatureEnabled,
 } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { emitTranscriptionDurationMismatchMetric } from "@/api/lib/observability/request-metrics";
@@ -75,6 +80,7 @@ import {
   assertUsageAvailable,
   recordUsageEvent,
 } from "@/api/lib/usage/usage-ledger";
+import { NO_TOKENS_REPORTED } from "@/api/lib/usage/usage-model-call";
 
 // A model whose provider keeps the audio is offered to members with this
 // decision only, on every client that warns about it. The API lists and
@@ -145,7 +151,7 @@ const config = {
       reason: "Use POST /v1/dictation/transcribe with a multipart audio file.",
     },
   },
-  requestTimeoutMs: 65_000,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   requestBodyMaxBytes: MAX_TRANSCRIPTION_MULTIPART_BYTES,
   body: dictationBodySchema,
   response: safeHandlerResponseSchemas(transcriptionResultSchema),
@@ -258,11 +264,12 @@ const settleUsage = async ({
   isByok,
   usageKey,
 }: SettleOptions): Promise<Result<void, SafeDbError | HandlerError<503>>> => {
-  if (!isTranscriptionModelId(result.modelId)) {
+  const { modelId } = result;
+  if (!isTranscriptionModelId(modelId)) {
     return Result.err(managedProviderUnavailable("openrouter"));
   }
   const units = transcriptionUsageUnits({
-    modelId: result.modelId,
+    modelId,
     residency: caller.transcriptionEndpoint,
     durationMs: result.durationMs,
     isByok,
@@ -276,6 +283,13 @@ const settleUsage = async ({
       userId: caller.user.id,
       actionType: "transcription",
       modelTask: "transcription",
+      modelCall: {
+        provider: TRANSCRIPTION_MODELS[modelId].route,
+        requestedModelId: modelId,
+        answeredModelId: undefined,
+        // Transcription is measured in seconds of audio.
+        tokens: NO_TOKENS_REPORTED,
+      },
       serviceTier: "standard",
       isByok,
       ...units,
@@ -313,7 +327,7 @@ type DictationDependencies = {
 
 type DictationContext = DictationCaller & {
   body: v.InferOutput<typeof dictationBodySchema>;
-  request: Request;
+  request: Pick<Request, "signal">;
   modelAdmission?: ModelDispatchAdmission;
   usageKey?: DictationUsageKey;
 };
@@ -596,13 +610,21 @@ export const createDictationTranscribeEndpoint = ({
   createSafeRootHandler(
     config,
     async function* (ctx) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: ctx.request.signal,
+      });
       // A client that showed the models list's labels where the model was
       // chosen may name a model outside the region, or one whose provider
       // keeps the audio when the member is granted such models. Any other
       // request gets the region's models only.
       const labelsShown =
         ctx.body[TRANSCRIPTION_LABELS_SHOWN_FIELD] !== undefined;
-      const caller = { ...ctx, ...(await ctx.getOrgAISettings()) };
+      const caller = {
+        ...ctx,
+        ...(await ctx.getOrgAISettings()),
+        request: { signal: budget.signal },
+      };
       const result = yield* Result.await(
         executeDictation(
           labelsShown

@@ -19,7 +19,7 @@ import { Field, FieldLabel } from "@stll/ui/field";
 import { Input } from "@stll/ui/input";
 
 import { createUserUpdateMutation } from "@/lib/account/update-user";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
@@ -131,6 +131,7 @@ export const AuthorNameRequiredDialog = ({
             disabledReason={
               isPending ? t("common.saving") : t("chat.enterAuthorName")
             }
+            enterSends={trimmedName.length > 0}
             loading={isPending}
             onClick={() => mutate()}
           >

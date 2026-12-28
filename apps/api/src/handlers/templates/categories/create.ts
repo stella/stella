@@ -1,6 +1,7 @@
 import { templateCategoryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 
 import {
   createTemplateCategoryBodySchema,
@@ -10,6 +11,7 @@ import {
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay" },
   description:
     "Create a category in the organization's template category tree, " +
     "optionally under a parent category.",
@@ -34,6 +36,7 @@ const createTemplateCategory = createSafeRootHandler(
       recordAuditEvent,
     });
   },
+  { authorize: authorizeOrganizationReplay },
 );
 
 export default createTemplateCategory;

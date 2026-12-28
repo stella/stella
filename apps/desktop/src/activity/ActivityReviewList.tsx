@@ -7,6 +7,7 @@ import { useFormatter, useLocale, useTranslations } from "use-intl";
 import { DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/desktop-time-entries";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { Heading } from "@stll/ui/heading";
 import {
   AppWindowIcon,
   ChevronLeftIcon,
@@ -347,13 +348,13 @@ export const ActivityReviewHeader = ({
           >
             <ChevronLeftIcon aria-hidden="true" className="rtl:rotate-180" />
           </Button>
-          <h1 className="px-1 text-base font-semibold">
+          <Heading className="px-1" level={1} variant="section">
             {today
               ? t("review.todayDate", { date: dayLabel })
               : format.dateTime(calendarDate(snapshot.date), {
                   dateStyle: "full",
                 })}
-          </h1>
+          </Heading>
           <Button
             aria-label={t("nextDay")}
             disabled={
@@ -616,11 +617,10 @@ const EntryEditor = ({
             {suggestion.type === "matched" ? (
               <WorkedMinutesField
                 disabled={editingDisabledReason !== undefined}
-                onChange={(workedMinutes) =>
-                  narratives.update(suggestion, { workedMinutes })
-                }
+                onChange={(change) => narratives.update(suggestion, change)}
                 recordedMinutes={suggestion.workedMinutes}
                 workedMinutes={edit.workedMinutes}
+                workedText={edit.workedText}
               />
             ) : (
               <span className="tabular-nums">{minutesLabel(worked)}</span>

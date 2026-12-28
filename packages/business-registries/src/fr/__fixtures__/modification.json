@@ -1,0 +1,18 @@
+{
+  "total_count": 1,
+  "results": [
+    {
+      "id": "B2026000001",
+      "publicationavis": "B",
+      "dateparution": "2026-12-01",
+      "numeroannonce": 1,
+      "typeavis": "annonce",
+      "familleavis": "modification",
+      "tribunal": "Greffe du Tribunal de Commerce de Exempleville",
+      "commercant": "SAUVETERRE AUTOMOBILES SAS",
+      "registre": ["407333996", "407 333 996"],
+      "modificationsgenerales": "{\"descriptif\": \"Modification de l'activité.\"}",
+      "url_complete": "https://www.bodacc.fr/pages/annonces-commerciales-detail/?q.id=id:B2026000001"
+    }
+  ]
+}

@@ -19,6 +19,7 @@ import {
 } from "@stll/ui/accordion";
 import { CheckIcon, CircleDashedIcon, SplitIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
+import { StatusMark } from "@stll/ui/status-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { MessageResponse } from "@/components/ai-elements/message";
@@ -33,7 +34,10 @@ import {
   subagentQuestionText,
   subagentTitleRuns,
 } from "@/components/chat/spawn-subagents-card.logic";
-import type { SpawnSubagentsCallStatus } from "@/components/chat/spawn-subagents-card.logic";
+import type {
+  SpawnSubagentsCallStatus,
+  SubagentsTurnStatus,
+} from "@/components/chat/spawn-subagents-card.logic";
 import { useFormatter } from "@/i18n/formatting-context";
 
 type SpawnSubagentsPart = Omit<
@@ -47,11 +51,13 @@ type SpawnSubagentsOutput = v.InferOutput<typeof spawnSubagentsOutputSchema>;
 type SpawnSubagentsCardProps = {
   part: SpawnSubagentsPart;
   streamdownComponents: ComponentProps<typeof MessageResponse>["components"];
+  turnStatus: SubagentsTurnStatus;
 };
 
 export const SpawnSubagentsCard = ({
   part,
   streamdownComponents,
+  turnStatus,
 }: SpawnSubagentsCardProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -67,7 +73,7 @@ export const SpawnSubagentsCard = ({
   );
   const input = parsedInput.success ? parsedInput.output : null;
   const output = parsedOutput.success ? parsedOutput.output : null;
-  const callStatus = getSpawnSubagentsCallStatus(part);
+  const callStatus = getSpawnSubagentsCallStatus({ ...part, turnStatus });
 
   if (!input) {
     return (
@@ -408,6 +414,13 @@ export const SubagentsCallStatusIndicator = ({
           label={t("tasks.statusValues.in_progress")}
           size="sm"
         />
+      );
+    // The mark a tool row draws for a call without an outcome.
+    case SPAWN_SUBAGENTS_CALL_STATUS.unfollowed:
+      return (
+        <span className="text-muted-foreground ms-auto flex shrink-0">
+          <StatusMark className="size-3.5" status="pending" />
+        </span>
       );
     case SPAWN_SUBAGENTS_CALL_STATUS.failed:
       return (

@@ -52,6 +52,12 @@ import {
   type DriverTransaction,
   testTransaction,
 } from "@/api/tests/helpers/test-transaction";
+import { currentTestSnapshot } from "@/api/tests/pglite-current-snapshot";
+import { openTestDatabase } from "@/api/tests/pglite-direct-snapshot";
+import {
+  readCatalogPolicies,
+  restoreCatalogPolicies,
+} from "@/api/tests/pglite-policies";
 import {
   createSchemaPglite,
   installPgliteAccountAuditRls,
@@ -61,11 +67,13 @@ import {
   installPgliteCaseLawCountryShape,
   installPgliteCaseLawCoverageSummary,
   installPgliteCaseLawDroppedCopies,
+  installPgliteCaseLawMarkedRowRules,
   installPgliteCaseLawMatterLinkExists,
   installPgliteCaseLawObservationFence,
   installPgliteCaseLawParsedSourceInvalidation,
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
+  installPgliteCaseLawRereadTriggers,
   installPgliteCaseLawRetiredDecisions,
   installPgliteCaseLawSitemapChanges,
   installPgliteCaseLawSourceAttempts,
@@ -130,6 +138,7 @@ import {
   installPgliteTimeEntryTimerSignals,
   installPgliteTreeParentGuards,
   installPgliteUserFileOrganizationKeyGuard,
+  installPgliteWakeMemoryExtractionOnCloudReturn,
   installPgliteWorkspaceAccessObjects,
   installPgliteWorkspaceContactCapacity,
   readPglitePublicSanctionsGrants,
@@ -512,9 +521,12 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT INSERT ON TABLE "case_law_removed_decisions" TO stella_ingestion`,
   `GRANT SELECT, UPDATE, DELETE ON TABLE "case_law_dropped_copies" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_saved_states" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_reread_runs" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_reread_items" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_isir_attachment_raw" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_isir_attachment_raw_scans" TO stella_ingestion`,
   `GRANT UPDATE (${schema.INVOICE_SEND_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "invoice_sends" TO stella`,
+  `GRANT UPDATE (${schema.COMMENT_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "comments" TO stella`,
   `GRANT INSERT ("organization_id", "item_kind", "item_id", "skill_id", "template_id", "playbook_id", "style_set_id", "refresh_due_at") ON TABLE "library_usage_items" TO stella`,
   `GRANT UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,
   `GRANT SELECT (generation_provenance), UPDATE (generation_provenance), INSERT (generation_provenance) ON chat_threads TO stella`,
@@ -1076,8 +1088,8 @@ export const rebuildTestPublicLawViews = async (
  * Build a fully provisioned test PGlite from scratch: RLS roles, schema
  * prerequisites, the drizzle schema push, workspace-access objects, and
  * role grants. This is the expensive path (drizzle-kit peaks ~2.2 GB);
- * batched runs pay it once in the snapshot builder, solo `bun test` runs
- * pay it per process.
+ * runs pay it once per schema in the snapshot builder, and in-process only
+ * without a usable snapshot.
  */
 export const buildFullTestPglite = async (): Promise<PGlite> => {
   const client = await createSchemaPglite();
@@ -1119,6 +1131,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   for (const statement of sqlStatements) {
     await db.execute(sql.raw(statement));
   }
+  const schemaPolicies = await readCatalogPolicies(client);
   await db.insert(schema.caseLawVisibilityRevision).values({
     id: schema.CASE_LAW_VISIBILITY_REVISION_ID,
     revision: 0n,
@@ -1142,6 +1155,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteUserFileOrganizationKeyGuard(db);
   await installPgliteConflictCheckRoutines(db);
   await installPgliteAiMemoryActiveUserGuard(db);
+  await installPgliteWakeMemoryExtractionOnCloudReturn(db);
   await installPgliteDecisionAliases(db);
   await installPgliteCorpusProjectionRevisionFence(db);
   await installPgliteCorpusProjectionWorkGuard(db);
@@ -1159,6 +1173,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawCoverageSummary(db);
   await installPgliteCaseLawObservationFence(db);
   await installPgliteCaseLawParsedSourceInvalidation(db);
+  await installPgliteCaseLawRereadTriggers(db);
   await installPgliteCaseLawDroppedCopies(db);
   await installPgliteCaseLawContentChangedAt(db);
   await installPgliteCaseLawVisibilityRevisionFence(db);
@@ -1168,6 +1183,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCorpusProjectionDeleteTasks(db);
   await installPgliteCaseLawPopulationCounts(db);
   await installPgliteCaseLawRetiredDecisions(db);
+  await installPgliteCaseLawMarkedRowRules(db);
   await installPgliteCaseLawMatterLinkExists(db);
   await installPgliteCaseLawSourceAttempts(db);
   await installPgliteCorpusIndexSeedingLifecycle(db);
@@ -1211,6 +1227,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteLegalHoldDeleteBackstop(db);
   await installPgliteLegalHoldReads(db);
   await installPgliteClientContactsRead(db);
+  await restoreCatalogPolicies(client, schemaPolicies);
   // On by default: every suite that commits a canonical row is checked.
   await installCorpusProjectionSeedingGuard(client);
 
@@ -1219,9 +1236,11 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
 
 /**
  * Create a test PGlite: from the batching runner's snapshot when
- * PGLITE_TEST_SNAPSHOT is set, otherwise via the full in-process build so
- * solo `bun test <file>` runs keep working without the runner. A suite may
- * supply its own snapshot with additional DDL and seed data baked in.
+ * PGLITE_TEST_SNAPSHOT is set, otherwise from the cached snapshot of the
+ * current schema, so solo `bun test <file>` runs skip the build too. Without a
+ * usable cache, or with PGLITE_TEST_SNAPSHOT=full-build, the full schema is
+ * built in-process. A suite may supply its own snapshot with additional DDL
+ * and seed data baked in.
  */
 export const createTestPglite = async (snapshot?: Blob): Promise<PGlite> => {
   const client = await openTestPglite(snapshot);
@@ -1244,13 +1263,15 @@ const openTestPglite = async (snapshot?: Blob): Promise<PGlite> => {
       loadDataDir: snapshot,
     });
   }
-  const snapshotPath = readPgliteTestSnapshotPath(PGLITE_TEST_SNAPSHOT_ENV);
-  if (snapshotPath === undefined || snapshotPath.length === 0) {
-    return await buildFullTestPglite();
-  }
-  return await PGlite.create({
-    extensions: { pg_trgm },
-    loadDataDir: Bun.file(snapshotPath),
+  return await openTestDatabase({
+    configured: readPgliteTestSnapshotPath(PGLITE_TEST_SNAPSHOT_ENV),
+    cached: currentTestSnapshot,
+    load: async (snapshotPath) =>
+      await PGlite.create({
+        extensions: { pg_trgm },
+        loadDataDir: Bun.file(snapshotPath),
+      }),
+    buildFull: buildFullTestPglite,
   });
 };
 

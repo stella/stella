@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { fixedPromptSection } from "@/api/handlers/chat/prompt-sections";
 import { loadTurnPromptSources } from "@/api/handlers/chat/turn-prompt-sources";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -11,6 +12,10 @@ beforeEach(() => {
 });
 afterEach(() => analytics.restore());
 
+const REQUESTED_SKILLS = {
+  section: fixedPromptSection("requestedSkills", "Requested skill content"),
+  uses: [],
+};
 const failure = new DatabaseError({ message: "Prompt source unavailable" });
 
 describe("turn prompt source requirements", () => {
@@ -20,8 +25,7 @@ describe("turn prompt source requirements", () => {
       const result = await loadTurnPromptSources({
         requestedSkills: {
           type: "required",
-          load: async () =>
-            Result.ok({ section: "Requested skill content", uses: [] }),
+          load: async () => Result.ok(REQUESTED_SKILLS),
         },
         connectorCatalog: {
           type: "optional",
@@ -35,7 +39,7 @@ describe("turn prompt source requirements", () => {
       });
       expect(result).toEqual(
         Result.ok({
-          requestedSkills: { section: "Requested skill content", uses: [] },
+          requestedSkills: REQUESTED_SKILLS,
           connectableConnectors: undefined,
         }),
       );

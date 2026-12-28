@@ -9,6 +9,7 @@ import {
 } from "@stll/case-law-parsers/at-decision-regions";
 import {
   readRisContent,
+  type RisEmbeddedFile,
   type RisItem,
   risTextFidelity,
 } from "@stll/case-law-parsers/at-ris-markup";
@@ -30,6 +31,7 @@ import {
   plainTextOf,
   startsDecisionBody,
 } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
 
 export type ParseRisDecisionInput = {
@@ -59,6 +61,8 @@ export type ParseRisDecisionOutput = {
   textFidelity: DecisionTextFidelity | undefined;
   /** Elements outside the RIS vocabulary; their text is kept. */
   unknownElements: readonly string[];
+  /** Files the document embeds; the text holds a marker for each. */
+  embeddedFiles: readonly RisEmbeddedFile[];
   fulltext: string;
   sections: RisDocumentSections;
 };
@@ -267,15 +271,21 @@ const joinsLine = (
  * An apparatus section (citing decisions, norms, numbers) is a register:
  * each `absatz` is an entry of its own, however it ends, so none wraps.
  */
-const wrappableText = (item: RisItem | undefined): string | undefined =>
-  item?.type === "paragraph" &&
-  (item.element === "absatz" ||
-    item.element === "schluss" ||
-    item.element === "listelem") &&
-  item.layout !== "pre" &&
-  paragraphRole(item.contentType) !== "apparatus"
-    ? plainTextOf(item.inlines)
-    : undefined;
+const wrappableText = (item: RisItem | undefined): string | undefined => {
+  if (
+    item?.type !== "paragraph" ||
+    item.element === "text" ||
+    item.layout === "pre" ||
+    paragraphRole(item.contentType) === "apparatus"
+  ) {
+    return undefined;
+  }
+  const text = plainTextOf(item.inlines);
+  // A picture between two lines is no part of the sentence around it.
+  return text.replaceAll(IMAGE_PLACEHOLDER.text, "").trim() === ""
+    ? undefined
+    : text;
+};
 
 /**
  * Join the printed lines of a transcript into paragraphs: consecutive
@@ -363,7 +373,7 @@ export const parseRisDecisionXml = (
     );
   }
 
-  const { items, unknownElements } = readRisContent(content);
+  const { items, embeddedFiles, unknownElements } = readRisContent(content);
   if (items.length === 0) {
     return parseFailure("no-text");
   }
@@ -493,6 +503,7 @@ export const parseRisDecisionXml = (
       ]),
     ),
     unknownElements,
+    embeddedFiles,
     textFidelity,
   });
 };

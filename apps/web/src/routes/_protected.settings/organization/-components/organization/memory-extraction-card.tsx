@@ -6,8 +6,8 @@ import { Switch } from "@stll/ui/switch";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 import { AISettingsSectionFeedback } from "./ai-settings-section";
 import type { ToggleSettingsSectionProps } from "./ai-settings-section";

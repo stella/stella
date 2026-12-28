@@ -83,6 +83,7 @@ const oversizedLookup = {
 const successfulImport = {
   ok: true,
   created: 0,
+  createdEntries: [],
   skipped: 0,
   total: 0,
 } as const;
@@ -300,11 +301,13 @@ test.each(
     // The fence is checked under the row lock before importing, so a
     // superseded attempt never writes agenda items either.
     expect(importAgenda).not.toHaveBeenCalled();
-    expect(row).toMatchObject({
-      lastSyncAttemptAt: newer,
-      lastSyncedAt: newer,
-      lastSyncError: "Synthetic newer writer",
-    });
+    expect(row).toEqual(
+      expect.objectContaining({
+        lastSyncAttemptAt: newer,
+        lastSyncedAt: newer,
+        lastSyncError: "Synthetic newer writer",
+      }),
+    );
     expect(warn).not.toHaveBeenCalled();
     expect(info).toHaveBeenCalledWith("scheduler.infosoud_sync_superseded", {
       "infosoud.failed": 0,

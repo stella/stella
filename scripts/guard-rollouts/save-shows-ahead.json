@@ -1,0 +1,5 @@
+{
+  "id": "save-shows-ahead",
+  "type": "full",
+  "check": ["bun", "scripts/check-mutation-query-invalidation.ts"]
+}

@@ -25,9 +25,10 @@ export const FULL_SCREEN_ROOT = { "data-full-screen-root": "" } as const;
 export const fullScreenPage = (isFilled: boolean) =>
   ({ "data-full-screen-root": isFilled ? "filled" : "" }) as const;
 
-/** A notice is a dialog by role, yet it only stands beside the page. */
+/** A notice is a dialog by role, yet it only stands beside the page. The bar
+ *  over a selection closes on the key first. */
 const LAYER =
-  ":is([role=dialog],[role=alertdialog],[role=menu],[role=listbox]):not([data-slot^=toast-viewport] *)";
+  ":is([role=dialog],[role=alertdialog],[role=menu],[role=listbox],[data-slot=selection-toolbar]):not([data-slot^=toast-viewport] *)";
 
 /**
  * Whether Escape is free to leave full screen: pressed on the page, with no

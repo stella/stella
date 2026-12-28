@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
+
+import { evaluate } from "./github-expression";
 
 const WORKFLOW_URL = new URL(
   "../.github/workflows/local-run-e2e.yml",
@@ -14,22 +17,26 @@ const INSTALL_HEADROOM = 1.3;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const installStep = async (): Promise<Record<string, unknown>> => {
+const jobNamed = async (id: string): Promise<Record<string, unknown>> => {
   const workflow: unknown = Bun.YAML.parse(await Bun.file(WORKFLOW_URL).text());
   const jobs =
     isRecord(workflow) && isRecord(workflow["jobs"]) ? workflow["jobs"] : {};
-  const standIn = isRecord(jobs["stand-in"]) ? jobs["stand-in"] : {};
-  const steps = Array.isArray(standIn["steps"]) ? standIn["steps"] : [];
+  return isRecord(jobs[id]) ? jobs[id] : {};
+};
+
+const stepNamed = (job: Record<string, unknown>, name: string) => {
+  const steps = Array.isArray(job["steps"]) ? job["steps"] : [];
   const step: unknown = steps.find(
-    (candidate: unknown) =>
-      isRecord(candidate) &&
-      candidate["name"] === "Install desktop build libraries",
+    (candidate: unknown) => isRecord(candidate) && candidate["name"] === name,
   );
   if (!isRecord(step)) {
-    throw new Error("Install desktop build libraries step not found");
+    throw new Error(`${name} step not found`);
   }
   return step;
 };
+
+const installStep = async () =>
+  stepNamed(await jobNamed("stand-in"), "Install desktop build libraries");
 
 type AptAttempt = {
   readonly command: "update" | "install";
@@ -126,5 +133,66 @@ describe("local run workflow desktop library install", () => {
       0,
     );
     expect(Number(step["timeout-minutes"])).toBe(Math.ceil(worstSeconds / 60));
+  });
+});
+
+const filledValue = v.union([v.string(), v.number()]);
+
+/** Fills in the expressions of `source` as GitHub does. */
+const filledIn = (source: string, values: Record<string, string | number>) =>
+  source.replaceAll(/\$\{\{(.*?)\}\}/gu, (_match, expression: string) =>
+    String(v.parse(filledValue, evaluate(expression, { values }))),
+  );
+
+/** What the suite's job does for a set; GitHub leaves it empty without a caller. */
+const runOf = async (set: string) => {
+  const job = await jobNamed("local-runs");
+  const { matrix } = v.parse(
+    v.object({ matrix: v.object({ part: v.string() }) }),
+    job["strategy"],
+  );
+  const parts = v.parse(
+    v.array(v.number()),
+    evaluate(matrix.part, { values: { "inputs.set": set } }),
+  );
+  const command = String(stepNamed(job, "Run local run browser suite")["run"]);
+  const upload = stepNamed(job, "Upload the part's report for the verdict");
+  return {
+    parts,
+    command: filledIn(command, {
+      "inputs.set": set,
+      "matrix.part": 1,
+      "strategy.job-total": parts.length,
+    }),
+    // A part whose scenarios failed leaves its report too.
+    reports: evaluate(String(upload["if"]), {
+      values: { "inputs.set": set, "steps.suite.outcome": "failure" },
+      status: { cancelled: false },
+    }),
+  };
+};
+
+describe("the sets of the local run suite", () => {
+  test("a pull request or a push runs one part that judges the list itself", async () => {
+    const { parts, command, reports } = await runOf("");
+    expect(parts).toEqual([1]);
+    expect(command).toContain("--shard=1/1");
+    // A reporter named here would replace the config's, and its verdict.
+    expect(command).not.toContain("--reporter");
+    expect(reports).toBe(false);
+  });
+
+  test("the full set runs in parts that only report", async () => {
+    const { parts, command, reports } = await runOf("full");
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts).toEqual(parts.map((_part, index) => index + 1));
+    expect(command).toContain(`--shard=1/${String(parts.length)}`);
+    expect(command).toContain("--reporter=list,blob");
+    expect(reports).toBe(true);
+  });
+
+  test("the parts share one build of the stand-in computer", async () => {
+    expect((await jobNamed("local-runs"))["needs"]).toBe("stand-in");
+    expect((await jobNamed("stand-in"))["strategy"]).toBeUndefined();
   });
 });

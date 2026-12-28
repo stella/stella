@@ -14,26 +14,26 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { queryView } from "@/lib/query-view.logic";
 import {
   CriticalQueryTimeoutError,
-  ensureCriticalQueryData,
   ensureRouteInfiniteQueryData,
   ensureRouteQueryData,
   fetchRouteQuery,
   prefetchNonCriticalInfiniteQuery,
   prefetchNonCriticalQuery,
+  prefetchRouteInfiniteQuery,
   ROUTE_QUERY_STALE_TIME_MS,
   routeQueryOptions,
   subscribeQueryCacheKey,
 } from "@/lib/react-query";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 
-describe("ensureCriticalQueryData", () => {
+describe("the deadline of a route read", () => {
   test("cancels timed-out critical queries and reports the query key", async () => {
     const queryClient = new QueryClient();
     const queryKey = workspacesKeys.byId("ws_1");
     let abortReceived = false;
     let fetchStarted = false;
 
-    const result = ensureCriticalQueryData(
+    const result = ensureRouteQueryData(
       queryClient,
       {
         queryKey,
@@ -111,7 +111,7 @@ describe("ensureCriticalQueryData", () => {
       }
     });
     const error = await rejectionOf(
-      ensureCriticalQueryData(queryClient, options, { timeoutMs: 1 }),
+      ensureRouteQueryData(queryClient, options, { timeoutMs: 1 }),
     );
     expect(CriticalQueryTimeoutError.is(error)).toBe(true);
     await deadlineObserved.promise;
@@ -141,7 +141,7 @@ describe("ensureCriticalQueryData", () => {
       const queryKey = workspacesKeys.byId("ws_2");
       let abortReceived = false;
 
-      const result = await ensureCriticalQueryData(
+      const result = await ensureRouteQueryData(
         queryClient,
         {
           queryKey,
@@ -295,9 +295,31 @@ describe("prefetchNonCriticalInfiniteQuery", () => {
   });
 });
 
+test("prefetchRouteInfiniteQuery keeps a list read within the route freshness window", async () => {
+  const queryClient = new QueryClient();
+  const queryFn = mock(async () => await Promise.resolve(["message"]));
+  const onError = mock((_error: unknown): void => {});
+  const prefetch = async () =>
+    await prefetchRouteInfiniteQuery(
+      queryClient,
+      {
+        getNextPageParam: () => undefined,
+        initialPageParam: 0,
+        queryKey: ["route-infinite-prefetch"],
+        queryFn,
+      },
+      onError,
+    );
+
+  await prefetch();
+  await prefetch();
+
+  expect(queryFn).toHaveBeenCalledTimes(1);
+  expect(onError).not.toHaveBeenCalled();
+});
+
 for (const [name, load] of Object.entries({
   route: ensureRouteQueryData,
-  critical: ensureCriticalQueryData,
   fetch: fetchRouteQuery,
 })) {
   test(`keeps a ${name} read alive when its last component observer leaves`, async () => {

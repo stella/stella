@@ -97,6 +97,8 @@ const fixture = (
     orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
     promptCachingEnabled: false,
     managedAIResidency: "eu",
+    desktopAIActions: "preferred",
+    lawSuggestions: "off",
   };
   context.modelAdmission = admitFixtureModelDispatch({
     userId: context.user.id,

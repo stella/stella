@@ -375,7 +375,6 @@ if (!databaseUrl || !runPostgres) {
       const totals = await recalculateInvoiceTotals(
         tx,
         scope,
-        new Date("2026-10-16T12:00:00Z"),
         recordAuditEvent,
       );
       if (totals.isErr()) {
@@ -1555,6 +1554,9 @@ if (!databaseUrl || !runPostgres) {
         SELECT gen_random_uuid(), ${scenario.orgId}, ${scenario.secondMatterId}::uuid,
           ${scenario.clientId}::uuid, '2026-10-16'::date, 'EUR', 'draft'
         FROM generate_series(1, ${LIMITS.invoicesPerWorkspace - 2})`);
+        // Without statistics the planner takes the table for a few rows and
+        // scans all of it for each counted, checked or deleted invoice.
+        await db.execute(sql`ANALYZE invoices`);
         expect(await readQuota()).toEqual([
           { first: "2", second: String(LIMITS.invoicesPerWorkspace) },
         ]);
@@ -2129,7 +2131,6 @@ if (!databaseUrl || !runPostgres) {
           memberRole: sessionMemberRole("owner"),
           organizationId: scenario.orgId,
           workspaceId: scenario.firstMatterId,
-          now: new Date("2026-10-16T12:00:00Z"),
           recordAuditEvent: async () => {},
           body: createInvoiceInput({
             documentType: "credit_note",

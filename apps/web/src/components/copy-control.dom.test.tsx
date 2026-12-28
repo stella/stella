@@ -104,6 +104,22 @@ const ValueRow = ({ shown, value }: { shown: string; value: string }) => (
   </p>
 );
 
+test("a control says what it copies while its label stays Copy", async () => {
+  const view = withIntl(
+    <CopyControl
+      accessibleLabel="Copy handle"
+      labelWidth="shown"
+      text={REFERENCE}
+    />,
+  );
+  const button = view.getByRole("button", { name: "Copy handle" });
+  expect(button.textContent).toBe(messages.common.copy);
+
+  fireEvent.click(button);
+  await view.findByRole("button", { name: messages.common.copied });
+  expect(clipboardWrites).toEqual([REFERENCE]);
+});
+
 test("pressing Copy writes the value and confirms in place", async () => {
   const view = withIntl(<ValueRow shown={REFERENCE} value={REFERENCE} />);
 

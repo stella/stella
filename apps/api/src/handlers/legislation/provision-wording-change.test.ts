@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { printedAnchor } from "@stll/legal-ast/provision-wording";
 import { assertProperty } from "@stll/property-testing";
 
@@ -22,8 +23,10 @@ const PROVISION = printedAnchor({
 const reading = (
   text: string,
   governing: ProvisionReading["governing"] = [],
+  gaps: ProvisionReading["body"]["gaps"] = [],
 ): ProvisionReading => ({
-  text,
+  body: { text, gaps },
+  otherGaps: [],
   anchor: PROVISION,
   provisionAnchor: PROVISION,
   governing,
@@ -121,13 +124,17 @@ describe("provision wording comparison", () => {
     expect(
       sameProvisionWording(
         reading(letter, [
-          { anchor: "par_1-odst_1", position: "lead-in", text: "It requires" },
+          {
+            anchor: "par_1-odst_1",
+            position: "lead-in",
+            body: { text: "It requires", gaps: [] },
+          },
         ]),
         reading(letter, [
           {
             anchor: "par_1-odst_1",
             position: "lead-in",
-            text: "It no longer requires",
+            body: { text: "It no longer requires", gaps: [] },
           },
         ]),
       ),
@@ -168,5 +175,53 @@ describe("how a wording relates to the consolidation before it", () => {
         reading: reading("§ 240\nThe court may rule."),
       }),
     ).toBe("changed");
+  });
+
+  describe("where words of the source are missing", () => {
+    const rate = (before: string, after: string, signs = 1) => {
+      const text = `${before}${OBJECT_SIGN.repeat(signs)}${after}`;
+      return reading(
+        text,
+        [],
+        Array.from({ length: signs }, (_, index) => ({
+          kind: "formula" as const,
+          at: before.length + index,
+          anchorId: "par_1",
+        })),
+      );
+    };
+    const printed = reading("The rate is x / 2 of the wage.");
+    const marked = rate("The rate is ", " of the wage.");
+
+    test.each([
+      {
+        name: "equal words around the mark settle nothing",
+        newer: marked,
+        older: rate("The rate is ", " of the wage."),
+        change: "unknown",
+      },
+      {
+        name: "one wording prints what the other lacks",
+        newer: printed,
+        older: marked,
+        change: "unknown",
+      },
+      {
+        name: "the marks differ in number",
+        newer: marked,
+        older: rate("The rate is ", " of the wage.", 2),
+        change: "unknown",
+      },
+      {
+        name: "printed words around the mark changed",
+        newer: marked,
+        older: rate("The rate was ", " of the wage."),
+        change: "changed",
+      },
+    ] as const)("$name", ({ change, newer, older }) => {
+      expect(
+        provisionWordingChange(newer, { type: "found", reading: older }),
+      ).toBe(change);
+    });
   });
 });

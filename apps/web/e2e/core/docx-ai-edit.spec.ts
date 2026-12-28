@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
@@ -264,6 +264,109 @@ type SuggestionList = ApiOk<
   "v1/docx-suggestions/:workspaceId/entity/:entityId",
   "get"
 >;
+
+test(
+  "an accepted suggestion whose text was never saved is offered again after a crash",
+  { tag: CORE_WORKFLOW.aiAcceptUnsaved },
+  async ({ page, request, browserErrors }, testInfo) => {
+    const workspace = await createTestWorkspace(request, "ai-docx-unsaved");
+    const interrupted = await page.context().newPage();
+    const detach = browserErrors.trackPage(interrupted);
+    try {
+      const { currentField, entityId, expectParagraph, history, sendEdit } =
+        await openDocxChat({
+          page: interrupted,
+          request,
+          workspace,
+          mode: "manual",
+        });
+      const versions = await history();
+      const original = await currentField();
+      const bytes = await apiDownloadFileField(
+        request,
+        workspace.id,
+        original.id,
+      );
+      const readPending = async () =>
+        (
+          await apiGet<SuggestionList>(
+            request,
+            `/docx-suggestions/${workspace.id}/entity/${entityId}?status=pending`,
+          )
+        ).items;
+      const reviewBar = (tab: Page) =>
+        tab.getByRole("toolbar", { name: "Suggestion review" });
+      const acceptIn = (tab: Page) =>
+        reviewBar(tab)
+          .getByRole("button")
+          .filter({ hasText: /^Accept$/u });
+
+      await sendEdit(MOCK_CHAT_PROMPT.reviewDocument);
+      await expect(acceptIn(interrupted)).toBeVisible(ready);
+      const pending = await readPending();
+      expect(pending).toHaveLength(1);
+
+      // No autosave reaches the server, as when the connection drops.
+      const unsaved = Promise.withResolvers<undefined>();
+      await interrupted.route(
+        /\/desktop-edit-sessions\/[^/]+\/checkpoint$/u,
+        async (route) => {
+          await route.abort("connectionreset");
+          unsaved.resolve(undefined);
+        },
+      );
+      const [resolved] = await Promise.all([
+        interrupted.waitForResponse(
+          (response) =>
+            response.request().method() === "PATCH" &&
+            new URL(response.url()).pathname.endsWith("/resolve"),
+          ready,
+        ),
+        acceptIn(interrupted).click(ready),
+      ]);
+      expect(await resolved.json()).toMatchObject({ updated: true });
+      await expectParagraph("revised agreement");
+      await unsaved.promise;
+
+      const client = await page.context().newCDPSession(interrupted);
+      const crashed = interrupted.waitForEvent("crash", ready);
+      const command = Result.tryPromise(
+        async () => await client.send("Page.crash"),
+      );
+      await crashed;
+      await interrupted.close();
+      // Closing the crashed target may reject the outstanding CDP command.
+      await command;
+
+      await page.context().addCookies((await request.storageState()).cookies);
+      await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await openSavedView(page, "Table", ready);
+      await page
+        .getByRole("button", { exact: true, name: "Review agreement.docx" })
+        .filter({ hasText: "Review agreement.docx" })
+        .click(ready);
+      await expect(acceptIn(page)).toBeVisible(ready);
+      expect(await readPending()).toEqual(pending);
+      expect(await history()).toEqual(versions);
+      const current = await currentField();
+      expect(current.id).toBe(original.id);
+      const saved = await apiDownloadFileField(
+        request,
+        workspace.id,
+        current.id,
+      );
+      expect(saved.equals(bytes)).toBe(true);
+    } finally {
+      detach();
+      await interrupted.close();
+      await deleteTestWorkspace(request, workspace.id, {
+        leave: { page, testInfo },
+      });
+    }
+  },
+);
 
 for (const { status, tag, button } of [
   { status: "accepted", tag: CORE_WORKFLOW.aiAccept, button: /^Accept$/u },

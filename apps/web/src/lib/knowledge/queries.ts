@@ -32,7 +32,6 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 // ── Key factory ─────────────────────────────────────
 
 const SKILLS_PAGE_SIZE = 100;
-const PLAYBOOKS_PAGE_SIZE = 50;
 const TEMPLATES_PAGE_SIZE = 50;
 
 type SkillsPageKey = {
@@ -45,10 +44,6 @@ type PlaybooksPageKey = {
 
 type TemplatesPageKey = {
   categoryId: string | null;
-  limit: number;
-};
-
-type FlowsPageKey = {
   limit: number;
 };
 
@@ -380,19 +375,6 @@ export const knowledgeKeys = {
   playbookStarters: {
     all: (organizationId: string) =>
       memberKnowledgeKey(organizationId, "playbook-starters"),
-  },
-  flows: {
-    all: (organizationId: string) => ["flows", organizationId],
-    list: (organizationId: string, { limit }: FlowsPageKey) => [
-      ...knowledgeKeys.flows.all(organizationId),
-      "list",
-      { limit },
-    ],
-    detail: (organizationId: string, flowId: string) => [
-      ...knowledgeKeys.flows.all(organizationId),
-      flowId,
-      "detail",
-    ],
   },
   mcp: {
     root: mcpQueryRoot(),
@@ -940,46 +922,75 @@ export const clauseDetailOptions = (organizationId: string, clauseId: string) =>
 // ── Playbook queries ────────────────────────────────
 
 // The org playbook cap equals the API's max page size, so one request returns
-// every playbook; pickers that launch a playbook (review facet, files-table run
-// menu) need them all selectable rather than the first default page.
-export const PLAYBOOK_PICKER_LIMIT = 100;
+// every playbook unless a deployment serves smaller pages.
+const PLAYBOOKS_LIMIT = 100;
 const RECENT_PLAYBOOKS_LIMIT = 4;
 
-export const playbooksOptions = (
-  organizationId: string,
-  limit: number = PLAYBOOKS_PAGE_SIZE,
-) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbooks.list(organizationId, { limit }),
-    queryFn: async ({ signal }) => {
-      const response = await api.playbooks.get({
-        query: { limit },
-        fetch: { signal },
-      });
+const readPlaybooksPage = async (signal: AbortSignal, cursor?: string) =>
+  unwrapApiResponse(
+    await api.playbooks.get({
+      query: {
+        limit: PLAYBOOKS_LIMIT,
+        ...(cursor === undefined ? {} : { cursor }),
+      },
+      fetch: { signal },
+    }),
+  );
 
-      return unwrapApiResponse(response);
+type PlaybookItems = Awaited<ReturnType<typeof readPlaybooksPage>>["items"];
+
+const readPlaybooks = async (
+  signal: AbortSignal,
+  cursor?: string,
+): Promise<PlaybookItems> => {
+  const { items, nextCursor } = await readPlaybooksPage(signal, cursor);
+  return nextCursor === null
+    ? items
+    : [...items, ...(await readPlaybooks(signal, nextCursor))];
+};
+
+export const playbooksOptions = (organizationId: string) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.playbooks.list(organizationId, {
+        limit: PLAYBOOKS_LIMIT,
+      }),
+      // Every playbook: the page searches them all, and the pickers that launch
+      // one (review facet, files-table run menu) offer them all.
+      queryFn: async ({ signal }) => ({ items: await readPlaybooks(signal) }),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      // The list names who changed each playbook last.
+      resources: [RESOURCE_TYPE.PLAYBOOK, RESOURCE_TYPE.USER],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 export const recentPlaybooksOptions = (
   organizationId: string,
   userId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbooks.recent(organizationId, userId, {
-      limit: RECENT_PLAYBOOKS_LIMIT,
-    }),
-    queryFn: async ({ signal }) => {
-      const response = await api.playbooks.recent.get({
-        query: { limit: RECENT_PLAYBOOKS_LIMIT },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.playbooks.recent(organizationId, userId, {
+        limit: RECENT_PLAYBOOKS_LIMIT,
+      }),
+      queryFn: async ({ signal }) => {
+        const response = await api.playbooks.recent.get({
+          query: { limit: RECENT_PLAYBOOKS_LIMIT },
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.PLAYBOOK],
+      scope: { type: "organization", organizationId, userId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Org-owned document-type taxonomy, used to scope a playbook to a document type
 // in the editor. Root-scoped API (keyed off the active org); keyed by org so a
@@ -1005,15 +1016,20 @@ export const documentTypesOptions = (organizationId: string) =>
 // their org in one click. Minimal metadata only — the gallery does not need
 // the full position bodies.
 export const playbookStartersOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbookStarters.all(organizationId),
-    queryFn: async ({ signal }) => {
-      const response = await api.playbooks.starters.get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.playbookStarters.all(organizationId),
+      queryFn: async ({ signal }) => {
+        const response = await api.playbooks.starters.get({
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
-    },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    { type: "independent" },
+  );
 
 export const playbookDetailOptions = (
   organizationId: string,
@@ -1047,62 +1063,23 @@ export const playbookVersionsOptions = (
   organizationId: string,
   playbookId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbooks.versions(organizationId, playbookId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .playbooks({ playbookId: toSafeId<"playbookDefinition">(playbookId) })
-        .versions.get({ fetch: { signal } });
-
-      return unwrapApiResponse(response);
-    },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
-
-// ── Flow (Workflows) queries ────────────────────────
-
-// The org flow cap equals the API's max page size, so a single request can
-// return every enabled flow; the workspace run launcher needs them all
-// selectable rather than the first default page.
-export const FLOW_PICKER_LIMIT = 100;
-
-const FLOWS_PAGE_SIZE = 50;
-
-export const flowsOptions = (
-  organizationId: string,
-  limit: number = FLOWS_PAGE_SIZE,
-) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: knowledgeKeys.flows.list(organizationId, { limit }),
+      queryKey: knowledgeKeys.playbooks.versions(organizationId, playbookId),
       queryFn: async ({ signal }) => {
-        const response = await api.flows.get({
-          query: { limit },
-          fetch: { signal },
-        });
+        const response = await api
+          .playbooks({ playbookId: toSafeId<"playbookDefinition">(playbookId) })
+          .versions.get({ fetch: { signal } });
 
         return unwrapApiResponse(response);
       },
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
     {
-      resources: [RESOURCE_TYPE.FLOW_DEFINITION],
+      resources: [RESOURCE_TYPE.PLAYBOOK, RESOURCE_TYPE.PLAYBOOK_VERSION],
       scope: { type: "organization", organizationId },
     },
   );
-
-export const flowDetailOptions = (organizationId: string, flowId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.flows.detail(organizationId, flowId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .flows({ flowId: toSafeId<"flowDefinition">(flowId) })
-        .get({ fetch: { signal } });
-
-      return unwrapApiResponse(response);
-    },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
 
 // ── Skills queries ───────────────────────────────────
 

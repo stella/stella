@@ -7,6 +7,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
+import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
@@ -17,6 +18,7 @@ import { captureError } from "@/api/lib/analytics/capture";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -149,6 +151,127 @@ export const writeFolioCollabCheckpointObject = async ({
         }),
         organizationFileUsageHandlerError,
       );
+
+type StoreRoomCheckpointOptions = {
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+  roomId: SafeId<"folioCollabRoom">;
+  /** The stored state the checkpoint was made from. */
+  materialized: FolioCollabSnapshotCut;
+  cleanupIntentId: SafeId<"pendingUpload">;
+  checkpoint: Pick<
+    typeof folioCollabRooms.$inferSelect,
+    | "docxCheckpointFileId"
+    | "docxCheckpointScanWarnings"
+    | "docxCheckpointSha256Hex"
+    | "docxCheckpointSnapshotSha256Hex"
+    | "docxCheckpointSizeBytes"
+    | "docxCheckpointUpdatedAt"
+  >;
+  recordAuditEvent: AuditRecorder;
+};
+
+/** Points the room to its new checkpoint; false when the room moved on. */
+export const storeRoomCheckpoint = async (
+  tx: Transaction,
+  {
+    organizationId,
+    workspaceId,
+    roomId,
+    materialized,
+    cleanupIntentId,
+    checkpoint,
+    recordAuditEvent,
+  }: StoreRoomCheckpointOptions,
+): Promise<boolean> => {
+  await lockActiveWorkspaceForBufferIntent({
+    tx,
+    workspaceId,
+    organizationId,
+    mode: "key share",
+  });
+  const rooms = await tx
+    .select({
+      baseVersionId: folioCollabRooms.baseVersionId,
+      checkpointFileId: folioCollabRooms.docxCheckpointFileId,
+      checkpointSha256Hex: folioCollabRooms.docxCheckpointSha256Hex,
+      checkpointUpdatedAt: folioCollabRooms.docxCheckpointUpdatedAt,
+      generation: folioCollabRooms.generation,
+      snapshotFileId: folioCollabRooms.yjsSnapshotFileId,
+      snapshotRevision: folioCollabRooms.yjsSnapshotRevision,
+      snapshotUpdatedAt: folioCollabRooms.yjsSnapshotUpdatedAt,
+    })
+    .from(folioCollabRooms)
+    .where(
+      and(
+        eq(folioCollabRooms.id, roomId),
+        eq(folioCollabRooms.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1)
+    .for("update");
+  const room = rooms.at(0);
+  if (
+    !room ||
+    !matchesFolioCollabSnapshotCut({ current: room, materialized })
+  ) {
+    return false;
+  }
+  await lockObjectCleanupIntentsForWriter(tx, [cleanupIntentId]);
+
+  await tx
+    .update(folioCollabRooms)
+    .set({
+      docxCheckpointFileId: checkpoint.docxCheckpointFileId,
+      docxCheckpointScanWarnings: checkpoint.docxCheckpointScanWarnings,
+      docxCheckpointSha256Hex: checkpoint.docxCheckpointSha256Hex,
+      docxCheckpointSnapshotSha256Hex:
+        checkpoint.docxCheckpointSnapshotSha256Hex,
+      docxCheckpointSizeBytes: checkpoint.docxCheckpointSizeBytes,
+      docxCheckpointUpdatedAt: checkpoint.docxCheckpointUpdatedAt,
+    })
+    .where(
+      and(
+        eq(folioCollabRooms.id, roomId),
+        eq(folioCollabRooms.workspaceId, workspaceId),
+        eq(folioCollabRooms.generation, materialized.generation),
+        eq(folioCollabRooms.yjsSnapshotRevision, materialized.snapshotRevision),
+      ),
+    );
+  if (room.checkpointUpdatedAt !== null) {
+    await tx.insert(bufferObjectCleanupIntents).values({
+      id: createSafeId<"pendingUpload">(),
+      nextAttemptAt: new Date(
+        Temporal.Now.instant().epochMilliseconds + CHECKPOINT_CLEANUP_GRACE_MS,
+      ),
+      objectKey: createFileKey({
+        fileId: room.checkpointFileId,
+        mimeType: DOCX_MIME_TYPE,
+        organizationId,
+        workspaceId,
+      }),
+      organizationId,
+      status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+      workspaceId,
+    });
+  }
+  await retirePublishedObjectCleanupIntentsInTransaction({
+    intentIds: [cleanupIntentId],
+    tx,
+  });
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.FOLIO_COLLAB_ROOM,
+    resourceId: roomId,
+    changes: {
+      checkpointSha256Hex: {
+        old: room.checkpointSha256Hex,
+        new: checkpoint.docxCheckpointSha256Hex,
+      },
+    },
+  });
+  return true;
+};
 
 const checkpointFolioCollabRoomConfig = {
   effect: "write",
@@ -459,97 +582,25 @@ const checkpointFolioCollabRoomHandler = async function* (
   const writeCertainty = written.value;
 
   const checkpointedAt = new Date();
-  const storedResult = await safeDb(async (tx) => {
-    await lockActiveWorkspaceForBufferIntent({
-      tx,
-      workspaceId,
-      mode: "share",
-    });
-    const rooms = await tx
-      .select({
-        baseVersionId: folioCollabRooms.baseVersionId,
-        checkpointFileId: folioCollabRooms.docxCheckpointFileId,
-        checkpointSha256Hex: folioCollabRooms.docxCheckpointSha256Hex,
-        checkpointUpdatedAt: folioCollabRooms.docxCheckpointUpdatedAt,
-        generation: folioCollabRooms.generation,
-        snapshotFileId: folioCollabRooms.yjsSnapshotFileId,
-        snapshotRevision: folioCollabRooms.yjsSnapshotRevision,
-        snapshotUpdatedAt: folioCollabRooms.yjsSnapshotUpdatedAt,
-      })
-      .from(folioCollabRooms)
-      .where(
-        and(
-          eq(folioCollabRooms.id, roomId),
-          eq(folioCollabRooms.workspaceId, workspaceId),
-        ),
-      )
-      .limit(1)
-      .for("update");
-    const room = rooms.at(0);
-    if (
-      !room ||
-      !matchesFolioCollabSnapshotCut({
-        current: room,
-        materialized: target.room,
-      })
-    ) {
-      return false;
-    }
-    await lockObjectCleanupIntentsForWriter(tx, [cleanupIntentId]);
-
-    await tx
-      .update(folioCollabRooms)
-      .set({
-        docxCheckpointFileId: nextFileId,
-        docxCheckpointScanWarnings: scanWarnings,
-        docxCheckpointSha256Hex: sha256Hex,
-        docxCheckpointSnapshotSha256Hex: persisted.rawSnapshotSha256Hex,
-        docxCheckpointSizeBytes: checkpointBytes.byteLength,
-        docxCheckpointUpdatedAt: checkpointedAt,
-      })
-      .where(
-        and(
-          eq(folioCollabRooms.id, roomId),
-          eq(folioCollabRooms.workspaceId, workspaceId),
-          eq(folioCollabRooms.generation, expectedGeneration),
-          eq(folioCollabRooms.yjsSnapshotRevision, expectedSnapshotRevision),
-        ),
-      );
-    if (room.checkpointUpdatedAt !== null) {
-      await tx.insert(bufferObjectCleanupIntents).values({
-        id: createSafeId<"pendingUpload">(),
-        nextAttemptAt: new Date(
-          Temporal.Now.instant().epochMilliseconds +
-            CHECKPOINT_CLEANUP_GRACE_MS,
-        ),
-        objectKey: createFileKey({
-          fileId: room.checkpointFileId,
-          mimeType: DOCX_MIME_TYPE,
-          organizationId: session.activeOrganizationId,
-          workspaceId,
-        }),
+  const storedResult = await safeDb(
+    async (tx) =>
+      await storeRoomCheckpoint(tx, {
         organizationId: session.activeOrganizationId,
-        status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
         workspaceId,
-      });
-    }
-    await retirePublishedObjectCleanupIntentsInTransaction({
-      intentIds: [cleanupIntentId],
-      tx,
-    });
-    await recordAuditEvent(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.FOLIO_COLLAB_ROOM,
-      resourceId: roomId,
-      changes: {
-        checkpointSha256Hex: {
-          old: room.checkpointSha256Hex,
-          new: sha256Hex,
+        roomId,
+        materialized: target.room,
+        cleanupIntentId,
+        checkpoint: {
+          docxCheckpointFileId: nextFileId,
+          docxCheckpointScanWarnings: scanWarnings,
+          docxCheckpointSha256Hex: sha256Hex,
+          docxCheckpointSnapshotSha256Hex: persisted.rawSnapshotSha256Hex,
+          docxCheckpointSizeBytes: checkpointBytes.byteLength,
+          docxCheckpointUpdatedAt: checkpointedAt,
         },
-      },
-    });
-    return true;
-  });
+        recordAuditEvent,
+      }),
+  );
   if (Result.isError(storedResult)) {
     await discardCheckpoint(writeCertainty);
     return Result.err(storedResult.error);

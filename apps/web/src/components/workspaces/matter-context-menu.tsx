@@ -297,14 +297,7 @@ export const useMatterActions = (
   };
 
   const handleUnarchive = () => {
-    unarchiveWorkspace.mutate(
-      { workspaceId: target.id },
-      {
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
-      },
-    );
+    unarchiveWorkspace.mutate({ workspaceId: target.id });
   };
 
   const base = {

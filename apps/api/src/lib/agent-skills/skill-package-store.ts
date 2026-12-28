@@ -498,6 +498,7 @@ export const createSkillPackage = async ({
             .where(eq(agentSkills.id, id))
             .limit(1);
           stored.copyWrites = row?.copyWrites ?? null;
+          return Result.ok(undefined);
         },
         origin: "authored",
         parsed,

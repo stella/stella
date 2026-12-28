@@ -5,6 +5,7 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  isSameButForKeyOrder,
   sortToolJsonKeys,
   toolArgumentsWithSortedKeys,
   withSortedJsonKeys,
@@ -26,6 +27,9 @@ const withReversedKeys = (value: unknown): unknown => {
       .map((key) => [key, withReversedKeys(value[key])]),
   );
 };
+
+/** More nested lists than a call stack holds. */
+const NESTED_TOO_DEEP = 200_000;
 
 describe("the JSON keys of tool calls and results", () => {
   test("serialize alike whatever order the value was built in", () => {
@@ -55,6 +59,25 @@ describe("the JSON keys of tool calls and results", () => {
     for (const text of ["Deleted the draft.", '{ "b": 1, "a": 2 }', "1.0"]) {
       expect(withSortedJsonKeys(text)).toBe(text);
     }
+  });
+
+  test("make no difference between two texts of one value, in either direction", () => {
+    const sorted = '{"a":2,"b":1}';
+    const unsorted = '{"b":1,"a":2}';
+    expect(isSameButForKeyOrder(sorted, unsorted)).toBe(true);
+    expect(isSameButForKeyOrder(unsorted, sorted)).toBe(true);
+    for (const other of ['{"b":1,"a":3}', '{"b":1,"a":2 }', "[1,2,3,4,5,6]"]) {
+      expect(isSameButForKeyOrder(other, unsorted)).toBe(false);
+      expect(isSameButForKeyOrder(unsorted, other)).toBe(false);
+    }
+  });
+
+  test("leave text that nests deeper than they can be sorted alone", () => {
+    const nested = (inner: string) =>
+      `${"[".repeat(NESTED_TOO_DEEP)}${inner}${"]".repeat(NESTED_TOO_DEEP)}`;
+    const text = nested('{"b":1,"a":2}');
+    expect(withSortedJsonKeys(text)).toBe(text);
+    expect(isSameButForKeyOrder(text, nested('{"a":2,"b":1}'))).toBe(false);
   });
 
   test("of a call's arguments reach the model alike however the model spaced them", () => {

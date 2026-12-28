@@ -3,9 +3,10 @@ import { panic } from "better-result";
 import { normalizeCountry } from "@stll/agent-input/country";
 import type {
   LibraryCitationStatus,
-  LibraryParseStatus,
+  LibraryEditionReading,
   LibraryWorkKind,
 } from "@stll/api-contract/library";
+import type { LibraryMetadataSource } from "@stll/api-contract/library-import-plan";
 
 import type { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -29,11 +30,8 @@ type LibraryStatusLabel =
 type PresentedEdition = {
   /** The revision people read, which a later one may have failed to replace. */
   activeRevisionId: string | null;
-  latestRevision: {
-    id: string;
-    parseStatus: LibraryParseStatus;
-    citationStatus: LibraryCitationStatus;
-  };
+  /** Where the reading of its files stands, of the newest revision. */
+  reading: LibraryEditionReading;
 };
 
 const presentLinking = (
@@ -65,11 +63,12 @@ const presentLinking = (
  */
 export const presentLibraryEditionStatus = ({
   activeRevisionId,
-  latestRevision: { id, parseStatus, citationStatus },
+  reading,
 }: PresentedEdition): LibraryStatusPresentation => {
-  const isEarlierTextRead =
-    activeRevisionId !== null && activeRevisionId !== id;
-  switch (parseStatus) {
+  // Only a finished reading is what people read, so a reading that did not
+  // finish leaves the earlier one in place.
+  const isEarlierTextRead = activeRevisionId !== null;
+  switch (reading.status) {
     case "queued":
       return { markStatus: "pending", label: "internalLibrary.statusWaiting" };
     case "processing":
@@ -89,10 +88,10 @@ export const presentLibraryEditionStatus = ({
           : "internalLibrary.statusPartlyRead",
       };
     case "ready":
-      return presentLinking(citationStatus);
+      return presentLinking(reading.citationStatus);
     default:
-      parseStatus satisfies never;
-      return panic("Unhandled library parse status");
+      reading satisfies never;
+      return panic("Unhandled library reading status");
   }
 };
 
@@ -157,16 +156,7 @@ export const METADATA_SOURCE_LABELS = {
   front_matter: "internalLibrary.metadataFromFileHeader",
   pdf_info: "internalLibrary.metadataFromPdfProperties",
   title_page: "internalLibrary.metadataFromTitlePage",
-} as const satisfies Record<string, TranslationKey>;
-
-/** The import's answer is assigned to it, so a source without words fails. */
-export type LibraryMetadataSource = keyof typeof METADATA_SOURCE_LABELS;
-
-/** What the import found odd about the files; the API's own text is English. */
-export type LibraryImportWarning =
-  | { kind: "duplicate_file"; existingWorkTitle: string }
-  | { kind: "duplicate_number"; number: number }
-  | { kind: "missing_number"; number: number };
+} as const satisfies Record<LibraryMetadataSource, TranslationKey>;
 
 export const formatByteSize = (bytes: number): string => {
   if (bytes < 1024) {

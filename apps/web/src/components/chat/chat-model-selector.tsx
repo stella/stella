@@ -4,13 +4,22 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  type ChatCloudStart,
+  localRunTargetState,
+} from "@stll/api-contract/chat-local-run-state";
 import type {
   ChatLocalRunTarget,
   ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { modelSelectionLabel } from "@stll/chat/model-selector";
 import { BidiText } from "@stll/ui/bidi-text";
-import { CloudIcon, LaptopIcon, SplitIcon } from "@stll/ui/icons";
+import {
+  CircleHelpIcon,
+  CloudIcon,
+  LaptopIcon,
+  SplitIcon,
+} from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
@@ -34,11 +43,11 @@ import {
 } from "@/components/chat/chat-run-target-menu";
 import {
   CHAT_LOCAL_HARNESS_NAMES,
-  type ChatCloudStart,
   localRunModelLabel,
-  localRunTargetState,
 } from "@/components/chat/chat-run-target-menu.logic";
 import { LocalFolderApproval } from "@/components/chat/local-folder-approval";
+import { useRunOnRunners } from "@/components/chat/use-run-on-runners";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useChatConsult } from "@/features/chat/chat-consult-store";
 import {
   localRunnersOptions,
@@ -75,8 +84,8 @@ type TriggerView =
  * The composer bar's two choices, from the composer's one choice owner:
  * where the chat runs (the cloud or the member's computer, with its coding
  * agent) and which model it uses there. A composer whose turns can run only
- * in the cloud, or a member who may not run turns on a computer, sees the
- * model chip alone.
+ * in the cloud says so without a choice; a member who may not run turns on a
+ * computer sees the model chip alone.
  */
 /**
  * A status-row chip keeps its width and its glyph's size in a narrow row (its
@@ -97,36 +106,99 @@ const unavailableChip = (unavailable: boolean) =>
 export const ChatComposerChips = ({
   disabled = false,
   models,
-}: ChatModelSelectorProps) =>
-  // Until the stored choice is read, neither chip can say what it is.
-  models.state === "loading" ? (
-    <ChatComposerChipsPending />
-  ) : (
-    <ChatComposerChipsReady disabled={disabled} models={models} />
-  );
+}: ChatModelSelectorProps) => {
+  const t = useTranslations();
+  switch (models.state.type) {
+    case "loading":
+      // Until the stored choice is read, neither chip can say what it is.
+      return <ChatComposerChipsPending />;
+    case "failed":
+      // Where turns run is known once the member picked it, and with it the
+      // model of the agent there; stella's own is the thread's to say.
+      return (
+        <>
+          <ComposerRunOnChip disabled={disabled} models={models} />
+          {chatRunOnTarget(models.runTarget)?.kind === "local" && (
+            <ChatModelSelector disabled={disabled} models={models} />
+          )}
+          <QueryViewFeedback
+            layout="compact"
+            message={t("common.loadFailed")}
+            view={models.state.view}
+          />
+        </>
+      );
+    case "ready":
+      return (
+        <>
+          <ComposerRunOnChip disabled={disabled} models={models} />
+          <ChatModelSelector disabled={disabled} models={models} />
+        </>
+      );
+    default:
+      models.state satisfies never;
+      return panic("Unknown stored choice state");
+  }
+};
 
-const ChatComposerChipsReady = ({
+const ComposerRunOnChip = ({
   disabled,
   models,
-}: Required<ChatModelSelectorProps>) => (
-  <>
-    {models.runTarget.type === "choice" && (
-      <ChatRunOnChip
-        activeOrganizationId={models.activeOrganizationId}
-        disabled={disabled || models.state === "loading"}
-        onSelect={models.runTarget.select}
-        selected={models.runTarget.selected}
-        startedInCloud={models.runTarget.startedInCloud}
-      />
-    )}
-    <ChatModelSelector disabled={disabled} models={models} />
-  </>
-);
+}: Required<ChatModelSelectorProps>) =>
+  models.runTarget.type === "cloud_only" ? (
+    <CloudOnlyPlace activeOrganizationId={models.activeOrganizationId} />
+  ) : (
+    <ChatRunOnChip
+      activeOrganizationId={models.activeOrganizationId}
+      disabled={disabled}
+      onSelect={models.runTarget.select}
+      selected={chatRunOnTarget(models.runTarget)}
+      startedInCloud={
+        models.runTarget.type === "choice"
+          ? models.runTarget.startedInCloud
+          : null
+      }
+    />
+  );
+
+/**
+ * Where a chat that offers no choice runs, for a member who can choose in
+ * others: said, since their last choice may be their computer.
+ */
+const CloudOnlyPlace = ({
+  activeOrganizationId,
+}: {
+  activeOrganizationId: string;
+}) => {
+  const t = useTranslations();
+  const runnersView = useRunOnRunners(activeOrganizationId);
+  // A failed read proves nothing about the member's computers, and where this
+  // chat runs is certain either way.
+  if (
+    runnersView.type !== "error" &&
+    (runnersView.type !== "items" || runnersView.items.status !== "enabled")
+  ) {
+    return null;
+  }
+  const place = t("chat.runOn.cloud");
+  return (
+    <span
+      className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs"
+      data-composer-chip="run-on"
+    >
+      <CloudIcon aria-hidden="true" className="size-3.5" />
+      <span className="sr-only">{t("chat.runOn.chipLabel", { place })}</span>
+      <span aria-hidden="true" className="@max-xl/composer-status:hidden">
+        {place}
+      </span>
+    </span>
+  );
+};
 
 type ChatRunOnChipProps = {
   activeOrganizationId: string;
   disabled: boolean;
-  selected: ChatRunTarget;
+  selected: ChatRunTarget | null;
   onSelect: (target: ChatRunTarget) => void;
   startedInCloud: ChatCloudStart | null;
 };
@@ -136,7 +208,8 @@ type ChatRunOnChipProps = {
  * folder's name when the chat works in one, and why the computer or folder
  * cannot take a turn now when it says so (offline, signed out, or stella
  * desktop opening). A new chat that started in the cloud although the
- * member last chose their computer says why in its name and tooltip. Its
+ * member last chose their computer says why in its name and tooltip. A place
+ * that could not be read (`null`) is said to be so, never guessed. Its
  * name for assistive technology says the place in full ("Runs on: Your
  * computer, Codex").
  */
@@ -152,9 +225,7 @@ const ChatRunOnChip = ({
   const cloudStartLabel = useCloudStartLabel();
   const desktop = useDesktopLaunch(activeOrganizationId);
   const [open, setOpen] = useState(false);
-  const runnersView = queryView(
-    useQuery(localRunnersOptions(activeOrganizationId)),
-  );
+  const runnersView = useRunOnRunners(activeOrganizationId, selected);
   const readiness =
     runnersView.type === "items" ? runnersView.items : undefined;
   const readFailed = runnersView.type === "error";
@@ -163,11 +234,19 @@ const ChatRunOnChip = ({
   if (
     !readFailed &&
     readiness?.status !== "enabled" &&
-    selected.kind !== "local"
+    selected?.kind !== "local"
   ) {
     return null;
   }
   const view = (() => {
+    if (selected === null) {
+      const unread = t("chat.runOn.checkFailed");
+      return {
+        label: unread,
+        name: unread,
+        icon: <CircleHelpIcon aria-hidden="true" className="size-3.5" />,
+      };
+    }
     if (selected.kind !== "local") {
       const place = t("chat.runOn.cloud");
       return {
@@ -228,7 +307,10 @@ const ChatRunOnChip = ({
       icon: <LaptopIcon aria-hidden="true" className="size-3.5" />,
     };
   })();
-  const name = t("chat.runOn.chipLabel", { place: view.name });
+  const name =
+    selected === null
+      ? view.name
+      : t("chat.runOn.chipLabel", { place: view.name });
 
   return (
     <Menu
@@ -283,7 +365,7 @@ export const ChatModelSelector = ({
 }: ChatModelSelectorProps) => {
   const anonymized = useChatAnonymized(models.threadRef);
   const selectedTarget = chatRunOnTarget(models.runTarget);
-  const approval = selectedTarget.kind === "local" && (
+  const approval = selectedTarget?.kind === "local" && (
     <LocalFolderApproval
       activeOrganizationId={models.activeOrganizationId}
       target={selectedTarget}
@@ -295,7 +377,7 @@ export const ChatModelSelector = ({
       <ModelChip
         key={JSON.stringify([
           getChatThreadKey(models.threadRef),
-          disabled || models.state === "loading",
+          disabled || models.state.type === "loading",
           anonymized,
         ])}
         anonymized={anonymized}
@@ -324,7 +406,7 @@ const ModelChip = ({
   const selectedTarget = chatRunOnTarget(models.runTarget);
   const localTrigger = useLocalModelTrigger(
     models.activeOrganizationId,
-    selectedTarget.kind === "local" ? selectedTarget : null,
+    selectedTarget?.kind === "local" ? selectedTarget : null,
   );
   // stella's models are read only for a thread that runs on them.
   const cloudTrigger = useCloudModelTrigger(
@@ -350,9 +432,9 @@ const ModelChip = ({
     return <ChatComposerChipsPending />;
   }
 
-  const modelChipDisabled = disabled || models.state === "loading";
+  const modelChipDisabled = disabled || models.state.type === "loading";
   let modelChipTooltip: string = trigger.label;
-  if (models.state === "loading") {
+  if (models.state.type === "loading") {
     modelChipTooltip = t("common.loading");
   } else if (disabled) {
     modelChipTooltip = t("chat.composer.waitForChat");

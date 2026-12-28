@@ -7,12 +7,17 @@ import {
   CREATE_DOCUMENT_TOOL_NAME,
 } from "./chat";
 import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "./chat-local-run-question";
-import { isMemberAnsweredPart, memberWaitsOf } from "./chat-member-wait";
+import {
+  isMemberAnsweredPart,
+  isTurnParkingPart,
+  memberWaitsOf,
+} from "./chat-member-wait";
 import { REQUEST_SECRET_TOOL_NAME } from "./chat-secret";
 import {
   CHAT_TURN_INTERACTION_TYPES,
   type ChatTurnInteractionType,
 } from "./chat-thread-state";
+import { engineApprovalId } from "./tests/engine-approval-id";
 
 const call = ({
   approved,
@@ -35,7 +40,13 @@ const call = ({
   metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: executor },
   ...(approved === undefined
     ? {}
-    : { approval: { id: "approval-1", needsApproval: true, approved } }),
+    : {
+        approval: {
+          id: engineApprovalId(`call-${name}-${state}`),
+          needsApproval: true,
+          approved,
+        },
+      }),
   ...(output === undefined ? {} : { output }),
 });
 
@@ -93,6 +104,15 @@ describe("what a turn waits on", () => {
       expect(isMemberAnsweredPart(part)).toBe(MEMBER_ANSWERS[type]);
     },
   );
+
+  test("a question of a run on the member's computer waits beside its turn, every other card parks it", () => {
+    expect(
+      CHAT_TURN_INTERACTION_TYPES.filter((type) => {
+        const part = WAITING_CALL[type];
+        return isMemberAnsweredPart(part) && !isTurnParkingPart(part);
+      }),
+    ).toEqual(["harness-question"]);
+  });
 
   test("a card that asks the member for input is theirs to answer", () => {
     const part = call({

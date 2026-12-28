@@ -301,9 +301,9 @@ export const PersonAvatar = ({
   return (
     <span
       aria-hidden
-      className="bg-muted text-muted-foreground flex size-4 shrink-0 items-center justify-center rounded-full text-[9px] uppercase"
+      className="bg-muted text-muted-foreground flex size-4 shrink-0 items-center justify-center rounded-full text-[9px]"
     >
-      {firstGrapheme(name)}
+      {firstGrapheme(name).toUpperCase()}
     </span>
   );
 };
@@ -734,8 +734,9 @@ export const NumericFieldText = ({
   return (
     <TruncatedText
       className={cn(
-        "text-start tabular-nums",
-        variant === "default" && "text-sm",
+        "tabular-nums",
+        // Figures in a column are compared digit under digit.
+        variant === "table" ? "block w-full text-end" : "text-start text-sm",
       )}
     >
       {children}

@@ -4,6 +4,7 @@ import type { Ref } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import type { AIActionKind } from "@stll/api-contract/organization-ai-availability";
 import { useMountEffect } from "@stll/ui/effects";
 
 import { ChatMentionProviders } from "@/components/chat-mention-providers";
@@ -21,7 +22,9 @@ import type { SafeId } from "@/lib/safe-id";
 
 /** What a member's decision reader asks of this chunk before it runs AI. */
 export type DecisionReaderAIGate = {
-  ensureAIAvailable: () => Promise<boolean>;
+  ensureAIAvailable: (
+    action: Extract<AIActionKind, "case-law.analysis" | "chat.send">,
+  ) => Promise<boolean>;
 };
 
 type AuthenticatedDecisionToolsProps = {
@@ -62,8 +65,20 @@ export const AuthenticatedDecisionTools = ({
  * the actions that run AI, so it is passed up as a handle rather than drawn.
  */
 const DecisionAIGateHandle = ({ ref }: { ref: Ref<DecisionReaderAIGate> }) => {
-  const { ensureAIAvailable } = useAIKeyGate();
-  useImperativeHandle(ref, () => ({ ensureAIAvailable }), [ensureAIAvailable]);
+  const { ensureAIAvailable: ensureAnalysis } =
+    useAIKeyGate("case-law.analysis");
+  // The reader's answers are chat turns to the server.
+  const { ensureAIAvailable: ensureAnswers } = useAIKeyGate("chat.send");
+  useImperativeHandle(
+    ref,
+    () => ({
+      ensureAIAvailable: async (action) =>
+        action === "case-law.analysis"
+          ? await ensureAnalysis()
+          : await ensureAnswers(),
+    }),
+    [ensureAnalysis, ensureAnswers],
+  );
   return null;
 };
 

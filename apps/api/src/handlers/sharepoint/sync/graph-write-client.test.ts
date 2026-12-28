@@ -1,19 +1,21 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, setSystemTime, test } from "bun:test";
 import fc from "fast-check";
-import * as v from "valibot";
 
 import {
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_ROOT_ITEM_ID,
   SHAREPOINT_WRITE_REFUSAL,
-  type SharepointWriteRefusalKind,
 } from "@stll/api-contract/sharepoint";
 import { assertProperty } from "@stll/property-testing";
 
+import { GraphAccessRefused } from "@/api/handlers/sharepoint/graph-client";
+import type { SharepointGraphError } from "@/api/handlers/sharepoint/graph-client";
 import {
+  ACCESS_REFUSED,
   createDriveItemWithContent,
   createRefusalError,
+  recordedRefusal,
   type SharepointCreateRefusal,
   type SharepointWriteRefusal,
   UPLOAD_COMMIT_WINDOW_MS,
@@ -23,21 +25,26 @@ import {
   type UploadFailure,
   writeRefusalError,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
-import type { HandlerErrorCode } from "@/api/lib/errors/tagged-errors";
-import { secretSchema } from "@/api/lib/secret-brands";
+import {
+  HandlerError,
+  type HandlerErrorCode,
+} from "@/api/lib/errors/tagged-errors";
 import {
   createFakeGraph,
   FAKE_GRAPH_REQUEST,
   type FakeFragmentFault,
   type FakeGraph,
 } from "@/api/tests/helpers/fake-graph";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import {
+  testGraphAccess,
+  withOutboundTestFetch,
+} from "@/api/tests/helpers/outbound-test-fetch";
 
 const DRIVE_ID = "b!lease-library";
 const ITEM_ID = "01LEASE";
 const ORIGINAL = { eTag: '"{01LEASE},1"', cTag: '"c:{01LEASE},1"' };
 const EDITED_ELSEWHERE = { eTag: '"{01LEASE},2"', cTag: '"c:{01LEASE},2"' };
-const accessToken = v.parse(secretSchema, "graph-write-token-a1");
+const graphAccess = testGraphAccess("graph-write-token-a1");
 
 /** A file of `length` bytes whose every fragment differs from the others. */
 const fileOf = (length: number) =>
@@ -56,20 +63,22 @@ const write = async (
   graph: FakeGraph,
   bytes: Uint8Array,
   fetch: typeof globalThis.fetch = graph.fetch,
+  signal: AbortSignal | null = null,
 ) =>
-  await withTestFetch(fetch, async () =>
+  await withOutboundTestFetch(fetch, async () =>
     uploadDriveItemContent({
-      accessToken,
+      graphAccess,
       driveId: DRIVE_ID,
       itemId: ITEM_ID,
       bytes,
       ifMatch: ORIGINAL.eTag,
+      signal,
     }),
   );
 
 const refusalOf = (
   result: Result<unknown, UploadFailure>,
-): SharepointWriteRefusalKind | "written" =>
+): SharepointWriteRefusal["kind"] | "written" =>
   Result.isError(result) ? result.error.refusal.kind : "written";
 
 const failureOf = (result: Result<unknown, UploadFailure>) =>
@@ -181,7 +190,7 @@ describe("writing a linked file to SharePoint", () => {
   });
 
   const SESSION_REFUSALS = [
-    { status: 401, kind: SHAREPOINT_WRITE_REFUSAL.reconnectRequired },
+    { status: 401, kind: ACCESS_REFUSED },
     { status: 403, kind: SHAREPOINT_WRITE_REFUSAL.accessDenied },
     { status: 404, kind: SHAREPOINT_WRITE_REFUSAL.remoteUnavailable },
     { status: 423, kind: SHAREPOINT_WRITE_REFUSAL.remoteLocked },
@@ -407,6 +416,65 @@ describe("writing a linked file to SharePoint", () => {
     expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(EDITED_ELSEWHERE.eTag);
   });
 
+  /** Stops the write as `fragment` is sent, before or after Graph takes it. */
+  const stoppedAt = async (
+    graph: FakeGraph,
+    { fragment, taken }: { fragment: number; taken: boolean },
+  ) => {
+    const stop = new AbortController();
+    let sent = 0;
+    const stopping: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        if (init?.method !== "PUT") {
+          return await graph.fetch(input, init);
+        }
+        sent += 1;
+        if (sent !== fragment) {
+          return await graph.fetch(input, init);
+        }
+        if (taken) {
+          await graph.fetch(input, init);
+        }
+        stop.abort();
+        stop.signal.throwIfAborted();
+        return panic("The aborted upload went on");
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+    return await write(
+      graph,
+      fileOf(2 * UPLOAD_FRAGMENT_BYTES),
+      stopping,
+      stop.signal,
+    );
+  };
+
+  test("a write stopped before its last fragment sends no more and leaves the file as it was", async () => {
+    const graph = driveWith();
+
+    const result = await stoppedAt(graph, { fragment: 1, taken: true });
+
+    expect(failureOf(result)).toBe(UPLOAD_FAILURE.refused);
+    expect(fragmentRanges(graph)).toHaveLength(1);
+    expect(cancels(graph)).toHaveLength(1);
+    expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(ORIGINAL.eTag);
+  });
+
+  test.each([true, false])(
+    "a write stopped at its last fragment is unconfirmed (landed: %p)",
+    async (taken) => {
+      const graph = driveWith();
+
+      const result = await stoppedAt(graph, { fragment: 2, taken });
+
+      expect(failureOf(result)).toBe(UPLOAD_FAILURE.unconfirmed);
+      expect(graph.writes()).toBe(taken ? 1 : 0);
+    },
+  );
+
   test("an upload URL off Microsoft's file hosts is refused, and nothing is sent to it", async () => {
     const graph = driveWith();
     graph.setUploadOrigin("https://uploads.lease-archive.example");
@@ -586,19 +654,20 @@ const create = async (
     fetch = graph.fetch,
   }: { parentItemId?: string; fetch?: typeof globalThis.fetch } = {},
 ) =>
-  await withTestFetch(fetch, async () =>
+  await withOutboundTestFetch(fetch, async () =>
     createDriveItemWithContent({
-      accessToken,
+      graphAccess,
       driveId: DRIVE_ID,
       parentItemId,
       fileName: FILE_NAME,
       bytes,
+      signal: null,
     }),
   );
 
 const createRefusalOf = (
   result: Result<unknown, UploadFailure<SharepointCreateRefusal>>,
-): SharepointWriteRefusalKind | "created" =>
+): SharepointCreateRefusal["kind"] | "created" =>
   Result.isError(result) ? result.error.refusal.kind : "created";
 
 describe("creating a new file in a SharePoint folder", () => {
@@ -771,8 +840,17 @@ describe("answering a refused write", () => {
       refusal: { kind: SHAREPOINT_WRITE_REFUSAL.quotaExceeded },
       code: SHAREPOINT_REFUSAL_CODE.quotaExceeded,
     },
-    [SHAREPOINT_WRITE_REFUSAL.reconnectRequired]: {
-      refusal: { kind: SHAREPOINT_WRITE_REFUSAL.reconnectRequired },
+    [ACCESS_REFUSED]: {
+      refusal: {
+        kind: ACCESS_REFUSED,
+        refused: new GraphAccessRefused(
+          new HandlerError({
+            status: 409,
+            code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+            message: "SharePoint connection must be reconnected",
+          }),
+        ),
+      },
       code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
     },
     [SHAREPOINT_WRITE_REFUSAL.throttled]: {
@@ -805,7 +883,7 @@ describe("answering a refused write", () => {
     },
     [SHAREPOINT_WRITE_REFUSAL.remoteLocked]: REFUSALS.remote_locked,
     [SHAREPOINT_WRITE_REFUSAL.quotaExceeded]: REFUSALS.quota_exceeded,
-    [SHAREPOINT_WRITE_REFUSAL.reconnectRequired]: REFUSALS.reconnect_required,
+    [ACCESS_REFUSED]: REFUSALS.access_refused,
     [SHAREPOINT_WRITE_REFUSAL.throttled]: REFUSALS.throttled,
     [SHAREPOINT_WRITE_REFUSAL.upstream]: REFUSALS.upstream,
   } satisfies Record<
@@ -813,9 +891,19 @@ describe("answering a refused write", () => {
     { refusal: SharepointCreateRefusal; code: HandlerErrorCode }
   >;
 
+  /** The handler error the call's owner answers with. */
+  const answerOf = (error: SharepointGraphError) =>
+    GraphAccessRefused.is(error) ? error.refusal : error;
+
+  test("a write that lost its access fails with that, for the call's owner to answer", () => {
+    const { refusal } = REFUSALS[ACCESS_REFUSED];
+    expect(writeRefusalError(refusal)).toBe(refusal.refused);
+    expect(createRefusalError(refusal)).toBe(refusal.refused);
+  });
+
   test("every refusal answers with its own code, and a refusal the member can act on names the step", () => {
     for (const { refusal, code } of Object.values(REFUSALS)) {
-      const error = writeRefusalError(refusal);
+      const error = answerOf(writeRefusalError(refusal));
       expect(error.code).toBe(code);
       if (
         refusal.kind === SHAREPOINT_WRITE_REFUSAL.remoteChanged ||
@@ -826,15 +914,14 @@ describe("answering a refused write", () => {
       }
     }
     for (const { refusal, code } of Object.values(CREATE_REFUSALS)) {
-      expect(createRefusalError(refusal).code).toBe(code);
+      expect(answerOf(createRefusalError(refusal)).code).toBe(code);
     }
-    const kinds: SharepointWriteRefusalKind[] = [
-      ...Object.values(SHAREPOINT_WRITE_REFUSAL),
-    ];
-    expect(
-      [
-        ...new Set([...Object.keys(REFUSALS), ...Object.keys(CREATE_REFUSALS)]),
-      ].toSorted(),
-    ).toEqual(kinds.toSorted());
+    const recorded = [
+      ...Object.values(REFUSALS),
+      ...Object.values(CREATE_REFUSALS),
+    ].map(({ refusal }) => recordedRefusal(refusal));
+    expect(new Set(recorded)).toEqual(
+      new Set(Object.values(SHAREPOINT_WRITE_REFUSAL)),
+    );
   });
 });

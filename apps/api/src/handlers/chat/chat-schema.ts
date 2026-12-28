@@ -43,6 +43,7 @@ import {
 import { chatConsultRequestSchema } from "@stll/api-contract/chat-consult";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import { createDocxEditSnapshotSchema } from "@stll/api-contract/chat-docx-suggestions";
+import { activeExternalFields } from "@stll/api-contract/chat-external";
 import {
   isApprovedClientCallAwaitingResult,
   memberWaitsOf,
@@ -50,6 +51,7 @@ import {
 import { chatUserMessageContentSchema } from "@stll/api-contract/chat-message-content";
 import { CHAT_RESUME_LIMITS } from "@stll/api-contract/chat-response-headers";
 import {
+  chatRunPlaceSchema,
   type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -85,9 +87,10 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import { validatePrivateReceipts } from "@/api/handlers/chat/chat-secret-validation";
 import { closeRefusedCall } from "@/api/handlers/chat/chat-turn-settlement";
-import { subagentChildTool } from "@/api/handlers/chat/tools/browse-web-agent-tools";
+import { subagentChildTool } from "@/api/handlers/chat/tools/chat-subagents";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
+import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { CHAT_TOOL_SCOPE } from "@/api/handlers/chat/tools/tool-scope";
 import type {
   ChatMention,
@@ -120,6 +123,7 @@ import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
+import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
 import { isRecord } from "@/api/lib/type-guards";
 
 export {
@@ -150,7 +154,7 @@ const rawAssistantContinuationMessageSchema = v.looseObject({
 const boundedText = (maxChars: number) =>
   v.pipe(v.string(), v.maxLength(maxChars));
 
-const userContextSchema = v.object({
+export const userContextSchema = v.object({
   userName: boundedText(256),
   // A BCP 47 tag and an IANA zone name.
   locale: boundedText(35),
@@ -227,15 +231,7 @@ export const activeLibraryEditionSchema = activeContextSchema({
   sectionId: v.exactOptional(resourceIdSchema("librarySection")),
 });
 
-export const activeExternalSchema = activeContextSchema({
-  connectorSlug: v.exactOptional(v.string()),
-  provider: v.exactOptional(v.string()),
-  snippet: v.exactOptional(v.string()),
-  sourceToolName: v.exactOptional(v.string()),
-  text: v.exactOptional(v.string()),
-  title: v.string(),
-  url: v.string(),
-});
+export const activeExternalSchema = activeContextSchema(activeExternalFields);
 
 // Accept version skew so chat can continue; the capability policy disables
 // browser tools and supplies recovery guidance. Unknown statuses stay invalid.
@@ -275,6 +271,9 @@ export const activeSkillSchema = activeContextSchema({
   // `draft` reads the skill's unpublished changes, for those who may edit it.
   state: v.exactOptional(v.picklist(SKILL_STATES)),
 });
+
+/** The matters a message may pin beside the chat's own. */
+export const CHAT_CONTEXT_MATTERS_MAX = 256;
 
 const agUiRunIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(256));
 const agUiResumeSchema = v.pipe(
@@ -317,10 +316,14 @@ const sendMessageCommonProperties = {
    * readonly read API. Non-empty narrows tool authorization so
    * requested matterRefs must be a subset of this set. The set is
    * persisted on the chat thread so subsequent turns reuse it
-   * without re-sending.
+   * without re-sending. A matter named twice is one matter.
    */
   contextMatterIds: v.exactOptional(
-    v.pipe(v.array(resourceIdSchema("workspace")), v.maxLength(256)),
+    v.pipe(
+      v.array(resourceIdSchema("workspace")),
+      v.maxLength(CHAT_CONTEXT_MATTERS_MAX),
+      v.transform((matterIds) => [...new Set(matterIds)]),
+    ),
   ),
   truncateAfterMessageId: v.exactOptional(resourceIdSchema("chatMessage")),
   /** The question an `answer-again` request answers, with its new answer. */
@@ -359,6 +362,12 @@ const sendMessageCommonProperties = {
    * take it.
    */
   runTarget: v.exactOptional(chatRunTargetSchema),
+  /**
+   * Where the client shows the chat runs. A chat that has a place of its own
+   * by now, and another one, refuses the message: nobody was shown where it
+   * would go. Absent, that is not checked.
+   */
+  shownPlace: v.exactOptional(chatRunPlaceSchema),
   /** One-shot multi-model consult; never persisted as the thread's sticky target. */
   consult: v.exactOptional(chatConsultRequestSchema),
   userContext: v.exactOptional(userContextSchema),
@@ -420,7 +429,9 @@ const nativeAssistantContinuationBodySchema = v.strictObject({
  * A send as the member queues it: a new user message with everything the send
  * carries except its thread, its run (minted when it is sent) and the
  * history changes a queued message never makes (edit, regenerate, answering
- * a question again).
+ * a question again). `shownPlace` says where the member saw that it goes: once
+ * its turn comes it runs there (`queuedTurnRunTarget`), and is not refused
+ * for a chat that moved since, as a send is.
  */
 export const queuedChatSendSchema = v.strictObject({
   ...v.omit(noResumeBodySchema, [
@@ -768,15 +779,19 @@ const CONTINUATION_TOOL_CALL_PROPERTY_DISPOSITION = {
   ContinuationToolCallProperty,
   "state-independent" | "state-specific"
 >;
-const TOOL_CALL_OUTPUT_VALIDATION = {
-  "awaiting-input": "schema",
+/** What a call's state says of it: `incomplete` while its input streams. */
+const TOOL_CALL_VALIDATION = {
+  "awaiting-input": "incomplete",
   "approval-requested": "schema",
   "approval-responded": "schema",
   complete: "schema",
   error: "error",
   "input-complete": "schema",
-  "input-streaming": "schema",
-} as const satisfies Record<ChatToolCallPart["state"], "error" | "schema">;
+  "input-streaming": "incomplete",
+} as const satisfies Record<
+  ChatToolCallPart["state"],
+  "error" | "incomplete" | "schema"
+>;
 const TOOL_RESULT_VALIDATION = {
   complete: "output",
   error: "error",
@@ -899,7 +914,7 @@ export const validateMessage = async ({
     });
     const { answeredInterrupts, clientAuthoredCallIds } = partsResult.value;
     const toolValidationResult = validateToolCallParts({
-      clientAuthoredCallIds,
+      judgedCallIds: clientAuthoredCallIds,
       message: candidateMessage,
       // A harness call reaches the API only from the computer that ran it: a
       // client may answer one the server stored, never write a new one.
@@ -1271,7 +1286,7 @@ const awaitedInterruptsOf = ({
     }
     awaitedInterrupts.push({
       interaction: awaited,
-      interruptId: `client_tool_${call.id}`,
+      interruptId: clientToolInterruptId(call.id),
     });
   }
   return { awaitedInterrupts, harnessQuestions };
@@ -1492,10 +1507,46 @@ const awaitedCallsReachable = ({
     (nestedAwaited.length === 0 &&
       awaitedInteractions.every(({ type }) => type !== "harness-question")));
 
+/** The id the SDK gives the interrupt a client tool's call waits on. */
+const clientToolInterruptId = (callId: string): string =>
+  `client_tool_${callId}`;
+
 const approvalResumePayloadSchema = v.strictObject({ approved: v.boolean() });
 const clientToolErrorPayloadSchema = v.strictObject({
   error: v.pipe(v.string(), v.minLength(1)),
 });
+
+const approvalAnswerSchema = toTanStackToolSchema(approvalResumePayloadSchema);
+const clientToolErrorSchema = toTanStackToolSchema(
+  clientToolErrorPayloadSchema,
+);
+
+/**
+ * The schema the answer `item` brings is read by, or `undefined` when none
+ * is: a decision for an approval; for a client tool's call the reason it
+ * failed, or the output of `tools`' tool of that name.
+ */
+export const interruptAnswerSchemaOf = ({
+  calls,
+  item: { interruptId, payload },
+  outputSchemaOf,
+}: {
+  calls: readonly ChatToolCallPart[];
+  item: { interruptId: string; payload?: unknown };
+  outputSchemaOf: (toolName: string) => ToolSchemaInput | undefined;
+}): ToolSchemaInput | undefined => {
+  for (const call of calls) {
+    if ("approval" in call && call.approval.id === interruptId) {
+      return approvalAnswerSchema;
+    }
+    if (clientToolInterruptId(call.id) === interruptId) {
+      return v.is(clientToolErrorPayloadSchema, payload)
+        ? clientToolErrorSchema
+        : outputSchemaOf(call.name);
+    }
+  }
+  return undefined;
+};
 
 /**
  * The calls a suspended sub-agent awaits, each moved by its answer. The page
@@ -1564,7 +1615,7 @@ const nestedAnsweredCall = ({
         return "approval" in call ? call.approval.id : null;
       case "ask-user":
       case "client-tool":
-        return `client_tool_${call.id}`;
+        return clientToolInterruptId(call.id);
       // A harness question never sits inside a sub-agent run.
       case "harness-question":
         return null;
@@ -1635,7 +1686,7 @@ const canonicalizeToolCall = (
       typeof argumentsText === "string"
         ? argumentsText
         : canonicalCall.arguments,
-    input,
+    ...(input === undefined ? {} : { input }),
   };
   if (!isChatPart(candidate) || candidate.type !== "tool-call") {
     panic("Canonical chat tool call violates the tool-call contract");
@@ -1668,7 +1719,7 @@ const canonicalToolCallBase = (
       typeof argumentsText === "string"
         ? argumentsText
         : canonicalCall.arguments,
-    input,
+    ...(input === undefined ? {} : { input }),
   };
 };
 
@@ -2090,8 +2141,13 @@ type ToolPartRefusal = {
 type CheckToolCallPartsOptions = {
   allowPartialInput?: boolean;
   allowDeferredServerInput?: boolean;
-  /** See `ValidatedIncomingChatParts`; `undefined` validates every call. */
-  clientAuthoredCallIds?: ReadonlySet<string> | undefined;
+  /**
+   * The calls to check; `undefined` checks every one. The rest are the
+   * server's own stored copies, valid against the tools of the run that
+   * wrote them, which this turn need not offer. Their owner is checked too:
+   * one message holds the calls of one executor.
+   */
+  judgedCallIds?: ReadonlySet<string> | undefined;
   message: ChatMessage;
   /** Whose calls the validated ones must be; see `ChatToolCallOwnership`. */
   ownership: ChatToolCallOwnership;
@@ -2101,7 +2157,7 @@ type CheckToolCallPartsOptions = {
 const checkToolCallParts = ({
   allowPartialInput = false,
   allowDeferredServerInput = false,
-  clientAuthoredCallIds,
+  judgedCallIds,
   message,
   ownership,
   tools,
@@ -2131,15 +2187,6 @@ const checkToolCallParts = ({
         });
       }
 
-      if (
-        clientAuthoredCallIds !== undefined &&
-        !clientAuthoredCallIds.has(part.id)
-      ) {
-        serverAuthoredCallIds.add(part.id);
-        parts.push(part);
-        continue;
-      }
-
       const owned = checkToolCallOwner({ ownership, part });
       if (Result.isError(owned)) {
         return Result.err({
@@ -2149,6 +2196,13 @@ const checkToolCallParts = ({
           error: owned.error,
         });
       }
+
+      if (judgedCallIds !== undefined && !judgedCallIds.has(part.id)) {
+        serverAuthoredCallIds.add(part.id);
+        parts.push(part);
+        continue;
+      }
+
       const toolCallResult =
         owned.value === "harness"
           ? Result.ok<ValidatedToolCallPart>({
@@ -2226,7 +2280,7 @@ type GeneratedToolCallParts = {
  * refuses the message.
  */
 export const settleGeneratedToolCallParts = (
-  options: Omit<CheckToolCallPartsOptions, "clientAuthoredCallIds">,
+  options: CheckToolCallPartsOptions,
 ): Result<GeneratedToolCallParts, HandlerError<400>> => {
   const refused: ToolPartRefusal[] = [];
   const closed = new Set<string>();
@@ -2316,7 +2370,8 @@ const validateToolCallPart = ({
   tools: ChatToolMap;
 }): Result<ValidatedToolCallPart, HandlerError<400>> => {
   const tool = registeredChatTool(tools, part.name);
-  if (TOOL_CALL_OUTPUT_VALIDATION[part.state] === "error") {
+  const validation = TOOL_CALL_VALIDATION[part.state];
+  if (validation === "error") {
     return validateErrorToolCallPart({ part, tool });
   }
   if (tool === undefined) {
@@ -2330,8 +2385,7 @@ const validateToolCallPart = ({
 
   // Calls queued behind approval reach SDK input validation only on resume.
   if (
-    (allowPartialInput &&
-      (part.state === "awaiting-input" || part.state === "input-streaming")) ||
+    (allowPartialInput && validation === "incomplete") ||
     (allowDeferredServerInput &&
       part.state === "input-complete" &&
       isServerChatToolCall(part) &&

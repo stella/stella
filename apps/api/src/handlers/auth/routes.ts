@@ -11,7 +11,7 @@ import { createAuthMetadataPreflightHeaders } from "@/api/handlers/auth/metadata
 import metadataHandler from "@/api/handlers/auth/read-authorization-server-metadata";
 import { mount, routes } from "@/api/http/route";
 import { status } from "@/api/http/status";
-import { getAuth } from "@/api/lib/auth";
+import { declaredOrganizationScope } from "@/api/lib/auth";
 import { configuredAppleSignIn } from "@/api/lib/auth/apple-sign-in-env";
 import {
   OAUTH_AUTHORIZATION_SERVER_DISCOVERY_PATH,
@@ -22,10 +22,6 @@ import { isReviewAccountConfigured } from "@/api/lib/auth/review-account";
 import { isTransactionalEmailConfigured } from "@/api/lib/email/email";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { defineEndpoint } from "@/api/lib/endpoints";
-import {
-  brandPersistedOrganizationId,
-  brandPersistedUserId,
-} from "@/api/lib/safe-id-boundaries";
 import {
   isSelfhostFirstUserRequired,
   isSelfhostLocalPasswordAuthEnabled,
@@ -128,27 +124,19 @@ const discoverSso = defineEndpoint.public(
  * received `sso_sign_in_required` can start SSO re-authentication in place.
  */
 
-export const readMemberOrganizationSsoProviders = defineEndpoint.public(
-  { effect: "unverified" },
-  async ({ request }) => {
-    const authSession = await getAuth().api.getSession({
-      headers: request.headers,
-    });
-    if (authSession === null) {
-      return status(401, {
-        code: "unauthorized",
-        message: "Authentication required",
-      });
-    }
-    const targetOrgId = authSession.session.activeOrganizationId;
-    if (typeof targetOrgId !== "string" || targetOrgId.length === 0) {
-      return { providers: [] };
-    }
-    const providers = await listOrgSsoProvidersForMember({
-      organizationId: brandPersistedOrganizationId(targetOrgId),
-      userId: brandPersistedUserId(authSession.user.id),
-    });
-    return { providers };
+export const readMemberOrganizationSsoProviders = defineEndpoint.session(
+  { effect: "unverified", sessionScope: "active-organization" },
+  async ({ sessionScope, user }) => {
+    const { organizationId } = declaredOrganizationScope(sessionScope);
+    return {
+      providers:
+        organizationId === null
+          ? []
+          : await listOrgSsoProvidersForMember({
+              organizationId,
+              userId: user.id,
+            }),
+    };
   },
 );
 

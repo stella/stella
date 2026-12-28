@@ -4,8 +4,11 @@ import { setImmediate as nextMacrotask } from "node:timers/promises";
 
 import {
   listenForSessionChange,
+  SESSION_CHANGE,
   signalSessionChange,
+  UNKNOWN_SESSION_CHANGE,
 } from "@/lib/account/session-signal";
+import type { HeardSessionChange } from "@/lib/account/session-signal";
 import { refreshAuthQueries } from "@/lib/auth-queries";
 
 const originalFetch = globalThis.fetch;
@@ -47,36 +50,73 @@ const otherTabInbox = () => {
 };
 
 describe("the note between tabs", () => {
-  test("another tab's note is heard", async () => {
-    let heard = 0;
-    const stop = listenForSessionChange(() => {
-      heard += 1;
+  test("another tab's note is heard, with what it says happened", async () => {
+    const heard: HeardSessionChange[] = [];
+    const stop = listenForSessionChange((change) => {
+      heard.push(change);
     });
     const otherTab = otherTabInbox();
 
-    otherTab.post({ type: "session-changed", sender: "other-tab", nonce: "1" });
+    for (const change of Object.values(SESSION_CHANGE)) {
+      otherTab.post({
+        type: "session-changed",
+        change,
+        sender: "other-tab",
+        nonce: change,
+      });
+    }
     await settle();
 
-    expect(heard).toBe(1);
+    expect(heard).toEqual(Object.values(SESSION_CHANGE));
     stop();
     otherTab.close();
   });
 
-  test("a tab's own notes and anything else on the channel are not", async () => {
+  test("a note this tab cannot read is heard as a change it does not know", async () => {
+    const heard: HeardSessionChange[] = [];
+    const stop = listenForSessionChange((change) => {
+      heard.push(change);
+    });
+    const otherTab = otherTabInbox();
+    const unreadable = [
+      { type: "session-changed", sender: "other-tab", nonce: "1" },
+      {
+        type: "session-changed",
+        change: "something-else",
+        sender: "other-tab",
+      },
+      { type: "something-else", change: SESSION_CHANGE.signedOut },
+      "something-else",
+      null,
+    ];
+
+    for (const note of unreadable) {
+      otherTab.post(note);
+    }
+    await settle();
+
+    expect(heard).toEqual(unreadable.map(() => UNKNOWN_SESSION_CHANGE));
+    stop();
+    otherTab.close();
+  });
+
+  test("a tab does not hear its own notes", async () => {
     let heard = 0;
     const stop = listenForSessionChange(() => {
       heard += 1;
     });
     const otherTab = otherTabInbox();
 
-    signalSessionChange();
-    otherTab.post({ type: "something-else", sender: "other-tab" });
+    signalSessionChange(SESSION_CHANGE.signedOut);
     await settle();
 
     expect(heard).toBe(0);
     // The other tab did get this tab's note.
     expect(otherTab.received).toContainEqual(
-      expect.objectContaining({ type: "session-changed" }),
+      expect.objectContaining({
+        type: "session-changed",
+        change: SESSION_CHANGE.signedOut,
+      }),
     );
     stop();
     otherTab.close();
@@ -109,32 +149,41 @@ describe("without channels", () => {
         },
       }),
     });
-    let heard = 0;
-    const stop = listenForSessionChange(() => {
-      heard += 1;
+    const heard: HeardSessionChange[] = [];
+    const stop = listenForSessionChange((change) => {
+      heard.push(change);
     });
 
-    signalSessionChange();
+    signalSessionChange(SESSION_CHANGE.updated);
     const ownNote = storage.get("stella.session-signal") ?? null;
     expect(ownNote).not.toBeNull();
-    events.dispatchEvent(
-      Object.assign(new Event("storage"), {
-        key: "stella.session-signal",
-        newValue: ownNote,
-      }),
-    );
-    events.dispatchEvent(
-      Object.assign(new Event("storage"), {
-        key: "stella.session-signal",
-        newValue: JSON.stringify({
-          type: "session-changed",
-          sender: "other-tab",
-          nonce: "2",
+    const otherTabNote = {
+      type: "session-changed",
+      change: SESSION_CHANGE.updated,
+      sender: "other-tab",
+      nonce: "2",
+    };
+    for (const newValue of [
+      ownNote,
+      JSON.stringify(otherTabNote),
+      JSON.stringify({ ...otherTabNote, change: undefined }),
+      "not a note",
+      // The entry was removed: nobody wrote a note.
+      null,
+    ]) {
+      events.dispatchEvent(
+        Object.assign(new Event("storage"), {
+          key: "stella.session-signal",
+          newValue,
         }),
-      }),
-    );
+      );
+    }
 
-    expect(heard).toBe(1);
+    expect(heard).toEqual([
+      SESSION_CHANGE.updated,
+      UNKNOWN_SESSION_CHANGE,
+      UNKNOWN_SESSION_CHANGE,
+    ]);
     stop();
     Object.assign(globalThis, {
       BroadcastChannel: channels,

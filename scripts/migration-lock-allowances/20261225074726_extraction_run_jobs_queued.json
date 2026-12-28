@@ -1,0 +1,3 @@
+{
+  "add-column": "The nullable, default-free jobs_queued_at column is a catalog addition without rewriting existing extraction_runs rows; lock acquisition is bounded by a 1s lock_timeout and the statement by a 5s statement_timeout."
+}

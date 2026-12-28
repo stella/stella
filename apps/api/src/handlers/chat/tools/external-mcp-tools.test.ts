@@ -232,7 +232,7 @@ describe("Stella MCP tool source", () => {
       );
       const partition = await partitionConnectorTools(turn, source);
       for (const lazy of [true, false]) {
-        const discovered = await partition.source?.tools({ lazy });
+        const discovered = await partition.connectors?.source.tools({ lazy });
         expect(partition.direct["native"]).toBe(turn["native"]);
         for (const item of discovered ?? []) {
           expect(item.description).toBe(`Tool ${item.name}`);

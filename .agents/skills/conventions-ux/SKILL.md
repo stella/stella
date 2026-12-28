@@ -10,11 +10,11 @@ Apply when building or modifying user-facing UI components.
 ## Brand & Visual Identity
 
 Keywords: **crystal-clear, subtle, detail-oriented, high-precision.**
-Visual inspiration: glass-like surfaces. Clean, translucent, precise.
+Clean, solid, precise surfaces; the fluted glass is the one brand material.
 
-Default palette: clean neutral grays on white. Accent palettes
-(Nord, Flexoki) available as user preferences; brand stays
-monochrome with the Stella symbol (`StellaMark` from
+Default palette: clean neutral grays on white, and the sky palette
+(`DESIGN.md`) for what has to be told apart; there are no other themes.
+The brand stays monochrome with the Stella symbol (`StellaMark` from
 `@stll/ui/stella-mark`). Never substitute a letter or a section-sign glyph
 for the symbol; static markup uses the official
 `apps/landing/public/brand/stella-symbol.svg` asset. An app's own
@@ -38,6 +38,12 @@ rather than raw colour values.
 
 ### Colour Discipline
 
+- **Only palette colours.** What tells things apart uses the sky palette, each
+  step for its own job; red, green and amber only ever mean failed, done and
+  careful. People choose from the palette too, with no
+  free colour field; the options of a list also offer red, amber and green,
+  which stella never assigns by itself.
+  [test: scripts/sky-palette.test.ts]
 - **One accent per surface.** A screen region gets at most one
   saturated accent; everything else is neutral or semantic status
   colours. Competing accents create visual noise. [review]
@@ -79,14 +85,19 @@ should recognise it without reading the name.
   Setup on the web is the reference for setup everywhere. Only window
   controls, permissions, menus, keyboard keys and touch follow the platform.
   [review]
-- **One thing, one picture.** What two screens show alike is one component,
+- **One thing, one picture, one name.** What two screens show alike is one
+  component,
   in `@stll/ui` when two surfaces need it. A matter is `MatterIcon`, a file
   `DocumentMark`, dictation `DictateIcon`, a recording `FileAudioIcon`, a
   live voice `DotScope`, the progress of a setup `StepProgress`, the brand's
-  background `FlutedGlass`. Search for the owner before drawing anything: a
+  background `FlutedGlass`. A setup screen is `SetupHeading`, `SetupFooter`
+  and a `SetupScene` on the `SetupStage`; a sign-in is a `SetupCover`.
+  Search for the owner before drawing anything: a
   coloured dot, a second wave or a new glyph in its place is a second
   language. A preview of stella is built from the parts stella is built from,
-  such as `SidebarPreviewFrame`. [review]
+  such as `SidebarPreviewFrame`. An entry carries the icon of what it opens:
+  Matters shows `MatterIcon`, not a document. A thing keeps its word too: the
+  list of sections is "Contents" in a decision, a statute and a book. [review]
 - **One glass on every surface.** `FlutedGlass` takes no artwork and no
   colour: a screen picks `calm` or `heavy`, and the dark theme shows the same
   blue rays. Where no component can draw it (a phone image, an
@@ -108,7 +119,8 @@ should recognise it without reading the name.
   add-in and never again. A screen that asks for nothing has no button; any
   press moves it on. No surface builds an opening of its own.
   [test: packages/ui/src/components/brand-opening.dom.test.tsx,
-  apps/desktop/tests/browser/onboarding-opening.playwright.spec.ts]
+  apps/desktop/tests/browser/onboarding-opening.playwright.spec.ts,
+  apps/outlook/e2e/opening.spec.ts]
 - **Prefer the real icon.** An app, a file type or a system setting is shown
   with the icon people already know, read from the operating system where it
   offers one (its permissions, its menu bar or taskbar). A glyph of ours is
@@ -122,25 +134,78 @@ first level they take in at a glance, and it is short.
 - **Decide what level one is, and make it the largest thing there.** It is
   the one or two facts the decision depends on: to sign a PDF, the file and
   the certificate. It stands about twice the size of the supporting text.
-  Facts of equal size mean nobody chose. What the person used last is
-  offered first, ready to confirm. [review]
+  Facts of equal size mean nobody chose. A large line tells something new: a
+  count, a sum, the next deadline. The time report leads with the recorded
+  hours; a question or the page's title again leads nowhere. What the person
+  used last is offered first, ready to confirm. [review]
 - **A setup screen says one thing:** a title of at most two lines, one short
   line that names the gain ("See your matters here"), then the control. How
   it works ("Sign-in opens in your browser") sits beside the control.
   [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
+- **The steps come first at every width; then the picture, then the
+  question.** On a narrow screen that is the order from top to bottom, and a
+  step's name keeps to one line. [test:
+  apps/web/e2e/specs/onboarding.spec.ts,
   apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **A title breaks where its sentence breaks:** after a comma, a colon or a
+  semicolon. A clause that fits on a line is never split. Never put a line
+  break in a text: `SetupHeading` and `SetupCover` set the lines. [test:
+  packages/ui/src/components/setup-heading.playwright.spec.ts]
+- **A title states a fact; only a control gives a command.** People using
+  stella know their profession. A title, a heading or a result says what is
+  there ("8 points from your playbook", "6 of 8 points differ from your
+  playbook"), never what they should do or when ("Check 8 points before you
+  sign", "6 points to settle"). Do not guess why someone opened a document,
+  and name the standard behind a judgement: their playbook, not stella's
+  opinion. A button is the person's own action, so it uses a verb ("Check
+  the document"). Setup titles that name a gain, the one line of an empty
+  page and an error's next step keep their verb. [review]
 - **One main action, always in the same place, and the largest button.** It
   is whatever comes next: "Sign in", then "Continue" once that is done.
   Never a greyed-out Continue beside the button that does the work, and
   never the same action twice. [test:
   apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
-  apps/desktop/tests/browser/static-dialog-fit.playwright.spec.ts]
+  apps/desktop/tests/browser/static-dialog-fit.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
+- **A bar of actions ends with the main button.** In a dialog, a setup step
+  or the bar under a panel, the main button stands last, at the end of the
+  row (the right in English), and quieter actions stand before it. The start
+  of the bar says where the person is: "1 of 6" with its arrows, or how far
+  a run has come. Back is an arrow at the start, as in a flow run; ‹ › stand
+  only beside a count. The bar's component sets the places, so no screen
+  orders them itself (`ReviewPage`, `DialogFooter`, `SetupFooter`). [test:
+  apps/web/src/components/inspector/review-page.dom.test.tsx]
+- **A setup step asks one thing.** Each choice is a title and one short
+  line; an answer that is not offered says why on that line. Controls show
+  only inside the choice that was made, and extras, such as a second key,
+  wait for Settings. Nothing is chosen for the person when choosing turns
+  something on. Until there is something to save, the one way on is "Skip";
+  then "Continue" takes its place. On a phone the steps name only the open
+  one. [test:
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
 - **Everything technical waits for a click.** Versions, addresses, issuers,
   dates and assurances ("encrypted", "nothing is uploaded") go under one
   closed "Details", or in small muted text at the edge, said once. A fact
   that changes the decision (an expired certificate, a cost, a wrong
   recipient, where speech is processed) moves up to level one when it
   applies. [review]
+- **A complete list is not a useful list to pick from.** Order it by what this
+  person will probably pick: what is chosen first, then a handful of likely
+  ones (countries: the neighbours of the firm's own; languages: the ones in
+  use, then English), and everything else only through search. A Czech firm
+  sees Slovakia, Poland, Germany and Austria, not Afghanistan and Åland
+  Islands. The alphabet is right when people look up a name they know in a
+  list of their own things (members, contacts). [test:
+  apps/web/src/i18n/likely-first.logic.test.ts,
+  apps/web/src/features/organization/components/jurisdiction-picker.dom.test.tsx]
+- **The same place has one name.** The breadcrumb, the menu entry and the page
+  title use the same word. [test:
+  apps/web/src/routes/_protected.settings/-components/settings-shell/settings-names.dom.test.tsx]
 
 ## Screens that feel finished
 
@@ -157,24 +222,32 @@ what looks cheaper, and fix that.
   menu bar shows the bar and its menu, not a document under them. A half
   with nothing to show gets what the person needs next (what is ready, the
   keys that start it), or the screen gets smaller. [test:
-  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
 - **Composed, not assembled.** A group reads as one thing: its name first,
   its current value as the quiet line under it (press it to change it), its
   one action at the end of the same row. Four signs that parts were only put
   in a box: a bordered field and a bordered button inside a bordered card
   (boxes in a box); a label that repeats the row or heading above it (an
-  echo); a button alone on its line with a hole beside it (an orphan); a
-  value cut off next to free space. Imagine the borders gone: if the parts no
+  echo); a line, step or button that floats, with no list, heading or edge it
+  belongs to (an orphan); a value cut off next to free space. Steps stand
+  together from the start edge. Imagine the borders gone: if the parts no
   longer hold together, the box was doing the design's job. Setup once showed
   a "Microphone" card under a row named Microphone, a cut-off device name and
   "Test microphone" on a line of its own; now the one row names the device
   and ends in "Test".
-  [test: apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+  [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
 - **One list, one kind of row.** Rows that stand together share their icon
   tile, text sizes and edges, whatever they hold; only what stands at the end
-  differs (keys, a button, a switch). Features on open rows above permissions
-  in a card read as two screens glued together. [test:
-  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+  differs (keys, a button, a switch); on a setup screen the row is `IconRow`.
+  Features on open rows above permissions in a card read as two screens glued
+  together. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts]
 - **The picture answers the choice.** Picking an option changes the picture
   at once, before saving finishes: names blur when they will not be
   recorded, messy speech becomes the clean sentence. A refused save puts it
@@ -198,13 +271,17 @@ what looks cheaper, and fix that.
   apps/desktop/tests/dictation-film.test.ts]
 - **Pieces on the brand glass are solid.** Text never sits on a see-through
   panel over it. [test:
-  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
 
 ## Every request says why
 
 - **Name the gain before the request.** A sign-in, a permission or a download
   says in one short line what the person gets: "To type what you say". [test:
-  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
 - **Say who decided.** A setting the organization controls is left out, or
   shown with its value, `LockIcon` and "Set by your organization". Never a
   dead control without a reason. [test:
@@ -226,8 +303,9 @@ states. Screens arrange them.
   other alignment. Keep exceptions shrinking through the design lint
   baseline. [test: packages/ui/src/components/table.test.tsx,
   scripts/design-lint-baseline.test.ts]
-- Measure field heights and column alignment at the shared component
-  in both reading directions. [test: apps/web/e2e/ui-playground/control-sizes.geometry.spec.ts,
+- Controls in one row share one height, set by `size`, and a new row is as
+  tall as the rows around it. Measure both, and column alignment, at the
+  shared component in both reading directions. [test: apps/web/e2e/ui-playground/control-sizes.geometry.spec.ts,
   apps/web/e2e/ui-playground/sortable-head.geometry.spec.ts]
 - Check movement on selection, overlay clearance and contrast on the
   surfaces a control can actually cover.
@@ -247,8 +325,14 @@ in doubt, simpler is better, or skip it.
 
 ## Icon Semantics
 
-- A skill or saved prompt is `SkillIcon` (the graduation cap) everywhere it
-  appears: menus, composer chip, sent message, landing. [review]
+- Skills as a kind (the Skills tab, a menu entry that opens them) are
+  `SkillIcon`, the graduation cap. One particular skill is drawn with
+  `SkillMark` from `@stll/ui/skill-mark` with its stored `icon` name everywhere it appears: list,
+  skill page, menus, composer chip, sent message. The names are the closed
+  set `SKILL_ICONS` in `@stll/ui/skill-icon`; the cap stands for
+  a skill nobody has picked one for. No uploads, emoji or colours, and
+  the set holds no icon that means a matter, a document or an AI action.
+  [review]
 - `AiActionIcon` (the magic wand) is for AI actions: rewrite, refine,
   redraft, search query refinement, prompt editing, AI rename. Do not
   use generic sparkles for this function, and never for a skill. [review]
@@ -287,21 +371,38 @@ through Folio gains one it does not have.
 ## Reduce Visual Noise
 
 Keep names and primary content readable before making room for counts,
-avatars or other metadata. Keep secondary information subtle. Reveal
-optional details on focus or hover with a short fade and provide a
-touch equivalent.
+avatars or other metadata. Keep secondary information subtle. More about
+words on the page waits behind a dotted underline (`DottedDetail`), as the
+label of AI text does: hover, a press and the keyboard open it.
+[test: packages/ui/src/components/dotted-detail.playwright.spec.ts]
 
 - **One mark for one state.** The selected item has its blue ring and no
   second tint under it; a window closes with the system's own controls, with
   no "x" of ours beside them. [review]
 
-**Start with the label alone.** Remove any sentence that repeats a heading,
-button or visible state. If someone still needs a fact to choose safely,
-put one short line beside the choice. Keep further explanation in
-on-demand help. Prefer a clear label over an unfamiliar icon that needs
-a tooltip to make sense.
+**Start with the label alone; say each fact once per page.** Remove any
+sentence that repeats a heading, button or visible state. An explanatory line
+is right only when a person needs that fact to choose safely: then put one
+short line beside the choice. Keep further explanation in on-demand help.
+Prefer a clear label over an unfamiliar icon that needs a tooltip to make
+sense. A name already in view, such as the matter someone works in, shows only
+where it differs: the side panel names a document's matter when it is another
+one. `agent:drive` lists words a page shows twice under "Worth a second
+look"; it is advice, you decide.
+[test: apps/web/e2e/unit/second-look.test.ts]
 
 ## Typography Polish
+
+Headings are `Heading` (`@stll/ui/heading`): one light `display` or `title`
+leads a screen, and `section`, `label` and `note` only name things.
+`heading-owner` rejects a heading styled by hand.
+
+No text is drawn in capitals: a small heading reads "Firm setup", never
+"FIRM SETUP". `no-css-capitals` rejects the `uppercase` class and
+`text-transform: uppercase`, and Stylelint rejects it in stylesheets. A code
+whose letters are capitals (EN, PDF) is written that way in its value, by the
+code that owns it.
+[test: scripts/stylelint.test.ts]
 
 The base stylesheet applies `-webkit-font-smoothing: antialiased` globally for
 crisper macOS text on light backgrounds. Numbers that change in place
@@ -328,6 +429,12 @@ backgrounds get a subtle `outline: 1px solid rgb(0 0 0 / 0.06)` edge.
   hand-written `onContextMenu` or `contextmenu` listener.
   [test: packages/ui/src/components/entity-actions.dom.test.tsx,
   packages/ui/src/lib/native-context-menu.dom.test.ts]
+- **Opening a panel never moves what is already on screen.** A sidebar's
+  rail and its open form draw the same entries in the same order and the same
+  places; opening it only adds the names beside the icons. The button that
+  opens it keeps to the panel's far edge and rides along with it. An entry
+  never changes its look or its order between the two.
+  [test: apps/web/e2e/specs/sidebar-keeps-its-place.spec.ts]
 - **Interruptible animations:** use CSS `transition` for
   interactive state changes (hover, press) so the browser can
   interrupt mid-animation. Reserve `@keyframes` for staged
@@ -412,6 +519,14 @@ error next to the field.
   start, its control at the end. The section title names the group and is
   never repeated in a row; a lone switch never gets its own card.
   [test: packages/ui/src/components/settings.dom.test.tsx]
+- **A setting of one country shows only where it applies**, or where a value
+  is saved: data boxes come with Czechia, and saved ones stay in sight without
+  it. [test:
+  apps/web/src/routes/_protected.settings/organization/-components/organization/data-boxes-card.dom.test.tsx]
+- **The likely choice comes first, not the alphabet.** The time zone field
+  offers this device's zone, then those of the practice's countries. Rare
+  entries, such as most countries and languages, appear only through search.
+  [test: apps/web/src/lib/time-zone-picker.logic.test.ts]
 - **Inventories of named things are grouped lists, not tables.**
   Connections, sessions, keys, integrations: use `@stll/ui/list`. A
   `ListGroup` has a header (title + `ListGroupCount` + one quiet line +
@@ -425,6 +540,13 @@ error next to the field.
   (`<TruncatedText lines={2}>` with `min-w-0` on the column), and collapse a
   long list into a count that opens a popover ("15 permissions"). The
   trailing actions stay on screen at every width. [review]
+- **A long list beside other content shows its first rows, then "Show 7
+  more".** `CappedItems` (`@stll/ui/capped-items`, in the web app
+  `@/components/capped-items`) owns the cap, the words and where focus goes; a
+  list that would hide a single row shows it. The opened list grows with the
+  page, never in a scroll box of its own, and "Show less" stands under its
+  last row. A page's own collection and a table page instead.
+  [test: packages/ui/src/components/capped-items.dom.test.tsx]
 - **Status is a dot plus a label** (`ListItemStatus` with a tone). The
   label carries the meaning; colour is never the only signal. [review]
 - **Anything people look up by name gets search.** Use
@@ -586,29 +708,10 @@ the default desktop size and again with `--viewport 390x844`, then a
 not the code: you wrote the code, so you read your intentions into it.
 A problem visible in a screenshot is real whatever the code says.
 
-Make each pass on its own:
+1. **The layout.** Run the seven passes in “Review the rendered interface”
+   in `.ai/shared/modules/frontend.md`.
 
-1. **One second.** Glance and look away. You should have seen one
-   thing: the content the screen exists for. "A page" means nothing
-   leads.
-2. **Squint.** Text blurs into grey bars. The screen should reduce to
-   a few masses of clearly different weight, not many equal ones.
-3. **Edges.** Count the distinct left (inline-start) edges of text
-   blocks. Two or three, reused, is composed; more means things were
-   placed one at a time.
-4. **Space.** Related things sit close, unrelated things far. Any
-   empty region is either deliberate or a hole beside a short column
-   or a removed element.
-5. **Accent.** Name where the accent appears. On the primary action
-   and perhaps one other thing it means "here"; in ten places it means
-   nothing. Try removing each badge, repeated label or decorative icon.
-   If the next action and its consequences stay clear, leave it out.
-6. **States.** Empty, loading, error, long content and many items:
-   each one shot, each one designed (see Empty States, Loading States).
-7. **Collisions.** Nothing overlaps text or a control, nothing is
-   clipped, nothing scrolls sideways, at either width or direction.
-
-8. **The newcomer.** Give the picture alone, without its route or the
+2. **The newcomer.** Give the picture alone, without its route or the
    code, to a reviewer who plays a senior partner: excellent at law, no
    interest in software. They answer four questions in their own words.
    What is this page? What is it worth to me? What do I click next?
@@ -664,10 +767,9 @@ ornament.
   committed UI. Use realistic legal-domain examples (matter
   names, party names, deadlines) or leave the slot empty with
   a proper empty state. [review]
-- **No AI copywriting clichés:** "Elevate", "Seamless",
-  "Unleash", "Revolutionize", "Supercharge". Write plain,
-  specific microcopy. [review]
-- **No generic copy shapes.** No "not just X, it's Y"; no "Get
+- **No stock copy.** Write plain, specific microcopy: no "Elevate",
+  "Seamless", "Unleash", "Revolutionize", "Supercharge"; no "not
+  just X, it's Y"; no "Get
   started" or "Learn more" labels (name what the button does); no
   exclamation marks in success messages; no "Oops!" errors (say what
   failed and what to do next); English headings and labels use

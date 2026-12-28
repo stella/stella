@@ -7,6 +7,7 @@ import { afterAll, afterEach, expect, jest, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { useFakeTimers } from "@stll/test-kit";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import type { TimeTimer } from "@/features/time-timers/timer.logic";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
@@ -27,7 +28,8 @@ const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { AuthenticatedUserProvider } =
@@ -229,6 +231,7 @@ test("a confirmed timer whose reply is lost still appears once on the open times
     source: "timer",
     timerStartedAt: null,
     returnComment: null,
+    updatedAt: null,
   } satisfies MyTimeEntriesPage["items"][number];
   serveNoTimers();
   const fallback = globalThis.fetch;
@@ -320,8 +323,7 @@ test("a confirmed timer whose reply is lost still appears once on the open times
     await act(async () => {
       fireEvent.click(confirm());
     });
-    await waitFor(() => expect(confirm().hasAttribute("disabled")).toBe(false));
-    fireEvent.click(confirm());
+    await pressWhenEnabled(() => confirm());
     await view.findByRole("alert");
     await waitFor(() => expect(entries()).toEqual([entry]));
     const prepare = {

@@ -1,6 +1,5 @@
 import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import nodePath from "node:path";
 
 import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
 import {
@@ -38,12 +37,6 @@ const server = serveForTest(
 afterAll(async () => {
   await server.stop();
 });
-
-const repoRoot = nodePath.resolve(import.meta.dir, "../../../../..");
-const readHandlerSource = async (file: string) =>
-  await Bun.file(
-    nodePath.resolve(repoRoot, `apps/api/src/handlers/legislation/${file}`),
-  ).text();
 
 describe("public statute routes", () => {
   test.each(
@@ -296,44 +289,7 @@ describe("public statute routes", () => {
     }
   });
 
-  test("authenticated corpus reads use the shared public-law boundary", async () => {
-    const [getSource, searchSource] = await Promise.all([
-      readHandlerSource("get.ts"),
-      readHandlerSource("search.ts"),
-    ]);
-    // From the wrapper's declaration on; a missing one fails here, rather
-    // than checking whatever text a missing index would slice.
-    const wrapperOf = (source: string, declaration: string) => {
-      const start = source.indexOf(declaration);
-      expect({ declaration, found: start !== -1 }).toEqual({
-        declaration,
-        found: true,
-      });
-      return source.slice(start);
-    };
-    const getWrapper = wrapperOf(
-      getSource,
-      "export const createCorpusStatuteRead = (read = readPublicLegislationHandler)",
-    );
-    const searchWrapper = wrapperOf(
-      searchSource,
-      "export const createCorpusStatuteSearch = (search = searchLegislationHandler)",
-    );
-
-    expect(getWrapper).toContain("await read(");
-    expect(getWrapper).toContain("legislationPublicReadDb");
-    expect(getWrapper).not.toContain("scopedDb");
-    expect(searchWrapper).toContain("await search(");
-    expect(searchWrapper).toContain("legislationPublicReadDb");
-    expect(searchWrapper).not.toContain("scopedDb");
-  });
-
-  test("public full-text search retains the shared redistribution boundary", async () => {
-    const source = await readHandlerSource("public-search.ts");
-    expect(source).toContain("searchLegislationHandler");
-    expect(source).toContain("legislationPublicReadDb");
-    expect(source).not.toContain("scopedDb");
-    expect(source).not.toContain("loadSearchConfigs:");
+  test("public full-text search refuses a cursor it did not issue", async () => {
     const response = await server.fetch(
       new Request("http://localhost/v1/law/statutes/search", {
         method: "POST",

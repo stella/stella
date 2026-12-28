@@ -416,6 +416,7 @@ test("sending the checked wording makes one proposal request and no draft edits"
           ]
         : [];
       return {
+        listed: [],
         pairs,
         redactedText: "",
         entityCount: pairs.length,

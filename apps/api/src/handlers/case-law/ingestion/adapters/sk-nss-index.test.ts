@@ -8,11 +8,16 @@ import {
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { NO_SK_OMITTED_LINES } from "@stll/case-law-parsers/sk-courts";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { skNssIndexImport } from "@/api/handlers/case-law/ingestion/adapters/sk-nss-index";
+import {
+  buildSkNssIndexDecision as uncheckedBuildSkNssIndexDecision,
+  skNssIndexImport,
+} from "@/api/handlers/case-law/ingestion/adapters/sk-nss-index";
 import { skNssSentencesImport } from "@/api/handlers/case-law/ingestion/adapters/sk-nss-sentences";
 import { checkSkDocument } from "@/api/handlers/case-law/ingestion/sk-document-check";
 import { publisherSummaryOf } from "@/api/lib/case-law/publisher-summary";
@@ -23,6 +28,8 @@ import {
   skNssIndexPdf,
   skNssIndexPdfPages,
 } from "@/api/tests/helpers/sk-nss-index-fixture";
+
+const buildSkNssIndexDecision = guardParser(uncheckedBuildSkNssIndexDecision);
 
 const SENTENCES = skNssIndexEntry().record.legalSentences.map(
   ({ text }) => text,
@@ -187,6 +194,33 @@ describe("court index decisions", () => {
         stored(decision, "ECLI:SK:NSSSR:2024:9600000001.2"),
       ),
     ).toMatchObject({ type: "rejected", rejection: "identity-mismatch" });
+  });
+
+  test("a file whose page does not settle its text is refused, new and stored", async () => {
+    const covered = new PdfFixture();
+    const page = covered.addPage();
+    page.drawText("WYROK", { x: 72, y: 700, size: 24 });
+    page.drawRectangle({ x: 70, y: 707, width: 120, height: 20, gray: 1 });
+    const bytes = covered.bytes();
+    const detail = "The drawing does not settle the text of page 1 (5 letters)";
+
+    const built = await buildSkNssIndexDecision(skNssIndexEntry(), bytes);
+    expect(Result.isError(built) ? built.error : undefined).toMatchObject({
+      reason: "rejected",
+      message: detail,
+    });
+
+    const decision = await builtSkNssIndexDecision();
+    const file =
+      decision.sourceRawObjects?.["document-pdf"] ?? panic("no stored file");
+    expect(
+      await skNssIndexImport.reparseStoredRaw(
+        stored({
+          ...decision,
+          sourceRawObjects: { "document-pdf": { ...file, bytes } },
+        }),
+      ),
+    ).toEqual({ type: "rejected", rejection: "unsettled-document", detail });
   });
 });
 

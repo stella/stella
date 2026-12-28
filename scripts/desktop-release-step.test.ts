@@ -287,6 +287,7 @@ test("a release build restores every local action and the scripts it runs", () =
 });
 
 test("the preserved release script imports only Node built-ins", () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a package import would work here; it fails only on a release runner, which has no packages
   const script = readFileSync(
     new URL("desktop-release-step.ts", import.meta.url),
     "utf-8",

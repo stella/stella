@@ -1,0 +1,7 @@
+# Attempting recorded work once its request has ended
+
+Generated from `scripts/ownership/owed-work-owner-attempt.ts`. See [Module ownership](../module-ownership.md).
+
+| Capability                                                                      | Owner                     | Enforcement                                                          | Summary                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------- | ------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `owed-work-owner-attempt` — Attempting recorded work once its request has ended | `apps/api/src/db/root.ts` | import `runOwnerOwedWork` from `@/api/db/root` (plus 1 allowed file) | The first attempt at work a write recorded starts after the commit, when the request's own connection scope is over, and may concern another member. It runs `runOwedWork` on the owner connection for exactly the recorded row, and callers receive its outcome, never a database handle. |

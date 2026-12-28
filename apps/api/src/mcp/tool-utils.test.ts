@@ -21,9 +21,9 @@ import {
   didYouMean,
   ensureActiveWorkspace,
   ensureWorkspaceAccess,
+  extractValibotIssues,
   isToolErrorResult,
   legalCitationLinkFields,
-  mapValibotIssues,
   notFoundResult,
   oauthScopeRecoveryHint,
   resolveWindowBounds,
@@ -37,6 +37,7 @@ import {
   untypedToolDataResult,
   validationErrorResult,
   windowTextByCursor,
+  wordToolValidationError,
 } from "@/api/mcp/tool-utils";
 import {
   defineMcpToolOutput,
@@ -675,21 +676,23 @@ describe("structuredErrorResult", () => {
   });
 });
 
-describe("mapValibotIssues", () => {
+describe("extractValibotIssues", () => {
   const schema = v.strictObject({
     matter_id: v.pipe(v.string(), v.minLength(LIMITS.mcpNonEmptyMin)),
     limit: v.optional(v.pipe(v.number(), v.integer())),
   });
 
-  test("maps a field issue to its dot-path", () => {
+  test("maps a field issue to its dot-path and reason without validator text", () => {
     const parsed = v.safeParse(schema, { matter_id: 123 });
     if (parsed.success) {
       throw new Error("expected a validation failure");
     }
 
-    const issues = mapValibotIssues(parsed.issues);
-    expect(issues.at(0)?.path).toBe("matter_id");
-    expect(typeof issues.at(0)?.message).toBe("string");
+    const issues = extractValibotIssues(parsed.issues);
+    expect(issues.at(0)).toEqual({
+      path: "matter_id",
+      reason: "wrong_type",
+    });
   });
 
   test("falls back to an empty path for a root issue", () => {
@@ -702,12 +705,12 @@ describe("mapValibotIssues", () => {
       throw new Error("expected a validation failure");
     }
 
-    expect(mapValibotIssues(parsed.issues).at(0)?.path).toBe("");
+    expect(extractValibotIssues(parsed.issues).at(0)?.path).toBe("");
   });
 });
 
 describe("validationErrorResult", () => {
-  test("emits a validation_error envelope with mapped issues", () => {
+  test("emits an unworded validation error that words from the served schema", () => {
     const schema = v.strictObject({
       name: v.pipe(v.string(), v.minLength(LIMITS.mcpNonEmptyMin)),
     });
@@ -716,17 +719,50 @@ describe("validationErrorResult", () => {
       throw new Error("expected a validation failure");
     }
 
-    const result = validationErrorResult(parsed.issues);
+    const unworded = validationErrorResult(parsed.issues);
+    expect(unworded.status).toBe("error");
+    expect(unworded.error.type).toBe("unworded_validation");
 
-    expect(result.status).toBe("error");
+    const worded = wordToolValidationError(unworded, {
+      type: "object",
+      properties: {
+        name: { type: "string", minLength: 1, description: "Display name" },
+      },
+      required: ["name"],
+    });
     const payload: {
-      error: { code: unknown; message: unknown; issues: unknown };
-    } = JSON.parse(errorText(result));
+      error: {
+        code: unknown;
+        message: unknown;
+        hint: unknown;
+        issues: unknown;
+      };
+    } = JSON.parse(errorText(worded));
     expect(payload.error.code).toBe("validation_error");
-    expect(payload.error.message).toBe(parsed.issues.at(0)?.message);
+    expect(payload.error.message).toBe("Missing: `name`.");
+    expect(payload.error.hint).toBe(
+      "`name`: Display name. Type: non-empty string.",
+    );
     expect(payload.error.issues).toEqual([
-      { path: "name", message: expect.any(String), reason: "missing" },
+      {
+        path: "name",
+        message: "Missing required argument `name`.",
+        reason: "missing",
+      },
     ]);
+  });
+
+  test("isToolErrorResult does not narrow an unworded validation result", () => {
+    const schema = v.strictObject({
+      name: v.pipe(v.string(), v.minLength(LIMITS.mcpNonEmptyMin)),
+    });
+    const parsed = v.safeParse(schema, {});
+    if (parsed.success) {
+      throw new Error("expected a validation failure");
+    }
+    const unworded = validationErrorResult(parsed.issues);
+    expect(isToolErrorResult(unworded)).toBe(false);
+    expect(isToolErrorResult(wordToolValidationError(unworded, {}))).toBe(true);
   });
 });
 

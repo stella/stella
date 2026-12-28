@@ -10,6 +10,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { AddCommentIcon } from "@stll/ui/icons";
 
 import { saveCommentEdit } from "@/components/legal-reader/annotations/comment-edit";
@@ -106,9 +107,9 @@ export const ClaimComments = ({
   return (
     <section className="space-y-2.5 border-t pt-3.5">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-muted-foreground text-xs font-bold tracking-wide uppercase">
+        <Heading level={3} tone="muted" variant="note">
           {t("folio.comments.visibility")}
-        </h3>
+        </Heading>
         {!composing && (
           <Button onClick={() => setComposing(true)} size="sm" variant="ghost">
             <AddCommentIcon />

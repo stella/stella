@@ -164,8 +164,8 @@ const BlueprintGallerySheetBody = ({
       const response = await submitIntent.run({
         operation: "skills.from-blueprint",
         body: { scope, blueprintId: id, ...bindingFields },
-        send: async (body) => {
-          const reply = await api.skills["from-blueprint"].post(body);
+        send: async (body, replay) => {
+          const reply = await api.skills["from-blueprint"].post(body, replay);
           unwrapApiResponse(reply);
           return reply;
         },

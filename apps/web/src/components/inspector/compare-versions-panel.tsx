@@ -9,6 +9,7 @@ import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review"
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { Field, FieldLabel } from "@stll/ui/field";
+import { Heading } from "@stll/ui/heading";
 import { Loader } from "@stll/ui/loader";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import {
@@ -36,6 +37,7 @@ import {
   type EntityVersion,
   entityVersionsKeys,
 } from "@/lib/workspaces/queries/entity-versions";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   getCurrentWorkspaceDocument,
   useWorkspaceViewParams,
@@ -108,15 +110,19 @@ const compareOutcomeOptions = ({
   CompareVersionsPanelProps,
   "entityId" | "workspaceId" | "filePropertyId"
 >) =>
-  queryOptions({
-    queryKey: [
-      "document-compare-outcome",
-      workspaceId,
-      entityId,
-      filePropertyId,
-    ] as const,
-    queryFn: async () => await Promise.resolve<CompareOutcome | null>(null),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        "document-compare-outcome",
+        workspaceId,
+        entityId,
+        filePropertyId,
+      ] as const,
+      queryFn: async () => await Promise.resolve<CompareOutcome | null>(null),
+    }),
+    // The panel's own last outcome, kept in this tab.
+    { type: "independent" },
+  );
 
 export const CompareVersionsPanel = ({
   currentFieldId,
@@ -406,9 +412,9 @@ export const CompareVersionsPanel = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
       <div className="space-y-1 pb-4">
-        <h2 className="text-sm font-semibold text-balance">
+        <Heading level={2} variant="label">
           {t("fileDetail.compareVersionsTitle")}
-        </h2>
+        </Heading>
         <p className="text-muted-foreground text-xs text-pretty">
           {t("fileDetail.compareVersionsDescription")}
         </p>
@@ -685,11 +691,11 @@ const CompareResultView = ({
         )}
       </div>
 
-      <h2 className="mt-4 text-sm font-semibold text-balance">
+      <Heading className="mt-4" level={2} variant="label">
         {outcome.type === "previewed"
           ? t("fileDetail.comparePreviewReady")
           : t("fileDetail.compareCreated")}
-      </h2>
+      </Heading>
       <p className="text-muted-foreground mt-1 text-xs text-pretty">
         {outcomeDescription}
       </p>
@@ -723,9 +729,9 @@ const CompareResultView = ({
 
       <div className="mt-4">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-medium">
+          <Heading level={3} variant="note">
             {t("fileDetail.compareChangeSummary")}
-          </h3>
+          </Heading>
           <span className="text-muted-foreground text-xs tabular-nums">
             {t("fileDetail.changesDetected", { count: result.changes.length })}
           </span>

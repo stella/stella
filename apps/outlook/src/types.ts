@@ -47,6 +47,11 @@ export type MailSnapshot = {
   bodyText: string;
   cc: MailAddress[];
   conversationId: string | null;
+  /** What a text written here becomes: an answer, or an email of its own.
+   *  A draft Outlook does not call a reply counts as an email. */
+  draftKind: "email" | "reply";
+  /** Subject and recipients in one text, to know a draft by. */
+  fieldsKey: string;
   from: MailAddress | null;
   internetMessageId: string | null;
   itemInstanceKey: string;
@@ -66,6 +71,7 @@ export type AttachmentDownloadResult =
     }
   | {
       attachmentId: string;
+      name: string;
       reason: string;
       type: "skipped";
     };
@@ -79,8 +85,11 @@ export type WorkspaceSummary = {
   reference: string | null;
 };
 
-export type DraftCheck = {
-  description: string;
-  title: string;
-  type: "info" | "risk" | "warning";
-};
+/** What to look at in a drafted text before sending it. */
+export type DraftCheck =
+  /** It names an attachment, and the message carries none. */
+  | { type: "attachment" }
+  /** The dates it names, as written. */
+  | { dates: string[]; type: "dates" }
+  /** Recipients outside the writer's own domain. */
+  | { emails: string[]; type: "external" };

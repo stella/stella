@@ -1,5 +1,5 @@
-// Size limit for a single chat context-file attachment. Shared between the
-// client (drag/drop + file-picker validation) and the server (attachment
+// Limits on chat context-file attachments. The size limit is shared between
+// the client (drag/drop + file-picker validation) and the server (attachment
 // validation) so the two ends can never drift apart.
 //
 // The megabytes value is the source; the server derives its limit messages
@@ -12,6 +12,9 @@ export const CHAT_CONTEXT_FILE_MAX_MEGABYTES = 10;
 /** Max chat context-file attachment size, in bytes. */
 export const CHAT_CONTEXT_FILE_MAX_BYTES =
   CHAT_CONTEXT_FILE_MAX_MEGABYTES * 1024 * 1024;
+
+/** The files one message may carry, in every composer. */
+export const CHAT_FILES_PER_MESSAGE = 5;
 
 /**
  * How much one assistant turn may do on its own between two messages from the

@@ -4,7 +4,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
-import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -42,7 +42,7 @@ const barrier = () => {
 const manualDeadline = () => {
   const scheduled = barrier();
   let fireDeadline = (): void => panic("deadline was never scheduled");
-  const scheduleTimeout: WithTimeoutScheduler = (callback) => {
+  const scheduleTimeout: ScheduleTimeout = (callback) => {
     fireDeadline = callback;
     scheduled.resolve();
     return () => {

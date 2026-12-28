@@ -4,6 +4,7 @@ import { openFilePicker } from "@stll/ui/file-picker";
 import { UploadIcon } from "@stll/ui/icons";
 
 import { EmptyScreen } from "@/components/empty-screen";
+import { DocumentsPreview } from "@/components/empty-screen-scenes";
 import { guideAnchor } from "@/features/guides/guide-anchor";
 import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
 import { SharepointFirstUseImportAction } from "@/features/sharepoint/sharepoint-first-use-import";
@@ -30,6 +31,7 @@ export const UploadDocumentsFirstUseScreen = ({
       }
       label={t("emptyDocuments.title")}
       icon={UploadIcon}
+      preview={<DocumentsPreview />}
       disabledReason={isPending ? t("files.uploading") : undefined}
       onClick={() =>
         openFilePicker({

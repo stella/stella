@@ -54,7 +54,6 @@ import { keptOrSetMetadataKeySql } from "@/api/lib/case-law/decision-key-scoped-
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
-  decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import {
   caseLawPayloadOwnerFromRow,
@@ -68,6 +67,8 @@ import {
 } from "@/api/lib/db/timestamp-cas";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { logger } from "@/api/lib/observability/logger";
+
+import { replayRawAvailable } from "./replay-input";
 
 /** The decision type the court gives the rulings a dissent is filed against. */
 const RULING_DECISION_TYPE = "nález";
@@ -127,6 +128,8 @@ export type CzUsJudgesBackfillReport = {
   unreadable: number;
   /** Rows whose card the court could not serve; a later run asks again. */
   deferred: number;
+  /** Rows refused because another decision already holds the adopted id. */
+  identityConflicts: number;
   requestsSpent: number;
 };
 
@@ -242,8 +245,7 @@ const backfillPageReader =
           and(
             eq(caseLawDecisions.sourceId, sourceId),
             // A withdrawn row is rebuilt only by its withdrawal's owner.
-            decisionTextShownSql(caseLawDecisions),
-            isNotNull(caseLawDecisions.sourceRawS3Key),
+            replayRawAvailable(),
             isNotNull(caseLawDecisions.sourceDocumentId),
             isNotNull(caseLawDecisions.sourceUrl),
             sql`${nalusRecordId} is not null`,
@@ -370,6 +372,7 @@ export const runCzUsJudgesBackfill = async ({
     cardAbsent: 0,
     unreadable: 0,
     deferred: 0,
+    identityConflicts: 0,
     requestsSpent: 0,
   };
 

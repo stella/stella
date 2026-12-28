@@ -9,16 +9,17 @@ import {
   CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE,
   type ChatLocalRunSteerRefusal,
 } from "@stll/api-contract/chat-run-target";
-import { CHAT_CONTEXT_FILE_MAX_BYTES } from "@stll/chat-limits";
+import {
+  CHAT_CONTEXT_FILE_MAX_BYTES,
+  CHAT_FILES_PER_MESSAGE,
+} from "@stll/chat-limits";
 
 import type { ApiError } from "@/state/api-request";
+import type { RequestFailure } from "@/state/chat-commands";
 import {
   type SharedChatRefusal,
   sharedChatRefusalOf,
 } from "@/state/chat-thread-shares";
-
-/** The files one message may carry, as the server and the web composer allow. */
-export const CHAT_FILES_PER_MESSAGE = 5;
 
 /** The largest file chat takes, as the server checks it. */
 export const CHAT_FILE_MAX_BYTES = CHAT_CONTEXT_FILE_MAX_BYTES;
@@ -303,12 +304,22 @@ export type SteerDraftRefusal = {
  * Why the server refused a message: a file it would not take, an anonymized
  * message to the agent on the member's computer, or anything else.
  */
-export type ServerSendRefusal =
+type NamedSendRefusal =
   | "failed"
   | "file-refused"
   | "file-not-anonymizable"
   | "local-run-not-anonymizable"
   | SharedChatRefusal;
+
+/** The server may have the message all the same; `refusal` is what it said to
+ *  the request it answered, if it answered one. */
+export type UnconfirmedSend = {
+  readonly type: "unconfirmed";
+  readonly refusal: NamedSendRefusal;
+};
+
+/** What a message comes to that failed before the server named its turn. */
+export type ServerSendRefusal = NamedSendRefusal | UnconfirmedSend;
 
 /**
  * Why a message was not sent: the server refused it, it could not answer the
@@ -339,7 +350,16 @@ export type DraftSendMode = "as-thread" | "as-written";
  * anonymization" is the way on.
  */
 export const asWrittenGetsPast = (refusal: SendRefusal | undefined): boolean =>
-  refusal === "local-run-not-anonymizable";
+  answeredRefusal(refusal) === "local-run-not-anonymizable";
+
+/** What the server said to the request it answered, which names the way on
+ *  also where an earlier attempt may have arrived. */
+export const answeredRefusal = (
+  refusal: SendRefusal | undefined,
+): Exclude<SendRefusal, UnconfirmedSend> | undefined =>
+  typeof refusal === "object" && refusal.type === "unconfirmed"
+    ? refusal.refusal
+    : refusal;
 
 /** Whether the draft is sent anonymized. */
 export const sendsAnonymized = ({
@@ -358,10 +378,22 @@ export const sendsAnonymized = ({
 export const steersDraft = (draft: ChatDraft): boolean =>
   draft.files.length === 0;
 
+/** What a message that failed comes to. Only one the server is known not to
+ *  have was refused; any other may have arrived. */
 export const sendRefusal = (
-  error: ApiError,
+  { error, undelivered }: RequestFailure,
   withFiles: boolean,
 ): ServerSendRefusal => {
+  const refusal = namedRefusal(error, withFiles);
+  return undelivered === "not_sent"
+    ? refusal
+    : { type: "unconfirmed", refusal };
+};
+
+const namedRefusal = (
+  error: ApiError,
+  withFiles: boolean,
+): NamedSendRefusal => {
   const shared = sharedChatRefusalOf(error);
   if (shared !== null) {
     return shared;

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Heading } from "@stll/ui/heading";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import {
   Table,
@@ -119,9 +120,9 @@ export const PendingInvitationsSection = ({
   ariaLabel?: string;
 }) => (
   <section aria-label={ariaLabel} className="flex flex-col gap-2">
-    <h2 className="text-muted-foreground px-1 text-xs font-medium tracking-wide uppercase">
+    <Heading className="mx-1" level={2} tone="muted" variant="note">
       {title} {badge}
-    </h2>
+    </Heading>
     {children}
   </section>
 );

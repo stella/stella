@@ -1,7 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { lookup, Resolver } from "node:dns/promises";
 import { request as requestHttp } from "node:http";
-import type { ClientRequest, IncomingMessage } from "node:http";
+import type { ClientRequest, RequestOptions } from "node:http";
 import { request as requestHttps } from "node:https";
 import { isIP } from "node:net";
 import type { LookupFunction, TcpSocketConnectOpts } from "node:net";
@@ -51,6 +51,31 @@ export type SafeOutboundAddress = {
 };
 
 const MAX_OUTBOUND_URL_LENGTH = 2048;
+const MAX_LONG_OUTBOUND_URL_LENGTH = 16 * 1024;
+
+/**
+ * How long a target's address may be. `long` is for a service whose signed
+ * links, page tokens or file names run past the usual length. Callers name
+ * one; the limits are fixed here.
+ */
+export const OUTBOUND_URL_LENGTH = {
+  usual: "usual",
+  long: "long",
+} as const;
+export type OutboundUrlLength =
+  (typeof OUTBOUND_URL_LENGTH)[keyof typeof OUTBOUND_URL_LENGTH];
+
+const maxUrlChars = (length: OutboundUrlLength): number => {
+  switch (length) {
+    case OUTBOUND_URL_LENGTH.usual:
+      return MAX_OUTBOUND_URL_LENGTH;
+    case OUTBOUND_URL_LENGTH.long:
+      return MAX_LONG_OUTBOUND_URL_LENGTH;
+    default:
+      length satisfies never;
+      return panic("Unhandled outbound URL length");
+  }
+};
 const DNS_RESOLVER_TIMEOUT_MS = 1000;
 
 /** Resolver acquisition stays at the outbound boundary; callers own total deadlines and cancellation. */
@@ -115,7 +140,7 @@ const attachRequestGuards = ({
   request: ClientRequest;
   signal: AbortSignal | undefined;
   timeoutMs: number;
-}): RequestGuards | null => {
+}): RequestGuards => {
   const timeout = setTimeout(() => {
     request.destroy(
       new SafeOutboundFetchError({ message: REQUEST_TIMED_OUT_MESSAGE }),
@@ -133,13 +158,6 @@ const attachRequestGuards = ({
     reject(cause);
   });
   request.on("close", cleanup);
-  if (signal?.aborted) {
-    const error = abortReasonToError(signal.reason);
-    clearTimeout(timeout);
-    request.destroy(error);
-    reject(error);
-    return null;
-  }
   signal?.addEventListener("abort", abort, { once: true });
   return {
     clearHeaderTimeout: () => {
@@ -149,7 +167,50 @@ const attachRequestGuards = ({
   };
 };
 
+const toOutboundFailure = (cause: unknown): SafeOutboundFetchError =>
+  SafeOutboundFetchError.is(cause)
+    ? cause
+    : new SafeOutboundFetchError({ message: "Outbound request failed", cause });
+
 type SafeOutboundRedirectMode = "error" | "manual";
+
+/**
+ * `not-modified` is for a conditional read: a 304 is one of its answers, and
+ * every other 3xx is refused as under `error`.
+ */
+export type SafeOutboundStreamRedirectMode =
+  SafeOutboundRedirectMode | "not-modified";
+
+const NOT_MODIFIED_STATUS = 304;
+
+/** Whether a caller that asked for `redirect` gets no answer at `status`. */
+export const isRefusedRedirect = (
+  status: number,
+  redirect: SafeOutboundStreamRedirectMode,
+): boolean => {
+  if (status < 300 || status >= 400) {
+    return false;
+  }
+  switch (redirect) {
+    case "error":
+      return true;
+    case "not-modified":
+      return status !== NOT_MODIFIED_STATUS;
+    case "manual":
+      return false;
+    default:
+      redirect satisfies never;
+      return panic("Unhandled redirect mode");
+  }
+};
+
+/** The statuses that name another address to ask. */
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
+  301, 302, 303, 307, 308,
+]);
+
+export const isRedirectStatus = (status: number): boolean =>
+  REDIRECT_STATUSES.has(status);
 
 // The caller vetted this whole set together. Keep it pinned while allowing
 // Happy Eyeballs to select a reachable family without another DNS lookup.
@@ -172,9 +233,15 @@ const createPinnedLookup =
     callback(null, primaryAddress.address, primaryAddress.family);
   };
 
-const AUTO_SELECT_FAMILY_OPTIONS = {
+/**
+ * A connection belongs to one request, as the address it is opened to does:
+ * the request opens it and closes it when it is done. No agent shares it.
+ */
+const OWN_CONNECTION_OPTIONS = {
+  agent: false,
   autoSelectFamily: true,
-} as const satisfies Pick<TcpSocketConnectOpts, "autoSelectFamily">;
+} as const satisfies Pick<RequestOptions, "agent"> &
+  Pick<TcpSocketConnectOpts, "autoSelectFamily">;
 
 /** Finite authentication metadata keeps a total deadline and a fixed 64 KiB cap. */
 export type BoundedMetadataTransferPolicy = {
@@ -276,6 +343,10 @@ const executeResolvedAddressRequest = async (
     );
   }
 
+  if (signal?.aborted === true) {
+    return Result.err(toOutboundFailure(abortReasonToError(signal.reason)));
+  }
+
   return await Result.tryPromise({
     try: async () =>
       await new Promise<SafeOutboundFetchResponse>((resolve, reject) => {
@@ -291,7 +362,7 @@ const executeResolvedAddressRequest = async (
         )(
           // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- this is the safe outbound boundary: the target was validated and its DNS answer pinned above
           {
-            ...AUTO_SELECT_FAMILY_OPTIONS,
+            ...OWN_CONNECTION_OPTIONS,
             headers: headersToObject(requestHeaders),
             hostname: url.hostname,
             lookup: createPinnedLookup({ addresses, primaryAddress }),
@@ -312,7 +383,7 @@ const executeResolvedAddressRequest = async (
               reject(cause);
             });
 
-            if (status >= 300 && status < 400 && redirect === "error") {
+            if (isRefusedRedirect(status, redirect)) {
               response.destroy(
                 new SafeOutboundFetchError({
                   message: "Redirects are not allowed",
@@ -347,22 +418,13 @@ const executeResolvedAddressRequest = async (
           },
         );
         guards = attachRequestGuards({ reject, request, signal, timeoutMs });
-        if (guards === null) {
-          return;
-        }
 
         if (bodyBytes) {
           request.write(bodyBytes);
         }
         request.end();
       }),
-    catch: (cause) =>
-      SafeOutboundFetchError.is(cause)
-        ? cause
-        : new SafeOutboundFetchError({
-            message: "Outbound request failed",
-            cause,
-          }),
+    catch: toOutboundFailure,
   });
 };
 
@@ -382,7 +444,7 @@ const executeResolvedAddressStreamRequest = async ({
   headers?: SafeOutboundHeaders | undefined;
   maxBytes: number;
   method?: string | undefined;
-  redirect?: SafeOutboundRedirectMode | undefined;
+  redirect?: SafeOutboundStreamRedirectMode | undefined;
   signal?: AbortSignal | undefined;
   timeoutMs: number;
   url: URL;
@@ -404,6 +466,10 @@ const executeResolvedAddressStreamRequest = async ({
     );
   }
 
+  if (signal?.aborted === true) {
+    return Result.err(toOutboundFailure(abortReasonToError(signal.reason)));
+  }
+
   return await Result.tryPromise({
     try: async () =>
       await new Promise<SafeOutboundFetchStreamResponse>((resolve, reject) => {
@@ -419,7 +485,7 @@ const executeResolvedAddressStreamRequest = async ({
         )(
           // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- this is the safe outbound boundary: the target was validated and its DNS answer pinned above
           {
-            ...AUTO_SELECT_FAMILY_OPTIONS,
+            ...OWN_CONNECTION_OPTIONS,
             headers: headersToObject(requestHeaders),
             hostname: url.hostname,
             lookup: createPinnedLookup({ addresses, primaryAddress }),
@@ -434,7 +500,7 @@ const executeResolvedAddressStreamRequest = async ({
             const status = response.statusCode ?? 0;
             const responseHeaders = headersFromIncoming(response.headers);
 
-            if (status >= 300 && status < 400 && redirect === "error") {
+            if (isRefusedRedirect(status, redirect)) {
               reject(
                 new SafeOutboundFetchError({
                   message: "Redirects are not allowed",
@@ -458,22 +524,13 @@ const executeResolvedAddressStreamRequest = async ({
           },
         );
         guards = attachRequestGuards({ reject, request, signal, timeoutMs });
-        if (guards === null) {
-          return;
-        }
 
         if (bodyBytes) {
           request.write(bodyBytes);
         }
         request.end();
       }),
-    catch: (cause) =>
-      SafeOutboundFetchError.is(cause)
-        ? cause
-        : new SafeOutboundFetchError({
-            message: "Outbound request failed",
-            cause,
-          }),
+    catch: toOutboundFailure,
   });
 };
 
@@ -536,7 +593,7 @@ const concatChunks = (
 
 // The parts of the response and its request that the body stream reads, so a
 // test can drive the stream with a stand-in response.
-type ResponseBodySource = Pick<IncomingMessage, typeof Symbol.asyncIterator> & {
+type ResponseBodySource = AsyncIterable<Uint8Array> & {
   destroy: (error?: Error) => unknown;
 };
 
@@ -591,6 +648,7 @@ export const responseBodyToReadableStream = ({
           message: RESPONSE_SIZE_LIMIT_MESSAGE,
         });
         response.destroy(error);
+        request.destroy();
         controller.error(error);
         return;
       }
@@ -640,9 +698,10 @@ type OutboundProtocolPolicy =
 const parseOutboundUrl = (
   rawUrl: string,
   protocolPolicy: OutboundProtocolPolicy,
+  urlLength: OutboundUrlLength = OUTBOUND_URL_LENGTH.usual,
 ): Result<URL, SafeOutboundFetchError> => {
   const trimmed = rawUrl.trim();
-  if (trimmed.length === 0 || trimmed.length > MAX_OUTBOUND_URL_LENGTH) {
+  if (trimmed.length === 0 || trimmed.length > maxUrlChars(urlLength)) {
     return Result.err(
       new SafeOutboundFetchError({ message: "URL is invalid" }),
     );
@@ -819,18 +878,20 @@ export const validateOutboundFetchTarget = async (
     resolveAddresses = resolveOutboundAddresses,
     signal,
     timeoutMs = 0,
+    urlLength,
   }: {
     network?: OutboundNetworkPolicy | undefined;
     protocolPolicy?: OutboundProtocolPolicy;
     resolveAddresses?: ResolveOutboundAddresses;
     signal?: AbortSignal | undefined;
     timeoutMs?: number;
+    urlLength?: OutboundUrlLength | undefined;
   } = {},
 ): Promise<Result<OutboundFetchTarget, SafeOutboundFetchError>> => {
   const operatorOrigin = parseOperatorOriginUrl(rawUrl.toString(), network);
   const parsed =
     operatorOrigin === undefined
-      ? parseOutboundUrl(rawUrl.toString(), protocolPolicy)
+      ? parseOutboundUrl(rawUrl.toString(), protocolPolicy, urlLength)
       : Result.ok(operatorOrigin);
   if (Result.isError(parsed)) {
     return Result.err(parsed.error);
@@ -955,9 +1016,10 @@ type OutboundStreamRequestOptions = {
   maxBytes: number;
   method?: string | undefined;
   network?: OutboundNetworkPolicy | undefined;
-  redirect?: SafeOutboundRedirectMode | undefined;
+  redirect?: SafeOutboundStreamRedirectMode | undefined;
   signal?: AbortSignal | undefined;
   url: string | URL;
+  urlLength?: OutboundUrlLength | undefined;
 } & (
   | { timeoutMs: number; timeout?: never }
   | { timeout: { type: "headers"; ms: number }; timeoutMs?: never }
@@ -974,6 +1036,7 @@ const executeOutboundStreamRequest = async ({
   timeout,
   timeoutMs: legacyTimeoutMs,
   url,
+  urlLength,
 }: OutboundStreamRequestOptions): Promise<
   Result<SafeOutboundFetchStreamResponse, SafeOutboundFetchError>
 > => {
@@ -983,6 +1046,7 @@ const executeOutboundStreamRequest = async ({
     network,
     signal,
     timeoutMs,
+    urlLength,
   });
   if (Result.isError(target)) {
     return Result.err(target.error);

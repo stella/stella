@@ -4,7 +4,7 @@ import { Script } from "node:vm";
 import * as v from "valibot";
 
 import { PILOT_ALWAYS, pilotFastJobs } from "./ci-pr-pilot-plan";
-import { renderResultInputs } from "./ci-result-inputs";
+import { readOutcomeScript, renderResultInputs } from "./ci-result-inputs";
 import { evaluate } from "./github-expression";
 import { heavyProofJobs } from "./main-heavy-plan";
 
@@ -649,7 +649,7 @@ test("pilot-fast aggregation requires its planned jobs and accepts deferred skip
   if (!aggregation?.run || !aggregation.env || !Array.isArray(result?.needs)) {
     throw new Error("Missing result aggregation contract");
   }
-  const run = aggregation.run;
+  const run = readOutcomeScript(aggregation.run);
   const selected = fastJobs(workflow);
   expect(selected).toContain("ci-plan");
   expect(selected).toContain("ci-result");

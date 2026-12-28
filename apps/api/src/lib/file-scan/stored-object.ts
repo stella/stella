@@ -105,6 +105,7 @@ type ReadStoredObjectInput = {
   /** Records that the row's bytes passed; later reads then skip the scan. */
   markScanned: (object: ScannedObject) => Promise<Result<void, SafeDbError>>;
   scan?: typeof scanUpload | undefined;
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -118,13 +119,19 @@ export const readStoredObject = async ({
   mimeType,
   markScanned,
   scan = scanUpload,
+  signal,
 }: ReadStoredObjectInput): Promise<
   Result<ScannedFile, FileScanRejectedError | FileScanFailedError>
 > => {
   switch (object.scanState) {
     case "scanned":
       return Result.ok(
-        await readStoredFile({ key: object.key, fileName, mimeType }),
+        await readStoredFile({
+          key: object.key,
+          fileName,
+          mimeType,
+          ...(signal === undefined ? {} : { signal }),
+        }),
       );
     case "unscanned": {
       // Stored files were uploads first, so none may exceed an upload's size.
@@ -133,7 +140,10 @@ export const readStoredObject = async ({
           bucket: envBase.S3_BUCKET,
           key: object.key,
           maxBytes: FILE_SIZE_LIMIT_BYTES.document,
-          signal: AbortSignal.timeout(UNSCANNED_READ_TIMEOUT_MS),
+          signal: AbortSignal.any([
+            AbortSignal.timeout(UNSCANNED_READ_TIMEOUT_MS),
+            ...(signal === undefined ? [] : [signal]),
+          ]),
         }),
         declaredMimeType: mimeType,
         fileName,

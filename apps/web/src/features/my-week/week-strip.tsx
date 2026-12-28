@@ -13,7 +13,10 @@ import {
   WeekStripLayout,
 } from "@/features/my-week/week-strip.pending";
 import { useFormatter } from "@/i18n/formatting-context";
-import { formatMinutes } from "@/lib/workspaces/format-duration";
+import {
+  formatMinutes,
+  formatMinutesCompact,
+} from "@/lib/workspaces/format-duration";
 
 type WeekStripProps = {
   week: Week;
@@ -21,6 +24,41 @@ type WeekStripProps = {
   totals: WeekTotals | undefined;
   pendingByDay: ReadonlyMap<string, number> | undefined;
   onSelectDate: (date: string) => void;
+};
+
+/** A day without time reads as a dash, so the days with time stand out. */
+const LoggedDuration = ({ minutes }: { minutes: number }) =>
+  minutes === 0 ? (
+    <span className="text-muted-foreground font-normal">
+      <span aria-hidden="true">–</span>
+      <span className="sr-only">{formatMinutes(minutes)}</span>
+    </span>
+  ) : (
+    <>
+      <span aria-hidden="true" className="sm:hidden">
+        {formatMinutesCompact(minutes)}
+      </span>
+      <span className="max-sm:sr-only">{formatMinutes(minutes)}</span>
+    </>
+  );
+
+/** A phone's column has room for a mark, not for the words. */
+const PendingSuggestions = ({ count }: { count: number }) => {
+  const t = useTranslations("timesheets.week");
+  return (
+    <span
+      className={cn(
+        "flex h-4 items-center justify-center",
+        count === 0 && "invisible",
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className="bg-foreground size-1 rounded-full sm:hidden"
+      />
+      <span className="max-sm:sr-only">{t("pendingCount", { count })}</span>
+    </span>
+  );
 };
 
 /** Monday to Sunday, each with its logged total; choosing one opens that day. */
@@ -54,16 +92,14 @@ export const WeekStrip = ({
                   totals === undefined ? (
                     <FaceLabelPending className="w-8" />
                   ) : (
-                    formatMinutes(totals.byDay.get(date) ?? 0)
+                    <LoggedDuration minutes={totals.byDay.get(date) ?? 0} />
                   )
                 }
                 pendingLabel={
                   pendingByDay === undefined ? (
                     <FaceLabelPending className="w-12" />
                   ) : (
-                    <span className={cn(pending === 0 && "invisible")}>
-                      {t("pendingCount", { count: pending })}
-                    </span>
+                    <PendingSuggestions count={pending} />
                   )
                 }
               />

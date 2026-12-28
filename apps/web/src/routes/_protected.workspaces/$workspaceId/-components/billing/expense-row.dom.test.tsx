@@ -1,7 +1,7 @@
 import type * as React from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -12,16 +12,18 @@ GlobalRegistrator.register({
 const testing = await import("@testing-library/react");
 const query = await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
+const { stellaToast } = await import("@stll/ui/toast");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { useDeleteExpense } =
   await import("@/lib/workspaces/mutations/expenses");
 const { ExpenseRow } = await import("./expense-row");
 
 const VIEWER = "viewer-1";
 const WORKSPACE = "00000000-0000-7000-8000-00000000f002";
+const SEEN_AT = "2026-10-08T10:00:00.000Z";
 const originalFetch = globalThis.fetch;
 
 afterEach(async () => {
@@ -48,11 +50,11 @@ const Row = ({ expense }: Pick<RowProps, "expense">) => {
   return (
     <ExpenseRow
       expense={expense}
-      matterName="Lease"
-      onDelete={async (id) =>
-        await deleteExpense.mutateAsync({ workspaceId: WORKSPACE, id })
+      onDelete={async (seen) =>
+        await deleteExpense.mutateAsync({ workspaceId: WORKSPACE, seen })
       }
       onEdit={() => undefined}
+      workItem="Harbour dispute"
     />
   );
 };
@@ -75,16 +77,15 @@ const mountRow = async ({ role, recordedBy, status }: RowState) => {
       <Row
         expense={{
           id: "expense-1",
-          dateIncurred: "2026-10-08",
           amount: 4500,
           currency: "CZK",
           category: "filing_fee",
           description: "Court fee",
           billable: true,
-          markup: 0,
           status,
           userId: recordedBy,
           userName: null,
+          updatedAt: SEEN_AT,
         }}
       />
     ),
@@ -107,11 +108,24 @@ const mountRow = async ({ role, recordedBy, status }: RowState) => {
   await testing.screen.findByText("Court fee");
 };
 
+const openMenu = async () => {
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Actions: Court fee" }),
+    );
+  });
+  return await testing.screen.findByRole("menu");
+};
+
 const offeredActions = async (state: RowState) => {
   await mountRow(state);
-  return testing.screen
-    .queryAllByRole("button")
-    .map((button) => button.getAttribute("aria-label"));
+  if (testing.screen.queryByRole("button") === null) {
+    return [];
+  }
+  return testing
+    .within(await openMenu())
+    .getAllByRole("menuitem")
+    .map((item) => item.textContent);
 };
 
 const { edit } = messages.common;
@@ -164,9 +178,10 @@ describe("the actions an expense row offers", () => {
 const { act, fireEvent, screen, waitFor, within } = testing;
 
 const openConfirmation = async () => {
+  const menu = within(await openMenu());
   await act(async () => {
     fireEvent.click(
-      screen.getByRole("button", {
+      menu.getByRole("menuitem", {
         name: messages.billing.expenses.deleteExpense,
       }),
     );
@@ -226,4 +241,50 @@ test("an expense is deleted once, after its confirmation, and a refusal stays vi
     expect(screen.queryByRole("alertdialog") === null).toBe(true),
   );
   expect(deletes).toHaveLength(2);
+});
+
+test("a draft that changed since is not deleted, and the question about it closes", async () => {
+  const deletes: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method !== "DELETE") {
+        return Response.json(null);
+      }
+      deletes.push(await request.json());
+      return Response.json(
+        { code: "version_conflict", message: "Changed" },
+        { status: 409 },
+      );
+    },
+    { preconnect: () => undefined },
+  );
+  await mountRow({ role: "member", recordedBy: VIEWER, status: "draft" });
+  const dialog = await openConfirmation();
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: remove }));
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog") === null).toBe(true),
+    );
+    expect(deletes).toEqual([
+      { id: "expense-1", expectedUpdatedAt: SEEN_AT, expectedStatus: "draft" },
+    ]);
+    expect(toasts.mock.calls).toMatchObject([
+      [{ title: messages.billing.quickEntry.changed }],
+    ]);
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("a row names its work item, and its state only once it is no draft", async () => {
+  await mountRow({ role: "member", recordedBy: VIEWER, status: "draft" });
+  expect(screen.getByText("Harbour dispute")).toBeTruthy();
+  expect(screen.queryByText(messages.billing.statuses.draft)).toBeNull();
+  testing.cleanup();
+  await mountRow({ role: "member", recordedBy: VIEWER, status: "approved" });
+  expect(screen.getByText(messages.billing.statuses.approved)).toBeTruthy();
 });

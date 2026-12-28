@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Získá přístup",
-    "accessReadSearch": "Přístup pro čtení a vyhledávání",
     "approve": "Schválit",
     "codeLabel": "Zadejte kód zobrazený vaším agentem",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Čtení a vyhledávání",
     "connectedDescription": "Pokračujte ve svém agentovi.",
     "connectedTitle": "Váš agent je připojen",
-    "description": "Agent s umělou inteligencí žádá o přístup do vašeho pracovního prostoru stella vaším jménem. Schvalte pouze tehdy, pokud jste to zahájili vy.",
+    "description": "stella nezná název této aplikace. Schvalte jen kód, který jste si vyžádali sami.",
     "error": "Něco se pokazilo. Zkuste to prosím znovu.",
     "errorExpired": "Platnost tohoto požadavku vypršela. Spusťte připojení znovu ze svého agenta.",
     "errorInvalid": "Tento kód nevypadá správně. Zkontrolujte jej a zkuste to znovu.",
@@ -53,7 +51,8 @@
     "rewriting": "Text se přeformulovává…"
   },
   "aiDisclosure": {
-    "caseLaw": "AI shrnutí, poznámky a analýzy soudních rozhodnutí vytváří stella. Soudy je neschvalují a nejde o vlastní úvahy soudů; slouží jako pomůcka pro právníky a rozhodujícím zdrojem zůstává text rozhodnutí."
+    "caseLaw": "AI shrnutí, poznámky a analýzy soudních rozhodnutí vytváří stella. Soudy je neschvalují a nejde o vlastní úvahy soudů; slouží jako pomůcka pro právníky a rozhodujícím zdrojem zůstává text rozhodnutí.",
+    "title": "Vytvořila AI"
   },
   "capabilityActions": {
     "aiMissing": "AI není nakonfigurována.",
@@ -277,6 +276,14 @@
     "chatAbout": "Vložit do AI chatu",
     "choosePromptImprovementStrategy": "Možnosti vylepšení zadání",
     "commandsSection": "Příkazy",
+    "comments": {
+      "cannotOpenYet": "{names}: zatím bez přístupu k tomuto chatu.",
+      "earlierVersion": "Komentáře ke starší verzi odpovědi",
+      "notSharedYet": "Zatím nesdíleno",
+      "onlyPeople": "Váš komentář si může přečíst každý, kdo má přístup k tomuto chatu. AI ho neposíláme.",
+      "shareAndComment": "Sdílet ke čtení a okomentovat",
+      "shareExplained": "Sdílením se zpřístupní celý chat, i pozdější zprávy. AI tu pak přestane používat vaši osobní paměť a konektory."
+    },
     "composer": {
       "waitForChat": "Počkejte, až bude možné zprávu odeslat."
     },
@@ -398,6 +405,8 @@
     "dictationDenied": "Diktování potřebuje mikrofon. Povolte ho pro tento web v prohlížeči.",
     "dictationFailed": "Nahrávku se nepodařilo přepsat. Zkuste to znovu.",
     "dictationFinish": "Dokončit diktování",
+    "dictationMicrophoneEnded": "Mikrofon přestal fungovat. Dosavadní nahrávka se přepisuje.",
+    "dictationMicrophoneMuted": "Mikrofon je ztlumený. Zapněte ho, abyste mohli dál diktovat.",
     "dictationNoMicrophone": "Nebyl nalezen žádný mikrofon. Připojte mikrofon a zkuste to znovu.",
     "dictationSilent": "Nebyla zachycena žádná řeč.",
     "dictationTranscribing": "Přepisuji…",
@@ -428,6 +437,12 @@
     "extractingContent": "Extrahování obsahu…",
     "fileThreadRebound": "Chat k tomuto souboru už byl zahájen v jiné relaci. Vaše zpráva zůstala zachována; odešlete ji znovu.",
     "fileTooLarge": "Soubor překračuje limit {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {# soubor nebyl přidán} few {# soubory nebyly přidány} many {# souboru nebylo přidáno} other {# souborů nebylo přidáno}}",
+      "tooLarge": "Soubor může mít nejvýše {maxSize}.",
+      "tooMany": "K jedné zprávě lze přiložit nejvýše {count} souborů.",
+      "unreadable": "Tento typ souboru stella neumí přečíst."
+    },
     "focusSuggestion": "Zaměřit návrh: {topic}",
     "folioCitationFallback": "str. {n}",
     "forkFromHere": "Vytvořit odsud nový chat",
@@ -450,8 +465,7 @@
         "powerpoint": "Prezentace",
         "text": "Textový soubor",
         "word": "Dokument Word"
-      },
-      "showLess": "Zobrazit méně"
+      }
     },
     "generatedView": "Vygenerovaný přehled",
     "generatedViewDrill": "Vyhledej rozhodnutí s filtrem soudu {court} a rokem {year}.",
@@ -461,7 +475,8 @@
     "history": {
       "matterUnavailable": "Tento spis není dostupný",
       "older": "Starší",
-      "previous7Days": "Předchozích 7 dní"
+      "previous7Days": "Předchozích 7 dní",
+      "search": "Hledat v chatech"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -537,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {a # další soubor} few {a # další soubory} many {a # dalšího souboru} other {a # dalších souborů}}",
       "approvalPaths": "Soubory a složky",
       "approvalScopeUnknown": "Není známo, kterých souborů se akce dotkne ani co dalšího povolí.",
+      "backgroundStopFailed": "{count, plural, one {# úlohu na pozadí se nepodařilo zastavit} few {# úlohy na pozadí se nepodařilo zastavit} many {# úlohy na pozadí se nepodařilo zastavit} other {# úloh na pozadí se nepodařilo zastavit}}",
+      "backgroundStopUndelivered": "Váš počítač se odpojil dřív, než zastavení potvrdil. {count, plural, one {Na pozadí tam možná stále běží # úloha.} few {Na pozadí tam možná stále běží # úlohy.} many {Na pozadí tam možná stále běží # úlohy.} other {Na pozadí tam možná stále běží # úloh.}}",
+      "backgroundStopping": "{count, plural, one {Zastavuji # úlohu na pozadí…} few {Zastavuji # úlohy na pozadí…} many {Zastavuji # úlohy na pozadí…} other {Zastavuji # úloh na pozadí…}}",
       "backgroundTasks": "{count, plural, one {Na pozadí běží # úloha} few {Na pozadí běží # úlohy} many {Na pozadí běží # úlohy} other {Na pozadí běží # úloh}}",
       "desktopSettingsSteps": "V aplikaci stella desktop ve svém počítači otevřete Nastavení › Obecné › Předplatné AI.",
+      "errorAccessEnded": "Váš přístup ke spisu v tomto chatu nebo k agentům na vašem počítači skončil, takže agent skončil. Pokud ho stále potřebujete, obraťte se na správce.",
       "errorActionsUnchecked": "Programovací agent ve vašem počítači nemohl některé své kroky zkontrolovat, takže neproběhly. Vyberte jinou možnost v nabídce Oprávnění, aby se vás na ně zeptal, a pošlete to znovu.",
       "errorFailed": "Agent ve vašem počítači tuto odpověď ukončil bez udání důvodu. Zkuste to znovu.",
       "errorFolderUnavailable": "Složka propojená s tímto chatem není ve vašem počítači dostupná. Zkontrolujte ji v aplikaci stella desktop a pak to odešlete znovu.",
@@ -551,7 +570,9 @@
       "errorRelinked": "stella desktop byl ve vašem počítači znovu propojen, takže se tato odpověď zastavila. Odešlete ji znovu.",
       "errorRestoring": "Váš počítač ještě vrací změny souborů. Odešlete to znovu za chvíli.",
       "errorToolsUnavailable": "Programovací agent ve vašem počítači se nemohl připojit k nástrojům aplikace stella, takže tato odpověď neproběhla. Ověřte, že se váš počítač může připojit k aplikaci stella, a zkuste to znovu.",
+      "errorTurnedOff": "Volba „Agenti na vašem počítači“ byla vypnuta, takže agent skončil. Zapněte ji v Nastavení a zkuste to znovu.",
       "errorUnavailable": "Váš počítač přestal tuto odpověď zpracovávat. Ověřte, že je stella desktop spuštěný a připojený, a zkuste to znovu.",
+      "errorUnlinked": "Váš počítač byl odpojen od aplikace stella, takže agent na něm skončil. Znovu ho připojte v aplikaci stella desktop a zkuste to znovu.",
       "filesNotShared": "Soubory, které se nepodařilo sdílet, zůstávají ve vašem počítači: {fileNames}",
       "folderApprovalDescription": "Povolte agentovi {harness} pracovat ve složce „{folder}“ ve vašem počítači. Může v ní číst, měnit a mazat soubory a přiložené soubory se do ní kopírují.",
       "folderApprove": "Povolit ve složce {folder}",
@@ -577,6 +598,7 @@
         "retrying": "Model neodpovídá. Programovací agent ve vašem počítači to zkouší znovu.",
         "retryingAttempt": "Model neodpovídá. Programovací agent ve vašem počítači to zkouší znovu ({attempt, number}. pokus z {maxAttempts, number}).",
         "signInEnding": "Programovací agent ve vašem počítači bude mezi {from} a {until} vyžadovat nové přihlášení. Přihlaste se přes aplikaci stella desktop ještě předtím.",
+        "silent": "Programovací agent ve vašem počítači už nějakou dobu nic neposlal. Možná stále pracuje.",
         "skillsUnavailable": "Vaše dovednosti se pro tuto zprávu nepodařilo načíst, agent proto pracoval bez nich."
       },
       "permissionAboveLimit": "Vaše organizace to nepovoluje",
@@ -778,16 +800,18 @@
       "editNeedsComposer": "Zprávu ve frontě upravíte, když otevřete tento chat.",
       "heldByMember": "Fronta je pozastavená.",
       "heldComputerAway": "Čeká se na váš počítač: zprávy ve frontě se odešlou, jakmile se připojí.",
+      "heldComputerAwayExpired": "Neodesláno: váš počítač se do 3 dnů nepřipojil. Pokud chcete zprávy odeslat, zvolte Pokračovat v odesílání.",
       "heldSendRefused": "Fronta je pozastavená: první zprávu se nepodařilo odeslat. Upravte ji nebo odeberte a pak pokračujte.",
       "heldTurnFailed": "Fronta je pozastavená: poslední odpověď selhala. Pokračováním odešlete další zprávu.",
       "heldTurnInterrupted": "Fronta je pozastavená: poslední odpověď byla přerušena. Pokračováním odešlete další zprávu.",
       "heldUsageLimit": "Fronta je pozastavená: dosáhli jste limitu využití. Pokračujte, až se obnoví.",
       "noLongerQueued": "Tato zpráva už ve frontě není.",
       "notSent": "Nepodařilo se odeslat",
+      "notSentComputerAway": "Neodesláno: váš počítač se do 3 dnů nepřipojil. Pokud chcete zprávu odeslat, zvolte Odeslat hned.",
       "pause": "Pozastavit frontu",
       "replaceDescription": "Chat čeká na vaši odpověď. Odesláním této zprávy teď zrušíte otázku nebo schválení, na které čeká.",
       "replaceTitle": "Odeslat tuto zprávu hned?",
-      "resume": "Obnovit frontu",
+      "resume": "Pokračovat v odesílání",
       "waitForEdit": "Nejdřív odešlete nebo zrušte otevřenou úpravu; zpráva zůstane v poli pro psaní."
     },
     "queuePrompt": "Odeslat, až agent skončí",
@@ -885,6 +909,7 @@
     "sendError": "Při odesílání zprávy došlo k problému. Pokud chyba přetrvává, kontaktujte podporu.",
     "sendErrorActiveFileNoText": "V otevřeném souboru není text, který by stella dokázala přečíst. Zavřete ho, nebo otevřete jiný soubor.",
     "sendErrorActiveFileTooLarge": "Otevřený soubor je pro chat příliš velký. Zavřete ho, nebo otevřete menší soubor.",
+    "sendErrorAgentRunAtPlan": "Běh agenta mění data a tento chat je v režimu „{planLevel}“. Zvolte „{askLevel}“ a zprávu pošlete znovu.",
     "sendErrorAgentRunsDisabled": "Běhy agenta tu nejsou k dispozici. Obraťte se na správce pracovního prostoru.",
     "sendErrorAnonymizationBlocked": "stella nedokázala anonymizovat jednu přílohu, takže se nic neodeslalo. Odeberte soubor, nebo odešlete zprávu bez anonymizace.",
     "sendErrorAnonymizationFailed": "stella nedokázala tuto zprávu anonymizovat, takže se nic neodeslalo. Zkuste to za chvíli znovu.",
@@ -904,6 +929,7 @@
     "sendErrorMessageEmpty": "Zpráva neobsahuje žádný text k odeslání. Napište dotaz nebo přiložte soubor a pak ji odešlete.",
     "sendErrorModelUnavailable": "Nastavený AI model už není dostupný. Požádejte správce pracovního prostoru, aby model aktualizoval v nastavení organizace.",
     "sendErrorNotStarted": "Konverzace je stále zaneprázdněná. Chvíli počkejte a zkuste to znovu.",
+    "sendErrorPdfHiddenText": "PDF obsahuje text, který není vidět, a stella ho nedokázala vynechat. Vyžádejte si čistou kopii, nebo zprávu odešlete bez souboru.",
     "sendErrorPreparationFailed": "Zprávu se nepodařilo připravit. Znovu otevřete chat a zkuste to znovu.",
     "sendErrorProviderBilling": "Poskytovatel AI nahlásil problém s fakturací. Obraťte se na správce pracovního prostoru.",
     "sendErrorProviderCredentialsRejected": "Poskytovatel AI odmítl nastavené přihlašovací údaje. Požádejte správce pracovního prostoru, aby zkontroloval klíč API v nastavení organizace.",
@@ -1069,6 +1095,8 @@
     "threadFiles": {
       "title": "Soubory v tomto chatu"
     },
+    "threadGreeting": "Na co se chcete zeptat?",
+    "threadPlaceholder": "Napište svůj dotaz",
     "tool": {
       "add_comment": "Přidávání komentáře",
       "add_matter_member": "Přidat člena spisu",
@@ -1089,6 +1117,7 @@
       "compare_versions": "Porovnávání verzí",
       "configure_template_fields": "Nastavit pole vzoru",
       "connect_connector": "Žádost o připojení konektoru",
+      "copy_documents_to_folder": "Kopírování původních souborů",
       "counterparty_check": "Prověřování protistrany",
       "create-document": "Příprava dokumentu",
       "create_matter_document": "Vytváření dokumentu",
@@ -1264,7 +1293,6 @@
       "fetchedFrom": "z {source}",
       "sources": "Zdroje",
       "toggleDescription": "Umožnit modelu v této konverzaci vyhledávat na veřejném webu a číst stránky.",
-      "toggleLabel": "Vyhledávání na webu",
       "toggleOff": "Vypnout vyhledávání na webu",
       "toggleOn": "Zapnout vyhledávání na webu"
     },
@@ -1330,26 +1358,32 @@
     "backToCurrent": "Zpět na aktuální znění",
     "basedOnCurrent": "Vychází z aktuální revize",
     "clearComparison": "Zrušit porovnání",
-    "commentFromEarlierRevision": "Napsáno ke starší revizi",
-    "comments": "Komentáře",
-    "commentsEmpty": "Komentář přidáte označením textu.",
     "deleteProposal": "Smazat návrh",
-    "deleteProposalConsequence": "Smažou se s ním i jeho komentáře. Tuto akci nelze vrátit zpět.",
+    "deleteProposalConsequence": "Smažou se s ním i jeho poznámky. Tuto akci nelze vrátit zpět.",
     "deleteProposalTitle": "Smazat tento návrh?",
     "exitFullScreen": "Ukončit zobrazení na celou obrazovku",
     "namesFound": "Nalezená jména a názvy: {names}",
     "noNames": "Kontrola jmen a názvů nic nenašla",
+    "noNoteChosen": "Vyberte aspoň jednu poznámku.",
     "noRevisions": "Zatím žádné revize",
+    "noteDeleteFailed": "Poznámka se nesmazala. Zkuste to znovu.",
+    "noteLimit": "Jeden návrh zpracuje nejvýše {limit} poznámek. Vybráno: {selected} z {open}.",
+    "noteNotPublished": "Tento text ještě není zveřejněný. Poznámku k němu přidáte, až zveřejněný bude.",
+    "notePlaceholder": "Co je tu špatně?",
+    "noteTextChanged": "Text se od napsání poznámky změnil.",
+    "noteTextRepeats": "Tento text je ve zveřejněné verzi víckrát. Vyberte delší úsek.",
+    "notesEmpty": "Vyberte text v pokynech, zvolte Poznámka a napište, co je špatně.",
+    "proposalBeingPrepared": "Návrh se připravuje.",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Bez shrnutí",
     "proposals": "Návrhy změn",
-    "proposalsEmpty": "Zatím žádné návrhy",
     "proposeChange": "Navrhnout změnu",
     "proposeFor": "Navrhnout změnu dovednosti „{name}“",
+    "proposeFromNotes": "Připravit návrh z poznámek",
     "publishNow": "Zveřejnit hned",
     "publishOn": "Zveřejnit {date}",
     "reject": "Zamítnout",
-    "resolveComment": "Vyřešit",
+    "resolveNote": "Vyřešit",
     "restoreRevision": "Obnovit tuto revizi",
     "reviewAlreadyDecided": "O tomto návrhu změny už rozhodl někdo jiný",
     "reviewAlreadyDecidedDescription": "Nyní se zobrazuje jeho aktuální stav.",
@@ -1368,18 +1402,21 @@
     "statusScheduled": "Naplánováno",
     "submitForReview": "Odeslat k posouzení",
     "suggestImprovements": "Navrhnout vylepšení",
-    "suggestingImprovements": "Navrhuji…",
     "summaryLabel": "Shrnutí",
     "summaryPlaceholder": "Co se mění?",
-    "updateToCurrent": "Aktualizovat na aktuální znění"
+    "takeOver": "Převzít do konceptu",
+    "takeOverDraftChanged": "Koncept obsahuje jiné úpravy",
+    "takeOverDraftChangedDescription": "Nejdřív je zveřejněte, nebo zahoďte. Návrh by je přepsal.",
+    "takenOver": "Převzato do konceptu",
+    "updateToCurrent": "Aktualizovat na aktuální znění",
+    "writtenInCloudInstead": "Napsáno v cloudu, protože to nezvládl počítač žádného člena",
+    "writtenOnMemberComputer": "Napsáno na počítači člena · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Použijte vlastní API klíče pro webové vyhledávání, aby chat mohl vyhledávat na webu a číst stránky přes váš účet u poskytovatele. Bez nich chat používá sdílené klíče platformy, pokud jsou k dispozici. Čtení stránek funguje i bez klíče; přidáním klíče zvýšíte limity požadavků.",
-      "fetchTitle": "Klíč pro čtení stránek (Jina)",
-      "platformFallback": "Používá se sdílený klíč platformy. Přidejte vlastní klíč, chcete-li používat svůj účet a kvótu u poskytovatele.",
-      "searchTitle": "Klíč poskytovatele vyhledávání (Tavily)",
-      "title": "Klíče pro webové vyhledávání"
+      "fetchDescription": "Čte pro chat webové stránky. Funguje i bez klíče; vlastní klíč zvyšuje limity.",
+      "searchDescription": "Vyhledává pro chat na webu."
     }
   }
 }

@@ -654,6 +654,7 @@ test("the CLI's page end, read through generated contract copies, is not seen ye
     "@stll/cli",
   );
   expect(
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a known gap: this fails when the CLI joins the contract, so that it joins the check too
     readFileSync(path.join(REPO_ROOT, "packages/cli/src/page-end.ts"), "utf-8"),
   ).toContain('from "./generated/mcp-contract.js"');
 });

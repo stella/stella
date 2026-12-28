@@ -7,10 +7,12 @@ import { ensureRouteQueryData } from "@/lib/react-query";
 import { routePresentation } from "@/routes/-route-presentation";
 import { WorkspaceChatThreadPage } from "@/routes/_protected.chat/-components/chat-thread.page";
 import { ChatThreadPending } from "@/routes/_protected.chat/-components/chat-thread.pending";
+import { chatThreadSearchSchema } from "@/routes/_protected.chat/-thread-search";
 
 export const Route = createFileRoute(
   "/_protected/chat/workspaces/$workspaceId/$threadId",
 )({
+  validateSearch: chatThreadSearchSchema,
   staticData: {
     presentation: routePresentation({ type: "entity", entity: "chat" }),
   },

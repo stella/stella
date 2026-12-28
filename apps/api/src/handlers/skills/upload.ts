@@ -3,12 +3,16 @@ import * as v from "valibot";
 
 import { AGENT_SKILL_SCOPES } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { authorizeCreatedSkillReplay } from "@/api/lib/agent-skills/replay-authorization";
 import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import type { SafeId } from "@/api/lib/branded-types";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { validateDocxArchive } from "@/api/lib/docx-archive";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
+import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
@@ -30,6 +34,7 @@ const uploadSkillBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay", commit: "handler" },
   contentDelivery: {
     type: "none",
     reason: "Stores a skill upload without delivering stored-file bytes.",
@@ -69,6 +74,7 @@ export const createUploadSkill = (writeObject = writeS3ObjectWithRetry) =>
       body,
       memberRole,
       recordAuditEvent,
+      requestReceipt,
       safeDb,
       session,
       user,
@@ -95,11 +101,21 @@ export const createUploadSkill = (writeObject = writeS3ObjectWithRetry) =>
       );
       const parsed = yield* Result.await(parseUploadedSkillPackage(scanned));
 
+      const uploadedSkill = (id: SafeId<"agentSkill">) => ({
+        id,
+        name: parsed.name,
+        skippedFiles: parsed.skippedFiles,
+      });
       const installResult = await installSkill({
         use: INSTALLED_SKILL_USE,
         binaryFiles: parsed.binaryFiles,
         memberRole,
         onSlugTaken: "copy",
+        onInstalled: async (tx, { id }) =>
+          await completeHandlerReceipt(tx, {
+            requestReceipt,
+            body: uploadedSkill(id),
+          }),
         origin: "upload",
         parsed,
         recordAuditEvent,
@@ -113,11 +129,16 @@ export const createUploadSkill = (writeObject = writeS3ObjectWithRetry) =>
         return Result.err(installResult.error);
       }
 
-      return Result.ok({
-        ...installResult.value,
-        name: parsed.name,
-        skippedFiles: parsed.skippedFiles,
-      });
+      return Result.ok(uploadedSkill(installResult.value.id));
+    },
+    {
+      authorize: authorizeOrganizationReplayWith(
+        async ({ body: { scope }, memberRole }) =>
+          await Promise.resolve(
+            authorizeSkillInstallScope({ memberRole, scope }),
+          ),
+      ),
+      authorizeReplay: authorizeCreatedSkillReplay,
     },
   );
 

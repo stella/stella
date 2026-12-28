@@ -1609,16 +1609,14 @@ describe("API deployment health receipt", () => {
   });
 
   test("gates API releases on readiness", async () => {
-    const [deploymentScript, releaseWorkflow, publishWorkflow] =
-      await Promise.all([
-        Bun.file(new URL("check-api-deployment.ts", import.meta.url)).text(),
-        Bun.file(
-          new URL("../.github/workflows/release.yml", import.meta.url),
-        ).text(),
-        Bun.file(
-          new URL("../.github/workflows/publish-npm.yml", import.meta.url),
-        ).text(),
-      ]);
+    const [releaseWorkflow, publishWorkflow] = await Promise.all([
+      Bun.file(
+        new URL("../.github/workflows/release.yml", import.meta.url),
+      ).text(),
+      Bun.file(
+        new URL("../.github/workflows/publish-npm.yml", import.meta.url),
+      ).text(),
+    ]);
     const releaseGateStart = releaseWorkflow.indexOf(
       "- name: Verify production serves the release commit",
     );
@@ -1646,7 +1644,6 @@ describe("API deployment health receipt", () => {
     expect(releaseWebGateStart).toBeGreaterThan(releaseGateStart);
     expect(publishGateStart).toBeGreaterThanOrEqual(0);
     expect(publishCanaryStart).toBeGreaterThan(publishGateStart);
-    expect(deploymentScript).toContain('const DEFAULT_PROBE_PATH = "ready";');
     expect(releaseGate).toContain("API_DEPLOYMENT_PROBE_PATH: ready");
     expect(publishGate).toContain("API_DEPLOYMENT_PROBE_PATH: ready");
   });
@@ -2016,13 +2013,28 @@ test("journey reports upload from the directory the journey run writes", () => {
   expect(isRecord(runEnv) ? runEnv["E2E_OUTPUT_DIR"] : undefined).toBe(
     githubExpression("steps.source.outputs.output-dir"),
   );
-  const config = readFileSync(
-    new URL("../apps/web/e2e/playwright.journeys.config.ts", import.meta.url),
-    "utf-8",
+  // The config reads its environment as it loads, so a process of its own does.
+  const loaded = Bun.spawnSync(
+    [
+      process.execPath,
+      "-e",
+      "const { default: config } = await import(process.argv[1]); console.log(JSON.stringify({ outputDir: config.outputDir, reporter: config.reporter }));",
+      path.join(
+        import.meta.dir,
+        "../apps/web/e2e/playwright.journeys.config.ts",
+      ),
+    ],
+    { env: { ...process.env, E2E_OUTPUT_DIR: "journeys/one" } },
   );
-  expect(config).toContain('process.env["E2E_OUTPUT_DIR"]');
-  expect(config).toContain("outputDir: OUTPUT_DIR,");
-  expect(config).toContain(`outputFolder: \`\${OUTPUT_DIR}-report\``);
+  expect(loaded.exitCode, loaded.stderr.toString()).toBe(0);
+  expect(JSON.parse(loaded.stdout.toString())).toEqual({
+    outputDir: "journeys/one",
+    reporter: [
+      ["github"],
+      ["list"],
+      ["html", { open: "never", outputFolder: "journeys/one-report" }],
+    ],
+  });
 
   // The paths exist before the source check can fail, so a failed run's
   // upload step always has something to name.
@@ -2111,10 +2123,12 @@ describe("deployment environment verification", () => {
     edgeHeaderValue,
   }: ProbeOptions) => {
     const commit = "a".repeat(40);
+    const probed: string[] = [];
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       fetch: (request) => {
+        probed.push(new URL(request.url).pathname);
         if (
           edgeHeaderValue &&
           request.headers.get("x-fixture-edge-token") !== edgeHeaderValue
@@ -2145,6 +2159,7 @@ describe("deployment environment verification", () => {
               : undefined,
             EDGE_HEADER_VALUE: edgeHeaderValue,
             API_DEPLOYMENT_ATTEMPTS: "1",
+            API_DEPLOYMENT_PROBE_PATH: undefined,
             API_DEPLOYMENT_STABLE_PROBES: "1",
           },
           stdout: "pipe",
@@ -2156,7 +2171,7 @@ describe("deployment environment verification", () => {
         new Response(child.stdout).text(),
         new Response(child.stderr).text(),
       ]);
-      return { exitCode, stdout, stderr };
+      return { exitCode, stdout, stderr, probed };
     } finally {
       await server.stop(true);
     }
@@ -2190,6 +2205,15 @@ describe("deployment environment verification", () => {
       });
     }
   }
+
+  test("a check that names no path asks for readiness, not for health", async () => {
+    const result = await probe({
+      expectedEnvironment: "production",
+      reportedEnvironment: "production",
+    });
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.probed).toEqual(["/ready"]);
+  });
 
   test("a missing contract readiness field refuses an otherwise matching deployment", async () => {
     const result = await probe({

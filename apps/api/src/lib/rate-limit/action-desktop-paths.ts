@@ -16,7 +16,7 @@ type DesktopPathNoneReason = (typeof DESKTOP_PATH_NONE_REASONS)[number];
  * How a connected desktop serves an action kind.
  *
  * - `completion`: one non-interactive turn, no tools, structured result.
- * - `agent`: a tool loop (chat, subagents, flows, tool-driven fills).
+ * - `agent`: a tool loop (chat, subagents, flows).
  * - `none`: the kind always runs in the cloud, for the stated reason.
  */
 export type DesktopPath =
@@ -47,21 +47,20 @@ export const ACTION_DESKTOP_PATHS = {
   "chat.thread-recap": COMPLETION,
   "chat.background": COMPLETION,
   "workflow.start": COMPLETION,
-  "flow.start": COMPLETION,
   "workflow.background": COMPLETION,
-  "flow.background": COMPLETION,
   "editor.autocomplete": COMPLETION,
   "contacts.extract-power-of-attorney": COMPLETION,
   "library.read-title-page": COMPLETION,
   "clauses.rewrite": COMPLETION,
   "templates.prefill": COMPLETION,
   "templates.suggest-fields": COMPLETION,
-  "templates.fill": AGENT,
+  "templates.fill": COMPLETION,
   "skills.rewrite-resource": COMPLETION,
   "skills.generate-draft": COMPLETION,
   "skills.draft-from-chat": COMPLETION,
   "skills.propose-from-comments": COMPLETION,
   "skills.suggest-improvements": COMPLETION,
+  "skills.suggest-law-change": COMPLETION,
   "time-entries.polish-narrative": COMPLETION,
   "entities.suggest-placements": COMPLETION,
   "versions.summarize": COMPLETION,
@@ -100,8 +99,9 @@ export const ACTION_DESKTOP_PATHS = {
   "list-verification.recheck": COMPLETION,
   "list-fact-extraction.start": COMPLETION,
   "list-fact-extraction.background": COMPLETION,
-  "report-export.start": AGENT,
-  "report-export.background": AGENT,
+  "report-export.start": COMPLETION,
+  "report-export.background": COMPLETION,
+  "sharepoint-write.background": none("no_model"),
   "mcp.services/call": none("no_model"),
   "mcp.data/call": none("no_model"),
 } as const satisfies Record<ActionKind, DesktopPath>;
@@ -113,6 +113,7 @@ export const ACTION_DESKTOP_PATHS = {
  * - `no_acting_member`: background work with no member who triggered it.
  * - `member_chose_cloud`: the member's Run-on choice is the cloud.
  * - `organization_disallows`: the organization does not allow desktop runs.
+ * - `member_disallows`: the member has agents on their computer turned off.
  * - `desktop_not_connected`: no desktop of the member is connected.
  * - `harness_unavailable`: no ready harness reported the needed capability.
  * - `desktop_busy`: every action slot on the desktop was taken.
@@ -125,6 +126,7 @@ const AI_EXECUTION_FALLBACK_REASONS = [
   "no_acting_member",
   "member_chose_cloud",
   "organization_disallows",
+  "member_disallows",
   "desktop_not_connected",
   "harness_unavailable",
   "desktop_busy",

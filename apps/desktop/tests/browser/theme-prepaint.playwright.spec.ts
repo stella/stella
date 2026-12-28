@@ -100,7 +100,7 @@ test("the clips window shows its own material while its screen loads", async ({
   await page.goto("/", { waitUntil: "commit" });
   await requested.promise;
 
-  const frame = page.locator("#root > main.clipboard-window");
+  const frame = page.locator("#root > .clipboard-window");
   await expect(frame).toHaveCount(1);
   const transparent = "rgba(0, 0, 0, 0)";
   await expect(page.locator("html")).toHaveCSS("background-color", transparent);

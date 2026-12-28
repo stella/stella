@@ -89,22 +89,6 @@ afterAll(async () => {
 
 const BASE = "http://localhost";
 
-/**
- * The device's cookies once its signed session snapshot has lapsed. The
- * snapshot is accepted without a storage read for its own short lifetime
- * (`SESSION_COOKIE_CACHE_MAX_AGE_SECONDS`), the documented bound on a revoked
- * credential; past it every request reads the live session.
- */
-const withoutSessionSnapshot = (browser: HumanBrowser): string => {
-  const cookie = browser
-    .cookieHeader()
-    .split("; ")
-    .filter((pair) => !pair.includes("session_data="))
-    .join("; ");
-  expect(cookie).not.toBe(browser.cookieHeader());
-  return cookie;
-};
-
 type Turn = {
   organizationId: SafeId<"organization">;
   owner: SafeId<"user">;
@@ -447,14 +431,16 @@ describe("a running chat turn whose watching session ends", () => {
 
       await endSession(fixture);
 
-      // The fixture reaches the fault: the device's own cookies no longer
-      // name a session.
+      // The fixture reaches the fault: no stored session stands behind the
+      // device's cookies, the signed snapshot among them.
+      const ended = leaving.cookieHeader();
+      expect(ended).toContain("session_data=");
       expect(
         await getAuth().api.getSession({
-          headers: new Headers({ cookie: withoutSessionSnapshot(leaving) }),
+          headers: new Headers({ cookie: ended }),
+          query: { disableCookieCache: true },
         }),
       ).toBeNull();
-      const ended = withoutSessionSnapshot(leaving);
       await expectRefusal(await turnRequest(turn, "resume", ended), 401);
       await expectRefusal(await turnRequest(turn, "join", ended), 401);
       const refused = await chatClient(ended)["tool-grants"].coverage.get({

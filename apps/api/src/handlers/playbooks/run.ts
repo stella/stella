@@ -15,10 +15,7 @@ import {
 } from "@/api/lib/document-review/open-playbook-run";
 import type { OpenPlaybookRunResult } from "@/api/lib/document-review/open-playbook-run";
 import { playbookRunFailureDetails } from "@/api/lib/document-review/playbook-run-refusal";
-import {
-  PLAYBOOK_RUN_START_OUTCOME,
-  playbookRunStartOutcome,
-} from "@/api/lib/document-review/playbook-run-start";
+import { playbookRunStartError } from "@/api/lib/document-review/playbook-run-start";
 import { enqueueDocumentReviewRuns } from "@/api/lib/document-review/run-queue";
 import { PLAYBOOK_RUN_DOCUMENTS_MAX } from "@/api/lib/document-review/table-run-create";
 import type { CreatePlaybookTableRunsResult } from "@/api/lib/document-review/table-run-create";
@@ -30,6 +27,7 @@ import {
 } from "@/api/lib/rate-limit/model-action-admission";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import { startWorkflow } from "@/api/lib/workflow-queue";
+import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 
 const runPlaybookBodySchema = v.object({
@@ -79,12 +77,14 @@ type RunSuccess = {
 };
 
 type RunDependencies = {
+  authorizeExtractionStart: typeof authorizeExtractionStart;
   loadLatestApprovedVersion: typeof loadLatestApprovedVersion;
   openPlaybookRun: typeof openPlaybookRun;
   startWorkflow: typeof startWorkflow;
 };
 
 const DEFAULT_RUN_DEPENDENCIES: RunDependencies = {
+  authorizeExtractionStart,
   loadLatestApprovedVersion,
   openPlaybookRun,
   startWorkflow,
@@ -103,6 +103,7 @@ export const createRunPlaybook = (
       params,
       session,
       user,
+      getOrgAISettings,
       recordAuditEvent,
     }) {
       const organizationId = session.activeOrganizationId;
@@ -121,6 +122,23 @@ export const createRunPlaybook = (
         if (Result.isError(admitted)) {
           return Result.err(modelActionRefusal(admitted.error));
         }
+      }
+
+      // The columns of a projected run are filled by an extraction, so the
+      // right to start one comes before the first column.
+      const authorized =
+        projection === PLAYBOOK_RUN_PROJECTION.NONE
+          ? null
+          : await dependencies.authorizeExtractionStart({
+              db: scopedDb,
+              getOrgAISettings,
+              organizationId,
+              serviceTier: "standard",
+              userId: user.id,
+              workspaceId,
+            });
+      if (authorized !== null && Result.isError(authorized)) {
+        return Result.err(authorized.error.answer);
       }
 
       const txResult = yield* Result.await(
@@ -196,7 +214,7 @@ export const createRunPlaybook = (
         );
       }
 
-      if (projection === PLAYBOOK_RUN_PROJECTION.NONE) {
+      if (authorized === null) {
         yield* Result.await(
           Result.tryPromise({
             try: async () =>
@@ -232,12 +250,11 @@ export const createRunPlaybook = (
           Result.tryPromise({
             try: async () =>
               await dependencies.startWorkflow({
-                workspaceId,
-                organizationId,
-                userId: user.id,
+                authority: authorized.value,
                 scopedDb,
                 propertyIds: txResult.materializedPropertyIds,
                 extractionRunStore: requestExtractionRunStore,
+                recordAuditEvent,
               }),
             catch: (cause) =>
               new HandlerError({
@@ -251,16 +268,9 @@ export const createRunPlaybook = (
         // nothing drives. Nothing is unwound: the columns are upserted by
         // playbook source id and left stale, and the runs this request opened
         // stay claimed, so a retry maps back to both.
-        if (
-          playbookRunStartOutcome(started.status) ===
-          PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED
-        ) {
-          return Result.err(
-            new HandlerError({
-              status: 500,
-              message: "Failed to start the review.",
-            }),
-          );
+        const startError = playbookRunStartError(started.status);
+        if (startError !== null) {
+          return Result.err(startError);
         }
       }
 

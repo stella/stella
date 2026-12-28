@@ -9,6 +9,7 @@ import {
 } from "@stll/catalogue";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 
 import { MarkdownSectionPending } from "@/features/knowledge/public/tools/markdown-page.pending";
 import {
@@ -142,9 +143,9 @@ const McpConfig = ({ entry }: { entry: LoadedEntryByKind<"mcp"> }) => {
       className="flex flex-col gap-2"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">
+        <Heading level={2} variant="label">
           {t("catalogue.configuration")}
-        </h2>
+        </Heading>
         <Suspense fallback={null}>
           <CopyButton text={snippet} />
         </Suspense>

@@ -58,3 +58,12 @@ export const AGENT_HARNESS_NAMES = {
   opencode: "OpenCode",
   antigravity: "Antigravity",
 } as const satisfies Record<AgentHarness, string>;
+
+/** Whose subscription a harness answers with, in the order they are offered.
+ *  OpenCode has none of its own. */
+export const AGENT_HARNESS_SUBSCRIPTIONS = {
+  "claude-code": "anthropic",
+  codex: "openai",
+  antigravity: "google",
+  opencode: null,
+} as const satisfies Record<AgentHarness, string | null>;

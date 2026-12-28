@@ -13,7 +13,6 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
@@ -28,6 +27,7 @@ import {
   WORKSPACE_STATUS,
   type WorkspaceStatus,
 } from "@stll/api-contract/workspace-status";
+import { pushEach } from "@stll/collections";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
@@ -61,7 +61,7 @@ import {
 } from "@/api/handlers/sharepoint/sync/push-link";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
-import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { reserveObjectCleanupIntent } from "@/api/lib/buffer-intent-reconciliation";
@@ -73,7 +73,6 @@ import { createFileKey } from "@/api/lib/file-key";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { secretSchema } from "@/api/lib/secret-brands";
 import {
   createFakeGraph,
   FAKE_GRAPH_REQUEST,
@@ -84,19 +83,31 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import {
+  testGraphAccess,
+  withOutboundTestFetch,
+} from "@/api/tests/helpers/outbound-test-fetch";
+import {
   executeRowsSafeDb,
   executeRowsScopedDb,
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   connectSharepointMember,
   currentDocumentFile,
+  currentVersionIdOf,
   documentVersionCount,
   importSharepointDocument,
   openCollabRoom,
   SHAREPOINT_TEST_ACCESS_TOKEN,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import {
+  finishSharepointWrite,
+  holdSharepointWriteHandoff,
+  replayedWrite,
+  startedWrite,
+  type WriteRunAuditEvent,
+  writeRunIdsOf,
+} from "@/api/tests/helpers/sharepoint-write-run";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -125,10 +136,10 @@ const TAGS = {
   renamed: { eTag: '"{7A3C},3"', cTag: '"c:{7A3C},1"' },
 } as const;
 const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
-const ACCESS_TOKEN = v.parse(secretSchema, SHAREPOINT_TEST_ACCESS_TOKEN);
+const GRAPH_ACCESS = testGraphAccess(SHAREPOINT_TEST_ACCESS_TOKEN);
 
 let graph: FakeGraph;
-let events: AuditEvent[];
+let events: WriteRunAuditEvent[];
 const documents: SafeId<"entity">[] = [];
 
 const recordAuditEvent: AuditRecorder = async (_tx, event) => {
@@ -136,8 +147,28 @@ const recordAuditEvent: AuditRecorder = async (_tx, event) => {
   await Promise.resolve();
 };
 
+const heldHandoff = holdSharepointWriteHandoff();
+
+/** Ends a started write as member A1's worker does. */
+const finish = async (
+  started: Parameters<typeof finishSharepointWrite>[0],
+  signal?: AbortSignal,
+) =>
+  await finishSharepointWrite(started, {
+    owner: {
+      testDb,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+    },
+    onAudit: (recorded) => {
+      pushEach(events, recorded);
+    },
+    ...(signal === undefined ? {} : { signal }),
+  });
+
 const operations = () =>
-  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+  events.map(({ metadata }) => metadata?.operation).filter(Boolean);
 
 testState.beforeAll(async () => {
   fixture = await getRlsFixture();
@@ -233,15 +264,22 @@ const callAsA1 = (
   params: { workspaceId: ids.wsA1, entityId },
 });
 
-/** The push endpoint inside the caller's fetch scope. */
+/** The push endpoint, for the current version, inside the caller's fetch scope. */
 const pushCall = async (
   entityId: SafeId<"entity">,
   workspaceStatus: WorkspaceStatus = WORKSPACE_STATUS.active,
+  signal?: AbortSignal,
 ) =>
-  await pushSharepointLink.handler(
-    createTestHandlerContext<Parameters<typeof pushSharepointLink.handler>[0]>(
-      callAsA1(entityId, workspaceStatus),
+  await finish(
+    await pushSharepointLink.handler(
+      createTestHandlerContext<
+        Parameters<typeof pushSharepointLink.handler>[0]
+      >({
+        ...callAsA1(entityId, workspaceStatus),
+        body: { versionId: await currentVersionIdOf(fixture, entityId) },
+      }),
     ),
+    signal,
   );
 
 const push = async (
@@ -251,9 +289,29 @@ const push = async (
     workspaceStatus = WORKSPACE_STATUS.active,
   }: PushOptions = {},
 ) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     fetch,
     async () => await pushCall(entityId, workspaceStatus),
+  );
+
+/** Graph as a push meets it whose connection is removed before its first request. */
+const graphWithoutConnection = (): typeof globalThis.fetch =>
+  Object.assign(
+    async () => {
+      await testDb
+        .delete(sharepointConnections)
+        .where(
+          and(
+            eq(sharepointConnections.organizationId, ids.orgA),
+            eq(sharepointConnections.userId, ids.userA1),
+          ),
+        );
+      return Response.json(
+        { error: { code: "InvalidAuthenticationToken" } },
+        { status: 401 },
+      );
+    },
+    { preconnect: globalThis.fetch.preconnect },
   );
 
 /** "Check for changes" inside the caller's fetch scope. */
@@ -266,7 +324,7 @@ const checkForChangesCall = async (entityId: SafeId<"entity">) =>
 
 /** "Check for changes": the document takes the file if it changed. */
 const checkForChanges = async (entityId: SafeId<"entity">) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     graph.fetch,
     async () => await checkForChangesCall(entityId),
   );
@@ -297,7 +355,7 @@ const pushCallWith = async (
   return async (now = new Date(testClock.now())) =>
     (
       await pushLinkedDocument({
-        accessToken: ACCESS_TOKEN,
+        graphAccess: GRAPH_ACCESS,
         link,
         version: { id: versionId, bytes: fakeGraphBytes(TAGS.original.cTag) },
         writer: {
@@ -309,6 +367,7 @@ const pushCallWith = async (
         },
         recognise,
         now,
+        signal: null,
       })
     ).unwrap();
 };
@@ -318,7 +377,7 @@ const pushWith = async (
   recognise: RecognisePush,
   afterRead?: () => Promise<void>,
 ) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     graph.fetch,
     await pushCallWith(entityId, recognise, afterRead),
   );
@@ -543,6 +602,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+  heldHandoff.mockRestore();
   await testDb
     .delete(sharepointFileLinks)
     .where(eq(sharepointFileLinks.organizationId, ids.orgA));
@@ -558,7 +618,87 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+type StartPushOptions = {
+  entityId: SafeId<"entity">;
+  versionId: SafeId<"entityVersion">;
+  idempotencyKey: string;
+};
+
+/** Starts a push as one submission; its worker is not run. */
+const startPush = async ({
+  entityId,
+  versionId,
+  idempotencyKey,
+}: StartPushOptions) =>
+  await pushSharepointLink.handler(
+    createTestHandlerContext<Parameters<typeof pushSharepointLink.handler>[0]>({
+      ...callAsA1(entityId),
+      body: { versionId },
+      request: new Request("https://example.test/push", {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+      }),
+      route:
+        "/v1/sharepoint/links/:workspaceId/:entityId/push" satisfies ApiRoutePath,
+    }),
+  );
+
 describe("pushing a document to its file", () => {
+  test("one submission sent twice starts one run, and the next one its own", async () => {
+    const entityId = await seedUnpushedDocument();
+    const versionId = await currentVersionIdOf(fixture, entityId);
+    const pressed = { entityId, versionId, idempotencyKey: Bun.randomUUIDv7() };
+
+    const first = startedWrite(await startPush(pressed));
+    expect(await replayedWrite(await startPush(pressed))).toEqual(first);
+    expect(await writeRunIdsOf({ testDb }, entityId)).toEqual([first.run.id]);
+
+    const next = startedWrite(
+      await startPush({ ...pressed, idempotencyKey: Bun.randomUUIDv7() }),
+    );
+    expect(await writeRunIdsOf({ testDb }, entityId)).toEqual([
+      first.run.id,
+      next.run.id,
+    ]);
+  });
+
+  test("a version overtaken before its request arrives is not written, and the newer one is written once", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const overtaken = await currentVersionIdOf(fixture, entityId);
+    await writeLocalVersion(fixture, entityId);
+    const newer = await currentVersionIdOf(fixture, entityId);
+    const send = async (versionId: SafeId<"entityVersion">) =>
+      await withOutboundTestFetch(
+        graph.fetch,
+        async () =>
+          await finish(
+            startedWrite(
+              await startPush({
+                entityId,
+                versionId,
+                idempotencyKey: Bun.randomUUIDv7(),
+              }),
+            ),
+          ),
+      );
+
+    expect(await send(overtaken)).toMatchObject({ result: "superseded" });
+    expect(graph.writes()).toBe(0);
+    expect(await send(newer)).toMatchObject({
+      result: "pushed",
+      link: { syncedVersionId: newer },
+    });
+    // Sent once more, the overtaken version still replaces nothing.
+    expect(await send(overtaken)).toMatchObject({ result: "superseded" });
+
+    expect(graph.writes()).toBe(1);
+    expect(await storedLink(entityId)).toMatchObject({
+      syncedVersionId: newer,
+    });
+    expect(await conflictsOf(entityId)).toEqual([]);
+  });
+
   test("without a write grant it is refused before any Graph call, with the step that allows it", async () => {
     const entityId = await seedUnpushedDocument();
 
@@ -839,7 +979,7 @@ describe("pushing a document to its file", () => {
     });
   });
 
-  test("a room holding changes no version saved keeps its version when SharePoint's file replaces the refused one", async () => {
+  test("SharePoint's file waits while a room holds changes no version saved", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
     const { versionId: refusedVersionId } = await currentDocumentFile(
@@ -876,15 +1016,34 @@ describe("pushing a document to its file", () => {
 
     refusalOf(await push(entityId));
 
-    expect(await currentDocumentFile(fixture, entityId)).not.toMatchObject({
+    expect(await currentDocumentFile(fixture, entityId)).toMatchObject({
       versionId: refusedVersionId,
     });
-    expect(await roomOf(entityId)).toMatchObject({
+    const kept = {
       baseVersionId: refusedVersionId,
       generation: before.generation,
       yjsSnapshotFileId: before.yjsSnapshotFileId,
       yjsSnapshotRevision: 1,
-    });
+    };
+    expect(await roomOf(entityId)).toMatchObject(kept);
+
+    // A check waits as the push did.
+    await checkForChanges(entityId);
+    expect(await versionIdsOf(entityId)).toEqual([refusedVersionId]);
+    expect(await roomOf(entityId)).toMatchObject(kept);
+
+    // Saved in the version it edits, the shared edit lets the file in.
+    await testDb
+      .update(folioCollabRooms)
+      .set({
+        savedSnapshotCut: {
+          versionId: refusedVersionId,
+          sha256Hex: sha256Hex(new Uint8Array([1, 2, 3])),
+        },
+      })
+      .where(eq(folioCollabRooms.id, before.id));
+    await checkForChanges(entityId);
+    expect(await versionIdsOf(entityId)).toHaveLength(2);
   });
 
   test("a push stopped while the room is read writes no version and leaves the room", async () => {
@@ -925,19 +1084,10 @@ describe("pushing a document to its file", () => {
       keyIncludes: before.yjsSnapshotFileId,
     });
     const caller = new AbortController();
-    const pushing = withTestFetch(
+    const pushing = withOutboundTestFetch(
       graph.fetch,
       async () =>
-        await pushSharepointLink.handler(
-          createTestHandlerContext<
-            Parameters<typeof pushSharepointLink.handler>[0]
-          >({
-            ...callAsA1(entityId),
-            request: new Request("https://example.test/push", {
-              signal: caller.signal,
-            }),
-          }),
-        ),
+        await pushCall(entityId, WORKSPACE_STATUS.active, caller.signal),
     );
     await hold.reached;
     caller.abort();
@@ -1207,9 +1357,7 @@ describe("pushing a document to its file", () => {
     }
 
     expect(
-      events
-        .slice(recordedBefore)
-        .map(({ metadata }) => metadata?.["operation"]),
+      events.slice(recordedBefore).map(({ metadata }) => metadata?.operation),
     ).not.toContain("sharepoint_sync_conflict_recorded");
     expect(await conflictsOf(entityId)).toMatchObject([
       { remoteVersionId: null, status: "open" },
@@ -1458,6 +1606,39 @@ describe("pushing a document to its file", () => {
       status: SHAREPOINT_FILE_LINK_STATUS.inSync,
       syncedVersionId: before.syncedVersionId,
     });
+  });
+
+  test("without its connection it answers so and settles its attempt; connected again it writes", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const before = await storedLink(entityId);
+
+    const refusal = refusalOf(
+      await push(entityId, { fetch: graphWithoutConnection() }),
+    );
+
+    expect(refusal).toMatchObject({
+      status: 404,
+      body: { code: SHAREPOINT_REFUSAL_CODE.notConnected },
+    });
+    expect(await attemptsOf(entityId)).toEqual([
+      {
+        status: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
+        baseEtag: TAGS.original.eTag,
+        pushedEtag: null,
+        errorCode: SHAREPOINT_WRITE_REFUSAL.upstream,
+      },
+    ]);
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      syncedVersionId: before.syncedVersionId,
+      remoteEtag: before.remoteEtag,
+    });
+
+    await connectSharepointMember(fixture, ids.userA1);
+    await grantWrite();
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    expect(graph.writes()).toBe(1);
   });
 
   test("two pushes at once write the file once", async () => {
@@ -1799,7 +1980,7 @@ describe("a file SharePoint stores with other bytes than it was sent", () => {
       { preconnect: globalThis.fetch.preconnect },
     );
 
-    await withTestFetch(interleaving, async () => {
+    await withOutboundTestFetch(interleaving, async () => {
       expect(await pushCall(entityId)).toMatchObject({ result: "pushed" });
       // The first push recorded the file SharePoint stored for it while the
       // second was uploading.
@@ -1883,7 +2064,7 @@ describe("a write whose answer never came", () => {
       { preconnect: globalThis.fetch.preconnect },
     );
 
-    const outcome = await withTestFetch(
+    const outcome = await withOutboundTestFetch(
       throttleRestart,
       await pushCallWith(entityId, () => PUSH_ORIGIN.ours),
     );
@@ -1968,6 +2149,29 @@ describe("a write whose answer never came", () => {
     expect(await attemptsOf(entityId)).toMatchObject([
       { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed },
     ]);
+  });
+
+  test("a push that cannot settle an earlier attempt without its connection answers so", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    await seedStartedAttempt(entityId, anHourAgo());
+
+    const refusal = refusalOf(
+      await push(entityId, { fetch: graphWithoutConnection() }),
+    );
+
+    expect(refusal).toMatchObject({
+      status: 404,
+      body: { code: SHAREPOINT_REFUSAL_CODE.notConnected },
+    });
+    expect(await attemptsOf(entityId)).toMatchObject([
+      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.started, errorCode: null },
+    ]);
+
+    await connectSharepointMember(fixture, ids.userA1);
+    await grantWrite();
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    expect(graph.writes()).toBe(1);
   });
 
   test("after a crash past the upload, a recognised write converges without writing again", async () => {
@@ -2075,7 +2279,7 @@ describe("a write whose answer never came", () => {
       { preconnect: globalThis.fetch.preconnect },
     );
 
-    const outcomes = await withTestFetch(staged, async () => {
+    const outcomes = await withOutboundTestFetch(staged, async () => {
       const running = calls.map(async (call) => await call());
       const first = await Promise.race(running);
       answered.release();

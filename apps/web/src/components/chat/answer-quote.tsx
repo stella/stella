@@ -173,7 +173,7 @@ const QuoteAttribution = ({
         <TooltipTrigger
           render={
             <a
-              className="hover:text-foreground focus-visible:ring-ring rounded-xs underline decoration-dotted underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
+              className="hover:text-foreground focus-visible:ring-ring decoration-foreground-placeholder hover:decoration-foreground-muted rounded-xs underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
               href={sanitizeHref(readerHref)}
               onClick={openAtQuote}
             />

@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { IconRow } from "@stll/ui/icon-row";
 import {
   AccessibilityIcon,
   BellIcon,
@@ -18,7 +19,6 @@ import {
 } from "@stll/ui/list";
 import { Switch } from "@stll/ui/switch";
 
-import { IconRow } from "../shared/IconRow";
 import type { Permission, PermissionRow as Row } from "../shared/permissions";
 
 const PERMISSION_COPY = {

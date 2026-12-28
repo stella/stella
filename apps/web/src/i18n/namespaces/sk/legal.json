@@ -27,7 +27,6 @@
       "generate": "Zostaviť právne vety pomocou AI",
       "invitation": "S bezplatným účtom vám AI k rozhodnutiu pripraví pracovné poznámky.",
       "noCurrentSection": "Nie je k dispozícii žiadna aktuálna sekcia, na ktorú možno prejsť.",
-      "topics": "Témy",
       "treatment": "Neskoršia judikatúra"
     },
     "analyzing": "Analyzuje sa…",
@@ -227,7 +226,6 @@
       "alreadySaved": "{count, plural, one {# rozhodnutie tu už bolo uložené} few {# rozhodnutia tu už boli uložené} other {# rozhodnutí tu už bolo uložených} many {# rozhodnutia tu už bolo uložené}}",
       "empty": "V tomto spise zatiaľ nie je uložená žiadna judikatúra.",
       "emptyAction": "Hľadať v judikatúre",
-      "note": "Poznámka",
       "notePlaceholder": "Prečo sú tieto rozhodnutia dôležité práve tu…",
       "rejectedLimit": "{count, plural, one {# rozhodnutie sa neuložilo: spis je plný} few {# rozhodnutia sa neuložili: spis je plný} other {# rozhodnutí sa neuložilo: spis je plný} many {# rozhodnutia sa neuložilo: spis je plný}}",
       "rejectedMissing": "{count, plural, one {# rozhodnutie sa nepodarilo nájsť} few {# rozhodnutia sa nepodarilo nájsť} other {# rozhodnutí sa nepodarilo nájsť} many {# rozhodnutia sa nepodarilo nájsť}}",
@@ -277,7 +275,7 @@
       "expandProvisions": "Rozbaliť ustanovenia",
       "headMatter": "Informácie o veci",
       "imagePlaceholder": "[Obrázok]",
-      "otherEdition": "Iné vydanie",
+      "otherEdition": "Ďalší text tohto rozhodnutia zo zdroja",
       "searchAdaptation": "Text bol upravený na vyhľadávanie.",
       "sourceAttribution": "Zdroj údajov je voľne dostupný na <link>{source}</link>."
     },
@@ -375,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Abstrakt",
+      "abstractAndTopics": "Abstrakt a témy",
+      "aiWordsDetail": "Nie sú to slová súdu a súd ich neschválil. Rozhodujúci je text rozhodnutia.",
+      "aiWordsTitle": "Vytvorila AI z tohto rozhodnutia",
       "appealReviews": {
         "conflict": "Podklady k preskúmaniu sú neúplné alebo rozporné. Výsledok preskúmania treba overiť.",
         "overturned": "Zrušené alebo zmenené",
@@ -401,8 +402,14 @@
       "citedBy": "Citované v",
       "citedDecisionPassage": "Pasáž v rozhodnutí",
       "cites": "Cituje",
+      "courtWordsNotPart": "Súd uvádza, že tento text má len informatívnu povahu a nie je súčasťou rozhodnutia.",
+      "courtWordsPublished": "Zdroj: <bdi>{court}</bdi>. Zverejnené spolu s rozhodnutím.",
+      "courtWordsTitle": "Text napísal súd",
       "dissentByline": "Odlišné stanovisko: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Prejsť na odsek} few {Prejsť na odseky} other {Prejsť na odseky} many {Prejsť na odseky}}",
+      "headnoteByAi": "<section>{label}</section>, <author>vytvorila AI</author>",
+      "headnoteByCourt": "<section>{label}</section>, <author>autor: <bdi>{court}</bdi></author>",
+      "headnoteFromSource": "<section>{label}</section>, <author>zdroj: <bdi>{source}</bdi></author>",
       "judgeRole": {
         "advocateGeneral": "Generálny advokát",
         "dissenting": "Odlišné stanovisko",
@@ -413,6 +420,8 @@
       "judges": "Sudcovia",
       "legalArea": "Oblasť práva",
       "legalSentence": "Právna veta",
+      "legalSentenceAbstractAndTopics": "Právna veta, abstrakt a témy",
+      "legalSentenceAndAbstract": "Právna veta a abstrakt",
       "metadataOmitted": "Počet vynechaných alebo skrátených položiek: {count, number}",
       "paragraphReference": "Odsek {number}",
       "popularName": "Populárny názov",
@@ -450,7 +459,6 @@
     "addCustom": "Pridať vlastné",
     "addCustomMcp": "Pridať integráciu",
     "addCustomSkill": "Pridať zručnosť",
-    "by": "Od {author}",
     "configuration": "Konfigurácia",
     "cost": {
       "free": "Zadarmo",
@@ -460,12 +468,14 @@
     "empty": "Žiadne položky nezodpovedajú aktuálnemu filtru.",
     "filter": {
       "mcps": "Integrácie",
-      "nativeTools": "Vstavané nástroje",
       "skills": "Zručnosti"
     },
-    "filterHint": "Filtrované: {codes}",
     "firstParty": "stella",
     "firstPartyTooltip": "Vytvorené tímom stella",
+    "firstWords": {
+      "connection": "Pomocou služby {name}: ",
+      "lookup": "Vyhľadaj v zdroji {name}: "
+    },
     "installFailed": "Inštalácia zlyhala",
     "installPack": "Nainštalovať {count, plural, one {# nástroj} few {# nástroje} other {# nástrojov} many {# nástroja}}",
     "installed": "Nainštalované: {name}",
@@ -478,7 +488,6 @@
     "packInstalled": "{count, plural, one {# nástroj nainštalovaný} few {# nástroje nainštalované} other {# nástrojov nainštalovaných} many {# nástroja nainštalované}}",
     "packPartial": "Nainštalované {installed}, {failed} zlyhalo",
     "removed": "Tento nástroj už nie je dostupný.",
-    "sectionOthers": "Ostatné",
     "settings": {
       "packTitle": "Odporúčaný balík"
     },
@@ -489,40 +498,54 @@
     },
     "skillNeedsUnavailableTools": "V chate sa neponúka. Potrebuje nástroj, ktorý tam nie je k dispozícii: {tools}",
     "toolDescriptions": {
-      "anonymize": "Skryje mená klientov, čísla účtov, adresy a ďalšie osobné údaje ešte pred zdieľaním obsahu spisu s poskytovateľmi AI. Anonymizáciu možno na strane klienta vrátiť späť a pôvodný text nikdy neopustí váš pracovný priestor.",
-      "ares": "Vyhľadávanie českých subjektov podľa IČO alebo názvu vo verejnom registri ARES (administratívny register ekonomických subjektov, české obdobie obchodného registra).",
-      "boe": "Španielske konsolidované právne predpisy, denný úradný vestník a BORME (vestník obchodného registra) z oficiálneho otvoreného dátového rozhrania Boletín Oficial del Estado.",
-      "brreg": "Vyhľadávanie nórskych subjektov podľa organisasjonsnummer alebo názvu vo verejnom otvorenom rozhraní Enhetsregisteret (Brreg).",
-      "companiesHouse": "Vyhľadávanie britských spoločností podľa registračného čísla Companies House alebo názvu cez verejné dátové rozhranie Companies House. Vyžaduje bezplatný kľúč API.",
-      "createDocx": "Vytváranie dokumentov Word priamo z chatu vrátane formátovania, tabuliek, hlavičiek a vložených štýlov. Výsledok možno stiahnuť a ďalej upravovať vo Worde, LibreOffice a Pages.",
-      "denue": "Vyhľadávanie mexických prevádzok a ekonomických jednotiek podľa identifikátora prevádzky DENUE, názvu alebo obchodného mena v oficiálnom rozhraní DENUE inštitútu INEGI. DENUE je adresár prevádzok, nie obchodný register Registro Público de Comercio. Vyžaduje bezplatný token INEGI API.",
-      "edgar": "Vyhľadávanie amerických verejne obchodovaných spoločností podľa Central Index Key (CIK) v rozhraní EDGAR americkej komisie SEC.",
-      "eru": "Vyhľadávanie českých licencií v energetike podľa čísla licencie, IČO alebo názvu držiteľa či miesta licencovanej prevádzky vo verejnom prehľade licencií českého Energetického regulačného úradu (informatívny výpis).",
-      "gcis": "Vyhľadávanie taiwanských spoločností podľa 統一編號 (tongbian, daňové identifikačné číslo) alebo názvu v otvorenom dátovom rozhraní portálu Commerce Industrial Services ministerstva hospodárstva (MoEA).",
-      "infosoud": "Vyhľadávanie českých súdnych konaní a kalendár pojednávaní z infosoud.gov.cz. Podľa spisovej značky, súdu alebo účastníka zistíte termíny pojednávaní a stav konania.",
-      "krs": "Vyhľadávanie poľských subjektov podľa čísla KRS v otvorenom rozhraní Krajowy Rejestr Sądowy (KRS) ministerstva spravodlivosti. Zahŕňa Rejestr Przedsiębiorców (podnikatelia) aj Rejestr Stowarzyszeń (združenia a nadácie).",
-      "normattiva": "Talianske konsolidované právne predpisy z oficiálneho rozhrania otvorených dát Normattiva: vyhľadávanie, znenie článku účinné k vybranému dátumu a typy predpisov.",
-      "orsr": "Vyhľadávanie slovenských subjektov podľa IČO alebo názvu v rozhraní JSON Obchodného registra Slovenskej republiky, ktoré prevádzkuje ministerstvo spravodlivosti.",
-      "prh": "Vyhľadávanie fínskych subjektov podľa Y-tunnus alebo názvu v otvorenom rozhraní AvoinData v3 úradu Patentti- ja rekisterihallitus (PRH).",
-      "rechercheEntreprises": "Vyhľadávanie francúzskych subjektov podľa SIREN, SIRET alebo názvu v otvorenom rozhraní recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
-      "rpo": "Vyhľadávanie podľa IČO alebo názvu v Registri právnických osôb, podnikateľov a orgánov verejnej moci (RPO), ktorý vedie Štatistický úrad Slovenskej republiky. Zahŕňa všetky právnické osoby a podnikateľov vrátane živnostníkov, združení, nadácií a verejných orgánov mimo obchodného registra.",
-      "vies": "Overenie IČ DPH v celej EÚ cez rozhranie REST systému VAT Information Exchange System (VIES) Európskej komisie. Potvrdí, či je IČ DPH registrované v členskom štáte dodávateľa, a vráti názov a adresu registrovaného obchodníka, ak ich členský štát zverejňuje.",
-      "webSearch": "Vyhľadávanie na verejnom webe a čítanie jednotlivých stránok. Ak je nastavená jurisdikcia, dopyty smerujú najprv na primárne zdroje (súdy, portály s právnymi predpismi), inak na otvorený web. Zapína sa pre každú konverzáciu zvlášť."
+      "anonymize": "Skryje mená klientov, čísla účtov a adresy skôr, než sa čokoľvek odošle poskytovateľovi AI, a v odpovedi ich pre vás zasa doplní.",
+      "ares": "Vyhľadajte českú spoločnosť podľa názvu alebo IČO v štátnom registri.",
+      "boe": "Nájdite v oficiálnom španielskom vestníku účinné predpisy, denné vydania aj oznámenia o spoločnostiach.",
+      "brreg": "Vyhľadajte nórsku spoločnosť podľa názvu alebo čísla (organisasjonsnummer) v štátnom registri.",
+      "companiesHouse": "Vyhľadajte britskú spoločnosť podľa názvu alebo čísla v registri Companies House. Potrebujete na to kľúč, ktorý vám Companies House vydá bezplatne.",
+      "createDocx": "Z odpovede vytvorí hotový dokument Word s nadpismi a tabuľkami, ktorý môžete ďalej upravovať.",
+      "denue": "Vyhľadajte mexický podnik podľa názvu alebo čísla DENUE v národnom adresári podnikov. Potrebujete na to kľúč, ktorý vám INEGI vydá bezplatne.",
+      "edgar": "Vyhľadajte americkú spoločnosť obchodovanú na burze podľa jej čísla (CIK) v databáze komisie SEC.",
+      "eru": "Zistite, kto má českú licenciu v energetike: hľadajte podľa názvu, IČO alebo miesta.",
+      "gcis": "Vyhľadajte taiwanskú spoločnosť podľa názvu alebo daňového čísla (統一編號) v štátnom registri.",
+      "infosoud": "Zistite, v akom stave je konanie na českom súde a kedy sa bude pojednávať: hľadajte podľa spisovej značky, súdu alebo účastníka.",
+      "krs": "Vyhľadajte poľskú spoločnosť, združenie alebo nadáciu podľa čísla KRS v štátnom registri.",
+      "normattiva": "Nájdite talianske predpisy a prečítajte si ktorýkoľvek článok v znení účinnom k vybranému dňu.",
+      "orsr": "Vyhľadajte slovenskú spoločnosť podľa názvu alebo IČO v obchodnom registri.",
+      "prh": "Vyhľadajte fínsku spoločnosť podľa názvu alebo čísla (Y-tunnus) v štátnom registri.",
+      "rechercheEntreprises": "Vyhľadajte francúzsku spoločnosť podľa názvu alebo čísla (SIREN alebo SIRET) v štátnom registri.",
+      "rpo": "Vyhľadajte ktorúkoľvek slovenskú spoločnosť, živnostníka, združenie alebo verejnú inštitúciu podľa názvu alebo IČO.",
+      "vies": "Overte, či je IČ DPH spoločnosti z EÚ platné, a ak to daná krajina zverejňuje, aj komu patrí.",
+      "webSearch": "Hľadá odpoveď na vašu otázku na verejnom webe a prečíta stránky, ktoré nájde."
     },
     "toolNames": {
       "anonymize": "Anonymizovať",
-      "createDocx": "Vytvoriť DOCX",
-      "eru": "Licencie ERÚ",
-      "gcis": "Register spoločností GCIS",
-      "vies": "Overenie IČ DPH v EÚ (VIES)",
-      "webSearch": "Webové vyhľadávanie"
+      "createDocx": "Vytvoriť dokument Word",
+      "eru": "Licencie v energetike (ERÚ)",
+      "gcis": "Register spoločností (GCIS)",
+      "vies": "IČ DPH v EÚ (VIES)",
+      "webSearch": "Vyhľadávanie na webe"
     },
-    "unavailable": "Zatiaľ nedostupné"
+    "unavailable": "Zatiaľ nedostupné",
+    "useInChat": "Použiť v chate",
+    "uses": {
+      "connection": {
+        "description": "Služby, ktoré môže stella používať v chate, keď ich pripojíte.",
+        "title": "Vaše ďalšie programy"
+      },
+      "document": {
+        "description": "Pripravené úlohy pre zmluvu, list alebo akýkoľvek iný dokument.",
+        "title": "Pracovať na dokumente"
+      },
+      "lookup": {
+        "description": "Oficiálne registre a zdroje, ktoré stella prejde za vás. Napíšte, koho alebo čo hľadáte.",
+        "title": "Vyhľadať informácie"
+      }
+    }
   },
   "guides": {
     "action": {
-      "replay": "Spustiť znova",
-      "skip": "Preskočiť"
+      "replay": "Spustiť znova"
     },
     "checklist": {
       "activeTour": "Najprv dokončite alebo ukončite aktuálneho sprievodcu.",
@@ -662,35 +685,6 @@
           }
         },
         "title": "Revízia v tabuľke"
-      },
-      "workflows": {
-        "description": "Zreťazte kroky do opakovateľného pracovného postupu",
-        "steps": {
-          "create": {
-            "body": "Možnosť Vytvoriť otvorí neuložený koncept pracovného postupu. Ďalšie kroky určia, kedy sa spustí, čo vykoná a kde musí človek rozhodnúť, či môže pokračovať.",
-            "title": "Začať s konceptom pracovného postupu"
-          },
-          "overview": {
-            "body": "Pracovný postup spája spúšťač so sledom úkonov, takže rutinný proces zakaždým prebehne rovnako. Môže automaticky pripraviť prácu, pričom v prípade potreby ponechá rozhodnutie na revízorovi.",
-            "title": "Automatizovať opakovateľný proces",
-            "when": "Automatizujte prácu, ktorá má stabilný spúšťač, opakovateľné kroky a jasne určeného zodpovedného za výnimky. Meniacu sa prácu alebo prácu náročnú na úsudok vykonávajte manuálne, kým sa samotný proces neustáli."
-          },
-          "reviewGate": {
-            "body": "Kontrolný bod revízie pozastaví vykonávanie, kým ho človek neschváli alebo nezamietne. Umiestnite ho pred prvý úkon, ktorý sa nemá vykonať iba na základe automatizovaného výsledku.",
-            "title": "Ponechať rozhodnutie na revízorovi",
-            "when": "Kontrolný bod použite pred odoslaním, zaradením do spisu, eskaláciou alebo iným konečným potvrdením výsledku so závažnými dôsledkami. Vynechajte ho iba vtedy, keď je ďalší krok bezpečne vratný a nevyžaduje ľudský úsudok."
-          },
-          "steps": {
-            "body": "Kroky sa vykonávajú v tomto poradí a odovzdávajú výsledky práce ďalej. Každý krok nech zodpovedá za jeden jasný úkon, aby boli zlyhania zrozumiteľné a poradie sa dalo ľahko meniť.",
-            "title": "Zostaviť poradie krokov"
-          },
-          "trigger": {
-            "body": "Spúšťač určuje, kedy sa začne vykonávanie: manuálne, podľa harmonogramu alebo po nahraní zodpovedajúcich súborov. Zúžte podmienky spisu a súborov, aby nesúvisiaca práca nikdy nespustila pracovný postup.",
-            "title": "Vybrať, čo spustí pracovný postup",
-            "when": "Kým je proces nový, používajte manuálne spustenie; pre časovo určené rutinné úlohy použite harmonogram a nahranie súboru iba vtedy, keď je prijatý dokument spoľahlivým signálom na začatie."
-          }
-        },
-        "title": "Automatizovať pracovný postup"
       }
     },
     "unavailable": "Tento sprievodca momentálne nie je k dispozícii",
@@ -709,6 +703,8 @@
     "bookTab": "Kniha",
     "bookUnreadable": "Tento súbor nemožno prečítať. Odoberte ho alebo ho opravte a otvorte znova.",
     "caseLawHeading": "Judikatúra",
+    "chapterProgress": "Kapitola {current} z {total}",
+    "chapters": "Kapitoly",
     "checkOriginalText": "Niektoré znaky v tejto časti môžu byť nečitateľné. Pred citovaním skontrolujte originál.",
     "chooseFiles": "Vybrať súbory",
     "citationMissing": "V údajoch o knihe chýba: {details}",
@@ -788,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtrovať kolekcie…",
     "filterPrivate": "Súkromné",
     "filterShared": "Zdieľané",
-    "findAction": "Nájsť",
+    "findInBook": "Hľadať v knihe",
     "footnotesHeading": "Poznámky pod čiarou",
     "frontMatterBlockUnread": "Riadok {line}: údaje na začiatku súboru nemožno prečítať, preto zostanú v knihe ako text. Opravte ich v súbore.",
     "frontMatterCommentsOnUnread": "Riadok {line}: „comments-on“ nie je adresa predpisu. Nadpisy sa neprepoja so žiadnym predpisom, kým súbor neopravíte.",
@@ -834,7 +830,6 @@
     "noMatchingBooks": "Žiadne zodpovedajúce knihy",
     "noMatchingBooksHint": "Skúste vymazať hľadanie alebo prepnúť na inú kolekciu.",
     "noSearchHits": "Pre „{query}“ sa nenašli žiadne pasáže.",
-    "noteAction": "Poznámka",
     "notesTab": "Poznámky",
     "openInLegalDatabase": "Otvoriť v právnej databáze",
     "openReader": "Otvoriť čítačku",
@@ -860,9 +855,7 @@
     "searchBooksPlaceholder": "Hľadať knihy, autorov, predpisy…",
     "searchEmptyHint": "Zadajte text a prehľadajte všetky kapitoly tohto vydania.",
     "searchInBookPlaceholder": "Hľadať v tejto knihe…",
-    "searchTab": "Hľadať",
     "searching": "Vyhľadávanie…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Rok vydania",
     "sourceFileLabel": "Zdrojový súbor",
     "sourceFilesHeading": "Zdrojové súbory",
@@ -879,7 +872,6 @@
     "statedLinksImportHint": "Knihu môžete importovať tak, ako je. Nenájdený odkaz zostane tak, ako ho autor napísal.",
     "statedLinksNotStored": "Kniha sa importovala a jej text je uložený, ale jej odkazy na právo sa neuložili.",
     "statedLinksSummary": "Odkazy: {stated}. Nájdené: {found}. Nenájdené: {notFound}. Neoverené: {notChecked}.",
-    "statedLinksTruncated": "Zobrazených je len prvých {count}.",
     "statedLinksUnavailable": "Odkazy sa teraz nepodarilo overiť. Import ich overí znova.",
     "statusLinkingFailed": "Chýbajú odkazy na predpisy",
     "statusLinkingLaw": "Prepája sa s predpismi…",
@@ -916,7 +908,7 @@
       "availabilityMatter": "Jeden spis",
       "availabilityMatterBadgeHelp": "Dostupná iba v jednom spise.",
       "availabilityMatterHelp": "Použiteľná iba v tomto spise. Neskôr to nemožno zmeniť.",
-      "availabilityOrganization": "Celá organizácia",
+      "availabilityOrganization": "Všetci klienti a všetky spisy",
       "availabilityTeamNeedsMatter": "Ak chcete zručnosť zdieľať s tímom, vyberte spis, pre ktorý je určená. Neskôr to nemožno zmeniť.",
       "blindTests": {
         "addPoint": "Pridať bod",
@@ -1046,6 +1038,22 @@
         }
       },
       "builtInSection": "Vstavané zručnosti",
+      "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
+        "by": "Kontrola: {name}, {date}",
+        "count": "Skontrolované: stella {stella}, {name} {person}. Zostáva {open}.",
+        "done": "Všetky citácie v tejto kontrole sú overené",
+        "edit": "Upraviť text",
+        "failed": "Otvorte citáciu znova a skontrolujte aktuálny text.",
+        "mark": "Je to správne",
+        "missing": "stella nemá kópiu tohto zdroja.",
+        "pending": "{count, plural, one {# citácia na kontrolu} few {# citácie na kontrolu} many {# citácie na kontrolu} other {# citácií na kontrolu}}",
+        "scope": "Posledná kontrola citácií",
+        "source": "V zdroji",
+        "title": "Skontrolovať citácie",
+        "total": "Overené: {count}",
+        "unmatched": "Niektoré citácie nemožno priradiť k jednej vete. Skontrolujte ich v texte."
+      },
       "contextEmpty": "Pripojte referenčné dokumenty, kontrolné zoznamy alebo vzory, z ktorých môže asistent čerpať.",
       "create": {
         "addBook": "Pridať knihu",
@@ -1086,6 +1094,16 @@
         "fromTemplate": "Začať zo vzoru",
         "fromYourLibrary": "Z vašej knižnice",
         "haveFiles": "Súbory už mám",
+        "interview": {
+          "check": "3. Kontrola",
+          "choose": "Vyberte odpoveď alebo napíšte vlastnú.",
+          "colleagues": "4. Kolegovia",
+          "own": "Vlastná odpoveď",
+          "ownHint": "Opíšte inú rolu alebo postup.",
+          "sources": "2. Zdroje",
+          "task": "1. Úloha",
+          "write": "Najprv napíšte odpoveď."
+        },
         "keptAsTheyAre": "Bez zmien",
         "lawAsOf": "Právny stav k {date}",
         "letStellaBuild": "Nech ju vytvorí stella",
@@ -1139,6 +1157,81 @@
         "trigger": "Prepnúť súbor"
       },
       "howItRuns": "Ako sa spúšťa",
+      "icons": {
+        "change": "Zmeniť ikonu: {name}",
+        "groups": {
+          "company": "Spoločnosti a financie",
+          "contracts": "Zmluvy a nehnuteľnosti",
+          "disputes": "Súdy a spory",
+          "people": "Ľudia a rodina",
+          "public": "Verejné právo a regulácia",
+          "work": "Druhy práce"
+        },
+        "names": {
+          "accident": "Nehoda",
+          "advertising": "Reklama",
+          "agriculture": "Poľnohospodárstvo a potraviny",
+          "arbitration": "Rozhodcovské konanie",
+          "argument": "Argumentácia",
+          "aviation": "Letectvo",
+          "banking": "Bankovníctvo",
+          "calculation": "Výpočet",
+          "cap": "Zručnosť",
+          "checklist": "Kontrolný zoznam",
+          "company": "Spoločnosť",
+          "compare": "Porovnanie",
+          "construction": "Stavba",
+          "consumer": "Spotrebiteľ",
+          "contract": "Zmluva",
+          "court": "Súd",
+          "criminal": "Trestné právo",
+          "deadline": "Lehota",
+          "education": "Vzdelávanie",
+          "employment": "Zamestnanie",
+          "energy": "Energia",
+          "enforcement": "Vymáhanie",
+          "environment": "Životné prostredie",
+          "evidence": "Dôkazy",
+          "family": "Rodina",
+          "health": "Zdravie",
+          "hearing": "Pojednávanie",
+          "immigration": "Imigrácia",
+          "inheritance": "Dedičstvo",
+          "insolvency": "Insolvencia",
+          "insurance": "Poistenie",
+          "invention": "Vynález",
+          "investment": "Investície",
+          "lease": "Nájom",
+          "letter": "List",
+          "media": "Médiá a autorské právo",
+          "medicine": "Lieky",
+          "meeting": "Zápis zo stretnutia",
+          "merger": "Fúzie a akvizície",
+          "money": "Peniaze",
+          "negotiation": "Vyjednávanie",
+          "notary": "Notár",
+          "planning": "Územný plán",
+          "presentation": "Prezentácia",
+          "privacy": "Súkromie",
+          "procurement": "Nákup a zákazky",
+          "property": "Nehnuteľnosť",
+          "redaction": "Začiernenie",
+          "research": "Rešerš",
+          "risk": "Riziko",
+          "security": "Bezpečnosť",
+          "shipping": "Námorná preprava",
+          "sport": "Šport",
+          "strategy": "Stratégia",
+          "summary": "Zhrnutie",
+          "tax": "Dane",
+          "technology": "Technológie",
+          "timeline": "Časová os",
+          "trademark": "Ochranná známka",
+          "translation": "Preklad",
+          "transport": "Doprava"
+        },
+        "search": "Hľadať ikonu"
+      },
       "importFailureFetch": "Zdroj zručnosti sa nepodarilo načítať.",
       "importFailureIntegrity": "Zdroj zručnosti sa po nájdení zmenil. Skontrolujte ho znova.",
       "importFailureLimit": "Bol dosiahnutý limit zručností.",
@@ -1151,7 +1244,7 @@
       "importedSkills": "{count, plural, one {Importovaná # zručnosť} few {Importované # zručnosti} other {Importovaných # zručností} many {Importované # zručnosti}}",
       "invalidPath": "Použite relatívnu cestu. Názvy súborov a priečinkov nesmú byť . ani .., začínať ani končiť medzerou, končiť bodkou ani obsahovať \\ : * ? \" |, lomené zátvorky alebo riadiace znaky.",
       "invocationAuto": "Automaticky",
-      "invocationAutoHelp": "AI môže túto zručnosť použiť sama, keď sa hodí k požiadavke.",
+      "invocationAutoHelp": "stella ju použije sama, keď sa hodí k vašej požiadavke.",
       "invocationManual": "Iba na vyžiadanie",
       "invocationManualHelp": "Použije sa iba vtedy, keď ju spustíte cez / alebo ju pridáte do správy.",
       "license": "Licencia: {license}",
@@ -1180,6 +1273,36 @@
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "Nový priečinok",
       "newSkill": "Nová zručnosť",
+      "overview": {
+        "audienceClient": "Môžu ju používať všetci, ktorí majú prístup k niektorému spisu tohto klienta",
+        "audienceMatter": "Môžu ju používať všetci, ktorí majú prístup k jej spisu",
+        "audienceNone": "Nie je zverejnená, takže ju nikto iný nemôže používať",
+        "audiencePrivate": "Môžete ju používať iba vy",
+        "audienceTeam": "Môže ju používať celá kancelária",
+        "byLine": "Porovnať riadok po riadku",
+        "citationsAtBuild": "Citácie boli skontrolované pri vytvorení zručnosti",
+        "citationsChanged": "Zmenené od poslednej kontroly",
+        "citationsNone": "Citácie neboli overené",
+        "citationsRead": "Prečítať text",
+        "citationsSome": "Niektoré citácie zostávajú otvorené",
+        "citationsSomeBody": "stella ich nenašla. Skôr než sa na zručnosť spoľahnete, pozrite si ich.",
+        "firstSkill": "Napíšte, ako na úlohu idete a o ktoré zdroje sa opierate. Vy aj vaši kolegovia s ňou potom môžete pracovať rovnako.",
+        "lastCheck": "Posledná kontrola {date}",
+        "ownSkills": "Zručnosti vašej kancelárie",
+        "sceneAsk": "Môže nájomca z tejto zmluvy odísť skôr?",
+        "sceneClause": "Článok 12.3 a náš list zo 4. mája",
+        "sceneFound": "Áno, ak výpoveď príde do 31. marca",
+        "seeTest": "Zobraziť body",
+        "stellaSkills": "Dodáva stella",
+        "testNone": "Zatiaľ nevyskúšaná na uzavretom spise",
+        "testNoneBody": "Uvidíte, ktoré body nájde, v porovnaní s tým, ako spis dopadol.",
+        "testScore": "S vašou zručnosťou {found, number} z {total, number} bodov v uzavretom spise",
+        "testWithout": "Predtým {found, number} z {total, number}.",
+        "text": "Čítať alebo upraviť text",
+        "tryIt": "Vyskúšať",
+        "usage": "{people, plural, one {Použila ju # osoba} few {Použili ju # osoby} many {Použilo ju # osoby} other {Použilo ju # osôb}} za posledných {days, number} dní, spolu {times, plural, one {raz} few {#-krát} many {#-krát} other {#-krát}}.",
+        "usageNone": "Za posledných {days, number} dní ju nikto nepoužil."
+      },
       "packageUnavailable": "Zmeny súborov skillu zatiaľ nemožno odoslať ako návrh.",
       "pdfPreviewSoon": "Náhľad PDF bude dostupný, keď budú podporované binárne zdroje zručností.",
       "publishing": {
@@ -1189,7 +1312,6 @@
         "changesBy": "Úpravy vykonali: {names}",
         "chatUsesDraft": "Beží s nezverejnenými zmenami",
         "colleagueChanges": "Zverejnia sa aj úpravy, ktoré vykonali: {names}",
-        "commentsOnPublished": "Komentáre sa vzťahujú na zverejnené pokyny.",
         "compatibility": "Kompatibilita",
         "conflict": "Zverejnené pokyny sa od začiatku týchto úprav zmenili. Zverejnením ich nahradíte.",
         "detailsChanged": "Zmenené údaje: {list}",
@@ -1238,6 +1360,25 @@
       "selectFiles": "Vybrať súbory",
       "selectSkillToImport": "Vyberte aspoň jednu zručnosť.",
       "selectionLimit": "Naraz môžete vybrať najviac {count, plural, one {# zručnosť} few {# zručnosti} many {# zručností} other {# zručností}}.",
+      "settingsPage": {
+        "auto": "Keď stella usúdi, že sa hodí",
+        "command": "Príkaz v chate",
+        "downloadBody": "Zručnosť so všetkými súbormi.",
+        "icon": "Ikona",
+        "manual": "Iba keď ju vyberiem",
+        "off": "Vypnutá",
+        "offBody": "V chate ju nemožno použiť.",
+        "on": "Zapnutá",
+        "onBody": "V chate ju možno použiť.",
+        "switchOff": "Vypnúť",
+        "switchOn": "Zapnúť",
+        "who": "Kto ju môže používať",
+        "whoClient": "Kto má prístup k niektorému spisu tohto klienta",
+        "whoFixed": "Zatiaľ to nemožno zmeniť.",
+        "whoMatter": "Kto má prístup k tomuto spisu",
+        "whoPrivate": "Iba ja",
+        "whoTeam": "Celá kancelária"
+      },
       "skippedFiles": "{count, plural, one {# súbor nebol importovaný} few {# súbory neboli importované} other {# súborov nebolo importovaných} many {# súboru nebolo importované}}",
       "skippedReasonNotUtf8Text": "Nie je text v kódovaní UTF-8",
       "skippedReasonOutsideSkillFolder": "Mimo priečinka zručnosti",
@@ -1395,7 +1536,6 @@
       "tokenPlaceholder": "Vložte token",
       "urlLabel": "URL MCP servera",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Používať v chate",
       "whatIsAnMcpServer": "Čo je MCP server?"
     },
     "playbooks": {
@@ -1409,6 +1549,7 @@
       "addRule": "Pravidlo",
       "adoptAsIdeal": "Prijať ako ideálne znenie",
       "all": "Všetky playbooky",
+      "allDescription": "Vaše vlastné pravidlá na čítanie zmlúv. stella podľa nich skontroluje dokument a označí, čo treba zmeniť.",
       "approval": {
         "approve": "Schváliť",
         "approveFailed": "Playbook sa nepodarilo schváliť",
@@ -1428,10 +1569,12 @@
         "positionsNeedAttention": "Neuložené: {count, plural, one {# pozícia vyžaduje} few {# pozície vyžadujú} other {# pozícií vyžaduje} many {# pozície vyžaduje}} pozornosť"
       },
       "buildWithAi": {
-        "description": "Odpovedzte v chate na niekoľko otázok a playbook sa bude priebežne ukladať.",
-        "title": "Vytvoriť pomocou AI"
+        "description": "Povedzte, čo vždy prijmete a čo nikdy nepodpíšete, a stella z toho priebežne spíše pravidlá.",
+        "title": "Napíšte si vlastný v chate"
       },
       "check": "Použiť presné pravidlo namiesto AI",
+      "checkContract": "Skontrolovať zmluvu",
+      "checkFirstWords": "Skontroluj priloženú zmluvu podľa playbooku „{name}“.",
       "checkHint": "Pre merateľné podmienky, napríklad: splatnosť ≤ 30 dní.",
       "checkKind": {
         "constraint": "Overiť odpoveď podľa podmienky",
@@ -1489,7 +1632,6 @@
       "gradedNeedsContent": "Pridajte aspoň jedno pravidlo, náhradný záznam alebo ideálne znenie.",
       "guidanceLabel": "Pridať pokyny ku kontrole",
       "guidancePlaceholder": "Pridajte výnimku alebo pokyn, ktorý pravidlá vyššie nepokrývajú.",
-      "homeDescription": "Nastavte štandardy kontroly raz a potom ich konzistentne používajte pri každom dokumente.",
       "idealFromClause": "Z knižnice ustanovení",
       "idealInline": "Vlastný text",
       "idealInlinePlaceholder": "Vložte ideálne znenie…",
@@ -1526,7 +1668,8 @@
       "positionRemoved": "Pozícia odstránená",
       "positions": "Pozície",
       "recent": "Nedávno použité",
-      "recommended": "Odporúčané úvodné playbooky",
+      "recommended": "Začnite s hotovým playbookom",
+      "recommendedDescription": "Bude váš a každé pravidlo v ňom môžete zmeniť.",
       "redLinePlaceholder": "Znenie, ktoré nie je nikdy prijateľné",
       "referenceStandard": "Z referencie",
       "removeCheck": "Odstrániť kontrolu",
@@ -1572,9 +1715,9 @@
       "starters": {
         "addedToast": "Playbook pridaný",
         "browseButton": "Prehľadávať úvodné playbooky",
+        "checksCount": "{count, plural, one {Kontroluje # bod} few {Kontroluje # body} many {Kontroluje # bodu} other {Kontroluje # bodov}}",
         "positionCount": "{count, plural, one {# pozícia} few {# pozície} other {# pozícií} many {# pozície}}",
-        "title": "Úvodné playbooky",
-        "useStarter": "Použiť tento playbook"
+        "title": "Úvodné playbooky"
       },
       "switchToAuto": "Generovať otázku a formát automaticky",
       "switchToManual": "Upraviť otázku a formát odpovede",
@@ -1631,9 +1774,6 @@
       "tools": {
         "description": "Zručnosti, integrácie a vždy dostupné nástroje, ktoré AI môže použiť v chate",
         "title": "Nástroje"
-      },
-      "workflows": {
-        "description": "Automatizujte prácu s dokumentmi pomocou opakovane použiteľných viackrokových pracovných postupov."
       }
     },
     "skills": {
@@ -1678,11 +1818,14 @@
   "lawHome": {
     "clearRecent": "Vymazať nedávne",
     "clearRecentConfirmation": "Vymazať všetky vaše nedávne vyhľadávania, rozhodnutia a predpisy v tejto organizácii? Túto akciu nemožno vrátiť späť.",
+    "courtsIn": "Súdy ({country})",
+    "decisionsByYear": "Dostupné rozhodnutia podľa roka",
+    "findCourt": "Nájsť súd",
     "importFailed": "Miestnu históriu sa nepodarilo importovať. Stále je uložená v tomto zariadení.",
     "inForceFrom": "Účinné od {date}",
+    "newAndChangedLaws": "Nové a zmenené zákony",
+    "newFromHighestCourts": "Najnovšie rozhodnutia najvyšších súdov",
     "noRecent": "Zatiaľ žiadna nedávna aktivita",
-    "noSignals": "Zatiaľ žiadne signály",
-    "prompt": "Čo hľadáte?",
     "recent": "Nedávne",
     "recentCasesFilter": "Rozhodnutia",
     "recentLoadFailed": "Nedávnu aktivitu sa nepodarilo načítať.",
@@ -1690,7 +1833,6 @@
     "recentUpdateFailed": "Nedávnu aktivitu sa nepodarilo aktualizovať.",
     "searchLabel": "Hľadať v právnej databáze",
     "searchPlaceholder": "Spisová značka, číslo predpisu, ECLI alebo kľúčové slová",
-    "signals": "Signály",
     "topCourts": "Z najvyšších súdov"
   },
   "legalReader": {
@@ -1703,7 +1845,6 @@
       "editComment": "Upraviť komentár",
       "editedAt": "Upravené {time}",
       "explainPassagePrompt": "Vysvetli túto pasáž z {citation}:\n\n„{quote}“",
-      "guestAuthor": "Vy",
       "guestLimitReached": "Táto karta môže obsahovať najviac {count, plural, one {# zvýraznenie alebo poznámku} few {# zvýraznenia a poznámky} many {# zvýraznení a poznámok} other {# zvýraznení a poznámok}}. Ak chcete uložiť viac, vytvorte si účet.",
       "guestMigrationComplete": "Zvýraznenia a poznámky boli uložené.",
       "guestMigrationFailed": "Niektoré zvýraznenia a poznámky sa nepodarilo uložiť. Zostanú na tejto karte na ďalší pokus.",
@@ -1750,7 +1891,8 @@
       "citationWithQuote": "Zdroj a text",
       "quoteWithCitation": "Text a zdroj",
       "textOnly": "Len text"
-    }
+    },
+    "textSize": "Veľkosť textu"
   },
   "publicTools": {
     "addSkill": "Pridať zručnosť",
@@ -1810,46 +1952,9 @@
       "title": "Pridať nástroj"
     },
     "discovery": {
-      "allBody": "Preskúmajte opakovane použiteľné pracovné postupy, dôveryhodné verejné zdroje údajov a funkcie zahrnuté v aplikácii stella.",
-      "allTitle": "Všetky nástroje",
-      "aresBody": "Vyhľadajte českú organizáciu podľa názvu alebo IČO v oficiálnom registri ARES.",
-      "contractReviewBody": "Kontrolujte obchodné zmluvy ustanovenie po ustanovení podľa rokovacích usmernení s jasne vyznačenými odchýlkami a navrhovanými úpravami.",
-      "editorsPick": "Výber redakcie",
-      "exampleReview": "Ukážka kontroly",
-      "featuredTitle": "Začnite pracovným postupom",
-      "fromCommunity": "Od komunity",
-      "groups": {
-        "dataSources": "Zdroje údajov a integrácie",
-        "dataSourcesBody": "Pripojte dôveryhodné registre a špecializované služby, keď spis vyžaduje externé informácie.",
-        "included": "Súčasť stella",
-        "includedBody": "Základné funkcie pripravené na použitie bez pridania samostatnej zručnosti alebo účtu.",
-        "skillsBody": "Opakovane použiteľné právne pracovné postupy s pokynmi, ktoré si môžete pred pridaním skontrolovať."
-      },
-      "heroBody": "Vyhľadávajte podľa úlohy, jurisdikcie alebo zdroja. Každý nástroj si môžete pozrieť skôr, ako ho pridáte do svojho pracovného priestoru.",
-      "heroTitle": "Na čom pracujete?",
-      "howBody": "Zručnosť spracúva právnu metódu do podoby pokynov, ktoré si môžete prezrieť. Pridajte ju raz a rovnaký postup opakovane použite vždy, keď sa daná úloha objaví.",
-      "howTitle": "Čo je zručnosť?",
-      "includedBadge": "Zahrnuté",
-      "jurisRankBody": "Posúďte autoritu precedensov argentínskeho Najvyššieho súdu podľa vplyvu citácií a vývoja právnej doktríny.",
-      "noResults": "Tomuto vyhľadávaniu zatiaľ nezodpovedá žiadny nástroj.",
-      "openSkill": "Ako to funguje",
       "review": {
-        "aligned": "V súlade",
-        "governingLaw": "Rozhodné právo",
-        "liabilityCap": "Obmedzenie zodpovednosti",
-        "missing": "Neuvedené",
-        "outsidePlaybook": "Mimo usmernení",
-        "termination": "Ukončenie zmluvy"
-      },
-      "searchPlaceholder": "Čo potrebujete urobiť?",
-      "tasks": {
-        "prepareDocuments": "Pripraviť dokumenty",
-        "protectClientData": "Chrániť údaje klientov",
-        "researchPrecedents": "Preskúmať precedensy",
-        "reviewAgreements": "Skontrolovať zmluvy",
-        "verifyOrganizations": "Overiť organizáciu"
-      },
-      "tasksTitle": "Alebo si vyberte úlohu"
+        "liabilityCap": "Obmedzenie zodpovednosti"
+      }
     },
     "documentation": "Dokumentácia",
     "downloadUpstream": "Stiahnuť zdrojový archív",
@@ -1865,7 +1970,6 @@
     "missingFromCatalogue": "Tento nástroj nie je v katalógu vašej organizácie.",
     "nativeToolInfo": "Toto je vstavaná funkcia stella. Ak ju chcete používať v chate, povoľte ju vo svojom pracovnom priestore.",
     "notFound": "Nástroj sa nenašiel.",
-    "practiceArea": "Právna oblasť",
     "practiceAreas": {
       "bankingFinance": "Bankové a finančné právo",
       "capitalMarkets": "Kapitálové trhy",
@@ -1952,6 +2056,7 @@
     "compareMovedTo": "Presunuté do {provision}",
     "compareMovedToElsewhere": "Presunuté inam",
     "compareNoChanges": "Znenie je v oboch verziách rovnaké.",
+    "compareNoChangesTextMissing": "Nenašli sme žiadny rozdiel, aspoň v jednej z verzií však časť textu chýba.",
     "compareNoLongerPresent": "V tomto znení ustanovenie už nie je. Bolo zrušené alebo prečíslované.",
     "compareProvisionNeither": "Ani jedna verzia toto ustanovenie neobsahuje.",
     "compareProvisionTitle": "Zmeny {provision} medzi verziami",
@@ -1971,6 +2076,7 @@
     "diffRemoved": "Vypustené:",
     "emptyDocument": "Toto znenie nemá dostupný text.",
     "emptyState": "Nenašli sa žiadne predpisy.",
+    "endNotStated": "dátum konca neuvedený",
     "expression": {
       "invalidWindow": "Vydavateľ uvádza rozporné dátumy",
       "promulgated": "Vyhlásené znenie",
@@ -2018,6 +2124,7 @@
     "showFullProvision": "Zobraziť celé ustanovenie",
     "showInText": "Zobraziť v texte",
     "sortNeedsYear": "Na zoradenie podľa tohto stĺpca vyberte vo filtroch rok.",
+    "statedUntil": "uvedené do {date}",
     "statedWindow": "Dátumy uvedené vydavateľom: {range}",
     "status": {
       "current": "Účinné",
@@ -2029,6 +2136,24 @@
       "repealed": "Zrušené",
       "unknown": "Stav nejasný"
     },
+    "textGap": {
+      "amendsOtherAct": "Táto pasáž len menila iný predpis. Oficiálna databáza ju tu vynecháva.",
+      "characters": "Niektoré znaky v oficiálnom súbore sa nedajú prečítať, preto je táto pasáž vynechaná.",
+      "formula": "Na tomto mieste je vzorec, ktorý sa nedá správne zobraziť ako obyčajný text.",
+      "leftOut": "Oficiálna databáza uvádza, že túto časť nezobrazuje.",
+      "noteOnly": "Oficiálna databáza tu uvádza len poznámku, žiadny text.",
+      "nothingPrinted": "Oficiálna databáza uvádza len názov tejto časti. Prečo text chýba, nevieme.",
+      "openFile": "Otvoriť oficiálny súbor",
+      "openOfficialText": "Otvoriť oficiálny text",
+      "other": "Na tomto mieste časť textu chýba.",
+      "page": "Nájdete to na strane {page} oficiálneho PDF.",
+      "picture": "Na tomto mieste je obrázok (napríklad nákres, vzorec alebo tabuľka), ktorý nezobrazujeme.",
+      "printedElsewhere": "Táto časť tu nie je vytlačená. Oficiálna databáza odkazuje na čiastku zbierky predpisov.",
+      "separateFile": "Oficiálna databáza ponúka túto časť len ako samostatný súbor.",
+      "table": "Na tomto mieste je tabuľka, ktorú sa nepodarilo spoľahlivo prečítať, preto ju nezobrazujeme.",
+      "titlePageOnly": "Oficiálna databáza obsahuje len titulnú stranu tohto predpisu.",
+      "unclearBoundary": "Nedá sa s istotou určiť, kde sa tento článok začína alebo končí, preto jeho text nezobrazujeme."
+    },
     "title": "Právne predpisy",
     "validity": "Platné od {from} do {to}",
     "versionAlreadySelected": "Táto verzia sa už zobrazuje.",
@@ -2038,6 +2163,7 @@
     "versionChangesNone": "Znenie bez zmeny",
     "versionChangesRemoved": "{count, plural, one {# vypustené ustanovenie} few {# vypustené ustanovenia} many {# vypusteného ustanovenia} other {# vypustených ustanovení}}",
     "versionChangesWords": "{inserted, plural, one {# vložené slovo} few {# vložené slová} many {# vloženého slova} other {# vložených slov}}, {deleted, plural, one {# vypustené slovo} few {# vypustené slová} many {# vypusteného slova} other {# vypustených slov}}",
+    "wordingStatedUntil": "od {from}, uvedené do {date}",
     "wordingVersionUnknown": "Dátum verzie znenia nie je k dispozícii"
   }
 }

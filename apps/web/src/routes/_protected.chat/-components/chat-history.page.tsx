@@ -31,11 +31,12 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
+import { Button, buttonVariants } from "@stll/ui/button";
 import { useDebouncedCallback } from "@stll/ui/effects";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import {
+  AiActionIcon,
   CheckCheckIcon,
   GitBranchIcon,
   LogOutIcon,
@@ -49,7 +50,6 @@ import {
 import { Label } from "@stll/ui/label";
 import {
   List,
-  ListGroup,
   ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
@@ -59,6 +59,7 @@ import {
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -81,6 +82,7 @@ import {
   searchQueryParam,
   toSearchQuery,
 } from "@/components/collection-empty.logic";
+import { CollectionToolbarShell } from "@/components/collection-toolbar.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { SearchMissElsewhere } from "@/components/search-miss-elsewhere";
 import Tooltip from "@/components/tooltip";
@@ -92,9 +94,10 @@ import type { MatterOption } from "@/components/workspaces/matter-combobox";
 import {
   ChatTitleRename,
   ChatTitleSuggestButton,
+  useChatTitleSuggestion,
 } from "@/features/chat/components/chat-title-rename";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import {
-  groupedChatThreadsOptions,
   invalidateChatThreadLists,
   listChatHistoryItems,
   mergeGroupedChatThreadPages,
@@ -127,12 +130,14 @@ import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
+import {
+  workspacesNavigationOptions,
+  workspacesWithArchivedOptions,
+} from "@/lib/workspaces/queries";
 
 import {
   CHAT_HISTORY_PERIOD,
   groupChatHistoryByPeriod,
-  hasChatHistoryFilter,
   initialSearchFieldState,
   isMatterUnavailable,
   isStaleSearchWrite,
@@ -144,6 +149,9 @@ import type {
 } from "./chat-history.logic";
 import {
   CHAT_HISTORY_MATTER_FIELD_CLASS,
+  CHAT_HISTORY_TOOLBAR_SLOT,
+  ChatHistoryBody,
+  ChatHistoryGroup,
   ChatHistoryRowsPending,
   ChatHistoryShell,
 } from "./chat-history.pending";
@@ -283,20 +291,11 @@ export const ChatHistoryPage = ({
   const matterUnavailable =
     threadsView.type === "error" &&
     isMatterUnavailable({ error: threadsView.error, matter: search.matter });
-  // The combobox owns this list's loading and error states; the page only
-  // resolves the URL's matter id to a name for it.
-  const mattersQuery = useQuery(
-    workspacesNavigationOptions({
-      organizationId: activeOrganizationId,
-      userId,
-    }),
-  );
-  const mattersView = queryView(mattersQuery);
-  useQueryViewError(mattersView, "ChatHistoryPage:query-2");
-  const matters = mattersView.type === "items" ? mattersView.items : undefined;
-  // Base UI compares combobox props by identity; hand it one value object per
-  // selection rather than a fresh copy on every render.
-  const selectedMatter = matterOption(matters?.workspaces, search.matter);
+  const matterFilter = useMatterFilter({
+    activeOrganizationId,
+    matterId: search.matter,
+    userId,
+  });
 
   const clearSearch = () => {
     commitQuery.cancel();
@@ -307,145 +306,161 @@ export const ChatHistoryPage = ({
     }));
     onSearchChange({ ...search, q: undefined });
   };
-  const clearFilters = () => {
-    commitQuery.cancel();
-    setSearchField((field) => ({
-      ...field,
-      pending: { status: "sent", query: undefined },
-      value: "",
-    }));
-    onSearchChange({});
-  };
 
   return (
-    <ScrollArea axis="vertical" className="min-h-0 w-full flex-1">
+    <>
       <ChatHistoryShell
         toolbar={
-          <>
-            <SearchField
-              ref={searchFieldRef}
-              aria-label={t("common.search")}
-              clearLabel={t("common.clearSearch")}
-              maxLength={SEARCH_QUERY_MAX_LENGTH}
-              groupClassName="sm:flex-1"
-              onValueChange={(value) => {
-                setSearchField((field) => ({ ...field, value }));
-                commitQuery(value, syncedSearchField.externalChanges);
-              }}
-              placeholder={t("common.search")}
-              value={syncedSearchField.value}
-            />
-            <div className={CHAT_HISTORY_MATTER_FIELD_CLASS}>
-              <Label className="sr-only" htmlFor={matterFieldId}>
-                {t("common.matter")}
-              </Label>
-              <MatterCombobox
-                activeOrganizationId={activeOrganizationId}
-                id={matterFieldId}
-                // Remounts once the matter named in the URL resolves, so the
-                // field opens showing it.
-                key={matters === undefined ? "pending" : "ready"}
-                onChange={(matter) => {
-                  onSearchChange({ ...search, matter: matter?.id });
+          <CollectionToolbarShell
+            edge="space"
+            create={
+              <Link
+                aria-label={t("chat.newChat")}
+                className={cn(buttonVariants({ size: "sm" }))}
+                to="/chat/new"
+              >
+                <NewChatIcon />
+                <span className="hidden sm:inline">{t("chat.newChat")}</span>
+              </Link>
+            }
+            search={
+              <SearchField
+                ref={searchFieldRef}
+                aria-label={t("chat.history.search")}
+                clearLabel={t("common.clearSearch")}
+                maxLength={SEARCH_QUERY_MAX_LENGTH}
+                groupClassName="min-w-0 flex-1"
+                onValueChange={(value) => {
+                  setSearchField((field) => ({ ...field, value }));
+                  commitQuery(value, syncedSearchField.externalChanges);
                 }}
-                userId={userId}
-                value={selectedMatter}
+                placeholder={t("chat.history.search")}
+                size="sm"
+                value={syncedSearchField.value}
               />
-            </div>
-            {hasChatHistoryFilter(search) ? (
-              <Button onClick={clearFilters} variant="ghost">
-                {t("common.clearFilters")}
-              </Button>
-            ) : null}
-          </>
+            }
+            slot={CHAT_HISTORY_TOOLBAR_SLOT}
+            view={
+              <div className={CHAT_HISTORY_MATTER_FIELD_CLASS}>
+                <Label className="sr-only" htmlFor={matterFieldId}>
+                  {t("common.matter")}
+                </Label>
+                <MatterCombobox
+                  activeOrganizationId={activeOrganizationId}
+                  id={matterFieldId}
+                  // Remounts once the matter named in the URL resolves, so the
+                  // field opens showing it.
+                  key={matterFilter.isResolving ? "pending" : "ready"}
+                  matters={matterFilter.offered}
+                  onChange={(matter) => {
+                    onSearchChange({ ...search, matter: matter?.id });
+                  }}
+                  purpose="narrow"
+                  userId={userId}
+                  value={matterFilter.selected}
+                />
+              </div>
+            }
+          />
         }
       >
-        {threadsView.type === "pending" ? <ChatHistorySkeleton /> : null}
-        {matterUnavailable ? (
-          <div
-            className="text-muted-foreground flex flex-col items-start gap-2.5 px-1 text-sm"
-            role="status"
-          >
-            {t("chat.history.matterUnavailable")}
-            <Button
-              onClick={() => onSearchChange({ ...search, matter: undefined })}
-              size="sm"
-              variant="outline"
-            >
-              {t("workspaces.filters.clear")}
-            </Button>
-          </div>
-        ) : null}
-        {threadsView.type !== "pending" && !matterUnavailable ? (
-          <QueryViewFeedback view={threadsView} />
-        ) : null}
-        {/* Both lists fail alike under one filter; one error says so once. */}
-        {threadsView.type !== "pending" &&
-        threadsView.type !== "error" &&
-        !matterUnavailable ? (
-          <QueryViewFeedback view={pinnedThreadsView} />
-        ) : null}
-        {threadsView.type === "items" && pinnedThreadsView.type === "items" ? (
-          <ChatHistoryResults
-            accessibleMatterCount={matters?.workspaces.length}
-            filters={{
-              active: search.matter !== undefined,
-              onClear: () => onSearchChange({ ...search, matter: undefined }),
-            }}
-            items={listChatHistoryItems(
-              mergeGroupedChatThreadPages(threadsView.items.pages),
-            ).filter(
-              (thread) => thread.pinState === CHAT_THREAD_PIN_STATE.unpinned,
-            )}
-            search={{
-              query,
-              onClear: clearSearch,
-              field: searchFieldRef,
-            }}
-            onDelete={(thread) => setDeleteDialog({ type: "confirm", thread })}
-            onLeave={(thread) => setLeaveDialog({ open: true, thread })}
-            onShare={(thread) => setShareDialog({ open: true, thread })}
-            pinnedItems={listChatHistoryItems(
-              mergeGroupedChatThreadPages(pinnedThreadsView.items.pages),
-            )}
-          />
-        ) : null}
-        {pinnedThreadsQuery.hasNextPage ? (
-          <Button
-            className="self-center"
-            disabled={pinnedThreadsQuery.isFetchingNextPage}
-            disabledReason={t("common.loading")}
-            onClick={() => {
-              detached(
-                pinnedThreadsQuery.fetchNextPage(),
-                "chat-history.fetch-next-pinned-page",
-              );
-            }}
-            variant="ghost"
-          >
-            {pinnedThreadsQuery.isFetchingNextPage
-              ? t("common.loading")
-              : t("common.loadMore")}
-          </Button>
-        ) : null}
-        {threadsQuery.hasNextPage ? (
-          <Button
-            className="self-center"
-            disabled={threadsQuery.isFetchingNextPage}
-            disabledReason={t("common.loading")}
-            onClick={() => {
-              detached(
-                threadsQuery.fetchNextPage(),
-                "chat-history.fetch-next-page",
-              );
-            }}
-            variant="ghost"
-          >
-            {threadsQuery.isFetchingNextPage
-              ? t("common.loading")
-              : t("common.loadMore")}
-          </Button>
-        ) : null}
+        <ScrollArea axis="vertical" className="min-h-0 flex-1">
+          <ChatHistoryBody>
+            {threadsView.type === "pending" ? <ChatHistorySkeleton /> : null}
+            {matterUnavailable ? (
+              <div
+                className="text-muted-foreground flex flex-col items-start gap-2.5 px-1 text-sm"
+                role="status"
+              >
+                {t("chat.history.matterUnavailable")}
+                <Button
+                  onClick={() =>
+                    onSearchChange({ ...search, matter: undefined })
+                  }
+                  size="sm"
+                  variant="outline"
+                >
+                  {t("workspaces.filters.clear")}
+                </Button>
+              </div>
+            ) : null}
+            {threadsView.type !== "pending" && !matterUnavailable ? (
+              <QueryViewFeedback view={threadsView} />
+            ) : null}
+            {/* Both lists fail alike under one filter; one error says so once. */}
+            {threadsView.type !== "pending" &&
+            threadsView.type !== "error" &&
+            !matterUnavailable ? (
+              <QueryViewFeedback view={pinnedThreadsView} />
+            ) : null}
+            {threadsView.type === "items" &&
+            pinnedThreadsView.type === "items" ? (
+              <ChatHistoryResults
+                accessibleMatterCount={matterFilter.accessibleMatterCount}
+                filters={{
+                  active: search.matter !== undefined,
+                  onClear: () =>
+                    onSearchChange({ ...search, matter: undefined }),
+                }}
+                items={listChatHistoryItems(
+                  mergeGroupedChatThreadPages(threadsView.items.pages),
+                ).filter(
+                  (thread) =>
+                    thread.pinState === CHAT_THREAD_PIN_STATE.unpinned,
+                )}
+                search={{
+                  query,
+                  onClear: clearSearch,
+                  field: searchFieldRef,
+                }}
+                onDelete={(thread) =>
+                  setDeleteDialog({ type: "confirm", thread })
+                }
+                onLeave={(thread) => setLeaveDialog({ open: true, thread })}
+                onShare={(thread) => setShareDialog({ open: true, thread })}
+                pinnedItems={listChatHistoryItems(
+                  mergeGroupedChatThreadPages(pinnedThreadsView.items.pages),
+                )}
+              />
+            ) : null}
+            {pinnedThreadsQuery.hasNextPage ? (
+              <Button
+                className="self-center"
+                disabled={pinnedThreadsQuery.isFetchingNextPage}
+                disabledReason={t("common.loading")}
+                onClick={() => {
+                  detached(
+                    pinnedThreadsQuery.fetchNextPage(),
+                    "chat-history.fetch-next-pinned-page",
+                  );
+                }}
+                variant="ghost"
+              >
+                {pinnedThreadsQuery.isFetchingNextPage
+                  ? t("common.loading")
+                  : t("common.loadMore")}
+              </Button>
+            ) : null}
+            {threadsQuery.hasNextPage ? (
+              <Button
+                className="self-center"
+                disabled={threadsQuery.isFetchingNextPage}
+                disabledReason={t("common.loading")}
+                onClick={() => {
+                  detached(
+                    threadsQuery.fetchNextPage(),
+                    "chat-history.fetch-next-page",
+                  );
+                }}
+                variant="ghost"
+              >
+                {threadsQuery.isFetchingNextPage
+                  ? t("common.loading")
+                  : t("common.loadMore")}
+              </Button>
+            ) : null}
+          </ChatHistoryBody>
+        </ScrollArea>
       </ChatHistoryShell>
       <DeleteChatDialog
         dialog={deleteDialog}
@@ -473,9 +488,59 @@ export const ChatHistoryPage = ({
           threadRef={chatHistoryThreadRef(leaveDialog.thread)}
         />
       )}
-    </ScrollArea>
+    </>
   );
 };
+
+type UseMatterFilterOptions = {
+  activeOrganizationId: string;
+  /** The matter the URL filters by. */
+  matterId: string | undefined;
+  userId: string;
+};
+
+/**
+ * The matter the list is filtered by, named for the combobox. The combobox
+ * owns the matter lists' loading and error states; this only resolves the
+ * URL's id. A matter archived since still filters the chats, so the filter
+ * has to name it: only then are the archived matters read and offered.
+ */
+function useMatterFilter({
+  activeOrganizationId,
+  matterId,
+  userId,
+}: UseMatterFilterOptions) {
+  const caller = { organizationId: activeOrganizationId, userId };
+  const activeQuery = useQuery(workspacesNavigationOptions(caller));
+  const activeView = queryView(activeQuery);
+  useQueryViewError(activeView, "ChatHistoryPage:query-2");
+  const active =
+    activeView.type === "items" ? activeView.items.workspaces : undefined;
+  const activeMatter = matterOption(active, matterId);
+  const isOtherMatter =
+    matterId !== undefined && active !== undefined && activeMatter === null;
+
+  const withArchivedQuery = useQuery({
+    ...workspacesWithArchivedOptions(caller),
+    enabled: isOtherMatter,
+  });
+  const withArchivedView = queryView(withArchivedQuery);
+  useQueryViewError(withArchivedView, "ChatHistoryPage:query-3");
+  const withArchived =
+    withArchivedView.type === "items"
+      ? withArchivedView.items.workspaces
+      : undefined;
+
+  return {
+    accessibleMatterCount: active?.length,
+    isResolving:
+      active === undefined || (isOtherMatter && withArchived === undefined),
+    offered: isOtherMatter ? "active-and-archived" : "active",
+    // Base UI compares combobox props by identity; hand it one value object
+    // per selection rather than a fresh copy on every render.
+    selected: activeMatter ?? matterOption(withArchived, matterId),
+  } as const;
+}
 
 type NavigationMatter = Parameters<typeof toMatterOption>[0];
 
@@ -517,6 +582,7 @@ function ChatHistoryResults({
   search,
 }: ChatHistoryResultsProps) {
   const t = useTranslations();
+  const mobile = useIsMobile();
   const now = useNow();
   const timeZone = useTimeZone() ?? Temporal.Now.timeZoneId();
 
@@ -539,10 +605,6 @@ function ChatHistoryResults({
           noRecords={
             <div className="text-muted-foreground flex flex-col items-start gap-2.5 text-sm">
               {t("chat.noThreads")}
-              <Button render={<Link to="/chat" />} size="sm" variant="outline">
-                <NewChatIcon className="size-4" />
-                {t("chat.newChat")}
-              </Button>
             </div>
           }
           search={search}
@@ -562,8 +624,8 @@ function ChatHistoryResults({
   return (
     <div className="flex flex-col gap-6">
       {pinnedItems.length > 0 ? (
-        <ListGroup>
-          <ListGroupHeader>
+        <ChatHistoryGroup>
+          <ListGroupHeader className="md:mt-3">
             <ListGroupHeading>
               <ListGroupTitle>{t("navigation.pinned")}</ListGroupTitle>
             </ListGroupHeading>
@@ -573,6 +635,7 @@ function ChatHistoryResults({
               <ChatHistoryRow
                 accessibleMatterCount={accessibleMatterCount}
                 key={thread.id}
+                mobile={mobile}
                 onDelete={() => onDelete(thread)}
                 onLeave={() => onLeave(thread)}
                 onShare={() => onShare(thread)}
@@ -580,11 +643,11 @@ function ChatHistoryResults({
               />
             ))}
           </List>
-        </ListGroup>
+        </ChatHistoryGroup>
       ) : null}
       {sharedWithMe.length > 0 ? (
-        <ListGroup>
-          <ListGroupHeader>
+        <ChatHistoryGroup>
+          <ListGroupHeader className="md:mt-3">
             <ListGroupHeading>
               <ListGroupTitle>{t("chat.share.sharedWithMe")}</ListGroupTitle>
             </ListGroupHeading>
@@ -594,6 +657,7 @@ function ChatHistoryResults({
               <ChatHistoryRow
                 accessibleMatterCount={accessibleMatterCount}
                 key={thread.id}
+                mobile={mobile}
                 onDelete={() => onDelete(thread)}
                 onLeave={() => onLeave(thread)}
                 onShare={() => onShare(thread)}
@@ -601,11 +665,11 @@ function ChatHistoryResults({
               />
             ))}
           </List>
-        </ListGroup>
+        </ChatHistoryGroup>
       ) : null}
       {groups.map((group) => (
-        <ListGroup key={group.period}>
-          <ListGroupHeader>
+        <ChatHistoryGroup key={group.period}>
+          <ListGroupHeader className="md:mt-3">
             <ListGroupHeading>
               <ListGroupTitle>{t(PERIOD_LABEL[group.period])}</ListGroupTitle>
             </ListGroupHeading>
@@ -615,6 +679,7 @@ function ChatHistoryResults({
               <ChatHistoryRow
                 accessibleMatterCount={accessibleMatterCount}
                 key={thread.id}
+                mobile={mobile}
                 onDelete={() => onDelete(thread)}
                 onLeave={() => onLeave(thread)}
                 onShare={() => onShare(thread)}
@@ -622,13 +687,14 @@ function ChatHistoryResults({
               />
             ))}
           </List>
-        </ListGroup>
+        </ChatHistoryGroup>
       ))}
     </div>
   );
 }
 
 type ChatHistoryRowProps = {
+  mobile: boolean;
   accessibleMatterCount: number | undefined;
   onDelete: () => void;
   onLeave: () => void;
@@ -640,12 +706,12 @@ type ChatHistoryRowProps = {
  * One chat: the title links to it, the line below names where it came from
  * and what it drew on, and the trailing date says when it was last active.
  * A dot and a stronger title mark an answer the reader has not seen yet.
- * Rename, the actions menu and delete stay visible on narrow screens; where
- * there is room they take the date's place on hover or focus. Right-click
- * opens the same actions.
+ * On phones the title suggestion lives in the actions menu. Wider screens
+ * show both controls on hover or focus.
  */
 function ChatHistoryRow({
   accessibleMatterCount,
+  mobile,
   onDelete,
   onLeave,
   onShare,
@@ -687,6 +753,11 @@ function ChatHistoryRow({
       />
     </span>
   );
+  const suggestion = useChatTitleSuggestion({
+    hasSentMessages: thread.hasSentMessages,
+    usedAnonymization: thread.usedAnonymization,
+    isPending: false,
+  });
   const revealClass =
     "md:hidden md:group-focus-within:inline-flex md:group-hover:inline-flex";
   const unread = thread.readState === CHAT_THREAD_READ_STATE.unread;
@@ -774,126 +845,134 @@ function ChatHistoryRow({
       : []),
   ];
   const titleView = (displayTitle: string) => (
-    <>
-      <Tooltip
-        align="start"
-        anchor={contextLineRef}
-        content={
-          hasContext ? (
+    <Tooltip
+      align="start"
+      anchor={hasContext ? contextLineRef : undefined}
+      content={
+        <div className="flex flex-col gap-1">
+          {hasContext ? (
             <ThreadContextTooltip
               accessibleMatterCount={accessibleMatterCount}
               context={thread.context}
             />
-          ) : null
-        }
-        side="bottom"
-        render={
-          <Link
-            className="focus-visible:ring-ring flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden rounded-md text-start outline-none focus-visible:ring-2"
-            onClick={(event) => {
-              openChatThreadDecision(event, thread);
-            }}
-            {...(threadRef.scope === "global"
-              ? {
-                  to: "/chat/$threadId",
-                  params: { threadId: threadRef.threadId },
-                }
-              : {
-                  to: "/chat/workspaces/$workspaceId/$threadId",
-                  params: {
-                    threadId: threadRef.threadId,
-                    workspaceId: threadRef.workspaceId,
-                  },
-                })}
-          />
-        }
-      >
-        <span className="flex min-w-0 items-center gap-1.5">
-          {unread ? (
-            <span
-              aria-hidden="true"
-              className="bg-info size-2 shrink-0 rounded-full"
-            />
           ) : null}
-          <TruncatedText
-            className={cn(
-              "text-foreground text-sm",
-              unread ? "font-semibold" : "font-medium",
-            )}
-            render={<BidiText as="span" />}
-          >
-            {displayTitle}
-          </TruncatedText>
-          {unread ? (
-            <span className="sr-only">{t("common.unread")}</span>
-          ) : null}
-        </span>
-        {contextLine}
-      </Tooltip>
-      <Tooltip
-        content={format.dateTime(updatedAt, MEDIUM_DATE_SHORT_TIME_FORMAT)}
-        render={
-          <time
-            className="text-muted-foreground shrink-0 text-xs tabular-nums md:group-focus-within:hidden md:group-hover:hidden"
-            dateTime={updatedAt.toISOString()}
+          {format.dateTime(updatedAt, MEDIUM_DATE_SHORT_TIME_FORMAT)}
+        </div>
+      }
+      side="bottom"
+      render={
+        <Link
+          className="focus-visible:ring-ring flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden rounded-md text-start outline-none focus-visible:ring-2"
+          onClick={(event) => {
+            openChatThreadDecision(event, thread);
+          }}
+          {...(threadRef.scope === "global"
+            ? {
+                to: "/chat/$threadId",
+                params: { threadId: threadRef.threadId },
+              }
+            : {
+                to: "/chat/workspaces/$workspaceId/$threadId",
+                params: {
+                  threadId: threadRef.threadId,
+                  workspaceId: threadRef.workspaceId,
+                },
+              })}
+        />
+      }
+    >
+      <span className="flex min-w-0 items-center gap-1.5">
+        {unread ? (
+          <span
+            aria-hidden="true"
+            className="bg-info size-2 shrink-0 rounded-full"
           />
-        }
-      >
-        {relativeTime(updatedAt)}
-      </Tooltip>
-    </>
+        ) : null}
+        <TruncatedText
+          className={cn(
+            "text-foreground text-base",
+            unread ? "font-semibold" : "font-medium",
+          )}
+          lines={2}
+          render={<BidiText as="span" />}
+        >
+          {displayTitle}
+        </TruncatedText>
+        {unread ? <span className="sr-only">{t("common.unread")}</span> : null}
+      </span>
+      <span className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
+        {hasContext || reader || decision || thread.origin === "fork"
+          ? contextLine
+          : null}
+        <time
+          className="shrink-0 tabular-nums"
+          dateTime={updatedAt.toISOString()}
+          aria-label={format.dateTime(updatedAt, MEDIUM_DATE_SHORT_TIME_FORMAT)}
+        >
+          {relativeTime(updatedAt)}
+        </time>
+      </span>
+    </Tooltip>
   );
 
-  return (
-    <EntityActions actions={actions} label={t("common.actions")}>
-      <ListItem className="group">
-        {reader === null ? (
-          <ChatTitleRename
-            editClassName="min-w-0 flex-1 gap-0.5 text-sm font-medium"
-            editDescription={contextLine}
-            hasMessages
-            ownsRenameCommand={false}
-            renderView={({
-              displayTitle,
-              isSuggesting,
-              startEditingWithSuggestion,
-            }) => (
-              <>
-                {titleView(displayTitle)}
-                <ChatTitleSuggestButton
-                  className={revealClass}
-                  hasMessages
-                  isPending={isSuggesting}
-                  onTrigger={startEditingWithSuggestion}
-                  usedAnonymization={thread.usedAnonymization}
-                />
-              </>
-            )}
-            threadRef={threadRef}
-            title={committedTitle}
-            usedAnonymization={thread.usedAnonymization}
-          />
-        ) : (
-          titleView(committedTitle === "" ? t("chat.newChat") : committedTitle)
-        )}
+  const row = (content: React.ReactNode, suggest?: EntityAction) => (
+    <EntityActions
+      actions={suggest ? [suggest, ...actions] : actions}
+      label={t("common.actions")}
+    >
+      <ListItem className="group max-md:gap-1 max-md:px-3">
+        {content}
         <ListItemActions>
           <span className={revealClass}>
             <EntityActionsButton />
           </span>
-          {reader === null ? (
-            <Button
-              aria-label={t("chat.deleteThread")}
-              className={revealClass}
-              onClick={onDelete}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <TrashIcon />
-            </Button>
-          ) : null}
         </ListItemActions>
       </ListItem>
     </EntityActions>
+  );
+
+  if (reader !== null) {
+    return row(
+      titleView(committedTitle === "" ? t("chat.newChat") : committedTitle),
+    );
+  }
+  return (
+    <ChatTitleRename
+      editClassName="min-w-0 flex-1 gap-0.5 text-sm font-medium"
+      editDescription={contextLine}
+      hasSentMessages={thread.hasSentMessages}
+      ownsRenameCommand={false}
+      renderEdit={row}
+      renderView={({
+        displayTitle,
+        isSuggesting,
+        startEditingWithSuggestion,
+      }) => {
+        if (mobile) {
+          return row(titleView(displayTitle), {
+            icon: <AiActionIcon />,
+            label: isSuggesting ? t("chat.suggestingTitle") : suggestion.label,
+            disabled: isSuggesting || suggestion.disabled,
+            onClick: startEditingWithSuggestion,
+          });
+        }
+        return row(
+          <>
+            {titleView(displayTitle)}
+            <ChatTitleSuggestButton
+              className={revealClass}
+              hasSentMessages={thread.hasSentMessages}
+              isPending={isSuggesting}
+              onTrigger={startEditingWithSuggestion}
+              usedAnonymization={thread.usedAnonymization}
+            />
+          </>,
+        );
+      }}
+      threadRef={threadRef}
+      title={committedTitle}
+      usedAnonymization={thread.usedAnonymization}
+    />
   );
 }
 

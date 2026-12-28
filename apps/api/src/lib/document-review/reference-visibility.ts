@@ -28,6 +28,10 @@ import { inArray } from "drizzle-orm";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { workspaces } from "@/api/db/schema";
 import { arrayOrEmpty } from "@/api/lib/array";
+import type {
+  ReaderReviewFix,
+  StoredReviewFix,
+} from "@/api/lib/document-review/contract";
 import { basisReferenceWorkspaceIds } from "@/api/lib/document-review/reference-passages";
 import { LANGUAGE_DELTA } from "@/api/lib/document-review/review-delta";
 import type { ReviewFinding } from "@/api/lib/document-review/review-grade";
@@ -200,15 +204,21 @@ export const basisForReader = (
   };
 };
 
-export type ReaderFinding = ReviewFinding & {
+const fixForReader = (fix: StoredReviewFix): ReaderReviewFix =>
+  fix.kind === "replaceBlock"
+    ? { kind: fix.kind, blockId: fix.blockId, text: fix.text }
+    : fix;
+
+export type ReaderFinding = Omit<ReviewFinding, "fix"> & {
+  fix: ReaderReviewFix | null;
   /** Set when the reference-derived fields were left out for this reader. */
   referenceDetail?: "withheld";
 };
 
 /**
  * One finding for this reader, given every matter the run's references came
- * from (`basisReferenceWorkspaceIds`). Returned unchanged when the reader can
- * open all of them; otherwise only the target-side fields are kept, whatever
+ * from (`basisReferenceWorkspaceIds`). Returned whole when the reader can open
+ * all of them; otherwise only the target-side fields are kept, whatever
  * the finding's own standard, since the grading call that wrote it may have
  * seen any of them. Existing findings record no narrower scope, so this
  * holds for them too.
@@ -224,7 +234,10 @@ export const findingForReader = (
   },
 ): ReaderFinding => {
   if (runSources.every((id) => readable.has(id))) {
-    return finding;
+    return {
+      ...finding,
+      fix: finding.fix === null ? null : fixForReader(finding.fix),
+    };
   }
   return {
     positionId: finding.positionId,

@@ -101,10 +101,14 @@ const { getAuthEndpointUrl, getAuthIssuerUrl } =
   await import("@/api/lib/auth/auth-paths");
 const { toSafeId } = await import("@/api/lib/branded-types");
 const { AUTH_CLIENT_ADDRESS_HEADER } = await import("@/api/lib/client-ip");
+const { approveOrganizationSsoPendingMember } =
+  await import("@/api/lib/db/sso-provisioning");
 const { authenticateMcpRequest } = await import("@/api/mcp/auth");
 const { getMcpResourceUrl } = await import("@/api/mcp/constants");
 const { resolveMcpSessionContext } = await import("@/api/mcp/context");
 const { McpOrganizationAccessError } = await import("@/api/mcp/errors");
+const { auditRecorderDouble } =
+  await import("@/api/tests/helpers/audit-recorder-double");
 const { signInHuman } = await import("@/api/tests/helpers/human-session");
 const { verifyWithLocalJwks } = await import("@/api/tests/helpers/local-jwks");
 const { initAgentAuthTestDb, releaseAgentAuthTestDb } =
@@ -893,6 +897,59 @@ describe("a valid assertion for someone who is not a member", () => {
         ),
       );
     expect(pending).toEqual([{ status: "pending" }]);
+  });
+
+  test("who was approved once and later removed waits for approval again", async () => {
+    const approving = await organizationTrustingIssuer();
+    await setProvisioningMode(approving.organizationId, "admin_approval");
+    const email = `returning.member@${approving.domain}`;
+    const signIn = async () =>
+      await requestToken(
+        await assertion({
+          issuer: approving.issuer,
+          claims: claudeClaims(approving, email),
+        }),
+      );
+    const requests = async () =>
+      await rootDb
+        .select({
+          id: organizationSsoPendingMember.id,
+          status: organizationSsoPendingMember.status,
+        })
+        .from(organizationSsoPendingMember)
+        .where(
+          eq(
+            organizationSsoPendingMember.organizationId,
+            approving.organizationId,
+          ),
+        );
+    expect((await readError(await signIn())).error).toBe("access_denied");
+    const { id: pendingId } =
+      (await requests()).at(0) ?? panic("the sign-in left no request");
+    (
+      await approveOrganizationSsoPendingMember(rootDb, {
+        organizationId: toSafeId<"organization">(approving.organizationId),
+        pendingId,
+        reviewedBy: toSafeId<"user">(approving.adminUserId),
+        recordAuditEvent: auditRecorderDouble(),
+      })
+    ).unwrap();
+    expect((await signIn()).status).toBe(200);
+    const membership = and(
+      eq(member.organizationId, approving.organizationId),
+      eq(member.userId, await userIdOf(email)),
+    );
+    await rootDb.delete(member).where(membership);
+
+    const again = await readError(await signIn());
+    expect(again.error).toBe("access_denied");
+    expect(again.error_description).toContain("approval");
+    expect(
+      await rootDb.select({ id: member.id }).from(member).where(membership),
+    ).toEqual([]);
+    const waiting = await requests();
+    expect(waiting.map(({ status }) => status)).toEqual(["pending"]);
+    expect(waiting.at(0)?.id).not.toBe(pendingId);
   });
 
   test("of an organization that admits new members joins it and gets a token", async () => {

@@ -1,13 +1,15 @@
 import { Result } from "better-result";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner-stored";
 import {
   type UnscannedContentReason,
   unscannedContentReasons,
 } from "@stll/api-contract/file-scan-warnings";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import type { Transaction } from "@/api/db/root";
-import type { SafeDbError, SafeDbOrTx } from "@/api/db/safe-db";
+import type { SafeDb, SafeDbError, SafeDbOrTx } from "@/api/db/safe-db";
 import { withScopedTx } from "@/api/db/safe-db";
 import {
   chatMessages,
@@ -23,6 +25,7 @@ import {
   normalizePersistedChatMessageContent,
 } from "@/api/handlers/chat/chat-message-parts";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/handlers/chat/chat-turn-state";
+import type { StoredHistory } from "@/api/handlers/chat/stream-message-identity";
 import type {
   ChatMessageMetadata,
   ChatMessageRole,
@@ -32,6 +35,7 @@ import type {
 } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
+import { storedLevelOf } from "@/api/lib/chat/run-target";
 import { messageTurnTiming } from "@/api/lib/chat/turn-timing";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { LIMITS } from "@/api/lib/limits";
@@ -155,6 +159,9 @@ export type ChatMessagePage = {
   /** The thread's turn not yet settled (accepted, running, or awaiting the
    *  user), which the page stops; null when every turn has settled. */
   activeTurnId: SafeId<"chatTurn"> | null;
+  /** The level that turn is held to (`storedLevelOf`); null when there is
+   *  none. */
+  activeTurnApprovals: DesktopRunnerApprovalMode | null;
   messages: ClientMessage[];
   olderCursor: string | null;
   /** Who may have written the page, from its own snapshot. */
@@ -188,15 +195,19 @@ const loadChatMessagePageOnTx = async ({
   // message and its row commit together) or settled between the two reads
   // pairs a running turn with a page missing its message, or a page missing
   // its answer with no running turn.
+  const isActiveTurn = and(
+    eq(chatTurns.threadId, threadId),
+    lifecycleIn(chatTurns.status, [...ACTIVE_CHAT_TURN_STATUSES]),
+  );
   const activeTurnId = tx
     .select({ id: chatTurns.id })
     .from(chatTurns)
-    .where(
-      and(
-        eq(chatTurns.threadId, threadId),
-        inArray(chatTurns.status, [...ACTIVE_CHAT_TURN_STATUSES]),
-      ),
-    )
+    .where(isActiveTurn)
+    .limit(1);
+  const activeTurnApprovals = tx
+    .select({ approvals: chatTurns.placedApprovals })
+    .from(chatTurns)
+    .where(isActiveTurn)
     .limit(1);
   const usedAnonymization = tx
     .select({ usedAnonymization: chatThreads.usedAnonymization })
@@ -206,6 +217,7 @@ const loadChatMessagePageOnTx = async ({
   const rows = await tx
     .select({
       activeTurnId: sql<SafeId<"chatTurn"> | null>`(${activeTurnId})`,
+      activeTurnApprovals: sql<DesktopRunnerApprovalMode | null>`(${activeTurnApprovals})`,
       // In the same statement, so who may have written the page is read
       // from the snapshot the page is.
       byOwner: sql<boolean>`${chatMessages.userId} = ${userId}`,
@@ -247,9 +259,15 @@ const loadChatMessagePageOnTx = async ({
 
   const lastActivityAt = pageAscending.at(-1)?.createdAt.toISOString() ?? null;
 
+  // No message, no turn: a turn's row commits with its message.
+  const activeTurn = rows.at(0);
+
   return {
-    // No message, no turn: a turn's row commits with its message.
-    activeTurnId: rows.at(0)?.activeTurnId ?? null,
+    activeTurnId: activeTurn?.activeTurnId ?? null,
+    activeTurnApprovals:
+      typeof activeTurn?.activeTurnId === "string"
+        ? storedLevelOf(activeTurn.activeTurnApprovals)
+        : null,
     messages: await projectPageRowsOnTx({
       rows: pageAscending,
       tx,
@@ -363,6 +381,27 @@ export const loadClientMessages = async ({
     return await projectPageRowsOnTx({ rows, tx, threadId });
   });
 };
+
+/**
+ * What a run's client-visible stream reads of the history the run was handed,
+ * once a snapshot needs it: each message as the page serves it, by id, to the
+ * member `safeDb` acts for.
+ */
+export const servedHistoryReader =
+  ({
+    historyIds,
+    safeDb,
+    threadId,
+  }: {
+    /** Every stored message the run was handed except the one it continues. */
+    historyIds: readonly SafeId<"chatMessage">[];
+    safeDb: SafeDb;
+    threadId: SafeId<"chatThread">;
+  }): StoredHistory["loadServed"] =>
+  async () =>
+    (
+      await loadClientMessages({ messageIds: historyIds, safeDb, threadId })
+    ).map((served) => new Map(served.map((message) => [message.id, message])));
 
 type ChatMessagePageRow = {
   content: PersistedChatMessageContent;

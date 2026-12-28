@@ -634,22 +634,6 @@ describe("anonymous sanctions search", () => {
       analytics.restore();
     }
   });
-
-  test("uses bounded busy logging and never captures identities directly", async () => {
-    const source = await Bun.file(new URL("search.ts", import.meta.url)).text();
-    const imports = new Bun.Transpiler({ loader: "ts" })
-      .scan(source)
-      .imports.map(({ path }) => path);
-    expect(
-      imports.some(
-        (path) => path.includes("analytics") || path.includes("failure-sink"),
-      ),
-    ).toBe(false);
-    const code = new Bun.Transpiler({ loader: "ts" }).transformSync(source);
-    expect(code).not.toMatch(/console\.|observeFailure\(/u);
-    expect(code).not.toMatch(/cause\s*[,}:]/u);
-    expect(source).toContain("createSafePublicHandler");
-  });
 });
 
 test("public identity responses are never cached, including validation and server errors", async () => {

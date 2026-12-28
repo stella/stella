@@ -29,6 +29,7 @@ import {
   entityContextId,
   entityContextReference,
 } from "@/api/db/entity-feature-policies";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import { invoices, timeEntries } from "@/api/db/schema";
 import { deleteTimeEntryHandler } from "@/api/handlers/time-entries/delete";
@@ -241,16 +242,21 @@ type InvoiceLineTextItem = {
 };
 
 /** Buyer as it reads on the document: every field is authored text. */
-const INVOICE_BUYER_TEXT_FIELDS = [
-  "buyerName",
-  "buyerRegistrationId",
-  "buyerVatId",
-  "buyerAddressLine1",
-  "buyerAddressLine2",
-  "buyerCity",
-  "buyerPostalCode",
-  "buyerCountry",
-] as const;
+const INVOICE_BUYER_TEXT_FIELDS = ["buyerName", "buyerCountry"] as const;
+
+/**
+ * What identifies the buyer however it is worded: a bare number or one line of
+ * an address gives the anonymizer nothing to recognize it by, so an anonymized
+ * answer leaves these out.
+ */
+const WITHHELD_INVOICE_BUYER = {
+  buyerRegistrationId: null,
+  buyerVatId: null,
+  buyerAddressLine1: null,
+  buyerAddressLine2: null,
+  buyerCity: null,
+  buyerPostalCode: null,
+};
 
 type InvoiceBuyerTextField = (typeof INVOICE_BUYER_TEXT_FIELDS)[number];
 
@@ -842,7 +848,7 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
             : lte(timeEntries.dateWorked, input.date_to),
           input.status === undefined
             ? undefined
-            : eq(timeEntries.status, input.status),
+            : lifecycleIs(timeEntries.status, input.status),
           boundary === null
             ? undefined
             : or(
@@ -1721,7 +1727,17 @@ const handleListInvoicesTool: TypedMcpToolHandler<
     ),
   ];
 
-  return structuredEgressPlan({ payload, textFields });
+  return structuredEgressPlan({
+    payload,
+    textFields,
+    redactInAnonymized: () => {
+      for (const invoice of payload.invoices) {
+        if (invoice.detail !== undefined) {
+          invoice.detail = { ...invoice.detail, ...WITHHELD_INVOICE_BUYER };
+        }
+      }
+    },
+  });
 };
 
 type ListedInvoice = v.InferInput<

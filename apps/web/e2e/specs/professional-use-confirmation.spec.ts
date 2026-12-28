@@ -90,9 +90,10 @@ test(
       });
       await page.reload({ waitUntil: "commit" });
       await expect(
-        page
-          .getByRole("main")
-          .getByRole("button", { exact: true, name: "New matter" }),
+        page.getByRole("main").getByRole("button", {
+          exact: true,
+          name: "Create your first matter",
+        }),
       ).toBeEnabled();
       await expect(page).toHaveTitle(MATTERS_TITLE);
       await expect(

@@ -8,12 +8,13 @@ import { cents } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { InvoicePrefill } from "@/lib/workspaces/queries/invoices";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/invoices/new" });
 
-const { act } = await import("react");
+const { act, useSyncExternalStore } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
@@ -23,9 +24,18 @@ const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
+const { formatCurrencyAmount } =
+  await import("@/components/billing/format-currency");
 const { toSafeId } = await import("@/lib/safe-id");
+const { INVOICE_PREFILL_PERMISSION } =
+  await import("@/lib/organization/permissions/permission-grant");
 const { ownerGrant } =
   await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
@@ -119,6 +129,11 @@ const prefill = (issueBlockers: InvoiceIssueBlocker[]) =>
 
 /** A fixed answer to the issue request; without one the server issues it. */
 let transitionAnswer: Response | null = null;
+/** What the stored invoice is worth when it is read. */
+let storedAmount = 20_000;
+/** Holds back every read of the invoice after the first. */
+let holdLaterReads: Promise<undefined> | undefined;
+let invoiceReads = 0;
 /** When the issue request loses its reply. */
 let lostReply: "before_commit" | "after_commit" | null = null;
 /** What the person gets in place of the lost reply. */
@@ -129,6 +144,8 @@ let invoiceStatus: "draft" | "finalized" | "void" = "draft";
 let invoiceReadable = true;
 let holdDraft: Promise<void> | undefined;
 const requests: string[] = [];
+/** What each draft was created from. */
+const drafts: unknown[] = [];
 
 /** The API answers every failure it cannot name this way: see
  *  API_ERROR_CODE.internalServerError in apps/api/src/lib/api-handlers.ts. */
@@ -142,16 +159,33 @@ const loseReply = (): Response => {
   );
 };
 
+let activity: { month: string; purpose: string; uses: number }[] = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
+    if (path.endsWith(`/invoices/${WORKSPACE_ID}/ai-activity`)) {
+      const body: unknown = await request.json();
+      if (
+        !body ||
+        typeof body !== "object" ||
+        !("months" in body) ||
+        !Array.isArray(body.months)
+      ) {
+        return panic("Expected selected invoice months");
+      }
+      const { months } = body;
+      return Response.json(
+        activity.filter((row) => months.includes(row.month)),
+      );
+    }
     requests.push(`${request.method} ${path}`);
     if (
       request.method === "PUT" &&
       path.endsWith(`/invoices/${WORKSPACE_ID}`)
     ) {
+      drafts.push(await request.json());
       await holdDraft;
       return Response.json({ id: INVOICE_ID, totalAmount: 20_000 });
     }
@@ -191,11 +225,15 @@ globalThis.fetch = Object.assign(
       if (!invoiceReadable) {
         throw new TypeError("Connection lost while reading the invoice");
       }
+      invoiceReads += 1;
+      if (invoiceReads > 1) {
+        await holdLaterReads;
+      }
       return Response.json({
         id: INVOICE_ID,
         status: invoiceStatus,
         invoiceNumber: invoiceStatus === "draft" ? null : INVOICE_NUMBER,
-        totalAmount: 20_000,
+        totalAmount: storedAmount,
         currency: "EUR",
         dueDate: "2026-11-13",
       });
@@ -212,6 +250,7 @@ const { InvoiceComposer } = await import("./invoice-composer");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
+  activity = [];
   await act(async () => {
     stellaToast.dismiss();
     cleanup();
@@ -223,11 +262,15 @@ afterEach(async () => {
   holdDraft = undefined;
   transitionAnswer = null;
   lostReply = null;
+  storedAmount = 20_000;
+  holdLaterReads = undefined;
+  invoiceReads = 0;
   lostAs = "connection";
   voidedOnceIssued = false;
   invoiceStatus = "draft";
   invoiceReadable = true;
   requests.length = 0;
+  drafts.length = 0;
   resetUserErrorReportDedupeForTests();
 });
 afterAll(async () => {
@@ -235,11 +278,29 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+const MEMBER = {
+  id: "billing-member",
+  activeOrganizationId: "organization-1",
+  email: "member@example.test",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+
 const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: MEMBER.activeOrganizationId,
+      userId: MEMBER.id,
+    }),
+    { timeZone: "UTC" },
+  );
   const root = createRootRoute({
     component: () => (
       <InvoiceComposer
@@ -260,9 +321,13 @@ const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <ToastProvider closeLabel="Close notification">
-            <RouterProvider router={router} />
-          </ToastProvider>
+          <PendingTextIntlScope formattingLocale="en">
+            <AuthenticatedUserProvider user={MEMBER}>
+              <ToastProvider closeLabel="Close notification">
+                <RouterProvider router={router} />
+              </ToastProvider>
+            </AuthenticatedUserProvider>
+          </PendingTextIntlScope>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -307,7 +372,7 @@ test("without a number series the review step is not ready and names where to se
     screen
       .getByRole("link", { name: messages.billing.numberSeries.title })
       .getAttribute("href"),
-  ).toBe("/settings/organization/number-series");
+  ).toBe("/settings/organization/billing");
   expect(
     screen
       .getByRole("button", {
@@ -317,9 +382,9 @@ test("without a number series the review step is not ready and names where to se
       .getAttribute("aria-disabled"),
   ).toBe("true");
   // The work is not lost: a draft still saves.
-  expect(button(messages.billing.invoiceComposer.saveDraft).disabled).toBe(
-    false,
-  );
+  expect(
+    isDisabledControl(button(messages.billing.invoiceComposer.saveDraft)),
+  ).toBe(false);
   expect(requests).toEqual([]);
 });
 
@@ -333,7 +398,7 @@ test("without a seller the review step links to the billing profiles", async () 
   ).toBeDefined();
   expect(
     screen
-      .getByRole("link", { name: messages.admin.billingProfiles })
+      .getByRole("link", { name: messages.settings.menu.billing })
       .getAttribute("href"),
   ).toBe("/settings/organization/billing");
   expect(
@@ -519,6 +584,26 @@ test.each([{ kind: "connection" }, { kind: "crash" }] as const)(
     ).toHaveLength(1);
   },
 );
+
+test("a draft read back after a lost issue shows what it is worth now", async () => {
+  lostReply = "before_commit";
+  storedAmount = 45_600;
+  const laterReads = Promise.withResolvers<undefined>();
+  holdLaterReads = laterReads.promise;
+  await mountAtIssueStep([]);
+
+  await click(messages.billing.invoiceComposer.issueInvoice);
+
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  expect(document.body.textContent).toContain("456.00");
+  expect(document.body.textContent).not.toContain("200.00");
+  await act(async () => {
+    laterReads.resolve(undefined);
+    await laterReads.promise;
+  });
+});
 
 test("an issue nobody can confirm says so until the invoice can be read", async () => {
   lostReply = "after_commit";
@@ -709,3 +794,455 @@ test("a retried issue stays issued when the invoice cannot be read afterwards", 
   ).toBeNull();
   expect(issueRequests()).toHaveLength(2);
 });
+
+const ADDED_ENTRY_ID = toSafeId<"timeEntry">(
+  "00000000-0000-4000-8000-000000000031",
+);
+const ADDED_EXPENSE_ID = toSafeId<"expense">(
+  "00000000-0000-4000-8000-000000000032",
+);
+
+/** Mounts the composer on a prefill a later refresh can replace. */
+const mountRefreshable = async (initial: InvoicePrefill) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  clients.push(client);
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: MEMBER.activeOrganizationId,
+      userId: MEMBER.id,
+    }),
+    { timeZone: "UTC" },
+  );
+  let served = initial;
+  const readers = new Set<() => void>();
+  const subscribe = (reader: () => void) => {
+    readers.add(reader);
+    return () => readers.delete(reader);
+  };
+  const Refreshable = () => {
+    const current = useSyncExternalStore(subscribe, () => served);
+    return (
+      <InvoiceComposer
+        grant={GRANT}
+        pendingApprovalCount={0}
+        activityGrant={ownerGrant(INVOICE_PREFILL_PERMISSION)}
+        prefill={current}
+        workspaceId={WORKSPACE_ID}
+      />
+    );
+  };
+  const router = createRouter({
+    routeTree: createRootRoute({ component: Refreshable }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: false,
+  });
+  await router.load();
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <PendingTextIntlScope formattingLocale="en">
+            <AuthenticatedUserProvider user={MEMBER}>
+              <RouterProvider router={router} />
+            </AuthenticatedUserProvider>
+          </PendingTextIntlScope>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findAllByRole("checkbox", {
+    name: messages.billing.invoiceComposer.include,
+  });
+  return async (next: InvoicePrefill) => {
+    await act(async () => {
+      served = next;
+      for (const read of readers) {
+        read();
+      }
+    });
+  };
+};
+
+const includeBoxes = () =>
+  screen
+    .getAllByRole("checkbox", {
+      name: messages.billing.invoiceComposer.include,
+    })
+    .map((box) => box.getAttribute("aria-checked"));
+
+/** The amount the composer leads with: what the invoice comes to. */
+const expectTotal = (amount: number) =>
+  expect(
+    screen.getByRole("heading", {
+      name: formatCurrencyAmount(amount, "EUR"),
+    }),
+  ).toBeDefined();
+
+/** Saves the draft from the items step and returns what was sent. */
+const savedDraft = async () => {
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(drafts).toHaveLength(1));
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  return drafts.at(0);
+};
+
+const opened = (): InvoicePrefill => prefill([]);
+const openedEntry = () =>
+  opened().timeEntries.at(0) ?? panic("Missing opened entry");
+const addedExpense = (currency: string) => ({
+  id: ADDED_EXPENSE_ID,
+  dateIncurred: "2026-10-29",
+  amount: cents(5000),
+  markup: 0,
+  currency,
+  category: "other" as const,
+  description: "Court fee",
+  invoiceDescription: null,
+});
+
+test("work a refresh adds is listed and billed only once ticked", async () => {
+  const refresh = await mountRefreshable(opened());
+  expect(includeBoxes()).toEqual(["true"]);
+  await refresh({
+    ...opened(),
+    timeEntries: [openedEntry(), { ...openedEntry(), id: ADDED_ENTRY_ID }],
+    expenses: [addedExpense("EUR")],
+  });
+  expect(includeBoxes()).toEqual(["true", "false", "false"]);
+  expectTotal(20_000);
+  const added = screen
+    .getAllByRole("checkbox", {
+      name: messages.billing.invoiceComposer.include,
+    })
+    .slice(1);
+  for (const box of added) {
+    await act(async () => {
+      fireEvent.click(box);
+    });
+  }
+  expect(includeBoxes()).toEqual(["true", "true", "true"]);
+  expectTotal(45_000);
+  expect(await savedDraft()).toMatchObject({
+    currency: "EUR",
+    expectedTotalAmount: 45_000,
+    timeEntryIds: [ENTRY_ID, ADDED_ENTRY_ID],
+    expenseIds: [ADDED_EXPENSE_ID],
+    entryAdjustments: [],
+  });
+});
+
+test("an entry nobody changed follows its time changed elsewhere", async () => {
+  const refresh = await mountRefreshable(opened());
+  // Passing through the hours without a change decides nothing.
+  const hours = screen.getByRole("textbox", {
+    name: messages.billing.invoiceComposer.billedHours,
+  });
+  await act(async () => {
+    fireEvent.focus(hours);
+    fireEvent.blur(hours);
+  });
+  const toggle = async () => {
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: messages.billing.invoiceComposer.include,
+        }),
+      );
+    });
+  };
+  await toggle();
+  await toggle();
+  await refresh({
+    ...opened(),
+    timeEntries: [{ ...openedEntry(), billedMinutes: 120 }],
+  });
+  // Two hours at the entry's rate, not the hour it had before.
+  expectTotal(40_000);
+  expect(await savedDraft()).toMatchObject({
+    expectedTotalAmount: 40_000,
+    timeEntryIds: [ENTRY_ID],
+    entryAdjustments: [],
+  });
+});
+
+test("hours the person changed stay when the entry changes elsewhere", async () => {
+  const refresh = await mountRefreshable(opened());
+  const hours = screen.getByRole("textbox", {
+    name: messages.billing.invoiceComposer.billedHours,
+  });
+  await act(async () => {
+    fireEvent.change(hours, { target: { value: "0.5" } });
+    fireEvent.blur(hours);
+  });
+  await refresh({
+    ...opened(),
+    timeEntries: [{ ...openedEntry(), billedMinutes: 120 }],
+  });
+  expectTotal(10_000);
+  expect(await savedDraft()).toMatchObject({
+    expectedTotalAmount: 10_000,
+    entryAdjustments: [
+      { timeEntryId: ENTRY_ID, billedMinutes: 30, noCharge: false },
+    ],
+  });
+});
+
+test("hours being typed outlast a change of the window's width", async () => {
+  const matchMedia = window.matchMedia.bind(window);
+  let narrow = false;
+  const listeners = new Set<() => void>();
+  window.matchMedia = (query) => {
+    const list = matchMedia(query);
+    Object.defineProperty(list, "matches", { get: () => !narrow });
+    list.addEventListener = (_type: string, listener: unknown) => {
+      if (typeof listener === "function") {
+        listeners.add(() => {
+          Reflect.apply(listener, list, []);
+        });
+      }
+    };
+    return list;
+  };
+  try {
+    await mountRefreshable(opened());
+    const billedHours = () =>
+      screen.getByRole<HTMLInputElement>("textbox", {
+        name: messages.billing.invoiceComposer.billedHours,
+      });
+    const before = billedHours();
+    await act(async () => {
+      before.focus();
+      fireEvent.change(before, { target: { value: "0.5" } });
+    });
+    await act(async () => {
+      narrow = true;
+      for (const listener of listeners) {
+        listener();
+      }
+    });
+    const after = billedHours();
+    expect(after).not.toBe(before);
+    expect(after.value).toBe("0.5");
+    expect(document.activeElement).toBe(after);
+    await act(async () => after.blur());
+    expectTotal(10_000);
+  } finally {
+    window.matchMedia = matchMedia;
+  }
+});
+
+test("an entry that leaves the list and returns takes no focus and keeps its billed time", async () => {
+  const other = { ...openedEntry(), id: ADDED_ENTRY_ID };
+  const both = { ...opened(), timeEntries: [openedEntry(), other] };
+  const refresh = await mountRefreshable(both);
+  const fields = () =>
+    screen.getAllByRole<HTMLInputElement>("textbox", {
+      name: messages.billing.invoiceComposer.billedHours,
+    });
+  await act(async () => {
+    fireEvent.change(fields().at(0) ?? panic("Missing hours"), {
+      target: { value: "0.5" },
+    });
+  });
+  await refresh({ ...opened(), timeEntries: [other] });
+  const elsewhere = screen.getByRole("checkbox", {
+    name: messages.billing.invoiceComposer.include,
+  });
+  await act(async () => elsewhere.focus());
+  await refresh(both);
+
+  expect(document.activeElement === elsewhere).toBe(true);
+  expect(fields().map(({ value }) => value)).toEqual(["1", "1"]);
+});
+
+test("work the opened sheet did not show is never ticked", async () => {
+  const czk = { ...openedEntry(), id: ADDED_ENTRY_ID, currency: "CZK" };
+  const refresh = await mountRefreshable({
+    ...opened(),
+    timeEntries: [openedEntry(), czk],
+    expenses: [addedExpense("CZK")],
+  });
+  expect(includeBoxes()).toEqual(["true"]);
+  await refresh({
+    ...opened(),
+    currency: "CZK",
+    timeEntries: [czk],
+    expenses: [addedExpense("CZK")],
+  });
+  expect(includeBoxes()).toEqual(["false", "false"]);
+});
+
+test("the composer keeps its currency while work in it is offered", async () => {
+  const refresh = await mountRefreshable(opened());
+  await refresh({
+    ...opened(),
+    currency: "CZK",
+    expenses: [addedExpense("CZK")],
+  });
+  expect(includeBoxes()).toEqual(["true"]);
+  expect(screen.getByText(/another currency than EUR/u)).toBeDefined();
+  expectTotal(20_000);
+  expect(await savedDraft()).toMatchObject({
+    currency: "EUR",
+    expectedTotalAmount: 20_000,
+    timeEntryIds: [ENTRY_ID],
+    expenseIds: [],
+  });
+});
+
+const withActivity = async () => {
+  activity = [
+    { month: "2026-10", purpose: "doc_review", uses: 20 },
+    { month: "2026-10", purpose: "chat", uses: 12 },
+  ];
+  await mountRefreshable(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+};
+const aiSwitch = () => screen.getByRole("switch", { name: "Note about AI" });
+const toggleAi = async () => {
+  await act(async () => {
+    fireEvent.click(aiSwitch());
+  });
+};
+
+test("the private line is limited to selected months and the draft starts without a note", async () => {
+  await withActivity();
+  expect(aiSwitch().getAttribute("aria-checked")).toBe("false");
+  expect(
+    screen.getByText(
+      "Only you see this: document review 20 times, chat 12 times in October",
+    ),
+  ).toBeDefined();
+  expect(await savedDraft()).not.toHaveProperty("notes");
+});
+
+test("only the edited sentence goes on the draft and the amount stays the same", async () => {
+  await withActivity();
+  await toggleAi();
+  expect(
+    screen.getByText("We used AI to help with document review on this matter."),
+  ).toBeDefined();
+  await click(messages.common.edit);
+  const text = "We used AI to review the documents.";
+  await act(async () => {
+    fireEvent.change(screen.getByRole("textbox", { name: "Note about AI" }), {
+      target: { value: text },
+    });
+  });
+  await click(messages.common.save);
+  expectTotal(20_000);
+  const draft = await savedDraft();
+  expect(draft).toMatchObject({ notes: text, expectedTotalAmount: 20_000 });
+  expect(JSON.stringify(draft)).not.toMatch(
+    /chat|aiActivity|Only you see this/u,
+  );
+});
+
+test("chat gives a general sentence which can be removed before saving", async () => {
+  activity = [{ month: "2026-10", purpose: "chat", uses: 1 }];
+  await mountRefreshable(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+  await toggleAi();
+  expect(
+    screen.getByText("We used AI to help with work on this matter."),
+  ).toBeDefined();
+  await toggleAi();
+  expect(await savedDraft()).not.toHaveProperty("notes");
+});
+
+test("returning to an earlier month does not restore an opted-in note", async () => {
+  activity = [{ month: "2026-10", purpose: "chat", uses: 1 }];
+  const refresh = await mountRefreshable(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+  await toggleAi();
+  await refresh({
+    ...opened(),
+    timeEntries: [{ ...openedEntry(), dateWorked: "2026-09-10" }],
+  });
+  expect(screen.queryByRole("switch", { name: "Note about AI" })).toBeNull();
+  await refresh(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+  expect(aiSwitch().getAttribute("aria-checked")).toBe("false");
+});
+
+test("the selected note cannot change while the draft is being saved", async () => {
+  await withActivity();
+  await toggleAi();
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  expect(aiSwitch().getAttribute("aria-checked")).toBe("true");
+  const gate = Promise.withResolvers<undefined>();
+  holdDraft = gate.promise;
+  try {
+    await click(messages.billing.invoiceComposer.saveDraft);
+    await waitFor(() => expect(drafts).toHaveLength(1));
+    expect(screen.queryByRole("switch", { name: "Note about AI" })).toBeNull();
+    expect(drafts.at(0)).toMatchObject({
+      notes: "We used AI to help with document review on this matter.",
+    });
+  } finally {
+    gate.resolve(undefined);
+    await waitFor(() => expect(clients.at(0)?.isMutating()).toBe(0));
+  }
+});
+
+test("an invoice field cannot take an open note editor away from the review step", async () => {
+  activity = [{ month: "2026-10", purpose: "chat", uses: 1 }];
+  await mountRefreshable(
+    prefill([
+      {
+        code: "invoice_exemption_reason_missing",
+        ...INVOICE_ISSUE_BLOCKERS.invoice_exemption_reason_missing,
+        rule: "cz_vat_act_s29",
+      },
+    ]),
+  );
+  await screen.findByRole("switch", { name: "Note about AI" });
+  await toggleAi();
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.common.edit);
+  expect(
+    screen.queryByRole("button", { name: messages.common.details }),
+  ).toBeNull();
+  await click(messages.common.cancel);
+  expect(button(messages.billing.invoiceComposer.saveDraft)).toBeDefined();
+});
+
+test.each(["31/31", ""])(
+  "a refused invoice date (%s) blocks the issue step until corrected",
+  async (draft) => {
+    await mountAtDetailsStep([]);
+    const field = screen.getByRole("textbox", {
+      name: messages.billing.invoices.invoiceDate,
+    });
+    await act(async () => {
+      fireEvent.change(field, { target: { value: draft } });
+    });
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    await click(messages.billing.invoiceComposer.continueToIssue);
+    expect(field).toHaveProperty("value", draft);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      screen.queryByRole("button", {
+        name: messages.billing.invoiceComposer.issueInvoice,
+      }),
+    ).toBeNull();
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "2026-10-30" } });
+    });
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    await click(messages.billing.invoiceComposer.continueToIssue);
+    expect(button(messages.billing.invoiceComposer.issueInvoice)).toBeDefined();
+  },
+);

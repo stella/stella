@@ -169,7 +169,7 @@ const CASES: readonly StoredCursorCase[] = [
   },
   {
     name: "absorption holds",
-    payload: { cursor: UNREADABLE },
+    payload: { walkCursor: UNREADABLE },
     task: () =>
       createReconcileAbsorptionHoldsTask({
         scopedDb,
@@ -180,7 +180,7 @@ const CASES: readonly StoredCursorCase[] = [
   },
   {
     name: "claimed erasures",
-    payload: { cursor: UNREADABLE },
+    payload: { walkCursor: UNREADABLE },
     task: () =>
       createReconcileClaimedErasuresTask({
         publisherGate: asTestRaw<RegisteredPublisherGate>({}),

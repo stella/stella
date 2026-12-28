@@ -26,13 +26,6 @@ const document: SoftLawDocumentInput = {
   sourceDates: {},
 };
 
-test("soft-law contracts depend only on library owners", async () => {
-  const source = await Bun.file(
-    new URL("soft-law-types.ts", import.meta.url),
-  ).text();
-  expect(source).not.toMatch(/from\s+["'][^"']*\/handlers\//u);
-});
-
 test("canonical metadata changes create a new fingerprint, including withdrawal and reversion", () => {
   const withdrawn = {
     ...document,

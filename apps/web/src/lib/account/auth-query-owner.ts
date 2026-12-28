@@ -2,15 +2,12 @@ import { CancelledError, hashKey } from "@tanstack/react-query";
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 import { Result } from "better-result";
 
+import { SESSION_END } from "@/lib/account/session-owner";
+import type { AuthQueryOwner } from "@/lib/account/session-owner";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 
 /** Stands in for the user id in a per-user query key while nobody is signed in. */
 export const SIGNED_OUT_QUERY_OWNER = "visitor";
-
-type AuthQueryOwner = {
-  readonly userId: string | null;
-  readonly organizationId: string | null;
-};
 
 type AuthQueryBinding = {
   owner: AuthQueryOwner;
@@ -39,12 +36,24 @@ export const observeAuthQueryOwner = (
   ) {
     return previous;
   }
-  const owner = {
-    userId,
-    organizationId,
-  };
+  const owner: AuthQueryOwner =
+    userId === null
+      ? { userId, organizationId: null, end: SESSION_END.observed }
+      : { userId, organizationId };
   owners.set(queryClient, owner);
   return owner;
+};
+
+/**
+ * Nobody owns the client's reads any more, and by choice. It holds through
+ * every read that finds nobody, until one finds a member.
+ */
+export const endAuthQueryOwner = (queryClient: QueryClient) => {
+  owners.set(queryClient, {
+    userId: null,
+    organizationId: null,
+    end: SESSION_END.signedOut,
+  });
 };
 
 /** Capture before starting work. An absent or failed session cannot gain

@@ -1,24 +1,25 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { ORGANIZATION_NAME_MAX_LENGTH } from "@stll/api-contract/organization-create";
-import { Button } from "@stll/ui/button";
-import { Field, FieldError, FieldLabel } from "@stll/ui/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
+import { SetupHeading } from "@stll/ui/setup-frame";
+import { SetupFooter } from "@stll/ui/setup-screen";
 import { cn } from "@stll/ui/utils";
 
 import { usePulse } from "@/hooks/use-pulse";
 import { detached } from "@/lib/detached";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
-
-import {
-  OrganizationStepFooter,
-  OrganizationStepHeading,
-} from "./organization-step.pending";
 
 type OrganizationStepProps = {
   defaultName: string;
@@ -43,12 +44,15 @@ export const OrganizationStep = ({
 }: OrganizationStepProps) => {
   const t = useTranslations();
   const inputRef = useRef<HTMLInputElement>(null);
+  // The wizard follows the name as it is typed; the form keeps the one it
+  // opened with.
+  const [initialName] = useState(defaultName);
   const schema = makeSchema(t("common.required"));
 
   const form = useForm(
     schemaFormOptions({
       schema,
-      defaultValues: { name: defaultName },
+      defaultValues: { name: initialName },
       submitValues: "schema-output",
       onSubmit: ({ value }) => {
         onNext({ name: value.name });
@@ -62,24 +66,21 @@ export const OrganizationStep = ({
 
   const { isPulsing: isInputPulsing, pulse } = usePulse(600);
 
-  const flashInput = () => {
-    inputRef.current?.focus();
-    pulse();
-  };
-
   return (
     <>
-      <OrganizationStepHeading
+      <SetupHeading
+        reason={t("onboarding.orgReason")}
         title={t("onboarding.orgTitle")}
-        description={t("onboarding.orgSubtitle")}
       />
       <Form
         className="mt-8 flex-1"
         errors={formErrors}
         onSubmit={(e) => {
           e.preventDefault();
+          // Nothing typed yet: the action answers by showing where to type.
           if (!currentName.trim()) {
-            flashInput();
+            inputRef.current?.focus();
+            pulse();
             return;
           }
           detached(form.handleSubmit(), "organization-step.submit");
@@ -102,28 +103,14 @@ export const OrganizationStep = ({
                 ref={inputRef}
                 value={field.state.value}
               />
+              <FieldDescription>{t("onboarding.orgSubtitle")}</FieldDescription>
               <FieldError />
             </Field>
           )}
         </form.Field>
-        <OrganizationStepFooter>
-          <Button
-            aria-disabled={!currentName.trim() || undefined}
-            className={cn(
-              !currentName.trim() && "cursor-not-allowed opacity-64",
-            )}
-            onClick={() => {
-              if (!currentName.trim()) {
-                flashInput();
-              }
-            }}
-            type="submit"
-          >
-            {currentName.trim()
-              ? t("common.next")
-              : t("onboarding.enterTeamName")}
-          </Button>
-        </OrganizationStepFooter>
+        <SetupFooter
+          primary={{ label: t("onboarding.continue"), submits: true }}
+        />
       </Form>
     </>
   );

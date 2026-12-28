@@ -3,6 +3,7 @@ import type { AnyTextAdapter, StreamChunk } from "@tanstack/ai";
 import { panic } from "better-result";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
@@ -16,6 +17,7 @@ import * as textGeneration from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -25,6 +27,7 @@ import {
 
 import getSuggestedPrompts, {
   cleanSuggestionsText,
+  createGetSuggestedPrompts,
   generateSuggestedPrompts,
   latestAssistantTurnAwaitsUser,
   MAX_SUGGESTION_LENGTH,
@@ -290,6 +293,7 @@ const generateFrom = async (model: ResolvedTanStackTextModel) =>
   await generateSuggestedPrompts(
     "User: Co se změnilo v zákoně?",
     {
+      analytics: testModelAnalytics(),
       admission: testModelAdmission(
         SUGGESTIONS_ORGANIZATION,
         "chat.suggested-prompts",
@@ -298,6 +302,8 @@ const generateFrom = async (model: ResolvedTanStackTextModel) =>
       dataClass: "customer",
       managedAIResidency: "eu",
       orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      storedChat: "raw",
       organizationId: SUGGESTIONS_ORGANIZATION,
       resolveTextModel: () => model,
       serviceTier: "standard",
@@ -376,7 +382,9 @@ test("suggested prompts usage refusal calls no model and persists nothing", asyn
     },
     select: (fields: Record<string, unknown>) => {
       if ("usedAnonymization" in fields) {
-        return createSelectQueryMock([{ usedAnonymization: false }]);
+        return createSelectQueryMock([
+          { usedAnonymization: false, chatLocalRunTarget: null },
+        ]);
       }
       if ("subjectDecisionId" in fields) {
         sourceReads += 1;
@@ -433,9 +441,10 @@ test("suggested prompts usage refusal calls no model and persists nothing", asyn
   }
 });
 
-test("a thread that runs on the member's computer gets no follow-ups from a cloud model", async () => {
+test("a thread on the member's computer gets its follow-ups there or not at all, never from a usable cloud model", async () => {
   // A target the contract reads, and one it no longer does (a harness since
   // removed): both name a computer, so neither thread reaches a cloud model.
+  const getFollowUps = createGetSuggestedPrompts(cloudOnlyCompletionDeps);
   for (const stored of [
     {
       kind: "local",
@@ -449,35 +458,35 @@ test("a thread that runs on the member's computer gets no follow-ups from a clou
     const organizationId = toSafeId<"organization">("org_prompts_local");
     const userId = toSafeId<"user">("user_prompts_local");
     const threadId = toSafeId<"chatThread">("thread_prompts_local");
-    let messageReads = 0;
     const persist = mock(() => panic("Local-thread suggestions persisted"));
     const db = createScopedDbMock({
       query: {
         chatThreads: {
           findFirst: async () => ({
-            chatLocalRunTarget: stored,
             workspaceId: null,
             usedAnonymization: false,
             turns: [{ status: "completed" }],
           }),
         },
         chatMessages: {
-          findMany: async () => {
-            messageReads += 1;
-            return [
-              {
-                id: "message_prompts_local",
-                role: "user",
-                createdAt: new Date("2026-09-01T00:00:00Z"),
-                content: toPersistedChatMessageContentV3({
-                  data: [{ type: "text", content: "Summarise the brief" }],
-                }),
-              },
-            ];
-          },
+          findMany: async () => [
+            {
+              id: "message_prompts_local",
+              role: "user",
+              createdAt: new Date("2026-09-01T00:00:00Z"),
+              content: toPersistedChatMessageContentV3({
+                data: [{ type: "text", content: "Summarise the brief" }],
+              }),
+            },
+          ],
         },
       },
-      select: () => createSelectQueryMock([]),
+      select: (fields: Record<string, unknown>) =>
+        createSelectQueryMock(
+          "usedAnonymization" in fields
+            ? [{ usedAnonymization: false, chatLocalRunTarget: stored }]
+            : [],
+        ),
       insert: persist,
       update: persist,
       delete: persist,
@@ -491,7 +500,7 @@ test("a thread that runs on the member's computer gets no follow-ups from a clou
     testState.setConfig("OPENROUTER_API_KEY", "fixture-instance-key");
     testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
     try {
-      const result = await getSuggestedPrompts.handler(
+      const result = await getFollowUps.handler(
         asTestRaw({
           getWorkspaceAccess: async () => null,
           memberRole: sessionMemberRole("owner"),
@@ -506,9 +515,13 @@ test("a thread that runs on the member's computer gets no follow-ups from a clou
           user: { id: userId },
         }),
       );
-      expect(result).toEqual({ prompts: [] });
-      // The transcript is never read, so nothing of it can reach a model.
-      expect(messageReads).toBe(0);
+      expect(result).toEqual({
+        prompts: [],
+        absence: {
+          type: "unavailable",
+          code: CHAT_LOCAL_RUN_REFUSAL.organizationOff,
+        },
+      });
       expect(generator).not.toHaveBeenCalled();
       expect(persist).not.toHaveBeenCalled();
     } finally {

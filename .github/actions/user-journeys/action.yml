@@ -133,6 +133,11 @@ runs:
         timeout 16m bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/web test:e2e:journeys --project "$PROJECT"
         verify_deployed_commit
 
+    - name: Check that jobs start after their writes commit
+      if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+      shell: bash
+      run: bash scripts/ci/guard-committed-side-effects.sh
+
     - name: Stop mock-model services
       if: ${{ always() && inputs.project == 'local-stack' && steps.stack.outcome != '' && steps.stack.outcome != 'skipped' }}
       shell: bash

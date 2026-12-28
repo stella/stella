@@ -4,9 +4,12 @@ import { auditLogs } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import type { getRlsFixture } from "@/api/tests/security/rls-fixture";
+import type { ActorFixture } from "@/api/tests/helpers/postgres-actor-workflow";
 
-export type LibraryFixture = Awaited<ReturnType<typeof getRlsFixture>>;
+export type LibraryFixture = {
+  testDb: ActorFixture["testDb"];
+  ids: Pick<ActorFixture["ids"], "orgA" | "userA1">;
+};
 
 type LibraryRequest = {
   role: "intern" | "owner";

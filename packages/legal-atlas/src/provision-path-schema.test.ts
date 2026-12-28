@@ -6,6 +6,7 @@ import * as v from "valibot";
 import {
   MAGYAR_KOZLONY_ANCHORS,
   PL_SEJM_ANCHORS,
+  statuteSectionDesignatorOf,
 } from "@stll/legal-ast/statute-anchor-scheme";
 import { assertProperty } from "@stll/property-testing";
 
@@ -163,7 +164,7 @@ const selectionOf = (text: string): ProvisionSelectionData | null =>
 /** An envelope around any payload, keys in the order given: what storage may hold. */
 const stored = (
   selection: unknown,
-  envelope: { version?: unknown; kind?: unknown } = {},
+  envelope: { version?: unknown; kind?: unknown; extra?: unknown } = {},
 ) =>
   JSON.stringify({
     version: 1,
@@ -253,6 +254,13 @@ const printedValue = (
     "digits-suffix": fc
       .tuple(printedNumber, fc.constantFrom("", "", "a", "B"))
       .map(([number, suffix]) => `${number}${suffix}`),
+    "digits-raised-letter-run": fc
+      .tuple(
+        printedNumber,
+        fc.constantFrom("", "", "¹", "¹²"),
+        fc.constantFrom("", "", "a", "BA", "zfma"),
+      )
+      .map(([number, index, suffix]) => `${number}${index}${suffix}`),
     letters,
     "letters-or-digits": fc.oneof(letters, printedNumber),
     "digits-or-words": printedNumber,
@@ -268,6 +276,7 @@ const printedValue = (
 /** A section designator in the shapes the profile declares. */
 const printedSection = (profile: ReadableProfile): fc.Arbitrary<string> => {
   const shapes = new Set(profile.sectionNumberShapes);
+  const { suffixAfterSuperscript } = statuteSectionDesignatorOf(profile.anchor);
   return fc
     .record({
       book: shapes.has("book-colon")
@@ -286,9 +295,10 @@ const printedSection = (profile: ReadableProfile): fc.Arbitrary<string> => {
         ? fc.constantFrom("", "", "¹", "⁰²", "¹²")
         : fc.constant(""),
     })
-    .map(
-      ({ book, number, suffix, superscript }) =>
-        `${book}${number}${suffix}${superscript}`,
+    .map(({ book, number, suffix, superscript }) =>
+      suffixAfterSuperscript === true
+        ? `${book}${number}${superscript}${suffix}`
+        : `${book}${number}${suffix}${superscript}`,
     );
 };
 
@@ -1211,6 +1221,19 @@ const profileReasonOf = (
 /** A selection the Czech and Slovak profiles refuse but the wire stores. */
 const PROFILE_INVALID = { ...BASE, book: "6" };
 
+type PlacedText = { profile: typeof CZECH; raw: unknown };
+
+/** One stored text for each outcome the comparison below must have met. */
+const PLACED_OUTCOMES: Readonly<Record<string, unknown>> = {
+  "ok:null": stored(BASE),
+  "unknown-variant:null": stored(BASE, { version: 2 }),
+  "malformed:too-large": stored({ ...BASE, subsection: "1".repeat(9000) }),
+  "malformed:not-text": null,
+  "malformed:envelope": stored(BASE, { extra: 1 }),
+  "malformed:undeclared-book": stored(PROFILE_INVALID),
+  "malformed:schema": stored("not a selection"),
+};
+
 /**
  * Stored texts for one profile: its readers' selections and their
  * mutations, stored canonically or not, and texts wrong in two ways at
@@ -1290,17 +1313,14 @@ describe("the stored form before a profile is known", () => {
           }
         },
       ),
+      // Every outcome is compared in every run, whatever the draw holds.
+      {
+        examples: Object.values(PLACED_OUTCOMES).flatMap((raw) =>
+          [CZECH, SLOVAK].map((profile): [PlacedText] => [{ profile, raw }]),
+        ),
+      },
     );
-    // Ok, each envelope refusal, and payload refusals were all compared.
-    for (const outcomeSeen of [
-      "ok:null",
-      "unknown-variant:null",
-      "malformed:too-large",
-      "malformed:not-text",
-      "malformed:envelope",
-      "malformed:undeclared-book",
-      "malformed:schema",
-    ]) {
+    for (const outcomeSeen of Object.keys(PLACED_OUTCOMES)) {
       expect([...seen]).toContain(outcomeSeen);
     }
   });
@@ -1442,8 +1462,13 @@ describe("the stored form before a profile is known", () => {
     ["a capital letter", { ...BASE, letter: "G" }, "not-canonical"],
     ["a book with a leading zero", { ...BASE, book: "06" }, "not-canonical"],
     [
-      "a suffix of two letters",
-      { ...BASE, sectionSuffix: "ab" },
+      "a suffix of two capitals",
+      { ...BASE, sectionSuffix: "AB" },
+      "not-canonical",
+    ],
+    [
+      "a suffix of five letters",
+      { ...BASE, sectionSuffix: "abcde" },
       "not-canonical",
     ],
     [
@@ -1456,6 +1481,21 @@ describe("the stored form before a profile is known", () => {
     const input: unknown = selection;
     expect(outcome(encodeProvisionSelectionWire(input))).toBe(problem);
     expect(outcome(decodeProvisionSelectionWire(stored(input)))).toBe(problem);
+  });
+
+  test("a suffix of several letters is stored, and refused by a profile that reads one", () => {
+    const path = { ...BASE, sectionSuffix: "zfma" };
+    const encoded = encodeProvisionSelectionWire(path);
+    expect(outcome(encoded)).toBe("ok");
+    if (encoded.isOk()) {
+      const read = decodeProvisionSelectionWire(encoded.value);
+      expect(read.isOk() ? read.value : read.error).toEqual(path);
+    }
+    const czech = checkProvisionSelection(CZECH, path);
+    expect(czech.isErr() ? czech.error : "accepted").toEqual({
+      reason: "not-canonical",
+      part: "sectionSuffix",
+    });
   });
 
   test("the wire reads the same envelope cases as the profile's decoder", () => {

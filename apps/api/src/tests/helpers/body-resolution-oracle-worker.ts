@@ -1,16 +1,15 @@
 import { panic, Result } from "better-result";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst, ParagraphBlock } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 import { sha256Hex } from "@stll/sha256/bun";
-import { createTestState } from "@stll/test-state";
+import { withTestConfig } from "@stll/test-state";
 
 import { corpusStorageMode, envBase } from "@/api/env-base";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
@@ -23,14 +22,14 @@ import {
   canonicalOracleJson,
   oracleResultDirectory,
 } from "./body-resolution-oracle-snapshot";
-import { BODY_RESOLUTION_REVIEW_CASES } from "./body-resolution-review-cases";
+import {
+  BODY_RESOLUTION_REVIEW_CASES,
+  PRINTED_CASE_NUMBER,
+} from "./body-resolution-review-cases";
 import { mcpPageOf } from "./decision-mcp-response";
 import { mobileCaptureOf } from "./decision-mobile-response";
 import { webViewsOf } from "./decision-web-response";
 
-const fixture = createTestState({ file: import.meta.path, config: envBase });
-fixture.setConfig("CORPUS_STORAGE_MODE", "dual-write");
-fixture.setConfig("PUBLIC_LAW_DATABASE_URL", undefined);
 const fullReference = await readFullOutputReference();
 
 const { databaseRelations } = await import("@/api/db/database-relations");
@@ -81,7 +80,7 @@ const { parseDocumentAst } = await import("@stll/legal-ast/document-ast");
 const { visibleDecisionBlocks, readerSelectionMatches } =
   await import("@stll/legal-ast/case-law-reader");
 const { resolvedDecisionBodyOf } =
-  await import("@/api/handlers/case-law/decisions/body-payload");
+  await import("@/api/lib/case-law/decision-body-payload");
 const { locateCitationSpans } =
   await import("@stll/legal-ast/citation-passage");
 
@@ -160,6 +159,7 @@ type Cell = {
   collectionSnapshot?: "missing" | "corrupt";
   withdrawal?: "before-read" | "during-fetch";
   ordinarySingleBody?: boolean;
+  printedCaseNumber?: string;
   noDocumentUrl?: boolean;
   allObjectsUnreadable?: boolean;
   fetched?: ReturnType<typeof defaultFetched>;
@@ -446,6 +446,15 @@ const hostAstOf = (cell: Cell): DocumentAst | null => {
     return null;
   }
   const ast = astOf("host", cell.host);
+  if (cell.printedCaseNumber !== undefined) {
+    return {
+      ...ast,
+      blocks: [
+        paragraph("printed-number", cell.printedCaseNumber, "case-number"),
+        ...ast.blocks,
+      ],
+    };
+  }
   if (cell.publisherRoles === undefined) {
     return ast;
   }
@@ -485,7 +494,7 @@ const sourceIds = {
   inline: toSafeId<"caseLawSource">(uuid(2)),
 };
 // timeout: constructs one fresh embedded database and synthetic object server.
-fixture.beforeAll(async () => {
+beforeAll(async () => {
   client = await createTestPglite();
   db = makeDb(client);
   store = startFakeS3();
@@ -992,14 +1001,9 @@ const snapshot = async (
   });
   const ast = parseDocumentAst(value.documentAst);
   const pieces = reader.decisionReaderTextPieces(value);
-  const visible = visibleDecisionBlocks(
-    ast,
-    value.caseNumberType,
-    value.fulltext,
-  );
+  const visible = visibleDecisionBlocks(ast, value.fulltext);
   const projection = reader.decisionBodyContent({
     ast,
-    caseNumberType: value.caseNumberType,
     fulltext: value.fulltext,
     textFields: value.textFields,
   });
@@ -1060,7 +1064,6 @@ const snapshot = async (
               reader
                 .decisionBodyContent({
                   ast: app.ast,
-                  caseNumberType: value.caseNumberType,
                   textFields: value.textFields,
                   fulltext: null,
                 })
@@ -1258,7 +1261,6 @@ const addGeneratedCollisionCells = async () => {
     };
     const probe = reader.decisionBodyContent({
       ast: null,
-      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       textFields: fields,
       fulltext: null,
     });
@@ -1287,7 +1289,6 @@ const addGeneratedCollisionCells = async () => {
   const plaintext =
     reader.decisionBodyContent({
       ast: null,
-      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       textFields: absentFields,
       fulltext: "Judgment.",
     }).fulltextBlocks[0] ??
@@ -1340,8 +1341,7 @@ const addGeneratedCollisionCells = async () => {
   expect(variants).toHaveLength(7);
 };
 
-// timeout: the synthetic matrix replays embedded database reads and spawns web and mobile renderers.
-test("current real resolver and hydration gate over the synthetic matrix", async () => {
+const checkSyntheticMatrix = async () => {
   expect(corpusStorageMode()).toBe("dual-write");
   expect(owner.readsSharedPublicLawCorpus()).toBe(false);
   expect(cells.filter((cell) => cell.family === "matrix")).toHaveLength(216);
@@ -1370,6 +1370,15 @@ test("current real resolver and hydration gate over the synthetic matrix", async
   );
   cells.push(
     ...BODY_RESOLUTION_REVIEW_CASES.map(({ key, ...cell }) => named(key, cell)),
+  );
+  // Last, so that every recorded coordinate keeps its place.
+  cells.push(
+    named("a case number the court printed", {
+      host: "body",
+      deferred: false,
+      noDocumentUrl: true,
+      printedCaseNumber: PRINTED_CASE_NUMBER,
+    }),
   );
   const shard = Number(process.env[BODY_ORACLE_SHARD_ENV]);
   expect(Number.isInteger(shard) && shard >= 0).toBe(true);
@@ -1450,4 +1459,12 @@ test("current real resolver and hydration gate over the synthetic matrix", async
     cells.filter((_cell, cellIndex) => bodyOracleShardOf(cellIndex) === shard)
       .length,
   );
+};
+
+// timeout: the synthetic matrix replays embedded database reads and spawns web and mobile renderers.
+test("current real resolver and hydration gate over the synthetic matrix", async () => {
+  await withTestConfig(envBase, async ({ setConfig }) => {
+    setConfig("CORPUS_STORAGE_MODE", "dual-write");
+    await checkSyntheticMatrix();
+  });
 }, 210_000);

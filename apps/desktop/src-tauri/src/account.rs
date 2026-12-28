@@ -136,6 +136,7 @@ struct AccountPolicy {
   rotation_interval_seconds: u64,
   clock_skew_seconds: i64,
   link_protocol: u32,
+  credential_refused_message: String,
   error_codes: AccountErrorCodes,
 }
 
@@ -157,6 +158,11 @@ fn policy() -> AccountPolicy {
 #[cfg(all(feature = "dev-runner-stand-in", unix))]
 pub(crate) fn link_protocol_header() -> (&'static str, String) {
   (ACCOUNT_PROTOCOL_HEADER, policy().link_protocol.to_string())
+}
+
+/// What the API says, without a code, when it refuses the credential itself.
+pub(crate) fn credential_refused_message() -> String {
+  policy().credential_refused_message
 }
 
 pub(crate) fn role_forbidden_error() -> String {
@@ -1270,7 +1276,7 @@ pub(crate) enum LinkObservation {
   DeviceProofLost,
   /// The server accepted the credential, whatever it decided about features.
   ServerAccepted,
-  /// The server answered 401 to the credential.
+  /// The server refused the credential.
   ServerRefused,
   /// No link is saved, or the saved one was just replaced.
   LinkReplaced,

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -13,7 +13,9 @@ import {
   isChatFileMimeType,
   isRunOutputMimeType,
 } from "@stll/api-contract/chat-file-types";
+import { CHAT_QUEUE_LIMIT } from "@stll/api-contract/chat-queue";
 import { unscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
@@ -21,6 +23,10 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  chatLocalRunStepContents,
+  chatMessageRewrites,
+  chatMessages,
+  chatQueuedMessages,
   chatThreads,
   entityDeletionCleanupRequests,
   userFiles,
@@ -28,6 +34,7 @@ import {
 import {
   CHAT_MAX_FILE_BYTES,
   chatUploadMimeType,
+  isPlainTextChatFileMimeType,
 } from "@/api/handlers/chat/attachment-validation";
 import {
   createChatAttachmentPart,
@@ -38,6 +45,7 @@ import {
   isChatAttachmentPart,
 } from "@/api/handlers/chat/chat-message-parts";
 import { ChatError } from "@/api/handlers/chat/errors";
+import { extractMessageUserFileIds } from "@/api/handlers/chat/messages/files-zip.logic";
 import { captureError } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -52,11 +60,17 @@ import {
   retirePublishedObjectCleanupIntentsInTransaction,
   settleObjectCleanupIntentsAfterWriter,
 } from "@/api/lib/buffer-intent-reconciliation";
+import { headOf } from "@/api/lib/chat/text-head";
 import {
   isDataUrlSizeLimitError,
   parseDataUrl,
   toDataUrl,
 } from "@/api/lib/data-url";
+import {
+  lockChatThreadWithLegalHoldFence,
+  requireChatThreadRow,
+} from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
@@ -85,11 +99,16 @@ import {
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { createUserFileKey } from "@/api/lib/files/utils";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { quotedPromptName } from "@/api/lib/prompt-safety";
 import { putS3ObjectWithSignal, S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  MAX_FILENAME_LENGTH,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
 import { isUserFileUrl, toUserFileUrl } from "@/api/lib/user-files/types";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -130,6 +149,10 @@ export type UploadedChatFile = {
   id: SafeId<"userFile">;
   s3Key: FileKey;
   thumbnailS3Key: string | null;
+  /** What the upload was for, and so what may name the file. */
+  storedFor:
+    | { type: "message"; messageId: SafeId<"chatMessage"> }
+    | { type: "run-step" };
 };
 
 type UploadedChatMessage = {
@@ -210,6 +233,7 @@ export const uploadMessageFiles = async ({
       id: uploadedFile.value.id,
       s3Key: uploadedFile.value.s3Key,
       thumbnailS3Key: uploadedFile.value.thumbnailS3Key,
+      storedFor: { type: "message", messageId: message.id },
     });
     parts.push({
       ...createChatAttachmentPart({
@@ -230,6 +254,104 @@ export const uploadMessageFiles = async ({
   });
 };
 
+type ReadNamedFileIdsOptions = {
+  files: readonly UploadedChatFile[];
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+};
+
+/**
+ * The ids of `files` something in the thread names. A write whose answer was
+ * lost may have been stored, and its message accepted from the queue since,
+ * so every owner is read, under the thread lock: the queue, the message each
+ * file was uploaded for (and what its newest rewrite replaced), and the steps
+ * of runs. Messages are read by id, never the thread's whole history.
+ */
+const readNamedFileIdsOnTx = async ({
+  files,
+  threadId,
+  tx,
+}: ReadNamedFileIdsOptions): Promise<ReadonlySet<string>> => {
+  const queued = await readBounded(
+    tx
+      .select({ uploadedFileIds: chatQueuedMessages.uploadedFileIds })
+      .from(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.threadId, threadId)),
+    CHAT_QUEUE_LIMIT,
+  );
+  if (queued.type === "overflow") {
+    return panic("A chat thread holds more queued messages than its limit");
+  }
+  const named = new Set<string>(
+    queued.rows.flatMap(({ uploadedFileIds }) => uploadedFileIds),
+  );
+  const messageIds = new Set<SafeId<"chatMessage">>();
+  const stepFileIds: SafeId<"userFile">[] = [];
+  for (const { id, storedFor } of files) {
+    switch (storedFor.type) {
+      case "message":
+        messageIds.add(storedFor.messageId);
+        break;
+      case "run-step":
+        stepFileIds.push(id);
+        break;
+      default:
+        storedFor satisfies never;
+        return panic("Unhandled uploaded chat file owner");
+    }
+  }
+  if (messageIds.size > 0) {
+    const ids = [...messageIds];
+    const stored = await tx
+      .select({ content: chatMessages.content })
+      .from(chatMessages)
+      .where(
+        and(eq(chatMessages.threadId, threadId), inArray(chatMessages.id, ids)),
+      )
+      .limit(ids.length);
+    const rewritten = await tx
+      .selectDistinctOn([chatMessageRewrites.messageId], {
+        content: chatMessageRewrites.content,
+      })
+      .from(chatMessageRewrites)
+      .where(
+        and(
+          eq(chatMessageRewrites.threadId, threadId),
+          inArray(chatMessageRewrites.messageId, ids),
+        ),
+      )
+      .orderBy(
+        chatMessageRewrites.messageId,
+        desc(chatMessageRewrites.createdAt),
+      )
+      .limit(ids.length);
+    for (const { content } of [...stored, ...rewritten]) {
+      for (const id of extractMessageUserFileIds(content.data)) {
+        named.add(id);
+      }
+    }
+  }
+  if (stepFileIds.length > 0) {
+    const steps = await tx
+      .select({ userFileId: chatLocalRunStepContents.userFileId })
+      .from(chatLocalRunStepContents)
+      .where(
+        and(
+          eq(chatLocalRunStepContents.threadId, threadId),
+          inArray(chatLocalRunStepContents.userFileId, stepFileIds),
+        ),
+      )
+      .limit(stepFileIds.length);
+    for (const { userFileId } of steps) {
+      if (userFileId !== null) {
+        named.add(userFileId);
+      }
+    }
+  }
+  return named;
+};
+
+/** Delete those of `files` nothing in the thread names. */
 export const deleteUploadedChatFiles = async ({
   files,
   recordAuditEvent,
@@ -261,6 +383,13 @@ export const deleteUploadedChatFiles = async ({
     if (!thread) {
       return Result.ok({ requestIds: [] });
     }
+    // A write whose answer was lost holds this lock until it commits, so
+    // what it stored is read after it.
+    await lockChatThreadWithLegalHoldFence({
+      organizationId: thread.organizationId,
+      threadId,
+      tx,
+    });
     const hold = await requireNoHold({
       tx,
       organizationId: thread.organizationId,
@@ -269,12 +398,17 @@ export const deleteUploadedChatFiles = async ({
     if (hold.isErr()) {
       return Result.err(hold.error);
     }
+    const kept = await readNamedFileIdsOnTx({ files, threadId, tx });
+    const unused = files.filter(({ id }) => !kept.has(id));
+    if (unused.length === 0) {
+      return Result.ok({ requestIds: [] });
+    }
     const requestId = createSafeId<"entityDeletionCleanupRequest">();
     await tx.insert(entityDeletionCleanupRequests).values({
       id: requestId,
       organizationId: thread.organizationId,
       workspaceId,
-      s3Keys: files.flatMap((file) =>
+      s3Keys: unused.flatMap((file) =>
         file.thumbnailS3Key ? [file.s3Key, file.thumbnailS3Key] : [file.s3Key],
       ),
     });
@@ -284,13 +418,13 @@ export const deleteUploadedChatFiles = async ({
         eq(userFiles.userId, userId),
         inArray(
           userFiles.id,
-          files.map((file) => file.id),
+          unused.map((file) => file.id),
         ),
       ),
     );
     await recordAuditEvent(
       tx,
-      files.map((file) => ({
+      unused.map((file) => ({
         action: AUDIT_ACTION.DELETE,
         resourceType: AUDIT_RESOURCE_TYPE.CHAT_FILE,
         resourceId: file.id,
@@ -327,7 +461,7 @@ type ChatFilesDeletion =
 /**
  * Delete chat files `fileIds` of the member's thread in `tx`: their rows, and
  * a durable instruction to remove their stored objects. Under a legal hold on
- * the thread the files stay with it.
+ * the thread the files stay with it. The caller holds the thread's row.
  */
 export const deleteChatFilesOnTx = async ({
   fileIds,
@@ -349,6 +483,7 @@ export const deleteChatFilesOnTx = async ({
   if (fileIds.length === 0) {
     return { type: "deleted", cleanup: [] };
   }
+  requireChatThreadRow(tx, threadId);
   const hold = await requireNoHold({
     tx,
     organizationId,
@@ -451,42 +586,55 @@ export type HydratedFilePart =
       type: "rawOverride";
     };
 
-export const canHydrateFilePartAsPlainText = (mimeType: string): boolean => {
-  const source = chatFileSource(mimeType);
-  return source !== undefined && source !== "native";
-};
+export const canHydrateFilePartAsPlainText = (mimeType: string): boolean =>
+  isPlainTextChatFileMimeType(mimeType);
 
-export const createRawChatFilePart = ({
-  bytes,
-  fileName,
-  mimeType,
-}: {
-  bytes: Uint8Array;
-  fileName: string;
-  mimeType: string;
-}): ChatAttachmentPart => {
+/** A PDF for the model, or the refusal the person sees. */
+export const readChatModelPdf = async (bytes: Uint8Array) =>
+  (await ModelPdf.read(bytes)).mapError(
+    (cause) =>
+      new HandlerError({
+        status: 422,
+        code: CHAT_INPUT_REFUSAL_CODE.pdfHiddenText,
+        message: "The PDF contains hidden text that could not be left out",
+        cause,
+      }),
+  );
+
+export type RawChatFile =
+  | { type: "image"; bytes: Uint8Array; mimeType: string }
+  | { type: "pdf"; pdf: ModelPdf };
+
+export const createRawChatFilePart = (
+  file: RawChatFile,
+  fileName: string,
+): ChatAttachmentPart => {
   const metadata = { filename: fileName };
-
-  if (mimeType.startsWith("image/")) {
-    return {
-      type: "image",
-      source: {
-        type: "url",
-        value: toDataUrl(bytes, mimeType),
-        mimeType,
-      },
-      metadata,
-    };
+  switch (file.type) {
+    case "image":
+      return {
+        type: "image",
+        source: {
+          type: "url",
+          value: toDataUrl(file.bytes, file.mimeType),
+          mimeType: file.mimeType,
+        },
+        metadata,
+      };
+    case "pdf":
+      return {
+        type: "document",
+        source: {
+          type: "data",
+          value: file.pdf.toBase64(),
+          mimeType: PDF_MIME_TYPE,
+        },
+        metadata,
+      };
+    default:
+      file satisfies never;
+      return panic("Unhandled raw chat file");
   }
-  return {
-    type: "document",
-    source: {
-      type: "data",
-      value: bytes.toBase64(),
-      mimeType,
-    },
-    metadata,
-  };
 };
 
 /**
@@ -501,7 +649,8 @@ export const attachmentText = ({
 }: {
   fileName: string;
   content: string;
-}): string => `Attached file "${fileName}":\n\n${content}`;
+}): string =>
+  `Attached file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: fileName })}:\n\n${content}`;
 
 // A chat attachment is read whole and then cut to the chat context limit; it
 // is not a windowed document read.
@@ -516,7 +665,7 @@ const extractChatAttachmentText = async (
     })
   ).map((extracted) => {
     const text = extracted?.trim();
-    return text ? text.slice(0, LIMITS.chatContextFileMaxChars) : null;
+    return text ? headOf(text, LIMITS.chatContextFileMaxChars) : null;
   });
 
 export const hydrateFilePart = async ({
@@ -587,9 +736,10 @@ export const hydrateFilePart = async ({
             fileName,
             // Cap like the DOCX branch: a text/csv/md attachment can be up to
             // the full upload size, and the model context budget is bounded.
-            content: decodeDeclared(bytes, {
-              contentType: storedMimeType,
-            }).text.slice(0, LIMITS.chatContextFileMaxChars),
+            content: headOf(
+              decodeDeclared(bytes, { contentType: storedMimeType }).text,
+              LIMITS.chatContextFileMaxChars,
+            ),
           }),
         ),
         type: "anonymizable",
@@ -604,8 +754,8 @@ export const hydrateFilePart = async ({
       const markdown = yield* Result.await(
         Result.tryPromise({
           try: async () =>
-            (await scannedDocxToMarkdown(stored)).slice(
-              0,
+            headOf(
+              await scannedDocxToMarkdown(stored),
               LIMITS.chatContextFileMaxChars,
             ),
           catch: (cause) =>
@@ -681,8 +831,11 @@ export const hydrateFilePart = async ({
     // blocked them above (they cannot be reduced to plain text), so only
     // rawOverride reaches here; send them raw for the model to ingest natively.
     if (sendMode === CHAT_SEND_MODE.rawOverride) {
+      const file: RawChatFile = mimeType.startsWith("image/")
+        ? { type: "image", bytes, mimeType }
+        : { type: "pdf", pdf: yield* Result.await(readChatModelPdf(bytes)) };
       return Result.ok<HydratedFilePart>({
-        part: createRawChatFilePart({ bytes, fileName, mimeType }),
+        part: createRawChatFilePart(file, fileName),
         type: "rawOverride",
       });
     }

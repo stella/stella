@@ -6,8 +6,10 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import { documentLanguageProps } from "@stll/decision-reader/document-language";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
 import {
   parseDocumentAst,
@@ -27,6 +29,7 @@ import type {
 } from "@stll/legal-ast/statute-compare";
 import { compareText, markSide } from "@stll/legal-ast/statute-diff-marks";
 import type { StatuteCompareSide } from "@stll/legal-ast/statute-diff-marks";
+import { blockText, textWithGapEllipsis } from "@stll/legal-ast/text-gap";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
@@ -49,7 +52,6 @@ import "@stll/decision-reader/reader.css";
 import { cn } from "@stll/ui/utils";
 
 import { VIEWER_OVERLAY_BAR_TOP_CLEARANCE } from "@/components/inspector/viewer-overlay-bar";
-import { FloatingZoomControls } from "@/components/inspector/zoom-controls";
 import type { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import {
   StatuteBlock,
@@ -69,6 +71,7 @@ import {
   actCompareSide,
   comparisonAfterPick,
   locateCompareRows,
+  noChangesMessageKey,
   pairCompareSides,
   provisionCompareSide,
   provisionWordingSide,
@@ -92,10 +95,8 @@ import type { StatuteMasthead as StatuteMastheadData } from "@/features/statutes
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { provisionInVersionOptions } from "@/lib/statutes/provision-preview";
-import {
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 
 const READER_STYLE = {
   fontFamily: "var(--reader-body-font)",
@@ -481,7 +482,7 @@ const ProvisionComparison = ({
         heading === undefined
           ? t("statutes.compareTitle")
           : t("statutes.compareProvisionTitle", {
-              provision: heading.plainText,
+              provision: textWithGapEllipsis(blockText(heading)),
             })
       }
     >
@@ -523,7 +524,12 @@ const CompareWordingDates = ({ dates, version }: CompareWordingDatesProps) => {
         </p>
       )}
       {dates.map(({ anchorId, date, type }) => (
-        <PrintedWordingRange date={date} key={anchorId} type={type} />
+        <PrintedWordingRange
+          end={legislationWindowEnd(version)}
+          date={date}
+          key={anchorId}
+          type={type}
+        />
       ))}
     </div>
   );
@@ -609,13 +615,6 @@ const CompareFrameLayout = ({
         <div className="flex min-h-0 flex-1 flex-col" {...textScale.rootProps}>
           {children}
         </div>
-        <FloatingZoomControls
-          atMax={textScale.atMax}
-          atMin={textScale.atMin}
-          level={textScale.level}
-          onReset={textScale.reset}
-          onZoom={textScale.zoom}
-        />
       </div>
     </section>
   );
@@ -639,7 +638,7 @@ const CompareVersionPicker = ({
   shown,
 }: CompareVersionPickerProps) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const { validityRange } = useStatuteWindowFormat();
   const comparable = frame.versions.filter(
     (version) => version.id === shown.id || version.versionValidFrom !== null,
   );
@@ -668,11 +667,9 @@ const CompareVersionPicker = ({
       </SelectTrigger>
       <SelectPopup>
         {comparable.map((version) => {
-          const range = formatValidityRange({
-            format,
-            openEnded: t("statutes.openEnded"),
+          const range = validityRange({
             validFrom: version.versionValidFrom,
-            validTo: version.versionValidTo,
+            end: legislationWindowEnd(version),
           });
           const ineligibleLabel = ineligibleExpressionLabelKey(version);
           return (
@@ -772,7 +769,7 @@ const TwoSidedComparison = ({
   const groups = visibleCompareGroups(groupCompareRows(compared.value), show);
 
   if (groups.length === 0) {
-    return <CompareMessage>{t("statutes.compareNoChanges")}</CompareMessage>;
+    return <CompareMessage>{t(noChangesMessageKey(sides))}</CompareMessage>;
   }
 
   return (
@@ -1151,7 +1148,7 @@ const ReaderBlocks = ({
 }) => (
   <div
     className="flex flex-col gap-[var(--reader-paragraph-gap)] *:my-0"
-    lang={language}
+    {...documentLanguageProps(language)}
   >
     {markSide(side).map(({ block, rangesByPieceId }) => (
       <StatuteBlock
@@ -1208,17 +1205,15 @@ const MoveMarker = ({ end, onJump, provision, upward }: MoveMarkerProps) => {
  * readers; stacked, the heads are gone and every cell shows it.
  */
 const VersionName = ({ version }: { version: PublicStatuteVersion }) => {
-  const t = useTranslations();
-  const format = useFormatter();
-  const date = formatValidityDate(version.versionValidFrom, format);
-
-  if (date === null) {
+  const { wordingSince } = useStatuteWindowFormat();
+  const end = legislationWindowEnd(version);
+  if (version.versionValidFrom === null && end.type !== "stated-until") {
     return null;
   }
 
   return (
     <span className="text-muted-foreground text-2xs block md:sr-only">
-      {t("statutes.inForceSince", { date })}
+      {wordingSince({ validFrom: version.versionValidFrom, end })}
     </span>
   );
 };

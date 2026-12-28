@@ -42,7 +42,6 @@ import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
 import type { DocxEditorSlotBindings } from "@/components/docx/docx-editor-host.logic";
 import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
 import { ReadOnlyDocxDocument } from "@/components/docx/read-only-docx-document";
-import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
 import { FileDropOverlay } from "@/components/file-drop-zone";
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
 import type { DocumentPane } from "@/components/inspector/document-pane";
@@ -51,6 +50,7 @@ import {
   getEntityFileDownloadRenditions,
   getPrimaryDownloadVariant,
 } from "@/components/inspector/file-download-service.logic";
+import type { DownloadVariant } from "@/components/inspector/file-download-service.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -64,11 +64,9 @@ import PdfViewer, { PDFSuspenseFallback } from "@/components/pdf/pdf-viewer";
 import { PdfLoadingShell } from "@/components/pdf/pdf-viewer.pending";
 import { DefaultErrorComponent } from "@/components/route-components";
 import { RouteDocumentTitle } from "@/components/route-document-title";
-import { TranslateDocumentDialog } from "@/components/translate-document-dialog";
 import { RecoverableViewerBoundary } from "@/components/viewer/recoverable-viewer-boundary";
 import { useSyncJustifications } from "@/components/workspaces/hooks/use-sync-justifications";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { getNativeOfficeViewerFormat } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -88,9 +86,11 @@ import {
   entityVersionsOptions,
   fieldFileOptions,
 } from "@/lib/workspaces/queries/entity-versions";
+import { TranslateDocumentDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog";
 import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
+import { InspectorFileOpenLifecycle } from "@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab";
 import { PdfViewerControls } from "@/routes/_protected.workspaces/-components/pdf-viewer-controls";
 
 import {
@@ -100,6 +100,10 @@ import {
   DocumentPageFrame,
   DocumentToolbarRow,
 } from "./-$viewId.document.pending";
+import { DocumentFileActions } from "./-components/document/document-file-actions";
+import { DocumentPanelFacet } from "./-components/document/document-panel-facet";
+import { DocxZoomMenuRow } from "./-components/document/docx-zoom-menu-row";
+import { useDocumentPageEditor } from "./-components/document/use-document-page-editor";
 
 const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/$viewId/document",
@@ -178,47 +182,6 @@ const INSPECTOR_FACET_BY_PANE = {
   review: "preview",
   margin: "playbook",
 } as const satisfies Record<DocumentPane, FileFacet | undefined>;
-
-type InspectorFileOpenLifecycleProps = {
-  entityId: string;
-  fieldId: string;
-  fileLabel: string;
-  mimeType: string;
-  pdfFileId: string | null;
-  propertyId: string;
-  workspaceId: string;
-  /** Which facet the tab should open on; the tab's own default otherwise. */
-  facet?: FileFacet | undefined;
-};
-
-const InspectorFileOpenLifecycle = ({
-  entityId,
-  facet,
-  fieldId,
-  fileLabel,
-  mimeType,
-  pdfFileId,
-  propertyId,
-  workspaceId,
-}: InspectorFileOpenLifecycleProps) => {
-  const openFileForEntity = useInspectorTabsStore((s) => s.openFileForEntity);
-  useMountEffect(() => {
-    openFileForEntity({
-      id: fieldId,
-      entityId,
-      label: fileLabel,
-      fileName: fileLabel,
-      workspaceId,
-      mimeType,
-      pdfFileId,
-      propertyId,
-      metadataLane: "expanded",
-      ...(facet === undefined ? {} : { facet }),
-    });
-  });
-
-  return null;
-};
 
 /** Scrolls the PDF viewer to the cited page when the route's
  *  `justification`/`justificationPage` search params change. The peek
@@ -323,6 +286,7 @@ function RouteComponentInner({
 }) {
   const [activeFieldId, setActiveFieldId] = useState(initialFieldId);
   const fieldId = activeFieldId;
+  const panel = routeApi.useSearch({ select: (s) => s.panel });
   const t = useTranslations();
   const canUpdateEntity = usePermissions({ entity: ["update"] });
   const canCreateEntity = usePermissions({ entity: ["create"] });
@@ -348,17 +312,27 @@ function RouteComponentInner({
   const pageNumber = routeApi.useSearch({ select: (s) => s.pdfPage ?? 1 });
   const pdfMode = routeApi.useSearch({ select: (s) => s.pdfMode });
   const initialBlockId = routeApi.useSearch({ select: (s) => s.block });
+  const initialCommentId = routeApi.useSearch({ select: (s) => s.comment });
   const pane = routeApi.useSearch({
     select: (s) => s.pane ?? DOCUMENT_PANE.document,
   });
   const requestBlockScroll = useInspectorCommandStore(
     (s) => s.requestBlockScroll,
   );
+  const requestDocxComment = useInspectorCommandStore(
+    (s) => s.requestDocxComment,
+  );
   // A `block` deep link scrolls the DOCX editor once it mounts; the editor's
   // block-scroll hook retries until the block resolves and then clears it.
   useMountEffect(() => {
     if (initialBlockId) {
       requestBlockScroll({ tabId: initialFieldId, blockId: initialBlockId });
+    }
+    if (initialCommentId) {
+      requestDocxComment({
+        tabId: initialFieldId,
+        commentKey: initialCommentId,
+      });
     }
   });
   const { data: entity, error: entityError } = useSuspenseQuery(
@@ -416,52 +390,37 @@ function RouteComponentInner({
     resetPdfViewerState();
   });
 
-  const [docxUnlocked, setDocxUnlocked] = useState(false);
-  const docxActionsRef = useRef<DocxBrowserEditorActions | null>(null);
-  const isLeavingDocxRef = useRef(false);
-  const leaveDocxBeforeNavigation = useLatestCallback(async () => {
-    if (!docxUnlocked) {
-      return false;
-    }
-
-    // Back to panel claims the same live editor before history navigation.
-    // The host will finish it if the panel never mounts.
-    const inspector = useInspectorTabsStore.getState();
-    if (
-      inspector.activeId === fieldId &&
-      inspector.tabs.some(
-        (tab) =>
-          tab.type === "pdf" &&
-          tab.id === fieldId &&
-          tab.metadataLane === "closed",
-      )
-    ) {
-      return false;
-    }
-
-    const actions = docxActionsRef.current;
-    if (!actions) {
-      return true;
-    }
-
-    isLeavingDocxRef.current = true;
-    const leaveResult = await Result.tryPromise(actions.leave);
-    if (Result.isError(leaveResult)) {
-      isLeavingDocxRef.current = false;
-      getAnalytics().captureError(leaveResult.error, {
-        fingerprintKey: "RouteComponentInner:failure",
-        scope: { type: "handler", handlerId: "RouteComponentInner:failure" },
-      });
-      return true;
-    }
-    isLeavingDocxRef.current = leaveResult.value;
-    return !leaveResult.value;
-  });
-  useUnsavedWork({
-    surface: "document-docx-editor",
-    guard: "decide-navigation",
-    isDirty: docxUnlocked,
-    shouldBlockNavigation: leaveDocxBeforeNavigation,
+  const {
+    actionsRef: docxActionsRef,
+    handleClose: handleDocxClose,
+    handleSaved: handleDocxSaved,
+    isLeaving: isLeavingDocx,
+    isUnlocked: docxUnlocked,
+    setIsUnlocked: setDocxUnlocked,
+  } = useDocumentPageEditor({
+    fieldId,
+    onClosed: ({ replace }) =>
+      detached(
+        navigate({
+          replace,
+          search: (prev) => ({ ...prev, editing: undefined }),
+        }),
+        "document.navigate",
+      ),
+    onSaved: (savedFieldId) =>
+      detached(
+        navigate({
+          replace: true,
+          search: (prev) => ({
+            ...prev,
+            editing: undefined,
+            field: savedFieldId,
+            pdfPage: undefined,
+          }),
+        }),
+        "document.navigate",
+      ),
+    onSavedField: setActiveFieldId,
   });
   const [docxLatestVersionDialogOpen, setDocxLatestVersionDialogOpen] =
     useState(false);
@@ -472,35 +431,6 @@ function RouteComponentInner({
   const handleDocxBlockedUnlock = useLatestCallback(() => {
     setDocxLatestVersionDialogOpen(true);
   });
-  const handleDocxClose = useLatestCallback(() => {
-    setDocxUnlocked(false);
-    if (isLeavingDocxRef.current) {
-      return;
-    }
-    detached(
-      navigate({ search: (prev) => ({ ...prev, editing: undefined }) }),
-      "document.navigate",
-    );
-  });
-  const handleDocxSaved = useLatestCallback((savedFieldId: string) => {
-    setDocxUnlocked(false);
-    setActiveFieldId(savedFieldId);
-    if (isLeavingDocxRef.current) {
-      return;
-    }
-    detached(
-      navigate({
-        replace: true,
-        search: (prev) => ({
-          ...prev,
-          editing: undefined,
-          field: savedFieldId,
-          pdfPage: undefined,
-        }),
-      }),
-      "document.navigate",
-    );
-  });
   const docxEditorBindings = useMemo(
     () =>
       ({
@@ -510,7 +440,13 @@ function RouteComponentInner({
         onSaved: handleDocxSaved,
         onUnlockedChange: setDocxUnlocked,
       }) satisfies DocxEditorSlotBindings,
-    [handleDocxBlockedUnlock, handleDocxClose, handleDocxSaved],
+    [
+      docxActionsRef,
+      handleDocxBlockedUnlock,
+      handleDocxClose,
+      handleDocxSaved,
+      setDocxUnlocked,
+    ],
   );
   // Exit the organizer and reveal the upload receipt in one navigation.
   // Closing on the old field first lets a later version refresh choose the target.
@@ -626,12 +562,14 @@ function RouteComponentInner({
     entityData: entity,
     fieldId,
   });
-  const downloadActiveFile = () => {
+  const downloadActiveFile = (
+    variant: DownloadVariant = getPrimaryDownloadVariant(downloadRenditions),
+  ) => {
     detached(
       downloadTabFile({
         fieldId,
         fileName: activeFileLabel,
-        variant: getPrimaryDownloadVariant(downloadRenditions),
+        variant,
         workspaceId,
         onError: (message, error) => {
           notifyUserError(error, message);
@@ -653,6 +591,39 @@ function RouteComponentInner({
   const officeViewerFormat = getNativeOfficeViewerFormat(activeMimeType);
   const filePropertyId =
     activeFileField?.propertyId ?? resolvedVersionFile?.propertyId;
+  // The button steps aside while the review it leads to is on screen.
+  const reviewOnScreen = useInspectorTabsStore(
+    ({ activeId, minimized, tabs }) =>
+      !minimized &&
+      activeId === fieldId &&
+      tabs.some(
+        (tab) =>
+          tab.id === fieldId && tab.type === "pdf" && tab.facet === "playbook",
+      ),
+  );
+  // Reopens the document's panel when it was closed or put away, so the button
+  // always leads to the review.
+  const openReview = () => {
+    if (filePropertyId === undefined || activeMimeType === undefined) {
+      return;
+    }
+    const inspector = useInspectorTabsStore.getState();
+    inspector.openFileForEntity({
+      id: fieldId,
+      entityId,
+      label: activeFileLabel,
+      fileName: activeFileLabel,
+      workspaceId,
+      mimeType: activeMimeType,
+      pdfFileId: activePdfFileId,
+      propertyId: filePropertyId,
+      metadataLane: "expanded",
+      facet: "playbook",
+    });
+    // An open tab of this document stays behind another file until activated.
+    inspector.setActive(fieldId);
+    inspector.setFileFacet(fieldId, "playbook", { pulse: true });
+  };
   const useDocxBrowserEditor = shouldUseDocxBrowserEditor({
     isDocxFile,
     hasFilePropertyId: filePropertyId !== undefined,
@@ -720,7 +691,7 @@ function RouteComponentInner({
     );
     // Consume a peer publication once, even while the open room owns the view.
     // Losing write access later must never replay it as a new navigation.
-    if (docxUnlocked || isLeavingDocxRef.current) {
+    if (docxUnlocked || isLeavingDocx()) {
       return;
     }
     // The route owns the field id: the navigation below remounts this page
@@ -742,6 +713,7 @@ function RouteComponentInner({
   }, [
     docxUnlocked,
     fieldId,
+    isLeavingDocx,
     isPDFPageOrganizerOpen,
     latestFileFieldForProperty,
     navigate,
@@ -757,23 +729,41 @@ function RouteComponentInner({
             <PdfSignRequiredDialog flow={editorPdfSignFlow} />
           )}
           {filePropertyId && activeMimeType !== undefined && (
-            <InspectorFileOpenLifecycle
-              entityId={entityId}
-              // In the swapped arrangement the inspector is where the document is
-              // read, so the tab opens on its preview rather than its metadata; in
-              // the margin arrangement it is where the findings are.
-              facet={inspectorFacet}
-              fieldId={fieldId}
-              fileLabel={activeFileLabel}
-              // No `pane` here: the arrangement decides which slot reads the
-              // document, never which document is open, and keying on it
-              // reopened the inspector tab (a fresh `renderId`) on every swap.
-              key={`${fieldId}:${filePropertyId}:${activeMimeType}:${activePdfFileId ?? "no-pdf"}:${activeFileLabel}`}
-              mimeType={activeMimeType}
-              pdfFileId={activePdfFileId}
-              propertyId={filePropertyId}
-              workspaceId={workspaceId}
-            />
+            <>
+              <InspectorFileOpenLifecycle
+                entityId={entityId}
+                // In the swapped arrangement the inspector is where the document is
+                // read, so the tab opens on its preview rather than its metadata; in
+                // the margin arrangement it is where the findings are.
+                facet={inspectorFacet}
+                fieldId={fieldId}
+                fileLabel={activeFileLabel}
+                // No `pane` here: the arrangement decides which slot reads the
+                // document, never which document is open, and keying on it
+                // reopened the inspector tab (a fresh `renderId`) on every swap.
+                key={`${fieldId}:${filePropertyId}:${activeMimeType}:${activePdfFileId ?? "no-pdf"}:${activeFileLabel}`}
+                mimeType={activeMimeType}
+                pdfFileId={activePdfFileId}
+                propertyId={filePropertyId}
+                workspaceId={workspaceId}
+              />
+              {/* After the file is registered, which picks a panel of its own. */}
+              <DocumentPanelFacet
+                fieldId={fieldId}
+                onShown={() => {
+                  detached(
+                    navigate({
+                      // The page stays, and with it whatever is open on it.
+                      ignoreBlocker: true,
+                      replace: true,
+                      search: (prev) => ({ ...prev, panel: undefined }),
+                    }),
+                    "document.navigate",
+                  );
+                }}
+                panel={panel}
+              />
+            </>
           )}
           <Dialog
             onOpenChange={setDocxLatestVersionDialogOpen}
@@ -914,29 +904,19 @@ function RouteComponentInner({
                   scaleOffset={scaleOffset}
                   slot={DOCX_EDITOR_SLOT.main}
                 />
-                {/* The toolbar's controls read route state, so they stay
-                        in this subtree and are published into the hosted
-                        editor's action bar. */}
+                <DocumentFileActions
+                  canTranslate={canCreateEntity}
+                  document={docxDocument}
+                  downloadRenditions={downloadRenditions}
+                  entityVersionKey={entity.currentVersionId}
+                  onDownload={downloadActiveFile}
+                  onReview={reviewOnScreen ? null : openReview}
+                  viewId={viewId}
+                />
+                {/* The zoom is the route's, so it stays in this subtree and
+                    is published into the hosted editor's action bar. */}
                 <DocxEditorActionBar document={docxDocument}>
-                  <PdfViewerControls
-                    currentPage={pageNumber}
-                    downloadRenditions={downloadRenditions}
-                    extraControls={
-                      <TranslateDocumentDialog
-                        disabled={!canCreateEntity}
-                        entityId={entityId}
-                        entityVersionKey={entity.currentVersionId}
-                        fieldId={fieldId}
-                        isDocx
-                        viewId={viewId}
-                        workspaceId={workspaceId}
-                      />
-                    }
-                    fieldId={fieldId}
-                    file={activeFile}
-                    variant="inline"
-                    workspaceId={workspaceId}
-                  />
+                  <DocxZoomMenuRow />
                 </DocxEditorActionBar>
               </VersionDropZone>
             );
@@ -951,7 +931,7 @@ function RouteComponentInner({
               >
                 <RecoverableViewerBoundary
                   key={fieldId}
-                  onDownload={downloadActiveFile}
+                  onDownload={() => downloadActiveFile()}
                   pending={<DocxLoadingShell />}
                   surface="document-office"
                 >
@@ -989,7 +969,7 @@ function RouteComponentInner({
               >
                 <RecoverableViewerBoundary
                   key={fieldId}
-                  onDownload={downloadActiveFile}
+                  onDownload={() => downloadActiveFile()}
                   pending={<DocxLoadingShell scaleOffset={scaleOffset} />}
                   surface="document-docx"
                 >
@@ -1016,13 +996,12 @@ function RouteComponentInner({
               <PDFProvider
                 key={fieldId}
                 fieldId={fieldId}
-                // The full-screen page sets its own scale; it does not fit a
-                // measured box.
+                // Keep the normal reading width whenever the page fits.
                 fitToWidth={null}
                 initialScaleOffset={scaleOffset}
                 startPage={pageNumber}
                 surface="document-pdf"
-                onDownload={downloadActiveFile}
+                onDownload={() => downloadActiveFile()}
                 fallback={{
                   // The viewer's own page placeholder, which the page's
                   // loading view drew first; the page organizer lays out

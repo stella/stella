@@ -2,6 +2,10 @@ import { RESOURCE_MUTATION_ID_HEADER } from "@stll/api-contract";
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
 import { SIGN_IN_ATTEMPT_HEADER } from "@stll/api-contract/email-delivery";
+import {
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_USER_HEADER,
+} from "@stll/api-contract/page-member";
 import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 import { pushEach } from "@stll/collections";
 
@@ -218,6 +222,9 @@ export const apiPipeline: readonly Middleware[] = [
       CHAT_COMMAND_ID_HEADER,
       // A sign-in code request names its attempt for the bounce follow-up.
       SIGN_IN_ATTEMPT_HEADER,
+      // A page names the member it was opened for.
+      PAGE_USER_HEADER,
+      PAGE_ORGANIZATION_HEADER,
     ],
     exposedHeaders: CORS_EXPOSED_HEADERS,
     maxAgeSeconds: CORS_PREFLIGHT_MAX_AGE_SECONDS,

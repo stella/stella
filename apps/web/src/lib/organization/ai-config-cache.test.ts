@@ -12,7 +12,8 @@ describe("AI configuration cache invalidation", () => {
     const queryClient = new QueryClient();
     const affectedKeys = [
       aiConfigKeys.byOrganization({ organizationId }),
-      aiConfigKeys.availability({ organizationId }),
+      aiConfigKeys.availability({ organizationId, userId: "user-1" }),
+      aiConfigKeys.availability({ organizationId, userId: "user-2" }),
       chatKeys.modelOptions(organizationId),
     ];
     const unaffectedKey = chatKeys.modelOptions(otherOrganizationId);

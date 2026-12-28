@@ -118,6 +118,7 @@ export const StatuteInspectorView = ({
         country: payload.country,
         versionValidFrom: null,
         versionValidTo: null,
+        windowDispositionBasis: null,
       },
       wording:
         payload.wordingDay === undefined

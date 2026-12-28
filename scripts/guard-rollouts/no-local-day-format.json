@@ -1,0 +1,20 @@
+{
+  "id": "no-local-day-format",
+  "rules": ["calendar-day/no-local-day-format"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "calendar-day/no-local-day-format",
+    "apps/web/src",
+    "apps/mobile/src",
+    "apps/desktop/src"
+  ]
+}

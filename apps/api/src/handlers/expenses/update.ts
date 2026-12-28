@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -27,10 +27,15 @@ import {
 import { lockMatterAccessWorkspaceRows } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
+import {
+  assertUnchangedSince,
+  optionalExpectedUpdatedAtSchema,
+} from "@/api/lib/optimistic-concurrency";
 import { pickDefined } from "@/api/lib/pick-defined";
 
 const updateExpenseBodySchema = v.object({
   id: resourceIdSchema("expense"),
+  expectedUpdatedAt: optionalExpectedUpdatedAtSchema,
   dateIncurred: v.optional(apiDateSchema),
   amount: v.optional(minorUnitAmountSchema(1)),
   currency: v.optional(currencyCodeSchema),
@@ -68,7 +73,9 @@ const config = {
     "markup, work item, or status (draft or approved). Approving an expense " +
     "or returning it to draft needs expense approval access or being the " +
     "matter lead; changing any other detail of an approved expense needs " +
-    "expense approval access. A billed or written-off expense is refused; use " +
+    "expense approval access. Send the updatedAt you read as " +
+    "expectedUpdatedAt to refuse the change when the expense was changed " +
+    "meanwhile. A billed or written-off expense is refused; use " +
     "expenses.delete to write off an unbilled one.",
   permissions: { expense: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -118,7 +125,7 @@ const updateExpense = createSafeHandler(
     body,
     recordAuditEvent,
   }) {
-    const { id: _id, status, ...fields } = body;
+    const { id: _id, expectedUpdatedAt, status, ...fields } = body;
     const editsFields = Object.values(fields).some(
       (value) => value !== undefined,
     );
@@ -180,6 +187,15 @@ const updateExpense = createSafeHandler(
         // A repeated approval or return already holds: no second audit event.
         if (!editsFields && status === existing.status) {
           return Result.ok({ id: body.id });
+        }
+
+        const conflict = assertUnchangedSince({
+          storedUpdatedAt: existing.updatedAt,
+          expectedUpdatedAt,
+          resource: "Expense",
+        });
+        if (conflict) {
+          return Result.err(conflict);
         }
 
         if (body.matterId !== undefined) {
@@ -261,10 +277,12 @@ const updateExpense = createSafeHandler(
           ]),
           ...(restatedAmount === null ? {} : { amount: restatedAmount }),
           ...(body.amount !== undefined ? { amount: cents(body.amount) } : {}),
-          updatedAt: new Date(),
         };
+        if (Object.keys(updates).length === 0) {
+          return Result.ok({ id: body.id });
+        }
 
-        await tx
+        const [updated] = await tx
           .update(expenses)
           .set(updates)
           .where(
@@ -272,7 +290,11 @@ const updateExpense = createSafeHandler(
               eq(expenses.id, body.id),
               eq(expenses.workspaceId, workspaceId),
             ),
-          );
+          )
+          .returning({ id: expenses.id });
+        if (updated === undefined) {
+          return panic("An expense locked for update is gone");
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,

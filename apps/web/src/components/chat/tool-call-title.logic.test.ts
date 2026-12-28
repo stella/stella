@@ -198,6 +198,9 @@ describe("a coding agent's direct calls say what they did", () => {
       key: getChatToolTitleKey("web_search"),
     });
     expect(
+      getToolCallTitle(directCall("mcp__stella__copy_documents_to_folder")),
+    ).toEqual({ type: "key", key: "chat.tool.copy_documents_to_folder" });
+    expect(
       getToolCallTitle(directCall(CHAT_LOCAL_RUN_TOOL_NAMES.nativeTool)),
     ).toEqual(UNKNOWN_TITLE);
   });

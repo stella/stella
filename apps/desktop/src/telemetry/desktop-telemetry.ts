@@ -67,7 +67,6 @@ export const DESKTOP_TELEMETRY_REASONS = {
 export const DESKTOP_TELEMETRY_SPANS = {
   clipboardFirstPaint: "clipboardFirstPaint",
   clipboardHistoryReady: "clipboardHistoryReady",
-  clipboardReopenPaint: "clipboardReopenPaint",
   clipboardShellCommit: "clipboardShellCommit",
   clipboardSnapshotRequest: "clipboardSnapshotRequest",
 } as const;

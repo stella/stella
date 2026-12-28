@@ -10,6 +10,7 @@ import {
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import type { Transaction } from "@/api/db/root";
+import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   chatMessages,
@@ -20,12 +21,8 @@ import {
   fileChatThreads,
   workspaces,
 } from "@/api/db/schema";
-import {
-  UPLOAD_ENTITY_ORIGIN,
-  uploadTriggeredFlowPolicy,
-} from "@/api/handlers/entities/upload-origin";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { captureError, detached } from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -46,16 +43,20 @@ import {
   fileSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
-import { lockFileChatThreadLinks } from "@/api/lib/db/aggregate-lock";
+import {
+  lockChatThreadsBeforeMatterOnTx,
+  lockFileChatThreadLinks,
+} from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { allocateEntityStamp } from "@/api/lib/document-counter";
 import { insertNamedEntity } from "@/api/lib/entities/sibling-name-insert";
-import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
+import { lockWorkspacesForEntityTransfer } from "@/api/lib/entity-cap-lock";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  startFileDerivativeAfterCommit,
 } from "@/api/lib/file-derivative-queue";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
@@ -76,8 +77,6 @@ import {
 } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
-import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-upload-triggered-flows";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -128,9 +127,7 @@ type UploadEntityHandlerProps = {
   workspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
-  body: v.InferOutput<typeof uploadEntityBodySchema> & {
-    origin: (typeof UPLOAD_ENTITY_ORIGIN)[keyof typeof UPLOAD_ENTITY_ORIGIN];
-  };
+  body: v.InferOutput<typeof uploadEntityBodySchema>;
   generatedDraft?:
     | {
         messageId: SafeId<"chatMessage">;
@@ -179,7 +176,7 @@ type GeneratedDocumentDraftThreadLink = {
   workspaceId: SafeId<"workspace">;
 };
 
-export const resolveGeneratedDocumentDraftThreadScope = ({
+const resolveGeneratedDocumentDraftThreadScope = ({
   destinationWorkspaceId,
   threadWorkspaceId,
 }: {
@@ -188,7 +185,7 @@ export const resolveGeneratedDocumentDraftThreadScope = ({
 }): "already-scoped" | "promote" =>
   threadWorkspaceId === destinationWorkspaceId ? "already-scoped" : "promote";
 
-export const hasExactGeneratedDocumentDraftThreadLink = ({
+const hasExactGeneratedDocumentDraftThreadLink = ({
   existingLinks,
   expected,
 }: {
@@ -214,7 +211,7 @@ export const hasExactGeneratedDocumentDraftThreadLink = ({
   );
 };
 
-export const resolveGeneratedDocumentDraftThreadLinkPreflight = ({
+const resolveGeneratedDocumentDraftThreadLinkPreflight = ({
   hasExistingLink,
 }: {
   hasExistingLink: boolean;
@@ -746,7 +743,7 @@ export const uploadEntityHandler = async function* ({
   userId,
   recordAuditEvent,
   generatedDraft,
-  body: { file, name: rawName, origin, propertyId },
+  body: { file, name: rawName, propertyId },
 }: UploadEntityHandlerProps) {
   const name = sanitizeFilename(rawName);
 
@@ -954,11 +951,27 @@ export const uploadEntityHandler = async function* ({
     const entityVersionId = createSafeId<"entityVersion">();
     const fieldId = createSafeId<"field">();
 
+    // Repeated after a deadlock or a serialization failure, this is the same
+    // save: the ids and the stored object are fixed above, a failed attempt
+    // leaves no row, and the draft message locked below says whether another
+    // request saved the document meanwhile.
     const writeResult = yield* Result.await(
       safeDb(async (tx) => {
+        if (generatedDraft !== undefined) {
+          await lockChatThreadsBeforeMatterOnTx({
+            threadIds: [
+              generatedDraft.threadId,
+              ...(generatedDraft.draftChatThreadId === undefined
+                ? []
+                : [generatedDraft.draftChatThreadId]),
+            ],
+            tx,
+          });
+        }
         // See `lockWorkspacesForEntityCap` for the canonical lock
-        // order every entity-creating path follows (issue #1139).
-        await lockWorkspacesForEntityCap(tx, [workspaceId]);
+        // order every entity-creating path follows (issue #1139). This one
+        // changes no matter key, so rows that reference the matter pass.
+        await lockWorkspacesForEntityTransfer(tx, [workspaceId]);
         await lockObjectCleanupIntentsForWriter(tx, [cleanupIntentId]);
 
         let generatedDraftLocator: {
@@ -1145,7 +1158,7 @@ export const uploadEntityHandler = async function* ({
             threadWorkspaceId: generatedDraftThreadWorkspaceId,
             tx,
           });
-          await tx
+          const linked = await tx
             .update(chatMessages)
             .set({
               content: sql`jsonb_set(
@@ -1155,7 +1168,11 @@ export const uploadEntityHandler = async function* ({
                 false
               )`,
             })
-            .where(eq(chatMessages.id, generatedDraft.messageId));
+            .where(eq(chatMessages.id, generatedDraft.messageId))
+            .returning({ id: chatMessages.id });
+          if (linked.length === 0) {
+            return panic("A locked draft message was not updated");
+          }
           await recordAuditEvent(tx, {
             action: AUDIT_ACTION.UPDATE,
             resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
@@ -1211,7 +1228,7 @@ export const uploadEntityHandler = async function* ({
           tx,
         });
         return { ok: true as const, resolvedName, status: "created" as const };
-      }),
+      }, defaultDatabaseRetry),
     );
 
     if (!writeResult.ok) {
@@ -1242,75 +1259,31 @@ export const uploadEntityHandler = async function* ({
       ),
     );
 
-    if (uploadTriggeredFlowPolicy(origin) === "start") {
-      detached(
-        async () =>
-          maybeStartUploadTriggeredFlows({
-            entityId,
-            workspaceId,
-            organizationId,
-            fileName: fileName.value,
-          }).catch((error: unknown) => {
-            captureError(
-              error,
-              handlerErrorContext("entityUpload.startFlows", {
-                entityId,
-                workspaceId,
-              }),
-            );
-          }),
-        "entities-upload.maybe-start-upload-triggered-flows",
-      );
-    }
-
-    afterCommit(() => {
-      detached(
-        async () =>
-          enqueuePdfDerivativeOrMarkFailed({
-            encrypted,
-            entityId,
-            fieldId,
-            mimeType: file.type,
-            organizationId,
-            userId,
-            workspaceId,
-          }).catch((error: unknown) => {
-            captureError(
-              error,
-              handlerErrorContext("entityUpload.enqueuePdfDerivative", {
-                entityId,
-                fieldId,
-                mimeType: file.type,
-              }),
-            );
-          }),
-        "entities-upload.enqueue-pdf-derivative-or-mark-failed",
-      );
+    const storedFile = {
+      encrypted,
+      entityId,
+      fieldId,
+      mimeType: file.type,
+      organizationId,
+      userId,
+      workspaceId,
+    };
+    const fileContext = { entityId, fieldId, mimeType: file.type };
+    startFileDerivativeAfterCommit({
+      enqueue: enqueuePdfDerivativeOrMarkFailed,
+      file: storedFile,
+      context: handlerErrorContext(
+        "entityUpload.enqueuePdfDerivative",
+        fileContext,
+      ),
     });
-
-    afterCommit(() => {
-      detached(
-        async () =>
-          enqueueImageThumbnailOrMarkFailed({
-            encrypted,
-            entityId,
-            fieldId,
-            mimeType: file.type,
-            organizationId,
-            userId,
-            workspaceId,
-          }).catch((error: unknown) => {
-            captureError(
-              error,
-              handlerErrorContext("entityUpload.enqueueThumbnail", {
-                entityId,
-                fieldId,
-                mimeType: file.type,
-              }),
-            );
-          }),
-        "entities-upload.enqueue-image-thumbnail-or-mark-failed",
-      );
+    startFileDerivativeAfterCommit({
+      enqueue: enqueueImageThumbnailOrMarkFailed,
+      file: storedFile,
+      context: handlerErrorContext(
+        "entityUpload.enqueueThumbnail",
+        fileContext,
+      ),
     });
 
     return Result.ok({
@@ -1356,8 +1329,8 @@ const config = {
     "Upload a file as a new document in the current matter over a multipart " +
     "request: the file, a name, and the propertyId of the matter's file " +
     "column. The bytes are scanned before they are stored and a rejected " +
-    "file fails the call; text extraction, PDF and thumbnail derivatives, " +
-    "and any upload-triggered flows start afterwards. An agent surface " +
+    "file fails the call; text extraction and PDF and thumbnail derivatives " +
+    "start afterwards. An agent surface " +
     "cannot send multipart: use uploads.create with purpose entity_create " +
     "and then uploads.update.",
   permissions: { entity: ["create"] },
@@ -1396,7 +1369,7 @@ const uploadEntity = createSafeHandler(
       workspaceId,
       userId: user.id,
       recordAuditEvent,
-      body: { ...body, origin: UPLOAD_ENTITY_ORIGIN.USER },
+      body,
     });
   },
 );
@@ -1443,7 +1416,6 @@ export const uploadGeneratedDocument = createSafeHandler(
       body: {
         file: body.file,
         name: body.name,
-        origin: UPLOAD_ENTITY_ORIGIN.GENERATED_DOCUMENT,
         propertyId: body.propertyId,
       },
     });

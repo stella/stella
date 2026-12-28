@@ -2,6 +2,8 @@ import { panic } from "better-result";
 
 import { headingPathsByAnchor } from "@stll/legal-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { blockText, trimTextWithGaps } from "@stll/legal-ast/text-gap";
+import type { GapInText } from "@stll/legal-ast/text-gap";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import {
   functionWordKey,
@@ -206,18 +208,32 @@ const isInstrumentalTerm = (
   );
 };
 
-/** The lettered item's leading instrumental words, when they end strong. */
+const hasGapIn = (
+  gaps: readonly GapInText[],
+  start: number,
+  end: number,
+): boolean => gaps.some(({ at }) => at >= start && at < end);
+
+/**
+ * The lettered item's leading instrumental words, when they end strong. Words
+ * missing right after them may belong to the term, so then it has none.
+ */
 const leadingInstrumentalTerm = (
   item: string,
+  gaps: readonly GapInText[],
   grammar: DefinitionGrammar,
 ): string | null => {
-  const words = item
-    .replace(LETTER_ITEM, "")
-    .split(/\s/u)
-    .slice(0, MEANS_TERM_WORDS_MAX);
+  const prefix = LETTER_ITEM.exec(item)?.[0].length ?? 0;
+  const words = item.slice(prefix).split(/\s/u).slice(0, MEANS_TERM_WORDS_MAX);
   let end = 0;
+  let offset = prefix;
   for (const [index, raw] of words.entries()) {
     const word = raw.toLowerCase();
+    const wordEnd = offset + raw.length;
+    if (hasGapIn(gaps, offset, wordEnd)) {
+      return null;
+    }
+    offset = wordEnd + 1;
     if (!WORD.test(raw)) {
       break;
     }
@@ -237,24 +253,35 @@ type TermCandidate = { surface: string; context: string };
 
 const hereinafterTerms = (
   text: string,
+  gaps: readonly GapInText[],
   grammar: DefinitionGrammar,
 ): TermCandidate[] =>
   [...text.matchAll(grammar.hereinafter)].flatMap((match) => {
-    const body = (
+    const rawBody =
       match.groups?.["body"] ??
-      panic("The hereinafter pattern captures its body")
-    )
-      .trim()
-      .replace(grammar.hereinafterLead, "");
-    const quoted = [...body.matchAll(QUOTED_TERM)].map(
-      (quote) =>
-        quote.groups?.["term"] ?? panic("The quote pattern captures its term"),
-    );
+      panic("The hereinafter pattern captures its body");
+    const bodyOffset = match.index + match[0].lastIndexOf(rawBody);
+    const leadingTrim = rawBody.length - rawBody.trimStart().length;
+    const trimmedBody = rawBody.trim();
+    const leadLength =
+      grammar.hereinafterLead.exec(trimmedBody)?.[0].length ?? 0;
+    const bodyStart = bodyOffset + leadingTrim + leadLength;
+    const body = trimmedBody.slice(leadLength);
+    const quoted = [...body.matchAll(QUOTED_TERM)].map((quote) => {
+      const term =
+        quote.groups?.["term"] ?? panic("The quote pattern captures its term");
+      const termStart = bodyStart + quote.index + 1;
+      return { surface: term, start: termStart, end: termStart + term.length };
+    });
     const context = text.slice(0, match.index);
-    return (quoted.length > 0 ? quoted : [body]).map((surface) => ({
-      surface,
-      context,
-    }));
+    const surfaces =
+      quoted.length > 0
+        ? quoted
+        : [{ surface: body, start: bodyStart, end: bodyStart + body.length }];
+    // A name that lacks some of its words is not the term the act defines.
+    return surfaces
+      .filter(({ end, start }) => !hasGapIn(gaps, start, end))
+      .map(({ surface }) => ({ surface, context }));
   });
 
 type Token = { value: string; end: number };
@@ -464,13 +491,13 @@ const definitionsOf = (context: BuildContext): DefinitionCandidate[] => {
       leadIn = null;
       continue;
     }
-    const text = block.plainText.trim();
+    const { gaps, text } = trimTextWithGaps(blockText(block));
     const candidates = [
-      ...hereinafterTerms(text, grammar),
+      ...hereinafterTerms(text, gaps, grammar),
       ...meansTerms(text, grammar, functionWords),
     ];
     if (leadIn !== null && LETTER_ITEM.test(text)) {
-      const surface = leadingInstrumentalTerm(text, grammar);
+      const surface = leadingInstrumentalTerm(text, gaps, grammar);
       if (surface !== null) {
         candidates.push({ surface, context: leadIn });
       }

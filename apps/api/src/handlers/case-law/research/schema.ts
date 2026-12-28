@@ -15,6 +15,7 @@ import type { caseLawResearchAnswers } from "@/api/db/schema";
 import { parseStoredAnswerContent } from "@/api/lib/case-law/research-answers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
+import { expectedOrderSchema } from "@/api/lib/write-contract/order";
 
 export const researchColumnParamsSchema = v.object({
   columnId: resourceIdSchema("caseLawResearchColumn"),
@@ -73,6 +74,7 @@ export const updateResearchColumnBodySchema = v.strictObject({
 // The held ceiling, not the create cap: the order must name every column the
 // organization keeps, and a grandfathered set is larger than what may be added.
 export const reorderResearchColumnsBodySchema = v.strictObject({
+  expectedOrder: expectedOrderSchema,
   columnIds: v.pipe(
     v.array(resourceIdSchema("caseLawResearchColumn")),
     v.minLength(1),

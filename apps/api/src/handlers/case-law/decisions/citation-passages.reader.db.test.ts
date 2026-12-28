@@ -7,7 +7,10 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
-import { publishedCaseLawDecisions } from "@/api/db/schema";
+import {
+  caseLawDecisionAliases,
+  publishedCaseLawDecisions,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
@@ -55,6 +58,9 @@ const createFixture = async (db: FixtureDb) => {
       ),
       sql`, `,
     )})`,
+  );
+  await db.execute(
+    sql`CREATE TABLE ${caseLawDecisionAliases} (${sql.identifier(caseLawDecisionAliases.retiredDecisionId.name)} ${sql.raw(caseLawDecisionAliases.retiredDecisionId.getSQLType())} PRIMARY KEY)`,
   );
   await db.execute(
     sql`CREATE TABLE case_law_sources (id uuid, descriptor jsonb)`,

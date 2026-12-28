@@ -14,7 +14,14 @@ import { expect, test as base } from "./test";
 const MEMBER_EMAIL = "alice@stella.dev";
 
 const sessionSchema = v.object({
-  user: v.object({ id: v.string(), name: v.string(), email: v.string() }),
+  user: v.object({
+    id: v.string(),
+    name: v.string(),
+    email: v.string(),
+    preferredName: v.nullish(v.string()),
+    wordEditShortcut: v.nullish(v.string()),
+    timezoneId: v.nullish(v.string()),
+  }),
   session: v.object({ activeOrganizationId: v.string() }),
 });
 
@@ -32,6 +39,7 @@ export const readOrganizationSession = async (api: APIRequestContext) =>
 const memberList = v.object({
   members: v.array(
     v.object({
+      id: v.string(),
       role: v.string(),
       user: v.object({ email: v.string(), id: v.string() }),
     }),

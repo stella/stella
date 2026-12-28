@@ -473,9 +473,15 @@ const withEngineArguments = (part: ChatPart): ChatPart =>
     ? { ...part, arguments: NO_INPUT_ARGUMENTS }
     : part;
 
+/** Whether a call is closed as failed: its outcome stands, and nothing runs
+ *  or answers it any more. */
+export const isFailedCall = (part: ChatPart): boolean =>
+  part.type === "tool-call" && part.state === "error";
+
 /**
  * The history a run hands the engine. Only the message a continuation resumes
- * may hold open calls for this run to execute or the client to answer; an
+ * may hold open calls for this run to execute or the client to answer, and
+ * those keep their arguments; its failed calls are closed like any other. An
  * open call anywhere else belongs to a turn that already ended. The results
  * that close those calls exist only for the engine: the client-visible
  * stream presents every earlier message as stored (`presentStoredHistory`).
@@ -488,18 +494,23 @@ export const settleHistoryForRun = ({
   resumedMessageId: string | undefined;
 }): ChatMessage[] =>
   messages.map((message) => {
-    if (message.role !== "assistant" || message.id === resumedMessageId) {
+    if (message.role !== "assistant") {
       return message;
     }
-    // A stored message's turn ended: whoever ran it may have started its
-    // approved calls.
-    const parts = closeUnresolvedCallsForHistory(
-      settleOpenToolCallsForOutcome({
-        outcome: "interrupted",
-        parts: message.parts,
-        unstarted: NO_UNSTARTED_APPROVALS,
-      }),
-    ).map(withEngineArguments);
+    // Any other stored message's turn ended: whoever ran it may have started
+    // its approved calls.
+    const parts =
+      message.id === resumedMessageId
+        ? message.parts.map((part) =>
+            isFailedCall(part) ? withEngineArguments(part) : part,
+          )
+        : closeUnresolvedCallsForHistory(
+            settleOpenToolCallsForOutcome({
+              outcome: "interrupted",
+              parts: message.parts,
+              unstarted: NO_UNSTARTED_APPROVALS,
+            }),
+          ).map(withEngineArguments);
     const settled =
       parts.length !== message.parts.length ||
       parts.some((part, index) => part !== message.parts[index]);

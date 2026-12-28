@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Block, HeadingLevel } from "@stll/legal-ast/document-ast";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { buildStatuteOutline } from "@/api/mcp/statute-outline";
 
@@ -67,6 +69,29 @@ const anchorsOf = (blocks: readonly Block[]): string[] =>
   blocks.flatMap((block) => (block.type === "heading" ? [block.anchorId] : []));
 
 describe("buildStatuteOutline", () => {
+  test("a title with a known gap says so, and a bare sign without a gap node stays unchanged", () => {
+    const gapHeading: Block = {
+      id: "par_1",
+      anchorId: "par_1",
+      type: "heading",
+      level: 4,
+      inlines: [
+        { type: "text", text: "§ 1 Rate " },
+        textGapInline({ kind: "table" }),
+      ],
+      plainText: `§ 1 Rate ${OBJECT_SIGN}`,
+    };
+    const { outline } = buildStatuteOutline(
+      [gapHeading, heading("par_2", 4, `§ 2 Figure ${OBJECT_SIGN}`)],
+      E_SBIRKA_ANCHORS,
+      50,
+    );
+    expect(outline.map(({ text }) => text)).toEqual([
+      "§ 1 Rate [stella: text missing here (table), see source_url]",
+      `§ 2 Figure ${OBJECT_SIGN}`,
+    ]);
+  });
+
   test("an outline within the bound is every heading, nothing omitted", () => {
     const blocks = syntheticCode({
       parts: 1,

@@ -184,11 +184,12 @@ describe("chat search indexing", () => {
   });
 
   test("does not let stale upserts overwrite a newer search document", async () => {
-    const { upsertChatThreadSearchDocument } = await import("./index-chat");
+    const { refreshRun, upsertChatThreadSearchDocument } =
+      await import("./index-chat");
 
     await upsertChatThreadSearchDocument(
       toSafeId<"chatThread">("thread_1"),
-      rootDbTestDouble,
+      refreshRun(rootDbTestDouble),
     );
 
     const sqlText = findExecutedQuery(
@@ -207,11 +208,12 @@ describe("chat search indexing", () => {
   });
 
   test("does not let stale upserts overwrite newer message search documents", async () => {
-    const { upsertChatThreadSearchDocument } = await import("./index-chat");
+    const { refreshRun, upsertChatThreadSearchDocument } =
+      await import("./index-chat");
 
     await upsertChatThreadSearchDocument(
       toSafeId<"chatThread">("thread_1"),
-      rootDbTestDouble,
+      refreshRun(rootDbTestDouble),
     );
 
     const sqlText = findExecutedQuery(
@@ -244,11 +246,12 @@ describe("chat search indexing", () => {
         },
       },
     ]);
-    const { upsertChatThreadSearchDocument } = await import("./index-chat");
+    const { refreshRun, upsertChatThreadSearchDocument } =
+      await import("./index-chat");
 
     await upsertChatThreadSearchDocument(
       toSafeId<"chatThread">("thread_1"),
-      rootDbTestDouble,
+      refreshRun(rootDbTestDouble),
     );
 
     expect(

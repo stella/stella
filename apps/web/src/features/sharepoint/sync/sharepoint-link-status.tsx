@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { ListItemStatus } from "@stll/ui/list";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -32,6 +33,7 @@ import {
   SHAREPOINT_LINK_READ,
   sharepointConflictsOptions,
   type SharepointDocumentRef,
+  sharepointKeys,
   type SharepointLink,
   sharepointLinkOptions,
 } from "@/features/sharepoint/sharepoint-queries";
@@ -178,7 +180,9 @@ const SharepointSaveEntry = ({
       aria-label={t("sharepoint.title")}
       className="flex items-center justify-between gap-2 border-b px-3 py-2.5"
     >
-      <h3 className="text-xs font-medium">{t("sharepoint.title")}</h3>
+      <Heading level={3} variant="note">
+        {t("sharepoint.title")}
+      </Heading>
       <Button onClick={() => setOpen(true)} size="xs" variant="outline">
         {t("sharepoint.save.title")}
       </Button>
@@ -250,7 +254,9 @@ const SharepointLinkSection = ({
       className="flex flex-col gap-1.5 border-b px-3 py-2.5"
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-medium">{t("sharepoint.link.title")}</h3>
+        <Heading level={3} variant="note">
+          {t("sharepoint.link.title")}
+        </Heading>
         <a
           className="text-muted-foreground hover:text-foreground text-xs underline-offset-2 hover:underline"
           href={sanitizeHref(link.webUrl)}
@@ -282,7 +288,12 @@ const SharepointLinkSection = ({
           <LinkActions
             actions={summary.actions}
             entityId={entityId}
-            onSendCurrentVersion={sending.sendCurrentVersion}
+            onSendCurrentVersion={() =>
+              sending.sendCurrentVersion(
+                currentVersionId ??
+                  panic("Only a document with a current version is sent"),
+              )
+            }
             workspaceId={workspaceId}
           />
           {/* Where a refused send asks what to keep. */}
@@ -483,6 +494,7 @@ const linkEndpoint = ({ workspaceId, entityId }: SharepointDocumentRef) =>
 // Each write refreshes the document's queries, its link read included.
 const useSharepointLinkWrites = () => {
   const t = useTranslations();
+  const viewer = useSharepointViewer();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
@@ -535,8 +547,12 @@ const useSharepointLinkWrites = () => {
     },
     onError: async (error, document) => {
       failed("useSharepointLinkSync")(error);
+      // The refusal is recorded on the link, or on the member's connection.
       await queryClient.invalidateQueries({
         queryKey: sharepointLinkOptions(document).queryKey,
+      });
+      await queryClient.invalidateQueries({
+        queryKey: sharepointKeys.connection(viewer),
       });
     },
   });

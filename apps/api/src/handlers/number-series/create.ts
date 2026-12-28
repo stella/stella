@@ -11,10 +11,12 @@ import {
   validateNumberPattern,
 } from "@/api/lib/billing/number-pattern";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay" },
   description: "Create a document number series in the active organization.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
@@ -104,5 +106,9 @@ export default createSafeRootHandler(
       );
     }
     return Result.ok(created.row);
+  },
+  {
+    authorize: async (context) =>
+      await authorizeOrganizationPermissionReplay(context, config.permissions),
   },
 );

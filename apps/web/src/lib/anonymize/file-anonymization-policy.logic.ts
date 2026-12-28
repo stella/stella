@@ -1,4 +1,5 @@
 import type { ChatAnonPair } from "@stll/anonymize-chat";
+import type { ListedTerm } from "@stll/anonymize-chat/listed-terms";
 import { normalizeForExclusion } from "@stll/anonymize-chat/normalization";
 
 export type FileAnonymizationVocabulary = readonly {
@@ -25,6 +26,16 @@ export const activeFileVocabulary = (
       : aliases.map((alias) => ({ canonical: alias, label, variants: [] }));
   });
 };
+
+/** The terms detection searches for: enabled ones, without excepted spellings. */
+export const listedFileTerms = (
+  vocabulary: FileAnonymizationVocabulary,
+  excludedCanonicals: Iterable<string>,
+): ListedTerm[] =>
+  activeFileVocabulary(
+    vocabulary,
+    new Set(Array.from(excludedCanonicals, normalizeForExclusion)),
+  );
 
 type CollectFileAnonymizationTermsOptions = {
   detected: readonly Pick<ChatAnonPair, "original" | "label">[];

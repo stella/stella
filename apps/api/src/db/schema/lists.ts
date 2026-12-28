@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import * as p from "drizzle-orm/pg-core";
 
+import { LIST_PURPOSES } from "@stll/api-contract/list-purposes";
 import { LIST_SOURCE_KINDS } from "@stll/api-contract/list-source-kinds";
 import {
   type ReadsExactly,
@@ -122,6 +123,10 @@ const LEGAL_LIST_STATUS_SQL_VALUES = LEGAL_LIST_STATUSES.map((status) =>
   sql.raw(`'${status}'`),
 );
 
+const LIST_PURPOSE_SQL_VALUES = LIST_PURPOSES.map((purpose) =>
+  sql.raw(`'${purpose}'`),
+);
+
 const LEGAL_LIST_ITEM_REVIEW_STATUS_SQL_VALUES =
   LEGAL_LIST_ITEM_REVIEW_STATUSES.map((status) => sql.raw(`'${status}'`));
 
@@ -196,6 +201,9 @@ export const legalLists = p.pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: p.varchar({ length: 256 }).notNull(),
     description: p.text(),
+    /** What the list was made for; null when nobody recorded it, as on every
+     *  list made before this column. */
+    purpose: p.text("purpose", { enum: LIST_PURPOSES }),
     /** Receipt of the atomically loaded AVT sample; independent of its name. */
     sampleCase: jsonb("sample_case").$type<LegalListSampleCase>(),
     status: p
@@ -217,6 +225,10 @@ export const legalLists = p.pgTable(
     p.check(
       "legal_lists_status_check",
       sql`${table.status} in (${sql.join(LEGAL_LIST_STATUS_SQL_VALUES, sql`, `)})`,
+    ),
+    p.check(
+      "legal_lists_purpose_check",
+      sql`${table.purpose} in (${sql.join(LIST_PURPOSE_SQL_VALUES, sql`, `)})`,
     ),
     p
       .index("legal_lists_workspace_status_created_idx")

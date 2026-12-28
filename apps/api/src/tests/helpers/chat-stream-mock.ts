@@ -6,20 +6,28 @@ import type { streamChat } from "@/api/handlers/chat/stream-chat";
 import { sseResponse } from "@/api/lib/sse";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 
-/** A dispatch-only stub still owns the handed-over run until teardown. */
+/**
+ * A dispatch-only stub still owns the handed-over run until teardown, or until
+ * the test calls `settleRuns`: before it deletes the run's chat, say.
+ */
 export const createChatStreamMock = () => {
   const runs = new Set<ChatTurnRun>();
-  afterEach(async () => {
-    for (const run of runs) {
+  const settleRuns = async () => {
+    const handedOver = [...runs];
+    // Forgotten first: a run that cannot settle fails its own test only.
+    runs.clear();
+    const settlements: Awaited<ChatTurnRun["settled"]>[] = [];
+    for (const run of handedOver) {
       // No producer exists to observe cancellation and settle this run.
       await run.fail("provider-error", true);
-      if ((await run.settled) !== "stored") {
-        panic("The chat stream mock could not settle its handed-over run");
-      }
+      settlements.push(await run.settled);
     }
-    runs.clear();
-  });
-  return mock(async ({ run }: Parameters<typeof streamChat>[0]) => {
+    if (settlements.some((settlement) => settlement !== "stored")) {
+      panic("The chat stream mock could not settle its handed-over run");
+    }
+  };
+  afterEach(settleRuns);
+  const stream = mock(async ({ run }: Parameters<typeof streamChat>[0]) => {
     runs.add(run);
     const source = new ReadableStream<Uint8Array>({
       start: (controller) => controller.close(),
@@ -36,4 +44,5 @@ export const createChatStreamMock = () => {
       response: sseResponse(source, HELD_TEST_STREAM_BINDING),
     } as const;
   });
+  return Object.assign(stream, { settleRuns });
 };

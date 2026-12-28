@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { WorkspaceNavigationItem } from "@/lib/memory-api";
 import { toSafeId } from "@/lib/safe-id";
@@ -19,7 +20,8 @@ const { AuthenticatedUserProvider } =
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { BlueprintGallerySheet } = await import("./blueprint-gallery-sheet");
 
 const user = {
@@ -218,16 +220,14 @@ test("a skill created for one matter carries the matter's id", async () => {
     fireEvent.keyDown(matterInput, { key: "ArrowDown" });
   });
   await pick(await screen.findByRole("option", { name: /Novák v\. Horák/u }));
-  const blank = screen.getByRole("button", {
-    name: new RegExp(
-      messages.knowledge.skills.blueprintGallery.startBlank,
-      "u",
-    ),
-  });
-  await waitFor(() => expect(blank.getAttribute("aria-disabled")).toBeNull());
-  await act(async () => {
-    fireEvent.click(blank);
-  });
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", {
+      name: new RegExp(
+        messages.knowledge.skills.blueprintGallery.startBlank,
+        "u",
+      ),
+    }),
+  );
   await waitFor(() => {
     expect(created).toEqual([
       {

@@ -57,6 +57,8 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { AddMemberDialog } =
   await import("@/components/workspaces/add-member-dialog");
 const { LeadSection } = await import("@/components/workspaces/lead-section");
@@ -72,7 +74,8 @@ const { BillingCodesDialog } =
 const { RateManagementDialog } =
   await import("@/components/billing/rate-management-dialog");
 const { toSafeId } = await import("@/lib/safe-id");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { DeletionTaskReassignments } =
@@ -128,6 +131,18 @@ const matterMembersRead = (people: readonly (typeof DVORAK)[]) => ({
   })),
 });
 
+const taskPeopleRead = (people: readonly (typeof DVORAK)[]) => ({
+  pattern: new RegExp(`/tasks/${WORKSPACE}/people$`, "u"),
+  body: {
+    people: people.map(({ id, name, email, image }) => ({
+      userId: id,
+      name,
+      email,
+      image,
+    })),
+  },
+});
+
 const clients: InstanceType<typeof query.QueryClient>[] = [];
 afterEach(() => {
   testing.cleanup();
@@ -164,6 +179,13 @@ const mount = async (children: () => ReactNode) => {
       activeOrganizationId: ORGANIZATION,
     },
   } satisfies typeof MEMBER_SESSION;
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: ORGANIZATION,
+      userId: USER_ID,
+    }),
+    { timeZone: "UTC" },
+  );
   client.setQueryData(sessionOptions.queryKey, signedInSession);
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({
@@ -336,7 +358,9 @@ describe("member pickers save the chosen member", () => {
 
     expect(
       await sent("POST", new RegExp(`/workspaces/${WORKSPACE}$`, "u")),
-    ).toEqual({ leadUserId: DVORAK.id });
+    ).toEqual({
+      leadUserId: DVORAK.id,
+    });
   });
 
   test("a lead whose account is gone is still named", async () => {
@@ -359,7 +383,7 @@ describe("member pickers save the chosen member", () => {
   });
 
   test("task owner without one takes the chosen member", async () => {
-    reads = [roleRead, matterMembersRead(PEOPLE)];
+    reads = [roleRead, taskPeopleRead(PEOPLE)];
     const chosen: string[] = [];
     await mount(() => (
       <OwnerPicker
@@ -376,7 +400,7 @@ describe("member pickers save the chosen member", () => {
   });
 
   test("task owner: a handover waits for its reason", async () => {
-    reads = [roleRead, matterMembersRead(PEOPLE)];
+    reads = [roleRead, taskPeopleRead(PEOPLE)];
     await mount(() => (
       <OwnerPicker
         onChange={() => undefined}
@@ -394,7 +418,7 @@ describe("member pickers save the chosen member", () => {
   });
 
   test("task assignee", async () => {
-    reads = [roleRead, matterMembersRead(PEOPLE)];
+    reads = [roleRead, taskPeopleRead(PEOPLE)];
     await mount(() => (
       <AssigneePicker assignees={[]} taskId={TASK} workspaceId={WORKSPACE} />
     ));
@@ -421,7 +445,7 @@ describe("member pickers save the chosen member", () => {
     <span>{`role: ${query.useQuery(roleOptions).data ?? "pending"}`}</span>
   );
   const mountAssigneesAs = async (role: string) => {
-    reads = [{ ...roleRead, body: { role } }, matterMembersRead(PEOPLE)];
+    reads = [{ ...roleRead, body: { role } }, taskPeopleRead(PEOPLE)];
     await mount(() => (
       <>
         <AppliedRole />
@@ -445,6 +469,25 @@ describe("member pickers save the chosen member", () => {
     expect(
       testing.screen.getByRole("button", { name: messages.common.remove }),
     ).toBeTruthy();
+  });
+
+  test("task assignee: someone who can no longer open the matter stays, marked and removable", async () => {
+    reads = [roleRead, taskPeopleRead([HORAK])];
+    await mount(() => (
+      <AssigneePicker
+        assignees={[{ user: DVORAK }, { user: HORAK }]}
+        taskId={TASK}
+        workspaceId={WORKSPACE}
+      />
+    ));
+
+    expect(
+      await testing.screen.findAllByText(messages.tasks.noAccess),
+    ).toHaveLength(1);
+    expect(testing.screen.getByText(DVORAK.name)).toBeTruthy();
+    expect(
+      testing.screen.getAllByRole("button", { name: messages.common.remove }),
+    ).toHaveLength(2);
   });
 
   test("task assignee: a role without entity update cannot change assignees", async () => {
@@ -493,7 +536,10 @@ describe("member pickers save the chosen member", () => {
 
     expect(
       await sent("POST", new RegExp(`/contacts/${CONTACT}$`, "u")),
-    ).toEqual({ responsibleAttorneyId: DVORAK.id });
+    ).toEqual({
+      expectedUpdatedAt: contactFixture.updatedAt,
+      responsibleAttorneyId: DVORAK.id,
+    });
   });
 
   test("rate entry holder", async () => {
@@ -585,7 +631,10 @@ describe("member pickers save the chosen member", () => {
 
     expect(
       await sent("PUT", new RegExp(`/rate-cards/${RATE_TABLE}/entries$`, "u")),
-    ).toMatchObject({ userId: DVORAK.id, currency: "CZK" });
+    ).toMatchObject({
+      userId: DVORAK.id,
+      currency: "CZK",
+    });
     // A client card names only team codes, never a matter's.
     expect(readPaths.some((path) => path.endsWith("/firm-billing-codes"))).toBe(
       true,

@@ -5,8 +5,13 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
+  caseLawRereadItems as items,
+  caseLawRereadRuns as runs,
 } from "@/api/db/schema";
-import { settleCaseLawCorpusMirrorTx } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
+import {
+  loadPendingMirrorPayload,
+  settleCaseLawCorpusMirrorTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import { withSourceRawRetry } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
 import { recordParsedGenerationTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type {
@@ -20,6 +25,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { pgPayloadCarriesDocumentFor } from "@/api/lib/case-law/stored-payload";
+import { shareUnredactedCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueueCaseLawCorpusUploadIntentCleanups,
@@ -29,8 +35,13 @@ import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+
+import { ownsPendingReread } from "../reread-proof";
+import type { SupplementPlacement } from "./supplement-placement";
 
 /**
  * Stage a new decision's payloads before its row, where the batch offers a
@@ -119,14 +130,36 @@ const stagedReservationNotReleased = failureSink({
   expected: [],
 });
 
+// A newly sealed item has no prior snapshot. Probe the full run/decision index.
+const hasReread = ({
+  sourceId,
+  decisionId,
+}: Pick<DecisionRowWrite, "sourceId" | "decisionId">) =>
+  sql<boolean>`exists (select 1 from ${runs} join ${items} on ${items.runId} = ${runs.id}
+    where ${runs.sourceId} = ${sourceId} and ${items.decisionId} = ${decisionId})`;
+
+type PendingHolder = Pick<DecisionRowWrite, "decisionId" | "sourceId"> & {
+  observationOrder: bigint;
+  persistedSourceHash: string | null;
+  plan: Pick<
+    DecisionRowWrite["plan"],
+    "corpusPayload" | "mirrorCarriesDocument"
+  >;
+};
+
 type EnqueueCorpusMirrorOptions = {
   scopedDb: ScopedDb;
   /** Where a batch of this decision's own runs (`ProcessDecisionAttemptOptions`). */
   corpusDb: ScopedDb;
-  write: DecisionRowWrite;
   corpus: CaseLawCorpusDependencies;
-  corpusBatch: CorpusPackBatch | undefined;
-};
+} & (
+  | {
+      write: DecisionRowWrite;
+      resume?: never;
+      corpusBatch: CorpusPackBatch | undefined;
+    }
+  | { resume: PendingHolder; write?: never; corpusBatch?: never }
+);
 
 /**
  * Queue the decision's payload for the corpus pack, when the plan mirrors
@@ -137,6 +170,7 @@ export const enqueueCorpusMirror = async ({
   scopedDb,
   corpusDb,
   write,
+  resume,
   corpus,
   corpusBatch,
 }: EnqueueCorpusMirrorOptions): Promise<
@@ -144,31 +178,38 @@ export const enqueueCorpusMirror = async ({
 > => {
   const {
     decisionId,
-    signal,
-    s3Policy,
-    existing,
-    result,
+    sourceId,
     observationOrder,
-    shape: { preservesExistingDetail },
-    plan: { corpusPayload, corpusPlan, mirrorCarriesDocument },
-    rawArtifact,
-  } = write;
-  const { s3UploadFailed } = rawArtifact;
+    plan: { corpusPayload, mirrorCarriesDocument },
+  } = write ?? resume;
+  const signal = write?.signal;
+  const s3Policy = write?.s3Policy;
   signal?.throwIfAborted();
   if (
-    write.stagedCorpus?.settledAtInsert !== true &&
-    (corpusPlan.type === "postgres-mirrored" ||
-      corpusPlan.type === "object-storage")
+    resume ||
+    (write.stagedCorpus?.settledAtInsert !== true &&
+      (write.plan.corpusPlan.type === "postgres-mirrored" ||
+        write.plan.corpusPlan.type === "object-storage"))
   ) {
-    // The sourceHash this call just persisted: corpus-key and retry
-    // updates only apply while the row still carries it. The upload helper
-    // holds the same row fence as redaction across the bounded object write.
-    const persistedSourceHash =
-      preservesExistingDetail || s3UploadFailed
-        ? (existing?.sourceHash ?? null)
-        : result.rawHash;
+    let persistedSourceHash: string | null;
+    if (resume) {
+      persistedSourceHash = resume.persistedSourceHash;
+    } else {
+      persistedSourceHash =
+        write.shape.preservesExistingDetail || write.rawArtifact.s3UploadFailed
+          ? (write.existing?.sourceHash ?? null)
+          : write.result.rawHash;
+    }
     {
+      const origin = write?.inputProvenance;
       const ownerPredicate = and(
+        resume ? sql`not ${hasReread({ sourceId, decisionId })}` : undefined,
+        origin?.type === "stored" && origin.replacement
+          ? ownsPendingReread({
+              decisionId,
+              runId: origin.replacement.item.runId,
+            })
+          : undefined,
         eq(caseLawDecisions.id, decisionId),
         sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${persistedSourceHash}`,
         eq(caseLawDecisions.sourceObservationOrder, observationOrder),
@@ -203,13 +244,13 @@ export const enqueueCorpusMirror = async ({
         // to pending, but a settled record in that snapshot still proves
         // those payloads were confirmed, so an identical one need not be
         // written again.
-        stored: write.plan.confirmedWrite,
+        stored: write?.plan.confirmedWrite ?? null,
         settle: async ({ intentId, written }) => {
           const upload = await settleReservedCaseLawCorpusUpload({
             apply: async ({ projectionLock, tx, written: settled }) => {
               const applied = await settleCaseLawCorpusMirrorTx({
                 decisionId,
-                sourceId: write.sourceId,
+                sourceId,
                 persistedSourceHash,
                 observationOrder,
                 mirrorCarriesDocument,
@@ -227,7 +268,9 @@ export const enqueueCorpusMirror = async ({
                   subject: { family: "case_law", entityId: decisionId },
                 });
               }
-              await recordParsedGenerationTx(tx, { write, phase: "mirror" });
+              if (write) {
+                await recordParsedGenerationTx(tx, { write, phase: "mirror" });
+              }
               return { type: "applied" };
             },
             decisionId,
@@ -268,13 +311,14 @@ export const enqueueCorpusMirror = async ({
             if (
               !winner ||
               winner.redactedAt !== null ||
-              winner.textWithdrawnAt !== null
+              (write && winner.textWithdrawnAt !== null)
             ) {
               return { type: "redacted-or-missing" };
             }
             if (
+              winner.textWithdrawnAt === null &&
               winner.corpusMirrorStatus ===
-              CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
+                CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
             ) {
               return { type: "retry" };
             }
@@ -288,30 +332,119 @@ export const enqueueCorpusMirror = async ({
       if (corpusBatch === undefined) {
         // Nobody else will flush this batch, so this decision is its own:
         // one transfer, one member set, the same path a page takes.
-        const flushed = await batch.flush();
-        return Result.ok(
-          withSourceRawRetry(
-            rawArtifact,
-            processResultForCorpusOutcome(
-              Result.isError(flushed)
-                ? { type: "failed", error: flushed.error }
-                : flushed.value.get(decisionId),
-              {
-                decisionId,
-                caseNumber: result.caseNumber,
-                country: result.country,
-              },
-            ),
-          ),
-        );
+        return await flushMirror(batch, { decisionId, sourceId }, write);
       }
     }
   }
   return Result.ok(
-    withSourceRawRetry(rawArtifact, {
+    withSourceRawRetry(write.rawArtifact, {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: true,
       searchVectorFailed: false,
     }),
   );
+};
+
+const flushMirror = async (
+  batch: CorpusPackBatch,
+  { decisionId, sourceId }: Pick<PendingHolder, "sourceId" | "decisionId">,
+  write: DecisionRowWrite | undefined,
+) => {
+  const flushed = await batch.flush();
+  const member = Result.isError(flushed)
+    ? ({ type: "failed", error: flushed.error } as const)
+    : flushed.value.get(decisionId);
+  if (!write && (member?.type === "busy" || member?.type === "retry")) {
+    logger.info(
+      member.type === "busy"
+        ? "case_law.ingestion.merged_mirror_busy"
+        : "case_law.ingestion.merged_mirror_retry",
+      { sourceId, decisionId },
+    );
+  }
+  const outcome = processResultForCorpusOutcome(member, {
+    decisionId,
+    ...(write && {
+      caseNumber: write.result.caseNumber,
+      country: write.result.country,
+    }),
+  });
+  return Result.ok(
+    write ? withSourceRawRetry(write.rawArtifact, outcome) : outcome,
+  );
+};
+
+// A merge commits before its pack is queued. Replay only the payload still
+// owned by that observation. A replacement needs its own settlement receipt.
+export const finishMergedMirror = async (
+  { sourceId, scopedDb, corpus }: SupplementPlacement,
+  decisionId: PendingHolder["decisionId"],
+) => {
+  if (corpus.mode === "off") {
+    return null;
+  }
+  const d = caseLawDecisions;
+  const snapshot = await scopedDb(async (tx) => {
+    const live = await shareUnredactedCaseLawDecisionRows({
+      tx,
+      decisionIds: [decisionId],
+    });
+    const [row] = await tx
+      .select({
+        hash: d.sourceHash,
+        order: d.sourceObservationOrder,
+        country: d.country,
+        eligible: sql<boolean>`case when ${d.corpusMirrorStatus} = ${CASE_LAW_CORPUS_MIRROR_STATUS.PENDING}
+          and ${d.textWithdrawnAt} is null then not ${hasReread({ sourceId, decisionId })} else false end`,
+      })
+      .from(d)
+      .where(eq(d.id, decisionId));
+    if (!row || !live.has(decisionId)) {
+      return "removed" as const;
+    }
+    if (!row.eligible || row.order === null) {
+      return "skip" as const;
+    }
+    const read: ScopedDb = async (fn) => await fn(tx);
+    const pending = await loadPendingMirrorPayload(decisionId, read);
+    return { pending, row, observationOrder: row.order };
+  });
+  const removed = {
+    status: PROCESS_DECISION_STATUS.COMPLETE,
+    disposition: { type: "removed", formerJudgmentId: decisionId },
+  } as const;
+  if (typeof snapshot === "string") {
+    return snapshot === "skip" ? null : Result.ok(removed);
+  }
+  const { pending, observationOrder, row } = snapshot;
+  if (pending.isErr()) {
+    return pending;
+  }
+  const corpusPayload = {
+    ...pending.value,
+    documentId: decisionId,
+    jurisdiction: row.country,
+  };
+  const result = await enqueueCorpusMirror({
+    scopedDb,
+    corpusDb: scopedDb,
+    corpus,
+    resume: {
+      sourceId,
+      decisionId,
+      observationOrder,
+      persistedSourceHash: row.hash,
+      plan: {
+        corpusPayload,
+        mirrorCarriesDocument: payloadCarriesDocument(corpusPayload),
+      },
+    },
+  });
+  if (result.isErr()) {
+    return result;
+  }
+  if (result.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
+    return Result.ok(result.value);
+  }
+  return result.value.inserted ? null : Result.ok(removed);
 };

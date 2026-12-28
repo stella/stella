@@ -52,7 +52,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@stll/ui/menu";
-import { optionColors } from "@stll/ui/option-color";
+import { paletteColorAt } from "@stll/ui/option-color";
 import {
   Select,
   SelectItem,
@@ -81,9 +81,9 @@ import {
   withDropAnnouncementData,
 } from "@/components/drag-and-drop-live-region.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { Switch } from "@/components/switch";
 import type { ResolvedPositionSource } from "@/features/knowledge/playbook-editor/playbook-editor.logic";
 import { PositionSourcesRow } from "@/features/knowledge/playbook-editor/position-sources-row";
+import { Switch } from "@/features/knowledge/playbook-editor/switch";
 import type { TranslationKey } from "@/i18n/types";
 import { optionalArray } from "@/lib/arrays";
 import {
@@ -981,7 +981,7 @@ const RuleRow = ({
   const t = useTranslations();
   return (
     <div className="flex items-start gap-x-2">
-      <span className="text-muted-foreground text-3xs shrink-0 pt-2 tracking-wide uppercase tabular-nums">
+      <span className="text-muted-foreground text-2xs shrink-0 pt-2 tabular-nums">
         {label}
       </span>
       <Input
@@ -1027,7 +1027,7 @@ const FallbackEntryRow = ({
   const t = useTranslations();
   return (
     <div className="flex items-start gap-x-2">
-      <span className="text-muted-foreground text-3xs min-w-4 shrink-0 pt-2.5 tracking-wide uppercase tabular-nums">
+      <span className="text-muted-foreground text-2xs min-w-4 shrink-0 pt-2.5 tabular-nums">
         {t("knowledge.playbooks.entryRank", { index: String(index + 1) })}
       </span>
       <div className="min-w-0 flex-1 space-y-1.5">
@@ -1105,7 +1105,7 @@ const IdealEditor = ({
   return (
     <div className="border-border space-y-2 border-s-2 ps-3">
       <div className="flex items-center gap-2">
-        <span className="text-muted-foreground text-3xs shrink-0 tracking-wide uppercase">
+        <span className="text-muted-foreground text-2xs shrink-0">
           {t("knowledge.playbooks.idealLanguage")}
         </span>
         <Select
@@ -1972,9 +1972,7 @@ const SelectOptionsEditor = ({
           setOptions([
             ...content.options,
             {
-              color:
-                optionColors[content.options.length % optionColors.length] ??
-                "gray",
+              color: paletteColorAt(content.options.length),
               value: "",
             },
           ])

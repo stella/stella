@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 
 import {
+  auditLogs,
   BILLING_STATUS,
   entities,
   expenses,
@@ -84,6 +85,23 @@ const seedExpenses = async ({
         events: await readEvents(tx),
       };
     });
+  /** What the history says changed on an expense, which may be gone by now. */
+  const recordedChanges = async (id: typeof expenseId) =>
+    await scopedRead(
+      async (tx) =>
+        await tx
+          .select({ changes: auditLogs.changes })
+          .from(auditLogs)
+          .where(eq(auditLogs.resourceId, id)),
+    );
+  /** `updatedAt` as the list gives it to whoever reads the expense now. */
+  const versionOf = async (id: typeof expenseId) => {
+    const [row] = await db
+      .select({ updatedAt: expenses.updatedAt })
+      .from(expenses)
+      .where(eq(expenses.id, id));
+    return row?.updatedAt?.toISOString() ?? null;
+  };
   const makeMemberLead = async () => {
     await db
       .update(workspaces)
@@ -114,6 +132,8 @@ const seedExpenses = async ({
     draft,
     makeMemberLead,
     approve,
+    recordedChanges,
+    versionOf,
   };
 };
 

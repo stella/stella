@@ -4,6 +4,7 @@ import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import {
   type Node,
@@ -32,7 +33,6 @@ import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
-import { LIST_VERIFICATION_ITEM_OPERATION } from "@/api/lib/lists/item-operations";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -193,11 +193,11 @@ const auditedWrites = (source: string) => {
   const writes: { resourceType: string; operation: string | null }[] = [];
   const operationImports = new Set(
     file.module.staticImports.flatMap(({ entries, moduleRequest }) =>
-      moduleRequest.value === "@/api/lib/lists/item-operations"
+      moduleRequest.value === "@stll/api-contract/audit-log"
         ? entries
             .filter(
               ({ importName }) =>
-                importName.name === "LIST_VERIFICATION_ITEM_OPERATION",
+                importName.name === "LEGAL_LIST_ITEM_OPERATION",
             )
             .map(({ localName }) => localName.value)
         : [],
@@ -221,7 +221,7 @@ const auditedWrites = (source: string) => {
       member?.object.type === "Identifier" &&
       operationImports.has(member.object.name)
     ) {
-      const value = Object.entries(LIST_VERIFICATION_ITEM_OPERATION).find(
+      const value = Object.entries(LEGAL_LIST_ITEM_OPERATION).find(
         ([name]) => name === member.name,
       )?.[1];
       if (value !== undefined) {
@@ -414,19 +414,22 @@ describe("feature-owned audit operations", () => {
   });
 
   test("classifies the shared operations through their imported owner", () => {
-    for (const [name, operation] of Object.entries(
-      LIST_VERIFICATION_ITEM_OPERATION,
-    )) {
-      const source = `import { LIST_VERIFICATION_ITEM_OPERATION as operationOwner } from "@/api/lib/lists/item-operations";
+    for (const [name, operation] of Object.entries(LEGAL_LIST_ITEM_OPERATION)) {
+      const source = `import { LEGAL_LIST_ITEM_OPERATION as operationOwner } from "@stll/api-contract/audit-log";
         recordAuditEvent(tx, {resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM, metadata: {operation: operationOwner.${name}}});`;
       expect(auditedWrites(source)).toEqual([
         { resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM, operation },
       ]);
-      expect(verificationWritesWithoutPolicy(source)).toEqual([]);
+      const verification =
+        operation === LEGAL_LIST_ITEM_OPERATION.factDetailsSet ||
+        operation === LEGAL_LIST_ITEM_OPERATION.sourceVerificationChanged;
+      expect(verificationWritesWithoutPolicy(source)).toHaveLength(
+        verification ? 0 : 1,
+      );
     }
     expect(() =>
       auditedWrites(`recordAuditEvent(tx, {resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
-      metadata: {operation: LIST_VERIFICATION_ITEM_OPERATION.factDetailsSet}});`),
+      metadata: {operation: LEGAL_LIST_ITEM_OPERATION.factDetailsSet}});`),
     ).toThrow(
       "Feature audit operation requires a shared constant or literal classification",
     );

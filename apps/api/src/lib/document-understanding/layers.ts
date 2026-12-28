@@ -465,6 +465,20 @@ const ocrPageReadability = (
   return end > maxChars ? "truncated" : "ocr";
 };
 
+type ExtractedTextLength = {
+  charCount: number;
+  maxChars: number;
+};
+
+/**
+ * Extraction cuts a text at `maxChars`, so a stored text of that length goes on
+ * in its file.
+ */
+export const isExtractedTextCut = ({
+  charCount,
+  maxChars,
+}: ExtractedTextLength): boolean => charCount >= maxChars;
+
 /**
  * Join a reading with the extracted text: Markdown headings fill in when the
  * reading found none, and a whole-file unit reflects whether text came out.
@@ -483,7 +497,10 @@ export const composeDocumentStructure = ({
   maxChars: number;
 }): DocumentStructure => {
   const textCharCount = text?.length ?? 0;
-  const textTruncated = textCharCount >= maxChars;
+  const textTruncated = isExtractedTextCut({
+    charCount: textCharCount,
+    maxChars,
+  });
   const readability = textReadability(text, textTruncated);
   const base = reading ?? fileReading(readability);
   // A whole-file reading that only says the file parsed takes its

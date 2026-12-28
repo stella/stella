@@ -282,6 +282,7 @@ describe("Dependabot Bun autofix boundary", () => {
     expect(workflow).toContain("--max-passes 4");
     // The lockfile refresh between passes lives in the fixer, which the
     // trusted-sources step pins to the base revision.
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- tests of the fixer replace its install; the real one asks the package registry
     const fixer = await Bun.file(
       new URL("fix-resolution-ranges.ts", import.meta.url),
     ).text();
@@ -321,6 +322,7 @@ describe("Dependabot Bun autofix boundary", () => {
     expect(step).toContain(
       "bun --no-install --no-env-file scripts/fix-patched-dependencies.ts",
     );
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- tests of the fixer replace its installs; the real ones ask the package registry
     const fixer = await Bun.file(
       new URL("fix-patched-dependencies.ts", import.meta.url),
     ).text();

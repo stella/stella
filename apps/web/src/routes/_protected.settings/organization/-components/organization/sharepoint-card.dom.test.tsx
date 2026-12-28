@@ -10,6 +10,7 @@ import {
 import { SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({
@@ -302,9 +303,7 @@ test("a member who may not change settings sees the switch but cannot use it", a
 
   const toggle = await fileWriteSwitch();
   expect(
-    toggle.hasAttribute("disabled") ||
-      toggle.getAttribute("aria-disabled") === "true" ||
-      Object.hasOwn(toggle.dataset, "disabled"),
+    isDisabledControl(toggle) || Object.hasOwn(toggle.dataset, "disabled"),
   ).toBe(true);
   fireEvent.click(toggle);
   expect(server.writes).toEqual([]);

@@ -7,7 +7,9 @@ import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { GitPullRequestIcon, SkillIcon } from "@stll/ui/icons";
 
+import { LawSuggestionWait } from "@/components/law-suggestion-wait";
 import { useFormatter } from "@/i18n/formatting-context";
+import type { InboxSignalDetail } from "@/lib/inbox/queries";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
 
 type LawChangeProps = {
@@ -50,12 +52,19 @@ export const OpenAffectedSkill = ({ evidence }: LawChangeProps) => {
       {proposalId === null ? <SkillIcon /> : <GitPullRequestIcon />}
       {proposalId === null
         ? t("inbox.lawChange.openSkill")
-        : t("inbox.lawChange.openProposal")}
+        : t("common.openProposal")}
     </Button>
   );
 };
 
-export const LawChangeEvidence = ({ evidence }: LawChangeProps) => {
+type LawChangeEvidenceProps = LawChangeProps & {
+  waitsForComputerUntil: InboxSignalDetail["waitsForComputerUntil"];
+};
+
+export const LawChangeEvidence = ({
+  evidence,
+  waitsForComputerUntil,
+}: LawChangeEvidenceProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const date = formatValidityDate(evidence.inForce, format);
@@ -85,6 +94,10 @@ export const LawChangeEvidence = ({ evidence }: LawChangeProps) => {
           </DetailsItem>
         )}
       </DetailsGrid>
+      <LawSuggestionWait
+        className="text-muted-foreground text-xs"
+        until={waitsForComputerUntil}
+      />
       <OpenAffectedSkill evidence={evidence} />
     </div>
   );

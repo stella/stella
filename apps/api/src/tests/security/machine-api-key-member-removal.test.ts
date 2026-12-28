@@ -13,6 +13,7 @@ import { revokeOrganizationMemberAuthArtifacts } from "@/api/lib/auth-artifacts"
 import { toSafeId } from "@/api/lib/branded-types";
 import { MACHINE_API_KEY_CONFIG_ID } from "@/api/lib/machine-api-key-config";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 
@@ -119,7 +120,7 @@ const seedKeys = async (): Promise<void> => {
 const removeLeaverFromOrgA = async (): Promise<void> => {
   await testDb.transaction(
     async (tx) =>
-      await revokeOrganizationMemberAuthArtifacts(tx, {
+      await revokeOrganizationMemberAuthArtifacts(testTransaction(tx), {
         organizationId: toSafeId<"organization">(ORG_A),
         userId: toSafeId<"user">(LEAVER),
       }),

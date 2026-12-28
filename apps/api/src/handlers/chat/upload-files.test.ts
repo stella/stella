@@ -84,7 +84,9 @@ const makeDocxBytes = async (): Promise<Uint8Array> => {
   );
   return new Uint8Array(await zip.generate({ compression: "store" }));
 };
-const organizationId = toSafeId<"organization">("organization_1");
+const organizationId = toSafeId<"organization">(
+  "22222222-2222-4222-8222-222222222221",
+);
 const workspaceId = toSafeId<"workspace">("workspace_1");
 /** An organization that never saved settings: its ZIP names read in 437. */
 const SETTINGS_READ = {
@@ -481,6 +483,7 @@ describe("chat attachment hydration", () => {
     const tx = {
       execute: async () => [],
       select: () => createSelectQueryMock([]),
+      selectDistinctOn: () => createSelectQueryMock([]),
       query: { chatThreads: { findFirst: async () => ({ organizationId }) } },
       delete: deleteMock,
       insert: insertMock,

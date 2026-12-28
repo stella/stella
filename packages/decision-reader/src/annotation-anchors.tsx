@@ -249,10 +249,10 @@ const STYLE_VARIANT = {
 
 const COLOR_TONE = {
   yellow: "option-yellow",
-  green: "option-green",
+  green: "option-teal",
   sky: "option-sky",
   violet: "option-violet",
-  red: "option-red",
+  red: "option-fuchsia",
 } as const satisfies Record<AnnotationColor, TextMarkTone>;
 
 /**

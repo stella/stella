@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import { chatQueuedMessages, chatTurns } from "@/api/db/schema";
 import { stopChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import { stopLocalChatTurnRun } from "@/api/handlers/chat/chat-turn-run";
@@ -26,7 +27,7 @@ import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement"
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
-  releaseChatQueueOnTx,
+  releaseQueueForMessageOnTx,
   wasSentOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 
@@ -124,7 +125,7 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
                 tx,
               });
             }
-            await releaseChatQueueOnTx({ threadId, tx });
+            await releaseQueueForMessageOnTx({ messageId, threadId, tx });
             const active = (
               await tx
                 .select({ id: chatTurns.id })
@@ -132,7 +133,7 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
                 .where(
                   and(
                     eq(chatTurns.threadId, threadId),
-                    inArray(chatTurns.status, [
+                    lifecycleIn(chatTurns.status, [
                       "running",
                       "awaiting-user",
                       "handed-over",
@@ -205,6 +206,8 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
         if (plan.executionId !== null) {
           // A run this process produces settles sooner when told directly.
           const { executionId } = plan;
+          // loss-ok: the stop is stored on the turn, and its run reads it with
+          // the next heartbeat
           detached(
             async () => await stopLocalChatTurnRun(executionId),
             "chat-queue.send-now-stop",

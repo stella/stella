@@ -10,6 +10,7 @@ import {
   isIdentifier,
   isStringLiteral,
 } from "./utils.ts";
+import type { AstNode } from "./utils.ts";
 
 export const DEV_RUNNER_CONFIG_ENV_NAMES = [
   "STELLA_DEV_INSTANCE",
@@ -19,7 +20,7 @@ export const DEV_RUNNER_CONFIG_ENV_NAMES = [
 const CONFIG_ENV_NAMES = new Set<string>(DEV_RUNNER_CONFIG_ENV_NAMES);
 const ARGV_NAMES = new Set(["argv"]);
 
-const staticPropertyName = (node: Record<string, unknown>): string | null => {
+const staticPropertyName = (node: AstNode): string | null => {
   if (node.computed === false) {
     return getPropertyName(node.property);
   }

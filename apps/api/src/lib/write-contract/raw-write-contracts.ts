@@ -1,6 +1,11 @@
 import type { ApiRouteKey } from "@/api/http/api-route-types";
 import type { WriteContract } from "@/api/lib/write-contract/write-contract";
 
+export const checkpointWriteContract = {
+  contract: "replace",
+  precondition: { type: "revision", fields: ["sessionToken"] },
+} as const satisfies WriteContract;
+
 /**
  * Routes whose definitions no safe factory built declare their contract here,
  * by the method and path the route table mounts them at. The keys are typed
@@ -8,7 +13,7 @@ import type { WriteContract } from "@/api/lib/write-contract/write-contract";
  * helpers, which every handler module loads without the route table.
  */
 export const RAW_WRITE_CONTRACTS: ReadonlyMap<ApiRouteKey, WriteContract> =
-  new Map([
+  new Map<ApiRouteKey, WriteContract>([
     [
       "POST /v1/auth/sso/discover",
       {
@@ -145,13 +150,7 @@ export const RAW_WRITE_CONTRACTS: ReadonlyMap<ApiRouteKey, WriteContract> =
     ],
     [
       "POST /v1/desktop-edit-sessions/:sessionId/checkpoint",
-      {
-        contract: "replace",
-        precondition: {
-          type: "deferred",
-          baselineId: "POST /v1/desktop-edit-sessions/:sessionId/checkpoint",
-        },
-      },
+      checkpointWriteContract,
     ],
     [
       "POST /v1/desktop-edit-sessions/:sessionId/finalize",

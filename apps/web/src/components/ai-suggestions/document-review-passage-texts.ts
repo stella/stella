@@ -21,6 +21,7 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** The endpoint's cap on one body. A surface holding more ids than this is
  *  read in as many requests as it takes, still under one cache entry. */
@@ -86,20 +87,24 @@ const textByIdOf = (
  */
 const documentReviewPassageTextsOptions = (ids: readonly string[]) => {
   const keyIds = passageTextIds(ids);
-  return queryOptions({
-    queryKey: documentReviewPassageTextKeys.list(keyIds),
-    queryFn: async ({ signal }) => await fetchPassageTexts(keyIds, signal),
-    select: textByIdOf,
-    // A passage id names one immutable quote of one pinned version. Nothing
-    // about it can change under the reader, so nothing is worth re-reading.
-    staleTime: Number.POSITIVE_INFINITY,
-    enabled: keyIds.length > 0,
-    // A streaming proposal grows its id list position by position, and each
-    // longer list is a different question. Keeping the shorter answer on
-    // screen while the longer one is in flight is what stops the quotes
-    // already being read from blanking on every frame.
-    placeholderData: keepPreviousData,
-  });
+  return resourceQueryOptions(
+    queryOptions({
+      queryKey: documentReviewPassageTextKeys.list(keyIds),
+      queryFn: async ({ signal }) => await fetchPassageTexts(keyIds, signal),
+      select: textByIdOf,
+      // A passage id names one immutable quote of one pinned version. Nothing
+      // about it can change under the reader, so nothing is worth re-reading.
+      staleTime: Number.POSITIVE_INFINITY,
+      enabled: keyIds.length > 0,
+      // A streaming proposal grows its id list position by position, and each
+      // longer list is a different question. Keeping the shorter answer on
+      // screen while the longer one is in flight is what stops the quotes
+      // already being read from blanking on every frame.
+      placeholderData: keepPreviousData,
+    }),
+    // Each id names one quote that never changes.
+    { type: "independent" },
+  );
 };
 
 /** One quoted block as the passage components read it. */

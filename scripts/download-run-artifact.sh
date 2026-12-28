@@ -11,9 +11,12 @@ set -euo pipefail
 # artifacts that carry the same file. Without it each match lands in
 # DIR/<artifact name>.
 #
-# Each attempt runs under `timeout` (ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS, default
-# 60) into a fresh directory; DIR changes only after an attempt completes. A
-# timed-out attempt is retried after each pause of
+# Each attempt runs under `timeout` into a fresh directory; DIR changes only
+# after an attempt completes. ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS (default
+# "60 120 180") lists the bound of each attempt, the last one also for any
+# further attempt: every attempt starts from zero, so a transfer that is slow
+# rather than hung needs a longer bound, not the same one again. A timed-out
+# attempt is retried after each pause of
 # ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS (default "5 15": three attempts), so a
 # hung transfer or a short outage of the artifact service does not fail the
 # job. Any other failure is the answer and is not retried. Steps that run this
@@ -51,12 +54,16 @@ fi
 : "${GITHUB_RUN_ID:?GITHUB_RUN_ID must name the workflow run}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must name the repository}"
 
-attempt_seconds=${ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS:-60}
+bounds_setting=${ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS:-60 120 180}
 pauses_setting=${ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS-5 15}
-if [[ ! "$attempt_seconds" =~ ^[1-9][0-9]*$ ]]; then
-  echo "ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS must be a positive whole number of seconds, got '$attempt_seconds'" >&2
-  exit 2
-fi
+read -ra bounds <<< "$bounds_setting"
+if ((${#bounds[@]} == 0)); then bounds=(''); fi
+for bound in "${bounds[@]}"; do
+  if [[ ! "$bound" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS must be space-separated positive whole numbers of seconds, got '$bounds_setting'" >&2
+    exit 2
+  fi
+done
 pauses=()
 read -ra pauses <<< "$pauses_setting"
 for pause in ${pauses[@]+"${pauses[@]}"}; do
@@ -102,13 +109,18 @@ trap 'exit 143' TERM
 # Sets attempt_outcome; succeeds only when the attempt directory is complete.
 run_attempt() {
   local attempt=$1
+  local index=$((attempt <= ${#bounds[@]} ? attempt - 1 : ${#bounds[@]} - 1))
+  local attempt_seconds=${bounds[index]}
   local directory="$staging/attempt-$attempt"
+  local transfer="$staging/transfer-$attempt"
   local errors="$staging/stderr-$attempt"
   local started=$SECONDS
   local status=0
-  local last_line
-  mkdir "$directory"
-  timeout --kill-after=10 "$attempt_seconds" \
+  local last_line received
+  mkdir "$directory" "$transfer"
+  # gh keeps the archive it is receiving in TMPDIR, so what a stopped attempt
+  # leaves there tells a slow transfer from one that never moved.
+  TMPDIR="$transfer" timeout --kill-after=10 "$attempt_seconds" \
     bash "$gh_retry_script" run download "$GITHUB_RUN_ID" \
     --repo "$GITHUB_REPOSITORY" "${selector[@]}" --dir "$directory" \
     </dev/null 2>"$errors" || status=$?
@@ -124,7 +136,9 @@ run_attempt() {
   # it; a command that itself exits 124 before the bound is reported as such.
   if ((status == 124 || status == 137)) && ((SECONDS - started >= attempt_seconds)); then
     attempt_timed_out=true
-    attempt_outcome="timed out after $attempt_seconds s ($last_line)"
+    received=$(find "$transfer" -type f -exec wc -c {} + |
+      awk '$2 != "total" { bytes += $1 } END { print int(bytes / 1024) }')
+    attempt_outcome="timed out after $attempt_seconds s with $received KiB received ($last_line)"
   else
     attempt_outcome="exit code $status ($last_line)"
   fi
@@ -222,8 +236,9 @@ done
 pattern_empty=false
 if [[ -n "$pattern" ]]; then
   listing_started=$SECONDS
+  listing_seconds=${bounds[0]}
   listing_status=0
-  listed=$(timeout --kill-after=10 "$attempt_seconds" \
+  listed=$(timeout --kill-after=10 "$listing_seconds" \
     bash "$gh_retry_script" api --paginate \
     "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
     --jq '.artifacts[] | select(.expired | not) | .name' </dev/null) || listing_status=$?
@@ -236,7 +251,7 @@ if [[ -n "$pattern" ]]; then
         break
       fi
     done <<< "$listed"
-  elif (( (listing_status == 124 || listing_status == 137) && SECONDS - listing_started >= attempt_seconds )); then
+  elif (( (listing_status == 124 || listing_status == 137) && SECONDS - listing_started >= listing_seconds )); then
     echo "Listing the artifacts of $run_label timed out; downloading $label anyway." >&2
   else
     annotate_error "Artifact listing failed for $label in $run_label (exit code $listing_status)"

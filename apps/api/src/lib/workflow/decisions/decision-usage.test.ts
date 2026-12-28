@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { usageEvents } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { decisionUsageUnitsFromTokens } from "@/api/lib/usage/unit-model";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import { createOpenAIDecisionsClient } from "@/api/lib/workflow/decisions/openai-decisions";
@@ -61,7 +62,7 @@ const setup = (keySource: DecisionModel["keySource"]) => {
     safeDb,
     serviceTier: "standard",
     userId: toSafeId<"user">("user_decision"),
-    workspaceId: null,
+    workspaceId: noMatter("unscoped_request"),
     callId: "decision-call-1",
   } as const;
   return { client, rows, usageMetering, calls: () => calls };
@@ -70,6 +71,29 @@ const setup = (keySource: DecisionModel["keySource"]) => {
 const questions = { eligible: noul("Is the applicant eligible?") };
 
 describe("decision usage accounting", () => {
+  test("records an uncounted decision without settling plan units", async () => {
+    const { client, rows, usageMetering } = setup("instance");
+    const result = await decideMany({
+      generator: failingDecisionGenerator,
+      id: "test.usage",
+      dataClass: "public_corpus",
+      orgAIConfig: null,
+      state: "eligible",
+      questions,
+      client,
+      usageMetering: { ...usageMetering, lane: "uncounted" },
+    });
+    expect(result.decisions.eligible.state).toBe("decided");
+    expect(rows).toHaveLength(1);
+    expect(rows.at(0)).toMatchObject({
+      lane: "pool",
+      unitsConsumed: 0,
+      rawUsageMicroUnits: 4200,
+      workspaceId: null,
+      inputTokens: 1_000_000,
+    });
+  });
+
   test.each(["byok", "instance"] as const)(
     "records %s usage at the decision rate",
     async (keySource) => {
@@ -94,6 +118,14 @@ describe("decision usage accounting", () => {
         rawUsageMicroUnits: 4200,
         unitsConsumed: keySource === "byok" ? 0 : 63,
         isByok: keySource === "byok",
+        modelProvider: "typesafe",
+        modelId: "jev-test",
+        requestedModelId: client.model,
+        inputTokens: 1_000_000,
+        outputTokens: 400,
+        cacheReadTokens: null,
+        cacheWriteTokens: null,
+        reasoningTokens: null,
       });
     },
   );

@@ -91,7 +91,7 @@ const captureVisualDesign = async ({
   await setPresentationPrefs({
     context: page.context(),
     url: webUrl,
-    patch: { theme: "light", palette: "neutral" },
+    patch: { theme: "light" },
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${webUrl}/chat/${threadId}`, { waitUntil: "commit" });

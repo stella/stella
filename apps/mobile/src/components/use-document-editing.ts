@@ -778,6 +778,8 @@ export const useDocumentEditing = ({
     phase,
     saveState,
     saveRequest,
+    /** The edit open now, which a comment written in the viewer belongs to. */
+    sessionId: () => editor.current()?.sessionId ?? null,
     /** Whether the viewer takes edits: a Word document not refused. */
     canEdit: canEdit && !paused,
     /** Part of the viewer's key: a change reloads it. */

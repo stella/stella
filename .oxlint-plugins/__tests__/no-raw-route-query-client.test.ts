@@ -15,7 +15,7 @@ describe("no-raw-route-query-client", () => {
     expect(
       await lintSingleRule(
         "no-raw-route-query-client",
-        'import { ensureCriticalQueryData as ensure } from "@/lib/react-query";\nconst route = { loader: () => ensure(qc, options) };',
+        'import { prefetchNonCriticalQuery as ensure } from "@/lib/react-query";\nconst route = { loader: () => ensure(qc, options) };',
       ),
     ).toEqual([2]);
   });

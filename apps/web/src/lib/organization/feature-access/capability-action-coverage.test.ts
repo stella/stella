@@ -20,7 +20,7 @@ const dependentFlow =
 const actionElement =
   /^(MenuItem|ContextMenuItem|DropdownMenuItem|Button|IconButton|CommandItem|ResponsiveActionButton|ToolbarIconAction|BuiltInTemplateRow)$/u;
 const protectedFixture = (child: string) =>
-  `<CapabilityAction action={{ capability: "ai" }}>{(capabilityProps) => (${child.replace(">Action", " {...capabilityProps}>Action")})}</CapabilityAction>`;
+  `<CapabilityAction action={{ capability: "ai", actionKind: "chat.send" }}>{(capabilityProps) => (${child.replace(">Action", " {...capabilityProps}>Action")})}</CapabilityAction>`;
 /** `<Tag>…</Tag>`; oxc also wraps a self-closing `<Tag />` in a JSXElement. */
 const isPairedElement = (node: Node): node is JSXElement =>
   node.type === "JSXElement" && node.closingElement !== null;
@@ -240,9 +240,13 @@ describe("capability flow action declarations", () => {
   });
   test("removing admission from each production-shaped surface reveals the missing descriptor", () => {
     for (const [file, element, handler] of [
-      ["components/workspaces/row-actions.tsx", "MenuItem", "onTranslate"],
       [
-        "components/workspaces/row-actions.tsx",
+        "routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
+        "MenuItem",
+        "onTranslate",
+      ],
+      [
+        "routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
         "MenuItem",
         "() => detached(onRun(source), 'row-actions.run-ocr')",
       ],

@@ -1,3 +1,7 @@
+export {
+  readRegistrationChanges,
+  type RegistrationChangesSection,
+} from "../fr/section.js";
 export { lookupBySiren, lookupBySiret, searchByName } from "./client.js";
 export type { LookupOptions, SearchOptions } from "./client.js";
 export {

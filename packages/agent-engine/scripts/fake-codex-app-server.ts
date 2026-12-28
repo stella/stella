@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import {
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -62,9 +63,10 @@ export type FakeStep =
    * Start a long-lived process, as an agent's command does, and log its pid.
    * `in: "own_group"` starts it in a process group of its own, as Codex runs
    * commands; `in: "orphan"` starts it in the background of a shell that
-   * exits at once, as `command &` does.
+   * exits at once, as `command &` does; `in: "own_session"` starts it in a
+   * session of its own, as a daemon leaves its terminal.
    */
-  | { spawn: readonly string[]; in?: "own_group" | "orphan" }
+  | { spawn: readonly string[]; in?: SpawnPlacement }
   | { raw: string }
   | { sleep: number }
   /**
@@ -107,7 +109,11 @@ const ALWAYS_ANSWERED: ReadonlySet<string> = new Set([
   "thread/backgroundTerminals/list",
   "thread/backgroundTerminals/clean",
   "account/rateLimits/read",
+  "skills/list",
+  "turn/interrupt",
 ]);
+
+const InterruptedThreadSchema = v.object({ threadId: v.string() });
 
 /** Unix seconds well after any test runs. */
 export const FAKE_FUTURE_RESET = 1_893_456_000;
@@ -253,7 +259,7 @@ export const FAKE_PRIVATE_TEXT = {
 } as const;
 
 /** The thread and turn the subagent of the subagent scenario works on. */
-const FAKE_SUBAGENT_THREAD_ID = "thread-subagent";
+export const FAKE_SUBAGENT_THREAD_ID = "thread-subagent";
 const FAKE_SUBAGENT_TURN_ID = "turn-subagent";
 
 /** An item of the subagent's own thread. */
@@ -338,6 +344,17 @@ const agentMessage = (id: string, text: string, extra: object = {}) => ({
   ...extra,
 });
 
+const finalReply = agentMessage("m-final", "The lease expires in May.", {
+  phase: "final_answer",
+});
+const summaryOf = (...items: object[]): FakeStep => ({
+  notify: "turn/completed",
+  params: {
+    threadId: FAKE_THREAD_ID,
+    turn: { ...turn("completed"), itemsView: "summary", items },
+  },
+});
+
 /** The selected model was at capacity: the turn ends and may continue. */
 const OVERLOADED = {
   message: "Selected model is at capacity. Please try a different model.",
@@ -410,18 +427,30 @@ const FAKE_WRITTEN_FILE = {
   text: "Rent is due quarterly.\n",
 } as const;
 
-const writtenNotes = (status: string) => ({
+/** The file `writes_output` hands the member, and its text. */
+const FAKE_OUTPUT_FILE = {
+  path: "outputs/lease-summary.md",
+  text: "The lease ends on 31 March.\n",
+} as const;
+
+type WrittenFile = { path: string; text: string };
+
+const fileAdded = ({ path: added, text }: WrittenFile, status: string) => ({
   type: "fileChange",
   id: "call-write",
-  changes: [
-    {
-      path: FAKE_WRITTEN_FILE.path,
-      kind: { type: "add" },
-      diff: `+${FAKE_WRITTEN_FILE.text}`,
-    },
-  ],
+  changes: [{ path: added, kind: { type: "add" }, diff: `+${text}` }],
   status,
 });
+
+/** A turn that writes `file` on disk, as an agent's edit does, then answers. */
+const writesFile = (file: WrittenFile, answer: string): FakeStep[] => [
+  ...freshTurn(),
+  item("started", fileAdded(file, "inProgress")),
+  { writeFile: file.path, text: file.text },
+  item("completed", fileAdded(file, "completed")),
+  item("completed", agentMessage("m-write", answer)),
+  completed(),
+];
 
 /** The context window the fake reports, as Codex does with its token usage. */
 export const FAKE_CONTEXT_WINDOW = 258_400;
@@ -510,13 +539,279 @@ const steeredMidMessage = (): FakeStep[] => [
 const devServer = (status: string, extra: object = {}) =>
   command("call-serve", status, { command: "bun run dev", ...extra });
 
-/** The next turn's message, on the same thread. */
-const nextTurnItem = (body: object): FakeStep => ({
-  notify: "item/completed",
+/** An item of the next turn, on the same thread. */
+const nextTurnItem = (
+  body: object,
+  phase: "started" | "completed" = "completed",
+): FakeStep => ({
+  notify: `item/${phase}`,
   params: { threadId: FAKE_THREAD_ID, turnId: CONTINUED_TURN_ID, item: body },
 });
 
+const RESPONSE_COUNTS = usageBreakdown({
+  inputTokens: 900,
+  cachedInputTokens: 0,
+  outputTokens: 20,
+  reasoningOutputTokens: 0,
+});
+/** What Codex reports once a response is complete. */
+const RESPONSE_USAGE = {
+  last: RESPONSE_COUNTS,
+  total: RESPONSE_COUNTS,
+  modelContextWindow: FAKE_CONTEXT_WINDOW,
+};
+
+const nextTurnUsage: FakeStep = {
+  notify: "thread/tokenUsage/updated",
+  params: {
+    threadId: FAKE_THREAD_ID,
+    turnId: CONTINUED_TURN_ID,
+    tokenUsage: RESPONSE_USAGE,
+  },
+};
+
+const nextTurnCompleted: FakeStep = {
+  notify: "turn/completed",
+  params: { threadId: FAKE_THREAD_ID, turn: continuedTurn("completed") },
+};
+
+/** A next turn of one model request, which carries no queued report. */
+const nextTurnOfOneRequest: FakeStep[] = [
+  { expect: "turn/start", result: { turn: continuedTurn("inProgress") } },
+  nextTurnItem(agentMessage("m-one", ""), "started"),
+  nextTurnItem(agentMessage("m-one", "The agent is done.")),
+  nextTurnUsage,
+  nextTurnCompleted,
+];
+
+/** A next turn of two: the second carries the reports queued before it. */
+const nextTurnOfTwoRequests: FakeStep[] = [
+  { expect: "turn/start", result: { turn: continuedTurn("inProgress") } },
+  nextTurnItem(command("call-look", "inProgress"), "started"),
+  nextTurnUsage,
+  nextTurnItem(command("call-look", "completed", { exitCode: 0 })),
+  nextTurnItem(agentMessage("m-two", ""), "started"),
+  nextTurnItem(agentMessage("m-two", "Clause 4 caps the arrears.")),
+  nextTurnUsage,
+  nextTurnCompleted,
+];
+
+/** A turn of a subagent's thread. */
+const agentTurn = (
+  threadId: string,
+  status: "inProgress" | "completed",
+): FakeStep => ({
+  notify: status === "inProgress" ? "turn/started" : "turn/completed",
+  params: {
+    threadId,
+    turn: { ...turn(status), id: FAKE_SUBAGENT_TURN_ID },
+  },
+});
+
+/** A subagent put to work through the first version of Codex's tools. */
+const spawnedByCall: FakeStep[] = [
+  item(
+    "started",
+    subagentToolCall("call-spawn", "spawnAgent", "inProgress", {}),
+  ),
+  item(
+    "completed",
+    subagentToolCall("call-spawn", "spawnAgent", "completed", {
+      [FAKE_SUBAGENT_THREAD_ID]: "pendingInit",
+    }),
+  ),
+];
+
+/** The same through the second, which reports an activity and no call. */
+const spawnedByActivity: FakeStep[] = [
+  item("completed", {
+    type: "subAgentActivity",
+    id: "call-spawn",
+    kind: "started",
+    agentThreadId: FAKE_SUBAGENT_THREAD_ID,
+    agentPath: "/root/annex",
+  }),
+];
+
+/** A turn that ends with its subagent at work, which ends between turns. */
+const subagentOutlivesTurn = (spawned: FakeStep[]): FakeStep[] => [
+  ...freshTurn(),
+  // Its thread may be heard of ahead of the spawn.
+  agentTurn(FAKE_SUBAGENT_THREAD_ID, "inProgress"),
+  ...spawned,
+  item("completed", agentMessage("m-spawn", "An agent reads the lease.")),
+  completed(),
+  {
+    expect: "thread/backgroundTerminals/list",
+    result: { data: [], nextCursor: null },
+  },
+  // Once the process is kept, not while its terminals are listed.
+  { sleep: 200 },
+  agentTurn(FAKE_SUBAGENT_THREAD_ID, "completed"),
+];
+
+/** A subagent's request to run a command, left unanswered by the script. */
+const subagentAsks = (id: number): FakeStep => ({
+  request: "item/commandExecution/requestApproval",
+  id,
+  wait: false,
+  params: {
+    kind: "command",
+    threadId: FAKE_SUBAGENT_THREAD_ID,
+    turnId: FAKE_SUBAGENT_TURN_ID,
+    itemId: `sub-rm-${String(id)}`,
+    startedAtMs: 1,
+    environmentId: null,
+    reason: null,
+    command: "rm draft.md",
+  },
+});
+
+/** The ids of the requests `subagent_asks_past_turn` makes. */
+export const FAKE_SUBAGENT_REQUESTS = {
+  duringTurn: 2001,
+  withTurnEnd: 2002,
+  betweenTurns: 2003,
+} as const;
+
+/** A subagent of the subagent. */
+export const FAKE_NESTED_THREAD_ID = "thread-nested";
+const FAKE_OWN_TURN_ID = "turn-own";
+
+/** The main thread starts a turn itself while no turn of the client runs. */
+const ownTurnStarts: FakeStep[] = [
+  {
+    notify: "turn/started",
+    params: {
+      threadId: FAKE_THREAD_ID,
+      turn: { ...turn("inProgress"), id: FAKE_OWN_TURN_ID },
+    },
+  },
+  { expect: "turn/interrupt", result: {} },
+];
+
+const ownTurn: FakeStep[] = [
+  ...subagentOutlivesTurn(spawnedByActivity),
+  ...ownTurnStarts,
+];
+
 export const FAKE_SCENARIOS = {
+  /**
+   * A subagent still at work when the turn completes ends between turns;
+   * then a turn that cannot have read its report, and one that has.
+   */
+  subagent_outlives_turn: [
+    ...subagentOutlivesTurn(spawnedByCall),
+    ...nextTurnOfOneRequest,
+    ...nextTurnOfTwoRequests,
+  ],
+  subagent_activity_outlives_turn: [
+    ...subagentOutlivesTurn(spawnedByActivity),
+    ...nextTurnOfOneRequest,
+    ...nextTurnOfTwoRequests,
+  ],
+  /** A subagent ends while the client asks what the turn left running. */
+  subagent_ends_with_turn: [
+    ...freshTurn(),
+    ...spawnedByActivity,
+    completed(),
+    { sleep: 200 },
+    agentTurn(FAKE_SUBAGENT_THREAD_ID, "completed"),
+    ...nextTurnOfTwoRequests,
+  ],
+  /** A subagent whose report the turn that started it reads. */
+  subagent_report_read: [
+    ...freshTurn(),
+    ...spawnedByActivity,
+    item("started", command("call-wait", "inProgress")),
+    agentTurn(FAKE_SUBAGENT_THREAD_ID, "completed"),
+    tokenUsage(RESPONSE_USAGE),
+    item("completed", command("call-wait", "completed", { exitCode: 0 })),
+    item("started", agentMessage("m-read", "")),
+    item("completed", agentMessage("m-read", "Clause 4 caps the arrears.")),
+    completed(),
+  ],
+  /** A subagent asks as the turn runs, as it ends, and after it. */
+  subagent_asks_past_turn: [
+    ...freshTurn(),
+    ...spawnedByActivity,
+    subagentAsks(FAKE_SUBAGENT_REQUESTS.duringTurn),
+    completed(),
+    subagentAsks(FAKE_SUBAGENT_REQUESTS.withTurnEnd),
+    {
+      expect: "thread/backgroundTerminals/list",
+      result: { data: [], nextCursor: null },
+    },
+    { sleep: 200 },
+    subagentAsks(FAKE_SUBAGENT_REQUESTS.betweenTurns),
+  ],
+  /** A subagent ends with one of its own at work, and one of its terminals. */
+  nested_subagent_outlives_turn: [
+    ...freshTurn(),
+    ...spawnedByCall,
+    subagentItem(
+      "completed",
+      subagentToolCall("sub-spawn", "spawnAgent", "completed", {
+        [FAKE_NESTED_THREAD_ID]: "running",
+      }),
+    ),
+    agentTurn(FAKE_SUBAGENT_THREAD_ID, "completed"),
+    completed(),
+  ],
+  /** The main thread's own turn ends once interrupted; the next one runs. */
+  own_turn_ends: [
+    ...ownTurn,
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_THREAD_ID,
+        turn: { ...turn("interrupted"), id: FAKE_OWN_TURN_ID },
+      },
+    },
+    ...nextTurnOfTwoRequests,
+  ],
+  /** The main thread's own turn goes on whatever it is asked. */
+  own_turn_goes_on: [...ownTurn, ...nextTurnOfTwoRequests],
+  /** It starts one while the next turn is told which models read images. */
+  own_turn_during_model_list: [
+    ...subagentOutlivesTurn(spawnedByActivity),
+    { expect: "model/list", result: { data: [], nextCursor: "more" } },
+    ...ownTurnStarts,
+    ...nextTurnOfTwoRequests,
+  ],
+  summary_no_answer: [
+    ...freshTurn(),
+    summaryOf(
+      agentMessage("m-note", "Checking.", { phase: "commentary" }),
+      agentMessage("m-question", "Which lease?", { delivery: "async" }),
+      agentMessage("m-blank", "  "),
+      command("m-tool", "completed"),
+    ),
+  ],
+  summary_only: [...freshTurn(), summaryOf(finalReply)],
+  summary_repeated: [
+    ...freshTurn(),
+    item("completed", finalReply),
+    summaryOf(finalReply),
+  ],
+  summary_partial: [
+    ...freshTurn(),
+    textDelta(finalReply.id, "The lease"),
+    summaryOf(finalReply),
+  ],
+  summary_mixed: [
+    ...freshTurn(),
+    summaryOf(
+      finalReply,
+      agentMessage("m-alt", "Another message."),
+      agentMessage("m-note", "Checking.", { phase: "commentary" }),
+      agentMessage("m-question", "Which lease?", { delivery: "async" }),
+    ),
+  ],
+  summary_unphased: [
+    ...freshTurn(),
+    summaryOf(agentMessage("m-legacy", finalReply.text)),
+  ],
   /** A streamed answer and nothing else. */
   text: [
     ...freshTurn(),
@@ -1009,14 +1304,9 @@ export const FAKE_SCENARIOS = {
     },
   ],
   /** Adds a file to the working directory on disk, as an agent's edit does. */
-  writes_file: [
-    ...freshTurn(),
-    item("started", writtenNotes("inProgress")),
-    { writeFile: FAKE_WRITTEN_FILE.path, text: FAKE_WRITTEN_FILE.text },
-    item("completed", writtenNotes("completed")),
-    item("completed", agentMessage("m-write", "Wrote notes.md.")),
-    completed(),
-  ],
+  writes_file: writesFile(FAKE_WRITTEN_FILE, "Wrote notes.md."),
+  /** Adds a file to the folder whose files the member receives. */
+  writes_output: writesFile(FAKE_OUTPUT_FILE, "Wrote the lease summary."),
   /** A harness that gives no reason, here as an empty one. */
   approval_without_reason: commandApproval(""),
   blocking_question: [
@@ -1133,13 +1423,28 @@ export const FAKE_SCENARIOS = {
    * same log runs `text` (`LATER_LAUNCH`).
    */
   slow_first_start: [{ sleep: 60_000 }],
+  /** A first launch that never says who is signed in; later ones run `text`. */
+  slow_first_account: handshake().slice(0, 1),
   /** A first launch that never opens the thread; later ones run `text`. */
-  slow_first_thread: [...handshake(), { sleep: 60_000 }],
+  slow_first_thread: handshake(),
   /** Never answers and outlives SIGTERM; says when it is ready to. */
   unresponsive: [
     { ignoreTerm: true },
     { notify: "fake/ready", params: {} },
     { sleep: 60_000 },
+  ],
+  /** Leaves one process, which moves to its own group soon after SIGTERM. */
+  leaves_group_on_term: [
+    {
+      spawn: [
+        "perl",
+        "-e",
+        "$SIG{TERM} = sub { select(undef, undef, undef, 0.5); setpgrp(0, 0) }; sleep 60 for 1 .. 10",
+      ],
+    },
+    // It starts up before it can answer a signal.
+    { sleep: 300 },
+    { notify: "fake/ready", params: {} },
   ],
   /**
    * Leaves processes running the ways an agent's commands do, says when they
@@ -1151,6 +1456,11 @@ export const FAKE_SCENARIOS = {
     { spawn: ["/bin/sleep", "600"], in: "orphan" },
     // Signals a process ignores stay ignored across exec.
     { spawn: ["/bin/sh", "-c", "trap '' TERM; exec /bin/sleep 600"] },
+    {
+      spawn: ["/bin/sh", "-c", "trap '' TERM; exec /bin/sleep 600"],
+      in: "own_group",
+    },
+    { spawn: ["/bin/sleep", "600"], in: "own_session" },
     { notify: "fake/ready", params: {} },
   ],
   async_question: [
@@ -1405,6 +1715,46 @@ export const FAKE_SCENARIOS = {
     {
       notify: "turn/completed",
       params: { threadId: FAKE_RESUMED_THREAD_ID, turn: turn("completed") },
+    },
+  ],
+  /** The thread resumes, and its model refuses the history it holds. */
+  resume_history_refused: [
+    ...handshake(),
+    {
+      expect: "thread/resume",
+      result: { thread: { id: FAKE_RESUMED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_RESUMED_THREAD_ID,
+        turn: turn("failed", {
+          message: "invalid_encrypted_content: could not decrypt history",
+          codexErrorInfo: "other",
+          additionalDetails: null,
+        }),
+      },
+    },
+  ],
+  /** The thread resumes, and its turn fails for a reason stella does not know. */
+  resume_turn_failed: [
+    ...handshake(),
+    {
+      expect: "thread/resume",
+      result: { thread: { id: FAKE_RESUMED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_RESUMED_THREAD_ID,
+        turn: turn("failed", {
+          message: "The model could not answer.",
+          codexErrorInfo: "other",
+          additionalDetails: null,
+        }),
+      },
     },
   ],
   fork_ok: [
@@ -1841,6 +2191,7 @@ export const isScenario = (name: string): name is FakeScenario =>
 /** What a scenario runs once the log already holds a launch. */
 const LATER_LAUNCH: Partial<Record<FakeScenario, readonly FakeStep[]>> = {
   slow_first_start: FAKE_SCENARIOS.text,
+  slow_first_account: FAKE_SCENARIOS.text,
   slow_first_thread: FAKE_SCENARIOS.text,
 };
 
@@ -1870,6 +2221,7 @@ const playLocally = (
 ): readonly FakeStep[] => {
   if ("writeFile" in step) {
     const written = path.resolve(process.cwd(), step.writeFile);
+    mkdirSync(path.dirname(written), { recursive: true });
     writeFileSync(written, step.text);
     log({ wrote: written });
     return [];
@@ -1949,10 +2301,12 @@ const refusesParams = (method: string, params: unknown) => {
   return schema !== undefined && !v.is(schema, params);
 };
 
+type SpawnPlacement = "own_group" | "orphan" | "own_session";
+
 /** Start `argv` the way `placement` says; its pid. */
 const spawnLongLived = async (
   argv: readonly string[],
-  placement: "own_group" | "orphan" | undefined,
+  placement: SpawnPlacement | undefined,
 ) => {
   const quiet = {
     stdin: "ignore",
@@ -1961,7 +2315,11 @@ const spawnLongLived = async (
   } as const;
   switch (placement) {
     case undefined:
-      return Bun.spawn([...argv], quiet).pid;
+    case "own_session":
+      return Bun.spawn([...argv], {
+        ...quiet,
+        detached: placement === "own_session",
+      }).pid;
     case "own_group":
       return Bun.spawn(
         ["perl", "-e", "setpgrp(0, 0); exec @ARGV", ...argv],
@@ -2080,11 +2438,11 @@ const answerUntilClosed = async (
     if (message === null) {
       return;
     }
-    if (ALWAYS_ANSWERED.has(message.method ?? "")) {
-      write({
-        id: message.id,
-        result: answer(message.method, message["params"]),
-      });
+    const result = ALWAYS_ANSWERED.has(message.method ?? "")
+      ? answer(message.method, message["params"])
+      : null;
+    if (result !== null) {
+      write({ id: message.id, result });
     }
   }
 };
@@ -2290,8 +2648,8 @@ export const run = async (
   /** The thread's background terminals, by item id, as the script set them. */
   let terminals: string[] = [];
   /**
-   * Model listing, skill discovery and the background terminals answer
-   * whenever they are asked.
+   * Model listing, skill discovery, the background terminals and an
+   * interrupt of a subagent answer whenever they are asked.
    */
   const unscriptedAnswer = (
     method: string | undefined,
@@ -2310,6 +2668,10 @@ export const run = async (
     }
     if (method === "account/rateLimits/read") {
       return rateLimitsRead(planLimits(10));
+    }
+    if (method === "turn/interrupt") {
+      const { threadId } = v.parse(InterruptedThreadSchema, params);
+      return threadId === FAKE_THREAD_ID ? null : {};
     }
     return skills.answer(method, params);
   };

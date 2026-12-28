@@ -14,17 +14,30 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { emitSignals } from "@/api/lib/signals/emit";
 import type { EmitSignalsResult, NewSignal } from "@/api/lib/signals/emit";
 
+export const SCOUT_REFUSAL = {
+  CLAIM_LOST: "claim_lost",
+  NOT_PERMITTED: "not_permitted",
+  SOURCE_SUPERSEDED: "source_superseded",
+} as const;
+export type ScoutRefusal = (typeof SCOUT_REFUSAL)[keyof typeof SCOUT_REFUSAL];
+
 export type RunScoutArgs = {
   db: ScopedDb;
+  /** Opens the transaction that stores the observation; `db` when omitted. */
+  storeDb?: ScopedDb;
   organizationId: SafeId<"organization">;
   scoutKey: ScoutKey;
   /** Produces signals outside the short transaction that stores them. */
   observe: () => NewSignal[] | Promise<NewSignal[]>;
-  /** Revalidate mutable source ownership immediately before emission. */
-  validate?: (tx: Transaction) => Promise<boolean>;
+  /**
+   * Why the whole observation may no longer be stored, read in the transaction
+   * that stores it; null stores it. A refused run is recorded as failed with
+   * its reason, so it never reads as one that found nothing.
+   */
+  refusal?: (tx: Transaction) => Promise<ScoutRefusal | null>;
   /**
    * Drop the individual signals whose source stopped qualifying between the
-   * observation and this transaction. `validate` accepts or rejects a whole
+   * observation and this transaction. `refusal` accepts or rejects a whole
    * observation of one source; this keeps the still-warranted signals of an
    * observation that spans many independent ones.
    */
@@ -32,7 +45,6 @@ export type RunScoutArgs = {
 };
 
 export type RunScoutResult = EmitSignalsResult & {
-  observationAccepted: boolean;
   runId: SafeId<"scoutRun">;
 };
 
@@ -44,10 +56,11 @@ export type RunScoutResult = EmitSignalsResult & {
  */
 export const runScout = async ({
   db,
+  storeDb = db,
   organizationId,
   scoutKey,
   observe,
-  validate,
+  refusal,
   screen,
 }: RunScoutArgs): Promise<RunScoutResult> => {
   const runId = createSafeId<"scoutRun">();
@@ -61,12 +74,11 @@ export const runScout = async ({
   );
 
   let result: EmitSignalsResult;
-  let observationAccepted = true;
   try {
     const proposed = await observe();
-    result = await db(async (tx) => {
-      observationAccepted = validate ? await validate(tx) : true;
-      let admitted = observationAccepted ? proposed : [];
+    result = await storeDb(async (tx) => {
+      const refused = refusal === undefined ? null : await refusal(tx);
+      let admitted = refused === null ? proposed : [];
       if (screen && admitted.length > 0) {
         admitted = await screen(tx, admitted);
       }
@@ -78,7 +90,11 @@ export const runScout = async ({
       await tx
         .update(scoutRuns)
         .set({
-          status: SCOUT_RUN_STATUS.SUCCEEDED,
+          status:
+            refused === null
+              ? SCOUT_RUN_STATUS.SUCCEEDED
+              : SCOUT_RUN_STATUS.FAILED,
+          error: refused,
           emittedCount: emitted.emittedCount,
           insertedCount: emitted.insertedIds.length,
           finishedAt: new Date(),
@@ -124,5 +140,5 @@ export const runScout = async ({
     throw error;
   }
 
-  return { ...result, observationAccepted, runId };
+  return { ...result, runId };
 };

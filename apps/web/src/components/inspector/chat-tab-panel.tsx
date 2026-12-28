@@ -23,7 +23,6 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/react/shallow";
 
@@ -47,6 +46,7 @@ import {
   ConversationContent,
   ConversationScrollProvider,
 } from "@/components/ai-elements/conversation";
+import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { PromptBar } from "@/components/ai-suggestions/host";
 import { useMainLegalDocument } from "@/components/ai-suggestions/use-main-legal-document";
 import {
@@ -67,6 +67,7 @@ import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
 import { ChatMatterPickerPending } from "@/components/chat/chat-matter-picker.pending";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
+import { useChatSendGate } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import { continuePausedTurnWhenReady } from "@/components/chat/continue-paused-turn.logic";
 import {
@@ -77,6 +78,7 @@ import {
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
 import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
+import { usePrefetchRunOnRunners } from "@/components/chat/use-run-on-runners";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import {
   boundLegalDocumentLabel,
@@ -97,15 +99,13 @@ import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { dockNewChatArgs } from "@/components/inspector/new-chat-scope";
 import { useDockedComposerFocus } from "@/components/inspector/use-docked-composer-focus";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
-import {
-  AIUnavailableDialogTrigger,
-  useAIKeyGate,
-} from "@/components/require-ai-key";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
+import { useOfferBuildQuestion } from "@/features/chat/build-interview";
 import type { ChatSendDestination } from "@/features/chat/chat-question-reply";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
+import { ThreadCommentsProvider } from "@/features/chat/comments/thread-comments";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-rename";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
@@ -124,7 +124,6 @@ import {
 import {
   chatThreadOptions,
   chatThreadTitleOptions,
-  localRunnersOptions,
 } from "@/features/chat/queries";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import {
@@ -155,6 +154,7 @@ import {
   useSuggestedSkills,
 } from "@/lib/prompts/use-suggested-skills";
 import { queryView } from "@/lib/query-view.logic";
+import { holdQueryRead } from "@/lib/react-query";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
@@ -237,7 +237,6 @@ const LoadedChatTabPanel = ({
     });
     notifyUserError(error, t("common.somethingWentWrong"));
   };
-  const { availability, ensureAIAvailable } = useAIKeyGate();
 
   // Read live tab state on every send. The Chat instance is created
   // once and cached per `threadRef`, so a plain closure over `tab`
@@ -303,7 +302,7 @@ const LoadedChatTabPanel = ({
   });
   // The composer and the session read these once the messages are in; asked
   // for here, they load beside the messages instead of a round later.
-  usePrefetchQuery(localRunnersOptions(activeOrganizationId));
+  usePrefetchRunOnRunners(activeOrganizationId);
   usePrefetchQuery(
     chatToolGrantsOptions({
       activeOrganizationId,
@@ -318,22 +317,26 @@ const LoadedChatTabPanel = ({
   const composerModels = useChatComposerModels({
     activeOrganizationId,
     threadRef,
-    stored: data,
+    stored: { type: "items", items: data },
     queryKey: threadQueryOptions.queryKey,
-    opensNewChats: true,
+    holdRead: (client) => holdQueryRead(threadQueryOptions, client),
   });
   const { getRunTarget } = composerModels;
-  const chat = useChatThreadRuntime({
+  const sendGate = useChatSendGate(composerModels);
+  const surface = {
     activeOrganizationId,
     context: { ...chatThreadContext, getRunTarget },
-    data,
     key: threadRef,
-  });
+  };
+  const chat = useChatThreadRuntime({ ...surface, data });
   const threadAnonymization = useChatThreadAnonymization(chat, data);
 
   const {
     activitySession,
     error,
+    hasSentMessages,
+    hasSentOrQueuedMessages,
+    isEmptyChat,
     messages,
     refreshAnswers,
     loadOlder,
@@ -391,12 +394,26 @@ const LoadedChatTabPanel = ({
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
+    sendGate,
+    threadExists: data.threadExists,
     threadRef,
     workspaceId: tabWorkspaceId,
   });
+  const buildPicks = useOfferBuildQuestion({
+    threadId: threadRef.threadId,
+    organizationId: activeOrganizationId,
+    userId,
+    surface,
+    question:
+      tabActiveSkill?.skillName === SKILL_BUILDER_SKILL_NAME &&
+      !anonymized &&
+      !data.usedAnonymization
+        ? messageAnswers
+        : null,
+    submit: handleAskUserSubmit,
+  });
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage,
-    ensureAIAvailable,
     holdQueueForMessageEdit,
     messages,
     startUserMessageEdit,
@@ -413,12 +430,11 @@ const LoadedChatTabPanel = ({
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
       try {
-        if (!(await ensureAIAvailable())) {
-          return CHAT_SEND_KEPT;
-        }
-        // A model or Run on choice may still be landing; the send waits so
-        // it never runs on the previous one. A failure was already toasted.
-        if (Result.isError(await composerModels.awaitPendingSelection())) {
+        // A model or Run on choice may still be landing; the gate waits so
+        // the send never runs on the previous one. A failure was already
+        // toasted.
+        const runTarget = await sendGate.ensureAvailable();
+        if (runTarget === null) {
           return CHAT_SEND_KEPT;
         }
 
@@ -429,7 +445,9 @@ const LoadedChatTabPanel = ({
           notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
           return CHAT_SEND_KEPT;
         }
-        return await sendMessage(message.value, destination);
+        return await sendMessage(message.value, destination, {
+          body: { runTarget },
+        });
       } catch (submitError) {
         // Reported here, so the composer only takes the draft back.
         capturePromptSubmitError(submitError);
@@ -463,12 +481,11 @@ const LoadedChatTabPanel = ({
   });
   useDockedComposerFocus({
     controller: editorController,
-    conversation: messages.length > 0 || isGenerating ? "started" : "empty",
+    conversation: hasSentOrQueuedMessages || isGenerating ? "started" : "empty",
     tabId: tab.id,
   });
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
-      ensureAIAvailable,
       awaitPendingSelection: composerModels.awaitPendingSelection,
       continueTurn: continuePausedTurn,
     });
@@ -496,14 +513,13 @@ const LoadedChatTabPanel = ({
   const renameThread = useRenameChatThread(threadRef);
   const saveDraftedSkill = useSaveDraftedSkill();
   const makeSkillFromChat = useMakeSkillFromChat(saveDraftedSkill);
-  const hasThreadMessages = messages.length > 0;
   // The tab store keeps a document's chat across reloads only once its
   // conversation exists on the server.
   useExternalSyncEffect(() => {
-    if (hasThreadMessages && tab.started !== true) {
+    if (hasSentOrQueuedMessages && tab.started !== true) {
       markChatStarted(tab.id);
     }
-  }, [hasThreadMessages, markChatStarted, tab.id, tab.started]);
+  }, [hasSentOrQueuedMessages, markChatStarted, tab.id, tab.started]);
   // The optimistic label write needs its own rollback: the mutation's
   // onError restores the query caches but cannot reach this local tabs
   // store, and a failed PATCH must not leave the tab showing a title the
@@ -520,7 +536,7 @@ const LoadedChatTabPanel = ({
   const labelRename = useInlineRename({
     initial: tab.label,
     onCommit: (value) => {
-      if (hasThreadMessages) {
+      if (hasSentOrQueuedMessages) {
         renameThreadWithLabel(value);
         return;
       }
@@ -595,7 +611,7 @@ const LoadedChatTabPanel = ({
     // Same disabled-wand states re-checked for the `/rename-chat` path: an
     // anonymized thread refuses suggestions (server-enforced 403), so open
     // the plain editor instead of firing a doomed request.
-    if (data.usedAnonymization || !hasThreadMessages) {
+    if (data.usedAnonymization || !hasSentMessages) {
       return;
     }
     detached(
@@ -631,7 +647,9 @@ const LoadedChatTabPanel = ({
   });
 
   useQueuedChatSend({
-    ensureAIAvailable,
+    isPageReady: composerModels.models.state.type !== "loading",
+    onSubmitError: capturePromptSubmitError,
+    sendGate,
     submit: handlePromptSubmit,
     threadRef,
   });
@@ -661,7 +679,7 @@ const LoadedChatTabPanel = ({
         },
         "rename-chat": (args) => {
           editorController.setContent(composerText(""));
-          if (!hasThreadMessages) {
+          if (!hasSentOrQueuedMessages) {
             stellaToast.add({
               title: t("chat.renameUnavailableEmptyThread"),
               type: "info",
@@ -676,7 +694,7 @@ const LoadedChatTabPanel = ({
         },
         "make-skill": (args) => {
           editorController.setContent(composerText(""));
-          if (!hasThreadMessages) {
+          if (!hasSentMessages) {
             stellaToast.add({
               title: t("chat.makeSkill.emptyThread"),
               type: "info",
@@ -701,10 +719,8 @@ const LoadedChatTabPanel = ({
       }
       // `/new` with a message starts a new thread's turn.
       composerModels.openDesktopForSend(CHAT_SEND_INTENT.start);
-      if (!(await ensureAIAvailable())) {
-        return CHAT_SEND_KEPT;
-      }
-      if (Result.isError(await composerModels.awaitPendingSelection())) {
+      const runTarget = await sendGate.ensureAvailable();
+      if (runTarget === null) {
         return CHAT_SEND_KEPT;
       }
       const newThreadId = createChatThreadId();
@@ -720,14 +736,14 @@ const LoadedChatTabPanel = ({
         activeOrganizationId,
         context: {
           ...chatThreadContext,
-          // The new thread starts where this chat's turns run, as the chat
-          // page's `/new` does.
-          getRunTarget: composerModels.getRunTarget,
           getSendMode: () => getChatSendMode(newThreadRef),
         },
         files,
         html: newThreadMessage,
         queryClient,
+        // The new thread starts where this chat's turns run, as the chat
+        // page's `/new` does.
+        runTarget,
         threadRef: newThreadRef,
       });
       if (handoff.isErr()) {
@@ -742,6 +758,7 @@ const LoadedChatTabPanel = ({
 
   const chatMatters = { createDocumentMattersView };
   const chatApproval = {
+    buildPicks,
     activeOrganizationId,
     threadRef,
     approvalIdsAwaitedAtOpen,
@@ -764,7 +781,6 @@ const LoadedChatTabPanel = ({
   };
   return (
     <ChatMattersContext value={chatMatters}>
-      <AIUnavailableDialogTrigger />
       <ChatApprovalContext value={chatApproval}>
         <ChatTabPanelChrome
           onClose={onClose}
@@ -791,7 +807,7 @@ const LoadedChatTabPanel = ({
             },
             action: (
               <ChatTitleSuggestButton
-                hasMessages={hasThreadMessages}
+                hasSentMessages={hasSentMessages}
                 isPending={isSuggestingTitle}
                 onTrigger={() => {
                   detached(
@@ -807,84 +823,107 @@ const LoadedChatTabPanel = ({
         >
           <ChatDraftSkillNote skill={tabActiveSkill} />
           <Conversation className="min-h-0 flex-1">
-            {/* Bottom padding keeps the last messages readable above the
-                floating composer block (veil + pill + status row). */}
-            <ConversationContent className="gap-3 pb-32">
-              {messages.length === 0 && !isGenerating && !error ? (
+            <ConversationContent
+              className="gap-3"
+              {...DOCKED_COMPOSER_CLEARANCE}
+            >
+              {isEmptyChat && !isGenerating && !error ? (
                 <ChatEmptyState
                   activeSkill={tabActiveSkill}
                   onSelectPrompt={handleSelectPrompt}
                   prompts={emptyStatePrompts}
                 />
               ) : (
-                <ChatThreadMessages
-                  activeSkill={tabActiveSkill}
-                  activitySession={activitySession}
-                  followUps={{
-                    analyticsSurface: "inspector-chat",
-                    messageId: lastMessageId,
-                    onSelect: (prompt) => {
-                      editorController.setContent(
-                        composerStoredMarkdown(prompt),
-                      );
-                      detached(
-                        editorController.submit(async (draft) => {
-                          const destination = sendDestinationOf(
-                            CHAT_MEMBER_SEND_ACTION.send,
-                          );
-                          composerModels.openDesktopForSend(destination.intent);
-                          if (!(await ensureAIAvailable())) {
-                            return CHAT_SEND_KEPT;
-                          }
-                          const message = await buildChatRequestMessage(draft);
-                          if (message.isErr()) {
-                            notifyUserError(
-                              message.error,
-                              t("chat.sendErrorMessageEmpty"),
+                <ThreadCommentsProvider
+                  loaded={{
+                    messageIds: messages.map(({ id }) => id),
+                    hasOlder: olderCursor !== null,
+                    isLoadingOlder,
+                    loadOlder,
+                    loadOlderFailed: loadOlderError,
+                  }}
+                  stored={data.threadExists}
+                  threadId={threadRef.threadId}
+                >
+                  <ChatThreadMessages
+                    activeSkill={tabActiveSkill}
+                    activitySession={activitySession}
+                    followUps={{
+                      analyticsSurface: "inspector-chat",
+                      messageId: lastMessageId,
+                      onSelect: (prompt) => {
+                        editorController.setContent(
+                          composerStoredMarkdown(prompt),
+                        );
+                        detached(
+                          editorController.submit(async (draft) => {
+                            const destination = sendDestinationOf(
+                              CHAT_MEMBER_SEND_ACTION.send,
                             );
-                            return CHAT_SEND_KEPT;
-                          }
-                          return await sendMessage(message.value, destination);
-                        }),
-                        "chat-tab-panel.submit",
-                      );
-                    },
-                    prompts: suggestedPrompts,
-                    threadId: threadRef.threadId,
-                  }}
-                  onAnswerEdited={refreshAnswers}
-                  answerRewriteAvailability={
-                    data.usedAnonymization ? "anonymized" : "available"
-                  }
-                  threadAnonymization={threadAnonymization}
-                  branchSource={{
-                    contextMatterIds: tab.contextMatterIds,
-                    threadRef,
-                  }}
-                  error={error}
-                  hasOlderMessages={olderCursor !== null}
-                  isGenerating={isGenerating}
-                  isLoadingOlder={isLoadingOlder}
-                  loadOlderError={loadOlderError}
-                  messages={messages}
-                  onAskUserEditAndRerun={handleAskUserEditAndRerun}
-                  onAskUserEditingChange={handleAskUserEditingChange}
-                  onLoadOlder={loadOlder}
-                  onAskUserSubmit={handleAskUserSubmit}
-                  onCreateDocumentResolve={handleCreateDocumentResolve}
-                  onOpenCreateDocumentDraft={handleOpenCreateDocumentDraft}
-                  onOpenCreatedDocument={handleOpenCreatedDocument}
-                  onOpenPlaybook={handleOpenPlaybook}
-                  onContinuePausedTurn={handleContinuePausedTurn}
-                  onResend={resendLatestMessage}
-                  onSendWithoutAnonymization={sendWithoutAnonymization}
-                  queue={queue}
-                  streamdownComponents={streamdownComponents}
-                  userMessageEdit={userMessageEdit}
-                  computerWait={computerWait}
-                  turnSentAt={turnSentAt}
-                  workspaceId={tabWorkspaceId}
-                />
+                            composerModels.openDesktopForSend(
+                              destination.intent,
+                            );
+                            const runTarget = await sendGate.ensureAvailable();
+                            if (runTarget === null) {
+                              return CHAT_SEND_KEPT;
+                            }
+                            const message =
+                              await buildChatRequestMessage(draft);
+                            if (message.isErr()) {
+                              notifyUserError(
+                                message.error,
+                                t("chat.sendErrorMessageEmpty"),
+                              );
+                              return CHAT_SEND_KEPT;
+                            }
+                            return await sendMessage(
+                              message.value,
+                              destination,
+                              {
+                                body: { runTarget },
+                              },
+                            );
+                          }),
+                          "chat-tab-panel.submit",
+                        );
+                      },
+                      prompts: suggestedPrompts,
+                      threadId: threadRef.threadId,
+                    }}
+                    onAnswerEdited={refreshAnswers}
+                    answerRewriteAvailability={
+                      data.usedAnonymization ? "anonymized" : "available"
+                    }
+                    threadAnonymization={threadAnonymization}
+                    branchSource={{
+                      contextMatterIds: tab.contextMatterIds,
+                      threadRef,
+                    }}
+                    error={error}
+                    hasOlderMessages={olderCursor !== null}
+                    isGenerating={isGenerating}
+                    isLoadingOlder={isLoadingOlder}
+                    loadOlderError={loadOlderError}
+                    messages={messages}
+                    onAskUserEditAndRerun={handleAskUserEditAndRerun}
+                    onAskUserEditingChange={handleAskUserEditingChange}
+                    onLoadOlder={loadOlder}
+                    onAskUserSubmit={handleAskUserSubmit}
+                    onCreateDocumentResolve={handleCreateDocumentResolve}
+                    onOpenCreateDocumentDraft={handleOpenCreateDocumentDraft}
+                    onOpenCreatedDocument={handleOpenCreatedDocument}
+                    onOpenPlaybook={handleOpenPlaybook}
+                    onContinuePausedTurn={handleContinuePausedTurn}
+                    onResend={resendLatestMessage}
+                    onSendWithoutAnonymization={sendWithoutAnonymization}
+                    queue={queue}
+                    streamdownComponents={streamdownComponents}
+                    userMessageEdit={userMessageEdit}
+                    computerWait={computerWait}
+                    turnSentAt={turnSentAt}
+                    workspaceId={tabWorkspaceId}
+                  />
+                </ThreadCommentsProvider>
               )}
             </ConversationContent>
           </Conversation>
@@ -902,7 +941,7 @@ const LoadedChatTabPanel = ({
               chat. Suggested follow-ups sit under the answer they follow,
               in the transcript, not over it. */}
           <PromptBar
-            sendDisabled={availability !== "available"}
+            sendGate={sendGate}
             anonymized={anonymized}
             attachmentsEnabled
             context={{ activeOrganizationId, threadRef }}
@@ -919,11 +958,11 @@ const LoadedChatTabPanel = ({
               stop();
             }}
             stopping={stopPending}
-            onNewThread={messages.length > 0 ? startNewThread : null}
+            onNewThread={hasSentOrQueuedMessages ? startNewThread : null}
             onSubmit={handleComposerSubmit}
             pendingCount={0}
             queueWhileGenerating
-            reservedCommands={{ hasPersistedThread: hasThreadMessages }}
+            reservedCommands={{ hasSentMessages, hasSentOrQueuedMessages }}
             models={composerModels.models}
             skillChat={{
               contextMatterIds: tab.contextMatterIds,
@@ -947,7 +986,7 @@ const LoadedChatTabPanel = ({
                     onChange={(next) => setChatContext(tab.id, next)}
                   />
                 }
-                onNewThread={messages.length > 0 ? startNewThread : null}
+                onNewThread={hasSentOrQueuedMessages ? startNewThread : null}
                 status="ready"
                 threadRef={threadRef}
               />
@@ -1197,7 +1236,7 @@ const ChatTabPanelShell = ({
       tab={tab}
     >
       <Conversation className="min-h-0 flex-1">
-        <ConversationContent className="gap-3 pb-32">
+        <ConversationContent className="gap-3" {...DOCKED_COMPOSER_CLEARANCE}>
           <ChatEmptyState
             activeSkill={tab.activeSkill}
             onSelectPrompt={noop}

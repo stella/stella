@@ -1,6 +1,12 @@
 import { LIMITS } from "@/api/lib/limits";
 
-const WORK_POOLS = ["heavy-sidecar", "file-scan", "pdf-render"] as const;
+export const WORK_POOLS = [
+  "heavy-sidecar",
+  "file-scan",
+  "pdf-render",
+  "document-mask",
+  "chat-script",
+] as const;
 export type WorkPool = (typeof WORK_POOLS)[number];
 
 export type WorkPoolLimits = {
@@ -42,6 +48,26 @@ export const WORK_POOL_LIMITS = {
     deadlineMs: LIMITS.pdfRenderTimeoutMs + 10_000,
     // The memory a render uses is the worker's, which this process's RSS
     // does not show; the worker's ceiling bounds it instead.
+    memoryCloseAt: Number.POSITIVE_INFINITY,
+  },
+  "document-mask": {
+    slots: LIMITS.workPoolDocumentMaskSlots,
+    // The slot is the bound: one text of any admitted size is searched alone.
+    bytes: LIMITS.extractedContentMaxChars,
+    maxWaiters: LIMITS.workPoolDocumentMaskMaxWaiters,
+    maxWaitMs: LIMITS.workPoolDocumentMaskMaxWaitMs,
+    // The worker's own timeout stops it first.
+    deadlineMs: LIMITS.documentMaskSearchTimeoutMs + 5000,
+    memoryCloseAt: 0.6,
+  },
+  "chat-script": {
+    slots: LIMITS.workPoolChatScriptSlots,
+    // Scripts declare no bytes; the slot is the bound.
+    bytes: 0,
+    maxWaiters: LIMITS.workPoolChatScriptMaxWaiters,
+    maxWaitMs: LIMITS.workPoolChatScriptMaxWaitMs,
+    deadlineMs: LIMITS.workPoolChatScriptDeadlineMs,
+    // The memory is the script process's, bounded by its own ceiling.
     memoryCloseAt: Number.POSITIVE_INFINITY,
   },
 } as const satisfies Record<WorkPool, WorkPoolLimits>;

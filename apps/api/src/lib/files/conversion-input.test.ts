@@ -927,6 +927,7 @@ describe("document conversion input", () => {
   });
 
   test("keeps qualified XML names centralized", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the names the checker knows; one written elsewhere would escape its map, whatever document a test tries
     const source = await Bun.file(
       new URL("conversion-input.ts", import.meta.url),
     ).text();

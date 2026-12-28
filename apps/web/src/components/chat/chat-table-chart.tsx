@@ -1,8 +1,8 @@
 import { useContext, useState } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { StreamdownContext } from "streamdown";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
@@ -17,6 +17,7 @@ import {
   type TableChartRequest,
   type TableChartResponse,
   tableChartResponseSchema,
+  type TableChartTable,
 } from "@stll/api-contract/table-chart";
 import { sha256Hex } from "@stll/sha256/browser";
 import {
@@ -48,17 +49,19 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { classifyAPIFailureNotice } from "@/lib/errors/user-safe";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type ChatTableChartProps = MarkdownTableProps & {
   cacheScope: readonly [organizationId: string, userId: string];
-  requestPlan?: (table: TableChartRequest) => Promise<TableChartResponse>;
+  threadId: string;
+  requestPlan?: (request: TableChartRequest) => Promise<TableChartResponse>;
 };
 
-const requestTableChart = async (table: TableChartRequest) =>
+const requestTableChart = async (request: TableChartRequest) =>
   v.parse(
     tableChartResponseSchema,
-    unwrapApiResponse(await api.chat["table-chart"].post(table)),
+    unwrapApiResponse(await api.chat["table-chart"].post(request)),
   );
 
 /**
@@ -68,6 +71,7 @@ const requestTableChart = async (table: TableChartRequest) =>
 export const ChatTableChart = ({
   node,
   cacheScope,
+  threadId,
   requestPlan = requestTableChart,
   ...props
 }: ChatTableChartProps) => {
@@ -80,6 +84,7 @@ export const ChatTableChart = ({
       node={node}
       requestPlan={requestPlan}
       table={chartable}
+      threadId={threadId}
       {...props}
     />
   );
@@ -87,13 +92,14 @@ export const ChatTableChart = ({
 
 type ChartableAnswerTableProps = Omit<ChatTableChartProps, "requestPlan"> & {
   requestPlan: NonNullable<ChatTableChartProps["requestPlan"]>;
-  table: TableChartRequest | null;
+  table: TableChartTable | null;
 };
 
 type Presentation =
   | { status: "table" }
   | { status: "loading" }
   | { status: "unavailable" }
+  | { status: "refused"; message: string }
   | { status: "chart"; plan: TableChartPlan; ranOn: AIRanOnAcrossCalls };
 
 type TableChartKind = TableChartPlan["kind"];
@@ -114,6 +120,7 @@ const ChartableAnswerTable = ({
   cacheScope,
   requestPlan,
   table,
+  threadId,
   ...props
 }: ChartableAnswerTableProps) => {
   const t = useTranslations();
@@ -124,7 +131,7 @@ const ChartableAnswerTable = ({
   const idBase = useAnswerTableIdBase(props.node);
   // A presentation belongs to the content it was chosen for: a streamed
   // change starts over from the table instead of applying an old plan.
-  const contentKey = JSON.stringify([cacheScope, table]);
+  const contentKey = JSON.stringify([cacheScope, threadId, table]);
   const [chosen, setChosen] = useState<{
     contentKey: string;
     presentation: Presentation;
@@ -152,13 +159,20 @@ const ChartableAnswerTable = ({
           : current,
       );
     const result = await Result.tryPromise(async () => {
-      const hash = await sha256Hex(JSON.stringify(table));
+      const request: TableChartRequest = { threadId, ...table };
+      const hash = await sha256Hex(JSON.stringify(request));
       // The loader is bound to the complete source whose digest owns the cache entry.
-      const loadPlan = async () => await requestPlan(table);
+      const loadPlan = async () => await requestPlan(request);
       return await queryClient.query(
         resourceQueryOptions(
           {
-            queryKey: ["table-chart", cacheScope[0], cacheScope[1], hash],
+            queryKey: [
+              "table-chart",
+              cacheScope[0],
+              cacheScope[1],
+              threadId,
+              hash,
+            ],
             queryFn: loadPlan,
             staleTime: Infinity,
             gcTime: Infinity,
@@ -169,12 +183,35 @@ const ChartableAnswerTable = ({
       );
     });
     if (Result.isError(result)) {
-      getAnalytics().captureError(result.error, {
-        fingerprintKey: "ChartableTable:showChart",
-        scope: { type: "handler", handlerId: "chat.table-chart.show-chart" },
-      });
-      settle({ status: "unavailable" });
-      return;
+      const failure = classifyAPIFailureNotice(result.error);
+      switch (failure.type) {
+        case "expected_refusal":
+          settle({ status: "refused", message: failure.message });
+          return;
+        case "reported_failure":
+          getAnalytics().captureError(result.error, {
+            fingerprintKey: "ChartableTable:showChart",
+            scope: {
+              type: "handler",
+              handlerId: "chat.table-chart.show-chart",
+            },
+          });
+          settle({ status: "refused", message: failure.message });
+          return;
+        case "unexpected":
+          getAnalytics().captureError(result.error, {
+            fingerprintKey: "ChartableTable:showChart",
+            scope: {
+              type: "handler",
+              handlerId: "chat.table-chart.show-chart",
+            },
+          });
+          settle({ status: "unavailable" });
+          return;
+        default:
+          failure satisfies never;
+          panic(`Unhandled table chart failure notice: ${String(failure)}`);
+      }
     }
     const response = result.value;
     switch (response.status) {
@@ -218,6 +255,33 @@ const ChartableAnswerTable = ({
   const axis = chart?.columns.find(
     ({ role }) => role === "x" || role === "label",
   );
+  let notice: ReactNode = null;
+  switch (presentation.status) {
+    case "unavailable":
+      notice = (
+        <p
+          className="text-muted-foreground border-b px-3 py-2 text-sm"
+          role="status"
+        >
+          {t("chat.tableChart.unavailable")}
+        </p>
+      );
+      break;
+    case "refused":
+      notice = (
+        <p className="text-destructive border-b px-3 py-2 text-sm" role="alert">
+          {presentation.message}
+        </p>
+      );
+      break;
+    case "table":
+    case "loading":
+    case "chart":
+      break;
+    default:
+      presentation satisfies never;
+      panic(`Unhandled table chart presentation: ${String(presentation)}`);
+  }
 
   return (
     <AnswerTable
@@ -270,16 +334,7 @@ const ChartableAnswerTable = ({
           )}
         </>
       }
-      notice={
-        presentation.status === "unavailable" ? (
-          <p
-            className="text-muted-foreground border-b px-3 py-2 text-sm"
-            role="status"
-          >
-            {t("chat.tableChart.unavailable")}
-          </p>
-        ) : null
-      }
+      notice={notice}
       view={
         chart ? (
           <div className="p-3">

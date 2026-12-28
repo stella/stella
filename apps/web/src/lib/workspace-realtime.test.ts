@@ -318,10 +318,6 @@ describe("workspace realtime policy", () => {
     ).toEqual([
       {
         type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
-        queryKey: ["flow-runs", WORKSPACE_ID],
-      },
-      {
-        type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
         queryKey: ["workspaces", WORKSPACE_ID, "workflow"],
       },
       {
@@ -411,12 +407,13 @@ describe("workspace realtime policy", () => {
 
   test("makes non-invalidation event behavior explicit", () => {
     const event = parseEvent({
-      type: REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE,
+      type: REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW,
       data: {
-        runId: "run-1",
-        status: "running",
-        currentStepIndex: 0,
-        steps: [],
+        entityId: "entity-1",
+        entityVersionId: "version-1",
+        propertyId: "property-1",
+        answer: null,
+        status: "streaming",
       },
     });
 
@@ -471,10 +468,7 @@ describe("matter refresh after a reconnect", () => {
         },
       ],
     );
-    for (const missed of [
-      ...missedEvents,
-      { type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED },
-    ]) {
+    for (const missed of missedEvents) {
       const event = parseEvent(missed);
       expect([missed, event]).not.toEqual([missed, null]);
       if (!event) {
@@ -509,6 +503,8 @@ describe("matter query ownership", () => {
     const organizationWide = [
       workspacesKeys.list("organization-1"),
       contactsQueryRoot(),
+      // A list across matters, filtered to these two.
+      ["search", { workspaceIds: [matter, otherMatter] }],
     ];
     for (const queryKey of [
       ...keysOf(matter),

@@ -5,10 +5,12 @@ import type {
   AuditPerformerFilter,
   AuditResourceType,
 } from "@stll/api-contract/audit-log";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import type { SafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type AuditLogsPageKey = {
   workspaceId?: SafeId<"workspace"> | undefined;
@@ -112,17 +114,28 @@ export const fetchAuditLogs = async (
 };
 
 export const auditLogOptions = ({ viewer, key }: AuditLogOptionsInput) =>
-  queryOptions({
-    queryKey: auditLogKeys.filtered(viewer, key),
-    queryFn: async ({ signal }) => await fetchAuditLogs(key, signal),
-    placeholderData: (previous, query) => {
-      if (query === undefined) {
-        return undefined;
-      }
-      const [, userId, organizationId] = query.queryKey;
-      return userId === viewer.userId &&
-        organizationId === viewer.organizationId
-        ? previous
-        : undefined;
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: auditLogKeys.filtered(viewer, key),
+      queryFn: async ({ signal }) => await fetchAuditLogs(key, signal),
+      placeholderData: (previous, query) => {
+        if (query === undefined) {
+          return undefined;
+        }
+        const [, userId, organizationId] = query.queryKey;
+        return userId === viewer.userId &&
+          organizationId === viewer.organizationId
+          ? previous
+          : undefined;
+      },
+    }),
+    {
+      // The log names the matters and people its entries are about.
+      resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.USER],
+      scope: {
+        type: "organization",
+        organizationId: viewer.organizationId,
+        userId: viewer.userId,
+      },
     },
-  });
+  );

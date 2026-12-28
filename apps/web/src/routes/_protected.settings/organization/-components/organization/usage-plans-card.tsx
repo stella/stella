@@ -172,6 +172,7 @@ function PolicyRow({
       });
       return unwrapApiResponse(response);
     },
+    meta: { showsAhead: [] },
     onMutate: () => setPending(true),
     onSuccess: ({ url }) => {
       window.location.href = url;

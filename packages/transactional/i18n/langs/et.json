@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Vaata sisselogitud seadmeid",
-    "actionNote": "Nupp avab selle sisselogimise juures Seaded › Turvalisus.",
+    "actionNote": "Nupp avab selle sisselogimise juures Seaded › Sisselogimine.",
     "body": "Teie kontole logiti just sisse uuest seadmest või uuest asukohast.",
     "device": "Seade",
     "deviceName": {
@@ -50,21 +50,21 @@
     "announcement": "Teadaanne",
     "assignedBy": "Määraja",
     "chat": "Vestlus",
+    "commentBy": "Kommenteerija",
     "item": "Üksus",
     "matter": "Toimik",
     "mentionedBy": "Mainija",
     "report": "Aruanne",
-    "task": "Ülesanne",
-    "workflow": "Töövoog"
+    "sharedBy": "Jagaja",
+    "task": "Ülesanne"
   },
   "notificationEmail": {
     "action": "Ava rakenduses stella",
     "detailsNotice": "Teie organisatsioon lisab teavitusmeilidesse üksikasjad. Administraator saab need organisatsiooni seadetes välja lülitada.",
     "line": {
       "announcement": "Ava stella, et seda lugeda.",
-      "flowRunAwaitingApproval": "Ava stella, et samm üle vaadata ja kinnitada.",
-      "flowRunCompleted": "Ava stella, et tulemust näha.",
-      "flowRunFailed": "Ava stella, et näha, mis valesti läks.",
+      "chatShared": "Ava stella, et vestlust lugeda.",
+      "inboxItem": "Ava stella, et üksikasju näha.",
       "localRunLimitReset": "Ava stella, et vestlust jätkata.",
       "mention": "Ava stella, et kommentaari lugeda.",
       "taskAssigned": "Ava stella, et ülesannet näha."
@@ -92,11 +92,15 @@
   },
   "pushAlert": {
     "announcement": "Teie organisatsioon avaldas teadaande",
-    "flowRunAwaitingApproval": "Töövoog ootab teie kinnitust",
-    "flowRunCompleted": "Töövoog on lõpetatud",
-    "flowRunFailed": "Töövoog ebaõnnestus",
+    "chatComment": "Vestlusesse lisati uus kommentaar",
+    "chatShared": "Teiega jagati vestlust",
+    "comment": "Ülesandele lisati uus kommentaar",
+    "inboxItemPassedOn": "Teile anti üksus edasi",
     "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
     "mention": "Teid mainiti kommentaaris",
+    "requestAccepted": "Teie taotlus võeti vastu",
+    "requestDeclined": "Teie taotlus lükati tagasi",
+    "requestReopened": "Teie taotlus on uuesti avatud",
     "taskAssigned": "Teile määrati ülesanne"
   },
   "reportExportStatus": {
@@ -113,7 +117,7 @@
   },
   "securityAlert": {
     "action": "Vaata turvaseadeid",
-    "actionNote": "Nupp avab Seaded › Turvalisus.",
+    "actionNote": "Nupp avab Seaded › Sisselogimine.",
     "guidance": "Kui tegite selle muudatuse ise, ei pea te midagi tegema. Kui mitte, avage stella ja vaadake kohe oma turvaseaded üle.",
     "organizationRoleElevated": {
       "body": "Teie roll organisatsioonis {organizationName} muudeti rolliks {role, select, owner {omanik} other {administraator}}.",

@@ -1,6 +1,10 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
-import { LIBRARY_EDITION_NOT_FOUND_CODE } from "@stll/api-contract/library";
+import {
+  LIBRARY_EDITION_BEING_READ_CODE,
+  LIBRARY_EDITION_NOT_FOUND_CODE,
+  LIBRARY_EDITION_WITHOUT_TEXT_CODE,
+} from "@stll/api-contract/library";
 
 import {
   libraryEditionParamsSchema,
@@ -43,33 +47,51 @@ const searchLibraryEdition = createSafeRootHandler(
       ),
     );
 
-    if (result.type === "not_found") {
-      return Result.err(
-        new HandlerError({
-          status: 404,
-          code: LIBRARY_EDITION_NOT_FOUND_CODE,
-          message: "Library edition not found",
-        }),
-      );
+    switch (result.type) {
+      case "not_found":
+        return Result.err(
+          new HandlerError({
+            status: 404,
+            code: LIBRARY_EDITION_NOT_FOUND_CODE,
+            message: "Library edition not found",
+          }),
+        );
+      case "being_read":
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            code: LIBRARY_EDITION_BEING_READ_CODE,
+            message:
+              "This edition is being read, so its text cannot be searched yet. Try again when it is done.",
+          }),
+        );
+      case "without_text":
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            code: LIBRARY_EDITION_WITHOUT_TEXT_CODE,
+            message:
+              "This edition has no text to search, and it is not being read. Read its files again, or import the book again.",
+          }),
+        );
+      case "searched":
+        return Result.ok({
+          items: result.items.map(
+            ({ sectionId, sectionIndex, slug, title, snippet, rank }) => ({
+              sectionId,
+              sectionIndex,
+              slug,
+              title,
+              snippet,
+              rank,
+            }),
+          ),
+          truncated: result.truncated,
+        });
+      default:
+        result satisfies never;
+        return panic("Unhandled library search result");
     }
-
-    return Result.ok(
-      result.type === "not_ready"
-        ? { items: [] }
-        : {
-            items: result.items.map(
-              ({ sectionId, sectionIndex, slug, title, snippet, rank }) => ({
-                sectionId,
-                sectionIndex,
-                slug,
-                title,
-                snippet,
-                rank,
-              }),
-            ),
-            truncated: result.truncated,
-          },
-    );
   },
 );
 

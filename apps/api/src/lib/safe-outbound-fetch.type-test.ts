@@ -1,5 +1,6 @@
 import * as outbound from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { validateOutboundFetchTarget } from "@/api/lib/safe-outbound-fetch";
 
 type RequestExport = {
   [Name in keyof typeof outbound]: (typeof outbound)[Name] extends (
@@ -66,3 +67,7 @@ export const requireHeadersStreamPermit = async () => {
     headersOptions,
   );
 };
+
+export const requireNamedUrlLength = async () =>
+  // @ts-expect-error The owner sets the limits; a caller names one of them.
+  await validateOutboundFetchTarget(options.url, { urlLength: 4096 });

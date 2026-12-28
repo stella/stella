@@ -1,30 +1,35 @@
 import { useState } from "react";
 
 import { useMutation } from "@tanstack/react-query";
+import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DialogFormState } from "@stll/ui/dialog";
 import { Input } from "@stll/ui/input";
-import { InputOTP, InputOTPSlot } from "@stll/ui/input-otp";
-import { cn } from "@stll/ui/utils";
 
+import { CodeEntry, VerifyButton } from "@/components/auth/code-entry";
 import { AUTHENTICATOR_CODE_LENGTH } from "@/components/auth/code-length.logic";
-import {
-  AuthCodeSlots,
-  AuthCodeVerification,
-} from "@/components/auth/code-verification-face.pending";
+import { CODE_STEP_LINE_ID } from "@/components/auth/code-verification-face.pending";
+import { SignInMessage } from "@/components/auth/sign-in-panel-face.pending";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
-import { usePulse } from "@/hooks/use-pulse";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { authClient, HTTP_TOO_MANY_REQUESTS } from "@/lib/auth-client";
+import { authClient } from "@/lib/auth-client";
+import { detached } from "@/lib/detached";
+import { HTTP_TOO_MANY_REQUESTS } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { transformUnknownError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
-import { TwoFactorRouteShell } from "./-two-factor.pending";
+import { signInAgainTarget } from "./-two-factor.logic";
+import { TwoFactorShell } from "./-two-factor.pending";
+
+const routeApi = getRouteApi("/auth/two-factor");
+
+/** The first step's proof ran out, so no code can finish this sign-in. */
+const SIGN_IN_EXPIRED_CODE = "INVALID_TWO_FACTOR_COOKIE";
 
 type TwoFactorMode = "totp" | "backupCode";
 
@@ -35,7 +40,17 @@ export function TwoFactorPage() {
   const [mode, setMode] = useState<TwoFactorMode>("totp");
   const [totp, setTotp] = useState("");
   const [backupCode, setBackupCode] = useState("");
-  const { isPulsing: isTotpPulsing, pulse: pulseTotp } = usePulse(600);
+  const [expired, setExpired] = useState(false);
+  const navigate = useNavigate();
+  const { linkProvider, redirectTo } = routeApi.useSearch({
+    select: (search) => ({
+      linkProvider: search.linkProvider,
+      redirectTo: search.redirectTo,
+    }),
+  });
+  const request = useLocation({
+    select: ({ hash, searchStr }) => ({ hash, searchStr }),
+  });
 
   const verifyTwoFactor = useMutation({
     mutationFn: async (input: { code: string; mode: TwoFactorMode }) => {
@@ -55,7 +70,9 @@ export function TwoFactorPage() {
         } else {
           setBackupCode("");
         }
-        if (error.status !== HTTP_TOO_MANY_REQUESTS) {
+        if (error.code === SIGN_IN_EXPIRED_CODE) {
+          setExpired(true);
+        } else if (error.status !== HTTP_TOO_MANY_REQUESTS) {
           let message = t("errors.actionFailed");
           if (error.code === "INVALID_CODE") {
             message = t("auth.twoFactor.invalidCode");
@@ -93,85 +110,32 @@ export function TwoFactorPage() {
     setBackupCode("");
   };
 
-  const isTotpComplete = totp.length === AUTHENTICATOR_CODE_LENGTH;
-  const verification =
-    mode === "totp" ? (
-      <AuthCodeVerification
-        input={
-          <InputOTP
-            aria-label={t("common.enterVerificationCode")}
-            autoFocus
-            containerClassName={cn(
-              "rounded-md",
-              isTotpPulsing && "ring-primary ring-2",
-            )}
-            maxLength={AUTHENTICATOR_CODE_LENGTH}
-            onChange={setTotp}
-            onComplete={(code: string) => {
-              setTotp(code);
-              verifyTwoFactor.mutate({ code, mode: "totp" });
-            }}
-            value={totp}
-          >
-            <AuthCodeSlots
-              length={AUTHENTICATOR_CODE_LENGTH}
-              Slot={InputOTPSlot}
-            />
-          </InputOTP>
-        }
-        verify={
-          <Button
-            aria-disabled={!isTotpComplete || undefined}
-            className={cn(!isTotpComplete && "cursor-not-allowed opacity-64")}
-            disabled={verifyTwoFactor.isPending}
-            disabledReason={t("common.verifying")}
-            loading={verifyTwoFactor.isPending}
-            onClick={() => {
-              if (!isTotpComplete) {
-                pulseTotp();
-                return;
-              }
-              verifyTwoFactor.mutate({ code: totp, mode: "totp" });
-            }}
-          >
-            {t("common.verify")}
+  const signInAgain = () =>
+    detached(
+      navigate(signInAgainTarget({ ...request, linkProvider, redirectTo })),
+      "two-factor.sign-in-again",
+    );
+
+  if (expired) {
+    return (
+      <SignInMessage
+        role="alert"
+        actions={
+          <Button onClick={signInAgain} size="lg">
+            {t("session.signIn")}
           </Button>
         }
+        line={t("auth.twoFactor.expiredDescription")}
+        title={t("auth.twoFactor.expired")}
       />
-    ) : (
-      <div className="mx-auto flex w-full max-w-xs flex-col gap-2">
-        <Input
-          aria-label={t("auth.twoFactor.backupCodePlaceholder")}
-          autoFocus
-          className="text-center tracking-widest"
-          dir="ltr"
-          onChange={(event) => setBackupCode(event.target.value.trim())}
-          placeholder={t("auth.twoFactor.backupCodePlaceholder")}
-          value={backupCode}
-        />
-        <Button
-          aria-disabled={backupCode.length === 0 || undefined}
-          className={cn(
-            "w-full",
-            backupCode.length === 0 && "cursor-not-allowed opacity-64",
-          )}
-          disabled={verifyTwoFactor.isPending}
-          disabledReason={t("common.verifying")}
-          loading={verifyTwoFactor.isPending}
-          onClick={() => {
-            if (backupCode.length === 0) {
-              return;
-            }
-            verifyTwoFactor.mutate({
-              code: backupCode,
-              mode: "backupCode",
-            });
-          }}
-        >
-          {t("common.verify")}
-        </Button>
-      </div>
     );
+  }
+
+  const verifying = {
+    disabled: verifyTwoFactor.isPending,
+    disabledReason: t("common.verifying"),
+  };
+  const withApp = mode === "totp";
 
   return (
     <>
@@ -183,29 +147,72 @@ export function TwoFactorPage() {
           setMode("totp");
         }}
       />
-      <TwoFactorRouteShell
+      <TwoFactorShell
+        address={
+          <Button {...verifying} onClick={signInAgain} variant="ghost">
+            {t("auth.useDifferentEmail")}
+          </Button>
+        }
         alternate={
           <Button
-            disabled={verifyTwoFactor.isPending}
-            disabledReason={t("common.verifying")}
-            onClick={() =>
-              handleSwitchMode(mode === "totp" ? "backupCode" : "totp")
-            }
-            size="sm"
-            variant="link"
+            {...verifying}
+            onClick={() => handleSwitchMode(withApp ? "backupCode" : "totp")}
+            variant="ghost"
           >
-            {mode === "totp"
+            {withApp
               ? t("auth.twoFactor.useBackupCode")
               : t("auth.twoFactor.useAuthenticatorApp")}
           </Button>
         }
-        description={
-          mode === "totp"
+        entry={
+          withApp ? (
+            <CodeEntry
+              length={AUTHENTICATOR_CODE_LENGTH}
+              onChange={setTotp}
+              onSubmit={(code) =>
+                verifyTwoFactor.mutate({ code, mode: "totp" })
+              }
+              pending={verifyTwoFactor.isPending}
+              value={totp}
+            />
+          ) : (
+            <>
+              <Input
+                aria-describedby={CODE_STEP_LINE_ID}
+                aria-label={t("auth.twoFactor.backupCodeTitle")}
+                autoFocus
+                dir="ltr"
+                onChange={(event) => setBackupCode(event.target.value.trim())}
+                size="lg"
+                value={backupCode}
+              />
+              <VerifyButton
+                missing={
+                  backupCode === ""
+                    ? t("auth.twoFactor.enterBackupCode")
+                    : undefined
+                }
+                onClick={() =>
+                  verifyTwoFactor.mutate({
+                    code: backupCode,
+                    mode: "backupCode",
+                  })
+                }
+                pending={verifyTwoFactor.isPending}
+              />
+            </>
+          )
+        }
+        line={
+          withApp
             ? t("auth.twoFactor.enterAuthenticatorCode")
             : t("auth.twoFactor.enterBackupCode")
         }
-        title={t("auth.twoFactor.title")}
-        verification={verification}
+        title={
+          withApp
+            ? t("settings.account.enterOtp")
+            : t("auth.twoFactor.backupCodeTitle")
+        }
       />
     </>
   );

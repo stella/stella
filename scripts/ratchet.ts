@@ -49,6 +49,7 @@ import { MCP_CONNECT_WEIGHT_DIRECTORY } from "../packages/scripts/src/generated-
 import {
   listCommitBlobs,
   readBlobs,
+  readRevisionFiles,
 } from "../packages/scripts/src/git-objects";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
@@ -124,6 +125,7 @@ import {
   isExcludedSkipSource,
   UNSIGNALLED_SKIP_SOURCE_GLOBS,
 } from "./unsignalled-skip";
+import { countWaitsInsideAct } from "./waits-inside-act";
 
 const SCRIPTS_DIR = import.meta.dir;
 const REPO_ROOT = path.resolve(SCRIPTS_DIR, "..");
@@ -159,10 +161,15 @@ const isExcludedFromResultConventionMetrics = (file: string): boolean =>
 // Every metric scans the same checkout, so each distinct glob is walked once
 // and each file is read once, however many metrics select it.
 
+// A disk scan skips hidden entries; `Bun.Glob.match` does not.
+const HIDDEN_PATH = /(?:^|\/)\./u;
+
 type SourceTree = {
   readonly root: string;
   readonly role: MeasurementRole;
   readonly trackedFiles?: ReadonlySet<string> | undefined;
+  /** The only files of the tree: globs match these and never walk the disk. */
+  readonly onlyFiles?: readonly string[] | undefined;
   readonly globs: Map<string, readonly string[]>;
   readonly contents: Map<string, string>;
 };
@@ -183,9 +190,16 @@ const globFiles = (tree: SourceTree, glob: string): readonly string[] => {
   if (cached !== undefined) {
     return cached;
   }
-  const files = [...new Bun.Glob(glob).scanSync(tree.root)].filter(
-    (rel) => tree.trackedFiles === undefined || tree.trackedFiles.has(rel),
-  );
+  const matcher = new Bun.Glob(glob);
+  const files =
+    tree.onlyFiles === undefined
+      ? [...matcher.scanSync(tree.root)].filter(
+          (rel) =>
+            tree.trackedFiles === undefined || tree.trackedFiles.has(rel),
+        )
+      : tree.onlyFiles.filter(
+          (rel) => !HIDDEN_PATH.test(rel) && matcher.match(rel),
+        );
   tree.globs.set(glob, files);
   return files;
 };
@@ -3155,33 +3169,45 @@ const LOCAL_RUN_BACKLOG_REL =
 const CLOUD_ONLY_MARKER = "CLOUD_ONLY_CHAT_TOOL";
 const CLOUD_ONLY_CHAT_TOOL = "cloud_only";
 
-const withoutTypeAssertion = (node: Node | null | undefined) =>
+const withoutTypeAssertion = (
+  node: Node | null | undefined,
+): Node | null | undefined =>
   node?.type === "TSAsExpression" || node?.type === "TSSatisfiesExpression"
-    ? node.expression
+    ? withoutTypeAssertion(node.expression)
     : node;
+
+/** What a module's top level declares as `name`, exported or not. */
+const declaredValueOf = (
+  { program }: ReturnType<typeof parseSyntax>,
+  name: string,
+) =>
+  withoutTypeAssertion(
+    program.body
+      .flatMap((statement) => {
+        const declaration =
+          statement.type === "ExportNamedDeclaration"
+            ? statement.declaration
+            : statement;
+        return declaration?.type === "VariableDeclaration"
+          ? declaration.declarations
+          : [];
+      })
+      .find(({ id }) => isIdentifierNamed(id, name))?.init,
+  );
 
 // The backlog names a source text declares. Anything but literal entries
 // fails: a list this cannot read must not pass for an empty one.
-const localRunBacklogNames = (content: string): readonly string[] => {
-  const { program } = parseSyntax({
+const localRunBacklogNames = (
+  content: string,
+  role: MeasurementRole,
+): readonly string[] => {
+  const parsed = parseSyntax({
     fileName: LOCAL_RUN_BACKLOG_REL,
     text: content,
   });
-  const declarators = program.body.flatMap((statement) => {
-    const declaration =
-      statement.type === "ExportNamedDeclaration"
-        ? statement.declaration
-        : statement;
-    return declaration?.type === "VariableDeclaration"
-      ? declaration.declarations
-      : [];
-  });
   const unreadable = (name: string): never =>
     panic(`${LOCAL_RUN_BACKLOG_REL}: ${name} is not a list of literal entries`);
-  const listed = (name: string) =>
-    withoutTypeAssertion(
-      declarators.find(({ id }) => isIdentifierNamed(id, name))?.init,
-    );
+  const listed = (name: string) => declaredValueOf(parsed, name);
   const strings = (name: string): readonly string[] => {
     const list = listed(name);
     return list?.type === "ArrayExpression"
@@ -3192,12 +3218,39 @@ const localRunBacklogNames = (content: string): readonly string[] => {
         )
       : unreadable(name);
   };
+  // A kind that runs by its own path keeps its backlog name, so moving one
+  // there lowers nothing: only the owner's completion takes a name away.
+  const ownPathKinds = (): readonly string[] => {
+    const list = listed("OWN_PATH_KINDS");
+    if (list === undefined && role === "base") {
+      return [];
+    }
+    return list?.type === "ArrayExpression"
+      ? list.elements.map((element) => {
+          const kind =
+            element?.type === "ObjectExpression"
+              ? element.properties.find(
+                  (property) =>
+                    property.type === "Property" &&
+                    propertyNameText(property) === "kind",
+                )
+              : undefined;
+          return (
+            (kind?.type === "Property"
+              ? stringLiteralValue(kind.value)
+              : null) ?? unreadable("OWN_PATH_KINDS")
+          );
+        })
+      : unreadable("OWN_PATH_KINDS");
+  };
   const tools = listed("HAND_WRITTEN_CHAT_TOOLS");
   if (tools?.type !== "ObjectExpression") {
     return unreadable("HAND_WRITTEN_CHAT_TOOLS");
   }
   return [
-    ...strings("NOT_YET_OWNED_KINDS").map((kind) => `kind:${kind}`),
+    ...[...strings("NOT_YET_OWNED_KINDS"), ...ownPathKinds()].map(
+      (kind) => `kind:${kind}`,
+    ),
     ...strings("CLOUD_ONLY_DECISIONS").map((id) => `decision:${id}`),
     ...tools.properties.flatMap((property) => {
       const tool =
@@ -3231,9 +3284,48 @@ const countLocalRunBacklog: RepoCounter = (tree) => {
     present
       ? readSource(tree, LOCAL_RUN_BACKLOG_REL)
       : readFileSync(path.join(REPO_ROOT, LOCAL_RUN_BACKLOG_REL), "utf-8"),
+    tree.role,
   );
   const files = Object.fromEntries(
     names.map((name) => [`${LOCAL_RUN_BACKLOG_REL}#${name}`, 1]),
+  );
+  return { count: Object.keys(files).length, files };
+};
+
+const CHAT_PAGE_ACTION_GAPS_REL =
+  "apps/api/src/tests/helpers/chat-page-action-gaps.ts";
+
+const countChatPageActionGaps: RepoCounter = (tree) => {
+  const present =
+    existsSync(path.join(tree.root, CHAT_PAGE_ACTION_GAPS_REL)) &&
+    tree.trackedFiles?.has(CHAT_PAGE_ACTION_GAPS_REL) !== false;
+  if (!present && tree.role === "head") {
+    return panic(`${CHAT_PAGE_ACTION_GAPS_REL} is missing`);
+  }
+  // A base older than the file has every gap this checkout lists.
+  const list = declaredValueOf(
+    parseSyntax({
+      fileName: CHAT_PAGE_ACTION_GAPS_REL,
+      text: present
+        ? readSource(tree, CHAT_PAGE_ACTION_GAPS_REL)
+        : readFileSync(
+            path.join(REPO_ROOT, CHAT_PAGE_ACTION_GAPS_REL),
+            "utf-8",
+          ),
+    }),
+    "CHAT_PAGE_ACTION_GAPS",
+  );
+  if (list?.type !== "ArrayExpression") {
+    return panic(`${CHAT_PAGE_ACTION_GAPS_REL} holds no list`);
+  }
+  const files = Object.fromEntries(
+    list.elements.map((element) => [
+      `${CHAT_PAGE_ACTION_GAPS_REL}#${
+        (element === null ? null : stringLiteralValue(element)) ??
+        panic(`${CHAT_PAGE_ACTION_GAPS_REL} is not a list of literal entries`)
+      }`,
+      1,
+    ]),
   );
   return { count: Object.keys(files).length, files };
 };
@@ -3801,7 +3893,9 @@ const countLockfilePackageEntries: RepoCounter = (context) => {
 // below the floor on purpose — short repeated shapes are idiom, not debt.
 
 const CLONE_WINDOW_TOKENS = 60;
-const CLONE_FILES_PER_COLLECTION = 64;
+// Collecting every 256 files instead of 64 cut mean indexing time across
+// both trees from 30.7 s to 18.6 s with a 33 MiB increase in peak RSS.
+const CLONE_FILES_PER_COLLECTION = 256;
 const CLONE_MIN_DISTINCT_TOKENS = CLONE_WINDOW_TOKENS / 4;
 // Past this size a file is vendored, packed, or a data blob: tokenising it
 // costs more than the copies it could reveal.
@@ -4199,6 +4293,15 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     perFile: true,
     growth: "shrink-only",
     count: countLocalRunBacklog,
+  },
+  {
+    scope: "repo",
+    id: "chat-page-action-gaps",
+    description:
+      "chat page actions no test drives through the web client against the server (apps/api/src/tests/helpers/chat-page-action-gaps.ts), each name shrink-only; give a new action a command in live-reload-parity-suite.ts",
+    perFile: true,
+    growth: "shrink-only",
+    count: countChatPageActionGaps,
   },
   {
     scope: "file",
@@ -4675,6 +4778,22 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     growth: "shrink-only",
     count: ((content, { file }) =>
       countUnboundedScalingAssertions(content, file)) satisfies FileCounter,
+  },
+  {
+    scope: "file",
+    id: "waits-inside-act",
+    description:
+      "Testing Library waits (`waitFor`, `waitForElementToBeRemoved`, `findBy*`) inside a React `act()` scope: React logs a warning for every update the wait is waiting for, which buries the failing test. Close the `act()` first, then wait: `const button = await view.findByRole(...); await act(async () => fireEvent.click(button)); await waitFor(...)`; each file's count can only shrink",
+    include: [
+      "apps/desktop/src/**/*.test.{ts,tsx}",
+      "apps/web/src/**/*.test.{ts,tsx}",
+      "packages/*/src/**/*.test.{ts,tsx}",
+    ],
+    exclude: isExcludedTestInclusiveSource,
+    perFile: true,
+    growth: "shrink-only",
+    count: ((content, { file }) =>
+      countWaitsInsideAct(content, file)) satisfies FileCounter,
   },
   {
     scope: "file",
@@ -5378,9 +5497,6 @@ const scanMergeBase = ({ ref, previous }: ScanMergeBaseOptions): Baseline =>
       }).snapshot,
   );
 
-// A disk scan skips hidden entries; `Bun.Glob.match` does not.
-const HIDDEN_PATH = /(?:^|\/)\./u;
-
 // The affected lint planner shares the ratchet's exact debt measurement;
 // no committed allowlist can exempt a newly introduced violation. Its metrics
 // count each file alone, so it reads just the files they select from Git's
@@ -5787,14 +5903,18 @@ type CheckAllowancesOptions = {
   base: string;
   head: string;
   diffs: readonly MetricDiff[];
+  /** The metrics `diffs` holds, in its order. */
+  metrics?: readonly RatchetMetric[];
 };
 
 const checkAllowances = ({
   base,
   head,
   diffs,
+  metrics = RATCHET_METRICS,
 }: CheckAllowancesOptions): string[] => {
   const errors: string[] = [];
+  const measured = new Set(metrics.map(({ id }) => id));
   const filesAt = (ref: string) =>
     readGit([
       "ls-tree",
@@ -5819,6 +5939,9 @@ const checkAllowances = ({
       continue;
     }
     const { allowance } = parsed;
+    if (!measured.has(allowance.metric)) {
+      continue;
+    }
     const key = allowanceKey({
       metric: allowance.metric,
       file: allowance.file,
@@ -5833,8 +5956,7 @@ const checkAllowances = ({
   }
 
   for (const [index, diff] of diffs.entries()) {
-    const metric =
-      RATCHET_METRICS.at(index) ?? panic("ratchet diff has no metric");
+    const metric = metrics.at(index) ?? panic("ratchet diff has no metric");
     const increases =
       metricGate(metric).perFile === true
         ? diff.regressedFiles.map(({ file, from, to }) => ({
@@ -5909,6 +6031,100 @@ const scanCheckedHead = (headRef: string | undefined): TreeScan => {
   const tree = openSourceTree(REPO_ROOT, { trackedFiles });
   printReportOnlyMetrics(tree);
   return scanTree({ tree, metrics: RATCHET_METRICS });
+};
+
+const isFileMetric = (metric: RatchetMetric): metric is FileMetric =>
+  metric.scope === "file";
+
+type ScanChangedFilesOptions = {
+  base: string;
+  metrics: readonly FileMetric[];
+};
+
+/**
+ * The file metrics of the files that differ from `base`, on both sides. A file
+ * metric counts each file alone, so the unchanged files add the same number to
+ * both totals and the difference is the one a scan of the two trees gives.
+ */
+const scanChangedFiles = ({ base, metrics }: ScanChangedFilesOptions) => {
+  const renamedFrom = renamedFiles(base, undefined);
+  const changed = readGit(["diff", "--no-renames", "--name-only", "-z", base])
+    .split("\0")
+    .filter(Boolean);
+  const before = readRevisionFiles({
+    repository: REPO_ROOT,
+    revision: base,
+    files: changed,
+    missingObjects: "fetch",
+  });
+  if (before.type === "failed") {
+    return panic(`Cannot read the files of ${base}: ${before.detail}`);
+  }
+  const decoder = new TextDecoder();
+  const baseTree: SourceTree = {
+    ...openSourceTree(REPO_ROOT, { role: "base" }),
+    onlyFiles: [...before.contents.keys()],
+    contents: new Map(
+      [...before.contents].map(([file, bytes]) => [
+        file,
+        decoder.decode(bytes),
+      ]),
+    ),
+  };
+  const headTree: SourceTree = {
+    ...openSourceTree(REPO_ROOT),
+    onlyFiles: changed.filter((file) => existsSync(path.join(REPO_ROOT, file))),
+  };
+  return {
+    changed,
+    renamedFrom,
+    current: scanTree({ tree: headTree, metrics }).snapshot,
+    baseline: scanTree({ tree: baseTree, metrics }).snapshot,
+  };
+};
+
+const runChangedCheck = (): number => {
+  const base = comparisonBase();
+  const metrics = RATCHET_METRICS.filter(isFileMetric);
+  const { changed, renamedFrom, current, baseline } = scanChangedFiles({
+    base,
+    metrics,
+  });
+  const { diffs } = assessMeasurements({
+    current,
+    baseline,
+    metrics,
+    renamedFrom,
+  });
+  const scope = `${metrics.length} of ${RATCHET_METRICS.length} metrics on ${changed.length} changed file(s)`;
+  const unread =
+    "Not checked: metrics that read the whole tree. CI runs them with `--check`.";
+  const errors = checkAllowances({ base, head: "HEAD", diffs, metrics });
+  if (errors.length === 0) {
+    console.log(`ratchet --check --changed: OK. ${scope}. ${unread}`);
+    return 0;
+  }
+  console.error(`\nratchet --check --changed: ${scope}. ${unread}\n`);
+  for (const error of errors) {
+    console.error(`  ${error}`);
+  }
+  for (const { id, regressedFiles, status } of diffs) {
+    if (status === "regressed") {
+      console.error(`  ${id}:`);
+      for (const { file, from, to } of regressedFiles) {
+        console.error(`      ${file}: ${from} -> ${to}`);
+      }
+    }
+  }
+  for (const [index, metric] of metrics.entries()) {
+    if (
+      metric.allowlist !== undefined &&
+      diffs.at(index)?.status === "regressed"
+    ) {
+      console.error(`\n${metric.allowlist}`);
+    }
+  }
+  return 1;
 };
 
 const runCheck = (): number => {
@@ -6604,6 +6820,7 @@ const EXPECTED_NAMED_FIXTURE_SUPPRESSIONS = {
   "no-awaited-builder-union/no-awaited-builder-union": 0,
   "require-exhaustive-panic/require-exhaustive-panic": 0,
   "no-vacuous-throw-assertion/no-vacuous-throw-assertion": 0,
+  "no-source-text-assertion/no-source-text-assertion": 0,
   "no-internal-module-mock/no-internal-module-mock": 0,
   "no-asserted-transaction/no-asserted-transaction": 0,
 } as const satisfies Record<TrackedRule, number>;
@@ -8050,7 +8267,12 @@ const runSelfTest = (): number => {
     writeFixture(
       root,
       LOCAL_RUN_BACKLOG_REL,
-      "export const NOT_YET_OWNED_KINDS = [] as const; export const CLOUD_ONLY_DECISIONS = [] as const; export const HAND_WRITTEN_CHAT_TOOLS = {} as const;",
+      "export const NOT_YET_OWNED_KINDS = [] as const; export const OWN_PATH_KINDS = [] as const; export const CLOUD_ONLY_DECISIONS = [] as const; export const HAND_WRITTEN_CHAT_TOOLS = {} as const;",
+    );
+    writeFixture(
+      root,
+      CHAT_PAGE_ACTION_GAPS_REL,
+      'const CHAT_PAGE_ACTION_GAPS = ["copy"] as const satisfies readonly ChatUserAction[];',
     );
     writeFixture(
       root,
@@ -8926,6 +9148,8 @@ Modes:
   --self-test     Run the ratchet's counter and gate checks.
 
 Options:
+  --changed       With --check: only the changed files, and only the metrics
+                  that count each file alone. Seconds instead of minutes.
   --base <commit> Compare against this revision instead of the merge base.
   --head <commit> Measure this revision instead of the working tree.
   --details       Include per-file counts in report mode.
@@ -8944,6 +9168,7 @@ const printUsage = (write: (message: string) => void = console.log): void => {
 const main = (): number => {
   const supportedFlags = new Set([
     "--check",
+    "--changed",
     "--self-test",
     "--base",
     "--head",
@@ -8962,6 +9187,14 @@ const main = (): number => {
   }
   if (process.argv.includes("--self-test")) {
     return runSelfTest();
+  }
+  if (process.argv.includes("--changed")) {
+    if (!process.argv.includes("--check") || process.argv.includes("--head")) {
+      console.error("--changed needs --check and takes no --head\n");
+      printUsage(console.error);
+      return 1;
+    }
+    return runChangedCheck();
   }
   if (process.argv.includes("--check")) {
     return runCheck();

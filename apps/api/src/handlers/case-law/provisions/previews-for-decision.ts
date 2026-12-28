@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { eq, inArray } from "drizzle-orm";
 
+import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
 import { provisionVersionAsOf } from "@stll/api-contract/provision-version-basis";
 import type { ProvisionVersionBasis } from "@stll/api-contract/provision-version-basis";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
@@ -113,6 +114,7 @@ type ResolvedVersion = LegislationVersionAstRow & {
   slug: string | null;
   versionValidFrom: string | null;
   versionValidTo: string | null;
+  windowDispositionBasis: LegislationWindowDispositionBasis | null;
 };
 
 type ResolvedWorks = {

@@ -6,18 +6,15 @@ import type * as HocuspocusProviderModule from "@hocuspocus/provider";
 import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
-import type { Awareness } from "y-protocols/awareness";
 import type * as Yjs from "yjs";
 
 import {
   FOLIO_COLLAB_FLUSH_REQUEST_TYPE,
   FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE,
-  FOLIO_COLLAB_REDIS_RETRY_CLOSE_CODE,
   FOLIO_COLLAB_SEED_PREPARING_CODE,
   folioCollabFlushResponseSchema,
   folioCollabSnapshotCounterSchema,
 } from "@stll/api-contract/folio-collab";
-import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { sleep } from "@stll/concurrency/sleep";
 import { FetchBoundaryError } from "@stll/errors";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -25,6 +22,7 @@ import { canonicalSnapshotId } from "@stll/folio-core/canonical/canonicalRoomBas
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
 import {
   type CanonicalYjsConnection,
+  type CanonicalYjsRoomError,
   openCanonicalYjsRoom,
 } from "@stll/folio-core/controller/canonicalYjsRoom";
 import { Temporal } from "@stll/time";
@@ -34,6 +32,8 @@ import {
   useLatestCallback,
 } from "@stll/ui/effects";
 
+import { createUnconfirmedEdits } from "@/components/docx/unconfirmed-edits";
+import type { UnconfirmedEdits } from "@/components/docx/unconfirmed-edits";
 import { env } from "@/env";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -45,45 +45,31 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { createUuid } from "@/lib/uuid";
 
+import {
+  awaitsSeedReceipt,
+  holdsUnsentText,
+  isRoomOver,
+  publicRoomState,
+  ROOM_CONNECTING,
+  ROOM_PREPARING,
+  transitionRoomLifecycle,
+} from "./folio-collaboration-lifecycle";
+import type {
+  FolioCollaborationRoomState,
+  RoomLifecycle,
+  RoomLifecycleEvent,
+  RoomSocket,
+} from "./folio-collaboration-lifecycle";
 import { advanceFolioCollaborationMutationRevision } from "./folio-collaboration-mutations";
+import { createRejoinBackoff } from "./folio-collaboration-rejoin-backoff";
+import type { RejoinBackoff } from "./folio-collaboration-rejoin-backoff";
+import { createSeedClaim } from "./folio-collaboration-seed-claim";
 import {
   completeFolioSeedReceipt,
   FolioCollaborationSeedPreparingError,
   waitForFolioCollaborationSeed,
 } from "./folio-collaboration-seed-receipt";
 
-export type FolioCollaborationRoom = {
-  /** The provider's awareness: who is in the room, as the server vouches. */
-  awareness: Awareness;
-  collaboration: CanonicalRoomCollaboration;
-  flushSnapshot: () => Promise<FolioCollaborationFlush>;
-  generation: number;
-  getDocumentMutationRevision: () => number;
-  getLocalMutationRevision: () => number;
-  roomId: string;
-  seedDocumentBuffer: ArrayBuffer;
-};
-
-type FolioCollaborationFlush = {
-  documentMutationRevision: number;
-  localMutationRevision: number;
-  snapshotRevision: number;
-};
-
-type ConnectedRoomState =
-  | { status: "synced"; room: FolioCollaborationRoom }
-  | { status: "reconnecting"; room: FolioCollaborationRoom }
-  | { status: "readOnly"; room: FolioCollaborationRoom };
-
-export type FolioCollaborationRoomState =
-  | ConnectedRoomState
-  | { status: "connecting"; room: null }
-  | { status: "unavailable"; room: null; message: string | null };
-
-const ROOM_CONNECTING: FolioCollaborationRoomState = {
-  status: "connecting",
-  room: null,
-};
 const ROOM_UNAVAILABLE: FolioCollaborationRoomState = {
   status: "unavailable",
   room: null,
@@ -108,8 +94,6 @@ const FOLIO_COLLAB_TOKEN_REFRESH_LEEWAY_MS = 5 * 60 * 1000;
 const SEED_DOCUMENT_DOWNLOAD_TIMEOUT_MS = 10_000;
 const COLLAB_FLUSH_TIMEOUT_MS = 10_000;
 const COLLAB_API_TIMEOUT_MS = 10_000;
-const GENERATION_REJOIN_RETRY_DELAY_MS = 1000;
-const GENERATION_REJOIN_MAX_RETRY_DELAY_MS = 10_000;
 // Peers receive the server-derived color; the local cursor is never rendered.
 const LOCAL_AWARENESS_PLACEHOLDER_COLOR = "#000000";
 const flushResponseSchema = v.pipe(
@@ -269,8 +253,12 @@ const httpFailureStatus = (error: unknown): number | null =>
     ? (error.status ?? null)
     : null;
 
-const fetchSeedDocumentBuffer = async (seedDownloadUrl: string) => {
+const fetchSeedDocumentBuffer = async (
+  seedDownloadUrl: string,
+  signal: AbortSignal,
+) => {
   const response = await fetchWithTimeout(seedDownloadUrl, {
+    signal,
     timeoutMs: SEED_DOCUMENT_DOWNLOAD_TIMEOUT_MS,
   });
   if (!response.ok) {
@@ -284,21 +272,25 @@ const fetchSeedDocumentBuffer = async (seedDownloadUrl: string) => {
   return await response.arrayBuffer();
 };
 
-const connectedState = (
-  status: ConnectedRoomState["status"],
-  room: FolioCollaborationRoom,
-): ConnectedRoomState => {
-  switch (status) {
-    case "synced":
-      return { status: "synced", room };
-    case "reconnecting":
-      return { status: "reconnecting", room };
-    case "readOnly":
-      return { status: "readOnly", room };
-    default: {
-      status satisfies never;
-      return panic(`Unhandled status: ${String(status)}`);
-    }
+/**
+ * Whether the room's reader gave the journal up. It goes on after an entry or
+ * an answer it refuses, and stops on anything else.
+ */
+const isJournalUnreadable = ({ reason }: CanonicalYjsRoomError): boolean => {
+  switch (reason) {
+    case "foreignJournalEntry":
+    case "invalidAnswer":
+      return false;
+    case "invalidInboxEntry":
+    case "invalidJournalEntry":
+    case "journalConflict":
+    case "journalRewritten":
+    case "restoreFailed":
+    case "snapshotMismatch":
+      return true;
+    default:
+      reason satisfies never;
+      return panic("Unhandled collaboration journal error");
   }
 };
 
@@ -333,14 +325,37 @@ const createRoomConnection = (): {
   };
 };
 
+/** What a connection opens from when another one joined for it. */
+type HandedJoin = {
+  response: JoinedFolioCollaborationRoom;
+  /** Null when the bytes are still to be downloaded. */
+  seedDocumentBuffer: ArrayBuffer | null;
+};
+
+/** The document a connection is for, and who opens it. */
+type RoomTarget = {
+  entityId: string;
+  propertyId: string;
+  userId: string | null;
+  workspaceId: string;
+};
+
+type UseFolioCollaborationRoomResult = {
+  /** Whether the document may hold text only this editor has. */
+  hasUnsentText: boolean;
+  state: FolioCollaborationRoomState;
+};
+
+/**
+ * The room the options ask for. While its document may hold unsent text the
+ * room stays, whatever the options say by then: only the person leaves it.
+ */
 export const useFolioCollaborationRoom = ({
   hasSessionChangesRef,
   enabled,
-  entityId,
-  propertyId,
   user,
-  workspaceId,
-}: UseFolioCollaborationRoomOptions): FolioCollaborationRoomState => {
+  ...asked
+}: UseFolioCollaborationRoomOptions): UseFolioCollaborationRoomResult => {
   const t = useTranslations();
   const getActionFailedMessage = useLatestCallback(() =>
     t("errors.actionFailed"),
@@ -358,18 +373,21 @@ export const useFolioCollaborationRoom = ({
     t("folio.collaborationEditRefused"),
   );
   const [connectionAttempt, setConnectionAttempt] = useState(0);
-  const pendingGenerationJoin = useRef<{
-    targetKey: string;
-    response: JoinedFolioCollaborationRoom;
-  } | null>(null);
-  const targetKey = JSON.stringify([
-    workspaceId,
-    entityId,
-    propertyId,
-    user?.id,
-  ]);
+  const pendingGenerationJoin = useRef<
+    | (HandedJoin & {
+        /** The new connection goes on with the rejoins that led to it. */
+        rejoinBackoff: RejoinBackoff;
+        targetKey: string;
+      })
+    | null
+  >(null);
+  const [held, setHeld] = useState<RoomTarget | null>(null);
+  const { entityId, propertyId, userId, workspaceId } = held ?? {
+    ...asked,
+    userId: user?.id ?? null,
+  };
+  const targetKey = JSON.stringify([workspaceId, entityId, propertyId, userId]);
   const collabUrl = env.VITE_COLLAB_URL;
-  const userId = user?.id ?? null;
   const userImage = user?.image ?? null;
   const userName = user?.name ?? null;
   const getAwarenessUser = useLatestCallback(() => {
@@ -384,7 +402,8 @@ export const useFolioCollaborationRoom = ({
     };
   });
   const canConnect =
-    enabled && collabUrl !== undefined && userId !== null && userName !== null;
+    collabUrl !== undefined &&
+    (held !== null || (enabled && userId !== null && userName !== null));
   // One connection per target, URL and attempt: its state starts over as
   // connecting whenever the effect below opens a new one, and a room that
   // cannot connect is unavailable without holding any state.
@@ -397,28 +416,50 @@ export const useFolioCollaborationRoom = ({
   const [connectionState, setState] =
     useKeyedState<FolioCollaborationRoomState>(connectionKey, ROOM_CONNECTING);
   const state = canConnect ? connectionState : ROOM_UNAVAILABLE;
+  const unconfirmedEditsRef = useRef<UnconfirmedEdits | null>(null);
   const [unsequenced, setUnsequenced] = useKeyedState(connectionKey, false);
   useUnsavedWork({
     surface: "docx-edit-session",
     guard: "unload",
-    isDirty: unsequenced,
+    isDirty: unsequenced || held !== null,
+    isDirtyNow: () => unconfirmedEditsRef.current?.isAny() === true,
+    onSessionChange: {
+      type: "save",
+      save: async () => {
+        const edits = unconfirmedEditsRef.current;
+        if (edits?.isAbandoned() === true) {
+          return false;
+        }
+        await edits?.confirmed();
+        return true;
+      },
+    },
   });
 
   useExternalSyncEffect(() => {
+    // A join is for the connection that comes right after it, or for none.
+    const pendingJoin = pendingGenerationJoin.current;
+    pendingGenerationJoin.current = null;
     if (!canConnect) {
       return undefined;
     }
 
-    let disposed = false;
-    let synchronizedStatus: "readOnly" | "synced" = "synced";
-    let hasConnected = false;
-    let hasSynchronized = false;
-    let seedReceipt: "pending" | "acknowledged" = "pending";
+    const cachedJoin =
+      pendingJoin?.targetKey === targetKey ? pendingJoin : null;
+    const rejoinBackoff =
+      cachedJoin?.rejoinBackoff ??
+      createRejoinBackoff({
+        now: () => Temporal.Now.instant().epochMilliseconds,
+      });
+    let lifecycle: RoomLifecycle = ROOM_PREPARING;
     let provider: HocuspocusProvider | null = null;
     let collaborationDocument: Yjs.Doc | null = null;
-    let activeRoom: FolioCollaborationRoom | null = null;
-    let generationRejoinPromise: Promise<void> | null = null;
     const generationRejoinAbortController = new AbortController();
+    const currentVersionAbortController = new AbortController();
+    // The seed of the current version, handed out while the document is kept.
+    const seedClaim = createSeedClaim<JoinedFolioCollaborationRoom>({
+      now: () => Temporal.Now.instant().epochMilliseconds,
+    });
     const seedReceiptAbortController = new AbortController();
     const pendingFlushes = new Map<
       string,
@@ -428,71 +469,169 @@ export const useFolioCollaborationRoom = ({
         timer: ReturnType<typeof setTimeout>;
       }
     >();
-    const isDisposed = () => disposed;
-    const setConnectedState = (
-      status: ConnectedRoomState["status"] | "connecting",
-    ) => {
-      if (disposed || activeRoom === null) {
-        return;
+    const isOver = () => isRoomOver(lifecycle);
+    const send = (event: RoomLifecycleEvent) => {
+      const previous = lifecycle;
+      const next = transitionRoomLifecycle(previous, event);
+      if (next === previous) {
+        return next;
       }
-      // A non-seeding editor must receive the Yjs source contract before binding.
-      // Keep the existing document available during later reconnects.
-      if (!hasSynchronized) {
-        setState({ status: "connecting", room: null });
-        return;
+      lifecycle = next;
+      // A refused seed receipt asks for another join, synced or not.
+      if (
+        next.phase === "synced" &&
+        next.session.seedReceipt === "acknowledged"
+      ) {
+        rejoinBackoff.reset();
       }
-      // A late disconnect must not turn a view-only document back into an editable offline one.
-      if (seedReceipt === "pending" || synchronizedStatus === "readOnly") {
-        setState(connectedState("readOnly", activeRoom));
-        return;
+      const shown = publicRoomState(next);
+      if (shown !== null) {
+        setState(shown);
       }
-      setState(
-        connectedState(
-          status === "connecting" ? "reconnecting" : status,
-          activeRoom,
-        ),
+      setHeld((current) =>
+        holdsUnsentText(next)
+          ? (current ?? { entityId, propertyId, userId, workspaceId })
+          : null,
       );
+      if (isRoomOver(next) && holdsUnsentText(next)) {
+        unconfirmedEditsRef.current?.abandon();
+      }
+      // A finished rejoin is the one way to leave that phase alive.
+      if (
+        provider !== null &&
+        previous.phase === "rejoining" &&
+        next.phase !== "rejoining" &&
+        !isRoomOver(next)
+      ) {
+        detached(
+          provider.connect(),
+          "use-folio-collaboration-room.generation-reconnect",
+        );
+      }
+      return next;
+    };
+    /** Ends the connection for good, with whatever it still had under way. */
+    const endConnection = (
+      reason: Extract<
+        RoomLifecycleEvent,
+        { type: "failed" | "journalUnreadable" }
+      >,
+    ) => {
+      send(reason);
+      generationRejoinAbortController.abort();
+      seedReceiptAbortController.abort();
+      provider?.disconnect();
+    };
+    const failRoom = (message: string) => {
+      endConnection({ type: "failed", message });
+    };
+
+    const joinRoom = async (signal: AbortSignal) =>
+      v.parse(
+        joinResponseSchema,
+        await joinFolioCollaborationRoom({
+          entityId,
+          propertyId,
+          signal,
+          workspaceId,
+        }),
+      );
+
+    /** Has another connection take over, with the join it opens from. */
+    const startOver = ({ response, seedDocumentBuffer }: HandedJoin) => {
+      pendingGenerationJoin.current = {
+        rejoinBackoff,
+        response,
+        seedDocumentBuffer,
+        targetKey,
+      };
+      setConnectionAttempt((previousAttempt) => previousAttempt + 1);
+    };
+
+    const joinCurrentVersion = async () => {
+      const { signal } = currentVersionAbortController;
+      return await waitForFolioCollaborationSeed({
+        join: async () =>
+          await seedClaim.track(async () => await joinRoom(signal)),
+        ownClaim: seedClaim.held,
+        signal,
+      });
+    };
+
+    /** All of the current version that the network may still refuse. */
+    const fetchCurrentVersion = async () => {
+      const joined = await joinCurrentVersion();
+      if (joined.isErr()) {
+        return joined;
+      }
+      const response = joined.value;
+      return await Result.tryPromise({
+        try: async (): Promise<HandedJoin> => {
+          const [seedDocumentBuffer] = await Promise.all([
+            fetchSeedDocumentBuffer(
+              response.seedDownloadUrl,
+              currentVersionAbortController.signal,
+            ),
+            loadCollaborationRuntimeModules(),
+          ]);
+          return { response, seedDocumentBuffer };
+        },
+        catch: (cause) => cause,
+      });
+    };
+
+    const isKept = () => lifecycle.phase === "kept";
+    const openCurrentVersion = async () => {
+      if (!isKept()) {
+        return;
+      }
+      const fetched = await fetchCurrentVersion();
+      if (!isKept()) {
+        return;
+      }
+      if (fetched.isErr()) {
+        notifyUserError(fetched.error, getEditOpenFailedMessage());
+        return;
+      }
+      // The text is given up only for a version that is here to be shown.
+      send({ type: "currentVersionOpened" });
+      startOver(fetched.value);
+    };
+    const releaseUnsentText = () => {
+      setHeld(null);
     };
 
     detached(
       (async () => {
-        const cachedJoin = pendingGenerationJoin.current;
-        pendingGenerationJoin.current = null;
         const data =
-          cachedJoin?.targetKey === targetKey
+          cachedJoin !== null
             ? cachedJoin.response
             : (
                 await waitForFolioCollaborationSeed({
                   join: async () =>
-                    v.parse(
-                      joinResponseSchema,
-                      await joinFolioCollaborationRoom({
-                        entityId,
-                        propertyId,
-                        signal: generationRejoinAbortController.signal,
-                        workspaceId,
-                      }),
-                    ),
+                    await joinRoom(generationRejoinAbortController.signal),
                   signal: generationRejoinAbortController.signal,
                 })
               ).unwrap("Collaborative room preparation failed");
-        if (isDisposed()) {
+        if (isOver()) {
           return;
         }
         if (data.snapshotRecovery === "unsaved-changes-discarded") {
           notifyUserProblem("docx-collaboration", getSnapshotRecoveryMessage());
         }
 
-        seedReceipt = data.shouldSeed ? "pending" : "acknowledged";
         const roomId = data.roomId;
         let credentials = {
           token: data.token,
           expiresAt: new Date(data.tokenExpiresAt).getTime(),
         };
-        const seedDocumentBuffer = await fetchSeedDocumentBuffer(
-          data.seedDownloadUrl,
-        );
-        if (isDisposed()) {
+        const seedDocumentBuffer =
+          cachedJoin?.seedDocumentBuffer ??
+          (await fetchSeedDocumentBuffer(
+            data.seedDownloadUrl,
+            generationRejoinAbortController.signal,
+          ));
+        if (isOver()) {
           return;
         }
 
@@ -500,7 +639,7 @@ export const useFolioCollaborationRoom = ({
         // The room was seeded from these bytes; a room seeded from others
         // refuses the editor.
         const roomSnapshot = await canonicalSnapshotId(seedDocumentBuffer);
-        if (isDisposed()) {
+        if (isOver()) {
           return;
         }
 
@@ -521,7 +660,7 @@ export const useFolioCollaborationRoom = ({
             }),
           );
           // A rejoin or another refresh may already have replaced this grant.
-          if (isDisposed() || credentials !== current) {
+          if (isOver() || credentials !== current) {
             return credentials.token;
           }
           credentials = {
@@ -529,33 +668,41 @@ export const useFolioCollaborationRoom = ({
             expiresAt: new Date(refreshed.tokenExpiresAt).getTime(),
           };
           if (!refreshed.canEdit) {
-            synchronizedStatus = "readOnly";
-            setConnectedState("readOnly");
+            send({ type: "accessRevoked" });
           }
           return credentials.token;
         };
 
-        const startGenerationRejoin = () => {
-          const activeProvider = provider;
-          const currentRoom = activeRoom;
-          if (
-            disposed ||
-            activeProvider === null ||
-            currentRoom === null ||
-            generationRejoinPromise !== null
-          ) {
+        /** Joins again if the event takes the room into a rejoin. */
+        const rejoinAfter = (
+          reason:
+            | { type: "authenticationFailed"; message: string }
+            | { type: "rejoinRequired" },
+        ) => {
+          const activeProvider =
+            provider ?? panic("A room without a provider cannot rejoin.");
+          const socket: RoomSocket =
+            activeProvider.configuration.websocketProvider.status ===
+            hocuspocus.WebSocketStatus.Disconnected
+              ? "closed"
+              : "open";
+          const previousPhase = lifecycle.phase;
+          const { phase } = send({ ...reason, socket });
+          if (previousPhase === "rejoining" || phase !== "rejoining") {
             return;
           }
 
           activeProvider.disconnect();
-          setConnectedState("reconnecting");
-          generationRejoinPromise = new Promise<void>((resolve, reject) => {
+          const rejoin = new Promise<void>((resolve, reject) => {
             let reportedFailure = false;
-            let retryDelayMs = GENERATION_REJOIN_RETRY_DELAY_MS;
-            const waitForRetry = async () => {
+            const waitForTurn = async () => {
+              const waitMs = rejoinBackoff.remainingMs();
+              if (waitMs === 0) {
+                return Result.ok(undefined);
+              }
               const waited = await Result.tryPromise({
                 try: async () =>
-                  await sleep(retryDelayMs, {
+                  await sleep(waitMs, {
                     signal: generationRejoinAbortController.signal,
                   }),
                 catch: (cause) => cause,
@@ -569,28 +716,34 @@ export const useFolioCollaborationRoom = ({
                   return waited;
                 }
               }
-              retryDelayMs = backoffDelay(1, {
-                baseMs: retryDelayMs,
-                maxMs: GENERATION_REJOIN_MAX_RETRY_DELAY_MS,
-              });
               return Result.ok(undefined);
             };
             const runAttempt = () => {
               const attempt = (async () => {
+                const waited = await waitForTurn();
+                if (Result.isError(waited)) {
+                  reject(
+                    new CollaborationGenerationRejoinError({
+                      cause: waited.error,
+                      message: "Collaboration generation retry failed.",
+                    }),
+                  );
+                  return;
+                }
+                if (isOver()) {
+                  resolve();
+                  return;
+                }
                 const rejoinResult = await Result.tryPromise({
                   try: async () =>
-                    v.parse(
-                      joinResponseSchema,
-                      await joinFolioCollaborationRoom({
-                        entityId,
-                        propertyId,
-                        signal: generationRejoinAbortController.signal,
-                        workspaceId,
-                      }),
+                    await seedClaim.track(
+                      async () =>
+                        await joinRoom(generationRejoinAbortController.signal),
                     ),
                   catch: (cause) => cause,
                 });
-                if (isDisposed()) {
+                rejoinBackoff.answered();
+                if (isOver()) {
                   resolve();
                   return;
                 }
@@ -610,26 +763,14 @@ export const useFolioCollaborationRoom = ({
                   }
                   // The matter access check conceals inaccessible documents with a 404.
                   if (status === 403 || status === 404) {
-                    synchronizedStatus = "readOnly";
-                    setConnectedState("readOnly");
+                    send({
+                      type: "rejoinFailed",
+                      message: getEditPermissionDeniedMessage(),
+                    });
                     resolve();
                     return;
                   }
-                  const waited = await waitForRetry();
-                  if (Result.isError(waited)) {
-                    reject(
-                      new CollaborationGenerationRejoinError({
-                        cause: waited.error,
-                        message: "Collaboration generation retry failed.",
-                      }),
-                    );
-                    return;
-                  }
-                  if (isDisposed()) {
-                    resolve();
-                  } else {
-                    runAttempt();
-                  }
+                  runAttempt();
                   return;
                 }
 
@@ -641,43 +782,25 @@ export const useFolioCollaborationRoom = ({
                   panic("Collaboration room identity changed during rejoin.");
                 }
 
-                if (rejoined.generation !== currentRoom.generation) {
+                // The server hands a seed out again only at a new generation:
+                // either way the room starts over.
+                if (
+                  rejoined.shouldSeed ||
+                  rejoined.generation !== data.generation
+                ) {
                   seedReceiptAbortController.abort();
-                  pendingGenerationJoin.current = {
-                    targetKey,
-                    response: rejoined,
-                  };
-                  setConnectionAttempt(
-                    (previousAttempt) => previousAttempt + 1,
-                  );
+                  if (send({ type: "roomReplaced" }).phase === "replaced") {
+                    startOver({ response: rejoined, seedDocumentBuffer: null });
+                  }
                   resolve();
                   return;
                 }
 
-                if (!rejoined.shouldSeed) {
-                  seedReceipt = "acknowledged";
-                }
                 credentials = {
                   token: rejoined.token,
                   expiresAt: new Date(rejoined.tokenExpiresAt).getTime(),
                 };
-                activeRoom = {
-                  awareness: currentRoom.awareness,
-                  collaboration: currentRoom.collaboration,
-                  flushSnapshot: currentRoom.flushSnapshot,
-                  generation: rejoined.generation,
-                  getDocumentMutationRevision:
-                    currentRoom.getDocumentMutationRevision,
-                  getLocalMutationRevision:
-                    currentRoom.getLocalMutationRevision,
-                  roomId: currentRoom.roomId,
-                  seedDocumentBuffer: currentRoom.seedDocumentBuffer,
-                };
-                setConnectedState("reconnecting");
-                detached(
-                  activeProvider.connect(),
-                  "use-folio-collaboration-room.generation-reconnect",
-                );
+                send({ type: "rejoined" });
                 resolve();
               })();
               detached(
@@ -693,29 +816,25 @@ export const useFolioCollaborationRoom = ({
               );
             };
             runAttempt();
-          })
-            .catch((error: unknown) => {
-              if (disposed) {
-                return;
-              }
-              getAnalytics().captureError(error, {
-                fingerprintKey:
+          }).catch((error: unknown) => {
+            if (isOver()) {
+              return;
+            }
+            getAnalytics().captureError(error, {
+              fingerprintKey:
+                "useFolioCollaborationRoom.startGenerationRejoin:failure",
+              scope: {
+                type: "handler",
+                handlerId:
                   "useFolioCollaborationRoom.startGenerationRejoin:failure",
-                scope: {
-                  type: "handler",
-                  handlerId:
-                    "useFolioCollaborationRoom.startGenerationRejoin:failure",
-                },
-              });
-              setConnectedState("reconnecting");
-            })
-            .finally(() => {
-              generationRejoinPromise = null;
+              },
             });
-          detached(
-            generationRejoinPromise,
-            "use-folio-collaboration-room.generation-rejoin",
-          );
+            send({
+              type: "rejoinFailed",
+              message: getEditOpenFailedMessage(),
+            });
+          });
+          detached(rejoin, "use-folio-collaboration-room.generation-rejoin");
         };
 
         const ydoc = new yjs.Doc();
@@ -728,41 +847,24 @@ export const useFolioCollaborationRoom = ({
           document: ydoc,
           name: data.roomName,
           onAuthenticated: ({ scope }) => {
-            hasConnected = true;
-            if (scope === "readonly") {
-              synchronizedStatus = "readOnly";
-              setConnectedState("readOnly");
-              return;
-            }
-            synchronizedStatus = "synced";
-            setConnectedState(provider?.isSynced ? "synced" : "connecting");
+            send({
+              type: "authenticated",
+              access: scope === "readonly" ? "readOnly" : "editable",
+            });
           },
           onAuthenticationFailed: () => {
-            if (disposed || generationRejoinPromise !== null) {
-              return;
-            }
-            if (hasConnected) {
-              startGenerationRejoin();
-              return;
-            }
-            setState({
-              status: "unavailable",
-              room: null,
+            rejoinAfter({
+              type: "authenticationFailed",
               message: getEditPermissionDeniedMessage(),
             });
           },
           onClose: ({ event }) => {
             setRoomConnected(false);
             if (event.code === FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE) {
-              startGenerationRejoin();
+              rejoinAfter({ type: "rejoinRequired" });
               return;
             }
-            if (
-              event.code === FOLIO_COLLAB_REDIS_RETRY_CLOSE_CODE ||
-              hasConnected
-            ) {
-              setConnectedState("reconnecting");
-            }
+            send({ type: "connectionLost" });
           },
           onStateless: ({ payload }) => {
             const parsed = v.safeParse(flushResponseSchema, payload);
@@ -781,20 +883,22 @@ export const useFolioCollaborationRoom = ({
           onStatus: ({ status }) => {
             if (
               status === hocuspocus.WebSocketStatus.Disconnected ||
-              (hasConnected && status === hocuspocus.WebSocketStatus.Connecting)
+              status === hocuspocus.WebSocketStatus.Connecting
             ) {
               setRoomConnected(false);
-              setConnectedState("reconnecting");
+              send({ type: "connectionLost" });
+            }
+            if (status === hocuspocus.WebSocketStatus.Disconnected) {
+              // The provider reports a close to each listener in turn; it
+              // takes a new connection only once all of them have run.
+              queueMicrotask(() => {
+                send({ type: "socketClosed" });
+              });
             }
           },
           onSynced: ({ state: isSynced }) => {
             setRoomConnected(isSynced);
-            if (!isSynced) {
-              setConnectedState("reconnecting");
-              return;
-            }
-            hasSynchronized = true;
-            setConnectedState(synchronizedStatus);
+            send({ type: isSynced ? "synced" : "connectionLost" });
           },
           token: refreshTokenIfNeeded,
           url: collabUrl,
@@ -804,11 +908,7 @@ export const useFolioCollaborationRoom = ({
         const awareness = connectedProvider.awareness;
         if (!awareness) {
           connectedProvider.destroy();
-          setState({
-            status: "unavailable",
-            room: null,
-            message: getEditOpenFailedMessage(),
-          });
+          failRoom(getEditOpenFailedMessage());
           return;
         }
         const awarenessUser = getAwarenessUser();
@@ -830,10 +930,7 @@ export const useFolioCollaborationRoom = ({
 
         const acknowledgeSeed = (seedBytes: Uint8Array) => {
           const isCurrentReceipt = () =>
-            !disposed &&
-            !seedReceiptAbortController.signal.aborted &&
-            provider === connectedProvider &&
-            activeRoom?.generation === data.generation;
+            !isOver() && !seedReceiptAbortController.signal.aborted;
           let reportedFailure = false;
           const reportFailure = (error: unknown) => {
             if (reportedFailure || !isCurrentReceipt()) {
@@ -875,30 +972,22 @@ export const useFolioCollaborationRoom = ({
                 }
                 switch (receipt.status) {
                   case "acknowledged":
-                    seedReceipt = "acknowledged";
-                    setConnectedState(
-                      connectedProvider.isSynced
-                        ? synchronizedStatus
-                        : "connecting",
-                    );
+                    send({ type: "seedAcknowledged" });
                     return undefined;
                   case "superseded":
                     return undefined;
                   case "failed":
                     if (httpFailureStatus(receipt.error) === 409) {
-                      startGenerationRejoin();
+                      rejoinAfter({ type: "rejoinRequired" });
                       return undefined;
                     }
                     reportFailure(receipt.error);
+                    // Joining again tells whether access is gone for good.
                     if (httpFailureStatus(receipt.error) === 403) {
+                      rejoinAfter({ type: "rejoinRequired" });
                       return undefined;
                     }
-                    connectedProvider.disconnect();
-                    setState({
-                      status: "unavailable",
-                      room: null,
-                      message: getEditOpenFailedMessage(),
-                    });
+                    failRoom(getEditOpenFailedMessage());
                     return undefined;
                   default:
                     receipt satisfies never;
@@ -910,31 +999,10 @@ export const useFolioCollaborationRoom = ({
           );
         };
 
-        // Local batches the room has not sequenced yet. A durable cut waits
-        // for them, so the stored state holds every edit made before it.
-        let unsequencedBatches = 0;
-        const sequencedWaiters = new Map<
-          () => void,
-          ReturnType<typeof setTimeout>
-        >();
-        const whenLocalEditsSequenced = async (): Promise<void> => {
-          if (unsequencedBatches === 0) {
-            return;
-          }
-          await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(() => {
-              sequencedWaiters.delete(resolve);
-              reject(
-                new CollaborationFlushError({
-                  message:
-                    "Timed out while the room sequenced this editor's edits.",
-                }),
-              );
-            }, COLLAB_FLUSH_TIMEOUT_MS);
-            sequencedWaiters.set(resolve, timer);
-          });
-        };
-        let seedAcknowledgementStarted = false;
+        // A durable cut waits for these, so the stored state holds every edit
+        // made before it.
+        const unconfirmedEdits = createUnconfirmedEdits();
+        unconfirmedEditsRef.current = unconfirmedEdits;
         const collaboration: CanonicalRoomCollaboration = {
           snapshot: roomSnapshot,
           // A fresh actor per connection; the server vouches for the user part.
@@ -949,31 +1017,44 @@ export const useFolioCollaborationRoom = ({
               connection: roomConnection,
               doc: ydoc,
               snapshot: roomSnapshot,
+              onError: (error) => {
+                getAnalytics().captureError(error, {
+                  fingerprintKey: "useFolioCollaborationRoom.room:journal",
+                  scope: {
+                    type: "handler",
+                    handlerId: "useFolioCollaborationRoom.room:journal",
+                  },
+                });
+                if (isJournalUnreadable(error)) {
+                  endConnection({
+                    type: "journalUnreadable",
+                    message: getEditOpenFailedMessage(),
+                  });
+                }
+              },
             }),
           onEvent: (event) => {
             switch (event.type) {
               case "synced":
                 // The authority seeded the room before it answered this
                 // editor: capture that pristine state as the seed receipt.
-                if (seedReceipt === "pending" && !seedAcknowledgementStarted) {
-                  seedAcknowledgementStarted = true;
+                if (awaitsSeedReceipt(lifecycle)) {
+                  send({ type: "seedSubmitted" });
                   acknowledgeSeed(yjs.encodeStateAsUpdate(ydoc));
                 }
                 return;
               case "pending":
-                if (disposed) {
+                if (isOver()) {
                   return;
                 }
-                unsequencedBatches = event.batches;
-                setUnsequenced(unsequencedBatches > 0);
-                if (unsequencedBatches > 0) {
+                unconfirmedEdits.report(event.batches);
+                setUnsequenced(unconfirmedEdits.isAny());
+                send({
+                  type: "editsChanged",
+                  edits: unconfirmedEdits.isAny() ? "unconfirmed" : "confirmed",
+                });
+                if (unconfirmedEdits.isAny()) {
                   hasSessionChangesRef.current = true;
-                } else {
-                  for (const [resolve, timer] of sequencedWaiters) {
-                    clearTimeout(timer);
-                    resolve();
-                  }
-                  sequencedWaiters.clear();
                 }
                 return;
               case "localEditRefused":
@@ -992,12 +1073,7 @@ export const useFolioCollaborationRoom = ({
                     handlerId: "useFolioCollaborationRoom.room:stopped",
                   },
                 });
-                connectedProvider.disconnect();
-                setState({
-                  status: "unavailable",
-                  room: null,
-                  message: getEditOpenFailedMessage(),
-                });
+                failRoom(getEditOpenFailedMessage());
                 return;
               default: {
                 event satisfies never;
@@ -1007,7 +1083,7 @@ export const useFolioCollaborationRoom = ({
           },
         };
         const flushSnapshot = async () => {
-          await whenLocalEditsSequenced();
+          await unconfirmedEdits.confirmed();
           connectedProvider.flushPendingUpdates();
           const documentMutationRevisionAtRequest = mutationRevision.document;
           const localMutationRevisionAtRequest = mutationRevision.local;
@@ -1038,39 +1114,41 @@ export const useFolioCollaborationRoom = ({
             snapshotRevision,
           };
         };
-        activeRoom = {
-          awareness,
-          collaboration,
-          flushSnapshot,
-          generation: data.generation,
-          getDocumentMutationRevision: () => mutationRevision.document,
-          getLocalMutationRevision: () => mutationRevision.local,
-          roomId,
-          seedDocumentBuffer,
-        };
         if (connectedProvider.isSynced) {
-          hasSynchronized = true;
           setRoomConnected(true);
         }
-        setConnectedState(
-          connectedProvider.isSynced ? synchronizedStatus : "connecting",
-        );
+        send({
+          type: "opened",
+          contents: connectedProvider.isSynced ? "held" : "missing",
+          room: {
+            awareness,
+            collaboration,
+            flushSnapshot,
+            generation: data.generation,
+            getDocumentMutationRevision: () => mutationRevision.document,
+            getLocalMutationRevision: () => mutationRevision.local,
+            openCurrentVersion,
+            releaseUnsentText,
+            roomId,
+            seedDocumentBuffer,
+          },
+          seedReceipt: data.shouldSeed ? "pending" : "acknowledged",
+        });
       })().catch((error: unknown) => {
-        if (disposed) {
+        if (isOver()) {
           return;
         }
-        setState({
-          status: "unavailable",
-          room: null,
-          message: userErrorFromThrown(error, getActionFailedMessage()),
-        });
+        failRoom(userErrorFromThrown(error, getActionFailedMessage()));
       }),
       "use-folio-collaboration-room.join",
     );
 
     return () => {
-      disposed = true;
+      // Nothing shows a room that was left, so no state is told.
+      lifecycle = transitionRoomLifecycle(lifecycle, { type: "disposed" });
+      unconfirmedEditsRef.current = null;
       generationRejoinAbortController.abort();
+      currentVersionAbortController.abort();
       seedReceiptAbortController.abort();
       for (const pending of pendingFlushes.values()) {
         clearTimeout(pending.timer);
@@ -1100,8 +1178,9 @@ export const useFolioCollaborationRoom = ({
     propertyId,
     setState,
     setUnsequenced,
+    userId,
     workspaceId,
   ]);
 
-  return state;
+  return { hasUnsentText: held !== null, state };
 };

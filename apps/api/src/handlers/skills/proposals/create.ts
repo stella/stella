@@ -8,6 +8,7 @@ import { agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { authorizeSkillWrite } from "@/api/lib/agent-skills/replay-authorization";
 import {
   loadLatestSkillRevision,
   lockSkillForAnchor,
@@ -47,6 +48,7 @@ const createSkillProposalBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay" },
   description:
     "Create a proposal against the newest skill revision. For a draft, " +
     "supply body or omit it to copy that revision. To send a rule for " +
@@ -165,6 +167,9 @@ const createSkillProposal = createSafeRootHandler(
     );
 
     return Result.ok({ id: created.id });
+  },
+  {
+    authorize: authorizeSkillWrite,
   },
 );
 

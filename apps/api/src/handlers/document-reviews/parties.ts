@@ -41,10 +41,18 @@ import {
 } from "@/api/lib/document-review/parties";
 import { fetchAndPrepareReviewFiles } from "@/api/lib/document-review/prepare-review-files";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  createRequestBudget,
+  type RequestBudget,
+} from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { cloneOperationInput } from "@/api/lib/proofs/checked-transaction";
 import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
-const TIMEOUT_MS = 60_000;
+const TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
 
 /** What a read answers: cached parties, or (cached mode only) none yet. */
 type ReviewPartiesAnswer =
@@ -76,19 +84,25 @@ const config = {
     "Read cached document parties, or explicitly detect them for the review launcher. Cached mode never runs detection.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(TIMEOUT_MS),
   access: "read",
   mcp: { type: "internal", reason: "document_processing" },
   body: documentReviewPartiesBodySchema,
 } satisfies WorkspaceHandlerConfig;
 
 type DetectAdmittedPartiesOptions = {
+  budget: RequestBudget;
   ctx: Parameters<typeof admitFiniteAction>[0]["ctx"];
   detectParties: typeof detectReviewParties;
-  request: Omit<DetectReviewPartiesArgs, "abortSignal" | "admission">;
+  request: Omit<
+    DetectReviewPartiesArgs,
+    "abortSignal" | "admission" | "deadlineMs"
+  >;
 };
 
 /** Only a cache miss calls the model, so only a cache miss draws an action. */
 const detectAdmittedParties = async ({
+  budget,
   ctx,
   detectParties,
   request,
@@ -98,14 +112,13 @@ const detectAdmittedParties = async ({
       actionKind: "document-reviews.parties",
       ctx,
       async *handler({ actionSignal, modelAdmission }) {
+        const deadlineMs = yield* budget.remaining();
         const detected = yield* Result.await(
           detectParties({
             ...request,
             admission: modelAdmission,
-            abortSignal: AbortSignal.any([
-              actionSignal,
-              AbortSignal.timeout(TIMEOUT_MS),
-            ]),
+            abortSignal: actionSignal,
+            deadlineMs,
           }).then((result) =>
             // `WorkflowIntegrationError.cause` carries the provider's own
             // failure: classify against that so an exhausted quota or a
@@ -206,6 +219,10 @@ export const createReviewParties = ({
 } = {}) =>
   createSafeHandler(config, async function* (ctx) {
     const { safeDb, workspaceId, body, session, getOrgAISettings, user } = ctx;
+    const budget = createRequestBudget({
+      workMs: TIMEOUT_MS,
+      signal: ctx.request.signal,
+    });
     const organizationId = session.activeOrganizationId;
     const targetRef = { ...body.target, workspaceId };
 
@@ -316,6 +333,7 @@ export const createReviewParties = ({
               await checked.prepareReviewFiles(
                 [checked.file],
                 checked.organizationId,
+                budget.signal,
               ),
             catch: (cause) =>
               new HandlerError({
@@ -325,7 +343,7 @@ export const createReviewParties = ({
               }),
           });
           if (Result.isError(preparedResult)) {
-            return Result.err(preparedResult.error);
+            return Result.err(budget.explain(preparedResult.error));
           }
           const target = preparedResult.value.at(0);
           if (target?.kind !== "docx") {
@@ -335,6 +353,7 @@ export const createReviewParties = ({
           const serviceTier = "standard" as const;
           const { parties } = yield* Result.await(
             detectAdmittedParties({
+              budget,
               ctx: admittedContext,
               detectParties: checked.detectParties,
               request: {
@@ -359,14 +378,17 @@ export const createReviewParties = ({
           );
 
           const persisted = yield* Result.await(
-            persistDetectedParties({
-              safeDb: checked.safeDb,
-              organizationId: checked.organizationId,
-              workspaceId: checked.workspaceId,
-              entityId: checked.entityId,
-              entityVersionId: checked.entityVersionId,
-              parties,
-            }),
+            budget.store(
+              async () =>
+                await persistDetectedParties({
+                  safeDb: checked.safeDb,
+                  organizationId: checked.organizationId,
+                  workspaceId: checked.workspaceId,
+                  entityId: checked.entityId,
+                  entityVersionId: checked.entityVersionId,
+                  parties,
+                }),
+            ),
           );
 
           if (!persisted) {

@@ -35,7 +35,7 @@ export const COMMAND_ACTIONS: readonly CommandAction[] = [
   },
   {
     id: "new-chat",
-    capability: "ai",
+    capability: "chat",
     group: "create",
     titleKey: "chat.newChat",
     icon: MessageSquare,

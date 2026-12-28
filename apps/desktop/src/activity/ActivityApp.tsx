@@ -14,6 +14,7 @@ import {
 } from "@stll/ui/collapsible";
 import { DayCalendar } from "@stll/ui/day-calendar";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   LockKeyholeIcon,
   PauseIcon,
@@ -151,7 +152,7 @@ const ActivityWelcomePreview = ({
     id: "riverside-lease",
     name: t("welcomePreviewMatter"),
     reference: null,
-    color: "--option-emerald",
+    color: "--option-teal",
     clientName: null,
     signals: {
       lastWorkedAt: null,
@@ -297,7 +298,9 @@ const ActivityWelcome = ({
   const stored = useStoredFact();
   return (
     <section className="flex flex-col gap-4 rounded-2xl border p-6">
-      <h2 className="text-base font-semibold">{t("welcomeTitle")}</h2>
+      <Heading level={2} variant="section">
+        {t("welcomeTitle")}
+      </Heading>
       <ActivityWelcomePreview snapshot={snapshot} />
 
       <ul className="text-muted-foreground flex flex-col gap-2 text-sm">
@@ -513,7 +516,9 @@ const AppTotals = ({
   const t = useTranslations("activity");
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold">{t("byApp")}</h3>
+      <Heading level={3} variant="label">
+        {t("byApp")}
+      </Heading>
       <ul className="flex flex-col divide-y rounded-xl border">
         {appTotals(segments).map((app) => (
           <li

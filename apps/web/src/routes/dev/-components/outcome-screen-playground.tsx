@@ -9,7 +9,6 @@ import {
 } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 
-import { InvitationDeclined } from "@/components/invitation-declined";
 import { resolveConsentClientIdentity } from "@/components/oauth-consent/client-identity.logic";
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
 import { AgentClaimConnected } from "@/routes/-agent-claim-connected";
@@ -23,15 +22,15 @@ const CLAUDE = {
   redirectTargets: ["claude.ai"],
   clientIdHost: "claude.ai",
   aiClientAccess: "allowed",
+  heldScopes: [],
 } as const satisfies OAuthConsentInfo;
 
-/** Every web flow's outcome screen, as its route renders it. */
+/** Every web flow's outcome screen, in the playground's own page. */
 const FLOWS = [
   { flow: "consent", label: "Consent connected" },
   { flow: "agent", label: "Agent connected" },
   { flow: "mcp-connected", label: "Integration connected" },
   { flow: "mcp-failed", label: "Integration not connected" },
-  { flow: "invitation", label: "Invitation declined" },
 ] as const;
 
 type Flow = (typeof FLOWS)[number]["flow"];
@@ -51,15 +50,22 @@ const FlowScreen = ({ flow }: { flow: Flow }) => {
             ...MCP_DEFAULT_RESOURCE_SCOPES,
             ...MCP_OAUTH_PROTOCOL_SCOPES,
           ]}
+          surface="embedded"
         />
       );
     case "agent":
-      return <AgentClaimConnected organizationName={ORGANIZATION} />;
+      return (
+        <AgentClaimConnected
+          organizationName={ORGANIZATION}
+          surface="embedded"
+        />
+      );
     case "mcp-connected":
       return (
         <McpOAuthOutcomeScreen
           outcome={{ status: "connected" }}
           slug="linear"
+          surface="embedded"
         />
       );
     case "mcp-failed":
@@ -67,13 +73,8 @@ const FlowScreen = ({ flow }: { flow: Flow }) => {
         <McpOAuthOutcomeScreen
           outcome={{ status: "error", reason: "token-exchange" }}
           slug="linear"
+          surface="embedded"
         />
-      );
-    case "invitation":
-      return (
-        <div className="flex justify-center px-4">
-          <InvitationDeclined organizationName={ORGANIZATION} />
-        </div>
       );
     default:
       flow satisfies never;

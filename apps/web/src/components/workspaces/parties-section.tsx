@@ -23,6 +23,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@stll/ui/dialog";
+import { Heading } from "@stll/ui/heading";
 import { LockIcon, PlusIcon, TrashIcon, XIcon } from "@stll/ui/icons";
 import {
   Select,
@@ -44,6 +45,7 @@ import { MATTER_INFO_ICON_SLOT_CLASS } from "@/components/workspaces/matter-info
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { useCreateContact } from "@/lib/contacts/mutations";
 import { contactsKeys } from "@/lib/contacts/queries";
@@ -53,6 +55,7 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
+import { workspaceContactsQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 import {
@@ -95,9 +98,6 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
           );
           handleSetClient({ id: contact.id, displayName: name });
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -136,9 +136,6 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
             "parties-section.invalidate",
           );
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -153,9 +150,9 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
       <section className="bg-muted/30 flex flex-col gap-2 rounded-md border p-3">
         <div className="flex items-center gap-2">
           <LockIcon className="text-muted-foreground size-4" />
-          <h3 className="text-sm font-medium">
+          <Heading level={3} variant="label">
             {t("workspaces.parties.personalLabel")}
-          </h3>
+          </Heading>
         </div>
         <p className="text-muted-foreground text-sm">
           {t("workspaces.parties.personalDescription")}
@@ -177,9 +174,9 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
               TOOLBAR_ROW_HEIGHT,
             )}
           >
-            <h3 className="text-muted-foreground text-sm font-medium">
+            <Heading level={3} tone="muted" variant="label">
               {t("workspaces.parties.client")}
-            </h3>
+            </Heading>
             <ChangeClientDialog
               onCreate={handleCreateAndSetClient}
               onSelect={handleSetClient}
@@ -214,9 +211,9 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
             TOOLBAR_ROW_HEIGHT,
           )}
         >
-          <h3 className="text-muted-foreground text-sm font-medium">
+          <Heading level={3} tone="muted" variant="label">
             {t("workspaces.sections.parties")}
-          </h3>
+          </Heading>
           <AddPartyDialog showTriggerLabel={false} workspaceId={workspaceId} />
         </div>
         <PartiesList workspaceId={workspaceId} />
@@ -227,9 +224,13 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
 
 const PartiesList = ({ workspaceId }: PartiesSectionProps) => {
   const t = useTranslations();
-  const view = queryView(useQuery(workspaceContactsOptions(workspaceId)), {
-    isEmpty: ({ contacts, overflow }) => contacts.length === 0 && !overflow,
-  });
+  const { activeOrganizationId: organizationId } = useAuthenticatedUser();
+  const view = queryView(
+    useQuery(workspaceContactsOptions({ workspaceId, organizationId })),
+    {
+      isEmpty: ({ contacts, overflow }) => contacts.length === 0 && !overflow,
+    },
+  );
   switch (view.type) {
     case "pending":
       return (
@@ -403,9 +404,6 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
           );
           setSelectedContact({ id: contact.id, displayName: name });
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -451,9 +449,6 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
             "parties-section.invalidate",
           );
           handleClose();
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
         },
       },
     );
@@ -601,7 +596,7 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
           });
           detached(
             queryClient.invalidateQueries({
-              queryKey: workspaceContactsOptions(workspaceId).queryKey,
+              queryKey: workspaceContactsQueryRoot(workspaceId),
             }),
             "parties-section.invalidate",
           );
@@ -739,7 +734,7 @@ const AddPartyDialog = ({
           });
           detached(
             queryClient.invalidateQueries({
-              queryKey: workspaceContactsOptions(workspaceId).queryKey,
+              queryKey: workspaceContactsQueryRoot(workspaceId),
             }),
             "parties-section.invalidate",
           );

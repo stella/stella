@@ -42,7 +42,6 @@ import {
 } from "@/api/tests/helpers/case-law-publication-view-fixture";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 
 const CITATION_TEXT = "4 Tdo 348/2023";
 const PARAGRAPH_ID = "reasoning";
@@ -170,12 +169,6 @@ const prepareFixture = async (db: GatedTestDb, scale: number) => {
     ast,
     text,
     caseLawDb: asTestRaw<CaseLawPublicReadDb>(readDb),
-    // Opened as the public read is, isolation statement included: the budgets
-    // count it.
-    scopedDb: driverScopedDb(
-      async (run) =>
-        await db.transaction(run, { isolationLevel: "read committed" }),
-    ),
     payloadBytes: Buffer.byteLength(JSON.stringify(ast)),
   };
 };
@@ -242,7 +235,7 @@ const productionReads: Record<
     const read = (
       await resolveAnalysisInput({
         decisionId: fixture.decisionId,
-        scopedDb: fixture.scopedDb,
+        caseLawDb: fixture.caseLawDb,
       })
     ).unwrap();
     if (read.kind !== "resolved") {
@@ -260,7 +253,7 @@ const expectRedacted = async (profile: string, fixture: WindowFixture) => {
         (
           await resolveAnalysisInput({
             decisionId: fixture.decisionId,
-            scopedDb: fixture.scopedDb,
+            caseLawDb: fixture.caseLawDb,
           })
         ).unwrap().kind,
       ).toBe("decision-not-found");

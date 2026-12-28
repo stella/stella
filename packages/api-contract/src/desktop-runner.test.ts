@@ -11,6 +11,7 @@ import {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
   DESKTOP_RUNNER_APPROVAL_KINDS,
   DESKTOP_RUNNER_APPROVAL_MODES,
+  DESKTOP_RUNNER_CAPABILITIES,
   DESKTOP_RUNNER_CLOSE,
   DESKTOP_RUNNER_DESKTOP_ID_HEADER,
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
@@ -130,6 +131,7 @@ describe("desktop runner fixtures", () => {
       runLimits: {
         maxMessagesPerRun: DESKTOP_RUNNER_LIMITS.maxMessagesPerRun,
         maxMessageBytesPerRun: DESKTOP_RUNNER_LIMITS.maxMessageBytesPerRun,
+        unacceptedRunMs: DESKTOP_RUNNER_LIMITS.unacceptedRunMs,
       },
       path: DESKTOP_RUNNER_PATH,
       desktopIdHeader: DESKTOP_RUNNER_DESKTOP_ID_HEADER,
@@ -159,6 +161,7 @@ describe("desktop runner fixtures", () => {
       folderRestoreOutcomes: [...DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES],
       folderDiffOutcomes: [...DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES],
       linkedFolderStates: [...DESKTOP_RUNNER_LINKED_FOLDER_STATES],
+      desktopCapabilities: [...DESKTOP_RUNNER_CAPABILITIES],
     });
   });
 
@@ -169,6 +172,24 @@ describe("desktop runner fixtures", () => {
     expect(variantTypes(desktopRunnerServerMessageSchema.options)).toEqual(
       sorted(Object.values(DESKTOP_RUNNER_SERVER_MESSAGE)),
     );
+  });
+
+  test("a hello keeps the capabilities known here and drops a newer desktop's", () => {
+    const hello = {
+      type: "hello",
+      protocol: DESKTOP_RUNNER_PROTOCOL.current,
+      appVersion: "0.9.60",
+      sidecarVersion: "0.9.60",
+      harnesses: [],
+      activeRuns: [],
+    };
+    expect(
+      parsedDesktop({
+        ...hello,
+        capabilities: ["from_a_newer_desktop", "background_stop"],
+      }),
+    ).toMatchObject({ capabilities: ["background_stop"] });
+    expect(parsedDesktop(hello)).toMatchObject({ capabilities: [] });
   });
 
   test("every valid message parses to itself", () => {
@@ -256,6 +277,9 @@ describe("desktop runner fixtures", () => {
               : [],
           ),
         ],
+        desktopCapabilities: desktop.flatMap((message) =>
+          message.type === "hello" ? message.capabilities : [],
+        ),
         networkPolicies: starts.map(({ policy }) => policy.network),
         fsPolicies: starts.map(({ policy }) => policy.fs),
         runKinds: starts.map(({ kind }) => kind ?? "chat"),
@@ -395,6 +419,18 @@ describe("desktop runner fixtures", () => {
     const name = bounded.split("/").at(-1) ?? "";
     expect(Array.from(name)).toHaveLength(120);
     expect(name.endsWith(".pdf")).toBe(true);
+  });
+
+  test("a name either system could not create, or would change, is made safe", () => {
+    const fileId = "019a0000-0000-7000-8000-000000000001";
+    const named = (name: string) =>
+      desktopRunnerAttachmentPath(fileId, name).split("/").at(-1);
+    expect(
+      ["CON.docx", "lpt1", "com².pdf", "a\u0007b.pdf", "Lease. . "].map(named),
+    ).toEqual(["_CON.docx", "_lpt1", "_com².pdf", "a_b.pdf", "Lease. ._"]);
+    for (const kept of ["Console.docx", "契約書.pdf", "Auxilium č. 1.xlsx"]) {
+      expect(named(kept)).toBe(kept);
+    }
   });
 
   test("an attached file is only copied over https", () => {

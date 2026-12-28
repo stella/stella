@@ -1,9 +1,10 @@
 import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import en from "@/i18n/langs/en.json";
 import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
@@ -14,7 +15,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { RouteErrorLifecycleProvider } =
   await import("@/lib/analytics/route-error-lifecycle-context");
 const { DefaultErrorComponent } = await import("./route-components");
@@ -122,4 +123,42 @@ test("Try again renders a page whose render failed without loading it again", as
 
   await view.findByTestId("page");
   expect(loads).toBe(1);
+});
+
+const advance = async (ms: number) => {
+  await testing.act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+};
+
+test("a lost connection stops promising to reconnect once every retry failed", async () => {
+  jest.useFakeTimers();
+  let loads = 0;
+  try {
+    const view = renderPage({
+      loader: async () => {
+        loads += 1;
+        throw new TypeError("Failed to fetch");
+      },
+      component: () => <p data-testid="page" />,
+    });
+    await advance(0);
+    expect(
+      view.getByRole("heading", { name: en.common.noConnection }),
+    ).toBeDefined();
+    expect(view.getByText(en.common.reconnecting)).toBeDefined();
+
+    // Twice the time every automatic retry takes together.
+    for (let second = 0; second < 30; second += 1) {
+      await advance(1000);
+    }
+    expect(view.getByText(en.common.reconnectFailed)).toBeDefined();
+    expect(view.queryByText(en.common.reconnecting)).toBeNull();
+    expect(loads).toBeGreaterThan(1);
+    expect(
+      view.getByRole("button", { name: en.common.tryAgain }),
+    ).toBeDefined();
+  } finally {
+    restoreRealTimers();
+  }
 });

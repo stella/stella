@@ -16,7 +16,10 @@ import {
 import { Button } from "@stll/ui/button";
 
 import { useSignOut } from "@/hooks/use-sign-out";
-import { signalSessionChange } from "@/lib/account/session-signal";
+import {
+  SESSION_CHANGE,
+  signalSessionChange,
+} from "@/lib/account/session-signal";
 import { api } from "@/lib/api";
 import { professionalUseOptions } from "@/lib/auth-queries";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -80,7 +83,7 @@ export const ProfessionalUsePage = () => {
       ),
     onSuccess: async (state) => {
       queryClient.setQueryData(professionalUseOptions(userId).queryKey, state);
-      signalSessionChange();
+      signalSessionChange(SESSION_CHANGE.updated);
       await navigate(destinationNavigation(redirectTo));
     },
     onError: (error) => {

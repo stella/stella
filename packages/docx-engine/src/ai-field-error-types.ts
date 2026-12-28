@@ -18,4 +18,6 @@ export type AiFieldError = {
   itemIndex: number | null;
   reason: AiFieldFailureReason;
   message: string;
+  /** What refused the draft, for a client that has its own words for it. */
+  code?: string;
 };

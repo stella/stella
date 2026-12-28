@@ -12,15 +12,18 @@ import {
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
-import { MegaphoneIcon, RefreshCcwIcon } from "@stll/ui/icons";
+import { Heading } from "@stll/ui/heading";
 import { MattersNavIcon } from "@stll/ui/matter-icon";
-import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
 import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
 import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
+import { focusHeading } from "@/components/focus-heading";
+import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
+import { MessagePage } from "@/components/message-page";
+import { InPlaceOfPage, PageMain } from "@/components/page-main";
 import {
   isNetworkError,
   recoverRouteError,
@@ -31,7 +34,7 @@ import { StellaMark } from "@/components/stella-mark";
 import { env } from "@/env";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { useSignOut } from "@/hooks/use-sign-out";
+import { useEndedSessionSignOut } from "@/hooks/use-sign-out";
 import { createErrorReference } from "@/lib/analytics/error-reference";
 import type { ErrorReference } from "@/lib/analytics/error-reference";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -60,22 +63,22 @@ type DefaultErrorComponentProps = ErrorComponentProps & {
  *  remounts (which re-create the component instance). */
 const AUTO_RETRY_LIMIT = 5;
 const AUTO_RETRY_DELAY_MS = 3000;
+/** A retried loader takes the error page away until it answers. A page that
+ *  stays away this long has recovered, and its next failure starts over. */
+const RECOVERED_AFTER_MS = 30_000;
 const PENDING_ERROR_REFERENCE = "—";
 let networkRetryCount = 0;
+let recoveredTimer: ReturnType<typeof setTimeout> | undefined;
 
 type UseNetworkRetryOptions = {
   networkError: boolean;
   retry: () => void;
 };
 
-type UseNetworkRetryResult = {
-  isAutoRetrying: boolean;
-  retriesExhausted: boolean;
-};
-
-/** Drive the auto-retry lifecycle for transient network errors.
+/** Drive the auto-retry lifecycle for transient network errors, and say
+ *  whether every automatic retry is used up.
  *  - Resets the module-scoped counter when the error is cleared
- *    or the component unmounts (i.e. recovery succeeded).
+ *    or the component stays unmounted (i.e. recovery succeeded).
  *  - Schedules a single delayed retry per render where the error
  *    is still network-shaped and the counter is below the limit.
  *  - Cleans up the pending timer on unmount or when the network
@@ -86,7 +89,7 @@ type UseNetworkRetryResult = {
 const useNetworkRetry = ({
   networkError,
   retry,
-}: UseNetworkRetryOptions): UseNetworkRetryResult => {
+}: UseNetworkRetryOptions): boolean => {
   useExternalSyncEffect(() => {
     if (!networkError) {
       networkRetryCount = 0;
@@ -102,16 +105,16 @@ const useNetworkRetry = ({
     return () => clearTimeout(timer);
   }, [networkError, retry]);
 
-  useMountEffect(() => () => {
-    networkRetryCount = 0;
+  useMountEffect(() => {
+    clearTimeout(recoveredTimer);
+    return () => {
+      recoveredTimer = setTimeout(() => {
+        networkRetryCount = 0;
+      }, RECOVERED_AFTER_MS);
+    };
   });
 
-  const retriesExhausted =
-    networkError && networkRetryCount >= AUTO_RETRY_LIMIT;
-  return {
-    isAutoRetrying: networkError && !retriesExhausted,
-    retriesExhausted,
-  };
+  return networkError && networkRetryCount >= AUTO_RETRY_LIMIT;
 };
 
 /**
@@ -119,7 +122,14 @@ const useNetworkRetry = ({
  * it lacks, or what the boot gate's classifier judges a missing built-in or
  * syntax) says how to update instead of offering a retry that cannot work.
  */
-export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => {
+export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => (
+  <InPlaceOfPage state="failed">
+    <RouteFailure {...props} />
+  </InPlaceOfPage>
+);
+
+const RouteFailure = (props: DefaultErrorComponentProps) => {
+  useDeclineInspectorPane();
   const { error, className } = props;
   if (BrowserFeatureUnsupportedError.is(error)) {
     return (
@@ -202,7 +212,7 @@ const RouteErrorDetails = ({
     });
   };
 
-  const { isAutoRetrying, retriesExhausted: retriesAtLimit } = useNetworkRetry({
+  const retriesExhausted = useNetworkRetry({
     networkError,
     retry: retryErroredQueries,
   });
@@ -214,7 +224,7 @@ const RouteErrorDetails = ({
       return;
     }
 
-    if (retriesAtLimit) {
+    if (retriesExhausted) {
       reportErrorOnce(error, (caughtError) => {
         analytics.captureError(caughtError, {
           fingerprintKey: "DefaultErrorComponent:failure",
@@ -228,7 +238,7 @@ const RouteErrorDetails = ({
     showUnauthorizedError,
     networkError,
     isCancelledError,
-    retriesAtLimit,
+    retriesExhausted,
     routeTemplate,
   ]);
 
@@ -253,29 +263,25 @@ const RouteErrorDetails = ({
     return <UnauthorizedError />;
   }
 
-  // Network error: show "Connection lost" with reconnecting
-  // indicator instead of generic "Something went wrong".
   if (networkError) {
-    const retriesExhausted = retriesAtLimit && !isPending;
-
     return (
-      <StatusMessage
-        actionButton={
+      <MessagePage
+        actions={
           <Button
             disabled={isPending}
             disabledReason={t("common.retrying")}
             onClick={retryErroredQueries}
           >
-            <RefreshCcwIcon /> {t("common.tryAgain")}
+            {t("common.tryAgain")}
           </Button>
         }
         className={className}
         description={
-          !retriesExhausted && (isAutoRetrying || isPending)
-            ? t("common.reconnecting")
-            : t("common.connectionLostDescription")
+          retriesExhausted && !isPending
+            ? t("common.reconnectFailed")
+            : t("common.reconnecting")
         }
-        title={t("common.connectionLost")}
+        title={t("common.noConnection")}
       />
     );
   }
@@ -295,10 +301,6 @@ type UnexpectedRouteErrorProps = {
   error: unknown;
   isPending: boolean;
   retry: () => void;
-};
-
-const focusHeading = (heading: HTMLHeadingElement | null) => {
-  heading?.focus();
 };
 
 const UnexpectedRouteError = ({
@@ -323,7 +325,6 @@ const UnexpectedRouteError = ({
   // nobody reports, then kept for the exit transition.
   const [reportMounted, setReportMounted] = useState(false);
   const authStatus = useClientAuthStatus();
-  const visibleErrorReference = errorReference ?? PENDING_ERROR_REFERENCE;
   const recovery = resolveRouteErrorRecovery(routeError);
   const support = resolveRouteErrorSupport({
     deployment: env.VITE_SELFHOST ? "selfHosted" : "hosted",
@@ -375,54 +376,42 @@ const UnexpectedRouteError = ({
   };
 
   return (
-    <div
-      className={cn(
-        "error-gradient flex h-full w-full items-center overflow-auto px-6 py-10 sm:px-10",
-        className,
-      )}
-    >
-      <style>{`
-        .error-gradient {
-          background: linear-gradient(
-            to bottom,
-            var(--background) 40%,
-            var(--error-gradient-end)
-          );
+    <>
+      <MessagePage
+        actions={
+          <>
+            <Button
+              disabled={errorReference === null}
+              disabledReason={t("routeError.errorReferencePending")}
+              loading={isPending}
+              onClick={handleRecovery}
+            >
+              {t("common.tryAgain")}
+            </Button>
+            <Button render={<Link from="/" to="/workspaces" />} variant="ghost">
+              {t("routeError.backToMatters")}
+            </Button>
+          </>
         }
-      `}</style>
-      <section
-        aria-labelledby="route-error-title"
-        className="mx-auto flex w-full max-w-xl flex-col gap-6"
-        role="alert"
-      >
-        <div className="flex flex-col gap-2">
-          <h1
-            className="text-foreground text-xl font-semibold text-balance outline-none"
-            id="route-error-title"
-            ref={focusHeading}
-            tabIndex={-1}
-          >
-            {t("routeError.title")}
-          </h1>
-          <p className="text-muted-foreground max-w-lg text-sm leading-6 text-pretty">
-            {description}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            disabled={errorReference === null}
-            disabledReason={t("routeError.errorReferencePending")}
-            loading={isPending}
-            onClick={handleRecovery}
-          >
-            <RefreshCcwIcon /> {t("common.tryAgain")}
-          </Button>
-          <Button render={<Link from="/" to="/workspaces" />} variant="outline">
-            <MattersNavIcon /> {t("routeError.backToMatters")}
-          </Button>
-          {support.type === "report" && errorReference !== null && (
-            <>
+        className={className}
+        description={description}
+        details={
+          <>
+            <div className="flex flex-wrap items-center justify-center gap-x-2">
+              <span>{t("routeError.reference")}</span>
+              <bdi className="text-foreground font-mono">
+                {errorReference ?? PENDING_ERROR_REFERENCE}
+              </bdi>
+              <CopyControl
+                disabled={errorReference === null}
+                iconOnly
+                label={t("routeError.copyReference")}
+                size="icon-sm"
+                text={errorReference ?? ""}
+                variant="ghost"
+              />
+            </div>
+            {support.type === "report" && errorReference !== null && (
               <Button
                 onClick={() => {
                   analytics.captureFeedbackDialogOpened({
@@ -431,56 +420,38 @@ const UnexpectedRouteError = ({
                   setReportOpen(true);
                   setReportMounted(true);
                 }}
-                variant="ghost"
+                size="sm"
+                variant="outline"
               >
-                <MegaphoneIcon /> {t("routeError.reportProblem")}
+                {t("routeError.reportProblem")}
               </Button>
-              {reportMounted && (
-                <Suspense fallback={null}>
-                  <FeedbackDialog
-                    // `report` support is offered to signed-in members only.
-                    channel={FEEDBACK_CHANNELS.account}
-                    errorReference={errorReference}
-                    onOpenChange={setReportOpen}
-                    open={reportOpen}
-                    source="route_error"
-                  />
-                </Suspense>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className="border-border bg-muted/40 flex items-center justify-between gap-3 rounded-xl border p-3">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-muted-foreground text-xs">
-              {t("routeError.reference")}
-            </span>
-            <TruncatedText
-              className="text-foreground font-mono text-sm"
-              render={<bdi />}
-            >
-              {visibleErrorReference}
-            </TruncatedText>
-          </div>
-          <CopyControl
-            disabled={errorReference === null}
-            iconClassName="size-4"
-            iconOnly
-            label={t("routeError.copyReference")}
-            size="icon"
-            text={errorReference ?? ""}
-            variant="ghost"
+            )}
+          </>
+        }
+        headingId="route-error-title"
+        headingRef={focusHeading}
+        role="alert"
+        title={t("routeError.title")}
+      />
+      {reportMounted && errorReference !== null && (
+        <Suspense fallback={null}>
+          <FeedbackDialog
+            // `report` support is offered to signed-in members only.
+            channel={FEEDBACK_CHANNELS.account}
+            errorReference={errorReference}
+            onOpenChange={setReportOpen}
+            open={reportOpen}
+            source="route_error"
           />
-        </div>
-      </section>
-    </div>
+        </Suspense>
+      )}
+    </>
   );
 };
 
 const UnauthorizedError = () => {
   const t = useTranslations();
-  const { mutate, isPending } = useSignOut();
+  const { mutate, isPending } = useEndedSessionSignOut();
   const signOut = useLatestCallback(mutate);
 
   useMountEffect(() => {
@@ -488,9 +459,10 @@ const UnauthorizedError = () => {
   });
 
   return (
-    <StatusMessage
-      title={t("errors.api.unauthorized")}
-      actionButton={
+    <MessagePage
+      title={t("session.ended")}
+      description={t("session.endedDescription")}
+      actions={
         <Button
           disabled={isPending}
           disabledReason={t("common.signingOut")}
@@ -524,7 +496,9 @@ export const StatusMessage = ({
   >
     <StellaMark className="text-muted-foreground size-10" />
     <div className="flex flex-col items-center gap-y-1.5">
-      <h1 className="text-foreground text-lg font-medium">{title}</h1>
+      <Heading level={1} variant="title">
+        {title}
+      </Heading>
       {description && (
         <p className="text-muted-foreground text-sm">{description}</p>
       )}
@@ -538,19 +512,33 @@ export {
   PENDING_STATUS_PROPS,
 } from "./default-pending";
 
-export const DefaultNotFoundComponent = () => {
+/** What was asked for is missing, inside the frame or layout around it. */
+export const PageNotFound = () => (
+  <InPlaceOfPage state="missing">
+    <NotFoundMessage />
+  </InPlaceOfPage>
+);
+
+const NotFoundMessage = () => {
   const t = useTranslations();
+  useDeclineInspectorPane();
 
   return (
-    <main className="flex min-h-0 flex-1 items-center justify-center p-6">
-      <section className="flex max-w-md flex-col items-center gap-4 text-center">
-        <h1 className="text-foreground text-xl font-medium">
-          {t("errors.api.notFound")}
-        </h1>
-        <Button render={<Link to="/workspaces" />} variant="outline">
+    <MessagePage
+      actions={
+        <Button render={<Link to="/workspaces" />}>
           {t("navigation.goToMatters")}
         </Button>
-      </section>
-    </main>
+      }
+      description={t("routeError.notAvailableDescription")}
+      title={t("routeError.notAvailable")}
+    />
   );
 };
+
+/** The same where no frame stands around it. */
+export const DefaultNotFoundComponent = () => (
+  <PageMain>
+    <NotFoundMessage />
+  </PageMain>
+);

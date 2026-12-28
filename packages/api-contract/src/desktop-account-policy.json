@@ -4,6 +4,7 @@
   "rotationIntervalSeconds": 30,
   "clockSkewSeconds": 300,
   "linkProtocol": 7,
+  "credentialRefusedMessage": "Reconnect desktop to your account",
   "errorCodes": {
     "roleForbidden": "desktop_role_forbidden",
     "keychainClearFailed": "desktop_keychain_clear_failed"

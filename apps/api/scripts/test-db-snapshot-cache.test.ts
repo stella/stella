@@ -17,6 +17,7 @@ import { repoRelativePath } from "@stll/portable-path";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { deferred } from "@stll/test-kit";
 
+import { SNAPSHOT_BUILDER } from "@/api/tests/pglite-direct-snapshot";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import {
@@ -24,9 +25,12 @@ import {
   acquireCurrentSnapshot,
   SnapshotBuildError,
   snapshotDigest,
-  snapshotInputPaths,
   snapshotKey,
 } from "./test-db-snapshot-cache";
+import {
+  SNAPSHOT_BUILDER_PATH,
+  snapshotInputPaths,
+} from "./test-db-snapshot-inputs";
 
 const temporaryRoots: string[] = [];
 const fixture = () => {
@@ -691,4 +695,10 @@ exitAfterSnapshotFailure(Object.assign(new SnapshotBuildError({
   expect(stderr).toContain("account_token_unique");
   expect(stderr).toContain("23505");
   expect(stderr).toContain("insert into ? values ( $1 , $2 )");
+});
+
+test("the builder a test process starts is the one its inputs are read from", () => {
+  expect(SNAPSHOT_BUILDER).toBe(
+    path.resolve(import.meta.dir, "../../..", SNAPSHOT_BUILDER_PATH),
+  );
 });

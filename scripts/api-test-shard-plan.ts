@@ -7,6 +7,10 @@ export const API_TEST_SHARD_IDS = [
   "api-6",
   "api-7",
   "api-8",
+  "api-9",
+  "api-10",
+  "api-11",
+  "api-12",
 ] as const;
 
 type FullTestJobShard = (typeof API_TEST_SHARD_IDS)[number] | "rest" | "web";

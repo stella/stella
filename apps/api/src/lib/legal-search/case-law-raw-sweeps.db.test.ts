@@ -235,16 +235,22 @@ test(
       expect(await tombstones()).toEqual(new Set());
       expect(fake.requests).toHaveLength(0);
 
+      // Replace the live fixture with an erased row that already carries its
+      // retained raw and parsed retry targets, without writing onto an erased row.
       await db
-        .update(caseLawDecisions)
-        .set({ redactedAt: new Date("2026-09-28T00:00:00Z") })
+        .delete(caseLawDecisions)
         .where(eq(caseLawDecisions.id, decisionId));
-      // The redaction trigger invalidates parsed input. Seed a retained retry
-      // target to exercise the sweep independently of the mark transaction.
-      await db
-        .update(caseLawDecisions)
-        .set(parsedInput)
-        .where(eq(caseLawDecisions.id, decisionId));
+      await db.insert(caseLawDecisions).values({
+        id: decisionId,
+        sourceId: standaloneSourceId,
+        caseNumber: "16 Ad 3/2024",
+        court: "Městský soud v Praze",
+        country: "CZE",
+        language: "cs",
+        redactedAt: new Date("2026-09-28T00:00:00Z"),
+        sourceRawS3Key: pointers.raw,
+        ...parsedInput,
+      });
       fake.failNext({ method: "LIST", code: "AccessDenied", status: 403 });
       const rejected = await rejectionOf(sweep());
       expect(rejected).toBeInstanceOf(S3ServiceException);

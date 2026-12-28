@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
 import type { ChatUIMessage } from "@/components/chat/chat-ui-tools";
 
@@ -124,9 +125,7 @@ test("code block actions of the streaming answer wait until the turn ends", asyn
     ).toBe("true");
   });
   expect(actions().length).toBeGreaterThan(0);
-  expect(actions().every((button) => button.hasAttribute("disabled"))).toBe(
-    true,
-  );
+  expect(actions().every((button) => isDisabledControl(button))).toBe(true);
 
   await act(async () => {
     rerender([question, answer(`${partial}\n\`\`\`\n\nDone.`)], false);
@@ -138,9 +137,7 @@ test("code block actions of the streaming answer wait until the turn ends", asyn
     expect(view.container.textContent).toContain("Done.");
   });
   expect(actions().length).toBeGreaterThan(0);
-  expect(actions().some((button) => button.hasAttribute("disabled"))).toBe(
-    false,
-  );
+  expect(actions().some((button) => isDisabledControl(button))).toBe(false);
 });
 
 // The wide-block layout sizes and centres its frame's direct child, so a
@@ -212,12 +209,12 @@ test("only the last text part of an active turn keeps code actions disabled", as
     expect(actionsForBlock(0).length).toBeGreaterThan(0);
     expect(actionsForBlock(1).length).toBeGreaterThan(0);
   });
-  expect(
-    actionsForBlock(0).every((button) => !button.hasAttribute("disabled")),
-  ).toBe(true);
-  expect(
-    actionsForBlock(1).every((button) => button.hasAttribute("disabled")),
-  ).toBe(true);
+  expect(actionsForBlock(0).every((button) => !isDisabledControl(button))).toBe(
+    true,
+  );
+  expect(actionsForBlock(1).every((button) => isDisabledControl(button))).toBe(
+    true,
+  );
 });
 
 test("an anonymized thread renders the user's message as text, not HTML source", async () => {

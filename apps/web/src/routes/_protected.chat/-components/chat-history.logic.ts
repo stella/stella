@@ -210,7 +210,3 @@ export const isMatterUnavailable = ({
   matter !== undefined &&
   APIError.is(error) &&
   error.status === MATTER_UNAVAILABLE_STATUS;
-
-/** Whether the page shows a filtered view rather than the whole history. */
-export const hasChatHistoryFilter = ({ matter, q }: ChatHistorySearch) =>
-  matter !== undefined || (q?.trim() ?? "").length > 0;

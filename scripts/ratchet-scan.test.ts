@@ -375,9 +375,15 @@ describe("shared ratchet scan", () => {
       kinds: readonly string[],
       decisions: readonly string[],
       tools: Readonly<Record<string, string>>,
+      ownPath: readonly string[] = [],
     ) =>
       [
         `export const NOT_YET_OWNED_KINDS = ${JSON.stringify(kinds)} as const;`,
+        `export const OWN_PATH_KINDS = [${ownPath
+          .map(
+            (kind) => `{ kind: ${JSON.stringify(kind)}, file: "f", call: "c" }`,
+          )
+          .join(", ")}] as const;`,
         `const CLOUD_ONLY_DECISIONS = ${JSON.stringify(decisions)} as const;`,
         `export const HAND_WRITTEN_CHAT_TOOLS = { ${Object.entries(tools)
           .map(
@@ -405,6 +411,11 @@ describe("shared ratchet scan", () => {
     expect(allowed(["k"], ["d"], { ...base, c: "web_access" })).toBe(false);
     expect(allowed(["k"], ["d"], { ...base, b: "cloud_only" })).toBe(false);
 
+    // A move to the kinds with a path of their own lowers nothing, and that
+    // list takes no kind the backlog did not hold.
+    expect(measure([], ["d"], base, ["k"])).toEqual(baseline);
+    expect(allowed(["k"], ["d"], base, ["other"])).toBe(false);
+
     // The answer spelled as its value is no harness feature.
     const spelled = scan(
       lists(["k"], ["d"], base).replace("CLOUD_ONLY_CHAT_TOOL", '"cloud_only"'),
@@ -422,6 +433,8 @@ describe("shared ratchet scan", () => {
       lists(["k"], ["d"], base).replace("a: ", "...more, a: "),
       lists(["k"], ["d"], base).replace("CLOUD_ONLY_CHAT_TOOL", "other"),
       lists(["k"], ["d"], base).replace("NOT_YET_OWNED_KINDS", "RENAMED"),
+      lists(["k"], ["d"], base).replace("OWN_PATH_KINDS", "RENAMED"),
+      lists([], ["d"], base, ["k"]).replace('kind: "k"', "kind: k"),
       "",
     ];
     for (const source of unreadable) {
@@ -430,7 +443,58 @@ describe("shared ratchet scan", () => {
     expect(() => scan(null)).toThrow("is missing");
   });
 
+  test("the chat page's action gaps only shrink, name by name", () => {
+    const metric =
+      RATCHET_METRICS.find(({ id }) => id === "chat-page-action-gaps") ??
+      panic("Chat page action gaps metric is missing");
+    const file = "apps/api/src/tests/helpers/chat-page-action-gaps.ts";
+    const scan = (source: string | null) => {
+      const root = mkdtempSync(path.join(tmpdir(), "ratchet-action-gaps-"));
+      try {
+        if (source !== null) {
+          mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+          writeFileSync(path.join(root, file), source);
+        }
+        return scanTree({ tree: openSourceTree(root), metrics: [metric] })
+          .snapshot;
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+    const list = (names: readonly string[]) =>
+      `const CHAT_PAGE_ACTION_GAPS = ${JSON.stringify(names)} as const satisfies readonly ChatUserAction[];`;
+    const baseline = scan(list(["copy", "export"]));
+    const allowed = (names: readonly string[]) =>
+      assessMeasurements({
+        current: scan(list(names)),
+        baseline,
+        metrics: [metric],
+      }).allowed;
+    expect(allowed(["copy", "export"])).toBe(true);
+    expect(allowed(["copy"])).toBe(true);
+    expect(allowed([])).toBe(true);
+    expect(allowed(["copy", "fork"])).toBe(false);
+    expect(allowed(["copy", "export", "fork"])).toBe(false);
+
+    // Exporting the list changes no count, and another list is not it.
+    expect(scan(`export ${list(["copy", "export"])}`)).toEqual(baseline);
+    expect(
+      scan(`const OTHER = ["x"] as const;\n${list(["copy", "export"])}`),
+    ).toEqual(baseline);
+
+    // A list that is not literal, or is gone, never counts as empty.
+    expect(() => scan(list(["copy"]).replace("[", '[...["fork"], '))).toThrow(
+      "is not a list of literal entries",
+    );
+    expect(() =>
+      scan(list(["copy"]).replace("CHAT_PAGE_ACTION_GAPS", "RENAMED")),
+    ).toThrow("holds no list");
+    expect(() => scan("")).toThrow("holds no list");
+    expect(() => scan(null)).toThrow("is missing");
+  });
+
   test("counters parse through the shared per-file memo", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a second parse gives the same counts and only costs time
     const counters = await Bun.file(
       path.join(ROOT, "scripts/ratchet.ts"),
     ).text();

@@ -1,25 +1,10 @@
 import type { TimeEntrySuggestionEvidence } from "@stll/api-contract/time-entry-types";
 
 export type SuggestionCopyLabels = {
-  chatEvidence: (messageCount: number, title: string) => string;
   unnamedRecord: string;
 };
 
 const NARRATIVE_SEPARATOR = "; ";
-
-/**
- * One short label per piece of evidence, in the order the day produced it:
- * the conversation with its message count, or the record's name.
- */
-export const suggestionEvidenceLabels = (
-  evidence: readonly TimeEntrySuggestionEvidence[],
-  labels: SuggestionCopyLabels,
-): string[] =>
-  evidence.map((item) =>
-    item.type === "chat_thread"
-      ? labels.chatEvidence(item.messageCount, item.title)
-      : (item.name ?? labels.unnamedRecord),
-  );
 
 /**
  * The narrative a suggestion is accepted with unless the timekeeper edits it:
@@ -28,7 +13,7 @@ export const suggestionEvidenceLabels = (
  */
 export const composeSuggestionNarrative = (
   evidence: readonly TimeEntrySuggestionEvidence[],
-  labels: Pick<SuggestionCopyLabels, "unnamedRecord">,
+  labels: SuggestionCopyLabels,
 ): string => {
   const parts: string[] = [];
   for (const item of evidence) {

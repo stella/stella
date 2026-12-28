@@ -1,5 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
+
 import { api } from "@/lib/api";
 import type { WorkspacePropertyWire } from "@/lib/api-contract";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -7,24 +9,31 @@ import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { propertiesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import type { PropertyDependency, WorkspaceProperty } from "@/lib/types";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const propertiesKeys = {
   all: propertiesQueryRoot,
 };
 
 export const propertiesOptions = (workspaceId: string) =>
-  queryOptions({
-    queryKey: propertiesKeys.all(workspaceId),
-    queryFn: async ({ signal }): Promise<WorkspaceProperty[]> => {
-      const response = await api
-        .properties({ workspaceId })
-        .get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: propertiesKeys.all(workspaceId),
+      queryFn: async ({ signal }): Promise<WorkspaceProperty[]> => {
+        const response = await api
+          .properties({ workspaceId })
+          .get({ fetch: { signal } });
 
-      return unwrapApiResponse(response).map(toWorkspaceProperty);
+        return unwrapApiResponse(response).map(toWorkspaceProperty);
+      },
+      refetchOnMount: false,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [RESOURCE_TYPE.PROPERTY],
+      scope: { type: "workspace", workspaceId },
     },
-    refetchOnMount: false,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  );
 
 // Derived from the API response type rather than from `WorkspaceProperty`:
 // a field the API projects but this file's mapping doesn't handle (or vice

@@ -404,6 +404,7 @@ describe("TanStack Anthropic abort canary", () => {
     async ({ path, reason, ending, failureKinds }) => {
       const events: ServerAnalyticsCaptureParams[] = [];
       const family = createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_organization",
         dataClass: "customer",
         analytics: {
           capture: (event) => {

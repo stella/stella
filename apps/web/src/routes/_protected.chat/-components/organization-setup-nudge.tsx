@@ -5,7 +5,8 @@ import { useTranslations } from "use-intl";
 
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { Button } from "@stll/ui/button";
-import { SparklesIcon, XIcon } from "@stll/ui/icons";
+import { Heading } from "@stll/ui/heading";
+import { CpuIcon, XIcon } from "@stll/ui/icons";
 
 import { InviteMemberDialog } from "@/components/organization/invite-member-dialog";
 import { useUserStorageState } from "@/lib/account/use-user-storage-state";
@@ -26,7 +27,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
  */
 export const OrganizationSetupNudge = () => {
   const t = useTranslations();
-  const { activeOrganizationId } = useAuthenticatedUser();
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const { value: pending, updateValue } = useUserStorageState({
     baseKey: ORGANIZATION_SETUP_PENDING_KEY,
     area: "local",
@@ -34,7 +35,9 @@ export const OrganizationSetupNudge = () => {
     encode: encodeSetupPending,
   });
   const availabilityView = queryView(
-    useQuery(aiAvailabilityOptions({ organizationId: activeOrganizationId })),
+    useQuery(
+      aiAvailabilityOptions({ organizationId: activeOrganizationId, userId }),
+    ),
   );
   useQueryViewError(availabilityView, "OrganizationSetupNudge:availability");
 
@@ -48,9 +51,9 @@ export const OrganizationSetupNudge = () => {
       className="bg-background flex flex-col gap-3 rounded-lg border p-4 text-sm"
     >
       <div className="flex items-start justify-between gap-2">
-        <h2 className="font-medium" id="organization-setup-title">
+        <Heading level={2} variant="label" id="organization-setup-title">
           {t("organizationSetup.title")}
-        </h2>
+        </Heading>
         <Button
           aria-label={t("common.dismiss")}
           className="-me-2 -mt-2"
@@ -96,11 +99,11 @@ const AISetupLine = ({
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-muted-foreground min-w-0 flex-1">{t(message)}</p>
       <Button
-        render={<Link to="/settings/organization/ai" />}
+        render={<Link to="/settings/organization/models" />}
         size="sm"
         variant="outline"
       >
-        <SparklesIcon className="size-4" />
+        <CpuIcon className="size-4" />
         {t("organizationSetup.aiAction")}
       </Button>
     </div>

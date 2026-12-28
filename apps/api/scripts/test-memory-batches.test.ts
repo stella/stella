@@ -25,6 +25,7 @@ import {
   TEST_RSS_TABLE_MAX_AGE_DAYS,
   testRssArtifact,
   type TestRssTable,
+  testRssTableMeasuredAt,
   unmeasuredTestPeakRss,
 } from "./test-batch-plan";
 import { partitionTestFiles } from "./test-file-shards";
@@ -44,12 +45,14 @@ const ENVIRONMENT = {
 };
 const SOURCE = { runId: "1", job: "measure-1" };
 const MEASURED_AT = "2026-10-04T03:10:00.000Z";
+const COMMIT = "a".repeat(40);
+const RUNS = { "1": { commit: COMMIT, measuredAt: MEASURED_AT } };
 const calibrated = (
   baselineMb: number,
   files: Readonly<Record<string, number>>,
 ): TestRssTable => ({
   environment: ENVIRONMENT,
-  measuredAt: MEASURED_AT,
+  runs: RUNS,
   baselineMb,
   files: Object.fromEntries(
     Object.entries(files).map(([file, peakMb]) => [
@@ -173,7 +176,7 @@ test("per-file increments retain their own shard baseline", () => {
   const rssTable = {
     baselineMb: 1000,
     environment: ENVIRONMENT,
-    measuredAt: MEASURED_AT,
+    runs: RUNS,
     files: {
       a: { peakMb: 1100, baselineMb: 1000, source: SOURCE },
       b: { peakMb: 1100, baselineMb: 500, source: SOURCE },
@@ -194,7 +197,7 @@ test("solo isolation uses the planned singleton peak, not the shard's raw peak",
   const rssTable = {
     baselineMb: 1000,
     environment: ENVIRONMENT,
-    measuredAt: MEASURED_AT,
+    runs: RUNS,
     files: {
       a: { peakMb: 1100, baselineMb: 400, source: SOURCE },
       b: { peakMb: 1050, baselineMb: 1000, source: SOURCE },
@@ -349,7 +352,7 @@ test("invalid observations and budgets fail before composition", () => {
     readTestRssTable({
       baselineMb: 100,
       environment: ENVIRONMENT,
-      measuredAt: MEASURED_AT,
+      runs: RUNS,
       files: { bad: { peakMb: 100, baselineMb: 200, source: SOURCE } },
     }),
   ).toThrow("Table baseline is below the measured baseline for bad");
@@ -358,11 +361,29 @@ test("invalid observations and budgets fail before composition", () => {
       readTestRssTable({
         baselineMb: 100,
         environment: ENVIRONMENT,
-        measuredAt,
+        runs: { "1": { commit: COMMIT, measuredAt } },
         files: {},
       }),
-    ).toThrow("Invalid RSS measurement time");
+    ).toThrow("Invalid measurement time of run 1");
   }
+  for (const commit of [undefined, "main", COMMIT.slice(1)]) {
+    expect(() =>
+      readTestRssTable({
+        baselineMb: 100,
+        environment: ENVIRONMENT,
+        runs: { "1": { commit, measuredAt: MEASURED_AT } },
+        files: {},
+      }),
+    ).toThrow("Invalid commit of run 1");
+  }
+  expect(() =>
+    readTestRssTable({
+      baselineMb: 100,
+      environment: ENVIRONMENT,
+      runs: {},
+      files: { orphan: { peakMb: 100, baselineMb: 100, source: SOURCE } },
+    }),
+  ).toThrow("The table does not name run 1 behind orphan");
 });
 test("measurement mode composes fresh children without consulting normal estimates", async () => {
   const testPaths = [
@@ -434,6 +455,8 @@ test("measurement arguments preserve provenance without entering test filters", 
     "ubuntu:1",
     "--measure-rss-source",
     '{"runId":"42","job":"measure-2"}',
+    "--measure-rss-commit",
+    COMMIT,
     "scripts/one.test.ts",
   ]);
   expect(options.mode).toBe("measure-rss");
@@ -441,6 +464,7 @@ test("measurement arguments preserve provenance without entering test filters", 
     expect(options.outputPath).toBe("out.json");
     expect(options.environment.runnerImage).toBe("ubuntu:1");
     expect(options.source).toEqual({ runId: "42", job: "measure-2" });
+    expect(options.commit).toBe(COMMIT);
     expect(options.arguments).toEqual(["scripts/one.test.ts"]);
   }
   expect(parseRssMeasurementArguments(["file"])).toEqual({
@@ -463,23 +487,34 @@ test("receipts preserve singleton peaks and baseline metadata", () => {
     testRssArtifact({
       environment: ENVIRONMENT,
       source: SOURCE,
+      commit: COMMIT,
       measuredAt: MEASURED_AT,
       baselineMb: 100,
       measurements: [{ file: "scripts/one.test.ts", peakMb: 700, exitCode: 0 }],
       shard: { index: 2, count: 4 },
-      plannedFiles: 1,
+      plannedFiles: ["scripts/one.test.ts"],
     }),
   );
   expect(receipt).toEqual({
-    version: 3,
+    version: 4,
     environment: ENVIRONMENT,
     source: SOURCE,
+    commit: COMMIT,
     measuredAt: MEASURED_AT,
     shard: { index: 2, count: 4 },
-    plannedFiles: 1,
+    plannedFiles: ["scripts/one.test.ts"],
     baselineMb: 100,
     measurements: [{ file: "scripts/one.test.ts", peakMb: 700, exitCode: 0 }],
   });
+});
+test("the table is as old as the run behind its oldest rows", () => {
+  const newer = { commit: COMMIT, measuredAt: "2026-10-05T03:10:00.000Z" };
+  expect(testRssTableMeasuredAt({ runs: { "2": newer, ...RUNS } })).toBe(
+    MEASURED_AT,
+  );
+  expect(testRssTableMeasuredAt({ runs: { "2": newer } })).toBe(
+    newer.measuredAt,
+  );
 });
 test("the memory profile warns only once it is more than the maximum age old", () => {
   const DAY_MS = 86_400_000;

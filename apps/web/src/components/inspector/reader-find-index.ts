@@ -38,6 +38,7 @@ export type ReaderFindMatch = {
 
 const SKIPPED_TEXT_SELECTOR =
   "[data-reader-chrome], [aria-hidden='true'], .sr-only, script, style";
+const TEXT_GAP_SELECTOR = "[data-reader-gap]";
 const BLOCK_SELECTOR =
   "p, li, dt, dd, h1, h2, h3, h4, h5, h6, td, th, blockquote, pre, figcaption";
 
@@ -58,6 +59,10 @@ export const buildReaderFindIndex = (root: HTMLElement): ReaderFindIndex => {
     const node = walker.currentNode;
     const parent = node.parentElement;
     if (parent?.closest(SKIPPED_TEXT_SELECTOR)) {
+      // Words on either side of missing ones are not one phrase.
+      if (parent.closest(TEXT_GAP_SELECTOR)) {
+        previousBlock = null;
+      }
       continue;
     }
     const text = node.textContent ?? "";

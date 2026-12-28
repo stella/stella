@@ -52,21 +52,11 @@ const WORKFLOW_EXTRACTION_PREVIEW_EVENT = {
 } satisfies WorkspaceRealtimeEvent;
 
 const WORKSPACE_EVENT_FIXTURES = [
-  { type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED },
   RESOURCE_UPDATED_EVENT,
   RESOURCE_DELETED_EVENT,
   RESOURCES_CHANGED_EVENT,
   RESOURCE_SET_UPDATED_EVENT,
   WORKFLOW_EXTRACTION_PREVIEW_EVENT,
-  {
-    type: REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE,
-    data: {
-      runId: "run-1",
-      status: "running",
-      currentStepIndex: 0,
-      steps: [{ index: 0, status: "running" }],
-    },
-  },
 ] satisfies WorkspaceRealtimeEvent[];
 
 describe("realtime event contracts", () => {

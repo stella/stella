@@ -7,13 +7,14 @@ import { member } from "@/api/db/auth-schema";
 import { aiMemories } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
-import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
+import { isUnknownArray } from "@/api/lib/type-guards";
 import { MEMORY_TOOL_SET } from "@/api/mcp/memory-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
+import { toolAnswer } from "@/api/tests/read-scaling/tool-answer";
 
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 
@@ -59,7 +60,7 @@ export const measureSearchMemoryTool = async ({
     ]);
   try {
     return await runWithMeasuredQueryCounter(async (counter) => {
-      const response: unknown = await mcpToolHandler(
+      const response = await mcpToolHandler(
         MEMORY_TOOL_SET,
         "search_memory",
       )({
@@ -71,12 +72,9 @@ export const measureSearchMemoryTool = async ({
           userId,
         }),
       });
-      const payload: unknown =
-        isRecord(response) && response["status"] === "success"
-          ? response["data"]
-          : undefined;
-      if (!isRecord(payload) || !isUnknownArray(payload["results"])) {
-        return panic("search_memory scaling requires a successful response");
+      const payload = toolAnswer(response, "search_memory");
+      if (!isUnknownArray(payload["results"])) {
+        return panic("search_memory scaling requires a results array");
       }
       return {
         statements: counter.count,

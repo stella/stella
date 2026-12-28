@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { createUserUpdateMutation } from "@/lib/account/update-user";
-import { accountSessionOptions, sessionOptions } from "@/lib/auth-queries";
+import { accountSessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";

@@ -6,7 +6,6 @@ import { isCountryCode } from "@stll/country-codes";
 import { libraryUsageItems, organizationSettings } from "@/api/db/schema";
 import type { PracticeJurisdiction } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { detached } from "@/api/lib/analytics/capture";
 import { getServerAnalytics } from "@/api/lib/analytics/client";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -17,7 +16,7 @@ import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { LIBRARY_USAGE_DUE_NOW } from "@/api/lib/templates/library-usage/recount";
-import { publishMcpToolProjectionChange } from "@/api/mcp/tool-freshness";
+import { publishMcpToolProjectionChangeAfterCommit } from "@/api/mcp/tool-freshness";
 
 export type RawJurisdictionInput = {
   countryCode: string;
@@ -129,14 +128,11 @@ const upsertPracticeJurisdictions = async ({
     },
   });
   // Never inside the transaction: a rollback must not leave a phantom
-  // analytics profile or a projection that announces a change.
+  // analytics profile.
   afterCommit(() => {
     identifyOrganizationJurisdictions(organizationId, practiceJurisdictions);
-    detached(
-      async () => await publishMcpToolProjectionChange({ organizationId }),
-      "mcp.practice-jurisdiction-tool-projection",
-    );
   });
+  publishMcpToolProjectionChangeAfterCommit({ organizationId });
 };
 
 /** A new organization has no row to lock yet. */

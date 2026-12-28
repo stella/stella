@@ -28,37 +28,33 @@ type ToolCallView = {
 };
 
 /**
- * A message as the live/reload comparison sees it.
- *
- * The one normalization, TEXT_BEFORE_TOOL_CARDS: a message's text and its tool
- * calls are compared as two sequences rather than one interleaved part list,
- * and the text sequence as its content joined by a blank line. One AG-UI
- * assistant message in an interrupt snapshot carries a single `content`
- * string and a single `toolCalls` array, so after an interrupt the live view
- * shows the turn's text, joined, ahead of its tool cards, while a reload
- * interleaves them in the order the model produced them.
- *
- * It drops only the interleaving: the order of the text segments, the order
- * of the tool calls (and so the order the user acts on them), each call's
- * input, output, state and decision, the tool results and the message each
- * reasoning block belongs to are all compared as they are. Tool input and
- * output are compared as JSON values, since Postgres `jsonb` does not keep
- * object key order.
+ * A message as the live/reload comparison sees it: its parts in the order the
+ * message holds them, so text on the other side of a tool card differs. Empty
+ * text shows nothing and is left out. Tool input and output are compared as
+ * JSON values, since Postgres `jsonb` does not keep object key order.
  */
 type MessageView = {
-  activities: {
-    activityType: string;
-    content: string | null;
-    subagentRunId: string | null;
-  }[];
   id: string;
-  reasoning: string[];
+  parts: PartView[];
   role: UIMessage["role"];
-  subagents: SubagentView[];
-  text: string;
-  toolCalls: ToolCallView[];
-  toolResults: { error: string | null; state: string; toolCallId: string }[];
 };
+
+type PartView =
+  | {
+      activityType: string;
+      content: string | null;
+      subagentRunId: string | null;
+      type: "activity";
+    }
+  | { content: string; type: "text" | "thinking" }
+  | {
+      error: string | null;
+      state: string;
+      toolCallId: string;
+      type: "tool-result";
+    }
+  | { subagent: SubagentView; type: "subagent" }
+  | { toolCall: ToolCallView; type: "tool-call" };
 
 type SubagentUIPart = Extract<UIPart, { type: "subagent" }>;
 
@@ -83,8 +79,6 @@ const subagentView = ({ subagent }: SubagentUIPart): SubagentView => ({
   parentToolCallId: subagent.parentToolCallId ?? null,
   status: subagent.status,
 });
-
-export const TEXT_SEGMENT_SEPARATOR = "\n\n";
 
 const sortKeys = (value: unknown): unknown => {
   if (Array.isArray(value)) {
@@ -115,72 +109,63 @@ const toolCallView = (part: ToolCallUIPart): ToolCallView => ({
   state: part.state,
 });
 
-const messageView = (message: UIMessage): MessageView => {
-  const activities: MessageView["activities"] = [];
-  const text: string[] = [];
-  const reasoning: string[] = [];
-  const subagents: SubagentView[] = [];
-  const toolCalls: ToolCallView[] = [];
-  const toolResults: MessageView["toolResults"] = [];
-  for (const part of message.parts) {
-    switch (part.type) {
-      case "text": {
-        if (part.content.length > 0) {
-          text.push(part.content);
-        }
-        break;
-      }
-      case "thinking": {
-        reasoning.push(part.content);
-        break;
-      }
-      case "tool-call": {
-        toolCalls.push(toolCallView(part));
-        break;
-      }
-      case "tool-result": {
-        toolResults.push({
+const partViews = (part: UIPart): PartView[] => {
+  switch (part.type) {
+    case "text": {
+      return part.content.length > 0
+        ? [{ content: part.content, type: part.type }]
+        : [];
+    }
+    case "thinking": {
+      return [{ content: part.content, type: part.type }];
+    }
+    case "tool-call": {
+      return [{ toolCall: toolCallView(part), type: part.type }];
+    }
+    case "tool-result": {
+      return [
+        {
           error: part.error ?? null,
           state: part.state,
           toolCallId: part.toolCallId,
-        });
-        break;
-      }
-      case "activity": {
-        activities.push({
+          type: part.type,
+        },
+      ];
+    }
+    case "activity": {
+      return [
+        {
           activityType: part.activityType,
           content: jsonValue(part.content),
           subagentRunId: part.subagentRunId ?? null,
-        });
-        break;
-      }
-      case "subagent": {
-        subagents.push(subagentView(part));
-        break;
-      }
-      case "audio":
-      case "document":
-      case "image":
-      case "structured-output":
-      case "ui-resource":
-      case "video": {
-        // Attachments and rich parts round-trip as stored parts; the chat
-        // flows these invariants drive do not produce them.
-        break;
-      }
+          type: part.type,
+        },
+      ];
+    }
+    case "subagent": {
+      return [{ subagent: subagentView(part), type: part.type }];
+    }
+    case "audio":
+    case "document":
+    case "image":
+    case "structured-output":
+    case "ui-resource":
+    case "video": {
+      // Attachments and rich parts round-trip as stored parts; the chat
+      // flows these invariants drive do not produce them.
+      return [];
+    }
+    default: {
+      return part satisfies never;
     }
   }
-  return {
-    activities,
-    id: message.id,
-    reasoning,
-    role: message.role,
-    subagents,
-    text: text.join(TEXT_SEGMENT_SEPARATOR),
-    toolCalls,
-    toolResults,
-  };
 };
+
+const messageView = ({ id, parts, role }: UIMessage): MessageView => ({
+  id,
+  parts: parts.flatMap(partViews),
+  role,
+});
 
 const duplicatesOf = (values: readonly string[]): string[] => {
   const seen = new Set<string>();
@@ -292,25 +277,25 @@ export const findUnstoredWireResults = ({
 
 /**
  * `chat.wire.snapshot-served`: every message a messages snapshot carries that
- * the thread's page serves, other than a message the response writes, is the
- * message as the page serves it, field for field. A client replaces its
+ * the thread's page serves, other than the turn's own answer, which the run
+ * writes, is the message as the page serves it, field for field. A response
+ * that pauses again may add nothing but a call to an answer it goes on with,
+ * so the turn names its answer and not the stream. A client replaces its
  * messages with a snapshot, so a field the snapshot drops or changes (a
  * timestamp, the metadata, an attachment's placeholder) is gone from the page
  * until it reloads. AG-UI's required `content` is the one field a snapshot
  * adds. `served` is the page once the response is done, as JSON.
  */
 export const findUnservedSnapshotMessages = ({
+  answerId,
   chunks,
   served,
 }: {
+  /** The answer of the response's turn; null when it stored none. */
+  answerId: string | null;
   chunks: readonly StreamChunk[];
   served: readonly unknown[];
 }): OracleViolation[] => {
-  const written = new Set(
-    chunks.flatMap((chunk) =>
-      chunk.type === EventType.TEXT_MESSAGE_START ? [chunk.messageId] : [],
-    ),
-  );
   const servedById = new Map(
     served.flatMap((message): [unknown, unknown][] =>
       typeof message === "object" && message !== null
@@ -326,7 +311,7 @@ export const findUnservedSnapshotMessages = ({
       }
       return chunk.messages.flatMap((message) => {
         const page = servedById.get(message.id);
-        if (page === undefined || written.has(message.id)) {
+        if (page === undefined || message.id === answerId) {
           return [];
         }
         const snapshot = Object.fromEntries(
@@ -345,6 +330,28 @@ export type DeliveredInterrupt = {
   interruptId: string;
   /** Null when the interrupt carries no tool binding. */
   toolCallId: string | null;
+};
+
+/** The call by that id among `parts`, or in a sub-agent's run they hold. */
+const toolCallAtAnyDepth = (
+  parts: UIMessage["parts"],
+  toolCallId: string,
+): ToolCallUIPart | undefined => {
+  for (const part of parts) {
+    if (part.type === "tool-call" && part.id === toolCallId) {
+      return part;
+    }
+    if (part.type === "subagent") {
+      const nested = toolCallAtAnyDepth(
+        part.subagent.messages.flatMap((message) => message.parts),
+        toolCallId,
+      );
+      if (nested !== undefined) {
+        return nested;
+      }
+    }
+  }
+  return undefined;
 };
 
 /**
@@ -369,13 +376,10 @@ const findUnmountedInteractions = ({
   violationsOf(
     CHAT_ORACLE.liveInteractionsActionable,
     offered.flatMap((interaction): unknown[] => {
-      const part = live
-        .findLast(({ id }) => id === interaction.messageId)
-        ?.parts.find(
-          (candidate): candidate is ToolCallUIPart =>
-            candidate.type === "tool-call" &&
-            candidate.id === interaction.toolCallId,
-        );
+      const part = toolCallAtAnyDepth(
+        live.findLast(({ id }) => id === interaction.messageId)?.parts ?? [],
+        interaction.toolCallId,
+      );
       if (part === undefined || part.state !== interaction.state) {
         return [{ interaction, live: part ?? null, reason: "not on screen" }];
       }
@@ -401,7 +405,7 @@ const findUnmountedInteractions = ({
 
 /**
  * `chat.live.equals-reload`: the live view equals the reload view message for
- * message, under the one normalization `MessageView` documents.
+ * message and part for part, as `MessageView` reads them.
  */
 export const diffLiveAgainstReload = ({
   live,

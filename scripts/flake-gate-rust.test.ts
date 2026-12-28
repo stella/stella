@@ -424,7 +424,11 @@ test("a real Cargo module excludes failing substring siblings and unrelated bina
     }
     const env = await prepareRustFixture(root);
     expect(
-      await runOnce({ target: { ...target, env }, seed: 1, timeoutMs: 20_000 }),
+      await runOnce({
+        target: { ...target, env },
+        trial: { kind: "shuffled", seed: 1 },
+        timeoutMs: 20_000,
+      }),
     ).toEqual({
       type: "executed",
       passed: true,
@@ -496,7 +500,13 @@ test("successful listing followed by zero exact executions fails rather than bec
       root,
       `console.log(Bun.argv.includes("--list") ? "feature::works: test" : "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out;");`,
     );
-    expect(await runOnce({ target, seed: 1, timeoutMs: 5000 })).toEqual({
+    expect(
+      await runOnce({
+        target,
+        trial: { kind: "shuffled", seed: 1 },
+        timeoutMs: 5000,
+      }),
+    ).toEqual({
       type: "executed",
       passed: false,
       status: 0,
@@ -516,7 +526,13 @@ test("listing and exact execution consume one shared deadline", async () => {
       root,
       `await Bun.write(Bun.argv.includes("--list") ? "listed" : "executed", "yes"); await Bun.sleep(${phaseDelayMs}); console.log(Bun.argv.includes("--list") ? "feature::works: test" : "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;");`,
     );
-    expect(await runOnce({ target, seed: 1, timeoutMs })).toEqual({
+    expect(
+      await runOnce({
+        target,
+        trial: { kind: "shuffled", seed: 1 },
+        timeoutMs,
+      }),
+    ).toEqual({
       type: "executed",
       passed: false,
       status: 124,
@@ -531,7 +547,13 @@ test("listing and exact execution consume one shared deadline", async () => {
 test("a hanging Cargo listing is terminated by the trial deadline", async () => {
   await withAsyncFixture(async (root) => {
     const target = fakeCargoTarget(root, "setInterval(() => {}, 1000);");
-    expect(await runOnce({ target, seed: 1, timeoutMs: 150 })).toEqual({
+    expect(
+      await runOnce({
+        target,
+        trial: { kind: "shuffled", seed: 1 },
+        timeoutMs: 150,
+      }),
+    ).toEqual({
       type: "executed",
       passed: false,
       status: 124,

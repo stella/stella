@@ -1,4 +1,5 @@
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { SquareIcon, XIcon } from "@stll/ui/icons";
 
 import { manualRedactionCatalog } from "@/components/pdf/manual-redaction/manual-redaction-catalog";
@@ -30,9 +31,9 @@ const Section = ({ fieldId }: ManualRedactionSectionProps) => {
 
   return (
     <section className="flex flex-col gap-1.5">
-      <h4 className="text-foreground text-xs font-medium">
+      <Heading level={4} variant="note">
         {t("manualRedaction.title")}
-      </h4>
+      </Heading>
       <Button
         aria-pressed={marking}
         className="w-full justify-start"

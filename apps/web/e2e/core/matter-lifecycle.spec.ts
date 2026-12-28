@@ -3,10 +3,13 @@ import { panic } from "better-result";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiPost, apiStatus } from "../helpers/api";
 import { createBilledClient } from "../helpers/billing";
+import { matterActions, openMatterInfo } from "../helpers/matter-page";
+import { newMatterButton } from "../helpers/new-matter-button";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+import { createTestWorkspace } from "../helpers/workspace";
 
 type WorkspaceList = ApiOk<"v1/workspaces", "get">;
 type WorkspaceDetail = ApiOk<"v1/workspaces/:workspaceId", "get">;
@@ -32,11 +35,10 @@ test(
   async ({ page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const client = await createBilledClient(request);
+    const neighbour = await createTestWorkspace(request, "Neighbouring farm");
 
     await page.goto("/workspaces", { waitUntil: "commit" });
-    await page
-      .getByRole("button", { name: "New matter", exact: true })
-      .click(ready);
+    await newMatterButton(page).click(ready);
 
     const createDialog = page.getByRole("dialog", { name: "New matter" });
     await createDialog
@@ -97,7 +99,7 @@ test(
       );
 
     // Edit matter name and reference number in Matter info.
-    await page.getByRole("button", { name: "Matter info" }).click(ready);
+    await openMatterInfo(page, ready);
     const nameInput = page.getByRole("textbox", { name: "Name", exact: true });
     await expect(nameInput).toHaveValue(INITIAL_NAME, ready);
     await nameInput.fill(EDITED_NAME);
@@ -177,9 +179,7 @@ test(
     ).toBeHidden(ready);
 
     await page.reload({ waitUntil: "commit" });
-    await expect(page.getByRole("button", { name: "Matter info" })).toBeVisible(
-      ready,
-    );
+    await expect(matterActions(page)).toBeVisible(ready);
     const restoredStored = await readMatter();
     expect(
       restoredStored.status,
@@ -208,7 +208,7 @@ test(
       .toBe(true);
 
     // Delete the matter and confirm it is gone from lists and search while the contact stays.
-    await page.getByRole("button", { name: "Matter info" }).click(ready);
+    await openMatterInfo(page, ready);
     await page
       .getByRole("button", { name: "Delete matter", exact: true })
       .click(ready);
@@ -223,7 +223,7 @@ test(
     await page.waitForURL(/\/workspaces\/?$/u, ready);
     await page.reload({ waitUntil: "commit" });
     await expect(
-      page.getByRole("button", { name: "New matter", exact: true }),
+      page.getByRole("main").getByRole("link", { name: neighbour.name }),
     ).toBeVisible(ready);
     await expect(
       page.getByRole("main").getByRole("link", { name: EDITED_NAME }),
@@ -231,8 +231,9 @@ test(
 
     const remaining = await apiGet<WorkspaceList>(request, "/workspaces");
     expect(
-      remaining.workspaces.some((workspace) => workspace.id === matter.id),
-    ).toBe(false);
+      remaining.workspaces.map(({ id }) => id),
+      "only the deleted matter left the list",
+    ).toEqual([neighbour.id]);
     expect(await apiStatus(request, `/workspaces/${matter.id}`)).toBe(404);
 
     // Wait for the deletion cleanup and search projection to reflect the removal.

@@ -5,6 +5,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { knownReasoningEfforts } from "@stll/api-contract/desktop-runner";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -109,6 +110,8 @@ export type CodexHarnessAdapterOptions = {
   requestTimeoutMs: number;
   /** See `HarnessProcessDeadlines.startupRequestMs`. */
   startupRequestTimeoutMs?: number;
+  /** See `HarnessProcessDeadlines.schedule`. */
+  scheduleRequestTimeout?: ScheduleTimeout;
   /** Receives failures of background work, such as a process shutdown. */
   onBackgroundError: DetachedRejectionSink;
   /** Where the app server's protocol lines go, redacted. */
@@ -262,6 +265,7 @@ const connect = async ({
       requestMs: options.requestTimeoutMs,
       startupRequestMs: options.startupRequestTimeoutMs,
       terminateMs: options.gracePeriodMs,
+      schedule: options.scheduleRequestTimeout,
     },
     cwd,
     env: {
@@ -546,6 +550,7 @@ const beginTurn = async ({
   session,
   threadId,
   prompt,
+  files,
   continuation,
   model,
 }: {
@@ -554,11 +559,12 @@ const beginTurn = async ({
   session: CodexTurnSession;
   threadId: string;
   prompt: string;
+  /** From `filesTheModelReads`. */
+  files: readonly HarnessInputFile[];
   continuation: HarnessContinuation;
   /** Another model than the thread's, for this turn and later ones. */
   model?: string;
 }): Promise<Result<HarnessTurn, HarnessStartError>> => {
-  const files = await filesTheModelReads(client, input);
   const started = await client.request("turn/start", {
     threadId,
     input: turnInputItems(files, prompt),
@@ -598,9 +604,9 @@ const beginTurn = async ({
 
 /**
  * The next turn in the process a completed turn kept for its background
- * terminals: the thread is loaded there with them, so the turn starts on it
- * without resuming. A session that ended meanwhile is resumed from its
- * rollout like any other.
+ * work: the thread is loaded there with its terminals and its subagents'
+ * reports, so the turn starts on it without resuming. A session that ended
+ * meanwhile is resumed from its rollout like any other.
  */
 const continueTurn = async (
   options: CodexHarnessAdapterOptions,
@@ -609,7 +615,17 @@ const continueTurn = async (
 ): Promise<Result<HarnessTurn, HarnessStartError>> => {
   const appServer = CodexProcess.of(live);
   const threadId = appServer?.threadId ?? null;
-  if (appServer === undefined || threadId === null || !appServer.take(live)) {
+  // Read before the process is taken: until then it answers for a turn the
+  // thread starts itself, which must end before this one's prompt is sent.
+  const files =
+    appServer === undefined
+      ? []
+      : await filesTheModelReads(appServer.client, input);
+  if (
+    appServer === undefined ||
+    threadId === null ||
+    !(await appServer.take(live))
+  ) {
     await live.end();
     return startTurn(options, {
       ...input,
@@ -664,6 +680,7 @@ const continueTurn = async (
     session,
     threadId,
     prompt: prompt.value,
+    files,
     continuation: { type: "resumed" },
     ...(input.model === ran.model ? {} : { model: input.model }),
   });
@@ -904,6 +921,7 @@ const startProcessTurn = async (
     session,
     threadId,
     prompt: prompt.value,
+    files: await filesTheModelReads(client, input),
     continuation,
   });
   return Result.isError(begun)

@@ -241,6 +241,7 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
     cancellation.resolve(cause);
   };
   const after = (delayMs: number, signal: AbortSignal, elapsed: () => void) => {
+    // loss-ok: the timer bounds a turn of this process and ends with it
     detached(
       async () => {
         await waitForTimer(delayMs, signal);
@@ -382,6 +383,8 @@ export const createReconciliationTurnHealth = () => {
           abandoned: abandoned.size,
         });
       }
+      // loss-ok: this counts turns still running in this process; the next
+      // process starts with none
       detached(async () => {
         try {
           await completion;

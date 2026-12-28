@@ -4,6 +4,7 @@ import { panic, Result } from "better-result";
 import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 
+import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import { QUEUED_MESSAGE_FILES_ON_REMOVE } from "@stll/api-contract/chat-queue";
 import type { QueuedMessageRights } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
@@ -21,9 +22,11 @@ import { needsConsent } from "@/state/api-request";
 import type { ApiError, Load } from "@/state/api-request";
 import {
   type ChatQueue,
+  chatQueueHoldNotice,
   type ChatQueueItem,
   holdChatQueue,
   moveQueuedChatMessage,
+  queuedMessageNotice,
   queuedMessageText,
   readChatQueue,
   readQueuedChatMessage,
@@ -45,6 +48,8 @@ export type QueueThreadState =
   | "waiting";
 
 type ChatQueueListProps = {
+  /** Hears which of the member's own messages the server holds queued. */
+  readonly commands: ChatCommandLedger;
   readonly source: AccessTokenSource;
   readonly threadId: string;
   readonly thread: QueueThreadState;
@@ -77,11 +82,11 @@ type ChatQueueListProps = {
  * pause or the reason it waits.
  */
 export const ChatQueueList = (props: ChatQueueListProps) => {
-  const { source, threadId } = props;
+  const { commands, source, threadId } = props;
   const [load] = useRevisedLoad(
     async (): Promise<Load<ChatQueue>> => ({
       loadedAt: epochMilliseconds(),
-      result: await readChatQueue({ fetch, source, threadId }),
+      result: await readChatQueue({ commands, fetch, source, threadId }),
     }),
     ["chatQueues"],
   );
@@ -111,7 +116,7 @@ const stillQueued = async (
  * may have changed `sendMode`, which says whether it may go as typed.
  */
 const steerableRead = async (
-  request: Parameters<typeof readChatQueue>[0],
+  request: Omit<Parameters<typeof readChatQueue>[0], "commands">,
   item: ChatQueueItem,
 ): Promise<{ readonly revision: number; readonly text: string } | null> => {
   const whole = await readQueuedChatMessage({ ...request, messageId: item.id });
@@ -126,6 +131,7 @@ const steerableRead = async (
 };
 
 const LoadedQueue = ({
+  commands,
   load,
   onEdit,
   onSentByServer,
@@ -259,7 +265,7 @@ const LoadedQueue = ({
             // Taken: the server removed it at the revision the turn was
             // handed. One edited since stays queued, and when the server
             // later sends it, that is a turn this phone did not start.
-            if (await stillQueued(request, item.id)) {
+            if (await stillQueued({ ...request, commands }, item.id)) {
               removedHere.current.delete(item.id);
             }
             changed("chatQueues");
@@ -357,7 +363,15 @@ const LoadedQueue = ({
           className="flex-1"
           variant="caption"
         >
-          {hold === null ? t("notice") : t(`held.${hold.reason}`)}
+          {hold === null
+            ? t("notice")
+            : t(
+                chatQueueHoldNotice({
+                  hold,
+                  items: queue.items,
+                  maySend: (senderUserId) => rightsOf(senderUserId).sendNow,
+                }),
+              )}
         </Text>
         <Button
           onPress={() => {
@@ -381,9 +395,11 @@ const LoadedQueue = ({
           item={item}
           items={queue.items}
           key={item.id}
-          notSent={
-            hold?.reason === "send-refused" && hold.queuedMessageId === item.id
-          }
+          notice={queuedMessageNotice({
+            hold,
+            item,
+            maySend: rightsOf(item.senderUserId).sendNow,
+          })}
           on={{ edit, move, remove, sendNow }}
           rights={rightsOf(item.senderUserId)}
           sender={senderOf?.(item.senderUserId)}
@@ -413,7 +429,7 @@ const QueueItemRow = ({
   index,
   item,
   items,
-  notSent,
+  notice,
   on,
   onPress,
   opened,
@@ -423,7 +439,7 @@ const QueueItemRow = ({
   readonly index: number;
   readonly item: ChatQueueItem;
   readonly items: readonly ChatQueueItem[];
-  readonly notSent: boolean;
+  readonly notice: ReturnType<typeof queuedMessageNotice>;
   readonly on: QueueItemActions;
   readonly onPress: () => void;
   readonly opened: boolean;
@@ -498,7 +514,7 @@ const QueueItemRow = ({
             {t("attachments", { count: item.attachmentCount })}
           </Text>
         )}
-        {notSent ? <Text variant="error">{t("notSent")}</Text> : null}
+        {notice === null ? null : <Text variant="error">{t(notice)}</Text>}
       </Button>
       {opened && actionable ? (
         <View

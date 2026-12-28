@@ -71,6 +71,7 @@ import {
   asTestRaw,
 } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
@@ -215,7 +216,8 @@ export const createFirstSendHarness = async ({
     caseLawDb,
     compactMessagesForContext,
     createRefRegistry: createChatRefRegistry,
-    indexThread: async () => undefined,
+    announceCommentsChange: () => undefined,
+    flushSearchRepairs: async () => undefined,
     legislationDb,
     titleCompletionDeps: cloudOnlyCompletionDeps,
     loadExternalMcpTools: async () => {
@@ -468,11 +470,13 @@ export const createFirstSendHarness = async ({
 
   const send = async ({
     carried,
+    consult,
     scope,
     text = "Help me with this.",
     threadId,
   }: {
     carried: CarriedSendContext;
+    consult?: ChatSendRequest["consult"];
     scope: ChatSendScope;
     text?: string;
     threadId: SafeId<"chatThread">;
@@ -486,8 +490,9 @@ export const createFirstSendHarness = async ({
     const forwardedProps = {
       contextMatterIds: [],
       ...carried,
+      ...(consult === undefined ? {} : { consult }),
       message,
-      runId: `run-${message.id}`,
+      runId: webChatRunId(),
       sendMode: CHAT_SEND_MODE.rawOverride,
       threadId,
       ...(workspaceId === null ? {} : { workspaceId }),
@@ -545,7 +550,12 @@ export const createFirstSendHarness = async ({
       call === undefined
         ? undefined
         : `${chatSafePromptText(call.systemSafe)}${call.systemUntrusted}`;
-    return { messageId: message.id, outcome, systemPrompt };
+    return {
+      messageId: message.id,
+      offer: call?.offer,
+      outcome,
+      systemPrompt,
+    };
   };
 
   const setModel = async ({

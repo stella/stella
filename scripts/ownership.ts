@@ -181,7 +181,7 @@ const enforcementCell = (enforcement: OwnershipEnforcement): string => {
       return `global \`${[enforcement.object, ...enforcement.path].join(".")}\``;
     }
     case "member-call": {
-      return `call \`.${enforcement.method}()\` in \`${enforcement.within.join("`, `")}\``;
+      return `call \`${enforcement.on ?? ""}.${enforcement.method}()\` in \`${enforcement.within.join("`, `")}\``;
     }
     case "function-call": {
       return `call \`${enforcement.name}()\` in \`${enforcement.within.join("`, `")}\``;

@@ -17,6 +17,7 @@ import { installRenderProbe, RENDER_CAUSES } from "@stll/render-probe";
 import type { RenderSnapshot } from "@stll/render-probe";
 import { formatRenderReport } from "@stll/render-probe/report";
 
+import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { ChatInputDraft } from "@/components/chat-editor-provider";
 import type { ChatThreadDomSession } from "@/components/chat/chat-thread-dom-page";
@@ -381,6 +382,8 @@ const createStreamingServer = (
       model: null,
       olderCursor: null,
       reasoningEffort: null,
+      runTarget: { kind: "cloud" as const, approvals: "ask" as const },
+      runTargetSource: "available" as const,
       activeSkill: null,
       access: { type: "owner" as const, sharing: "private" as const },
       authorship: { type: "owner" as const },
@@ -492,6 +495,13 @@ const createStreamingServer = (
     ) {
       return Response.json({ hold: null, items: [] });
     }
+    // Nobody has commented on it.
+    if (
+      method === "GET" &&
+      url.pathname === `/v1/chat/threads/${THREAD_ID}/comments`
+    ) {
+      return Response.json({ items: [], nextCursor: null });
+    }
     unexpected.push(`${method} ${url.pathname}`);
     return Response.json({ message: "Not served" }, { status: 404 });
   };
@@ -517,8 +527,8 @@ const COMPOSER_CONTEXT = {
   threadRef: COMPOSER_THREAD_REF,
 };
 const RESERVED_COMMANDS = {
-  empty: { hasPersistedThread: false },
-  persisted: { hasPersistedThread: true },
+  empty: { hasSentMessages: false, hasSentOrQueuedMessages: false },
+  persisted: { hasSentMessages: true, hasSentOrQueuedMessages: true },
 } as const;
 
 // Include the real composer only in this render budget. The shared thread
@@ -551,6 +561,7 @@ const Composer = ({
       }
       onStop={stop}
       onSubmit={onSubmit}
+      sendGate={OPEN_CHAT_SEND_GATE}
     />
   );
 };

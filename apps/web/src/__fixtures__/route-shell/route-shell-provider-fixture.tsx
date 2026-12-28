@@ -50,7 +50,6 @@ import { isLegacyAdminRouteId } from "@/routes/-organization-settings-route";
 import { withTestServerIsomorphicHalf } from "@/testing/isomorphic-half";
 
 type RouteShellProviderFixtureOptions = {
-  mode: "public-knowledge" | "legacy-tools";
   suite?:
     | "leaf-shells"
     | "law-hosts"
@@ -90,16 +89,12 @@ const fixtureRouteSchema = v.object({
   ),
 });
 type FixtureRoute = v.InferOutput<typeof fixtureRouteSchema>;
-const setupFixtureEnvironment = (
-  mode: RouteShellProviderFixtureOptions["mode"],
-) => {
+const setupFixtureEnvironment = () => {
   GlobalRegistrator.register({ url: "http://localhost:3000/law" });
   Object.assign(import.meta.env, {
     DEV: true,
     VITE_PUBLIC_LAW_ENABLED: "true",
-    VITE_PUBLIC_KNOWLEDGE_ENABLED:
-      mode === "public-knowledge" ? "true" : "false",
-    VITE_PUBLIC_TOOLS_ENABLED: "true",
+    VITE_PUBLIC_KNOWLEDGE_ENABLED: "true",
   });
 
   // Vite emits worker imports as URLs; shell rendering never starts these workers.
@@ -395,6 +390,8 @@ const installFixtureNetwork = () => {
           orgConfigured: true,
           deferredServiceTierAvailable: false,
           mockAnswers: false,
+          computer: { status: "none" },
+          computerActionKinds: [],
         } satisfies NonNullable<
           Awaited<
             ReturnType<
@@ -422,6 +419,7 @@ const installFixtureNetwork = () => {
             activeSkill: null,
             activeTurnId: null,
             activeTurnSteering: "not_steerable",
+            activeTurnApprovals: null,
             attachedFiles: { fileCount: 0, files: [] },
             context: EMPTY_CHAT_CONTEXT,
             contextMatterIds: [],
@@ -432,6 +430,7 @@ const installFixtureNetwork = () => {
             olderCursor: null,
             reasoningEffort: null,
             runTarget: { kind: "cloud", approvals: "ask" },
+            runTargetSource: "available",
             threadExists: false,
             threadRevision: null,
             usedAnonymization: false,
@@ -593,15 +592,14 @@ const installFixtureNetwork = () => {
         >);
       }
       // The sidebar's Time link counts the entries waiting for approval.
-      if (pathname === "/v1/time-entries/approval-queue") {
+      if (pathname === "/v1/time-entries/approval-queue/count") {
         return Response.json({
-          items: [],
-          nextCursor: null,
-          limit: 1,
           pendingCount: 0,
         } satisfies NonNullable<
           Awaited<
-            ReturnType<(typeof api)["time-entries"]["approval-queue"]["get"]>
+            ReturnType<
+              (typeof api)["time-entries"]["approval-queue"]["count"]["get"]
+            >
           >["data"]
         >);
       }
@@ -638,11 +636,7 @@ const installFixtureNetwork = () => {
   };
 };
 const loadFixtureRuntime = async (
-  {
-    mode,
-    suite = "leaf-shells",
-    parseSearch,
-  }: RouteShellProviderFixtureOptions,
+  { suite = "leaf-shells", parseSearch }: RouteShellProviderFixtureOptions,
   network: ReturnType<typeof installFixtureNetwork>,
 ) => {
   // Isomorphic functions run their browser half here, as the test preload
@@ -736,8 +730,6 @@ const loadFixtureRuntime = async (
     }
     return matches;
   };
-  const isLegacyTool = (route: FixtureRoute) =>
-    ancestors(route).some(({ id }) => id === "/tools");
   const hasChildren = (route: FixtureRoute) =>
     registeredRoutes.some(({ parentRoute }) => parentRoute?.id === route.id);
   // The legacy admin parent redirects before its aliases can mount a page.
@@ -747,12 +739,7 @@ const loadFixtureRuntime = async (
       !hasChildren(route) &&
       route.options.component !== undefined,
   );
-  const selectedLeaves =
-    suite === "leaf-shells"
-      ? uiLeaves.filter(
-          (route) => isLegacyTool(route) === (mode === "legacy-tools"),
-        )
-      : [];
+  const selectedLeaves = suite === "leaf-shells" ? uiLeaves : [];
   const exercised = new Set<string>();
   const expectedCases: string[] = [];
   const usedExceptions = new Set<string>();
@@ -791,7 +778,6 @@ const loadFixtureRuntime = async (
       (candidate) => candidate.parentRoute?.id === route.id && hasUi(candidate),
     );
   return {
-    mode,
     suite,
     parseSearch,
     createFixtureRouter,
@@ -800,7 +786,6 @@ const loadFixtureRuntime = async (
     registeredRoutes,
     otpRoute,
     ancestors,
-    isLegacyTool,
     uiLeaves,
     selectedLeaves,
     exercised,
@@ -858,22 +843,11 @@ const fixtureLocation = (
   const query = new URLSearchParams(search).toString();
   return query.length === 0 ? pathname : `${pathname}?${query}`;
 };
-const compareRouteIds = (left: string, right: string) => {
-  if (left < right) {
-    return -1;
-  }
-  if (left > right) {
-    return 1;
-  }
-  return 0;
-};
 const declareCensus = (fixture: FixtureRuntime) => {
   const {
-    mode,
     suite,
     parseSearch,
     registeredRoutes,
-    isLegacyTool,
     uiLeaves,
     selectedLeaves,
     hasUi,
@@ -930,7 +904,7 @@ const declareCensus = (fixture: FixtureRuntime) => {
     });
   }
   if (suite === "leaf-shells") {
-    test(`${mode}: every top-level UI section declares its runtime frame scope`, () => {
+    test("every top-level UI section declares its runtime frame scope", () => {
       expect(
         registeredRoutes
           .filter(
@@ -944,13 +918,6 @@ const declareCensus = (fixture: FixtureRuntime) => {
           })
           .map(({ id }) => id),
       ).toEqual([]);
-      const publicLeaves = uiLeaves.filter((route) => !isLegacyTool(route));
-      const legacyLeaves = uiLeaves.filter(isLegacyTool);
-      expect(
-        [...publicLeaves, ...legacyLeaves]
-          .map(({ id }) => id)
-          .toSorted(compareRouteIds),
-      ).toEqual(uiLeaves.map(({ id }) => id).toSorted(compareRouteIds));
       expect(selectedLeaves.length).toBeGreaterThan(0);
       expect(
         [...publicRouteExceptions.keys()].filter(
@@ -968,7 +935,6 @@ const declareCensus = (fixture: FixtureRuntime) => {
 };
 const declareLeafCases = (fixture: FixtureRuntime) => {
   const {
-    mode,
     createFixtureRouter,
     ancestors,
     selectedLeaves,
@@ -1006,7 +972,7 @@ const declareLeafCases = (fixture: FixtureRuntime) => {
         panic(`Invalid public route exception: ${route.id}`);
       }
       usedExceptions.add(route.id);
-      test(`${mode}: ${route.id} original-page exception: ${exception}`, () =>
+      test(`${route.id} original-page exception: ${exception}`, () =>
         expect(exception.length).toBeGreaterThan(0));
       continue;
     }
@@ -1020,12 +986,12 @@ const declareLeafCases = (fixture: FixtureRuntime) => {
           panic(`Invalid public route exception: ${caseId}`);
         }
         usedExceptions.add(caseId);
-        test(`${mode}: ${caseId} original-page exception: ${caseException}`, () =>
+        test(`${caseId} original-page exception: ${caseException}`, () =>
           expect(caseException.length).toBeGreaterThan(0));
         continue;
       }
       expectedCases.push(caseId);
-      test(`${mode}: ${caseId} receives its ${protectedLeaf ? "shell" : "original page and shell"} providers`, async () => {
+      test(`${caseId} receives its ${protectedLeaf ? "shell" : "original page and shell"} providers`, async () => {
         const search = fixtureSearch(route.id, user.email);
         const path = fixtureLocation(route.fullPath, params, search);
         const scope = matchedAppFrameScope(
@@ -1046,7 +1012,7 @@ const declareLeafCases = (fixture: FixtureRuntime) => {
         const originalTabs = useInspectorTabsStore.getState();
         const MemberProbe = () => {
           const member = useAuthenticatedUser();
-          const gate = useAIKeyGate();
+          const gate = useAIKeyGate("chat.send");
           const editor = useChatEditorManager();
           useChatEditorExtensions();
           return (
@@ -1225,6 +1191,10 @@ const declareLawCases = async (fixture: FixtureRuntime) => {
       await import("@/components/inspector/inspector-tabs-store");
     const { INSPECTOR_PANE_INTENT } =
       await import("@/components/inspector/inspector-store-types");
+    const { installUserScopedStorage } =
+      await import("@/lib/account/install-user-scoped-storage");
+    const { releaseUserStorage } =
+      await import("@/lib/account/user-scoped-storage");
     const { use } = await import("react");
     /**
      * A member's chrome on the law page reads AI availability from two lazy
@@ -1271,7 +1241,7 @@ const declareLawCases = async (fixture: FixtureRuntime) => {
     const viewType = "test-route-shell-provider-probe";
     const InspectorMemberProbe = () => {
       const member = useAuthenticatedUser();
-      const gate = useAIKeyGate();
+      const gate = useAIKeyGate("chat.send");
       const editor = useChatEditorManager();
       useChatEditorExtensions();
       return (
@@ -1302,6 +1272,7 @@ const declareLawCases = async (fixture: FixtureRuntime) => {
     };
     registerInspectorView({
       type: viewType,
+      audience: "public",
       render: InspectorProbe,
       railIcon: () => null,
       validate: (payload: unknown): payload is { type: "provider-probe" } =>
@@ -1322,6 +1293,8 @@ const declareLawCases = async (fixture: FixtureRuntime) => {
         unexpectedRequests.length = 0;
         const { router, queryClient, caughtErrors } =
           createFixtureRouter("/law?country=cze");
+        // As `router.tsx` does: a member's tabs live in their own storage.
+        const uninstallStorage = installUserScopedStorage(queryClient);
         const originalLeafOptions = { ...lawLeaf.options };
         const originalLayoutOptions = { ...lawLayout.options };
         const originalTabs = useInspectorTabsStore.getState();
@@ -1426,6 +1399,8 @@ const declareLawCases = async (fixture: FixtureRuntime) => {
           lawLeaf.update(originalLeafOptions);
           lawLayout.update(originalLayoutOptions);
           memberChromeHold.until = null;
+          uninstallStorage();
+          act(() => releaseUserStorage());
           useInspectorTabsStore.setState(originalTabs, true);
           await act(async () => {
             await queryClient.cancelQueries();
@@ -1680,9 +1655,9 @@ const declareProfessionalUseCases = (fixture: FixtureRuntime) => {
 };
 /** Actual ancestors and public initial pages; leaf guards use recorded fixture data. */
 export const declareRouteShellProviderFixture = async (
-  options: RouteShellProviderFixtureOptions,
+  options: RouteShellProviderFixtureOptions = {},
 ) => {
-  setupFixtureEnvironment(options.mode);
+  setupFixtureEnvironment();
   const network = installFixtureNetwork();
   const fixture = await loadFixtureRuntime(options, network);
   declareCensus(fixture);

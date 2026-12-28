@@ -69,6 +69,7 @@ import {
 import { accountDisplay, accountStatusTone } from "./account-presentation";
 import type { DesktopAccountState } from "./account-presentation";
 import { AccountAvatar } from "./AccountAvatar";
+import { AgentsEndingNote } from "./AgentsEndingNote";
 import { AgentSubscriptionsSection } from "./AgentSubscriptionsSection";
 import type { AgentSettingsFocus } from "./AgentSubscriptionsSection";
 import { AppearanceSetting } from "./AppearanceSetting";
@@ -543,7 +544,10 @@ const AgentsPane = ({
   const tLinkedFolders = useTranslations("localLinkedFolders");
   return (
     <>
-      <SettingsPageHeader title={t("pages.agents")} />
+      <div>
+        <SettingsPageHeader title={t("pages.agents")} />
+        <AgentsEndingNote />
+      </div>
       <SettingsSections>
         <AgentSubscriptionsSection
           focus={agentSettingsFocus}

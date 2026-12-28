@@ -8,6 +8,7 @@ import { section15LetterBPoint1Blocks } from "./fixtures/sk-595-2003-section-15.
 import {
   E_SBIRKA_ANCHORS,
   MAGYAR_KOZLONY_ANCHORS,
+  PL_SEJM_ANCHORS,
   SLOV_LEX_ANCHORS,
   US_CODE_ANCHORS,
   wholeStatuteAnchors,
@@ -264,6 +265,18 @@ describe("Magyar Közlöny anchors", () => {
       { depth: 1, marker: "12. " },
     ]);
   });
+});
+
+test("a Polish point with a raised number hangs it as printed", () => {
+  expect(
+    [
+      { anchorId: "arti_328_8-para_1-pint_2", id: "1", text: "2) zastaw," },
+      { anchorId: "arti_328_8-para_1-pint_2_1", id: "2", text: "2¹) zbycie," },
+    ].map(drawnIn(PL_SEJM_ANCHORS)),
+  ).toEqual([
+    { depth: 1, marker: "2) " },
+    { depth: 1, marker: "2¹) " },
+  ]);
 });
 
 describe("a publisher whose anchors state no lists", () => {

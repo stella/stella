@@ -25,6 +25,7 @@ import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import type { DecisionRecoveryFence } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
   type AdmittedPayloadReaders,
@@ -261,6 +262,7 @@ const selectQuarantineRows = (
         inArray(caseLawDecisions.sourceDocumentId, identities),
         isNull(caseLawDecisions.redactedAt),
         isNull(caseLawDecisions.textWithdrawnAt),
+        loadableDecisionSql(),
         scope.quarantinedOnly ? quarantinedWithinScope() : undefined,
       ),
     )
@@ -561,6 +563,7 @@ const readFencedQuarantineScope = async (
           inArray(caseLawDecisions.sourceDocumentId, identities),
           isNull(caseLawDecisions.redactedAt),
           isNull(caseLawDecisions.textWithdrawnAt),
+          loadableDecisionSql(),
           quarantinedWithinScope(),
         ),
       )

@@ -20,6 +20,7 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
+import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import { detached } from "@/lib/detached";
 
 import {
@@ -106,7 +107,7 @@ export type DocxEditorSlotProps = DocxEditorSlotCommonProps &
     | { slot: typeof DOCX_EDITOR_SLOT.main }
     | {
         slot: typeof DOCX_EDITOR_SLOT.inspector;
-        initialScrollTop: number | undefined;
+        initialPosition: DocxReadingPosition | undefined;
       }
   );
 
@@ -135,8 +136,8 @@ const DocxEditorSlotInstance = ({
     slot,
   } = props;
   const scaleOffset = props.scaleOffset;
-  const initialScrollTop =
-    props.slot === DOCX_EDITOR_SLOT.inspector ? props.initialScrollTop : null;
+  const initialPosition =
+    props.slot === DOCX_EDITOR_SLOT.inspector ? props.initialPosition : null;
   const [sequence] = useState(nextDocxEditorSlotSequence);
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const claimSlot = useDocxEditorHostStore((s) => s.claimSlot);
@@ -161,7 +162,7 @@ const DocxEditorSlotInstance = ({
     return slot === DOCX_EDITOR_SLOT.inspector
       ? {
           ...base,
-          initialScrollTop: initialScrollTop ?? undefined,
+          initialPosition: initialPosition ?? undefined,
           slot: DOCX_EDITOR_SLOT.inspector,
           surface: "inspector",
         }

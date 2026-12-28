@@ -12,6 +12,7 @@ import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ArrowLeftIcon } from "@stll/ui/icons";
 import { ListItemStatus } from "@stll/ui/list";
 import { Prose } from "@stll/ui/prose";
@@ -91,9 +92,9 @@ const LoadedTest = ({ actions, onDeleted, test }: LoadedTestProps) => {
     <>
       <div className="flex w-full items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 className="text-foreground text-lg font-semibold text-balance">
+          <Heading level={2} variant="section">
             <BidiText>{matterName}</BidiText>
-          </h2>
+          </Heading>
           <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <ListItemStatus tone={tone}>{t(labelKey)}</ListItemStatus>
             <span>

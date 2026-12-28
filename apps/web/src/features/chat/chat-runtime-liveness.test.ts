@@ -15,6 +15,7 @@ import {
   SSE_SILENCE_BOUND_MS,
 } from "@stll/api-contract/sse-heartbeat";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import {
   createChatRuntime,
   resetChatRequestStateForTests,
@@ -249,7 +250,7 @@ const openTurn = async () => {
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages: [],
     key: { scope: "global", threadId: THREAD_ID },
     onError: (error) => {

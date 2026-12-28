@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { and, eq, gte, lte, max, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
@@ -176,29 +176,44 @@ const readTimeEntrySummary = createSafeHandler(
     }
 
     const [summary] = yield* Result.await(
-      safeDb((tx) =>
-        tx
+      safeDb((tx) => {
+        const ownClientTime = and(
+          eq(timeEntries.workspaceId, workspaceId),
+          eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.CLIENT),
+          eq(timeEntries.userId, currentUser.id),
+        );
+        // Outside the range on purpose: an empty range can then lead to the
+        // member's last day in the matter, or say there never was one.
+        const latest = tx
+          .select({ dateWorked: max(timeEntries.dateWorked) })
+          .from(timeEntries)
+          .where(ownClientTime);
+        return tx
           .select({
             entryCount: sql<number>`count(*)::int`,
             totalMinutes: sql<number>`coalesce(sum(${timeEntries.durationMinutes}), 0)::int`,
             billedMinutes: sql<number>`coalesce(sum(${timeEntries.billedMinutes}), 0)::int`,
+            latestDateWorked: sql<string | null>`(${latest})::text`,
           })
           .from(timeEntries)
           .where(
             and(
-              eq(timeEntries.workspaceId, workspaceId),
-              eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.CLIENT),
-              eq(timeEntries.userId, currentUser.id),
+              ownClientTime,
               gte(timeEntries.dateWorked, query.dateFrom),
               lte(timeEntries.dateWorked, query.dateTo),
             ),
-          ),
-      ),
+          );
+      }),
     );
 
     return okTimeEntrySummary({
       scope: "personal",
-      ...(summary ?? { entryCount: 0, totalMinutes: 0, billedMinutes: 0 }),
+      ...(summary ?? {
+        entryCount: 0,
+        totalMinutes: 0,
+        billedMinutes: 0,
+        latestDateWorked: null,
+      }),
     });
   },
 );

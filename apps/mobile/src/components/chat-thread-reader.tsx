@@ -27,6 +27,7 @@ import { Text } from "@stll/ui/text";
 import { useOpenThread } from "@/components/open-thread";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
+import { answeredRefusal } from "@/state/chat-attachments";
 import type { SendRefusal } from "@/state/chat-attachments";
 import type { ChatEntry, ChatMessagesPage } from "@/state/chat-messages";
 import {
@@ -166,11 +167,15 @@ export const useNewestRead = (): (() => () => boolean) => {
 export const scopeLockedFor = (
   seat: ChatThreadSeat,
   refusal: SendRefusal | undefined,
-): boolean =>
-  seat.type === "cowork" &&
-  typeof refusal === "object" &&
-  refusal.type === "shared-chat" &&
-  refusal.code === CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked;
+): boolean => {
+  const answered = answeredRefusal(refusal);
+  return (
+    seat.type === "cowork" &&
+    typeof answered === "object" &&
+    answered.type === "shared-chat" &&
+    answered.code === CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked
+  );
+};
 
 type ThreadScope = {
   readonly matterId: string | undefined;

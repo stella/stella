@@ -4,6 +4,9 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { Heading } from "@stll/ui/heading";
+import type { SetupAction } from "@stll/ui/setup-screen";
+
 import {
   shownCloudModel,
   suggestsCloud,
@@ -21,18 +24,18 @@ import type { DictationSetupScreen } from "./dictation-setup-steps";
 import { DictationSetupScreenBody } from "./DictationSetupScreens";
 import { moveFrom, shownScreen } from "./setup-screens";
 import { Unread } from "./SetupScreenParts";
-import type { ScreenProgress, StepAction } from "./StepFooter";
+import type { ScreenProgress } from "./StepFooter";
 import type { DictationControls } from "./use-dictation";
 
 /** The step's own actions, for the footer the step draws them in. */
 type DictationSetupActions = {
   onBack: (() => void) | undefined;
   /** None until the state is read. */
-  primary: StepAction | null;
+  primary: SetupAction | null;
   /** Where the screen on view is among the screens; none before they
    *  load. */
   screens: ScreenProgress | undefined;
-  secondary: StepAction | null;
+  secondary: SetupAction | null;
 };
 
 type DictationSetupFlowProps = {
@@ -83,7 +86,9 @@ export const DictationSetupFlow = ({
   if (snapshot?.access !== "available") {
     return (
       <>
-        <h1 className="text-3xl font-light tracking-tight">{label}</h1>
+        <Heading level={1} variant="display">
+          {label}
+        </Heading>
         {snapshot === null && controls.unread ? (
           <div className="mt-4">
             <Unread onReload={controls.reload} />

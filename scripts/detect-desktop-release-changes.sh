@@ -15,9 +15,8 @@
 # change?" decision so both the workflow and its test exercise the
 # exact same logic.
 #
-# The desktop app bundles its own settings UI with its workspace
-# dependency @stll/ui (packages/ui), which itself has no runtime
-# workspace deps, and the harness sidecar compiled from
+# The desktop app bundles its own window UI with the workspace code
+# that UI imports, and the harness sidecar compiled from
 # packages/agent-engine. It does NOT embed apps/web or the
 # @stll/folio-* editor packages: desktop<->web compatibility is guaranteed by the
 # bridge protocol version handshake (BRIDGE_VERSION in
@@ -93,15 +92,16 @@ echo "Current tag $current_tag is on channel '$current_channel'" >&2
 # because it ends up inside the shipped binary or drives the release
 # pipeline that produces it:
 #   - apps/desktop/                          the app itself
-#   - packages/ui/                           the settings UI's workspace
-#                                            dep (verified: no transitive
-#                                            runtime workspace deps)
-#   - packages/agent-engine/, packages/browser-page/, packages/collections/,
-#     packages/errors/, packages/fetch/ and the api-contract
-#     modules listed below                   the bundled harness sidecar;
-#                                            build-sidecar.test.ts checks
-#                                            every workspace file the
-#                                            sidecar bundles is listed
+#   - the packages/ entries                  workspace code bundled by the
+#                                            windows or the harness sidecar,
+#                                            or compiled into the native app:
+#                                            a whole package where the desktop
+#                                            uses much of it or it is small,
+#                                            single files otherwise. The tests
+#                                            release-inputs.test.ts (windows)
+#                                            and build-sidecar.test.ts
+#                                            (sidecar) bundle both and name
+#                                            every file missing here
 #   - scripts/rename-desktop-artifacts.sh    stable artifact naming
 #   - scripts/build-updater-manifest.sh      latest.json generation
 #   - scripts/release-channel.sh             channel routing
@@ -125,25 +125,36 @@ echo "Current tag $current_tag is on channel '$current_channel'" >&2
 #     workflow_dispatch of release-desktop.yml forces a build.
 rebuild_paths=(
   "apps/desktop/"
-  "packages/ui/"
   "packages/agent-engine/"
+  "packages/brand/"
   "packages/browser-page/"
   "packages/collections/"
+  "packages/concurrency/"
+  "packages/decision-reader/"
+  "packages/docx-authoring/"
   "packages/errors/"
   "packages/fetch/"
+  "packages/locales/"
+  "packages/markdown-editor/"
   "packages/portable-path/"
   "packages/sha256/"
-  "packages/skills/src/frontmatter.ts"
-  "packages/skills/src/network-hosts.ts"
+  "packages/text-normalize/"
+  "packages/transcript/"
+  "packages/ui/"
+  "packages/uuid-codec/"
+  "packages/agent-input/src/numeric-token.ts"
   "packages/api-contract/src/agent-harness.ts"
+  "packages/api-contract/src/ai-disclosure.ts"
   "packages/api-contract/src/ai-errors.ts"
   "packages/api-contract/src/api-date.ts"
   "packages/api-contract/src/api-version.ts"
-  "packages/api-contract/src/browser-control.ts"
+  "packages/api-contract/src/billing.ts"
   "packages/api-contract/src/browser-control-codes.ts"
+  "packages/api-contract/src/browser-control.ts"
   "packages/api-contract/src/browser-downloads.ts"
   "packages/api-contract/src/browser-site-grants.ts"
   "packages/api-contract/src/browser-step-gate.ts"
+  "packages/api-contract/src/business-registries.ts"
   "packages/api-contract/src/chat-local-run-approval-paths.ts"
   "packages/api-contract/src/chat-local-run-notice.ts"
   "packages/api-contract/src/chat-local-run-question.ts"
@@ -153,26 +164,62 @@ rebuild_paths=(
   "packages/api-contract/src/chat-local-run-step-output.ts"
   "packages/api-contract/src/chat-local-run-steps.ts"
   "packages/api-contract/src/chat-local-run-tool.ts"
-  "packages/api-contract/src/chat-run-target.ts"
   "packages/api-contract/src/chat-run-target-codes.ts"
+  "packages/api-contract/src/chat-run-target.ts"
   "packages/api-contract/src/chat-tool-policy.ts"
+  "packages/api-contract/src/desktop-account-policy.json"
+  "packages/api-contract/src/desktop-billing-drafts-codes.ts"
+  "packages/api-contract/src/desktop-billing-drafts.ts"
   "packages/api-contract/src/desktop-dictation-cleanup.json"
   "packages/api-contract/src/desktop-dictation-cleanup.ts"
   "packages/api-contract/src/desktop-dictation-transcription.json"
+  "packages/api-contract/src/desktop-edit-file-types.ts"
+  "packages/api-contract/src/desktop-feature-access.json"
+  "packages/api-contract/src/desktop-presence-policy.json"
   "packages/api-contract/src/desktop-presence.ts"
+  "packages/api-contract/src/desktop-registry.ts"
   "packages/api-contract/src/desktop-runner-answers.ts"
   "packages/api-contract/src/desktop-runner-stored.ts"
   "packages/api-contract/src/desktop-runner.ts"
+  "packages/api-contract/src/desktop-time-entries-codes.ts"
+  "packages/api-contract/src/desktop-time-entries.ts"
   "packages/api-contract/src/dictation-cleanup-model.ts"
+  "packages/api-contract/src/dictation-custom-words.json"
+  "packages/api-contract/src/dictation-learned-fixes.json"
+  "packages/api-contract/src/dictation-vocabulary.ts"
   "packages/api-contract/src/display-name.ts"
   "packages/api-contract/src/document-version-upload.ts"
+  "packages/api-contract/src/entity-options.ts"
   "packages/api-contract/src/file-scan-warnings.ts"
   "packages/api-contract/src/limits.ts"
+  "packages/api-contract/src/local-run-documents.ts"
   "packages/api-contract/src/local-run-network.ts"
   "packages/api-contract/src/mcp-chat-tool-policy.gen.ts"
   "packages/api-contract/src/mcp-tool-names.gen.ts"
+  "packages/api-contract/src/mime-types.ts"
+  "packages/api-contract/src/pin-sync.ts"
+  "packages/api-contract/src/safe-id.ts"
   "packages/api-contract/src/transcription.ts"
   "packages/api-contract/src/user-file-url.ts"
+  "packages/api-contract/src/uuid.ts"
+  "packages/business-registries/src/ares/court-names.ts"
+  "packages/business-registries/src/ares/default-format.ts"
+  "packages/business-registries/src/brreg/default-format.ts"
+  "packages/business-registries/src/brreg/identifier-format.ts"
+  "packages/business-registries/src/companies-house/default-format.ts"
+  "packages/business-registries/src/default-formats.ts"
+  "packages/business-registries/src/format-clauses.ts"
+  "packages/business-registries/src/krs/default-format.ts"
+  "packages/business-registries/src/orsr/court-names.ts"
+  "packages/business-registries/src/orsr/default-format.ts"
+  "packages/business-registries/src/orsr/identifier-format.ts"
+  "packages/business-registries/src/prh/default-format.ts"
+  "packages/business-registries/src/recherche-entreprises/default-format.ts"
+  "packages/business-registries/src/recherche-entreprises/identifier-format.ts"
+  "packages/scripts/src/react-compiler-options.ts"
+  "packages/skills/src/frontmatter-fence.ts"
+  "packages/skills/src/frontmatter.ts"
+  "packages/skills/src/network-hosts.ts"
   "scripts/rename-desktop-artifacts.sh"
   "scripts/build-updater-manifest.sh"
   "scripts/release-channel.sh"
@@ -200,8 +247,8 @@ while IFS= read -r tag; do
   # Only consider a tag whose GitHub Release actually carries a
   # latest.json asset: that is the marker of a release a desktop
   # client on this channel would have received (built or carried).
-  if asset_names="$(bash "$gh_retry_script" release view "$tag" --json assets --jq '.assets[].name')" \
-    && grep -Fqx 'latest.json' <<<"$asset_names"; then
+  if asset_names="$(bash "$gh_retry_script" release view "$tag" --json assets --jq '.assets[].name')" &&
+    grep -Fqx 'latest.json' <<<"$asset_names"; then
     previous_tag="$tag"
     break
   fi

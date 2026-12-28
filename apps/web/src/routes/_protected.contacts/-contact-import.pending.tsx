@@ -1,7 +1,9 @@
-import type { CSSProperties, ReactNode, Ref } from "react";
+import type { ReactNode, Ref } from "react";
 
+import { ButtonFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { FileSpreadsheetIcon, UploadIcon } from "@stll/ui/icons";
-import { Step, Steps } from "@stll/ui/steps";
+import { StepProgressFace } from "@stll/ui/step-progress-face";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
@@ -16,46 +18,22 @@ const IMPORT_STEP_KEYS: readonly PendingTextKey[] = [
   "common.done",
 ];
 
-type ImportStepStatus = "completed" | "current" | "upcoming";
-
-const stepStatus = (index: number, current: number): ImportStepStatus => {
-  if (index === current) {
-    return "current";
-  }
-  return index < current ? "completed" : "upcoming";
-};
-
-/**
- * The studio's progress: every step in its order, the one it is on marked
- * current and the ones before it done.
- */
+/** The studio's progress; its own buttons move it, so no step opens. */
 export const ImportSteps = ({
   current,
   label,
-  lang,
-  markerStyle,
 }: {
   current: number;
   label?: string | undefined;
-  lang?: string | undefined;
-  markerStyle: NonNullable<CSSProperties["listStyleType"]>;
 }) => (
-  <Steps
-    aria-label={label}
-    lang={lang}
-    markerStyle={markerStyle}
-    variant="progress"
-  >
-    {IMPORT_STEP_KEYS.map((key, index) => (
-      <Step
-        aria-current={index === current ? "step" : undefined}
-        key={key}
-        status={stepStatus(index, current)}
-      >
-        <PendingText barClassName="w-16" id={key} />
-      </Step>
-    ))}
-  </Steps>
+  <StepProgressFace
+    currentStep={current}
+    {...(label === undefined ? {} : { label })}
+    steps={IMPORT_STEP_KEYS.map((key) => ({
+      key,
+      label: <PendingText barClassName="w-16" id={key} />,
+    }))}
+  />
 );
 
 /**
@@ -79,21 +57,13 @@ export const ContactImportShell = ({
   <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
     <header className="border-b px-4 py-4 sm:px-6">
       <div className="mx-auto flex max-w-6xl flex-col gap-4">
-        <div>
-          <h1 className="text-xl font-semibold">
-            <PendingText barClassName="w-40" id="contacts.importStudio.title" />
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            <PendingText
-              barClassName="w-72"
-              id="contacts.importStudio.description"
-            />
-          </p>
-        </div>
+        <Heading level={1} variant="title">
+          <PendingText barClassName="w-40" id="contacts.importStudio.title" />
+        </Heading>
         {steps}
       </div>
     </header>
-    <main
+    <div
       aria-busy={busy}
       className={cn(
         "min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6",
@@ -101,7 +71,7 @@ export const ContactImportShell = ({
       )}
     >
       {children}
-    </main>
+    </div>
     {footer}
   </div>
 );
@@ -122,15 +92,26 @@ export const UploadStepFrame = ({
   </section>
 );
 
+/** The picker button's words. */
+export const ChooseFileContent = () => (
+  <>
+    <UploadIcon />
+    <PendingText barClassName="w-20" id="common.chooseFile" />
+  </>
+);
+
 /**
  * The drop surface's content: the file glyph (or the loader in its place
  * while a file is read), what to drop, the files it takes and the picker's
  * words.
  */
 export const UploadDropSurface = ({
+  action,
   className,
   glyph,
 }: {
+  /** The picker's button, drawn on the surface that is itself the control. */
+  action: ReactNode;
   className?: string | undefined;
   /** In the file glyph's place: the loader while a file is read. */
   glyph?: ReactNode;
@@ -151,10 +132,7 @@ export const UploadDropSurface = ({
         id="contacts.importStudio.supportedFiles"
       />
     </span>
-    <span className="text-muted-foreground flex items-center gap-1.5 text-sm">
-      <UploadIcon className="size-4" />
-      <PendingText barClassName="w-20" id="common.chooseFile" />
-    </span>
+    {action}
   </span>
 );
 
@@ -164,14 +142,17 @@ export const UploadDropSurface = ({
  * nothing before a file is chosen, so this is its first screen as it will be.
  */
 const ContactImportPendingView = () => (
-  <ContactImportShell
-    steps={<ImportSteps current={0} markerStyle="decimal" />}
-    upload
-  >
+  <ContactImportShell steps={<ImportSteps current={0} />} upload>
     <UploadStepFrame heading={null}>
       {/* The upload button's box: it stretches with the step. */}
       <span className="flex w-full flex-1 items-stretch">
-        <UploadDropSurface />
+        <UploadDropSurface
+          action={
+            <ButtonFace size="sm" variant="default">
+              <ChooseFileContent />
+            </ButtonFace>
+          }
+        />
       </span>
     </UploadStepFrame>
   </ContactImportShell>

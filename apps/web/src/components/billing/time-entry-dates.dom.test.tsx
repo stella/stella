@@ -260,7 +260,9 @@ describe("editing an entry stored on a closed day", () => {
       settings: policySettings({ timeEditWindowDays: 30 }),
       recordedIn: Temporal.Now.timeZoneId(),
     });
-    expect(screen.getByLabelText(DATE_PICKER).tagName).not.toBe("OUTPUT");
+    expect(screen.getByRole("textbox", { name: DATE_PICKER }).tagName).toBe(
+      "INPUT",
+    );
     await saveIt(save);
     await waitFor(() => expect(submitted).toEqual([dateWorked]));
   });
@@ -323,7 +325,11 @@ describe("a browser on another calendar day than the zone sent", () => {
         });
         await screen.findByText(/30 days back/u);
         await act(async () => {
-          fireEvent.click(screen.getByLabelText(DATE_PICKER));
+          fireEvent.click(
+            screen.getByRole("button", {
+              name: (label) => label.startsWith(DATE_PICKER),
+            }),
+          );
         });
         await act(async () => {
           fireEvent.click(
@@ -356,5 +362,46 @@ describe("a browser on another calendar day than the zone sent", () => {
       await saveIt(save);
       await waitFor(() => expect(submitted).toEqual([todayIn(sent)]));
     });
+  }
+});
+
+test("the day that begins while the calendar is open is today and can be picked", async () => {
+  // A minute before midnight in the zone sent; the browser stays on 5 January.
+  setSystemTime(new Date("2026-01-06T09:59:00.000Z"));
+  const zone = spyOn(Temporal.Now, "timeZoneId").mockReturnValue(BEHIND);
+  try {
+    const { save, submitted } = await mountForm({
+      dateWorked: "2026-01-06",
+      role: "member",
+      settings: policySettings({ timeEditWindowDays: 30 }),
+      timezoneId: AHEAD,
+    });
+    await screen.findByText(/30 days back/u);
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: (label) => label.startsWith(DATE_PICKER),
+        }),
+      );
+    });
+    const marked = async () =>
+      await screen.findByRole("gridcell", { current: "date" });
+    expect((await marked()).dataset["date"]).toBe("2026-01-06");
+
+    setSystemTime(new Date("2026-01-06T10:01:00.000Z"));
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    const today = await marked();
+    expect(today.dataset["date"]).toBe("2026-01-07");
+    expect(today.getAttribute("aria-disabled")).toBeNull();
+    await act(async () => {
+      fireEvent.click(today);
+    });
+    await saveIt(save);
+    await waitFor(() => expect(submitted).toEqual(["2026-01-07"]));
+  } finally {
+    zone.mockRestore();
+    setSystemTime();
   }
 });

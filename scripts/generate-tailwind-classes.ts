@@ -9,6 +9,7 @@ import {
   rename,
   rm,
   stat,
+  utimes,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -339,6 +340,75 @@ const collectingPassLimit = 4;
 type GenerationScope = {
   targets: readonly string[];
   sheets: readonly string[];
+  /** Where compiled design systems are kept between runs; absent to always compile. */
+  snapshots?: string | undefined;
+};
+
+/** Snapshots kept per clone: each is a few MB, and a branch uses one per stylesheet. */
+export const keptSnapshots = 16;
+
+/**
+ * The clone's snapshot store, shared by its worktrees. A snapshot's name hashes
+ * everything its design system is built from, so equal names mean equal
+ * content. Absent outside a git checkout.
+ */
+const sharedSnapshots = (): string | undefined => {
+  const git = Bun.spawnSync(
+    ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+    { cwd: repositoryRoot, stderr: "ignore" },
+  );
+  const directory = git.stdout.toString().trim();
+  return git.success && directory !== ""
+    ? path.join(directory, "tailwind-snapshots")
+    : undefined;
+};
+
+const snapshotShape = v.looseObject({
+  validClasses: v.array(v.unknown()),
+  componentClasses: v.array(v.unknown()),
+});
+
+/** Copies a kept snapshot to `target`; false when there is no usable one. */
+const restoreSnapshot = async (kept: string, target: string) => {
+  try {
+    const text = await readFile(kept, "utf-8");
+    v.parse(snapshotShape, JSON.parse(text));
+    await Bun.write(target, text);
+    const now = new Date();
+    await utimes(kept, now, now);
+    return true;
+  } catch {
+    // Missing, unreadable or damaged: compile it instead.
+    return false;
+  }
+};
+
+/** Keeps a snapshot for later runs and drops the ones unused for longest. */
+const keepSnapshot = async (source: string, directory: string) => {
+  const name = path.basename(source);
+  const partial = path.join(directory, `.${name}.${process.pid}.tmp`);
+  try {
+    await mkdir(directory, { recursive: true });
+    await Bun.write(partial, await readFile(source, "utf-8"));
+    await rename(partial, path.join(directory, name));
+    const kept = await Promise.all(
+      (await readdir(directory))
+        .filter((entry) => /^[a-f0-9]{32}\.json$/u.test(entry))
+        .map(async (entry) => {
+          const file = path.join(directory, entry);
+          return { file, used: (await stat(file)).mtimeMs };
+        }),
+    );
+    const unused = kept
+      .toSorted((left, right) => right.used - left.used)
+      .slice(keptSnapshots);
+    await Promise.all(
+      unused.map(async ({ file }) => await rm(file, { force: true })),
+    );
+  } catch {
+    // The store only saves time; lint has its own copy.
+    await rm(partial, { force: true }).catch(() => undefined);
+  }
 };
 
 /**
@@ -354,11 +424,23 @@ type GenerationScope = {
  */
 const generate = async (
   cacheDirectory: string,
-  { targets, sheets }: GenerationScope,
+  { targets, sheets, snapshots }: GenerationScope,
 ) => {
   await rm(cacheDirectory, { recursive: true, force: true });
   await mkdir(cacheDirectory, { recursive: true });
   for (const stylesheet of sheets) {
+    const name = path.basename(
+      cacheArtifactPaths(path.resolve(repositoryRoot, stylesheet)).json,
+    );
+    if (
+      snapshots !== undefined &&
+      (await restoreSnapshot(
+        path.join(snapshots, name),
+        path.join(cacheDirectory, name),
+      ))
+    ) {
+      continue;
+    }
     const snapshot = await withinPassTime(
       `compiling the design system of ${stylesheet}`,
       writeDesignSystemSnapshot(
@@ -370,6 +452,9 @@ const generate = async (
     const value = JSON.parse(await readFile(snapshot, "utf-8"));
     delete value.timings;
     await Bun.write(snapshot, `${JSON.stringify(value)}\n`);
+    if (snapshots !== undefined) {
+      await keepSnapshot(snapshot, snapshots);
+    }
   }
   const collected = path.join(cacheDirectory, "collected-classes.jsonl");
   const env = {
@@ -426,6 +511,7 @@ export const withFileLintCache = async <T>(
   files: readonly string[],
   env: NodeJS.ProcessEnv,
   run: (environment: NodeJS.ProcessEnv) => T | Promise<T>,
+  snapshots?: string,
 ): Promise<T> => {
   const sheets = new Set<string>();
   const targets: string[] = [];
@@ -467,6 +553,7 @@ export const withFileLintCache = async <T>(
     await generate(path.join(scratch, "cache"), {
       targets,
       sheets: [...sheets],
+      snapshots: snapshots ?? sharedSnapshots(),
     });
     return await run({
       ...env,

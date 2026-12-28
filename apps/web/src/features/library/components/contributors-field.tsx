@@ -17,6 +17,7 @@ import type {
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
   EllipsisIcon,
@@ -86,6 +87,10 @@ const switchedKind = (name: LibraryContributorName): LibraryContributorName => {
     : { type: "person", family: split.family, given: split.given };
 };
 
+/** An action's name, with the person it acts on once the row names one. */
+const labelFor = (action: string, name: LibraryContributorName): string =>
+  isEmptyName(name) ? action : `${action}: ${displayName(name)}`;
+
 const RoleMenu = ({
   onChange,
   role,
@@ -110,17 +115,7 @@ const RoleMenu = ({
         <ChevronDownIcon className="size-3" />
       </MenuTrigger>
       <MenuPopup align="start">
-        <MenuRadioGroup
-          onValueChange={(next) => {
-            const chosen = LIBRARY_CONTRIBUTOR_ROLES.find(
-              (known) => known === next,
-            );
-            if (chosen !== undefined) {
-              onChange(chosen);
-            }
-          }}
-          value={role}
-        >
+        <MenuRadioGroup onValueChange={onChange} value={role}>
           {LIBRARY_CONTRIBUTOR_ROLES.map((known) => (
             <MenuRadioItem key={known} value={known}>
               {t(CONTRIBUTOR_ROLE_NAMES[known])}
@@ -398,7 +393,7 @@ const PersonRow = (props: RowProps) => {
     >
       {isOnly ? null : (
         <Button
-          aria-label={`${t("internalLibrary.contributors.reorder")}: ${displayName(name)}`}
+          aria-label={labelFor(t("internalLibrary.contributors.reorder"), name)}
           className="cursor-grab touch-none"
           data-contributor-handle=""
           onKeyDown={(event) => {
@@ -431,7 +426,10 @@ const PersonRow = (props: RowProps) => {
         <MenuTrigger
           render={
             <Button
-              aria-label={`${t("internalLibrary.contributors.nameActions")}: ${displayName(name)}`}
+              aria-label={labelFor(
+                t("internalLibrary.contributors.nameActions"),
+                name,
+              )}
               size="icon-sm"
               variant="ghost"
             />
@@ -468,7 +466,7 @@ const PersonRow = (props: RowProps) => {
         </MenuPopup>
       </Menu>
       <Button
-        aria-label={`${t("common.remove")}: ${displayName(name)}`}
+        aria-label={labelFor(t("common.remove"), name)}
         data-contributor-remove=""
         disabled={isOnly && isEmptyName(name)}
         disabledReason={t("internalLibrary.contributors.nothingToRemove")}
@@ -658,9 +656,9 @@ export const ContributorsField = ({
       aria-labelledby={headingId}
       className="flex min-w-0 flex-col gap-2"
     >
-      <h3 className="text-sm font-medium" id={headingId}>
+      <Heading level={3} variant="label" id={headingId}>
         {t("internalLibrary.contributors.people")}
-      </h3>
+      </Heading>
       <div className="rounded-md border">
         {shown.some(({ name }) => name.type === "person") ? (
           <ColumnHeadings hasHandles={people.length > 1} />

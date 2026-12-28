@@ -65,6 +65,11 @@ export const aggregateFences = () => {
       id: { id: createSafeId<"sharepointConnection">(), organizationId },
       mode: "share",
     },
+    mcpConnector: {
+      aggregate: "mcpConnector",
+      id: { id: createSafeId<"mcpConnector">(), organizationId },
+      mode: "update",
+    },
     organizationDataBoxes: {
       aggregate: "organizationDataBoxes",
       id: { organizationId },
@@ -251,10 +256,6 @@ export const aggregateFences = () => {
       id: { id: createSafeId<"signal">(), organizationId },
       mode: "update",
     },
-    automatedFlowRunCap: {
-      aggregate: "automatedFlowRunCap",
-      id: createSafeId<"flowDefinition">(),
-    },
     processingClaim: {
       aggregate: "processingClaim",
       id: { id: createSafeId<"documentProcessingRun">(), workspaceId },
@@ -265,6 +266,10 @@ export const aggregateFences = () => {
       id: { organizationId },
     },
     contactCapacity: { aggregate: "contactCapacity", id: { organizationId } },
+    chatThreadSearchRebuild: {
+      aggregate: "chatThreadSearchRebuild",
+      id: createSafeId<"chatThread">(),
+    },
     dictationVocabularyCapacity: {
       aggregate: "dictationVocabularyCapacity",
       id: { organizationId },
@@ -410,6 +415,13 @@ export const advisoryExecutionRows = (statement: unknown) =>
     new PgDialect().sqlToQuery(statement).sql.includes("AS batch(ordinal integer, identity text)"))
     ? aggregateExecutionRows(statement)
     : undefined;
+
+/**
+ * Tables locked by the owner that no application role can reach. The privilege
+ * census records row security only for tables such a role reaches, so theirs is
+ * read from the migrated database.
+ */
+export const OWNER_LOCKED_TABLES_OUTSIDE_CENSUS = ["apikey"];
 
 export const aggregateRecorder = () => {
   const statements: ReturnType<PgDialect["sqlToQuery"]>[] = [];

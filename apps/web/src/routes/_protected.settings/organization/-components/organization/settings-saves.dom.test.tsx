@@ -8,6 +8,7 @@ import * as v from "valibot";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
@@ -45,7 +46,10 @@ const denyListChangeSchema = v.strictObject({
 });
 let denyList: v.InferOutput<typeof denyListChangeSchema>["add"] = [];
 let denyListReply: "sent" | "lost" = "sent";
-const reorderSchema = v.object({ orderedIds: v.array(v.string()) });
+const reorderSchema = v.object({
+  expectedOrder: v.string(),
+  orderedIds: v.array(v.string()),
+});
 const DOCUMENT_TYPES = ["Lease", "Pleading", "Will"].map((label, index) => ({
   id: `type-${label}`,
   key: label.toLowerCase(),
@@ -189,11 +193,11 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { getAnalytics } = await import("@/lib/analytics/provider");
 const { stellaToast } = await import("@stll/ui/toast");
-const { setSessionMemberSeen } = await import("@/lib/errors/session-expired");
 const { OrganizationInstructionsCard } =
   await import("./organization-instructions-card");
 const { TimePolicyCard } = await import("./time-policy-card");
-const { OrganizationLetterheadCard } = await import("./letterhead-card");
+const { OrganizationLetterheadRow } =
+  await import("@/components/letterhead/organization-letterhead-row");
 const { AnonymizationDenyListCard } =
   await import("./anonymization-deny-list-card");
 const { DocumentTypesCard } = await import("./document-types-card");
@@ -201,7 +205,6 @@ const { documentTypesOptions } = await import("@/lib/knowledge/queries");
 
 afterEach(() => {
   cleanup();
-  setSessionMemberSeen(false);
   mock.restore();
   reads.length = 0;
   writes.length = 0;
@@ -311,15 +314,13 @@ test("time policy reports a refusal once and retries the retained edit", async (
 
 test("a refused letterhead upload reports once and refreshes the revision before retry", async () => {
   status = 400;
-  const { view, settled } = await mount(<OrganizationLetterheadCard />);
+  const { view, settled } = await mount(<OrganizationLetterheadRow />);
   const upload = async () => {
-    const button = await view.findByRole("button", {
-      name: messages.common.chooseFile,
-    });
-    await waitFor(() =>
-      expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+    await pressWhenEnabled(() =>
+      view.getByRole("button", {
+        name: messages.common.chooseFile,
+      }),
     );
-    fireEvent.click(button);
     const picker =
       document.querySelector('input[type="file"]') ??
       panic("Missing file chooser");
@@ -333,7 +334,13 @@ test("a refused letterhead upload reports once and refreshes the revision before
   await upload();
   await settled({ toasts: 1, reads: 3 });
   expect(writes).toEqual(["1", "2"]);
-  await view.findByRole("button", { name: messages.common.letterhead.replace });
+  const actions = await view.findByRole("button", {
+    name: messages.common.actions,
+  });
+  fireEvent.keyDown(actions, { key: "ArrowDown", code: "ArrowDown" });
+  await view.findByRole("menuitem", {
+    name: messages.common.letterhead.replace,
+  });
 });
 
 const DENY_LIST_MESSAGES = messages.settings.organization.anonymization;
@@ -377,11 +384,9 @@ const mountDenyList = async (terms: readonly string[]) => {
         target: { value: term },
       },
     );
-    const button = view.getByRole("button", { name: messages.common.add });
-    await waitFor(() =>
-      expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+    await pressWhenEnabled(() =>
+      view.getByRole("button", { name: messages.common.add }),
     );
-    fireEvent.click(button);
     await saved(saves);
   };
   return { ...mounted, add, saved };
@@ -551,6 +556,14 @@ test("a second move made while the first is saving starts from the first", async
     expect(client.isMutating()).toBe(0);
     expect(client.isFetching()).toBe(0);
   });
+  expect(
+    writes.map(
+      (body) => v.parse(reorderSchema, JSON.parse(body)).expectedOrder,
+    ),
+  ).toEqual([
+    "type-Lease,type-Pleading,type-Will",
+    "type-Pleading,type-Lease,type-Will",
+  ]);
   expect(shown()).toEqual(["Pleading", "Will", "Lease"]);
   expect(documentTypes.map(({ label }) => label)).toEqual([
     "Pleading",

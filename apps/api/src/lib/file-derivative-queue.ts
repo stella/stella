@@ -18,7 +18,11 @@ import type {
 } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
-import { captureError, detached } from "@/api/lib/analytics/capture";
+import {
+  captureError,
+  createErrorCapture,
+  detached,
+} from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   BUFFER_INTENT_DELETE_TIMEOUT_MS,
@@ -72,6 +76,7 @@ import {
   writeOrganizationFile,
 } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import {
   createMemoryPressureGate,
@@ -82,6 +87,7 @@ import type {
   PressurePause,
 } from "@/api/lib/memory-pressure";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import type { CaptureErrorInput } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -396,6 +402,29 @@ export const enqueueImageThumbnailOrMarkFailed = async (
   }
 };
 
+type StartFileDerivativeOptions = {
+  enqueue: (file: EnqueueFileDerivativeArgs) => Promise<void>;
+  file: EnqueueFileDerivativeArgs;
+  context: CaptureErrorInput;
+};
+
+/** Starts one of the enqueues above once the caller's file field, on the
+ *  document's current version, has committed. */
+export const startFileDerivativeAfterCommit = ({
+  enqueue,
+  file,
+  context,
+}: StartFileDerivativeOptions): void => {
+  afterCommit(() => {
+    // recovered-by: files.repairDerivatives
+    detached(
+      async () => await enqueue(file),
+      "file-derivative.enqueue",
+      createErrorCapture(context),
+    );
+  });
+};
+
 export const initFileDerivativeWorker = () => {
   // BullMQ workers use blocking commands and need a dedicated connection
   // separate from the queue's. Create a fresh raw client per worker init.
@@ -450,6 +479,8 @@ export const initFileDerivativeWorker = () => {
     // Local pause without waiting: it is called from inside the processor,
     // which must still finish the job in hand.
     pause: () => {
+      // loss-ok: The pause belongs to this process; a new one starts its
+      // worker running and measures its own memory.
       detached(
         async () =>
           worker.pause(true).catch((error: unknown) => {
@@ -462,6 +493,7 @@ export const initFileDerivativeWorker = () => {
       );
     },
     resume: () => {
+      // loss-ok: The pause ends with the process that held it.
       detached(
         async () =>
           worker.resume().catch((error: unknown) => {
@@ -479,6 +511,7 @@ export const initFileDerivativeWorker = () => {
     const exhausted =
       job && job.attemptsMade >= (job.opts.attempts ?? DEFAULT_JOB_ATTEMPTS);
     if (exhausted && job.name === GENERATE_THUMBNAIL_JOB_NAME) {
+      // recovered-by: files.repairDerivatives
       detached(
         async () =>
           markImageThumbnailFailed(
@@ -497,6 +530,7 @@ export const initFileDerivativeWorker = () => {
         "file-derivative-queue.mark-image-thumbnail-failed",
       );
     } else if (exhausted) {
+      // recovered-by: files.repairDerivatives
       detached(
         async () =>
           markPdfDerivativeFailed(

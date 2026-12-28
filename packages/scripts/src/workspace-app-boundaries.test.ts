@@ -229,6 +229,52 @@ describe("workspace app boundaries", () => {
     );
   });
 
+  test.each([
+    { mapped: ["@stll/amounts"], missing: ["@stll/amounts/leaf"] },
+    { mapped: ["@stll/amounts/leaf"], missing: ["@stll/amounts"] },
+    { mapped: ["@stll/amounts", "@stll/amounts/leaf"], missing: [] },
+    { mapped: ["@stll/amounts", "@stll/amounts/*"], missing: [] },
+    { mapped: [], missing: [] },
+  ])(
+    "a branded package mapped as $mapped leaves out $missing",
+    async ({ mapped, missing }) => {
+      const rootDir = createRoot();
+      writePackage(rootDir, "packages/amounts", {
+        exports: {
+          ".": "./src/index.ts",
+          "./leaf": { import: "./src/leaf.ts", types: "./src/leaf.ts" },
+          "./style.css": "./src/style.css",
+        },
+        name: "@stll/amounts",
+      });
+      writeFileSync(
+        path.join(rootDir, "packages/amounts/src/leaf.ts"),
+        "declare const brand: unique symbol;\nexport type Amount = number & { readonly [brand]: true };\n",
+      );
+      writePackage(rootDir, "apps/web", { name: "@stll/web" });
+      writeFileSync(
+        path.join(rootDir, "apps/web/tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: {
+            paths: Object.fromEntries(
+              mapped.map((entry) => [
+                entry,
+                ["../../packages/amounts/src/index.ts"],
+              ]),
+            ),
+          },
+        }),
+      );
+
+      expect(await validateWorkspaceAppBoundaries(rootDir, LOCAL)).toEqual(
+        missing.map((entry) => ({
+          message: `TypeScript paths map part of a package that declares a brand; map ${entry} to its source too`,
+          path: "apps/web/tsconfig.json",
+        })),
+      );
+    },
+  );
+
   test("fails closed on invalid TypeScript configuration", async () => {
     const rootDir = createRoot();
     writePackage(rootDir, "apps/web", { name: "@stll/web" });

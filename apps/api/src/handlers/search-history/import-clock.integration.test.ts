@@ -93,10 +93,7 @@ const withHistory = async (
 };
 
 const identity = (fixture: HistoryFixture) => ({
-  query: {
-    expectedOrganizationId: fixture.organizationId,
-    expectedUserId: fixture.userId,
-  },
+  query: {},
   audit: createBackgroundAuditRecorder({
     organizationId: fixture.organizationId,
     userId: fixture.userId,

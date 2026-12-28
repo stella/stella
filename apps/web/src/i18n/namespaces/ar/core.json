@@ -53,6 +53,7 @@
       "passportNumber": "رقم جواز السفر",
       "person": "شخص",
       "phoneNumber": "رقم الهاتف",
+      "referenceNumber": "الرقم المرجعي",
       "registrationNumber": "رقم التسجيل",
       "socialSecurityNumber": "رقم الضمان الاجتماعي",
       "taxIdentificationNumber": "الرقم الضريبي"
@@ -77,6 +78,8 @@
     "category": "الفئة",
     "categoryName": "اسم الفئة",
     "changeColor": "تغيير اللون",
+    "changeNotSaved": "لم يُحفظ التغيير. حاول مرة أخرى.",
+    "changedTo": "تغيّر إلى",
     "chooseAction": "يرجى اختيار الإجراء المراد تأكيده.",
     "chooseFile": "اختيار ملف",
     "citations": "الاستشهادات",
@@ -89,30 +92,20 @@
     "closeNotification": "إغلاق الإشعار",
     "closeTabNote": "يمكنك إغلاق علامة التبويب هذه.",
     "colorPicker": {
-      "area": "التشبع والسطوع",
-      "areaValue": "التشبع {saturation}%، السطوع {brightness}%",
       "colors": {
         "amber": "كهرماني",
-        "black": "أسود",
         "blue": "أزرق",
-        "cyan": "سماوي",
-        "emerald": "زمردي",
         "fuchsia": "فوشيا",
         "gray": "رمادي",
         "green": "أخضر",
         "indigo": "نيلي",
-        "lime": "ليموني",
         "orange": "برتقالي",
         "purple": "أرجواني",
         "red": "أحمر",
-        "sky": "أزرق فاتح",
         "teal": "أزرق مخضر",
         "violet": "بنفسجي",
-        "white": "أبيض",
         "yellow": "أصفر"
       },
-      "customHex": "لون سداسي عشري مخصص",
-      "hue": "درجة اللون",
       "noColor": "بلا لون"
     },
     "columns": "الأعمدة",
@@ -124,8 +117,6 @@
     "connect": "ربط",
     "connected": "متصل",
     "connecting": "جارٍ الاتصال…",
-    "connectionLost": "انقطع الاتصال",
-    "connectionLostDescription": "فقدنا الاتصال بالخادم. جارٍ إعادة المحاولة تلقائيًا.",
     "contactUs": "تواصل معنا",
     "convertTo": "تحويل إلى",
     "copied": "تم النسخ",
@@ -144,7 +135,10 @@
     "customize": "تخصيص",
     "date": "التاريخ",
     "datePicker": {
+      "hint": "مثلاً ٣/٤ أو غدًا",
+      "invalid": "أدخل تاريخًا صحيحًا.",
       "label": "منتقي التاريخ",
+      "monthLimit": "عدد أيام {month} في {year} هو {days}.",
       "nextDecade": "العقد التالي",
       "nextMonth": "الشهر التالي",
       "nextYear": "السنة التالية",
@@ -165,9 +159,11 @@
     "deleteConfirmDescription": "هل أنت متأكد من رغبتك في حذف «{name}»؟ لا يمكن التراجع عن هذا الإجراء.",
     "deleteFile": "حذف الملف",
     "deleteNamedTitle": "حذف «{name}»؟",
+    "deleteNoteTitle": "حذف هذه الملاحظة؟",
     "deletedCount": "{count, plural, zero {تم حذف أي عنصر} one {تم حذف عنصر واحد} two {تم حذف عنصرين} few {تم حذف # عناصر} many {تم حذف # عنصرًا} other {تم حذف # عنصر}}",
     "deleting": "جارٍ الحذف…",
     "description": "الوصف",
+    "desktopApp": "تطبيق سطح المكتب",
     "details": "التفاصيل",
     "detailsHiddenFeatureUnavailable": "التفاصيل مخفية: الميزة غير مفعّلة",
     "detailsHiddenUnrecognizedResource": "تم تسجيل تغييرات لنوع مورد لا يتعرّف عليه هذا الإصدار.",
@@ -187,6 +183,7 @@
     "done": "تم",
     "doubleClickToRename": "انقر نقرًا مزدوجًا لإعادة التسمية",
     "download": "تنزيل",
+    "downloadCopy": "تنزيل نسخة",
     "downloadOriginal": "تنزيل الملف الأصلي",
     "downloading": "جارٍ التنزيل…",
     "dragAndDrop": {
@@ -210,8 +207,75 @@
     "email": "البريد الإلكتروني",
     "empty": "فارغ",
     "emptyScreen": {
-      "letUsKnowAt": "أخبرنا عبر",
-      "needHelp": "هل تحتاج إلى مساعدة؟"
+      "example": "مثال",
+      "scenes": {
+        "clauses": {
+          "before": "يسلّم المورّد البضاعة خلال 30 يومًا من تاريخ الطلب.",
+          "courts": {
+            "name": "المحكمة المختصة",
+            "text": "تختص محاكم برنو بالفصل في أي نزاع."
+          },
+          "liability": {
+            "text": "مسؤولية المورّد الإجمالية محدودة بنسبة 15% من الثمن."
+          },
+          "secrecy": {
+            "name": "السرّية",
+            "text": "يحافظ كل طرف على سرّية معلومات الطرف الآخر لمدة خمس سنوات."
+          }
+        },
+        "contacts": {
+          "amira": "محامية الطرف المقابل في الملف القانوني Vltava",
+          "eva": "عميلة في الملفين القانونيين Meridian وHarbour وفي 3 فواتير",
+          "lukas": "شاهد في الملف القانوني Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "<hit>مسؤولية المورّد الإجمالية محدودة</hit> بنسبة 15% من الثمن.",
+            "notice": "يجوز لأي من الطرفين إنهاء هذا العقد <hit>بإشعار مدته ثلاثة أشهر</hit>."
+          },
+          "cap": "حد المسؤولية",
+          "nda": {
+            "cap": "عند الإخلال بالسرّية، <hit>تكون المسؤولية غير محدودة</hit>.",
+            "notice": "يجوز إنهاء اتفاقية عدم الإفصاح <hit>بإشعار مدته 30 يومًا</hit>."
+          },
+          "notice": "مدة الإشعار",
+          "search": "البحث في المستندات"
+        },
+        "invoices": {
+          "call": "مكالمة مع العميل",
+          "draft": "صياغة الاستئناف",
+          "number": "فاتورة {number}",
+          "review": "مراجعة العقد"
+        },
+        "mail": {
+          "client": {
+            "text": "إليك الاتفاقية الموقعة."
+          },
+          "court": {
+            "name": "المحكمة الإقليمية",
+            "text": "نُقلت الجلسة إلى 14 مارس الساعة 9:00."
+          }
+        },
+        "matters": {
+          "deadline": "تقديم الاستئناف",
+          "deadlineWhen": "الموعد النهائي: {date}",
+          "documentsMore": "{count, plural, zero {ولا مستندات أخرى} one {ومستند آخر} two {ومستندان آخران} few {و# مستندات أخرى} many {و# مستندًا آخر} other {و# مستند آخر}}",
+          "invoicePaid": "دُفعت في {date}",
+          "invoices": "الفواتير",
+          "time": "الوقت",
+          "timeThisMonth": "المسجَّل هذا الشهر"
+        },
+        "templates": {
+          "client": "من هو العميل؟",
+          "fee": "كيف يدفع العميل؟",
+          "feeFixed": "أتعاب ثابتة",
+          "feeHourly": "بالساعة",
+          "fixed": "يدفع العميل أتعابًا ثابتة قدرها <amount></amount>.",
+          "hourly": "يدفع العميل <amount></amount> عن كل ساعة عمل.",
+          "parties": "أُبرم هذا العقد مع <client></client>.",
+          "title": "عقد تقديم خدمات"
+        }
+      }
     },
     "enterConfirmationPhrase": "يرجى إدخال عبارة التأكيد.",
     "enterContactMethod": "يرجى إدخال بيانات الاتصال.",
@@ -311,14 +375,19 @@
     "lastUpdated": "آخر تحديث",
     "layoutResetAfterProblem": "تمت إعادة ضبط التخطيط بعد حدوث مشكلة.",
     "legalDatabase": "قاعدة البيانات القانونية",
+    "legislation": "التشريعات",
     "letterhead": {
       "description": "اختر ملف DOCX يحتوي على رؤوس صفحات أو تذييلات، بما فيها تلك الخاصة بالصفحة الأولى. ستبقى المستندات الحالية دون تغيير.",
+      "name": "الترويسة الرسمية",
       "remove": "هل تريد إزالة الترويسة الرسمية من المستندات والقوالب المستقبلية؟",
+      "removeFailed": "تعذّرت إزالة الترويسة الرسمية",
       "replace": "استبدال ملف DOCX",
+      "saveFailed": "تعذّر حفظ الترويسة الرسمية",
       "template": "إضافة الترويسة إذا لم يكن للقالب رؤوس صفحات أو تذييلات",
       "title": "الترويسة الرسمية للمؤسسة",
       "use": "استخدام الترويسة الرسمية للمؤسسة"
     },
+    "listTruncated": "تظهر أول {count} فقط.",
     "loadFailed": "تعذّر التحميل.",
     "loadMore": "تحميل المزيد",
     "loading": "جارٍ التحميل",
@@ -344,6 +413,7 @@
     "nextMatch": "النتيجة التالية",
     "noAuthor": "بلا مؤلف",
     "noChangesToSave": "لا توجد تغييرات لحفظها.",
+    "noConnection": "لا يوجد اتصال بـ stella",
     "noDateToClear": "لا يوجد تاريخ لمسحه.",
     "noFileChosen": "لم يتم اختيار أي ملف",
     "noFiltersToClear": "لا توجد عوامل تصفية لمسحها.",
@@ -354,20 +424,25 @@
     "noType": "بلا نوع",
     "noVersions": "لا يوجد سجل إصدارات",
     "none": "لا شيء",
+    "notConfirmed": "غير مؤكد",
     "notConnected": "غير متصل",
     "notNow": "ليس الآن",
+    "notSaved": "لم يُحفظ",
     "notStated": "غير مذكور",
+    "note": "ملاحظة",
     "notes": "الملاحظات",
     "open": "فتح",
     "openInNewTab": "فتح في علامة تبويب جديدة",
     "openInSidePanel": "فتح في اللوحة الجانبية",
     "openInStella": "فتح في stella",
     "openOriginalSource": "فتح المصدر الأصلي",
+    "openProposal": "فتح الاقتراح",
     "options": "الخيارات",
     "or": "أو",
     "organization": "المؤسسة",
     "organizationName": "اسم المؤسسة",
     "organizations": "المؤسسات",
+    "otherPeople": "{count, plural, zero {ولا أحد غيرهم} one {وشخص آخر} two {وشخصان آخران} few {و# أشخاص آخرون} many {و# شخصًا آخر} other {و# شخص آخر}}",
     "outOfDate": "غير محدَّث",
     "outlineCollapse": "طي {entry}",
     "outlineExpand": "توسيع {entry}",
@@ -389,6 +464,7 @@
     "reason": "السبب",
     "recommended": "موصى به",
     "reconnect": "إعادة الاتصال",
+    "reconnectFailed": "فشلت عدة محاولات لإعادة الاتصال.",
     "reconnecting": "جارٍ إعادة الاتصال…",
     "reference": "المرجع",
     "refresh": "تحديث",
@@ -423,6 +499,11 @@
     "scrollToBottom": "التمرير إلى الأسفل",
     "scrollToTop": "التمرير إلى الأعلى",
     "search": "بحث…",
+    "searchFinds": {
+      "countries": "يعثر البحث على أي بلد آخر.",
+      "languages": "يعثر البحث على أي لغة أخرى.",
+      "timeZones": "يعثر البحث على أي منطقة زمنية أخرى."
+    },
     "searchIn": "البحث في",
     "searchMembers": "البحث عن الأعضاء…",
     "selectAMatter": "اختر ملفًا",
@@ -437,6 +518,7 @@
     "selectTimeEntry": "يرجى اختيار قيد زمني.",
     "selected": "محدد",
     "selectedCount": "{count, plural, zero {لا شيء محدد} one {محدد واحد} two {محددان} few {# محددة} many {# محددًا} other {# محدد}}",
+    "sendAgain": "إرسال مرة أخرى",
     "sending": "جارٍ الإرسال…",
     "settings": "الإعدادات",
     "showAll": "عرض الكل",
@@ -448,6 +530,7 @@
     "showSecretValue": "إظهار القيمة السرية",
     "signOut": "تسجيل الخروج",
     "signingOut": "جارٍ تسجيل الخروج…",
+    "skip": "تخطي",
     "skipToContent": "تخطَّ إلى المحتوى",
     "somethingWentWrong": "حدث خطأ ما. حاول مرة أخرى، أو أعد تحميل الصفحة إذا تكرر ذلك.",
     "sort": "فرز",
@@ -502,7 +585,7 @@
     "website": "موقع الويب",
     "whenToUse": "متى يُستخدَم",
     "workflow": "سير العمل",
-    "workflows": "مسارات العمل",
+    "you": "أنت",
     "zoomIn": "تكبير",
     "zoomOut": "تصغير"
   },
@@ -542,7 +625,7 @@
       "accountDeletionOtpExpired": "انتهت صلاحية رمز التحقق. اطلب رمزًا جديدًا.",
       "accountDeletionOtpInvalid": "رمز التحقق غير صالح.",
       "accountDeletionSoleOwner": "انقل ملكية المؤسسات التي تملكها بمفردك أو احذفها قبل حذف حسابك.",
-      "accountDeletionTaskReassignmentInvalid": "راجع إعادة تعيين كل مهمة نشطة. يجب أن يكون كل مستلم عضوًا آخر في الملف القانوني وغير معيّن للمهمة بالفعل.",
+      "accountDeletionTaskReassignmentInvalid": "راجع إعادة تعيين كل مهمة نشطة. يجب أن يكون كل مستلم شخصًا آخر يمكنه فتح الملف القانوني للمهمة وغير معيّن لها بالفعل.",
       "accountDeletionTaskReassignmentLimitExceeded": "يجب إعادة تعيين عدد كبير جدًا من المهام النشطة. أكمل بعض المهام أو أعد تعيينها قبل حذف حسابك.",
       "agentRunAnonymizedRefusal": "يقرأ الوكيل مستنداتك كما هي، لذا لا يمكن تجهيل رسالة موجّهة إليه. أرسلها دون تجهيل.",
       "aiConfigDecisionInvalid": "إعداد نموذج القرار غير صالح. تحقق من المزوّد والنموذج.",
@@ -561,6 +644,8 @@
       "anonymizationTermConflict": "يطابق أحد المصطلحات عنصرًا آخر في قائمة الحظر مكتوبًا بطريقة مختلفة. استبعده، أو احذف العنصر الآخر أولًا.",
       "anonymizationTermLimitReached": "وصلت قائمة الحظر إلى الحد الأقصى لعدد المصطلحات. احذف مصطلحات لم تعد بحاجة إليها، أو أضف عددًا أقل.",
       "browserSiteGrantLimitReached": "يمكنك السماح بـ 100 موقع على الأكثر. أزِل موقعًا أولًا من الإعدادات، الاتصالات.",
+      "chatCommentMentionNotReader": "لا يمكن ذكر إلا من يستطيع فتح هذه الدردشة بالفعل. أزل الاسم وحاول مرة أخرى.",
+      "chatMessageNotFound": "لم تعد هذه الرسالة موجودة في الدردشة.",
       "chatQueueSenderFull": "لديك بالفعل في هذه الدردشة أكبر عدد من الرسائل المنتظرة المسموح به لشخص واحد. انتظر حتى يُرسل بعضها.",
       "chatShareAlreadyParticipant": "هذه الدردشة مُشارَكة بالفعل مع هذا الشخص.",
       "chatShareCoworkUnavailableForLocalRun": "تعمل هذه الدردشة على جهاز كمبيوتر، لذا لا يمكن مشاركتها إلا للاطلاع. شغّلها في السحابة للعمل فيها معاً.",
@@ -585,14 +670,16 @@
       "clauseDirectivesInvalid": "يحتوي بند مرتبط على توجيهات غير صالحة. صحّح البند قبل تعبئة القالب.",
       "clauseDirectivesInvalidDetails": "يحتوي البند {clauseName} في الحقل {slotName} على توجيهات غير صالحة. افتح محرر البنود، وصحح الفقرات المحددة، ثم املأ القالب مرة أخرى.",
       "clauseDirectivesOverrideInvalidDetails": "يحتوي النص البديل للبند {clauseName} في الحقل {slotName} على توجيهات غير صالحة. صحّح النص البديل لهذا التعبئة قبل المحاولة مرة أخرى.",
+      "commentMentionDocumentClosed": "لم يعد المستند مفتوحًا للتحرير، لذلك لم يُشعَر الأشخاص المذكورون. افتحه من جديد واذكرهم في تعليق جديد.",
+      "commentMentionNoAccess": "لا يستطيع أحد الأشخاص المذكورين فتح هذا الملف القانوني. أزل اسمه أو امنحه الوصول، ثم حاول مرة أخرى.",
       "correspondenceSourceChanged": "تغيّرت هذه المراسلات في الأثناء. أعد تحميل الصفحة وحاول مرة أخرى.",
       "deeplKeyRejected": "تم رفض مفتاح DeepL المحفوظ. استبدله في إعدادات المؤسسة.",
       "deeplQuotaExceeded": "تم استنفاد حصة أحرف DeepL لهذه المؤسسة.",
       "disposableEmailNotAllowed": "عناوين البريد الإلكتروني المؤقتة غير مسموح بها. استخدم عنوان بريد إلكتروني دائم.",
+      "documentMaskOverLimit": "هذا المستند أطول من أن يُفحص بعدد المصطلحات الموجودة في قائمة مؤسستك. احذف المصطلحات التي لم تعد بحاجة إليها، أو قسّم المستند.",
       "encryptedContent": "لا يمكن استخراج محتوى المستند المشفّر. أزِل كلمة المرور من الملف ثم أعِد المحاولة.",
       "filePropertyTypeImmutable": "لا يمكن تغيير نوع خاصية الملف. احتفظ بالنوع الحالي؛ وأنشئ خاصية مخصصة للقيم الأخرى.",
       "fileSecurityRejected": "رفض فحص أمني الملف. أزِل المحتوى المُعلَّم ثم ارفع نسخة نظيفة.",
-      "flowReviewStepChanged": "لم تعد خطوة المراجعة هذه مفتوحة. اطّلع على الخطوة الحالية في مسار العمل قبل اتخاذ القرار.",
       "forbidden": "ليست لديك صلاحية لتنفيذ ذلك.",
       "hostedCheckoutOpen": "توجد عملية دفع مفتوحة بالفعل لهذه المؤسسة. أكملها، أو ابدأ عملية جديدة بعد انتهاء صلاحيتها.",
       "hostedSubscriptionLive": "لدى هذه المؤسسة اشتراك بالفعل. غيّره من «إدارة الاستخدام المُستضاف».",
@@ -608,7 +695,7 @@
       "invoiceBuyerNameMissing": "اسم العميل غير موجود.",
       "invoiceBuyerVatIdMissing": "تحتاج فاتورة الاحتساب العكسي إلى رقم ضريبة القيمة المضافة للعميل.",
       "invoiceExemptionReasonMissing": "يحتاج كل بند معفى إلى الأساس القانوني للإعفاء.",
-      "invoiceNumberSeriesMissing": "اضبط سلسلة ترقيم افتراضية للفواتير في قسم سلاسل الترقيم ضمن إعدادات المؤسسة، ثم أصدر الفاتورة.",
+      "invoiceNumberSeriesMissing": "اضبط سلسلة ترقيم افتراضية للفواتير في إعدادات الفوترة، ثم أصدر الفاتورة.",
       "invoiceOriginalMissing": "يجب أن يشير إشعار الدائن إلى الفاتورة الصادرة التي يصححها.",
       "invoiceSellerAddressMissing": "يحتاج ملف البائع إلى عنوان كامل: الشارع والمدينة والدولة.",
       "invoiceSellerLogoUnreadable": "تتعذر قراءة شعار ملف البائع. ارفعه مرة أخرى أو أزِله من ملف البائع.",
@@ -686,6 +773,8 @@
       "sharepointSyncUnavailable": "إبقاء الملفات محدّثة من SharePoint وOneDrive غير متاح.",
       "sharepointThrottled": "تحدّ Microsoft من عدد الطلبات. حاول مرة أخرى بعد قليل.",
       "sharepointWriteNotGranted": "الحفظ في SharePoint وOneDrive غير مسموح به لحساب Microsoft الخاص بك أو لمؤسستك.",
+      "signalDeadlineDateFixed": "استخدم التاريخ المقترح للموعد النهائي.",
+      "signalDueDateNotApplicable": "احذف تاريخ الاستحقاق. هذا الإجراء لا ينشئ مهمة أو موعدًا نهائيًا.",
       "skillFromChatAnonymizedThread": "لا يمكن بعد إنشاء مهارة من محادثة مجهّلة الهوية.",
       "skillFromChatEmptyThread": "لا تحتوي هذه المحادثة بعد على ما يكفي لإنشاء مهارة.",
       "skillFromChatLocalRunThread": "تعمل هذه المحادثة على جهاز الكمبيوتر الخاص بك، لذا لا تُعَدّ منها مهارة في السحابة.",
@@ -697,18 +786,24 @@
       "ssoAlreadyReviewed": "تمت الموافقة على هذا الطلب أو رفضه بالفعل.",
       "ssoDomainAlreadyExists": "تمت إضافة هذا النطاق بالفعل.",
       "ssoDomainDnsFailed": "فشل الاستعلام عن DNS. حاول مرة أخرى بعد بضع دقائق.",
+      "ssoDomainLimitReached": "تم بلوغ حد النطاقات. أزل أولًا نطاقًا لم تعد تستخدمه.",
       "ssoDomainVerifiedElsewhere": "تحققت مؤسسة أخرى من هذا النطاق بالفعل.",
       "ssoInvalidConfig": "إعدادات الاتصال غير صالحة. تحقق من القيم الواردة من موفر الهوية.",
       "ssoInvalidUrl": "أدخل عنوان https صالحًا.",
       "ssoLastProviderWhileRequired": "هذا آخر موفر هوية بينما SSO إلزامي. اجعل SSO اختياريًا أولًا.",
+      "ssoMemberLimitReached": "بلغت مؤسستك الحد الأقصى لعدد الأعضاء. أزِل أحد الأعضاء للموافقة على شخص آخر.",
       "ssoMembersNotSignedIn": "لم يسجل بعض الأعضاء الدخول عبر SSO بعد. يجب على الجميع تسجيل الدخول عبر SSO مرة واحدة قبل أن يصبح إلزاميًا.",
       "ssoOidcInvalidDocument": "لم يُرجع العنوان إعداد OpenID Connect صالحًا.",
       "ssoOidcIssuerMismatch": "لا يطابق المُصدِر في إعداد الموفر العنوان الذي أدخلته.",
       "ssoOidcUnsupportedIssuer": "موفر الهوية هذا غير مدعوم.",
+      "ssoProviderInUseWhileRequired": "لا يستطيع بعض الأعضاء تسجيل الدخول إلا عبر هذا الموفر، وSSO إلزامي. اجعل SSO اختياريًا أولًا.",
+      "ssoProviderLimitReached": "تم بلوغ حد موفري الهوية. أزل أولًا موفرًا لم تعد تستخدمه.",
       "ssoProviderRequired": "اربط موفر هوية قبل جعل SSO إلزاميًا.",
       "ssoProviderUnreachable": "تعذر الوصول إلى موفر الهوية. حاول مرة أخرى بعد قليل.",
+      "ssoRequestProviderRemoved": "تمت إزالة موفر الهوية الذي سجّل هذا الشخص الدخول من خلاله. ارفض الطلب وأرسل إليه دعوة بدلًا من ذلك.",
       "ssoSamlMetadataInvalidDocument": "لا يحتوي الملف أو العنوان على بيانات SAML وصفية صالحة.",
       "ssoSeatLimitReached": "تم بلوغ حد المقاعد. ارفعه للموافقة على مزيد من الأشخاص.",
+      "ssoSignInMethodRequired": "SSO إلزامي في مؤسستك، وهذه طريقتك الوحيدة لتسجيل الدخول إليها. اطلب من أحد المسؤولين جعل SSO اختياريًا أولًا.",
       "usageLimitExceeded": "تم بلوغ حد الاستخدام.",
       "validationInvalid": "يحتوي حقل على قيمة لا يمكن حفظها.",
       "validationRequired": "حقل مطلوب فارغ.",
@@ -729,13 +824,12 @@
     "failedToSaveTemplate": "تعذّر حفظ القالب",
     "failedToStartWorkflow": "تعذّر بدء سير العمل",
     "matterNotFound": "لم يتم العثور على الملف القانوني",
+    "printFailed": "تعذّرت طباعة المستند",
     "uploadFailed": "فشل الرفع"
   },
   "feedback": {
     "area": "المجال",
     "areas": {
-      "desktop": "تطبيق سطح المكتب",
-      "legislation": "التشريعات",
       "mcpCli": "MCP وواجهة الأوامر",
       "other": "شيء آخر",
       "webApp": "تطبيق الويب"
@@ -793,10 +887,11 @@
     "starts_with": "يبدأ بـ"
   },
   "guidance": {
-    "notCaseLaw": "إرشادات صادرة عن جهة تنظيمية. هذا ليس حكمًا قضائيًا.",
+    "notCaseLaw": "إرشادات تنظيمية وليست حكماً قضائياً",
     "openAtPublisher": "فتح لدى الناشر",
     "source": "المصدر: {attribution}",
-    "textUnavailable": "نص هذا المستند غير متاح هنا. اقرأه لدى الناشر."
+    "textUnavailable": "نص هذا المستند غير متاح هنا. اقرأه لدى الناشر.",
+    "title": "إرشادات"
   },
   "navigation": {
     "chat": "الدردشة",
@@ -833,10 +928,12 @@
   "routeError": {
     "backToMatters": "العودة إلى الملفات القانونية",
     "copyReference": "نسخ مرجع الخطأ",
-    "descriptionAdministrator": "حاول مرة أخرى. إذا استمرت المشكلة، فارجع إلى ملفاتك القانونية أو تواصل مع مسؤولك باستخدام المرجع أدناه.",
-    "descriptionNone": "حاول مرة أخرى. إذا استمرت المشكلة، فارجع إلى ملفاتك القانونية.",
-    "descriptionReport": "حاول مرة أخرى. إذا استمرت المشكلة، فارجع إلى ملفاتك القانونية أو أبلغ عنها باستخدام المرجع أدناه.",
+    "descriptionAdministrator": "حاول مرة أخرى بعد قليل. إذا تكرر ذلك، فأرسل إلى مسؤولك المرجع الموجود ضمن «التفاصيل».",
+    "descriptionNone": "حاول مرة أخرى بعد قليل.",
+    "descriptionReport": "حاول مرة أخرى بعد قليل. إذا تكرر ذلك، فأبلغ عنه ضمن «التفاصيل».",
     "errorReferencePending": "انتظر حتى يظهر مرجع الخطأ.",
+    "notAvailable": "هذه الصفحة غير متاحة",
+    "notAvailableDescription": "نُقلت أو حُذفت، أو لم تتم مشاركتها معك.",
     "reference": "مرجع الخطأ",
     "reportProblem": "الإبلاغ عن مشكلة",
     "title": "تعذر فتح هذه الصفحة"
@@ -903,11 +1000,40 @@
     "registryCredentialUserAgent": "بيانات الاتصال لهيئة SEC",
     "registryCredentialUserAgentHint": "أدخل اسم المؤسسة وبريدًا إلكترونيًا للتواصل. ستُحفظ البيانات بأمان لجميع أعضاء مؤسستك.",
     "registryDetails": {
+      "actingClause": "صلاحية التمثيل",
+      "companiesHouseStatus": {
+        "administration": "تحت إدارة مسؤول الإعسار",
+        "closed": "مغلقة",
+        "convertedClosed": "تحوّلت أو أُغلقت",
+        "dissolved": "منحلّة",
+        "insolvencyProceedings": "قيد إجراءات الإعسار",
+        "liquidation": "قيد التصفية",
+        "receivership": "تحت الحراسة القضائية",
+        "registered": "مسجّلة",
+        "removed": "شُطبت من السجل",
+        "unknown": "الحالة غير معروفة",
+        "voluntaryArrangement": "تسوية طوعية"
+      },
+      "companyDetails": "بيانات الشركة",
+      "copyWording": "نسخ النص",
+      "courtFile": "رقم الملف",
+      "dissolved": "تاريخ الانقضاء",
+      "editFormat": "تعديل الصيغة",
       "enrichmentUnavailable": "تفاصيل السجل التجاري غير متاحة مؤقتًا",
+      "entered": "تاريخ القيد",
+      "established": "تاريخ التأسيس",
+      "hideAddressParts": "إخفاء أجزاء العنوان",
       "informationalExtract": "ينشر السجل هذا المستخرج لأغراض إعلامية فقط، وهو ليس سجلًا رسميًا.",
+      "legalForm": "الشكل القانوني",
       "licenceNumber": "رقم الترخيص",
+      "nothingListed": "لا توجد قيود: {registers}",
+      "openInRegister": "فتح في السجل",
+      "register": "السجل",
+      "shareCapital": "رأس المال",
+      "showAddressParts": "إظهار أجزاء العنوان",
+      "statutoryBodies": "الهيئات النظامية",
       "tradeLicence": "ترخيص مزاولة النشاط",
-      "tradeLicencesAbsent": "لا يتضمن نظام ARES أي تراخيص لمزاولة النشاط.",
+      "tradeLicences": "تراخيص مزاولة النشاط",
       "tradeRegisterUnavailable": "بيانات سجل تراخيص مزاولة النشاط غير متاحة مؤقتًا."
     },
     "registryKrsHint": "يبحث KRS برقم التسجيل، وليس باسم الشركة. أدخل رقم KRS المكوّن من 10 أرقام، بما في ذلك الأصفار في البداية (مثل 0000006865).",
@@ -949,8 +1075,23 @@
     }
   },
   "session": {
+    "ended": "انتهت جلستك",
+    "endedDescription": "بعد تسجيل الدخول تعود إلى هذه الصفحة.",
     "expired": "انتهت جلستك",
     "expiredDescription": "سجّل الدخول من علامة تبويب جديدة. يبقى ما كتبته في هذه الصفحة.",
+    "noOrganization": {
+      "description": "لا يزال نصك هنا. إذا كنت بحاجة إليه، فانسخه قبل المتابعة.",
+      "title": "لم يعد بإمكانك الحفظ في هذه الصفحة"
+    },
+    "otherOrganization": {
+      "continueIn": "المتابعة في {organization}",
+      "stillShown": "لا تزال هذه الصفحة تعرض المؤسسة {organization}. يبقى ما كتبته هنا. لمتابعة العمل فيها، ارجع إليها.",
+      "switchBack": "الرجوع إلى المؤسسة",
+      "switchBackFailed": "تعذّر الرجوع إلى المؤسسة",
+      "title": "هناك مؤسسة أخرى مفتوحة الآن في هذا المتصفح",
+      "unsaved": "لم يُحفظ تغييرك. يبقى ما كتبته في هذه الصفحة.",
+      "unsavedUntilSwitchBack": "لم يُحفظ تغييرك. يبقى ما كتبته في هذه الصفحة. لحفظه، ارجع إلى المؤسسة {organization} ثم احفظ مجددًا."
+    },
     "rateLimitExceeded": "محاولات كثيرة جدًا. يُرجى المحاولة مرة أخرى لاحقًا.",
     "reauthenticationRequired": "سجّل الدخول مرة أخرى للمتابعة بهذا الإجراء.",
     "signIn": "تسجيل الدخول",
@@ -963,7 +1104,8 @@
       "setUp": "إعداد المصادقة الثنائية",
       "setupRequiredDescription": "تتطلب هذه المؤسسة المصادقة الثنائية. أعدّ تطبيق مصادقة للمتابعة. لا يؤثر ذلك على مؤسساتك الأخرى.",
       "setupRequiredTitle": "المصادقة الثنائية مطلوبة"
-    }
+    },
+    "unfinishedWork": "لم يكتمل الحفظ أو الرفع في هذه الصفحة. إذا غادرت الآن، فقد تفقد عملًا غير محفوظ."
   },
   "success": {
     "aiConfigDeleted": "تمت إزالة إعدادات الذكاء الاصطناعي",
@@ -975,7 +1117,6 @@
     "folderCreated": "تم إنشاء المجلد",
     "invitationCanceled": "تم إلغاء الدعوة",
     "invitationResent": "تمت إعادة إرسال الدعوة",
-    "invitationSent": "تم إرسال الدعوة",
     "matterNumberingUpdated": "تم تحديث ترقيم الملفات القانونية",
     "memberAdded": "تمت إضافة العضو",
     "memberRemoved": "تمت إزالة العضو",
@@ -996,7 +1137,6 @@
   },
   "validation": {
     "invalidEmail": "أدخل عنوان بريد إلكتروني صالحًا.",
-    "organizationNameRequired": "اسم المؤسسة مطلوب",
-    "slugFormat": "يجب أن يتكوّن المعرّف من أحرف صغيرة وأرقام وشُرَط"
+    "organizationNameRequired": "اسم المؤسسة مطلوب"
   }
 }

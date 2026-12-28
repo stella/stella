@@ -9,6 +9,7 @@ import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-st
 
 import {
   ineligibleExpressionLabelKey,
+  isComingVersion,
   isVersionInForce,
   readExpressionEligibility,
 } from "@/features/statutes/statute-expression";
@@ -33,6 +34,18 @@ const messageAt = (key: string): unknown => {
   }
   return node;
 };
+
+test("only a version that can apply is named by the day it takes effect", () => {
+  for (const expression of EVERY_EXPRESSION) {
+    const from = (versionValidFrom: string) =>
+      isComingVersion({ ...expression, status: "current", versionValidFrom });
+    expect({ expression, coming: from("2999-01-01") }).toEqual({
+      expression,
+      coming: isEligibleLegislationExpression(expression),
+    });
+    expect(from("2004-01-22")).toBe(false);
+  }
+});
 
 describe("the label a version that cannot apply carries", () => {
   test("every version the API never answers with is labelled, and no other", () => {

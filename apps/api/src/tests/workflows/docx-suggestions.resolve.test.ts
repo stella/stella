@@ -152,13 +152,17 @@ testRlsWriteWorkflow(
       });
       deepStrictEqual(
         await resolveSuggestion.handler(input(competing, "rejected")),
-        { updated: false },
+        { updated: false, reason: "decided" },
       );
       deepStrictEqual(await read(), {
         suggestions: [accepted],
         receipts: [
           receipt,
-          { ...receipt, key: competing, body: { updated: false } },
+          {
+            ...receipt,
+            key: competing,
+            body: { updated: false, reason: "decided" },
+          },
         ],
       });
     } finally {

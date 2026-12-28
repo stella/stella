@@ -20,6 +20,7 @@ import type OpenAI from "openai";
 import type { TanStackAIProvider } from "@stll/ai-catalog";
 
 import { arrayOrEmpty } from "@/api/lib/array";
+import { headOf } from "@/api/lib/chat/text-head";
 import { UnrecognizedProviderStopReasonError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
@@ -275,7 +276,7 @@ const reportUnrecognizedStopReason = (
   );
   logger.warn("chat.provider_stop_reason_unrecognized", {
     provider,
-    providerStopReason: reason.slice(0, LOGGED_REASON_MAX),
+    providerStopReason: headOf(reason, LOGGED_REASON_MAX),
   });
 };
 

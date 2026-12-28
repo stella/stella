@@ -6,6 +6,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { PdfSignPlacementLayer } from "@/components/inspector/pdf-sign-placement-viewer";
 import { DocumentMarkPageLayer } from "@/components/pdf/annotations/document-marks-layer";
 import { CreatingBBoxes } from "@/components/pdf/creating-citations";
+import { HiddenTextPageLayer } from "@/components/pdf/hidden-text/hidden-text-page-layer";
 import { PageAnonymization } from "@/components/pdf/page-anonymization";
 import { PageCitation } from "@/components/pdf/page-citation";
 import { PdfSelectionActions } from "@/components/pdf/pdf-selection-actions";
@@ -112,6 +113,7 @@ const FullscreenPdfViewer = () => {
       file={file}
       fileFieldId={fieldId}
       fileName={file.fileName}
+      underOverlayBar={false}
       workspaceId={workspaceId}
     >
       <CreatingBBoxes />
@@ -175,6 +177,7 @@ const PageOverlays = ({ pageId }: { pageId: string }) => {
         scale={page.viewport.scale}
       />
       <DocumentMarkPageLayer pageId={pageId} />
+      <HiddenTextPageLayer pageId={pageId} />
       <PdfSignPlacementLayer pageId={pageId} />
     </>
   );

@@ -18,7 +18,8 @@ const config = {
   contract: "patch",
   featureAccess: { type: "required", featureId: LEGAL_LISTS_FEATURE_ID },
   description:
-    "Read one list with its sections in order, its columns (each bound " +
+    "Read one list with its purpose (null when none was recorded), its " +
+    "sections in order, its columns (each bound " +
     "property with its position and required flag), and how many items it " +
     "holds. The items themselves come from lists.items.list.",
   permissions: { workspace: ["read"] },
@@ -121,6 +122,7 @@ const readListById = createSafeHandler(
       id: result.list.id,
       name: result.list.name,
       description: result.list.description,
+      purpose: result.list.purpose,
       status: result.list.status,
       createdAt: result.list.createdAt,
       updatedAt: result.list.updatedAt,

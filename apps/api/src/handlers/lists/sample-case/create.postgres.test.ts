@@ -605,6 +605,7 @@ describe.skipIf(!runPostgresTests)("atomic sample case loading", () => {
       where: { id: { eq: stale.value.listId } },
     });
     expect(released?.sampleCase).toBeNull();
+    expect(released?.purpose).toBe("facts");
     const replay = await loadSampleCase({
       ...fixture.first,
       createDocument: async () => panic("Replay must not create a document"),

@@ -3,9 +3,8 @@ import { Result } from "better-result";
 import type { OutlookAISummaryResponse } from "@stll/api-contract/outlook-ai";
 
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -13,6 +12,12 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import {
   buildEmailSummaryMessage,
@@ -31,6 +36,7 @@ const config = {
   actionAdmission: { type: "handler", actionKind: "email.summarize" },
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   // The Outlook add-in's summary button; agents read and summarize mail
   // through their own tools.
   mcp: { type: "internal", reason: "native_tool_ui" },
@@ -57,15 +63,16 @@ export const createSummarizeEmail = (completionDeps?: EmailCompletionDeps) =>
       user,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const {
         managedAIResidency,
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+      } = aiWorkSettings(await getOrgAISettings());
 
       const organizationId = session.activeOrganizationId;
       const admission = configuredModelAdmission({ modelAdmission });
@@ -82,6 +89,7 @@ export const createSummarizeEmail = (completionDeps?: EmailCompletionDeps) =>
           organizationId,
           userId: user.id,
           orgAIConfig,
+          orgAIConfigStatus,
           managedAIResidency,
           caching: resolveCaching({
             promptCachingEnabled,
@@ -96,7 +104,7 @@ export const createSummarizeEmail = (completionDeps?: EmailCompletionDeps) =>
               safeDb,
               serviceTier: "standard",
               userId: user.id,
-              workspaceId: null,
+              workspaceId: noMatter("unscoped_request"),
             },
             feature: "email.summarize",
             modelTask: EMAIL_GENERATION_TASK,
@@ -106,6 +114,7 @@ export const createSummarizeEmail = (completionDeps?: EmailCompletionDeps) =>
             traceId: Bun.randomUUIDv7(),
           }),
           abortSignal: actionSignal ?? request.signal,
+          deadlineMs: yield* budget.remaining(),
         }),
       );
 

@@ -62,6 +62,8 @@ objc2-avf-audio = { version = "0.3", default-features = false, features = [
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFBase", "CFDate", "CFDictionary", "CFError", "CFMachPort", "CFNumber", "CFPreferences", "CFRunLoop", "CFStream", "CFString", "CFURL", "std"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGDirectDisplay", "CGDisplayConfiguration", "CGEvent", "CGEventSource", "CGEventTypes", "CGImage", "CGRemoteOperation", "CGSession", "libc", "objc2", "std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
+  "NSAppleEventDescriptor",
+  "NSAppleEventManager",
   "NSBundle",
   "NSData",
   "NSDictionary",
@@ -103,6 +105,7 @@ windows-sys = { version = "0.101", features = [
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
   "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_JobObjects",
   "Win32_System_Memory",
   "Win32_System_Pipes",
   "Win32_System_Power",

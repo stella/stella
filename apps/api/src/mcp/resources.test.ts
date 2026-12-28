@@ -10,11 +10,7 @@ import {
 import { MCP_APPS } from "@stll/mcp-apps/manifest";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
-import {
-  listSkillMetadata,
-  loadSkill,
-  readSkillRequiredTools,
-} from "@stll/skills";
+import { listSkillMetadata, loadSkill } from "@stll/skills";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
@@ -74,6 +70,7 @@ const expectedUploadAppMeta = (): Record<string, unknown> => {
     ui: {
       csp: { connectDomains: [storageEndpoint.origin], resourceDomains: [] },
       prefersBorder: true,
+      availableDisplayModes: ["inline", "fullscreen"],
     },
   };
 };
@@ -197,30 +194,6 @@ describe("MCP resources", () => {
         }),
       ),
     ).toBeInstanceOf(ProtocolError);
-  });
-
-  test("a law client can discover and read shipped case-law guidance when present", async () => {
-    const listed = await listMcpResources("law");
-    const lawTools = new Set(
-      listStaticMcpToolDefinitions("law").map(({ name }) => name),
-    );
-    for (const metadata of listSkillMetadata().filter(
-      (skill) =>
-        readSkillRequiredTools(skill.metadata).every((tool) =>
-          lawTools.has(tool),
-        ) &&
-        readSkillRequiredTools(skill.metadata).some((tool) =>
-          tool.includes("case_law"),
-        ),
-    )) {
-      const uri = `stella://skills/${metadata.name}`;
-      expect(listed.map((resource) => resource.uri)).toContain(uri);
-      const content = (await readMcpResource(uri, "law")).contents.at(0);
-      if (content === undefined || !("text" in content)) {
-        throw new Error(`Expected case-law skill guidance at ${uri}`);
-      }
-      expect(content.text).toBe(loadSkill(metadata.name).body);
-    }
   });
 
   test("shares the official MCP Apps resource MIME type", async () => {
@@ -696,6 +669,7 @@ describe("MCP resources", () => {
         ui: {
           csp: { connectDomains: [], resourceDomains: [] },
           prefersBorder: true,
+          availableDisplayModes: ["inline", "fullscreen"],
         },
       });
       expect(

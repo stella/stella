@@ -21,6 +21,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
 import { CopyPlusIcon, DuplicateIcon, TrashIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Separator } from "@stll/ui/separator";
@@ -40,7 +41,6 @@ import { VisibilitySection } from "@/components/workspaces/visibility-section";
 import { usePermissions } from "@/hooks/use-permissions";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import {
@@ -132,8 +132,24 @@ const MatterMetadataForm = ({
   const duplicateWorkspace = useDuplicateWorkspace();
   const canCreateWorkspace = usePermissions({ workspace: ["create"] });
   const canDeleteWorkspace = usePermissions({ workspace: ["delete"] });
-  const updateWorkspace = useUpdateWorkspace();
+  const isMounted = useIsMounted();
   const referenceConflictMessage = useReferenceConflictMessage();
+  const updateWorkspace = useUpdateWorkspace(({ error, message, update }) => {
+    if (!isMounted()) {
+      return false;
+    }
+    if (update.type === "name") {
+      setNameError(message);
+      return true;
+    }
+    if (update.type === "reference") {
+      setReferenceError(
+        referenceConflictMessage(error, update.value) ?? message,
+      );
+      return true;
+    }
+    return false;
+  });
 
   const handleSaveName = () => {
     setNameError(null);
@@ -158,9 +174,6 @@ const MatterMetadataForm = ({
         onSuccess: () => {
           setNameDraft(null);
         },
-        onError: (error) => {
-          setNameError(userErrorFromThrown(error, t("errors.actionFailed")));
-        },
       },
     );
   };
@@ -181,12 +194,6 @@ const MatterMetadataForm = ({
               queryKey: workspacesKeys.byId(workspaceId),
             }),
             "matter-metadata-sheet.invalidate",
-          );
-        },
-        onError: (error) => {
-          setReferenceError(
-            referenceConflictMessage(error, reference) ??
-              userErrorFromThrown(error, t("errors.actionFailed")),
           );
         },
       },

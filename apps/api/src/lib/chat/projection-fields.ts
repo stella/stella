@@ -95,3 +95,25 @@ export const contentText = () =>
     v.string(),
     v.metadata({ [CHAT_PROJECTION_METADATA_KEY]: { role: "contentText" } }),
   );
+
+const strippedObjects = new WeakSet<v.GenericSchema>();
+
+/**
+ * `strippedField` for an object whose parts are known: no other part passes.
+ * A client is told of it what it is told of a `strippedField`, that it is
+ * there; its parts are for the code that fills and checks it.
+ */
+export const strippedObject = <TEntries extends v.ObjectEntries>(
+  entries: TEntries,
+) => {
+  const object = v.strictObject(entries);
+  strippedObjects.add(object);
+  return v.pipe(
+    object,
+    v.metadata({ [CHAT_PROJECTION_METADATA_KEY]: { role: "strip" } }),
+  );
+};
+
+/** Whether this is the object schema a `strippedObject` pipes. */
+export const isStrippedObject = (schema: v.GenericSchema): boolean =>
+  strippedObjects.has(schema);

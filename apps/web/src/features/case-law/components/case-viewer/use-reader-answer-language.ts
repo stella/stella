@@ -5,7 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
 import { updateUserResource } from "@/lib/account/update-user";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 

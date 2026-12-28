@@ -10,7 +10,6 @@ import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { featureEnrolments } from "@/api/db/schema";
-import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -20,8 +19,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
 import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
 import { selfServePrerequisites } from "@/api/lib/feature-access/self-serve";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
-import { publishMcpToolProjectionChange } from "@/api/mcp/tool-freshness";
+import { publishMcpToolProjectionChangeAfterCommit } from "@/api/mcp/tool-freshness";
 
 const config = {
   effect: "write",
@@ -118,13 +116,7 @@ export const enrolFeatureHandler = async function* ({
       outcome satisfies never;
       return panic("Unknown feature enrolment outcome");
   }
-  afterCommit(() => {
-    detached(
-      async () =>
-        await publishMcpToolProjectionChange({ organizationId, userId }),
-      "mcp.feature-enrolment-tool-projection",
-    );
-  });
+  publishMcpToolProjectionChangeAfterCommit({ organizationId, userId });
   return Result.ok({ featureId, enrolled: true });
 };
 

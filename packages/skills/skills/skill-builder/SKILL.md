@@ -53,9 +53,10 @@ private and unpublished. The user reads it and publishes it; you never do.
   search, call `discover_tools` once for all of them your instructions do not
   already document, then write each call from its signature. If a call is
   rejected, re-read the signature and correct the call yourself.
-- If `search_library` and `read_library_section` are in your tool list, the
-  organization has books in stella that you can read: direct tool calls too.
-  Without them, do not mention a library; ask for books as in step 2.
+- If `search_library` and `read_library_section` are in your tool list, they
+  read the books the organization has in stella: direct tool calls too.
+  Without them, or when the list of books is empty, do not mention a library;
+  ask for books as in step 2.
 - `validate_skill_package`, `save_skill_package`, `skill_build` and `ask-user`
   are direct tool calls, never functions in a script.
 - `skill_build` holds this chat's build: the country, language, use of books,
@@ -72,8 +73,11 @@ skill here and stop; do not draft one only in the conversation.
 When this skill says "ask the user", use the `ask-user` tool if you have it,
 and do not end your reply with a question instead; without it, ask in your
 reply and wait. Batch the questions of one step into one ask, and offer your
-sensible default as the first option. An answer is not the end of your reply:
-act on it at once.
+recommended answer first, without preselecting it. For each single-choice
+option, write a short label on the first line and one sentence on the next
+line explaining what that choice changes. Leave space for the user's own
+words through the form, without adding an option for them. Act on the
+answers at once.
 
 ## 1. The work
 

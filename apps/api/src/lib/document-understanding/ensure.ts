@@ -68,12 +68,15 @@ export const ensureDocumentUnderstanding = async ({
  * Wait for requested descriptions, at most `timeoutMs`: the records are read
  * once the bell listens (so a run that settled while the request was being
  * made is not missed), then again only when one of the runs rings it as it
- * settles. Every read is bounded by the deadline too: when the bound runs
- * out, the last completed read is returned.
+ * settles. It ends as soon as no run may still answer in time, however each
+ * settled: a run that failed, was cancelled or waits for later describes
+ * nothing here. Every read is bounded by the deadline too: when the bound
+ * runs out, the last completed read is returned.
  */
 export const awaitDocumentDescriptions = async ({
   ensured,
   readRecords,
+  anyUnderWay,
   entityVersionIds,
   timeoutMs,
   signal,
@@ -83,6 +86,11 @@ export const awaitDocumentDescriptions = async ({
   readRecords: (
     entityVersionIds: readonly SafeId<"entityVersion">[],
   ) => Promise<DocumentDescriptionRead[]>;
+  /** Whether any of these runs may still answer within `withinMs`. */
+  anyUnderWay: (
+    runIds: readonly SafeId<"documentProcessingRun">[],
+    withinMs: number,
+  ) => Promise<boolean>;
   entityVersionIds: readonly SafeId<"entityVersion">[];
   timeoutMs: number;
   signal: AbortSignal;
@@ -93,35 +101,50 @@ export const awaitDocumentDescriptions = async ({
   }
   const listener = descriptionRunBell().listen(ensured.pendingRunIds);
   const deadline = now() + timeoutMs;
-  /** One read, or null when the deadline comes first. */
+  /**
+   * The runs, then the records, so that what a settled run recorded is read;
+   * null when the deadline comes first.
+   */
   const readBeforeDeadline = async () => {
     const bound = Promise.withResolvers<null>();
     const timer = setTimeout(
       () => bound.resolve(null),
       Math.max(0, deadline - now()),
     );
-    const read = await Promise.race([
-      readRecords(entityVersionIds),
-      bound.promise,
-    ]);
+    const readBoth = async () => {
+      const underWay = await anyUnderWay(
+        ensured.pendingRunIds,
+        Math.max(0, deadline - now()),
+      );
+      return { underWay, records: await readRecords(entityVersionIds) };
+    };
+    const read = await Promise.race([readBoth(), bound.promise]);
     clearTimeout(timer);
     return read;
   };
   const allReady = (records: readonly DocumentDescriptionRead[]) =>
     records.every((record) => record.description.state === "ready");
   try {
-    let records = (await readBeforeDeadline()) ?? ensured.records;
+    let read = (await readBeforeDeadline()) ?? {
+      underWay: true,
+      records: ensured.records,
+    };
     for (;;) {
       const remaining = deadline - now();
-      if (remaining <= 0 || signal.aborted || allReady(records)) {
-        return records;
+      if (
+        remaining <= 0 ||
+        signal.aborted ||
+        !read.underWay ||
+        allReady(read.records)
+      ) {
+        return read.records;
       }
       // Waits for a run's ring, bounded by the deadline; one read per ring.
       await listener.wait({ timeoutMs: remaining, signal });
       if (deadline - now() <= 0) {
-        return records;
+        return read.records;
       }
-      records = (await readBeforeDeadline()) ?? records;
+      read = (await readBeforeDeadline()) ?? read;
     }
   } finally {
     listener.close();

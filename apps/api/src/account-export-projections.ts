@@ -8,7 +8,9 @@ import { toBillingDraftSettingsAccountExport } from "@/api/handlers/desktop-time
 import { projectPrivateAnnotationForAccountExport } from "@/api/handlers/legal-reader/annotations/personal-data-response";
 import { projectPrivateReaderAnswerForAccountExport } from "@/api/handlers/legal-reader/answers/personal-data-response";
 import { toMemoryResponse } from "@/api/handlers/memories/response";
+import { toChatRunOnAccountExport } from "@/api/handlers/organization-settings/my-chat-run-on/projection";
 import { toCitationStyleAccountExport } from "@/api/handlers/organization-settings/my-citation-style/projection";
+import { toLawSuggestionAnswerExport } from "@/api/handlers/organization-settings/my-law-suggestions/projection";
 import { toSavedSearchResponse } from "@/api/handlers/saved-searches/response";
 import { toSavedTimeNarrativeItem } from "@/api/handlers/saved-time-narratives/schema";
 import { toSearchHistoryEntryResponse } from "@/api/handlers/search-history/entries";
@@ -44,6 +46,8 @@ export const ACCOUNT_EXPORT_PROJECTIONS = {
   legal_reader_answers: projectPrivateReaderAnswerForAccountExport,
   saved_time_narratives: toSavedTimeNarrativeItem,
   billing_draft_user_settings: toBillingDraftSettingsAccountExport,
+  agent_skill_law_member_settings: toLawSuggestionAnswerExport,
+  chat_run_on_user_choices: toChatRunOnAccountExport,
   citation_style_user_choices: toCitationStyleAccountExport,
   dictation_learned_fixes: toLearnedFixesAccountExport,
   template_lookup_format_user_defaults: toUserDefaultAccountExport,

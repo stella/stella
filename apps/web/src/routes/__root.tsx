@@ -51,6 +51,8 @@ import {
   useI18nStore,
 } from "@/i18n/i18n-store";
 import { markBooted } from "@/lib/browser-support/boot-watchdog";
+import { OpenWorkQuestionHost } from "@/routes/-open-work-question-host";
+import { PreviousDocumentNotice } from "@/routes/-previous-document-notice";
 import "@/fonts.css";
 import { BootChainLinks } from "@/boot/chain-preloads.server";
 import {
@@ -59,6 +61,7 @@ import {
   resolveDocumentLanguage,
 } from "@/i18n/page-language";
 import { loadMcpHandoff, pendingHandoffPath } from "@/lib/account/mcp-handoff";
+import { claimPageForSession } from "@/lib/account/page-document-install";
 import type { PresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import {
   getBrowserPresentationPrefs,
@@ -72,11 +75,9 @@ import {
   isPublicKnowledgeCrawlAllowed,
   isPublicKnowledgeEnabled,
 } from "@/lib/knowledge/public-knowledge-launch";
-import { publicToolsBasePath } from "@/lib/knowledge/public-tools-path";
 import { sweepStaleRedirectRequests } from "@/lib/mcp-oauth-channel";
 import { isPublicLawCrawlAllowed } from "@/lib/public-law-launch";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
-import { isPublicToolsCrawlAllowed } from "@/lib/public-tools-launch";
 import { requireFreshDocument } from "@/lib/session-cache-guard";
 import { documentResponsePolicyHeaders } from "@/route-response-policy";
 import { AppFrameHost } from "@/routes/-app-frame-host";
@@ -114,13 +115,18 @@ export const Route = createRootRouteWithContext<{
 }>()({
   staticData: { appFrame: APP_FRAME_SCOPE.none },
   ssr: ({ location: routeLocation }) => isPublicSsrPath(routeLocation.pathname),
-  beforeLoad: async ({ context, location, matches }) => {
+  beforeLoad: async ({ context, location, matches, preload }) => {
     const handoffRedirect = await loadMcpHandoff();
     if (handoffRedirect) {
       redirect({ ...handoffRedirect.options, throw: true });
       panic("TanStack Router did not throw the handoff redirect.");
     }
-    await requireFreshDocument({ queryClient: context.queryClient, location });
+    if (!preload) {
+      await requireFreshDocument({
+        queryClient: context.queryClient,
+        location,
+      });
+    }
     // Public SSR has no browser session. Caching its anonymous response would
     // keep signed-in member actions hidden after hydration.
     if (import.meta.env.SSR) {
@@ -145,6 +151,7 @@ export const Route = createRootRouteWithContext<{
       }
       return { presentationPrefs };
     }
+    claimPageForSession(context.queryClient);
     await requireProfessionalUseForSignedInRoute({
       queryClient: context.queryClient,
       location,
@@ -167,8 +174,6 @@ export const Route = createRootRouteWithContext<{
       crawl: {
         publicKnowledgeCrawlAllowed: isPublicKnowledgeCrawlAllowed(),
         publicLawCrawlAllowed: isPublicLawCrawlAllowed(),
-        publicToolsCrawlAllowed: isPublicToolsCrawlAllowed(),
-        toolsBasePath: publicToolsBasePath(),
       },
     }),
   pendingComponent: RootPendingComponent,
@@ -317,10 +322,7 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <RenderedI18nStoreProvider>
       <html
-        className={cn(
-          prefs.theme === "dark" && "dark",
-          prefs.palette !== "neutral" && `palette-${prefs.palette}`,
-        )}
+        className={cn(prefs.theme === "dark" && "dark")}
         data-theme={prefs.theme}
         lang={lang}
         dir={dir}
@@ -403,6 +405,8 @@ function RootApp() {
         <AppFrameHost>
           <Outlet />
         </AppFrameHost>
+        <OpenWorkQuestionHost />
+        <PreviousDocumentNotice />
         <StrayFileDropGuard />
         <TextSelectionDragGuard />
         {DevRoot ? (

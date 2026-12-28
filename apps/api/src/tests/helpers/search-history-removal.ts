@@ -156,7 +156,6 @@ const seedRemoval = async (fixture: HistoryFixture) => {
     context,
     owner,
     target,
-    otherOrganizationId,
     otherMember,
     survivorIds,
     unchangedOwners,

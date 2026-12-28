@@ -284,7 +284,7 @@ export const FormulaEditor = ({
       )}
       {finiteExampleResult !== undefined && (
         <p className="text-muted-foreground text-xs">
-          {t("templates.studio.formulaExampleLabel")}:{" "}
+          {t("common.emptyScreen.example")}:{" "}
           {exampleFields.map((entry, index) => {
             const label = fieldsByRef.get(entry.path)?.label || entry.path;
             return (

@@ -12,6 +12,8 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { STATUTE_VERSION_CHANGES_METHOD } from "@stll/api-contract/statute-version-changes";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -203,11 +205,15 @@ const consolidation = ({
   rawHash: `${eli}:${validFrom}:${plainText(blocks).length}`,
 });
 
-const storeAll = async (inputs: readonly LegislationDocumentInput[]) => {
+const storeAll = async (
+  inputs: readonly LegislationDocumentInput[],
+  options: { textGaps?: "served" } = {},
+) => {
   const ids: SafeId<"legislationDocument">[] = [];
   for (const input of inputs) {
     const result = await processSingleLegislationDocument(input, scopedDb, {
       corpus,
+      ...options,
     });
     if (result.type !== "stored") {
       panic("fixture version was not stored");
@@ -264,6 +270,7 @@ const work = (eli: string) => [
 
 const IN_ORDER = "/eli/cz/sb/2019/1";
 const OUT_OF_ORDER = "/eli/cz/sb/2019/2";
+const MARKED = "/eli/cz/sb/2019/5";
 const BACKFILLED = ["/eli/cz/sb/2019/3", "/eli/cz/sb/2019/4"];
 
 const walk = async (apply: boolean, pageSize: number) => {
@@ -334,6 +341,45 @@ describe("ingestion", () => {
     await storeAll([extended, enacted, amended]);
 
     expect(await countsOf(OUT_OF_ORDER)).toEqual(await countsOf(IN_ORDER));
+  });
+
+  test("no difference around missing words is not told as an unchanged wording", async () => {
+    const formula = textGapInline({ kind: "formula" });
+    const rate = (before: string): Block => ({
+      type: "paragraph",
+      id: "p1",
+      anchorId: "p1",
+      inlines: [
+        { type: "text", text: before },
+        formula,
+        { type: "text", text: " mzdy." },
+      ],
+      plainText: `${before}${OBJECT_SIGN} mzdy.`,
+    });
+    const versions = [
+      { validFrom: "2020-01-01", lastDay: "2020-12-31", before: "Sazba je " },
+      { validFrom: "2021-01-01", lastDay: "2021-12-31", before: "Sazba je " },
+      { validFrom: "2022-01-01", lastDay: null, before: "Sazba činí " },
+    ];
+    await storeAll(
+      versions.map(({ before, ...window }) =>
+        consolidation({
+          ...window,
+          eli: MARKED,
+          blocks: [heading("§ 1"), rate(before)],
+        }),
+      ),
+      { textGaps: "served" },
+    );
+
+    expect((await summaries(MARKED)).map(({ summary }) => summary)).toEqual([
+      expect.objectContaining({ type: "first" }),
+      expect.objectContaining({
+        type: "not-compared",
+        reason: "missing-text",
+      }),
+      expect.objectContaining({ type: "compared", counts: ONE_WORD }),
+    ]);
   });
 
   test("the versions list serves the counts of the wording each row holds", async () => {

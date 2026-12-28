@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
 
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { AnnotationAnchorSource } from "./annotation-anchors";
@@ -217,5 +218,44 @@ test("a reader that opens no answers draws them as marks", async () => {
       root.unmount();
     });
     container.remove();
+  }
+});
+
+test("answer menu falls back to the stored quote without rewriting U+FFFC", async () => {
+  const quote = `selected ${OBJECT_SIGN} words`;
+  const a1: AnnotationAnchorSource = {
+    blockAnchorId: "p-1",
+    color: "sky",
+    endOffset: quote.length,
+    id: "answer-sign-1",
+    kind: "highlight",
+    quote,
+    startOffset: 0,
+    style: "underline",
+    activationLabel: "Expand answer",
+  };
+  const a2: AnnotationAnchorSource = {
+    ...a1,
+    id: "answer-sign-2",
+  };
+  const anchors = annotationTextAnchors([a1, a2], quote);
+  const { container, unmount } = await mount(
+    <>
+      {anchors.map((anchor) => (
+        <span key={anchor.key}>
+          {anchor.render(quote, { isRangeStart: true })}
+        </span>
+      ))}
+    </>,
+  );
+  try {
+    const button = container.querySelector("button") ?? panic("Missing button");
+    await press(button);
+    const items = [...document.querySelectorAll('[role="menuitem"]')].map(
+      (node) => node.textContent,
+    );
+    expect(items).toEqual([quote, quote]);
+  } finally {
+    await unmount();
   }
 });

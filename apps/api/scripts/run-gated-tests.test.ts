@@ -29,6 +29,7 @@ test.each([undefined, "postgres"] as const)(
         cwd: process.cwd(),
         gate: "STELLA_RUN_POSTGRES_TESTS",
         gateValue: "true",
+        network: "test-services",
         preload,
         spawn: ({ cmd, env }) => {
           commands.push(cmd);
@@ -72,6 +73,7 @@ test("a failed ordinary batch still produces one report with later isolated suit
       cwd: directory,
       gate: "POSTGRES_TESTS",
       gateValue: "1",
+      network: "test-services",
       spawn: (options) => {
         const command = [...options.cmd];
         calls.push(command);
@@ -135,6 +137,7 @@ test("a relative report path resolves against the test working directory", async
       cwd: directory,
       gate: "POSTGRES_TESTS",
       gateValue: "1",
+      network: "test-services",
       spawn: ({ cmd }) => {
         const batchOutfile = cmd.at(cmd.indexOf("--reporter-outfile") + 1);
         if (batchOutfile === undefined) {

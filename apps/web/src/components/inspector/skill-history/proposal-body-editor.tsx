@@ -1,6 +1,11 @@
+import type { Ref } from "react";
+
 import { useTranslations } from "use-intl";
 
-import { MarkdownHybridEditor } from "@stll/markdown-editor";
+import {
+  MarkdownHybridEditor,
+  type MarkdownHybridEditorHandle,
+} from "@stll/markdown-editor";
 import { Skeleton } from "@stll/ui/skeleton";
 
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
@@ -16,6 +21,8 @@ type ProposalBodyEditorProps = {
   editable: boolean;
   /** Receives the stored form: the proposal's frontmatter re-prepended. */
   onBodyChange: (storedMarkdown: string) => void;
+  /** Reads what is on screen, also before the typing pauses. */
+  ref?: Ref<MarkdownHybridEditorHandle>;
 };
 
 /**
@@ -28,6 +35,7 @@ export const ProposalBodyEditor = ({
   proposal,
   editable,
   onBodyChange,
+  ref,
 }: ProposalBodyEditorProps) => {
   const t = useTranslations();
   if (proposal === undefined) {
@@ -53,6 +61,7 @@ export const ProposalBodyEditor = ({
         onBodyChange(toStoredMarkdown(editorMarkdown, proposal.body));
       }}
       readOnly={!editable}
+      ref={ref}
     />
   );
 };

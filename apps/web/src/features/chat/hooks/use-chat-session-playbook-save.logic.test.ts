@@ -16,7 +16,7 @@ import type {
   PlaybookPaneMode,
   PlaybookPaneState,
 } from "@/features/chat/hooks/use-chat-session-playbook-save.logic";
-import { knowledgeKeys } from "@/lib/knowledge/queries";
+import { knowledgeKeys, playbooksOptions } from "@/lib/knowledge/queries";
 
 const ORGANIZATION_ID = "org-1";
 const PLAYBOOK_ID = "playbook-1";
@@ -48,7 +48,7 @@ const saveMessages = ({
 ];
 
 const LIST_QUERY_KEYS = [
-  knowledgeKeys.playbooks.list(ORGANIZATION_ID, { limit: 50 }),
+  playbooksOptions(ORGANIZATION_ID).queryKey,
   knowledgeKeys.playbooks.recent(ORGANIZATION_ID, USER_ID, { limit: 5 }),
 ];
 const DETAIL_KEY = knowledgeKeys.playbooks.detail(ORGANIZATION_ID, PLAYBOOK_ID);
@@ -521,10 +521,7 @@ describe("following a reconciled playbook save", () => {
       ).toEqual(["none"]);
       expect(await reactionFor({ type: "pending" })).toEqual(["update"]);
       expect(
-        isInvalidated(
-          queryClient,
-          knowledgeKeys.playbooks.list(ORGANIZATION_ID, { limit: 50 }),
-        ),
+        isInvalidated(queryClient, playbooksOptions(ORGANIZATION_ID).queryKey),
       ).toBe(true);
     },
   );

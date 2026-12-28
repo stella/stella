@@ -66,6 +66,7 @@ import {
 } from "@stll/case-law-ingestion-core/read-outcome";
 import { parseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import type { RisDocumentSections } from "@stll/case-law-parsers/at-ris";
+import type { RisEmbeddedFile } from "@stll/case-law-parsers/at-ris-markup";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { AST_CONTENT_LOST } from "@stll/case-law-parsers/validate-ast";
 import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
@@ -108,6 +109,10 @@ import { adapterCatch } from "./utils";
 
 /** The document printed an element outside the RIS vocabulary; its text is kept. */
 const RIS_UNKNOWN_ELEMENT = "case_law.ingestion.ris_unknown_element";
+
+/** The decision has pictures or other files of its own that the row lacks. */
+const RIS_EMBEDDED_FILES_NOT_HELD =
+  "case_law.ingestion.ris_embedded_files_not_held";
 
 const API_URL = "https://data.bka.gv.at/ris/api/v2.6/Judikatur";
 const LANGUAGE = "de";
@@ -627,6 +632,63 @@ const contentReferences = (
 };
 
 const MAIN_DOCUMENT_CONTENT_TYPE = "MainDocument";
+
+const [RIS_FILES_ORIGIN] = AT_RIS_DOCUMENT_ORIGINS;
+
+const embeddedFileUrl = (address: string): string =>
+  URL.parse(address, RIS_FILES_ORIGIN)?.href ?? address;
+
+/** One key for a file, whichever of the publisher's two hosts names it. */
+const embeddedFileKey = (address: string): string => {
+  const url = URL.parse(address);
+  return url !== null &&
+    AT_RIS_DOCUMENT_ORIGINS.some((origin) => origin === url.origin)
+    ? `${RIS_FILES_ORIGIN}${url.pathname}${url.search}${url.hash}`
+    : address;
+};
+
+/**
+ * The files of a decision beside its own document, none of which is fetched.
+ *
+ * Read from both places RIS states them, the listing and the document, so a
+ * file that only one of them names is still named on the row. `undefined`
+ * when neither names one.
+ */
+const embeddedFilesNotHeld = (
+  listed: readonly RisContentReference[],
+  printed: readonly RisEmbeddedFile[],
+) => {
+  const placedUrls = printed.flatMap(({ src }) =>
+    src === undefined ? [] : [embeddedFileUrl(src)],
+  );
+  const listedUrls = listed
+    .filter(
+      ({ contentType }) =>
+        contentType !== undefined && contentType !== MAIN_DOCUMENT_CONTENT_TYPE,
+    )
+    .flatMap(({ formats }) => formats.map(({ url }) => embeddedFileUrl(url)));
+  if (printed.length === 0 && listedUrls.length === 0) {
+    return undefined;
+  }
+  const placed = new Set(placedUrls.map(embeddedFileKey));
+  const listedKeys = new Set(listedUrls.map(embeddedFileKey));
+  // The listing states a whole address, the document often only a path: the
+  // listed spelling is kept where there is one.
+  const urls = new Map(
+    [...placedUrls, ...listedUrls].map((url) => [embeddedFileKey(url), url]),
+  );
+  return {
+    type: "absent",
+    reason: "not_collected",
+    /** Markers in the text; a file can stand in more than one place. */
+    markers: printed.length,
+    files: [...urls].map(([key, url]) => ({
+      url: toMetadataUrl(url, "transport-json"),
+      listed: listedKeys.has(key),
+      placed: placed.has(key),
+    })),
+  } as const;
+};
 
 /**
  * The formats the decision's own document is listed in.
@@ -1404,6 +1466,19 @@ export const assembleAtRisDecision = (
     });
   }
 
+  const embeddedFiles = embeddedFilesNotHeld(
+    data.documentParts,
+    parsed.embeddedFiles,
+  );
+  if (embeddedFiles !== undefined) {
+    getIngestionDiagnosticsSink().warn(RIS_EMBEDDED_FILES_NOT_HELD, {
+      adapterKey: source.key,
+      caseNumber: data.caseNumber,
+      markers: embeddedFiles.markers,
+      files: embeddedFiles.files.length,
+    });
+  }
+
   if (parsed.textFidelity !== undefined) {
     getIngestionDiagnosticsSink().error(AST_CONTENT_LOST, {
       parser: source.key,
@@ -1451,6 +1526,7 @@ export const assembleAtRisDecision = (
           ...(parsed.textFidelity === undefined
             ? {}
             : { textFidelity: parsed.textFidelity }),
+          ...(embeddedFiles === undefined ? {} : { embeddedFiles }),
         },
         AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,
       ),

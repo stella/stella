@@ -25,6 +25,7 @@ import {
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const FIXTURE_PACKAGE = "@stll/test-state";
+const FIXTURE_FACTORY = "createTestState";
 // Files inside the package import the fixture by relative path, which
 // canonicalises to its source path rather than the package name; the source
 // path comes from the package's own export, so a moved entry cannot drift.
@@ -443,6 +444,28 @@ const testRegistration = (
     : null;
 };
 
+const FUNCTION_TYPES: ReadonlySet<string> = new Set([
+  "ArrowFunctionExpression",
+  "FunctionDeclaration",
+  "FunctionExpression",
+]);
+
+/** Whether a node runs when its module loads, a function called where it is
+ *  written included. */
+const runsAtModuleLoad = (node: ESTree.Node) => {
+  for (let outer = node.parent; outer !== null; outer = outer.parent) {
+    if (
+      FUNCTION_TYPES.has(outer.type) &&
+      !(
+        outer.parent?.type === "CallExpression" && outer.parent.callee === outer
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
+
 const isReflectiveWrite = (owner: string, method: string | null) => {
   if (method === null) {
     return false;
@@ -484,6 +507,8 @@ export default {
             "Files using createTestState must run serial tests; concurrent tests share the environment and validated configuration.",
           registration:
             "Register createTestState at the test file's top level before any test, describe or lifecycle hook so its cleanup runs before setup hooks.",
+          sharedFixture:
+            "A fixture created when a shared module loads belongs to the first test file that imports it and is closed for the next one. Wrap the helper's body in withTestConfig from @stll/test-state, or create the state in the test file.",
           fileSetup:
             "Use the fixture's beforeAll method for file-scoped state setup; ordinary beforeAll hooks cannot declare the fixture's restoration scope.",
         },
@@ -491,17 +516,22 @@ export default {
       createOnce(context) {
         let filename = "";
         let testFile = false;
+        let guardsWrites = false;
         let mutations: ESTree.Node[] = [];
         let hasFixture = false;
         let concurrent: ESTree.Node[] = [];
         let earlyRegistrations: ESTree.Node[] = [];
         let fileSetup: ESTree.Node[] = [];
         let nestedFixtures: ESTree.Node[] = [];
+        let sharedFixtures: ESTree.Node[] = [];
 
         const { builtinCall, isEnvironmentHost, isState } =
           createStateResolver(context);
 
         const mutates = (input: unknown): boolean => {
+          if (!guardsWrites) {
+            return false;
+          }
           const node = unwrapExpression(input);
           if (node?.type === "MemberExpression") {
             // The target is state through its object, or it is an
@@ -536,11 +566,14 @@ export default {
             filename = repoRelativePath(REPO_ROOT, filenameForContext(context));
             testFile = TEST_FILE.test(filename);
             const helper = apiTestTreePath(filename);
+            guardsWrites =
+              testFile ||
+              (helper !== null && !API_TEST_PRELOAD_FILES.has(helper));
             // Decided before any visitor, so an ineligible file resolves no
             // imports and reads no other module.
             if (
-              !testFile &&
-              (helper === null || API_TEST_PRELOAD_FILES.has(helper))
+              !guardsWrites &&
+              !context.sourceCode.text.includes(FIXTURE_FACTORY)
             ) {
               return false;
             }
@@ -550,6 +583,7 @@ export default {
             earlyRegistrations = [];
             fileSetup = [];
             nestedFixtures = [];
+            sharedFixtures = [];
             return true;
           },
           AssignmentExpression(node) {
@@ -591,9 +625,12 @@ export default {
             if (
               imported !== null &&
               FIXTURE_MODULES.has(imported.moduleId) &&
-              imported.imported === "createTestState"
+              imported.imported === FIXTURE_FACTORY
             ) {
               hasFixture = true;
+              if (!testFile && runsAtModuleLoad(node)) {
+                sharedFixtures.push(node);
+              }
               const parent = node.parent;
               const statement =
                 parent.type === "VariableDeclarator" ? parent.parent : parent;
@@ -603,6 +640,7 @@ export default {
             }
             const call = builtinCall(node.callee);
             if (
+              guardsWrites &&
               call !== null &&
               isReflectiveWrite(call.owner, call.method) &&
               isState(node.arguments.at(0))
@@ -625,6 +663,9 @@ export default {
             }
           },
           "Program:exit"() {
+            for (const fixture of sharedFixtures) {
+              context.report({ node: fixture, messageId: "sharedFixture" });
+            }
             for (const mutation of mutations) {
               context.report({ node: mutation, messageId: "mutation" });
             }

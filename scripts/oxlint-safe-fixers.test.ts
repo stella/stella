@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { API } from "tsrs/async";
 
-import { safeAutofixRuleArgs } from "./autofix-safe-rules";
+import { SAFE_AUTOFIX_RULES, safeAutofixRuleArgs } from "./autofix-safe-rules";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
 const temporaryDirectories: string[] = [];
@@ -13,6 +13,7 @@ setDefaultTimeout(20_000);
 
 const PLUGINS = [
   "no-awaited-builder-union",
+  "no-css-capitals",
   "no-layout-motion-classes",
   "no-physical-properties",
   "no-stretched-button",
@@ -130,6 +131,26 @@ describe.serial("custom oxlint safe fixers", () => {
     });
   });
 
+  test("removes capitals with the letter spacing that served them", async () => {
+    await expectFixedPoint({
+      fileName: "subject.tsx",
+      source: [
+        'export const view = <p className="text-xs tracking-[0.2em] uppercase" />;',
+        'export const wide = <p className="text-xs sm:tracking-wide tracking-wide sm:uppercase" />;',
+        `export const composed = cn(\`text-xs uppercase \${size} tracking-tight\`);`,
+        'const LABEL_CLASS = { note: "text-xs font-medium tracking-wider uppercase" };',
+        "",
+      ].join("\n"),
+      expected: [
+        'export const view = <p className="text-xs" />;',
+        'export const wide = <p className="text-xs tracking-wide" />;',
+        `export const composed = cn(\`text-xs \${size} tracking-tight\`);`,
+        'const LABEL_CLASS = { note: "text-xs font-medium" };',
+        "",
+      ].join("\n"),
+    });
+  });
+
   test("sizes stretched buttons to their label", async () => {
     await expectFixedPoint({
       fileName: "subject.tsx",
@@ -187,9 +208,20 @@ describe.serial("custom oxlint safe fixers", () => {
 test("automatic source fixes preserve exported declaration types", async () => {
   await using api = new API();
   const { configPath, directory } = await writeHarness();
+  const customPlugins = new Set(
+    await readdir(path.join(REPOSITORY_ROOT, ".oxlint-plugins")),
+  );
+  const jsPlugins = Object.keys(SAFE_AUTOFIX_RULES)
+    .map((rule) => rule.replace(/\/.*$/u, ".ts"))
+    .filter((file) => customPlugins.has(file))
+    .map((file) => path.join(REPOSITORY_ROOT, ".oxlint-plugins", file));
   await Bun.write(
     configPath,
-    'export default { plugins: ["typescript"], categories: { correctness: "off" } };\n',
+    `export default ${JSON.stringify({
+      plugins: ["typescript"],
+      jsPlugins,
+      categories: { correctness: "off" },
+    })};\n`,
   );
   const sourcePath = path.join(directory, "exports.ts");
   const source = [

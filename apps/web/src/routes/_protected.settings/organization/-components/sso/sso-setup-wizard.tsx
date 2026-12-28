@@ -15,6 +15,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ArrowLeftIcon, ExternalLinkIcon } from "@stll/ui/icons";
 import { StepProgress } from "@stll/ui/step-progress";
 
@@ -251,9 +252,9 @@ export const SsoSetupWizard = ({
         }))}
       />
       <section className="flex min-w-0 flex-col gap-6">
-        <h1 className="text-xl font-semibold">
+        <Heading level={1} variant="title">
           {t(guideStepLabels(kind, step).title)}
-        </h1>
+        </Heading>
         <WizardStepBody
           first={index === 0}
           goNext={next}
@@ -303,12 +304,17 @@ const WizardStepBody = ({
   verifiedDomains,
 }: WizardStepBodyProps) => {
   const t = useTranslations();
+  const domainsTruncated = settings.truncatedLists.includes("domains");
   // Saving the connection needs a verified domain; the guide says so on its
   // first step, where DNS can start propagating while the provider is set up.
   const domainsNeeded = first &&
     provider === undefined &&
     verifiedDomains.length === 0 && (
-      <SsoDomainsNeeded domains={settings.domains} onChanged={onChanged} />
+      <SsoDomainsNeeded
+        domains={settings.domains}
+        domainsTruncated={domainsTruncated}
+        onChanged={onChanged}
+      />
     );
   switch (step) {
     case "createApp":
@@ -352,6 +358,7 @@ const WizardStepBody = ({
         return (
           <OidcConnectStep
             domains={settings.domains}
+            domainsTruncated={domainsTruncated}
             onChanged={onChanged}
             onSaved={onSavedAt}
             verifiedDomains={verifiedDomains}
@@ -364,6 +371,7 @@ const WizardStepBody = ({
       return (
         <SamlConnectStep
           domains={settings.domains}
+          domainsTruncated={domainsTruncated}
           kind={kind}
           onChanged={onChanged}
           onSaved={onSavedAt}

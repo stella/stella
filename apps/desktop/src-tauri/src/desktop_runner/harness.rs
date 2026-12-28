@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tokio::sync::watch;
 
-use super::journal::{Recorded, SharedJournal};
+use super::journal::{AccountReports, Recorded, SharedJournal};
 use crate::runner_protocol::{
   ApprovalKind, CompletionRunStart, DesktopMessage, FolderDiff, FolderDiffOutcome,
   FolderDiffed, FolderRestore, FolderRestoreOutcome, FolderRestored, Harness,
@@ -31,20 +31,20 @@ pub(crate) type Forwarded = Result<(), NotForwarded>;
 /// again without touching the folder.
 pub(crate) struct FolderAnswer {
   restore_id: String,
-  journal: Arc<SharedJournal>,
+  reports: AccountReports,
 }
 
 impl FolderAnswer {
-  pub(crate) fn new(restore_id: String, journal: Arc<SharedJournal>) -> Self {
+  pub(crate) fn new(restore_id: String, reports: AccountReports) -> Self {
     Self {
       restore_id,
-      journal,
+      reports,
     }
   }
 
   pub(crate) fn send(self, outcome: FolderRestoreOutcome) {
     self
-      .journal
+      .reports
       .send_unsequenced(DesktopMessage::FolderRestored(FolderRestored {
         restore_id: self.restore_id,
         outcome,
@@ -55,14 +55,14 @@ impl FolderAnswer {
 /// Sends the one `folder.diffed` answer to a `folder.diff` command.
 pub(crate) struct FolderDiffAnswer {
   request_id: String,
-  journal: Arc<SharedJournal>,
+  reports: AccountReports,
 }
 
 impl FolderDiffAnswer {
-  pub(crate) fn new(request_id: String, journal: Arc<SharedJournal>) -> Self {
+  pub(crate) fn new(request_id: String, reports: AccountReports) -> Self {
     Self {
       request_id,
-      journal,
+      reports,
     }
   }
 
@@ -72,7 +72,7 @@ impl FolderDiffAnswer {
     changed_file_count: Option<u32>,
   ) {
     self
-      .journal
+      .reports
       .send_unsequenced(DesktopMessage::FolderDiffed(FolderDiffed {
         request_id: self.request_id,
         outcome,
@@ -112,6 +112,11 @@ pub(crate) trait HarnessHost: Send + Sync + 'static {
   fn site_grants(&self, grants: RunSiteGrants) -> Forwarded;
   fn interrupt(&self, run_id: &str) -> Forwarded;
   fn cancel(&self, run_id: &str) -> Forwarded;
+  /// End what the finished run left running in the background; its count of
+  /// 0 says that it ended.
+  fn stop_background(&self, _run_id: &str) -> Forwarded {
+    Err(NotForwarded)
+  }
   /// A newer MCP token for the run; an older one never follows it. One the
   /// host did not take is not counted as the newest, so it can come again.
   fn token(&self, refresh: RunTokenRefresh) -> Forwarded;
@@ -125,14 +130,22 @@ pub(crate) trait HarnessHost: Send + Sync + 'static {
   fn diff_folder(&self, _diff: FolderDiff, answer: FolderDiffAnswer) {
     answer.send(FolderDiffOutcome::Failed, None);
   }
-  /// The runner is about to connect for the account whose API is at
-  /// `api_base_url`; called before every connection attempt.
-  fn connecting(&self, _api_base_url: &str) {}
+  /// The runner is about to connect for `account`; called before every
+  /// connection attempt.
+  fn connecting(&self, _account: ServedAccount<'_>) {}
   /// Every run the runner's journal holds as accepted and not finished, each
   /// with a sink into that journal, after [`Self::connecting`]. A host picks
   /// up the runs it does not run yet (after an app restart, say) from each
   /// one's journaled position on.
   fn reattach(&self, _runs: Vec<JournaledRun>) {}
+}
+
+/// The account a runner connects for.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ServedAccount<'a> {
+  /// Names its data on this computer.
+  pub(crate) namespace: &'a str,
+  pub(crate) api_base_url: &'a str,
 }
 
 /// A run the journal holds, for [`HarnessHost::reattach`].

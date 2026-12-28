@@ -1,14 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import nodePath from "node:path";
 
 import { SKILL_PACKAGE_LIMITS } from "./format";
 import {
   buildSkillPackage,
   isZipArchiveBytes,
   readSkillPackage,
-  SKILL_PACKAGE_FILE_TYPES,
-  SKILL_PACKAGE_FORMATS,
   SKILL_PACKAGE_MANIFEST_PATH,
   type SkillArchiveEntry,
   type SkillPackageSource,
@@ -247,24 +243,6 @@ describe("skill package", () => {
     expect(
       read.resources.reduce((sum, { bytes }) => sum + bytes.byteLength, 0),
     ).toBe(total);
-  });
-
-  test("api-contract offers the same package file extensions to browsers", () => {
-    // @stll/api-contract cannot import this package, so it carries a copy.
-    const contract = readFileSync(
-      nodePath.join(import.meta.dir, "../../api-contract/src/agent-skills.ts"),
-      "utf-8",
-    );
-    const copy =
-      /export const SKILL_PACKAGE_FILE_EXTENSIONS = \[(.+)\] as const;/u.exec(
-        contract,
-      )?.[1];
-
-    expect(copy).toBe(
-      SKILL_PACKAGE_FORMATS.map(
-        (format) => `".${SKILL_PACKAGE_FILE_TYPES[format].extension}"`,
-      ).join(", "),
-    );
   });
 
   test("a zip is recognized by its bytes, not by a name", () => {

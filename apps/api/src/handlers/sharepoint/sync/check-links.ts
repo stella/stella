@@ -17,13 +17,11 @@ import type { PermissionInput } from "@stll/permissions";
 
 import { sharepointFileLinks } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { linkStatusAuditEvent } from "@/api/handlers/sharepoint/file-links";
 import { BACKGROUND_RETRY_AFTER_MAX_MS } from "@/api/handlers/sharepoint/graph-client";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import {
   knownEtagOf,
   LINK_CHANGE,
-  type LinkChange,
   type ObservedLink,
   observeLink,
 } from "@/api/handlers/sharepoint/sync/link-observation";
@@ -34,6 +32,10 @@ import {
   type PullOutcome,
   type PullWriter,
 } from "@/api/handlers/sharepoint/sync/pull-link";
+import {
+  type RecordedLinkChange,
+  recordLinkChange,
+} from "@/api/handlers/sharepoint/sync/record-link-change";
 import {
   readRemoteItemsOneByOne,
   REMOTE_ITEM_READ,
@@ -49,8 +51,12 @@ import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
 } from "@/api/lib/db/member-authority";
-import { TRANSITIONS } from "@/api/lib/db/transition-specs";
-import { transition } from "@/api/lib/db/transitions";
+import {
+  LINK_REVISION_COLUMNS,
+  type LinkRevision,
+  linksAtRevisions,
+  readWrittenRevision,
+} from "@/api/lib/db/sharepoint-link-revision";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -63,13 +69,18 @@ const checkFailed = failureSink({
   expected: [],
 });
 
-type HeldLink = ObservedLink & {
-  id: SafeId<"sharepointFileLink">;
-  entityId: SafeId<"entity">;
-  driveId: string;
-  itemId: string;
-  generation: number;
-};
+const revisionOf = ({
+  id,
+  generation,
+  updatedAt,
+}: LinkRevision): LinkRevision => ({ id, generation, updatedAt });
+
+type HeldLink = ObservedLink &
+  LinkRevision & {
+    entityId: SafeId<"entity">;
+    driveId: string;
+    itemId: string;
+  };
 
 type LinkRead = { type: "held"; links: HeldLink[] } | { type: "access-lost" };
 
@@ -98,15 +109,15 @@ const readHeldLinks = async (
     }
     const links = await tx
       .select({
-        id: sharepointFileLinks.id,
+        ...LINK_REVISION_COLUMNS,
         entityId: sharepointFileLinks.entityId,
         driveId: sharepointFileLinks.driveId,
         itemId: sharepointFileLinks.itemId,
         status: sharepointFileLinks.status,
         remoteEtag: sharepointFileLinks.remoteEtag,
         remoteCtag: sharepointFileLinks.remoteCtag,
+        webUrl: sharepointFileLinks.webUrl,
         seenEtag: sharepointFileLinks.seenEtag,
-        generation: sharepointFileLinks.generation,
       })
       .from(sharepointFileLinks)
       .where(
@@ -127,17 +138,20 @@ const WRITE_OUTCOME = {
   accessLost: "access-lost",
 } as const;
 
-type WriteOutcome = (typeof WRITE_OUTCOME)[keyof typeof WRITE_OUTCOME];
+type WriteOutcome =
+  | { type: typeof WRITE_OUTCOME.written; revision: LinkRevision }
+  | { type: typeof WRITE_OUTCOME.superseded }
+  | { type: typeof WRITE_OUTCOME.accessLost };
 
 type WriteChangeOptions = {
   actor: LinkCheckActor;
   execution: AuditExecutionContext;
   link: HeldLink;
-  change: Exclude<LinkChange, { type: typeof LINK_CHANGE.unchanged }>;
+  change: RecordedLinkChange;
   now: Date;
 };
 
-/** Records one change, fenced on the generation the check read. */
+/** Records one change if nothing wrote the link since the check read it. */
 const writeChange = async ({
   actor,
   execution,
@@ -153,141 +167,27 @@ const writeChange = async ({
   });
   return await actor.writeDb(async (tx): Promise<WriteOutcome> => {
     if (!(await holdAccess(actor, tx))) {
-      return WRITE_OUTCOME.accessLost;
+      return { type: WRITE_OUTCOME.accessLost };
     }
-    const fence = { fence: link.generation, nextFence: link.generation + 1 };
-    const recordTransitionAuditEvent = async (
-      auditTx: Transaction,
-      row: { status: ObservedLink["status"] },
-    ) => {
-      // A rename in sync, or a newer ETag while ahead, changes no status.
-      if (row.status === link.status) {
-        return;
-      }
-      await recordAuditEvent(
-        auditTx,
-        linkStatusAuditEvent({
-          workspaceId: actor.workspaceId,
-          entityId: link.entityId,
-          linkId: link.id,
-          from: link.status,
-          to: row.status,
-        }),
-      );
+    const recorded = await recordLinkChange({
+      tx,
+      link,
+      change,
+      guard: linksAtRevisions([link]),
+      now,
+      workspaceId: actor.workspaceId,
+      recordAuditEvent,
+    });
+    if (!recorded) {
+      return { type: WRITE_OUTCOME.superseded };
+    }
+    return {
+      type: WRITE_OUTCOME.written,
+      revision: await readWrittenRevision(tx, {
+        linkId: link.id,
+        workspaceId: actor.workspaceId,
+      }),
     };
-    const spec = TRANSITIONS.sharepointFileLinks;
-    const moved = await (async () => {
-      switch (change.type) {
-        case LINK_CHANGE.inSync:
-          return await transition({
-            tx,
-            spec,
-            id: link.id,
-            options: {
-              from: [
-                SHAREPOINT_FILE_LINK_STATUS.inSync,
-                SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-                SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
-                SHAREPOINT_FILE_LINK_STATUS.accessLost,
-                SHAREPOINT_FILE_LINK_STATUS.pullFailed,
-                SHAREPOINT_FILE_LINK_STATUS.pushRefused,
-              ],
-              to: SHAREPOINT_FILE_LINK_STATUS.inSync,
-              ...fence,
-              set: {
-                remoteEtag: change.remoteEtag,
-                remoteCtag: change.remoteCtag,
-                seenEtag: null,
-                seenAt: null,
-                observedAt: null,
-                failureCode: null,
-              },
-            },
-            recordTransitionAuditEvent,
-          });
-        case LINK_CHANGE.remoteAhead:
-          return await transition({
-            tx,
-            spec,
-            id: link.id,
-            options: {
-              from: [
-                SHAREPOINT_FILE_LINK_STATUS.inSync,
-                SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-                SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
-                SHAREPOINT_FILE_LINK_STATUS.accessLost,
-                SHAREPOINT_FILE_LINK_STATUS.pullFailed,
-                SHAREPOINT_FILE_LINK_STATUS.pushRefused,
-              ],
-              to: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-              ...fence,
-              set: {
-                seenEtag: change.seenEtag,
-                seenAt: now,
-                observedAt: null,
-                failureCode: null,
-              },
-            },
-            recordTransitionAuditEvent,
-          });
-        case LINK_CHANGE.remoteUnavailable:
-          return await transition({
-            tx,
-            spec,
-            id: link.id,
-            options: {
-              from: [
-                SHAREPOINT_FILE_LINK_STATUS.inSync,
-                SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-                SHAREPOINT_FILE_LINK_STATUS.accessLost,
-                SHAREPOINT_FILE_LINK_STATUS.pullFailed,
-                SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
-                SHAREPOINT_FILE_LINK_STATUS.pushRefused,
-              ],
-              to: SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
-              ...fence,
-              set: {
-                seenEtag: null,
-                seenAt: null,
-                observedAt: now,
-                failureCode: null,
-              },
-            },
-            recordTransitionAuditEvent,
-          });
-        case LINK_CHANGE.accessLost:
-          return await transition({
-            tx,
-            spec,
-            id: link.id,
-            options: {
-              from: [
-                SHAREPOINT_FILE_LINK_STATUS.inSync,
-                SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-                SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
-                SHAREPOINT_FILE_LINK_STATUS.pullFailed,
-                SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
-                SHAREPOINT_FILE_LINK_STATUS.pushRefused,
-              ],
-              to: SHAREPOINT_FILE_LINK_STATUS.accessLost,
-              ...fence,
-              set: {
-                seenEtag: null,
-                seenAt: null,
-                observedAt: now,
-                failureCode: null,
-              },
-            },
-            recordTransitionAuditEvent,
-          });
-        default:
-          change satisfies never;
-          return panic("Unhandled SharePoint link change");
-      }
-    })();
-    return moved.type === "transitioned"
-      ? WRITE_OUTCOME.written
-      : WRITE_OUTCOME.superseded;
   });
 };
 
@@ -326,12 +226,13 @@ export type LinkCheckEnd =
  * Which links the check read and recorded (and pulled, where SharePoint was
  * ahead), and which it could not: those it failed on, and those it held off
  * because their member cannot check them now. The caller schedules each
- * link's next check from these.
+ * link's next check from these, while the link still stands at its revision.
+ * A link something else wrote meanwhile is in none: that record is newer.
  */
 export type LinkCheckResults = {
-  checked: SafeId<"sharepointFileLink">[];
-  failed: SafeId<"sharepointFileLink">[];
-  paused: SafeId<"sharepointFileLink">[];
+  checked: LinkRevision[];
+  failed: LinkRevision[];
+  paused: LinkRevision[];
 };
 
 export type MemberLinkCheck = {
@@ -356,7 +257,8 @@ const DONE = { type: LINK_CHECK_END.done } as const;
 
 type CheckMemberLinksOptions = {
   actor: LinkCheckActor;
-  linkIds: readonly SafeId<"sharepointFileLink">[];
+  /** The links to check, as their claim left them. */
+  links: readonly LinkRevision[];
   now: Date;
   /** Who the check's audit events name as performing it. */
   execution: AuditExecutionContext;
@@ -366,7 +268,7 @@ type CheckMemberLinksOptions = {
 
 export const checkMemberLinks = async ({
   actor,
-  linkIds,
+  links: claimed,
   now,
   execution,
   pullBudget,
@@ -385,10 +287,13 @@ export const checkMemberLinks = async ({
     refused: 0,
   };
   const results: LinkCheckResults = { checked: [], failed: [], paused: [] };
-  const read = await readHeldLinks(actor, linkIds);
+  const read = await readHeldLinks(
+    actor,
+    claimed.map(({ id }) => id),
+  );
   if (read.type === "access-lost") {
-    tally.paused += linkIds.length;
-    pushEach(results.paused, linkIds);
+    tally.paused += claimed.length;
+    pushEach(results.paused, claimed);
     logger.warn("sharepoint.link_check_member_access_lost", {
       "organization.id": actor.organizationId,
       "workspace.id": actor.workspaceId,
@@ -398,15 +303,15 @@ export const checkMemberLinks = async ({
   // A claimed link the read no longer finds moved on since the claim (a
   // snapshot now, or another member checks it), or the member's matter access
   // hides it. Scheduling it as held off backs the hidden one off; the one that
-  // moved on is no longer this check's to schedule.
+  // moved on no longer stands at its claim's revision.
   const readable = new Set(read.links.map(({ id }) => id));
-  const unread = linkIds.filter((id) => !readable.has(id));
+  const unread = claimed.filter(({ id }) => !readable.has(id));
   tally.superseded += unread.length;
   pushEach(results.paused, unread);
   if (read.links.length === 0) {
     return { tally, results, end: DONE };
   }
-  const readIds = read.links.map(({ id }) => id);
+  const readRevisions = read.links.map(revisionOf);
   const byId = new Map<string, (typeof read.links)[number]>();
   for (const link of read.links) {
     byId.set(link.id, link);
@@ -423,9 +328,9 @@ export const checkMemberLinks = async ({
       execution,
     }),
     signal,
-    call: async (accessToken) =>
+    call: async (graphAccess) =>
       await readRemoteItemsOneByOne({
-        accessToken,
+        graphAccess,
         items: read.links.map((link) => ({
           linkId: link.id,
           driveId: link.driveId,
@@ -438,11 +343,11 @@ export const checkMemberLinks = async ({
   if (Result.isError(batch)) {
     if (isPausedConnection(batch.error)) {
       tally.paused += read.links.length;
-      pushEach(results.paused, readIds);
+      pushEach(results.paused, readRevisions);
       return { tally, results, end: DONE };
     }
     tally.failed += read.links.length;
-    pushEach(results.failed, readIds);
+    pushEach(results.failed, readRevisions);
     observeFailure(batch.error, {
       sink: checkFailed,
       ctx: { organizationId: actor.organizationId, phase: "read_batch" },
@@ -453,7 +358,7 @@ export const checkMemberLinks = async ({
     const link = byId.get(item.linkId) ?? panic("A read names a held link");
     if (item.type === REMOTE_ITEM_READ.failed) {
       tally.failed += 1;
-      results.failed.push(link.id);
+      results.failed.push(revisionOf(link));
       observeFailure(item.error, {
         sink: checkFailed,
         ctx: { entityId: link.entityId, phase: "read_item" },
@@ -463,7 +368,7 @@ export const checkMemberLinks = async ({
     const change = observeLink(link, item.observation);
     if (change.type === LINK_CHANGE.unchanged) {
       tally.unchanged += 1;
-      results.checked.push(link.id);
+      results.checked.push(revisionOf(link));
       continue;
     }
     const written = await Result.tryPromise(
@@ -472,25 +377,24 @@ export const checkMemberLinks = async ({
     );
     if (Result.isError(written)) {
       tally.failed += 1;
-      results.failed.push(link.id);
+      results.failed.push(revisionOf(link));
       observeFailure(written.error, {
         sink: checkFailed,
         ctx: { entityId: link.entityId, phase: "write_link" },
       });
       continue;
     }
-    switch (written.value) {
+    switch (written.value.type) {
       case WRITE_OUTCOME.written:
         tally.written += 1;
-        results.checked.push(link.id);
+        results.checked.push(written.value.revision);
         break;
       case WRITE_OUTCOME.superseded:
         tally.superseded += 1;
-        results.checked.push(link.id);
         break;
       case WRITE_OUTCOME.accessLost:
         tally.paused += 1;
-        results.paused.push(link.id);
+        results.paused.push(revisionOf(link));
         break;
       default:
         written.value satisfies never;
@@ -507,7 +411,7 @@ export const checkMemberLinks = async ({
           actor,
           // Only links this check read: one it failed to read already backs
           // off, and is not pulled on an older reading.
-          linkIds: [...results.checked],
+          links: [...results.checked],
           now,
           execution,
           pullBudget,
@@ -540,10 +444,10 @@ type PullRead =
   /** The member may not write the documents: their ahead links wait. */
   | { type: "access-lost"; linkIds: SafeId<"sharepointFileLink">[] };
 
-/** The member's links SharePoint holds a newer file for. */
+/** The links SharePoint holds a newer file for, as the check left them. */
 const readAheadLinks = async (
   actor: LinkCheckActor,
-  linkIds: readonly SafeId<"sharepointFileLink">[],
+  revisions: readonly LinkRevision[],
 ): Promise<PullRead> =>
   await actor.inputDb(async (tx): Promise<PullRead> => {
     const permitted = await hasCurrentActiveWorkspaceMemberPermission({
@@ -555,7 +459,7 @@ const readAheadLinks = async (
     });
     const links = await tx
       .select({
-        id: sharepointFileLinks.id,
+        ...LINK_REVISION_COLUMNS,
         entityId: sharepointFileLinks.entityId,
         driveId: sharepointFileLinks.driveId,
         itemId: sharepointFileLinks.itemId,
@@ -565,12 +469,11 @@ const readAheadLinks = async (
         webUrl: sharepointFileLinks.webUrl,
         remoteContentHash: sharepointFileLinks.remoteContentHash,
         syncedVersionId: sharepointFileLinks.syncedVersionId,
-        generation: sharepointFileLinks.generation,
       })
       .from(sharepointFileLinks)
       .where(
         and(
-          inArray(sharepointFileLinks.id, [...linkIds]),
+          linksAtRevisions(revisions),
           eq(sharepointFileLinks.workspaceId, actor.workspaceId),
           eq(sharepointFileLinks.mode, SHAREPOINT_FILE_LINK_MODE.synced),
           eq(sharepointFileLinks.syncUserId, actor.userId),
@@ -600,11 +503,19 @@ const markPullMissed = (
   linkId: SafeId<"sharepointFileLink">,
   missed: "failed" | "paused",
 ): void => {
-  if (!results.checked.includes(linkId)) {
+  results[missed].push(takeChecked(results, linkId));
+};
+
+/** Takes a link out of those the check read, to place it anew. */
+const takeChecked = (
+  results: LinkCheckResults,
+  linkId: SafeId<"sharepointFileLink">,
+): LinkRevision => {
+  const revision =
+    results.checked.find(({ id }) => id === linkId) ??
     panic("A pull ran for a link this check did not read");
-  }
-  results.checked = results.checked.filter((id) => id !== linkId);
-  results[missed].push(linkId);
+  results.checked = results.checked.filter(({ id }) => id !== linkId);
+  return revision;
 };
 
 /**
@@ -613,7 +524,7 @@ const markPullMissed = (
  */
 const pullAheadLinks = async ({
   actor,
-  linkIds,
+  links,
   now,
   execution,
   pullBudget,
@@ -621,10 +532,10 @@ const pullAheadLinks = async ({
   tally,
   results,
 }: PullAheadLinksOptions): Promise<LinkCheckEnd> => {
-  if (pullBudget <= 0) {
+  if (pullBudget <= 0 || links.length === 0) {
     return DONE;
   }
-  const read = await readAheadLinks(actor, linkIds);
+  const read = await readAheadLinks(actor, links);
   if (read.type === "access-lost") {
     tally.paused += read.linkIds.length;
     for (const linkId of read.linkIds) {
@@ -685,12 +596,13 @@ const pullAheadLinks = async ({
     // that outlasts one token never presents it expired.
     const outcome = await Result.tryPromise(
       async () =>
-        // db-await-in-loop: one download at a time bounds memory to one file and stops at the first throttling answer
+        // One download at a time bounds memory to one file and stops at the
+        // first throttling answer.
         await withSharepointGraph({
           ...session,
-          call: async (accessToken) =>
+          call: async (graphAccess) =>
             await pullLink({
-              accessToken,
+              graphAccess,
               link,
               writer,
               trigger: { type: "refresh" },
@@ -759,42 +671,80 @@ const pullAheadLinks = async ({
       groupPullsStarted += 1;
       tally.pullsStarted += 1;
     }
-    if (countPull(tally, outcome.value.value, link.entityId)) {
-      markPullMissed(results, link.id, "failed");
+    const pulled = countPull(tally, outcome.value.value, link.entityId);
+    switch (pulled.type) {
+      case PULLED_LINK.asRead:
+        break;
+      case PULLED_LINK.missed:
+        markPullMissed(results, link.id, "failed");
+        break;
+      case PULLED_LINK.superseded:
+        takeChecked(results, link.id);
+        break;
+      case PULLED_LINK.written:
+        takeChecked(results, link.id);
+        results.checked.push(pulled.revision);
+        break;
+      default:
+        pulled satisfies never;
+        return panic("Unhandled link after a SharePoint pull");
     }
   }
   return DONE;
 };
 
-/** Counts the pull's outcome; true when the pull missed and must back off. */
+/** How a pull left its link. */
+const PULLED_LINK = {
+  /** As the check read it. */
+  asRead: "as_read",
+  /** As the pull wrote it. */
+  written: "written",
+  /** As it was, and the pull must back off. */
+  missed: "missed",
+  /** As something else wrote it meanwhile. */
+  superseded: "superseded",
+} as const;
+
+type PulledLink =
+  | { type: typeof PULLED_LINK.written; revision: LinkRevision }
+  | {
+      type:
+        | typeof PULLED_LINK.asRead
+        | typeof PULLED_LINK.missed
+        | typeof PULLED_LINK.superseded;
+    };
+
+/** Counts the pull's outcome and answers how it left the link. */
 const countPull = (
   tally: LinkCheckTally,
   outcome: PullOutcome,
   entityId: SafeId<"entity">,
-): boolean => {
+): PulledLink => {
   switch (outcome.type) {
     case PULL_OUTCOME.pulled:
       tally.pulled += 1;
-      return false;
+      return { type: PULLED_LINK.written, revision: outcome.revision };
     case PULL_OUTCOME.inSync:
       tally.written += 1;
-      return false;
+      return { type: PULLED_LINK.written, revision: outcome.revision };
     case PULL_OUTCOME.deferred:
       tally.deferred += 1;
-      return false;
+      return { type: PULLED_LINK.asRead };
     case PULL_OUTCOME.superseded:
       tally.superseded += 1;
-      return false;
+      return { type: PULLED_LINK.superseded };
     case PULL_OUTCOME.refused:
       tally.refused += 1;
-      return false;
+      return outcome.revision === null
+        ? { type: PULLED_LINK.asRead }
+        : { type: PULLED_LINK.written, revision: outcome.revision };
     case PULL_OUTCOME.retry:
       tally.failed += 1;
       observeFailure(outcome.error, {
         sink: checkFailed,
         ctx: { entityId, phase: "pull" },
       });
-      return true;
+      return { type: PULLED_LINK.missed };
     default:
       outcome satisfies never;
       return panic("Unhandled SharePoint pull outcome");

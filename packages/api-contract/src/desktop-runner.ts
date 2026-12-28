@@ -264,7 +264,26 @@ export const DESKTOP_RUNNER_SERVER_MESSAGE = {
   ack: "ack",
   folderRestore: "folder.restore",
   folderDiff: "folder.diff",
+  runBackgroundStop: "run.background_stop",
 } as const;
+
+/**
+ * What a desktop says in `hello` that it can do beside running harnesses. The
+ * API sends a message that needs one only to a desktop that lists it.
+ *
+ * - `background_stop`: it takes `run.background_stop`.
+ */
+export const DESKTOP_RUNNER_CAPABILITIES = ["background_stop"] as const;
+export type DesktopRunnerCapability =
+  (typeof DESKTOP_RUNNER_CAPABILITIES)[number];
+
+const isDesktopRunnerCapability = (
+  name: string,
+): name is DesktopRunnerCapability =>
+  DESKTOP_RUNNER_CAPABILITIES.some((known) => known === name);
+
+/** Most capabilities one `hello` lists, those this API does not know included. */
+const MAX_LISTED_CAPABILITIES = 64;
 
 /**
  * Why an installed harness could not be checked, so it is neither offered nor
@@ -560,6 +579,9 @@ export const DESKTOP_RUNNER_MODEL_INPUT_LIMITS = {
 /** UTF-16 code units of a completion run's serialized `outputSchema`. */
 export const DESKTOP_RUNNER_MAX_OUTPUT_SCHEMA_LENGTH = 65_536;
 
+/** UTF-16 code units of a run's `instructions`, chat and completion alike. */
+export const DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH = 65_536;
+
 export {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
@@ -672,7 +694,10 @@ const tokenSchema = v.pipe(
 );
 
 const reasoningEffortSchema = v.picklist(DESKTOP_RUNNER_REASONING_EFFORTS);
-const instructionsSchema = v.pipe(v.string(), v.maxLength(65_536));
+const instructionsSchema = v.pipe(
+  v.string(),
+  v.maxLength(DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH),
+);
 
 const harnessModelSchema = v.object({
   id: modelIdSchema,
@@ -766,6 +791,14 @@ const harnessReportSchema = v.variant("state", [
 export type DesktopRunnerHarnessReport = v.InferOutput<
   typeof harnessReportSchema
 >;
+/** The model a ready harness runs when none is named: the marked one, else its first. */
+export const defaultModelOf = <
+  TModel extends { isDefault?: boolean | undefined },
+>(
+  models: readonly TModel[],
+): TModel | undefined =>
+  models.find(({ isDefault }) => isDefault === true) ?? models.at(0);
+
 /** One harness report, for a consumer reading back reports it stored. */
 export const desktopRunnerHarnessReportSchema = harnessReportSchema;
 
@@ -822,11 +855,28 @@ const boundedAttachmentName = (name: string) => {
     .join("")}${suffix}`;
 };
 
+/** Names Windows keeps for devices, whatever extension follows. */
+const WINDOWS_DEVICE_NAME =
+  /^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³])(?=\.|$)/iu;
+const CONTROL_CHARACTERS = /\p{Cc}/gu;
+/** Windows drops these from a name's end, so the file would not be found. */
+const FINAL_DOT_OR_SPACE = /[. ]$/u;
+
+/** The name as both macOS and Windows can create it. */
+const portableAttachmentName = (name: string) => {
+  const kept = boundedAttachmentName(
+    name
+      .replaceAll(CONTROL_CHARACTERS, "_")
+      .replace(WINDOWS_DEVICE_NAME, (device) => `_${device}`),
+  );
+  return kept.replace(FINAL_DOT_OR_SPACE, "_");
+};
+
 export const desktopRunnerAttachmentPath = (
   fileId: string,
   sanitizedFileName: string,
 ): string =>
-  `attachments/${fileId}/${boundedAttachmentName(sanitizedFileName)}`;
+  `attachments/${fileId}/${portableAttachmentName(sanitizedFileName)}`;
 
 /**
  * A file to copy before the run starts. The link is signed when the command is
@@ -985,6 +1035,24 @@ export const desktopRunnerDesktopMessageSchema = v.variant("type", [
     ),
     /** The folders linked on the computer; none from a desktop before them. */
     linkedFolders: v.optional(linkedFoldersSchema, []),
+    /**
+     * What the desktop can do; none from one that does not say. One this API
+     * does not know is dropped, so a newer desktop still connects.
+     */
+    capabilities: v.optional(
+      v.pipe(
+        v.array(v.pipe(v.string(), v.maxLength(64))),
+        v.maxLength(MAX_LISTED_CAPABILITIES),
+        v.check(
+          (capabilities) => listsOnce(capabilities),
+          "Capabilities are listed once",
+        ),
+        v.transform((capabilities) =>
+          capabilities.filter(isDesktopRunnerCapability),
+        ),
+      ),
+      [],
+    ),
   }),
   v.object({
     type: v.literal(DESKTOP_RUNNER_DESKTOP_MESSAGE.harnessStatus),
@@ -1381,6 +1449,16 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
     folderId: v.pipe(v.string(), v.uuid()),
     /** The linked folder the run worked in; `null` for the chat's own. */
     linkedFolderId: v.optional(v.nullable(v.pipe(v.string(), v.uuid())), null),
+    runId: runIdSchema,
+  }),
+  /**
+   * End everything a finished run left running in the background on the
+   * computer. Sent only to a desktop that lists `background_stop`. Answered
+   * by the run's next `run.background` of 0, once the work is gone, or at
+   * once when none is left; sending it again changes nothing.
+   */
+  v.object({
+    type: v.literal(DESKTOP_RUNNER_SERVER_MESSAGE.runBackgroundStop),
     runId: runIdSchema,
   }),
 ]);

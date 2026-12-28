@@ -232,7 +232,6 @@ if (!databaseUrl || !enabled) {
         const { db } = openClient();
         const { db: competitor } = openClient();
         const fixture = await flowReviewGateFixture(db, {
-          intermediate: false,
           initialRunStatus: "pending",
         });
         const recordTransitionAuditEvent = createBackgroundAuditRecorder({
@@ -301,9 +300,7 @@ if (!databaseUrl || !enabled) {
     test("inserts allow every initial domain state but terminal runs cannot reopen", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const { db } = openClient();
-        const fixture = await flowReviewGateFixture(db, {
-          intermediate: false,
-        });
+        const fixture = await flowReviewGateFixture(db);
         try {
           for (const status of FLOW_RUN_STATUSES) {
             const id = createSafeId<"flowRun">();
@@ -368,9 +365,7 @@ if (!databaseUrl || !enabled) {
     test("installed step trigger agrees with the step graph for every pair", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const { db } = openClient();
-        const fixture = await flowReviewGateFixture(db, {
-          intermediate: false,
-        });
+        const fixture = await flowReviewGateFixture(db);
         try {
           let index = 1;
           for (const from of FLOW_RUN_STEP_STATUSES) {
@@ -414,9 +409,7 @@ if (!databaseUrl || !enabled) {
     test("status owner and installed flow trigger agree on generated pairs", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const { db } = openClient();
-        const fixture = await flowReviewGateFixture(db, {
-          intermediate: false,
-        });
+        const fixture = await flowReviewGateFixture(db);
         const recordTransitionAuditEvent = createBackgroundAuditRecorder({
           execution: {
             performer: {

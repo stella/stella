@@ -132,6 +132,58 @@ describe(RULE, () => {
     });
   });
 
+  test("a shared module creates no fixture when it loads", async () => {
+    const source = [
+      'import { createTestState as create } from "@stll/test-state";',
+      'import * as fixtures from "@stll/test-state";',
+      "const options = { file: import.meta.path, config: {} };",
+      "const state = create(options);",
+      "export const held = { state: fixtures.createTestState(options) };",
+      "export const now = (() => create(options))();",
+      "export const open = () => create(options);",
+      "export function start() { const own = create(options); return own; }",
+      "export class Suite { begin() { return create(options); } }",
+    ].join("\n");
+    const at = async (sourcePath: string) =>
+      await lintSingleRule(RULE, source, { sourcePath, cwd: "scratch" });
+    const refused = [4, 5, 6];
+    for (const sourcePath of [
+      "apps/api/src/tests/helpers/shared-workflow.ts",
+      "apps/api/src/tests/setup-env.ts",
+      "apps/web/src/test/render-state.tsx",
+      "packages/folio/src/testing/state.ts",
+      "scripts/test-support.mjs",
+    ]) {
+      expect(await at(sourcePath), sourcePath).toEqual(refused);
+    }
+  });
+
+  test("a shared module outside the API test tree is held to its fixtures alone", async () => {
+    const source = [
+      'import { createTestState, withTestConfig } from "@stll/test-state";',
+      'process.env.A = "x";',
+      'Object.assign(process.env, { A: "x" });',
+      "export const open = (config) => createTestState({ file: import.meta.path, config });",
+      "export const scoped = async (config, run) => await withTestConfig(config, run);",
+    ].join("\n");
+    expect(
+      await lintSingleRule(RULE, source, {
+        sourcePath: "packages/folio/src/testing/state.ts",
+        cwd: "scratch",
+      }),
+    ).toEqual([]);
+  });
+
+  test("a module's own createTestState is not the fixture", async () => {
+    expect(
+      await lintSingleRule(
+        RULE,
+        "const createTestState = () => ({});\nexport const state = createTestState();",
+        { sourcePath: "packages/render-probe/src/guard.ts", cwd: "scratch" },
+      ),
+    ).toEqual([]);
+  });
+
   test("follows parameter defaults, destructuring defaults and assignments", async () => {
     expect(
       await lint(

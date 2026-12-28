@@ -97,6 +97,7 @@
     "packages/ui/package.json",
     "packages/ui/src/**",
     "packages/ui/tsconfig.json",
+    "packages/ui/scripts/copy-stylesheets.ts",
     "packages/workspace-model/README.md",
     "packages/workspace-model/package.json",
     "packages/workspace-model/src/**",

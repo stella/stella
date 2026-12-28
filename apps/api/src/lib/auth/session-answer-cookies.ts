@@ -3,7 +3,13 @@ import type { GenericEndpointContext } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import { setCookieCache } from "better-auth/cookies";
 
+import {
+  SESSION_REFUSED,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
+
 const SIGN_OUT_PATH = "/sign-out";
+const SESSION_READ_PATH = "/get-session";
 
 /**
  * What this request learned about the browser's session: its credential belongs
@@ -106,6 +112,9 @@ export const createSessionAnswerHook = (forgetObservations: () => void) => ({
     headers.delete("set-cookie");
     for (const cookie of kept) {
       headers.append("set-cookie", cookie);
+    }
+    if (ctx.path === SESSION_READ_PATH) {
+      headers.set(SESSION_REFUSED_HEADER, SESSION_REFUSED);
     }
   }),
 });

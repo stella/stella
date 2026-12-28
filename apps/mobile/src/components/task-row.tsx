@@ -1,10 +1,15 @@
 import { Link, useRouter } from "expo-router";
-import { View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { TASK_STATUS } from "@stll/api-contract/entity-options";
 import { Button } from "@stll/ui/button";
-import { Separator } from "@stll/ui/separator";
+import {
+  ListItem,
+  ListItemContent,
+  ListLead,
+  ListSurface,
+} from "@stll/ui/list";
+import type { ListPlace } from "@stll/ui/list";
 import { TaskName } from "@stll/ui/task-name";
 import { Text } from "@stll/ui/text";
 
@@ -15,25 +20,27 @@ import { useTaskStatus } from "@/components/use-task-status";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { CircleCheckIcon, CircleIcon, RotateCcwIcon } from "@/icons.gen";
-import type { TaskSummary } from "@/state/tasks";
+import type { TaskDue, TaskSummary } from "@/state/tasks";
 import { useUiColors } from "@/theme";
 
 /**
- * One task: its name, then its matter and the day it is due, the day
+ * One task: its name, its matter under it and at its end the day it is due,
  * in the destructive colour once it has passed. Tapping it opens the task
  * over its matter, as a matter's own list does, or beside the list where
  * the window has two columns. Swiping it marks it done, or open again once
  * done; holding it offers that too, or opening its matter.
  */
 export const TaskRow = ({
-  last = false,
-  overdue,
+  due,
+  place,
   showMatter,
   source,
   task,
 }: {
-  last?: boolean;
-  overdue: boolean;
+  /** When it falls due, as the list groups it. */
+  due: TaskDue;
+  /** Its place in its list, or `lead` as the one task the screen opens with. */
+  place: ListPlace | "lead";
   /** Whether it names its matter: not in the matter's own list. */
   showMatter: boolean;
   source: AccessTokenSource;
@@ -54,20 +61,25 @@ export const TaskRow = ({
   // A role that cannot edit tasks sees them, without the change.
   const canEdit = useCan({ entity: ["update"] });
   const selection = useSelection();
-  const open = layout.usesSplitView && selection.task?.entityId === task.id;
-  const ui = useUiColors();
-  const due =
+  // Beside the list only on the tasks' own tab; inside a matter, which stands
+  // in another tab's columns, a task opens on its own screen.
+  const besideList = layout.usesSplitView && showMatter;
+  const open = besideList && selection.task?.entityId === task.id;
+  const day =
     task.dueDate === null || task.dueDate === undefined
       ? undefined
-      : t("dueOn", {
-          // A calendar day: read at noon so no time zone moves it.
-          day: format.dateTime(new Date(`${task.dueDate}T12:00:00`), {
-            day: "numeric",
-            month: "short",
-          }),
+      : // A calendar day: read at noon so no time zone moves it.
+        format.dateTime(new Date(`${task.dueDate}T12:00:00`), {
+          day: "numeric",
+          month: "short",
         });
 
-  return (
+  const overdue = due === "overdue";
+  const saveFailure = (
+    <WriteFailureNotice failure={failure} message={t("statusFailed")} />
+  );
+
+  const row = (
     <SwipeRow
       actions={{
         leading:
@@ -90,7 +102,7 @@ export const TaskRow = ({
             params: { entityId: task.id, workspaceId: task.matterId },
           }}
           onPress={(event) => {
-            if (layout.usesSplitView) {
+            if (besideList) {
               event.preventDefault();
               selection.select("task", {
                 entityId: task.id,
@@ -100,66 +112,83 @@ export const TaskRow = ({
           }}
         >
           <Link.Trigger>
-            <Button
-              {...accessibility}
-              accessibilityState={{ selected: open }}
-              size="row"
-              variant="ghost"
-            >
-              {last ? null : (
-                <Separator className="absolute inset-x-0 bottom-0" />
-              )}
-              <View className="flex-1 flex-row gap-3">
-                <Button
-                  accessibilityLabel={statusLabel}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: closed }}
-                  className="self-start border-0 pt-0.5"
-                  disabled={saving || !canEdit}
-                  hitSlop={10}
-                  onPress={(event) => {
-                    event.stopPropagation();
-                    change();
-                  }}
-                  variant="plain"
-                >
-                  {closed ? (
-                    <CircleCheckIcon color={ui.successForeground} size={18} />
-                  ) : (
-                    <CircleIcon color={ui.mutedForeground} size={18} />
-                  )}
-                </Button>
-                <View className="flex-1 gap-0.5">
+            {place === "lead" ? (
+              <ListLead
+                {...accessibility}
+                accessibilityState={{ selected: open }}
+                description={
+                  <>
+                    <Text
+                      className={overdue ? "text-destructive-foreground" : ""}
+                      variant="caption"
+                    >
+                      {day === undefined
+                        ? null
+                        : t(overdue ? "overdueOn" : "dueOn", { day })}
+                    </Text>
+                    {showMatter ? (
+                      <Text numberOfLines={1} variant="caption">
+                        {task.matterName}
+                      </Text>
+                    ) : null}
+                  </>
+                }
+                media={
+                  <TaskCheck
+                    closed={closed}
+                    disabled={saving || !canEdit}
+                    label={statusLabel}
+                    onPress={change}
+                  />
+                }
+                title={
                   <TaskName
+                    accessibilityRole="header"
                     name={task.name}
-                    numberOfLines={2}
-                    variant="rowTitle"
+                    variant="title"
                   />
-                  <Text numberOfLines={1} variant="caption">
-                    {showMatter ? task.matterName : null}
-                    {due === undefined ? null : (
-                      <>
-                        {showMatter ? " · " : null}
-                        <Text
-                          style={
-                            overdue
-                              ? { color: ui.destructiveForeground }
-                              : undefined
-                          }
-                          variant="caption"
-                        >
-                          {due}
-                        </Text>
-                      </>
-                    )}
-                  </Text>
-                  <WriteFailureNotice
-                    failure={failure}
-                    message={t("statusFailed")}
+                }
+              >
+                {saveFailure}
+              </ListLead>
+            ) : (
+              <ListItem
+                {...accessibility}
+                accessibilityState={{ selected: open }}
+                media={
+                  <TaskCheck
+                    closed={closed}
+                    disabled={saving || !canEdit}
+                    label={statusLabel}
+                    onPress={change}
                   />
-                </View>
-              </View>
-            </Button>
+                }
+              >
+                <ListItemContent
+                  description={showMatter ? task.matterName : undefined}
+                  title={
+                    <TaskName
+                      name={task.name}
+                      numberOfLines={2}
+                      variant="rowTitle"
+                    />
+                  }
+                  trailing={
+                    day === undefined ? undefined : (
+                      <Text
+                        accessibilityLabel={t("dueOn", { day })}
+                        className={overdue ? "text-destructive-foreground" : ""}
+                        variant="caption"
+                      >
+                        {day}
+                      </Text>
+                    )
+                  }
+                >
+                  {saveFailure}
+                </ListItemContent>
+              </ListItem>
+            )}
           </Link.Trigger>
           <Link.Menu>
             {canEdit ? (
@@ -188,5 +217,49 @@ export const TaskRow = ({
         </Link>
       )}
     </SwipeRow>
+  );
+  return place === "lead" ? (
+    row
+  ) : (
+    <ListSurface place={place}>{row}</ListSurface>
+  );
+};
+
+/**
+ * The circle that marks a task done, or open again, in the place other rows
+ * have their tile.
+ */
+const TaskCheck = ({
+  closed,
+  disabled,
+  label,
+  onPress,
+}: {
+  closed: boolean;
+  disabled: boolean;
+  label: string;
+  onPress: () => void;
+}) => {
+  const ui = useUiColors();
+  return (
+    <Button
+      accessibilityLabel={label}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: closed }}
+      className="size-8 items-center justify-center border-0"
+      disabled={disabled}
+      hitSlop={10}
+      onPress={(event) => {
+        event.stopPropagation();
+        onPress();
+      }}
+      variant="plain"
+    >
+      {closed ? (
+        <CircleCheckIcon color={ui.successForeground} size={22} />
+      ) : (
+        <CircleIcon color={ui.mutedForeground} size={22} />
+      )}
+    </Button>
   );
 };

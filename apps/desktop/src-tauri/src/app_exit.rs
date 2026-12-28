@@ -1,30 +1,35 @@
-//! The one way the app exits or restarts. Tray Quit, an update's relaunch,
-//! an Activity restart and an exit asked for any other way all go through
-//! here, so nothing that holds an exit is skipped: today the Transcribe
-//! window, while it writes the speaker's changes.
+//! The one way the app exits or restarts. Quit in the tray, in the app's menu
+//! and in the Dock, an update's relaunch, an Activity restart and an exit
+//! asked for any other way all go through here, so nothing that holds an exit
+//! is skipped: the Transcribe window, while it writes the speaker's changes,
+//! and the agents at work, about which a member who quits is asked.
 //!
 //! `ready` asks what holds an exit and hands out the `ExitClearance` that
 //! `exit` and `restart` take. An exit requested some other way reaches
 //! `exit_requested` from `RunEvent::ExitRequested` and is held until `ready`
 //! answers. On Windows an update's install ends the process itself; it takes
 //! the updater's relaunch clearance, which carries an `ExitClearance`.
+//!
+//! When macOS ends the session there is nobody to ask and little time: the
+//! app goes straight to `RunEvent::Exit`, where `exiting` tells the agents to
+//! end.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{AppHandle, Manager};
 
 use crate::{
-  app_lifecycle, transcribe_recording::TRANSCRIBE_WINDOW_LABEL, transcribe_window,
+  app_lifecycle, commands::AppState, desktop_runner::quit as agents, transcribe_window,
 };
 
 /// Who asks for the exit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Asker {
-  /// The speaker: Quit, a window close, an exit the system asked for. Waits
-  /// for the answer, whatever the speaker is asked first.
+  /// The speaker: Quit, a window close. Waits for the answer, whatever the
+  /// speaker is asked first.
   Speaker,
-  /// An update or a restart: waits only so long, and leaves a window the
-  /// speaker kept open alone.
+  /// An update or a restart: waits only so long, leaves a window the speaker
+  /// kept open alone, and keeps every agent at work.
   Update,
 }
 
@@ -45,9 +50,25 @@ static CLEARED: AtomicBool = AtomicBool::new(false);
 
 /// Asks what holds an exit, and waits for its answer.
 pub(crate) async fn ready(app: &AppHandle, asker: Asker) -> Option<ExitClearance> {
-  transcribe_window::finish_writes(app, asker)
-    .await
-    .then_some(ExitClearance(()))
+  let goes = transcribe_window::finish_writes(app, asker).await
+    && match asker {
+      Asker::Speaker => agents::member_quits(app).await,
+      Asker::Update => true,
+    };
+  goes.then_some(ExitClearance(()))
+}
+
+/// The member quits.
+pub(crate) fn quit(app: &AppHandle) {
+  let app = app.clone();
+  tauri::async_runtime::spawn(async move {
+    let Some(clearance) = ready(&app, Asker::Speaker).await else {
+      return;
+    };
+    let manager = app.state::<AppState>();
+    manager.lock().await.persist_sessions_public().await;
+    exit(&app, &clearance, 0);
+  });
 }
 
 pub(crate) fn exit(app: &AppHandle, _clearance: &ExitClearance, code: i32) {
@@ -76,23 +97,30 @@ pub(crate) fn exit_requested(app: &AppHandle, code: Option<i32>) -> bool {
     tracing::info!("prevented background desktop process from exiting");
     return true;
   }
-  if CLEARED.load(Ordering::SeqCst)
-    || app.get_webview_window(TRANSCRIBE_WINDOW_LABEL).is_none()
-  {
+  if CLEARED.load(Ordering::SeqCst) {
     tracing::info!(?code, "desktop process received an explicit exit request");
     return false;
   }
-  tracing::info!("desktop exit waits for the transcribe window");
+  tracing::info!("desktop exit waits for what holds it");
   let app = app.clone();
   tauri::async_runtime::spawn(async move {
-    if let Some(clearance) = ready(&app, Asker::Speaker).await {
-      match code {
-        Some(tauri::RESTART_EXIT_CODE) => restart(&app, &clearance),
-        _ => exit(&app, &clearance, code.unwrap_or_default()),
+    if code == Some(tauri::RESTART_EXIT_CODE) {
+      if let Some(clearance) = ready(&app, Asker::Update).await {
+        restart(&app, &clearance);
       }
+    } else if let Some(clearance) = ready(&app, Asker::Speaker).await {
+      exit(&app, &clearance, code.unwrap_or_default());
     }
   });
   true
+}
+
+/// `RunEvent::Exit`, the last moment the app has. An exit `ready` did not
+/// clear is one nobody was asked about, as when macOS ends the session.
+pub(crate) fn exiting(app: &AppHandle) {
+  if !CLEARED.load(Ordering::SeqCst) {
+    agents::session_ends(app);
+  }
 }
 
 #[cfg(test)]

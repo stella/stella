@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { CONFIRMATION_OTP_LENGTH } from "@stll/api-contract/domain-schemas";
@@ -41,14 +41,12 @@ import {
   useI18nStore,
 } from "@/i18n/i18n-store";
 import { pendingDeletionTasksOptions } from "@/lib/account/queries";
-import { hideSessionDocument } from "@/lib/account/session-document";
-import { signalSessionChange } from "@/lib/account/session-signal";
+import { endDeletedAccountSession } from "@/lib/account/session-change";
 import { createUserUpdateMutation } from "@/lib/account/update-user";
-import { forgetUserStorage } from "@/lib/account/user-scoped-storage";
 import { api } from "@/lib/api";
-import { authClient } from "@/lib/auth-client";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { betaFeaturesAvailable } from "@/lib/beta-features";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -65,6 +63,7 @@ import {
   PROFILE_FIELDS,
   ProfilePageShell,
 } from "@/routes/_protected.settings/-account.profile.pending";
+import { BetaFeaturesSection } from "@/routes/_protected.settings/-components/account/beta-features-section";
 import { ChatTechnicalDetailsRow } from "@/routes/_protected.settings/-components/account/chat-technical-details-row";
 import { CheckCitationsWhileWritingRow } from "@/routes/_protected.settings/-components/account/check-citations-while-writing-row";
 import { DeletionTaskReassignments } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
@@ -250,16 +249,7 @@ function ProfilePageBody() {
         title: t("settings.account.deleteAccountSuccess"),
         type: "success",
       });
-      const signedOut = await Result.tryPromise(
-        async () => await authClient.signOut(),
-      );
-      if (Result.isError(signedOut)) {
-        // Expected: the server may already have ended the session with the
-        // account. The page leaves for sign-in either way.
-      }
-      forgetUserStorage(deletedUserId);
-      signalSessionChange();
-      hideSessionDocument();
+      await endDeletedAccountSession(deletedUserId);
       window.location.href = "/auth";
     },
     onError: (err: unknown) => {
@@ -340,9 +330,6 @@ function ProfilePageBody() {
   if (dialogStep === "otp") {
     dialogDescription = t("settings.account.deleteAccountOtpDescription");
   }
-  if (dialogStep === "tasks") {
-    dialogDescription = "";
-  }
 
   const resolveDeleteAccountDisabledReason = () => {
     if (sendOtpMutation.isPending) {
@@ -362,6 +349,7 @@ function ProfilePageBody() {
 
   return (
     <ProfilePageShell
+      betaFeatures={betaFeaturesAvailable() && <BetaFeaturesSection />}
       chatPreferences={<ChatTechnicalDetailsRow />}
       deleteAccount={
         <ActionRow
@@ -381,7 +369,7 @@ function ProfilePageBody() {
       timeZone={
         <TimeZonePicker
           id="timezone-select"
-          label={t("settings.account.timezone")}
+          label={t("settings.organization.timeZone.title")}
           disabled={updateTimezone.isPending}
           jurisdictionCountries={
             organizationSettings.type === "items"

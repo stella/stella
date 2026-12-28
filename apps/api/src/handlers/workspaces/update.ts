@@ -24,7 +24,6 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { workspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -42,6 +41,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { databaseConstraintRefusal } from "@/api/lib/db/constraint-refusals";
 import { resolveWorkspaceMemberAuthority } from "@/api/lib/db/member-authority";
+import { endRunsWithoutMattersSoon } from "@/api/lib/desktop-runner/access-ended";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { isMemberRole } from "@/api/lib/member-roles";
@@ -56,7 +56,10 @@ import { PG_ERROR } from "@/api/lib/pg-error";
 import { pickDefined } from "@/api/lib/pick-defined";
 import { scheduleWorkspaceTimerActivityUpdates } from "@/api/lib/push/timer-activity-queue";
 import type { TimerWorkspaceChange } from "@/api/lib/push/timer-activity-queue";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -358,22 +361,17 @@ export type UpdateWorkspaceHandlerProps = {
   recordAuditEvent: AuditRecorder;
   body: v.InferOutput<typeof updateWorkspaceBodySchema>;
   scheduleTimerActivityRefresh?: (workspace: TimerWorkspaceChange) => void;
+  endRunsAfterNarrowing?: typeof endRunsWithoutMattersSoon;
 };
 
 /** Repairs the matter's search projection after the response, off the request. */
 const flushUpdatedWorkspaceSearch = (workspaceId: SafeId<"workspace">) => {
-  afterCommit(() => {
-    detached(
-      async () =>
-        flushWorkspaceSearchRepairs([workspaceId]).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "updateWorkspaceHandler.flushWorkspaceSearchRepairs",
-            ),
-          ),
-        ),
-      "workspaces-update.flush-workspace-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushWorkspaceSearchRepairs,
+    ids: [workspaceId],
+    context: handlerErrorContext(
+      "updateWorkspaceHandler.flushWorkspaceSearchRepairs",
+    ),
   });
 };
 
@@ -496,6 +494,7 @@ export const updateWorkspaceHandler = async function* ({
   recordAuditEvent,
   body,
   scheduleTimerActivityRefresh = scheduleWorkspaceTimerActivityUpdates,
+  endRunsAfterNarrowing = endRunsWithoutMattersSoon,
 }: UpdateWorkspaceHandlerProps) {
   const txResult = await safeDb(async (tx) => {
     await withAggregateLock({
@@ -606,7 +605,11 @@ export const updateWorkspaceHandler = async function* ({
     };
     // A body that names no writable field leaves the matter as it is.
     if (Object.keys(values).length === 0) {
-      return { ok: true as const, nameChanged: false };
+      return {
+        ok: true as const,
+        nameChanged: false,
+        visibilityNarrowed: false,
+      };
     }
     const updated = await tx
       .update(workspaces)
@@ -635,6 +638,10 @@ export const updateWorkspaceHandler = async function* ({
       changes["visibility"] = visibilityChange;
     }
 
+    const visibilityNarrowed =
+      visibilityChange !== null &&
+      !widensMatterVisibility(visibilityChange.old, visibilityChange.new);
+
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
@@ -645,12 +652,7 @@ export const updateWorkspaceHandler = async function* ({
       ...(visibilityChange
         ? {
             metadata: {
-              visibilityChange: widensMatterVisibility(
-                visibilityChange.old,
-                visibilityChange.new,
-              )
-                ? "widened"
-                : "narrowed",
+              visibilityChange: visibilityNarrowed ? "narrowed" : "widened",
             },
           }
         : {}),
@@ -658,7 +660,7 @@ export const updateWorkspaceHandler = async function* ({
 
     await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
 
-    return { ok: true as const, nameChanged };
+    return { ok: true as const, nameChanged, visibilityNarrowed };
   });
 
   if (Result.isError(txResult)) {
@@ -690,6 +692,9 @@ export const updateWorkspaceHandler = async function* ({
   }
 
   flushUpdatedWorkspaceSearch(workspaceId);
+  if (failure.visibilityNarrowed) {
+    endRunsAfterNarrowing({ organizationId });
+  }
   if (failure.nameChanged) {
     refreshRenamedWorkspaceTimerActivities(
       { organizationId, workspaceId },

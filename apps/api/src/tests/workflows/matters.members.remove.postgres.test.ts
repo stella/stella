@@ -23,6 +23,7 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { ASSIGNEE_WITHOUT_ACCESS_MESSAGE } from "@/api/lib/tasks/assignment-membership";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
@@ -211,7 +212,7 @@ testPostgresWriteWorkflow(
           refused: input(editor),
           refusal: {
             code: 400,
-            response: { message: "User is not a member of this workspace" },
+            response: { message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE },
           },
           retry: input(owner),
           success: { id: target.membership.id },

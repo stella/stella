@@ -9,110 +9,67 @@ public class KeyboardDictationModule: Module {
 
     Events("onCapture", "onStatus")
 
-    OnCreate {
-      let session = KeyboardDictationSession.shared
-      session.onCapture = { [weak self] in
-        self?.sendEvent("onCapture", [:])
-      }
-      session.onStatus = { [weak self] in
-        self?.sendEvent("onStatus", [:])
-      }
+    OnCreate { [self] in
+      listen()
     }
 
-    Function("configure") { (group: String) -> Bool in
-      KeyboardDictationSession.shared.configure(group: group)
+    Function("configure") { (group: String) in session.configure(group: group) }
+    Function("setKeepWarm") { (seconds: Int) in session.setKeepWarm(seconds: seconds) }
+    Function("setLanguage") { (language: String) in session.setLanguage(language) }
+    Function("setLayout") { (layout: String) in
+      KeyboardLayoutChoice(rawValue: layout).map(session.setLayout) ?? false
     }
-
-    Function("setKeepWarm") { (seconds: Int) -> Bool in
-      KeyboardDictationSession.shared.setKeepWarm(seconds: seconds)
+    Function("setHaptics") { (haptics: String) in
+      KeyboardHapticsChoice(rawValue: haptics).map(session.setHaptics) ?? false
     }
-
-    Function("setLanguage") { (language: String) -> Bool in
-      KeyboardDictationSession.shared.setLanguage(language)
+    Function("setCloudModels") { (models: [CloudModelRecord], selectedModelId: String?) in
+      session.setCloudModels(models.map(\.model), selectedModelId: selectedModelId)
     }
+    Function("setMicrophone") { (microphone: String) in session.setMicrophone(microphone) }
 
-    Function("setLayout") { (layout: String) -> Bool in
-      guard let parsed = KeyboardLayoutChoice(rawValue: layout) else {
-        return false
-      }
-      return KeyboardDictationSession.shared.setLayout(parsed)
+    Function("start") { (warmSeconds: Int, rules: ChunkRulesRecord, handoffJobId: String?) in
+      session.start(warmSeconds: warmSeconds, handoffJobId: handoffJobId, rules: rules.rules)
+        .rawValue
     }
+    Function("end") { session.end() }
+    Function("status") { session.status() }
 
-    Function("setHaptics") { (haptics: String) -> Bool in
-      guard let parsed = KeyboardHapticsChoice(rawValue: haptics) else {
-        return false
-      }
-      return KeyboardDictationSession.shared.setHaptics(parsed)
-    }
-
-    Function("setCloudModels") { (models: [CloudModelRecord], selectedModelId: String?) -> Bool in
-      KeyboardDictationSession.shared.setCloudModels(
-        models.map { KeyboardCloudModel(id: $0.id, label: $0.label) },
-        selectedModelId: selectedModelId)
-    }
-
-    Function("setMicrophone") { (microphone: String) -> Bool in
-      KeyboardDictationSession.shared.setMicrophone(microphone)
-    }
-
-    Function("start") { (warmSeconds: Int, rules: ChunkRulesRecord, handoffJobId: String?) -> String in
-      KeyboardDictationSession.shared.start(
-        warmSeconds: warmSeconds, handoffJobId: handoffJobId,
-        rules: KeyboardChunkRules(
-          minimumMs: Int64(rules.minimumMs), maximumMs: Int64(rules.maximumMs),
-          silenceDb: Float(rules.silenceDb), pauseMs: Int64(rules.pauseMs),
-          totalMaxMs: Int64(rules.totalMaxMs))
-      ).rawValue
-    }
-
-    Function("end") {
-      KeyboardDictationSession.shared.end()
-    }
-
-    AsyncFunction("openPins") { (code: String, ciphertext: String, context: String) -> String? in
+    AsyncFunction("openPins") { (code: String, ciphertext: String, context: String) in
       PinSnapshot.open(code: code, ciphertext: ciphertext, context: context)
     }
+    Function("setPins") { (json: String?) in session.setPins(json) }
+    Function("pinsActive") { session.pinsActive() }
 
-    Function("setPins") { (json: String?) -> Bool in
-      KeyboardDictationSession.shared.setPins(json)
+    Function("claimHandoff") { (jobId: String, language: String) in
+      session.claimHandoff(jobId: jobId, language: language)
     }
-
-    Function("pinsActive") { () -> Bool in
-      KeyboardDictationSession.shared.pinsActive()
+    Function("startCapture") { (jobId: String, language: String, modelId: String?) in
+      session.startCapture(jobId: jobId, language: language, modelId: modelId)
     }
-
-    Function("claimHandoff") { (jobId: String, language: String) -> Bool in
-      KeyboardDictationSession.shared.claimHandoff(jobId: jobId, language: language)
-    }
-
-    Function("startCapture") { (jobId: String, language: String, modelId: String?) -> Bool in
-      KeyboardDictationSession.shared.startCapture(
-        jobId: jobId, language: language, modelId: modelId)
-    }
-
-    Function("stopCapture") { (jobId: String) -> Bool in
-      KeyboardDictationSession.shared.stopCapture(jobId: jobId)
-    }
-
-    Function("cancelCapture") { (jobId: String) -> Bool in
-      KeyboardDictationSession.shared.cancelCapture(jobId: jobId)
-    }
-
+    Function("stopCapture") { (jobId: String) in session.stopCapture(jobId: jobId) }
+    Function("cancelCapture") { (jobId: String) in session.cancelCapture(jobId: jobId) }
+    Function("takeCaptures") { session.takeCaptures() }
     Function("deliver") { (jobId: String, outcome: String, text: String?) -> Bool in
-      guard let parsed = KeyboardOutcome(rawValue: outcome) else {
+      guard let outcome = KeyboardOutcome(rawValue: outcome) else {
         return false
       }
-      return KeyboardDictationSession.shared.deliver(jobId: jobId, outcome: parsed, text: text)
-    }
-
-    Function("takeCaptures") { () -> [[String: Any]] in
-      KeyboardDictationSession.shared.takeCaptures()
-    }
-
-    Function("status") { () -> [String: Any] in
-      KeyboardDictationSession.shared.status()
+      return session.deliver(jobId: jobId, outcome: outcome, text: text)
     }
   }
+
+  private func listen() {
+    session.onCapture = { [weak self] in
+      self?.sendEvent("onCapture", [:])
+    }
+    session.onStatus = { [weak self] in
+      self?.sendEvent("onStatus", [:])
+    }
+  }
+}
+
+/// The one session, read when a call needs it.
+private var session: KeyboardDictationSession {
+  .shared
 }
 
 struct ChunkRulesRecord: Record {
@@ -121,9 +78,20 @@ struct ChunkRulesRecord: Record {
   @Field var silenceDb: Double = 0
   @Field var pauseMs: Double = 0
   @Field var totalMaxMs: Double = 0
+
+  var rules: KeyboardChunkRules {
+    KeyboardChunkRules(
+      minimumMs: Int64(minimumMs), maximumMs: Int64(maximumMs), silenceDb: Float(silenceDb),
+      pauseMs: Int64(pauseMs), totalMaxMs: Int64(totalMaxMs)
+    )
+  }
 }
 
 struct CloudModelRecord: Record {
   @Field var id: String = ""
   @Field var label: String = ""
+
+  var model: KeyboardCloudModel {
+    KeyboardCloudModel(id: id, label: label)
+  }
 }

@@ -26,6 +26,7 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { Heading } from "@stll/ui/heading";
 import {
   Menu,
   MenuItem,
@@ -87,17 +88,17 @@ export const BlindTestResults = ({
     <div className="flex w-full flex-col gap-6">
       <div className="flex flex-col gap-2">
         {score.total === 0 ? (
-          <h3 className="text-foreground text-base font-semibold">
+          <Heading level={3} variant="section">
             {tTests("noScore")}
-          </h3>
+          </Heading>
         ) : (
           <div className="flex flex-col gap-1">
-            <h3 className="text-foreground text-base font-semibold">
+            <Heading level={3} variant="section">
               {tTests("scoreWithSkill", {
                 found: format.number(score.withSkill),
                 total: format.number(score.total),
               })}
-            </h3>
+            </Heading>
             {score.withoutSkill !== null && (
               <p className="text-muted-foreground text-sm">
                 {tTests("scoreWithoutSkill", {
@@ -114,18 +115,18 @@ export const BlindTestResults = ({
       {notInDocuments.length > 0 && (
         <section className="flex flex-col gap-2">
           {inDocuments.length > 0 && (
-            <h4 className="text-foreground text-sm font-medium">
+            <Heading level={4} variant="label">
               {tTests("notInDocuments", { count: notInDocuments.length })}
-            </h4>
+            </Heading>
           )}
           {rows(notInDocuments)}
         </section>
       )}
       {extras.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h4 className="text-foreground text-sm font-medium">
+          <Heading level={4} variant="label">
             {tTests("extras")}
-          </h4>
+          </Heading>
           <ul className="divide-y rounded-xl border">
             {extras.map(({ quote, text }) => (
               <li

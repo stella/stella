@@ -3,7 +3,7 @@
   "kind": "native-tool",
   "slug": "edgar",
   "displayName": "SEC EDGAR",
-  "description": "US public-company lookup by Central Index Key (CIK) from the SEC's EDGAR submissions API.",
+  "description": "Look up a US listed company by its number (CIK) at the SEC.",
   "author": "stella",
   "authorUrl": "https://github.com/stella",
   "license": "Apache-2.0",

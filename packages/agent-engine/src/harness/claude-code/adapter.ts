@@ -16,6 +16,7 @@ import {
   knownReasoningEfforts,
   networkAllowsApprovals,
 } from "@stll/api-contract/desktop-runner";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -66,7 +67,11 @@ import {
 } from "../transcript-handoff";
 import { settlesWithin } from "../turn-lifecycle";
 import { CLAUDE_SETTINGS_FLAG, type ClaudeArg } from "./argv";
-import { ClaudeProcess, isSessionUnsaved } from "./background";
+import {
+  CLAUDE_TASK_STOP_DECLARATION,
+  ClaudeProcess,
+  isSessionUnsaved,
+} from "./background";
 import {
   type ClaudeCliClient,
   type ClaudeCliHandlers,
@@ -139,6 +144,8 @@ export type ClaudeCodeHarnessAdapterOptions = {
   requestTimeoutMs: number;
   /** See `HarnessProcessDeadlines.startupRequestMs`. */
   startupRequestTimeoutMs?: number;
+  /** See `HarnessProcessDeadlines.schedule`. */
+  scheduleRequestTimeout?: ScheduleTimeout;
   /** Receives failures of background work, such as a process shutdown. */
   onBackgroundError: DetachedRejectionSink;
   /** Where the CLI's protocol lines go, redacted. */
@@ -740,6 +747,7 @@ const connect = async ({
       requestMs: options.requestTimeoutMs,
       startupRequestMs: options.startupRequestTimeoutMs,
       terminateMs: options.gracePeriodMs,
+      schedule: options.scheduleRequestTimeout,
     },
     cwd,
     env: childEnvironment(options, environment),
@@ -1114,6 +1122,7 @@ const openSession = async (
     initialize: {
       appendSystemPrompt: input.instructions,
       ...autoModeInitialize(input.policy.approvals),
+      ...CLAUDE_TASK_STOP_DECLARATION,
     },
   });
   if (Result.isError(connected)) {

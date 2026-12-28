@@ -28,6 +28,7 @@ import {
   PROVIDER_SETUP_ERROR_CATALOGUE,
   PROVIDER_SETUP_ERROR_CODE,
 } from "@stll/api-contract/provider-setup";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { createTestState } from "@stll/test-state";
 
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
@@ -885,7 +886,10 @@ describe("chat thread messages", () => {
       id: "message-approval",
       parts: [
         {
-          approval: { id: "approval-1", needsApproval: true },
+          approval: {
+            id: engineApprovalId("tool-call-approval"),
+            needsApproval: true,
+          },
           arguments: JSON.stringify({ query: "civil code" }),
           id: "tool-call-approval",
           input: { query: "civil code" },
@@ -1017,6 +1021,40 @@ describe("chat thread messages", () => {
 
     expect(html).toContain("<form");
     expect(html).toContain("Which matter?");
+  });
+
+  test("a question first seen on reload after Stop shows a stopped turn without an answer form", () => {
+    // The server closes the pending call with its arguments but no live input.
+    const stored = {
+      id: "message-ask",
+      role: "assistant",
+      metadata: { turnOutcome: { type: "cancelled", reason: "user-stop" } },
+      parts: [
+        {
+          arguments: JSON.stringify(askUserInput),
+          id: "tool-call-ask",
+          name: "ask-user",
+          state: "error",
+          type: "tool-call",
+        },
+      ],
+    } satisfies ChatUIMessage;
+    const html = renderWithProviders(
+      <ChatThreadMessages
+        threadAnonymization={{ status: "unknown" }}
+        activitySession={{ reportedUnknownActivityTypes: new Set<string>() }}
+        messages={[...askUserMessages().slice(0, 1), stored]}
+        onAskUserSubmit={() => {}}
+        onCreateDocumentResolve={() => {}}
+        onOpenCreatedDocument={() => {}}
+        streamdownComponents={{
+          a: ({ children, ...props }) => <a {...props}>{children}</a>,
+        }}
+      />,
+    );
+
+    expect(renderedText(html)).toContain(messages.chat.stopped);
+    expect(html).not.toContain("<form");
   });
 
   test("renders a private credential form in the user-owned turn", () => {
@@ -1169,7 +1207,7 @@ describe("chat thread messages", () => {
       },
     };
     return {
-      approval: { id: `${id}-approval`, needsApproval: true },
+      approval: { id: engineApprovalId(id), needsApproval: true },
       arguments: JSON.stringify(input),
       id,
       input,

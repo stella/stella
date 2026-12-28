@@ -124,10 +124,7 @@ export const historyAuditRecorder = (fixture: HistoryFixture) =>
   });
 
 export const historyIdentity = (fixture: HistoryFixture) => ({
-  query: {
-    expectedOrganizationId: fixture.organizationId,
-    expectedUserId: fixture.userId,
-  },
+  query: {},
   audit: historyAuditRecorder(fixture),
   scopedDb: NO_DB,
   safeDb: createSafeDb(

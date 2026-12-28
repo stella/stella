@@ -1,7 +1,7 @@
-import { REALTIME_EVENT_TYPE } from "@stll/api-contract/realtime-events";
+import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import type { SafeId } from "@/api/lib/branded-types";
-import { broadcast } from "@/api/lib/sse";
+import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
 
 /**
  * Tells the open views of a matter that its correspondence changed. Call it
@@ -12,5 +12,8 @@ import { broadcast } from "@/api/lib/sse";
 export const announceCorrespondenceChanged = (
   workspaceId: SafeId<"workspace">,
 ): void => {
-  broadcast(workspaceId, { type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED });
+  broadcastWorkspaceResourceSetUpdated(
+    workspaceId,
+    RESOURCE_TYPE.CORRESPONDENCE,
+  );
 };

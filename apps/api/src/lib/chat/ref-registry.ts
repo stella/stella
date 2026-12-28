@@ -72,6 +72,48 @@ const CELL_CITATION_REF_LINK_REGEX = createRefLinkRegex(
   CHAT_CELL_CITATION_REF_PREFIX,
 );
 
+const STELLA_REF_MARKER = "#stella-";
+
+/** Where a tail that may still grow into `#stella-` begins (`#st`, `#stella`). */
+const partialMarkerTailStart = (text: string): number => {
+  for (
+    let length = Math.min(STELLA_REF_MARKER.length - 1, text.length);
+    length > 0;
+    length -= 1
+  ) {
+    if (STELLA_REF_MARKER.startsWith(text.slice(-length))) {
+      return text.length - length;
+    }
+  }
+  return text.length;
+};
+
+/**
+ * An href followed only by spacing, or by a link title the closing paren has
+ * not ended yet (`"…`, `"…"`): the title may be the passage a document link
+ * quotes, which the stamp reads whole with its paren
+ * (`document-passage-citations.ts`).
+ */
+const OPEN_LINK_TITLE = /^[^\s)]*[ \t]+(?:"[^"\n]{0,2000}(?:"[ \t]*)?)?$/u;
+
+/**
+ * Prefix of a growing assistant text whose `#stella-` refs are complete:
+ * anything after it may still grow (`mat_1` -> `mat_12`, an anchor missing its
+ * `)`, an open link title, or a partial `#stella-` marker) and is left as it
+ * is until more text arrives or the turn ends.
+ */
+export const getCompleteRefTextPrefixLength = (text: string): number => {
+  const markerIndex = text.lastIndexOf(STELLA_REF_MARKER);
+  if (markerIndex === -1) {
+    return partialMarkerTailStart(text);
+  }
+
+  const markerSuffix = text.slice(markerIndex);
+  return /[\s)]/u.test(markerSuffix) && !OPEN_LINK_TITLE.test(markerSuffix)
+    ? partialMarkerTailStart(text)
+    : markerIndex;
+};
+
 /**
  * Text whose chat refs are durable: every ref this thread's registry bound is
  * a canonical link to its target, and every other ref-shaped token is
@@ -522,6 +564,11 @@ export type ChatRefRegistry = {
    * the same target.
    */
   collectRefBindings: (written: ChatRefsWritten) => ChatRefBinding[];
+  /**
+   * Bindings for every ref the model was shown, written yet or not. A run
+   * that goes on in another task may still write any of them there.
+   */
+  getShownRefBindings: () => ChatRefBinding[];
   /** Resolve one declared model-facing ref without guessing from its text. */
   resolveRefId: (props: ResolveRefIdProps) => unknown;
   resolveAssistantTextRefs: (text: string) => string;
@@ -1208,6 +1255,19 @@ export const createChatRefRegistry = (
     return bindings;
   };
 
+  const getShownRefBindings = (): ChatRefBinding[] => {
+    const bindings: ChatRefBinding[] = [];
+    for (const { shown } of refStates) {
+      for (const ref of shown) {
+        const binding = toRefBinding(ref);
+        if (binding !== null) {
+          bindings.push(binding);
+        }
+      }
+    }
+    return bindings;
+  };
+
   const getRegisteredWorkspaceIds = (): SafeId<"workspace">[] => {
     const ids = new Set<SafeId<"workspace">>([
       ...matterState.refToTarget.values(),
@@ -1289,6 +1349,7 @@ export const createChatRefRegistry = (
     hydrateAssistantValueRefs,
     hydrateRefId,
     collectRefBindings,
+    getShownRefBindings,
     resolveAssistantTextRefs,
     resolveAssistantValueRefs,
     resolveRefId,

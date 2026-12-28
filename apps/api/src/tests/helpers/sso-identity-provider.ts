@@ -8,6 +8,7 @@ import { sha256Bytes } from "@stll/sha256/browser";
 
 import {
   member,
+  organizationSsoDomain,
   organizationSsoPolicy,
   ssoProvider,
 } from "@/api/db/auth-schema";
@@ -17,6 +18,7 @@ import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
+import type { SsoManagementDb } from "@/api/lib/db/sso-management";
 import {
   sendAuthRequest,
   testClientAddress,
@@ -30,6 +32,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 export const IDP_ORIGIN = "https://idp.sso-fixture.test";
 export const CLIENT_ID = "stella-fixture-client";
 const KEY_ID = "fixture-signing-key";
+const DOMAIN_VERIFIED_AT = new Date("2026-01-01T00:00:00.000Z");
 
 /**
  * How the next token response departs from a correct one: each field breaks
@@ -230,6 +233,31 @@ export const fixtureOidcConfig = (overrides: Record<string, unknown> = {}) =>
     }),
   );
 
+/** Stores `domain` as one the organization proved over DNS. */
+export const holdVerifiedDomain = async (
+  db: Pick<SsoManagementDb, "insert">,
+  organizationId: string,
+  domain: string,
+) => {
+  await db
+    .insert(organizationSsoDomain)
+    .values({
+      id: Bun.randomUUIDv7(),
+      organizationId,
+      domain,
+      verificationToken: `fixture-${unique()}`,
+      verifiedAt: DOMAIN_VERIFIED_AT,
+    })
+    // Another organization holding the domain still fails the insert.
+    .onConflictDoNothing({
+      target: [
+        organizationSsoDomain.organizationId,
+        organizationSsoDomain.domain,
+      ],
+    });
+};
+
+/** A provider as the settings store one: every domain it names is verified. */
 export const registerProvider = async (
   db: TestDatabase,
   organizationId: string,
@@ -253,6 +281,9 @@ export const registerProvider = async (
     domain: domains.join(","),
     oidcConfig: fixtureOidcConfig({ issuer, ...options.config }),
   });
+  for (const domain of domains) {
+    await holdVerifiedDomain(db, organizationId, domain);
+  }
   return provider;
 };
 

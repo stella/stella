@@ -5,7 +5,10 @@ import type { EditableMessage } from "@/api/handlers/chat/messages/revisions/rea
 import { hasUnsettledRevisionContent } from "@/api/handlers/chat/messages/revisions/revision-settlement";
 import { findAnchoredSpan } from "@/api/handlers/chat/messages/revisions/span-proposal";
 import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
-import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
+import {
+  type ReadableStoredChat,
+  THREAD_STORED_CONTENT_SEND_MODE,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const MAX_ANSWER_CONTEXT_LENGTH = 100_000;
@@ -27,6 +30,8 @@ type PreparedSpanRewrite = {
   anchor: NonNullable<ReturnType<typeof findAnchoredSpan>>;
   instruction: string;
   answer: string;
+  /** Which models may read the answer. */
+  storedChat: ReadableStoredChat;
 };
 
 export const prepareSpanRewrite = ({
@@ -103,5 +108,11 @@ export const prepareSpanRewrite = ({
       }),
     );
   }
-  return Result.ok({ content, anchor, instruction, answer });
+  return Result.ok({
+    content,
+    anchor,
+    instruction,
+    answer,
+    storedChat: loaded.sendMode,
+  });
 };

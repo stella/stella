@@ -5,6 +5,10 @@ import path from "node:path";
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 
 import packageJson from "../package.json" with { type: "json" };
+import {
+  type ApiTestNetwork,
+  apiTestNetwork,
+} from "../src/tests/test-network-policy";
 import { buildApiTestCommand } from "./api-test-command";
 import { discoverGatedTestFiles } from "./gated-test-files";
 import { parseGatedTestSelection } from "./gated-test-selection";
@@ -37,6 +41,7 @@ type RunGatedTestsOptions = {
         files: readonly string[];
         gate: string;
         gateValue: string;
+        network: ApiTestNetwork;
         preload?: ApiTestPreload | undefined;
       }) => Promise<number>)
     | undefined;
@@ -62,6 +67,7 @@ type RunTestBatchesOptions = {
   cwd: string;
   gate: string;
   gateValue: string;
+  network: ApiTestNetwork;
   preload?: ApiTestPreload | undefined;
   spawn?: (options: {
     cmd: string[];
@@ -83,6 +89,7 @@ export const runTestBatches = async ({
   cwd,
   gate,
   gateValue,
+  network,
   preload,
   spawn = (options) => Bun.spawn(options),
 }: RunTestBatchesOptions): Promise<number> => {
@@ -107,6 +114,7 @@ export const runTestBatches = async ({
         cmd: buildApiTestCommand({
           bunExecutable: process.execPath,
           bunRuntimeArguments: [],
+          network,
           testArguments: [
             // Keep suites isolated from one another's connection pools. Tests
             // that exercise concurrency still do so internally, without
@@ -160,7 +168,7 @@ export const runTestBatches = async ({
  * declaration names the service connection variables the suites read: the
  * run fails fast without them instead of waiting on a service that is not
  * there, and the guard requires every workflow step that runs the script to
- * set them.
+ * set them. It also says what the suites may connect to (`network`).
  */
 export const runGatedTests = async ({
   script,
@@ -247,6 +255,7 @@ export const runGatedTests = async ({
     }
   }
 
+  const network = apiTestNetwork(runner.network);
   const run = async () => {
     if (runTestFiles !== undefined) {
       return await runTestFiles({
@@ -254,6 +263,7 @@ export const runGatedTests = async ({
         files: testFiles,
         gate: runner.gate,
         gateValue: runner.gateValue,
+        network,
         preload,
       });
     }
@@ -267,6 +277,7 @@ export const runGatedTests = async ({
       cwd: apiRoot,
       gate: runner.gate,
       gateValue: runner.gateValue,
+      network,
       ...(spawnTestProcess === undefined ? {} : { spawn: spawnTestProcess }),
       preload,
     });

@@ -6,7 +6,12 @@ import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { changedEditor, UNWATCHED } from "./editor-snapshot.test-fixtures";
+import type { UnwrittenText } from "./editor-snapshot";
+import {
+  changedEditor,
+  neverUnwritten,
+  UNWATCHED,
+} from "./editor-snapshot.test-fixtures";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import type { UseDocxSessionFinishOptions } from "./use-docx-session-finish";
 import type { EditSession } from "./use-edit-session";
@@ -18,11 +23,12 @@ const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { APIError } = await import("@/lib/errors/api");
-const { resetSessionExpiredNoticeForTests, setSessionMemberSeen } =
-  await import("@/lib/errors/session-expired");
+const { expectSession } = await import("@/lib/errors/session-expired");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
+const { openTestDraft } =
+  await import("./docx-draft-suggestions.test-fixtures");
 const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
 const { useDocxBrowserEditorActions } =
@@ -36,7 +42,7 @@ const captureError = jest.spyOn(noopAnalytics, "captureError");
 afterEach(() => {
   cleanup();
   captureError.mockClear();
-  resetSessionExpiredNoticeForTests();
+  expectSession(false);
   resetUserErrorReportDedupeForTests();
 });
 afterAll(unregisterDomEnvironment);
@@ -47,11 +53,23 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   </IntlProvider>
 );
 
+const { draft: DRAFT } = openTestDraft({ entityId: "entity-1" });
+const EDITING = {
+  status: "editing",
+  draft: DRAFT,
+  sessionToken: "token",
+  buffer: new ArrayBuffer(0),
+  fileName: "Lease.docx",
+} as const;
+
 const renderDesktopSession = (
-  editSession: UseDocxSessionFinishOptions["editSession"] &
+  session: Omit<UseDocxSessionFinishOptions["editSession"], "state"> &
+    Partial<Pick<EditSession, "state">> &
     Pick<EditSession, "saveCheckpoint">,
   editorRef: UseDocxSessionFinishOptions["editorRef"],
+  keepUnwritten: () => Promise<UnwrittenText> = neverUnwritten,
 ) => {
+  const editSession = { state: EDITING, ...session };
   const onClose = mock(() => {});
   const setAutosaveStatus = mock(() => {});
   const hasSessionChangesRef = { current: editSession.isDirty };
@@ -76,9 +94,10 @@ const renderDesktopSession = (
         hasSessionChangesRef,
         isCollaborativeEditing: false,
         isUnlocked: true,
+        keepUnwritten,
         record: UNWATCHED,
         saveCheckpoint: editSession.saveCheckpoint,
-        sessionId: "session-1",
+        draft: DRAFT,
         setAutosaveStatus,
         timingSurface: "full-view",
       });
@@ -121,7 +140,7 @@ const renderUnchangedDesktopSession = (
   );
 
 test("a release the expired session refused asks to sign in and reports nothing", async () => {
-  setSessionMemberSeen(true);
+  expectSession(true);
   const addToast = jest.spyOn(stellaToast, "add");
   const { onClose, result } = renderUnchangedDesktopSession(
     new APIError({ status: 401, message: "Unauthorized" }),
@@ -139,6 +158,26 @@ test("a release the expired session refused asks to sign in and reports nothing"
   ]);
   expect(captureError).not.toHaveBeenCalled();
   addToast.mockRestore();
+});
+
+test("a session the server ended closes without a request", async () => {
+  const finalize = mock(async () => true);
+  const saveCheckpoint = mock(async () => ({ type: "noSession" }) as const);
+  const { onClose, result } = renderDesktopSession(
+    {
+      finalize,
+      isDirty: true,
+      saveCheckpoint,
+      state: { status: "released", reason: "ended" },
+    },
+    { current: null },
+  );
+  await act(async () => {
+    expect(await result.current.handleFinalize()).toBe(true);
+  });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(finalize).not.toHaveBeenCalled();
+  expect(saveCheckpoint).not.toHaveBeenCalled();
 });
 
 test("a failed release is reported once, as the failure the server answered", async () => {
@@ -190,6 +229,7 @@ test.each([
           editSession: {
             finalize,
             isDirty: changed,
+            state: { status: "idle" },
           },
           editorRef: { current: null },
           entityId: "entity-1",
@@ -208,7 +248,11 @@ test.each([
           actionsMapRef: { current: actions },
           actionsRef: undefined,
           hostActionsRef,
-          editSession: { state: { status: "idle" }, finalize },
+          editSession: {
+            state: { status: "idle" },
+            finalize,
+            record: UNWATCHED,
+          },
           editorRef: { current: null },
           flushPendingChanges: async () => {},
           ...finish,
@@ -507,6 +551,7 @@ test.each(["offline", "superseded"])(
         },
       },
       { current: changedEditor(async () => snapshots.shift() ?? null) },
+      async () => ({ type: "onScreen", error: new TypeError("offline") }),
     );
     await act(async () => {
       if (phase === "offline") {
@@ -525,5 +570,60 @@ test.each(["offline", "superseded"])(
     });
     expect(writes).toEqual([first, latest]);
     expect(finalize).not.toHaveBeenCalled();
+  },
+);
+
+/** Leaves a document the editor cannot write, whose text became `text`. */
+const leaveUnwritten = async (text: UnwrittenText) => {
+  const finalize = mock(async () => true);
+  const saveCheckpoint = mock(async () => ({ type: "saved" }) as const);
+  const toast = jest.spyOn(stellaToast, "add");
+  const { result, setAutosaveStatus } = renderDesktopSession(
+    { finalize, isDirty: true, saveCheckpoint },
+    { current: changedEditor(async () => null) },
+    async () => text,
+  );
+  const left = await act(async () => await result.current.handleFinalize());
+  const said = toast.mock.calls.map(([{ title }]): unknown => title);
+  toast.mockRestore();
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+  return { finalize, left, said, setAutosaveStatus };
+};
+
+test("leaving with the text kept as a copy closes and says what happened", async () => {
+  const left = await leaveUnwritten({ type: "kept", end: null });
+  expect(left.left).toBe(true);
+  expect(left.finalize).toHaveBeenCalledTimes(1);
+  expect(left.setAutosaveStatus).toHaveBeenLastCalledWith("kept");
+  expect(left.said).toEqual([englishMessages.folio.unsavedCopyKeptTitle]);
+});
+
+test("a kept copy ends a session the server had given up without asking it", async () => {
+  const end = mock(() => {});
+  const left = await leaveUnwritten({ type: "kept", end });
+  expect(left.left).toBe(true);
+  expect(end).toHaveBeenCalledTimes(1);
+  expect(left.finalize).not.toHaveBeenCalled();
+});
+
+test("text that only this window has keeps the document open and says so", async () => {
+  const left = await leaveUnwritten({
+    type: "onScreen",
+    error: new Error("offline"),
+  });
+  expect(left.left).toBe(false);
+  expect(left.finalize).not.toHaveBeenCalled();
+  expect(left.setAutosaveStatus).toHaveBeenLastCalledWith("failed");
+  expect(left.said).toEqual([englishMessages.folio.unsavedCopyNotKeptTitle]);
+});
+
+test.each([true, false])(
+  "a copy the server refuses leaves only as the person decides (%s)",
+  async (decided) => {
+    const recover = mock(async () => decided);
+    const left = await leaveUnwritten({ type: "recover", recover });
+    expect(left.left).toBe(decided);
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(left.finalize).not.toHaveBeenCalled();
   },
 );

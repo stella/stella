@@ -36,6 +36,7 @@ const version = {
   country: "CZE",
   versionValidFrom: "2026-01-01",
   versionValidTo: null,
+  windowDispositionBasis: null,
 };
 const placeOn = (day: string, anchorId: string, highlightAnchorId?: string) =>
   placeInText({

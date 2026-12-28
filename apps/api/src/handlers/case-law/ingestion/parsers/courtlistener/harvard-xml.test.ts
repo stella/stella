@@ -393,14 +393,14 @@ describe("Harvard XML structure", () => {
     ]);
   });
 
-  test("never reads a concurrence as a dissent", () => {
+  test("keeps a concurrence outside court reasoning and dissent", () => {
     const [block] = blocksOf(
       parse(
         '<opinion type="concurrence"><p>I concur, and I would not dissent from the judgment.</p></opinion>',
         "030concurrence",
       ),
     );
-    expect(block).toMatchObject({ role: "argumentation" });
+    expect(block).toMatchObject({ role: "unknown" });
   });
 
   test("keeps the words of an element it does not know, and counts it", () => {
@@ -581,6 +581,10 @@ describe("Harvard XML opinions", () => {
     // A combined row whose element says `majority` has a proven boundary.
     expect(citationScopes.map(({ opinionId }) => opinionId)).toEqual([
       "cl-opinion:380339",
+      ...Array.from(
+        { length: 20 },
+        (_, i) => `cl-opinion:380339-html/block-${i + 1}`,
+      ),
     ]);
     expect(opinions[0]?.coverage).toBe("opinion");
     expect(opinions[0]?.counts?.backlinkCharacters).toBe(1);
@@ -696,7 +700,7 @@ describe("Harvard XML opinions composed into scopes", () => {
     );
   });
 
-  test("leaves a body unknown where row and markup state different classes", () => {
+  test("retains a declared dissent in a lead row and reports the conflict", () => {
     const row = opinionRow({
       id: "9",
       type: "020lead",
@@ -706,7 +710,7 @@ describe("Harvard XML opinions composed into scopes", () => {
     expect(
       outcome.status === "parsed" ? outcome.blocks[0] : null,
     ).toMatchObject({
-      role: "unknown",
+      role: "dissent",
     });
     expect(outcome.opinions[0]?.classConflicts).toBe(1);
   });

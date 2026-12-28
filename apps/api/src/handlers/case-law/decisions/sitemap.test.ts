@@ -1,5 +1,6 @@
 import { panic, Result, UnhandledException } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { ne, notInArray, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -30,6 +31,7 @@ import {
   safePublicHandlerResponseSchemasWithStatusText,
 } from "@/api/lib/api-handlers";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   CASE_LAW_PUBLIC_READ_LANE_WAIT_MS,
   caseLawPublicReadFailure,
@@ -54,6 +56,7 @@ import {
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 let caseLawDb: CaseLawPublicReadDb;
+let seededDecisionIds: SafeId<"caseLawDecision">[] = [];
 
 const sourceId = createSafeId<"caseLawSource">();
 
@@ -80,60 +83,79 @@ beforeAll(
       name: "Test source",
     });
 
-    await db.insert(caseLawDecisions).values([
-      {
-        id: createSafeId<"caseLawDecision">(),
-        sourceId,
-        caseNumber: "1 Cdo 1/2020",
-        court: "Nejvyšší soud",
-        country: "CZE",
-        language: "cs",
-        decisionDate: "2020-03-15",
-      },
-      {
-        id: createSafeId<"caseLawDecision">(),
-        sourceId,
-        caseNumber: "2 Cdo 2/2020",
-        court: "Nejvyšší soud",
-        country: "CZE",
-        language: "cs",
-        decisionDate: "2020-05-20",
-      },
-      {
-        id: createSafeId<"caseLawDecision">(),
-        sourceId,
-        caseNumber: "3 Cdo 3/2021",
-        court: "Nejvyšší soud",
-        country: "CZE",
-        language: "cs",
-        decisionDate: "2021-01-10",
-      },
-      {
-        // A dateless decision exercises the COALESCE undated-year/month fallback,
-        // the literal that previously got bound as a parameter.
-        id: createSafeId<"caseLawDecision">(),
-        sourceId,
-        caseNumber: "4 Cdo 4/undated",
-        court: "Nejvyšší soud",
-        country: "CZE",
-        language: "cs",
-        decisionDate: null,
-      },
-      {
-        id: createSafeId<"caseLawDecision">(),
-        sourceId,
-        caseNumber: "synthetic-hidden",
-        court: "Synthetic Court",
-        country: "XAA",
-        language: "xx",
-        decisionDate: "2020-03-15",
-      },
-    ]);
+    const seeded = await db
+      .insert(caseLawDecisions)
+      .values([
+        {
+          id: createSafeId<"caseLawDecision">(),
+          sourceId,
+          caseNumber: "1 Cdo 1/2020",
+          court: "Nejvyšší soud",
+          country: "CZE",
+          language: "cs",
+          decisionDate: "2020-03-15",
+        },
+        {
+          id: createSafeId<"caseLawDecision">(),
+          sourceId,
+          caseNumber: "2 Cdo 2/2020",
+          court: "Nejvyšší soud",
+          country: "CZE",
+          language: "cs",
+          decisionDate: "2020-05-20",
+        },
+        {
+          id: createSafeId<"caseLawDecision">(),
+          sourceId,
+          caseNumber: "3 Cdo 3/2021",
+          court: "Nejvyšší soud",
+          country: "CZE",
+          language: "cs",
+          decisionDate: "2021-01-10",
+        },
+        {
+          // A dateless decision exercises the COALESCE undated-year/month fallback,
+          // the literal that previously got bound as a parameter.
+          id: createSafeId<"caseLawDecision">(),
+          sourceId,
+          caseNumber: "4 Cdo 4/undated",
+          court: "Nejvyšší soud",
+          country: "CZE",
+          language: "cs",
+          decisionDate: null,
+        },
+        {
+          id: createSafeId<"caseLawDecision">(),
+          sourceId,
+          caseNumber: "synthetic-hidden",
+          court: "Synthetic Court",
+          country: "XAA",
+          language: "xx",
+          decisionDate: "2020-03-15",
+        },
+      ])
+      .returning({ id: caseLawDecisions.id });
+    seededDecisionIds = seeded.map(({ id }) => id);
     // Listed with no file rendered, so its read reads the decisions.
     await listShard({ bucket: "all", month: "03", total: 1, year: "2020" });
   },
   { timeout: 120_000 },
 );
+
+// A test's own decisions and shards end with it, so the order never matters.
+afterEach(async () => {
+  await db
+    .delete(caseLawDecisions)
+    .where(notInArray(caseLawDecisions.id, seededDecisionIds));
+  await db
+    .delete(caseLawSitemapShards)
+    .where(
+      or(
+        ne(caseLawSitemapShards.country, "CZE"),
+        ne(caseLawSitemapShards.month, "03"),
+      ),
+    );
+});
 
 afterAll(async () => {
   await client.close();
@@ -151,7 +173,8 @@ const listShard = async (
     | "rangeStartId"
     | "total"
     | "year"
-  >,
+  > &
+    Partial<Pick<typeof caseLawSitemapShards.$inferInsert, "country">>,
 ) =>
   await db.insert(caseLawSitemapShards).values({
     country: "CZE",
@@ -169,6 +192,36 @@ test("sitemap shards reject countries outside the public list", async () => {
     panic("Expected an unavailable-country response.");
   }
   expect(unavailable.code).toBe(404);
+});
+
+test("the European Union's shard is served under its path segment eu, and holds its decisions alone", async () => {
+  await db.insert(caseLawDecisions).values({
+    id: createSafeId<"caseLawDecision">(),
+    sourceId,
+    caseNumber: "C-1/20",
+    court: "Synthetic Union Court",
+    country: "EU",
+    language: "en",
+    decisionDate: "2020-03-15",
+  });
+  await listShard({
+    bucket: "all",
+    country: "EU",
+    month: "03",
+    total: 1,
+    year: "2020",
+  });
+  const response = await listSitemapShardDecisionsHandler(
+    { bucket: "all", country: "eu", month: "03", year: "2020" },
+    caseLawDb,
+    { admitLiveRead: admitEveryLiveRead },
+  );
+  if (!("items" in response)) {
+    panic("Expected the listed shard.");
+  }
+  expect(
+    response.items.map(({ caseNumber, country }) => ({ caseNumber, country })),
+  ).toEqual([{ caseNumber: "C-1/20", country: "EU" }]);
 });
 
 test("the public list read stays inside the country boundary", async () => {

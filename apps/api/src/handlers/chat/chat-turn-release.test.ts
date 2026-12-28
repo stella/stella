@@ -1,27 +1,24 @@
 import { EventType, RUN_CANCEL_REASON } from "@tanstack/ai";
-import type { StreamChunk } from "@tanstack/ai";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { HARNESS_QUESTION_TOOL, harnessSessionId } from "@stll/agent-engine";
 import { chatLocalRunRequestsOf } from "@stll/api-contract/chat-local-run-request";
 
-import { toSafeId } from "@/api/lib/branded-types";
-import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
-import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import {
   adoptedSource,
   createComputer,
   harnessChunks,
   isAsk,
-  localSource,
   REQUEST_ID,
 } from "@/api/tests/helpers/fake-local-computer";
-
-import type { StreamChatFinishEvent } from "./stream-chat";
-import { processServerChatStream, toChatMessage } from "./stream-chat";
-import { createTurnMessageIdMapper } from "./stream-message-identity";
-import type { ChatMessage, PersistableChatMessage } from "./types";
+import {
+  adoptedAnswer,
+  pageAnswer,
+  processTurn,
+  releasedAnswer,
+  uninterruptedAnswer,
+} from "@/api/tests/helpers/local-turn-answer";
 
 // A turn released by a stopping task and adopted by another, read through
 // the processor that stores a turn: the released task stores the answer so
@@ -169,160 +166,6 @@ const leftQuestionChunks = async () =>
     },
     { type: "turn.completed", usage: null, boundary: null },
   ]);
-
-type Processed = {
-  /** What the turn's log and viewers receive. */
-  emitted: PublicStreamChunk[];
-  finished: StreamChatFinishEvent | undefined;
-  released: PersistableChatMessage | undefined;
-};
-
-/** Read `source` through the processor that stores a turn. */
-const processTurn = async ({
-  abortSignal = new AbortController().signal,
-  initialMessages,
-  source,
-}: {
-  abortSignal?: AbortSignal;
-  /** The released answer an adopted read continues; none for a new turn. */
-  initialMessages: ChatMessage[];
-  source: AsyncIterable<PublicStreamChunk>;
-}): Promise<Processed> => {
-  const { processor, message } = createStreamMessageCapture({
-    initialMessages,
-    capture: toChatMessage,
-  });
-  const processed: Processed = {
-    emitted: [],
-    finished: undefined,
-    released: undefined,
-  };
-  for await (const chunk of processServerChatStream({
-    abortSignal,
-    deadlineSignal: new AbortController().signal,
-    getResponseMessage: message,
-    initialMessages,
-    // An adopted read continues the released answer under its id.
-    mapMessageId: createTurnMessageIdMapper(
-      initialMessages.length === 0
-        ? undefined
-        : toSafeId<"chatMessage">(initialMessages[0]?.id ?? ""),
-    ),
-    processor,
-    source,
-    answerSoFar: initialMessages.length === 0 ? "none" : "released",
-    onFinish: (event) => {
-      processed.finished = event;
-    },
-    onRelease: (answer) => {
-      processed.released = answer;
-    },
-  })) {
-    processed.emitted.push(chunk);
-  }
-  return processed;
-};
-
-/** The answer a page builds from what a turn's viewers received. */
-const pageAnswer = (emitted: readonly PublicStreamChunk[]) => {
-  const { processor, message } = createStreamMessageCapture({
-    initialMessages: [],
-    capture: (answer) => answer,
-  });
-  for (const chunk of emitted) {
-    processor.processChunk(chunk);
-  }
-  processor.finalizeStream();
-  return message() ?? panic("The page built no answer");
-};
-
-/** The answer one uninterrupted read stores, and what its page shows. */
-const uninterruptedAnswer = async (chunks: readonly StreamChunk[]) => {
-  const computer = createComputer();
-  computer.events(chunks);
-  computer.finish();
-  const { emitted, finished } = await processTurn({
-    initialMessages: [],
-    source: localSource(computer)(new AbortController().signal),
-  });
-  return {
-    page: pageAnswer(emitted),
-    stored: finished ?? panic("The uninterrupted turn did not finish"),
-  };
-};
-
-/**
- * The answer a task stores when it is asked to release the turn once its
- * read caught up with the first `cut` events, while the computer goes on
- * with the rest: the read stops at the first boundary it may stop at.
- */
-const readAskedToRelease = async (
-  chunks: readonly StreamChunk[],
-  cut: number,
-) => {
-  const computer = createComputer();
-  computer.events(chunks.slice(0, cut));
-  const handOver = new AbortController();
-  const { control } = computer.context;
-  computer.context.control = {
-    ...control,
-    // A read asks for the run's state only once no stored event is left.
-    readRun: async (options) => {
-      if (!handOver.signal.aborted) {
-        handOver.abort();
-        computer.events(chunks.slice(cut));
-      }
-      return await control.readRun(options);
-    },
-  };
-  const processed = await processTurn({
-    initialMessages: [],
-    source: localSource(computer)(
-      new AbortController().signal,
-      handOver.signal,
-    ),
-  });
-  return { ...processed, readSeq: computer.chatReadSeq() };
-};
-
-/** The answer a task released at `cut` stores (see `readAskedToRelease`). */
-const releasedAnswer = async (chunks: readonly StreamChunk[], cut: number) => {
-  const { emitted, finished, released, readSeq } = await readAskedToRelease(
-    chunks,
-    cut,
-  );
-  expect(finished).toBeUndefined();
-  return {
-    answer: released ?? panic("The turn was not released"),
-    emitted,
-    readSeq,
-  };
-};
-
-/** The answer the adopter stores, continuing `released` from `readSeq`. */
-const adoptedAnswer = async ({
-  chunks,
-  readSeq,
-  released,
-}: {
-  chunks: readonly StreamChunk[];
-  readSeq: number;
-  released: PersistableChatMessage;
-}) => {
-  const computer = createComputer();
-  computer.events(chunks);
-  computer.finish();
-  computer.releaseAt(readSeq);
-  const checkpoint = released;
-  const { emitted, finished } = await processTurn({
-    initialMessages: [checkpoint],
-    source: adoptedSource(computer)(new AbortController().signal),
-  });
-  return {
-    emitted,
-    stored: finished ?? panic("The adopted turn did not finish"),
-  };
-};
 
 describe("a local turn released mid-answer and adopted", () => {
   test.each([

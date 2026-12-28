@@ -62,7 +62,7 @@ export const AUDIT_RESOURCE_PROJECTIONS = {
     "settings.organization.auditResourceKinds.service_oauth_client",
   [AUDIT_RESOURCE_TYPE.LEGAL_RESOLVE]:
     "settings.organization.auditResourceKinds.legal_resolve",
-  [AUDIT_RESOURCE_TYPE.AUDIT_LOG]: "consent.summaryAdminRead",
+  [AUDIT_RESOURCE_TYPE.AUDIT_LOG]: "settings.organization.auditLogs",
   [AUDIT_RESOURCE_TYPE.AGENT_SKILL]:
     "settings.organization.auditResourceKinds.agent_skill",
   [AUDIT_RESOURCE_TYPE.AGENT_SKILL_COMMENT]:
@@ -243,9 +243,334 @@ export const AUDIT_RESOURCE_PROJECTIONS = {
   [AUDIT_RESOURCE_TYPE.LIBRARY_EDITION]: "internalLibrary.editionLabel",
 } as const satisfies Record<AuditResourceType, TranslationKey>;
 
+type AuditSentence = {
+  kind: AuditResourceType;
+  action: AuditAction;
+  plain: TranslationKey;
+  /** The same sentence with the item's name, for kinds whose entries carry one. */
+  named?: TranslationKey;
+};
+
+/**
+ * What people do most, each as one sentence a translator writes whole. An
+ * entry with no sentence here reads as its action, a colon and the item.
+ */
+const AUDIT_SENTENCES = [
+  {
+    kind: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.organizationSettingsCreate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.organizationSettingsUpdate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.organizationSettingsDelete",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.AUDIT_LOG,
+    action: AUDIT_ACTION.ACCESS,
+    plain: "settings.organization.auditSentences.auditLogAccess",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.AUDIT_LOG,
+    action: AUDIT_ACTION.DOWNLOAD,
+    plain: "settings.organization.auditSentences.auditLogDownload",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.agentSkillCreate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.agentSkillUpdate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.agentSkillDelete",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.MACHINE_API_KEY,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.machineApiKeyCreate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.MACHINE_API_KEY,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.machineApiKeyUpdate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.MACHINE_API_KEY,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.machineApiKeyDelete",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.PERSONAL_API_KEY,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.personalApiKeyCreate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.PERSONAL_API_KEY,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.personalApiKeyDelete",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.WORKSPACE,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.workspaceCreate",
+    named: "settings.organization.auditSentences.workspaceCreateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.WORKSPACE,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.workspaceUpdate",
+    named: "settings.organization.auditSentences.workspaceUpdateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.WORKSPACE,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.workspaceDelete",
+    named: "settings.organization.auditSentences.workspaceDeleteNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.CONTACT,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.contactCreate",
+    named: "settings.organization.auditSentences.contactCreateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.CONTACT,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.contactUpdate",
+    named: "settings.organization.auditSentences.contactUpdateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.CONTACT,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.contactDelete",
+    named: "settings.organization.auditSentences.contactDeleteNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.TEMPLATE,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.templateCreate",
+    named: "settings.organization.auditSentences.templateCreateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.TEMPLATE,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.templateUpdate",
+    named: "settings.organization.auditSentences.templateUpdateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.TEMPLATE,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.templateDelete",
+    named: "settings.organization.auditSentences.templateDeleteNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.TEMPLATE,
+    action: AUDIT_ACTION.EXECUTE,
+    plain: "settings.organization.auditSentences.templateExecute",
+    named: "settings.organization.auditSentences.templateExecuteNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.INVOICE,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.invoiceCreate",
+    named: "settings.organization.auditSentences.invoiceCreateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.INVOICE,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.invoiceUpdate",
+    named: "settings.organization.auditSentences.invoiceUpdateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.INVOICE,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.invoiceDelete",
+    named: "settings.organization.auditSentences.invoiceDeleteNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.ENTITY,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.entityCreate",
+    named: "settings.organization.auditSentences.entityCreateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.ENTITY,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.entityUpdate",
+    named: "settings.organization.auditSentences.entityUpdateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.ENTITY,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.entityDelete",
+    named: "settings.organization.auditSentences.entityDeleteNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.ENTITY,
+    action: AUDIT_ACTION.ACCESS,
+    plain: "settings.organization.auditSentences.entityAccess",
+    named: "settings.organization.auditSentences.entityAccessNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.ENTITY,
+    action: AUDIT_ACTION.DOWNLOAD,
+    plain: "settings.organization.auditSentences.entityDownload",
+    named: "settings.organization.auditSentences.entityDownloadNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.PLAYBOOK,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.playbookCreate",
+    named: "settings.organization.auditSentences.playbookCreateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.PLAYBOOK,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.playbookUpdate",
+    named: "settings.organization.auditSentences.playbookUpdateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.PLAYBOOK,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.playbookDelete",
+    named: "settings.organization.auditSentences.playbookDeleteNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.CLAUSE,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.clauseCreate",
+    named: "settings.organization.auditSentences.clauseCreateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.CLAUSE,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.clauseUpdate",
+    named: "settings.organization.auditSentences.clauseUpdateNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.CLAUSE,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.clauseDelete",
+    named: "settings.organization.auditSentences.clauseDeleteNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.EXPENSE,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.expenseCreate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.EXPENSE,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.expenseUpdate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.EXPENSE,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.expenseDelete",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.timeEntryCreate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.timeEntryUpdate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.timeEntryDelete",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+    action: AUDIT_ACTION.CREATE,
+    plain: "settings.organization.auditSentences.chatThreadCreate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+    action: AUDIT_ACTION.UPDATE,
+    plain: "settings.organization.auditSentences.chatThreadUpdate",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+    action: AUDIT_ACTION.DELETE,
+    plain: "settings.organization.auditSentences.chatThreadDelete",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.USER_FILE,
+    action: AUDIT_ACTION.ACCESS,
+    plain: "settings.organization.auditSentences.userFileAccess",
+    named: "settings.organization.auditSentences.userFileAccessNamed",
+  },
+  {
+    kind: AUDIT_RESOURCE_TYPE.USER_FILE,
+    action: AUDIT_ACTION.DOWNLOAD,
+    plain: "settings.organization.auditSentences.userFileDownload",
+    named: "settings.organization.auditSentences.userFileDownloadNamed",
+  },
+] as const satisfies readonly AuditSentence[];
+
+export const findAuditSentence = (action: string, kind: string) =>
+  AUDIT_SENTENCES.find(
+    (sentence) => sentence.action === action && sentence.kind === kind,
+  );
+
 export const isAuditAction = (value: string): value is AuditAction =>
   Object.hasOwn(AUDIT_ACTION_PROJECTIONS, value);
 
+/**
+ * The recorded fields that have a name in the member's language. Only these
+ * are named on a closed row; ids, slugs and the rest wait in the opened one.
+ */
+const AUDIT_FIELD_LABELS = {
+  amount: "billing.amount",
+  category: "common.category",
+  color: "contacts.fields.color",
+  currency: "common.currency",
+  date: "common.date",
+  description: "common.description",
+  dueDate: "tasks.dueDate",
+  email: "common.email",
+  language: "common.language",
+  name: "common.name",
+  notes: "common.notes",
+  priority: "tasks.priority",
+  reference: "common.reference",
+  role: "common.role",
+  status: "common.status",
+  timeZone: "settings.organization.timeZone.title",
+  title: "clauses.titleLabel",
+  version: "common.version",
+} as const satisfies Record<string, TranslationKey>;
+
+const isNamedAuditField = (
+  field: string,
+): field is keyof typeof AUDIT_FIELD_LABELS =>
+  Object.hasOwn(AUDIT_FIELD_LABELS, field);
+
+/** The translated name of a recorded field, or null when it has none. */
+export const auditFieldLabelKey = (field: string) => {
+  const key = field.replaceAll(/_(.)/gu, (_, letter: string) =>
+    letter.toLocaleUpperCase("en"),
+  );
+  return isNamedAuditField(key) ? AUDIT_FIELD_LABELS[key] : null;
+};
+
+/** A readable form of a recorded field that has no translated name. */
 export const fieldLabel = (field: string) =>
   field
     .replaceAll(/([a-z0-9])([A-Z])/gu, "$1 $2")

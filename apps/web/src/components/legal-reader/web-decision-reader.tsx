@@ -70,11 +70,7 @@ const WebDecisionReaderContent = ({
   const environmentHydrated = useHydrated();
   const hydrated = props.isHydrated ?? environmentHydrated;
   const ast = parseDocumentAst(props.decision.documentAst);
-  const blocks = visibleDecisionBlocks(
-    ast,
-    props.decision.caseNumberType,
-    props.decision.fulltext,
-  );
+  const blocks = visibleDecisionBlocks(ast, props.decision.fulltext);
   const citations = hydrated ? citationAnchors : NO_ANCHORS;
   const citationSpans = locateCitationSpans({ blocks, citations });
   const occurrences = citationOccurrencesByDecision({

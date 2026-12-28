@@ -31,6 +31,7 @@ import {
   useLayoutSyncEffect,
 } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon as ChevronDown,
   ChevronRightIcon as ChevronRight,
@@ -88,6 +89,7 @@ import {
   UnsupportedAnonymizedExportError,
 } from "@/lib/pdf/anonymized-export-errors";
 import { toSafeId } from "@/lib/safe-id";
+import { documentMaskLimitMessage } from "@/lib/workspaces/queries/document-mask";
 
 const ManualRedactionSection = lazy(async () => {
   const m =
@@ -431,7 +433,10 @@ const useAnonymizationPolicy = ({
   const organizationMatches =
     policy?.organization.matches ?? EMPTY_ANONYMIZATION_ENTRIES;
   const matchSnapshot = useAnonymizationMatches(activeFieldId);
-  const pipelineStatus = useAnonymizationPipelineStatus(activeFieldId);
+  const scanStatus = useAnonymizationPipelineStatus(activeFieldId);
+  // No scan starts without the whole policy, so its last status is not the
+  // answer once a policy read failed.
+  const pipelineStatus = policyError ? "error" : scanStatus;
   const matchesReady = policy !== null && pipelineStatus === "ready";
   const retryPolicy = (fieldId: string) => {
     detached(
@@ -459,6 +464,7 @@ const useAnonymizationPolicy = ({
     termsQueryView,
     allowlistQueryView,
     documentMaskView,
+    documentMaskLimit: documentMaskLimitMessage(documentMaskQuery.error),
     organizationMatches,
     pipelineStatus,
     matchesReady,
@@ -466,7 +472,6 @@ const useAnonymizationPolicy = ({
     allEntries,
     matchSnapshot,
     retryPolicy,
-    policyError,
   };
 };
 
@@ -649,6 +654,7 @@ export const AnonymizationFacet = ({
     termsQueryView,
     allowlistQueryView,
     documentMaskView,
+    documentMaskLimit,
     organizationMatches,
     pipelineStatus,
     matchesReady,
@@ -656,7 +662,6 @@ export const AnonymizationFacet = ({
     allEntries,
     matchSnapshot,
     retryPolicy,
-    policyError,
   } = useAnonymizationPolicy({ workspaceId, entityId, activeFieldId });
   const createAllowlistMutation = useIdempotentMutation({
     mutationFn: async (
@@ -747,6 +752,9 @@ export const AnonymizationFacet = ({
     if (downloadStatus === "running") {
       return t("common.preparing");
     }
+    if (documentMaskLimit !== undefined) {
+      return documentMaskLimit;
+    }
     return pipelineStatus === "no-text"
       ? t("inspector.anonymization.noText")
       : t("inspector.anonymization.waitForMatches");
@@ -804,6 +812,13 @@ export const AnonymizationFacet = ({
       notifyUserProblem("expected", t("browserUpdate.pdfTitle"), {
         description: `${t("browserUpdate.minimums", minimumVersions("pdf"))} ${t("browserUpdate.otherBrowser")}`,
       });
+      return;
+    }
+    const exportLimit = download.isErr()
+      ? documentMaskLimitMessage(download.error)
+      : undefined;
+    if (exportLimit !== undefined) {
+      notifyUserProblem("expected", exportLimit);
       return;
     }
     if (download.isErr()) {
@@ -924,12 +939,15 @@ export const AnonymizationFacet = ({
       {activeFieldId !== null && (
         <>
           <QueryViewFeedback view={allowlistQueryView} />
-          <QueryViewFeedback view={documentMaskView} />
+          <QueryViewFeedback
+            message={documentMaskLimit}
+            view={documentMaskView}
+          />
         </>
       )}
-      <h3 className="text-foreground text-sm font-medium">
+      <Heading level={3} variant="label">
         {t("inspector.anonymization.title")}
-      </h3>
+      </Heading>
       {activeFieldId !== null && (
         <div className="flex flex-col gap-1.5">
           <Button
@@ -971,21 +989,20 @@ export const AnonymizationFacet = ({
           <ManualRedactionSection fieldId={activeFieldId} />
         </Suspense>
       )}
-      {(pipelineStatus === "error" || policyError) &&
-        activeFieldId !== null && (
-          <Button
-            aria-label={t("common.retry")}
-            className="w-full justify-start"
-            onClick={() => {
-              retryPolicy(activeFieldId);
-            }}
-            size="sm"
-            variant="outline"
-          >
-            <RotateCcw />
-            {t("common.retry")}
-          </Button>
-        )}
+      {pipelineStatus === "error" && activeFieldId !== null && (
+        <Button
+          aria-label={t("common.retry")}
+          className="w-full justify-start"
+          onClick={() => {
+            retryPolicy(activeFieldId);
+          }}
+          size="sm"
+          variant="outline"
+        >
+          <RotateCcw />
+          {t("common.retry")}
+        </Button>
+      )}
 
       <Form action={submitTerm}>
         <div className="flex flex-col gap-2 rounded-md border p-3">
@@ -1070,6 +1087,9 @@ export const AnonymizationFacet = ({
             );
           })();
         }
+        if (documentMaskLimit !== undefined) {
+          return null;
+        }
         return (
           <AnonymizationMatchStatus
             matchCount={matchSnapshot.totalMatches}
@@ -1079,7 +1099,7 @@ export const AnonymizationFacet = ({
       })()}
 
       <div className="flex flex-col gap-1">
-        <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <div className="text-muted-foreground text-xs font-medium">
           {noOpenDocument || !matchesReady
             ? t("inspector.anonymization.workspaceTermsHeading", {
                 count: String(entries.length),
@@ -1183,11 +1203,11 @@ export const AnonymizationFacet = ({
       </div>
       {organizationMatches.length > 0 && (
         <div className="flex flex-col gap-1">
-          <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          <Heading level={4} tone="muted" variant="note">
             {t("inspector.anonymization.matchedOrganizationTermsHeading", {
               count: String(organizationMatches.length),
             })}
-          </h4>
+          </Heading>
           <ul className="flex flex-col gap-1">
             {organizationMatches.map(({ surface, label }) => (
               <li className="flex min-w-0 flex-col" key={surface}>
@@ -1204,7 +1224,7 @@ export const AnonymizationFacet = ({
       )}
       {!noOpenDocument && matchesReady && detectedGroups.length > 0 && (
         <div className="flex flex-col gap-1">
-          <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          <div className="text-muted-foreground text-xs font-medium">
             {t("inspector.anonymization.detectedHeading", {
               count: String(
                 detectedGroups.reduce((sum, [, rows]) => sum + rows.length, 0),

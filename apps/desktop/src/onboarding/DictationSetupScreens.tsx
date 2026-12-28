@@ -5,6 +5,8 @@ import { panic } from "better-result";
 import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { ChoiceCard, ChoiceGroup } from "@stll/ui/setup-choice";
+import { SetupHeading } from "@stll/ui/setup-frame";
 
 import { usesComputer } from "../mainview/DictationCleanupPlace";
 import {
@@ -36,13 +38,7 @@ import type {
   DictationSetupScreen,
 } from "./dictation-setup-steps";
 import { CleanupScene, SpeakScene, TranscriptionScene } from "./SetupScenes";
-import {
-  ChoiceCard,
-  ChoiceGroup,
-  ScreenContent,
-  ScreenHeader,
-  SwitchCard,
-} from "./SetupScreenParts";
+import { ScreenContent, SwitchCard } from "./SetupScreenParts";
 import type { DictationControls, DictationSnapshot } from "./use-dictation";
 
 const BYTES_PER_MEGABYTE = 1_000_000;
@@ -126,8 +122,8 @@ const MicrophoneScreen = ({
   return (
     <>
       <SpeakScene />
-      <ScreenHeader
-        body={t("dictationSetup.microphone.body", { shortcut })}
+      <SetupHeading
+        reason={t("dictationSetup.microphone.body", { shortcut })}
         title={t("dictationSetup.microphone.title")}
       />
       <ScreenContent>
@@ -223,8 +219,8 @@ const TranscriptionScreen = ({
   return (
     <>
       <TranscriptionScene destination={destination} />
-      <ScreenHeader
-        body={offersCloud ? t("body") : t("bodyLocal")}
+      <SetupHeading
+        reason={offersCloud ? t("body") : t("bodyLocal")}
         title={offersCloud ? t("title") : t("titleLocal")}
       />
       <ScreenContent>
@@ -298,20 +294,24 @@ const CloudChoice = ({
       />
     );
   };
-  const unavailable =
-    cloud.reason === null
-      ? undefined
+  /** What it means, unless something keeps it from being chosen: then why. */
+  const description = () => {
+    if (locked) {
+      return onboardingT("setByOrganization");
+    }
+    return cloud.reason === null
+      ? t("cloudBody")
       : destinationT(unavailableMessage(cloud.reason));
+  };
   return (
     <ChoiceCard
       checked={chosen}
-      description={t("cloudBody")}
+      description={description()}
       details={details()}
       // Chosen only once its model is known; a choice already made stays
       // chosen, so it can be read.
       disabled={locked || (cloud.offered === null && !chosen)}
       locked={locked}
-      note={locked ? onboardingT("setByOrganization") : unavailable}
       onChoose={() => {
         void controls.setDestination("cloud");
       }}
@@ -426,7 +426,7 @@ const CleanupScreen = ({ controls, snapshot }: ScreenProps) => {
   return (
     <>
       <CleanupScene cleanup={snapshot.cleanup} />
-      <ScreenHeader body={t("body")} title={t("title")} />
+      <SetupHeading reason={t("body")} title={t("title")} />
       <ScreenContent>
         <SwitchCard
           checked={snapshot.cleanup}

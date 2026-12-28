@@ -44,5 +44,6 @@
   "scripts/test-database-handle-casts.ts",
   "scripts/unbounded-scaling-assertions.ts",
   "scripts/undeclared-api-client-writes.ts",
-  "scripts/unsignalled-skip.ts"
+  "scripts/unsignalled-skip.ts",
+  "scripts/waits-inside-act.ts"
 ]

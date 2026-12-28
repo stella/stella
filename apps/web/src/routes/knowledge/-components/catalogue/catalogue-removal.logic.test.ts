@@ -61,6 +61,8 @@ const commonFields = (): Omit<CatalogueSkill, "kind"> => ({
   installedSkillId: null,
   invocation: null,
   binding: null,
+  ownSkill: null,
+  skillIcon: null,
   isLocked: false,
   isRecommendedForOrg: false,
   jurisdictions: [],

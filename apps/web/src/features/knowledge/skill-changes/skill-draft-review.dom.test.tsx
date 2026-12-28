@@ -23,6 +23,7 @@ const { useMountEffect } = await import("@stll/ui/effects");
 const { useState } = await import("react");
 const { SkillDraftReview } = await import("./skill-draft-review");
 const { toSafeId } = await import("@/lib/safe-id");
+const { createRecordedState } = await import("@/testing/recorded-state");
 
 const SKILL_ID = "019a0000-0000-7000-8000-000000000101";
 const user = {
@@ -106,11 +107,14 @@ const mount = async (shown: SkillReviewChanges) => {
     () => client.clear(),
   );
   let onPublished = 0;
-  let replace: (review: ReturnType<typeof reviewOf>) => void = () => undefined;
+  const page =
+    createRecordedState<(review: ReturnType<typeof reviewOf>) => void>(
+      "The page",
+    );
   const Page = () => {
     const [review, setReview] = useState(() => reviewOf("copy-1", shown));
     useMountEffect(() => {
-      replace = setReview;
+      page.record(setReview);
     });
     return (
       <SkillDraftReview
@@ -140,16 +144,56 @@ const mount = async (shown: SkillReviewChanges) => {
       </FormattingProvider>
     </IntlProvider>,
   );
+  const setReview = await page.read((replace) => replace);
   return {
     publish: await screen.findByRole("button", {
       name: agentSkills.publishing.publish,
     }),
     published,
     replace: async (review: ReturnType<typeof reviewOf>) =>
-      await act(async () => replace(review)),
+      await act(async () => setReview(review)),
     timesPublished: () => onPublished,
   };
 };
+
+test("the summary distinguishes a deleted file from a move with the same name", async () => {
+  const removed = toSafeId<"agentSkillResource">(
+    "019a0000-0000-7000-8000-000000000102",
+  );
+  const moved = toSafeId<"agentSkillResource">(
+    "019a0000-0000-7000-8000-000000000103",
+  );
+  const file = { changedLines: null, chars: 5, isText: true, version: "1" };
+  const side = { mediaType: null, sizeBytes: 5 };
+  await mount({
+    ...changes,
+    files: [
+      {
+        ...file,
+        id: removed,
+        change: "deleted",
+        path: "references/terms.md",
+        publishedPath: null,
+        before: { ...side, resourceId: removed },
+        after: null,
+      },
+      {
+        ...file,
+        id: moved,
+        change: "renamed",
+        path: "templates/terms.md",
+        publishedPath: "templates/old.md",
+        before: { ...side, resourceId: moved },
+        after: { ...side, resourceId: moved },
+      },
+    ],
+  });
+  const deletion = screen.getByText("references/terms.md").closest("li");
+  const rename = screen.getByText("templates/terms.md").closest("li");
+  expect(deletion?.textContent).toContain(messages.folio.deleted);
+  expect(rename?.textContent).toContain(agentSkills.publishing.fileRenamed);
+  expect(rename?.textContent).toContain("templates/old.md");
+});
 
 test("a conflict is decided on the page, which also names whose changes go out", async () => {
   const { publish, published, timesPublished } = await mount({

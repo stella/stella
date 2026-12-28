@@ -22,6 +22,7 @@ import {
   type SharepointSyncConflictDecision,
 } from "@stll/api-contract/sharepoint";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { pushEach } from "@stll/collections";
 import { createTestState } from "@stll/test-state";
 
 import {
@@ -41,7 +42,7 @@ import listSharepointConflicts from "@/api/handlers/sharepoint/conflicts/list";
 import resolveSharepointConflict from "@/api/handlers/sharepoint/conflicts/resolve";
 import pushSharepointLink from "@/api/handlers/sharepoint/links/push";
 import { HttpStatusResponse } from "@/api/http/status";
-import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -51,6 +52,7 @@ import {
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -58,9 +60,14 @@ import {
 import {
   connectSharepointMember,
   currentDocumentFile,
+  currentVersionIdOf,
   importSharepointDocument,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import {
+  finishSharepointWrite,
+  holdSharepointWriteHandoff,
+  type WriteRunAuditEvent,
+} from "@/api/tests/helpers/sharepoint-write-run";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -86,7 +93,7 @@ const TAGS = {
 const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
 
 let graph: FakeGraph;
-let events: AuditEvent[];
+let events: WriteRunAuditEvent[];
 const documents: SafeId<"entity">[] = [];
 
 const recordAuditEvent: AuditRecorder = async (_tx, event) => {
@@ -94,8 +101,24 @@ const recordAuditEvent: AuditRecorder = async (_tx, event) => {
   await Promise.resolve();
 };
 
+const heldHandoff = holdSharepointWriteHandoff();
+
+/** Ends a started write as member A1's worker does. */
+const finish = async (started: Parameters<typeof finishSharepointWrite>[0]) =>
+  await finishSharepointWrite(started, {
+    owner: {
+      testDb,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+    },
+    onAudit: (recorded) => {
+      pushEach(events, recorded);
+    },
+  });
+
 const operations = () =>
-  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+  events.map(({ metadata }) => metadata?.operation).filter(Boolean);
 
 testState.beforeAll(async () => {
   fixture = await getRlsFixture();
@@ -184,16 +207,19 @@ const seedUnpushedDocument = async (): Promise<SafeId<"entity">> => {
 };
 
 const push = async (entityId: SafeId<"entity">) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     graph.fetch,
     async () =>
-      await pushSharepointLink.handler(
-        createTestHandlerContext<
-          Parameters<typeof pushSharepointLink.handler>[0]
-        >({
-          ...handlerContext(memberA1()),
-          params: { workspaceId: ids.wsA1, entityId },
-        }),
+      await finish(
+        await pushSharepointLink.handler(
+          createTestHandlerContext<
+            Parameters<typeof pushSharepointLink.handler>[0]
+          >({
+            ...handlerContext(memberA1()),
+            params: { workspaceId: ids.wsA1, entityId },
+            body: { versionId: await currentVersionIdOf(fixture, entityId) },
+          }),
+        ),
       ),
   );
 
@@ -316,6 +342,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+  heldHandoff.mockRestore();
   await testDb
     .delete(sharepointFileLinks)
     .where(eq(sharepointFileLinks.organizationId, ids.orgA));
@@ -446,7 +473,7 @@ describe("deciding a SharePoint sync conflict", () => {
     expect(
       events.find(
         ({ metadata }) =>
-          metadata?.["operation"] === "sharepoint_sync_conflict_resolved",
+          metadata?.operation === "sharepoint_sync_conflict_resolved",
       )?.metadata,
     ).toMatchObject({ resolution: "kept_both", keptEntityId: kept.entityId });
   });

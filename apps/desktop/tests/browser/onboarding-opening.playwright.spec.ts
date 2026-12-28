@@ -28,6 +28,22 @@ test.afterEach(async ({ page }) => {
   expect(await unexpectedNativeCalls(page)).toEqual([]);
 });
 
+test("no part of a step shows before the opening covers it", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    new MutationObserver((_changes, observer) => {
+      if (document.querySelector("[data-opening]")) {
+        observer.disconnect();
+      } else if (document.querySelector("[data-slot=setup-stage]")) {
+        document.documentElement.dataset["uncovered"] = "";
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await openHeldOpening(page, { ...WINDOW, language: "en" });
+  await expect(page.locator("html[data-uncovered]")).toHaveCount(0);
+});
+
 for (const motion of ["reduce", "no-preference"] as const) {
   test(`setup opens by itself and asks for nothing (motion: ${motion})`, async ({
     page,

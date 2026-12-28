@@ -5,10 +5,15 @@ import * as v from "valibot";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import {
+  API_VALIDATION_ERROR_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   ORGANIZATION_LEAVE_REFUSAL_CODE,
 } from "@stll/api-contract/error";
 import { MATTER_STEWARD_HANDOVER_REQUIRED_CODE } from "@stll/api-contract/matter-visibility";
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+} from "@stll/api-contract/page-member";
 
 import { member, session } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
@@ -88,15 +93,19 @@ const join = async (
   return added.id;
 };
 
-const leave = async (browser: HumanBrowser, body: Record<string, string>) =>
+const leave = async (
+  browser: HumanBrowser,
+  { shown, body }: { shown?: string; body?: Record<string, string> },
+) =>
   await server.fetch(
     new Request("http://localhost/organizations/leave", {
       method: "POST",
       headers: {
-        "content-type": "application/json",
         cookie: browser.cookieHeader(),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+        ...(shown === undefined ? {} : { [PAGE_ORGANIZATION_HEADER]: shown }),
       },
-      body: JSON.stringify(body),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }),
   );
 
@@ -218,10 +227,13 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
       });
 
       const response = await leave(leaver, {
-        expectedOrganizationId: organizationId,
+        shown: organizationId,
         // A named person is never read from the request.
-        userId: colleague.userId,
-        memberId: colleagueMemberId,
+        body: {
+          expectedOrganizationId: organizationId,
+          userId: colleague.userId,
+          memberId: colleagueMemberId,
+        },
       });
       expect(response.status, await response.clone().text()).toBe(200);
 
@@ -265,7 +277,7 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
       // Cached cookies from before the departure open nothing.
       for (const browser of [leaver, secondDevice]) {
         const refused = await leave(browser, {
-          expectedOrganizationId: organizationId,
+          shown: organizationId,
         });
         expect(refused.status).toBe(401);
       }
@@ -295,7 +307,7 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
       visibility: "all_members",
     });
     const response = await leave(owner, {
-      expectedOrganizationId: organizationId,
+      shown: organizationId,
     });
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({
@@ -340,7 +352,7 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
     });
 
     const response = await leave(leaver, {
-      expectedOrganizationId: organizationId,
+      shown: organizationId,
     });
 
     expect(response.status).toBe(400);
@@ -387,7 +399,7 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
       ]);
       // The first departure is uncommitted, so this one still counts two owners.
       secondDeparture = leave(second, {
-        expectedOrganizationId: organizationId,
+        shown: organizationId,
       }).finally(() => {
         progress.answered = true;
       });
@@ -429,7 +441,7 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
       [first, second].map(async (browser) => ({
         browser,
         response: await leave(browser, {
-          expectedOrganizationId: organizationId,
+          shown: organizationId,
         }),
       })),
     );
@@ -454,7 +466,7 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
       visibility: "assigned_only",
     });
     const refused = await leave(leaver, {
-      expectedOrganizationId: organizationId,
+      shown: organizationId,
     });
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({
@@ -466,13 +478,11 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
     await rootDb
       .insert(workspaceMembers)
       .values({ workspaceId, userId: owner.userId });
-    expect(
-      (await leave(leaver, { expectedOrganizationId: organizationId })).status,
-    ).toBe(200);
+    expect((await leave(leaver, { shown: organizationId })).status).toBe(200);
     expect(await membersOf(organizationId)).toEqual([owner.userId]);
   });
 
-  test("a confirmation for another organization ends no membership", async () => {
+  test("a page that shows another organization ends no membership", async () => {
     const owner = await signIn("owner");
     const leaver = await signIn("leaver");
     const shown = await createOrganization(owner);
@@ -481,12 +491,36 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
     await join(leaver, { owner, organizationId: shown, role: "member" });
     await owner.setActiveOrganization(active);
     await join(leaver, { owner, organizationId: active, role: "member" });
-    const response = await leave(leaver, { expectedOrganizationId: shown });
-    expect(response.status).toBe(409);
+    const response = await leave(leaver, { shown });
+    expect(response.status).toBe(412);
     expect(await response.json()).toMatchObject({
+      code: PAGE_MEMBER_CHANGED_CODE,
+    });
+    // A page from before the header confirms the organization in the body.
+    const former = await leave(leaver, {
+      body: { expectedOrganizationId: shown },
+    });
+    expect(former.status).toBe(409);
+    expect(await former.json()).toMatchObject({
       code: ORGANIZATION_LEAVE_REFUSAL_CODE.organizationChanged,
     });
+    // Neither names the organization, or the body does not say which one.
+    for (const body of [undefined, {}, { expectedOrganizationId: "" }]) {
+      const unnamed = await leave(leaver, body === undefined ? {} : { body });
+      expect(unnamed.status).toBe(422);
+      expect(await unnamed.json()).toMatchObject({
+        code: API_VALIDATION_ERROR_CODE,
+      });
+    }
+    // A page names the organization by header and sends no body; an empty one
+    // names nothing.
+    const empty = await leave(leaver, { shown: active, body: {} });
+    expect(empty.status).toBe(422);
     expect(await membersOf(shown)).toContain(leaver.userId);
     expect(await membersOf(active)).toContain(leaver.userId);
+
+    expect((await leave(leaver, { shown: active })).status).toBe(200);
+    expect(await membersOf(active)).not.toContain(leaver.userId);
+    expect(await membersOf(shown)).toContain(leaver.userId);
   });
 });

@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { StellaAppIcon } from "../shared/StellaAppIcon";
@@ -100,9 +101,9 @@ export const ConnectStep = ({ onBack, onContinue, snapshot }: StepProps) => {
   return (
     <>
       <ConnectScene connection={connection} />
-      <h1 className="text-3xl font-light tracking-tight">
+      <Heading level={1} variant="display">
         {t("connectTitle")}
-      </h1>
+      </Heading>
       <p className="text-muted-foreground mt-2 max-w-md text-sm leading-relaxed">
         {t("connectWhy")}
       </p>

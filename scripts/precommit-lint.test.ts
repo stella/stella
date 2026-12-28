@@ -2,6 +2,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
 
 import {
   lintCommand,
@@ -9,8 +10,7 @@ import {
   runPrecommitLint,
 } from "./precommit-lint";
 
-// Every test runs oxlint; the control runs it once per listed rule, which
-// passes the 5 s default on a busy CI runner.
+// Every test runs oxlint, which can pass the 5 s default on a busy CI runner.
 setDefaultTimeout(60_000);
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -64,6 +64,10 @@ const RECEIVER_FIXTURES: Record<
     'export const hasValue = (value: unknown): boolean => typeof value === "undefined";',
   ].join("\n"),
 };
+
+const LintReportSchema = v.object({
+  diagnostics: v.array(v.object({ code: v.string(), filename: v.string() })),
+});
 
 const fixturePath = (name: string) =>
   path.join(DIRECTORY, `${name.replaceAll("/", "__")}.ts`);
@@ -159,32 +163,42 @@ describe("pre-commit lint", () => {
     }
   });
 
-  // Measured p95: 12.6 s; this must spawn oxlint separately for every listed rule.
-  test("each excluded rule diagnoses its own fixture in isolation", () => {
-    for (const [rule, body] of Object.entries(RECEIVER_FIXTURES)) {
-      const file = writeFixture(`control-${rule}`, body);
-      const control = Bun.spawnSync(
-        [
-          "bun",
-          "lint",
-          "--no-script",
-          "--flavor=oxlint",
-          "-c",
-          "oxlint.config.ts",
-          "--format",
-          "json",
-          "-A",
-          "all",
-          "-D",
-          rule,
-          file,
-        ],
-        { cwd: ROOT },
+  test("each excluded rule diagnoses its own fixture without the repository's other rules", () => {
+    const fixtures = Object.entries(RECEIVER_FIXTURES).map(([rule, body]) => ({
+      rule,
+      file: writeFixture(`control-${rule}`, body),
+    }));
+    const control = Bun.spawnSync(
+      [
+        "bun",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
+        "-c",
+        "oxlint.config.ts",
+        "--format",
+        "json",
+        "-A",
+        "all",
+        ...fixtures.flatMap(({ rule }) => ["-D", rule]),
+        ...fixtures.map(({ file }) => file),
+      ],
+      { cwd: ROOT },
+    );
+    expect(control.exitCode, control.stderr.toString()).toBe(1);
+    const { diagnostics } = v.parse(
+      LintReportSchema,
+      JSON.parse(control.stdout.toString()),
+    );
+    const found = diagnostics.map(
+      ({ code, filename }) => `${code} in ${path.basename(filename)}`,
+    );
+    for (const { rule, file } of fixtures) {
+      expect(found).toContain(
+        `${rule.replace("/", "(")}) in ${path.basename(file)}`,
       );
-      expect(control.exitCode, `${rule}: ${control.stderr.toString()}`).toBe(1);
-      expect(control.stdout.toString()).toContain(`${rule.replace("/", "(")})`);
     }
-  }, 30_000);
+  });
 
   test("the hook command turns off every listed rule and still fixes", () => {
     const command = lintCommand(["a.ts"]);

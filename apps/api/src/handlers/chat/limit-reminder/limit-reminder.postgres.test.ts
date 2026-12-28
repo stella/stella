@@ -7,6 +7,8 @@ import {
   type ChatLimitResetAction,
 } from "@stll/api-contract/chat-limit-reminder";
 import { CHAT_QUEUE_HOLD_REASON } from "@stll/api-contract/chat-queue";
+import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import { compareCodeUnit } from "@stll/collation";
 import { createTestClock } from "@stll/test-kit";
@@ -22,6 +24,7 @@ import {
   notifications,
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
+  organizationSettings,
   PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
 } from "@/api/db/schema";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
@@ -41,6 +44,7 @@ import {
   readDueChatLimitResumesOnTx,
 } from "@/api/lib/db/chat-limit-reminder-system";
 import { takeChatLimitResumeOnTx } from "@/api/lib/db/chat-limit-resume";
+import type { MemberRunner } from "@/api/lib/desktop-runner/store";
 import { takeDueChatLimitReminders } from "@/api/lib/scheduler/tasks/chat-limit-reminders";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -64,6 +68,18 @@ type Owner = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
 };
+
+const CODEX: ChatLocalRunTarget = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5.5",
+  approvals: "ask",
+  reasoningEffort: null,
+};
+
+type ResentTurn = Parameters<
+  Parameters<typeof resumeChatAfterLimit>[0]["dependencies"]["send"]
+>[0];
 
 type SeededTurn = {
   status: "completed" | "failed";
@@ -535,6 +551,7 @@ const suite = (
         dependencies: {
           discard: discardChatLimitResume,
           now: () => now,
+          readMemberRunners: async () => Result.ok([]),
           routeLocalRun: async ({ target }) => {
             routed.push(target);
             return Result.ok({ type: "no_computer" });
@@ -572,7 +589,10 @@ const suite = (
 
   describe("a resend refused after the reset", () => {
     /** A member's chat on their computer, asking to continue after its limit. */
-    const seedLocalResume = async () => {
+    const seedLocalResume = async (
+      runsOn: ChatLocalRunTarget = CODEX,
+      ranAt: DesktopRunnerApprovalMode | null = runsOn.approvals,
+    ) => {
       const owner = await seedOwner();
       const accepted = await recordAccountProfessionalUse({
         userId: owner.userId,
@@ -584,16 +604,12 @@ const suite = (
       ]);
       await database
         .update(chatThreads)
-        .set({
-          chatLocalRunTarget: {
-            kind: "local",
-            harness: "codex",
-            model: "gpt-5.5",
-            approvals: "ask",
-            reasoningEffort: null,
-          },
-        })
+        .set({ chatLocalRunTarget: runsOn })
         .where(eq(chatThreads.id, chat.threadId));
+      await database
+        .update(chatTurns)
+        .set({ placedApprovals: ranAt })
+        .where(eq(chatTurns.id, chat.firstTurnId));
       await remind(
         owner,
         chat.threadId,
@@ -644,16 +660,21 @@ const suite = (
     const resumeRefused = async (
       owner: Owner,
       chat: { threadId: SafeId<"chatThread">; firstTurnId: SafeId<"chatTurn"> },
-      send: () => Promise<void>,
-    ) =>
-      await resumeChatAfterLimit({
+      send: (turn: ResentTurn) => Promise<void>,
+      runners: readonly MemberRunner[] = [],
+    ) => {
+      const routed: unknown[] = [];
+      const outcome = await resumeChatAfterLimit({
         dependencies: {
           discard: discardChatLimitResume,
           now: () => now,
-          routeLocalRun: async () =>
-            Result.ok({ type: "harness_unavailable", report: null }),
-          send: async () => {
-            await send();
+          readMemberRunners: async () => Result.ok(runners),
+          routeLocalRun: async ({ target }) => {
+            routed.push(target);
+            return Result.ok({ type: "harness_not_reported" });
+          },
+          send: async (turn) => {
+            await send(turn);
             return status(503, {
               code: "service_unavailable",
               message: "Action admission is unavailable",
@@ -668,11 +689,112 @@ const suite = (
           userId: owner.userId,
         },
       });
+      return { outcome, routed };
+    };
+
+    test("was sent to the thread's computer, naming no target the member did not pick", async () => {
+      const { chat, owner } = await seedLocalResume();
+      const sent: unknown[] = [];
+
+      await resumeRefused(owner, chat, async ({ body, session }) => {
+        sent.push({
+          named: body.forwardedProps.runTarget,
+          placed: session.serverStartedTurn?.placement.runTarget,
+        });
+        await Promise.resolve();
+      });
+
+      expect(sent).toEqual([{ named: undefined, placed: CODEX }]);
+    });
+
+    test.each(["ask", null] as const)(
+      "runs at Ask in a chat raised since its turn ran at %p",
+      async (ranAt) => {
+        const { chat, owner } = await seedLocalResume(
+          { ...CODEX, approvals: "full_auto" },
+          ranAt,
+        );
+        const placed: unknown[] = [];
+
+        const { routed } = await resumeRefused(
+          owner,
+          chat,
+          async ({ session }) => {
+            placed.push(session.serverStartedTurn?.placement.runTarget);
+            await Promise.resolve();
+          },
+        );
+
+        expect(placed).toEqual([CODEX]);
+        expect(routed).toEqual(placed);
+      },
+    );
+
+    test("runs at a level the agent still offers", async () => {
+      const { chat, owner } = await seedLocalResume(
+        { ...CODEX, approvals: "full_auto" },
+        "auto",
+      );
+
+      const { routed } = await resumeRefused(owner, chat, async () => {}, [
+        {
+          desktopId: Bun.randomUUIDv7(),
+          appVersion: "1.0.0",
+          connected: true,
+          lastSeenAt: now,
+          harnesses: [
+            {
+              id: "codex",
+              state: "ready",
+              version: "0.166.0",
+              models: [
+                { id: CODEX.model, label: "GPT-5.5", reasoningEfforts: [] },
+              ],
+              approvalModes: ["ask", "full_auto"],
+              capabilities: [],
+            },
+          ],
+          linkedFolders: [],
+          approvedFolderIds: [],
+        },
+      ]);
+
+      expect(routed).toEqual([CODEX]);
+    });
+
+    test("runs at the most the organization allows by then", async () => {
+      const { chat, owner } = await seedLocalResume({
+        ...CODEX,
+        approvals: "full_auto",
+      });
+      await database.insert(organizationSettings).values({
+        id: createSafeId<"organizationSettings">(),
+        organizationId: owner.organizationId,
+        localRunMaxApprovalMode: "full_auto",
+      });
+      const placed: unknown[] = [];
+      const resume = async () =>
+        await resumeRefused(owner, chat, async ({ session }) => {
+          placed.push(session.serverStartedTurn?.placement.runTarget);
+          await Promise.resolve();
+        });
+      const allowed = await resume();
+
+      await database
+        .update(organizationSettings)
+        .set({ localRunMaxApprovalMode: "ask" })
+        .where(eq(organizationSettings.organizationId, owner.organizationId));
+      const lowered = await resume();
+
+      expect(placed).toEqual([{ ...CODEX, approvals: "full_auto" }, CODEX]);
+      // The computer is asked for the level the turn then runs at.
+      expect([...allowed.routed, ...lowered.routed]).toEqual(placed);
+    });
 
     test("before its acceptance, a refusal that may pass keeps the request for the next sweep", async () => {
       const { chat, owner } = await seedLocalResume();
 
-      const outcome = await resumeRefused(owner, chat, async () => {});
+      const { outcome } = await resumeRefused(owner, chat, async () => {});
 
       expect(outcome).toEqual({ type: "retry-later" });
       expect(await remindersOf([chat.threadId])).toEqual([
@@ -687,7 +809,7 @@ const suite = (
     test("after its acceptance took the request, the member is told once", async () => {
       const { chat, owner } = await seedLocalResume();
 
-      const outcome = await resumeRefused(
+      const { outcome } = await resumeRefused(
         owner,
         chat,
         async () => await acceptRefusedTurn(owner, chat),

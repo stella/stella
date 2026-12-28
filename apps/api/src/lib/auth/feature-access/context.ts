@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, type Column, eq, isNull, sql } from "drizzle-orm";
 
 import { member, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -20,6 +20,23 @@ import {
   featureAccessReadPlan,
 } from "@/api/lib/feature-access/snapshot";
 import { typedPgArray } from "@/api/lib/search/sql";
+
+type EnrolledFeatureIdsOptions = {
+  organizationId: Column;
+  userId: Column;
+  featureIds: readonly string[];
+};
+
+/** Which of `featureIds` the account a query reads turned on for itself. */
+export const enrolledFeatureIdsOf = ({
+  organizationId,
+  userId,
+  featureIds,
+}: EnrolledFeatureIdsOptions) => sql<
+  string[]
+>`coalesce((select array_agg(${featureEnrolments.featureId}) from ${featureEnrolments}
+        where ${featureEnrolments.organizationId} = ${organizationId} and ${featureEnrolments.userId} = ${userId}
+          and ${featureEnrolments.featureId} = ANY(${typedPgArray(featureIds, "text")})), '{}')`;
 
 type ResolveFeatureAccessSnapshotOptions = {
   tx: Pick<Transaction, "select">;
@@ -44,11 +61,11 @@ export const resolveFeatureAccessSnapshot = async ({
   const enrolledFeatureIds =
     enrolmentFeatureIds.length === 0
       ? sql<string[]>`'{}'::text[]`
-      : sql<
-          string[]
-        >`coalesce((select array_agg(${featureEnrolments.featureId}) from ${featureEnrolments}
-        where ${featureEnrolments.organizationId} = ${member.organizationId} and ${featureEnrolments.userId} = ${member.userId}
-          and ${featureEnrolments.featureId} = ANY(${typedPgArray(enrolmentFeatureIds, "text")})), '{}')`;
+      : enrolledFeatureIdsOf({
+          organizationId: member.organizationId,
+          userId: member.userId,
+          featureIds: enrolmentFeatureIds,
+        });
   const identity =
     userId === null || candidates.length === 0
       ? undefined

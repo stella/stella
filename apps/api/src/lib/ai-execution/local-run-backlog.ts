@@ -17,8 +17,6 @@ export const NOT_YET_OWNED_KINDS = [
   "case-law.research-answers",
   "cells.translate",
   "chat.background",
-  "chat.send",
-  "contacts.extract-power-of-attorney",
   "dictation.cleanup",
   "document-reviews.background",
   "document-reviews.parties",
@@ -30,9 +28,6 @@ export const NOT_YET_OWNED_KINDS = [
   "documents.scan-deadlines",
   "documents.suggest-name",
   "editor.autocomplete",
-  "entities.suggest-placements",
-  "flow.background",
-  "flow.start",
   "list-fact-extraction.background",
   "list-fact-extraction.start",
   "list-verification.background",
@@ -40,14 +35,26 @@ export const NOT_YET_OWNED_KINDS = [
   "list-verification.start",
   "playbooks.derive-ask",
   "properties.preview",
-  "report-export.background",
-  "report-export.start",
   "skill-blind-tests.background",
   "skill-blind-tests.start",
-  "templates.fill",
-  "templates.prefill",
   "workflow.background",
   "workflow.start",
+] as const;
+
+/**
+ * Kinds that already run on the member's computer without going through the
+ * owner under their own name, each with the file that hands the work over and
+ * the call it does that with (`owned-kinds.test.ts` reads both there). The
+ * ratchet counts them with the backlog: a move here lowers nothing, and no
+ * other kind may join.
+ */
+export const OWN_PATH_KINDS = [
+  {
+    // The turn runs there as a chat run, with its tools and its session.
+    kind: "chat.send",
+    file: "handlers/chat/local-run-chunks.ts",
+    call: "control.startRun",
+  },
 ] as const;
 
 /** Typed decisions asked without the owner's completion, by decision id. */
@@ -55,6 +62,7 @@ const CLOUD_ONLY_DECISIONS = [
   "case-law.citation-check",
   "case-law.research-answers",
   "lists.verification.verdict",
+  // Only in a chat turn, and where the decision model alone may answer.
   "template.condition",
   "workflow.table-batch",
 ] as const;
@@ -108,7 +116,6 @@ export const HAND_WRITTEN_CHAT_TOOLS = {
   read_changes: CLOUD_ONLY_CHAT_TOOL,
   read_comments: CLOUD_ONLY_CHAT_TOOL,
   read_document: CLOUD_ONLY_CHAT_TOOL,
-  read_library_section: CLOUD_ONLY_CHAT_TOOL,
   read_section: CLOUD_ONLY_CHAT_TOOL,
   read_site_notes: CLOUD_ONLY_CHAT_TOOL,
   read_story: CLOUD_ONLY_CHAT_TOOL,
@@ -122,13 +129,12 @@ export const HAND_WRITTEN_CHAT_TOOLS = {
   "search-all-past-chats": CLOUD_ONLY_CHAT_TOOL,
   "search-chat-history": CLOUD_ONLY_CHAT_TOOL,
   "search-past-chats": CLOUD_ONLY_CHAT_TOOL,
-  search_library: CLOUD_ONLY_CHAT_TOOL,
   show_app: CLOUD_ONLY_CHAT_TOOL,
   show_in_document: CLOUD_ONLY_CHAT_TOOL,
   show_visual: CLOUD_ONLY_CHAT_TOOL,
   skill_build: CLOUD_ONLY_CHAT_TOOL,
   spawn_subagents: "subagents",
-  suggest_changes: CLOUD_ONLY_CHAT_TOOL,
+  suggest_changes: "suggest_changes",
   suggest_template_fields: CLOUD_ONLY_CHAT_TOOL,
   "update-current-skill-body": CLOUD_ONLY_CHAT_TOOL,
   "update-current-skill-resource": CLOUD_ONLY_CHAT_TOOL,

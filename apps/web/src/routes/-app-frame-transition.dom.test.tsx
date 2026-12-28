@@ -15,7 +15,7 @@ const testing = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, hashKey, useQuery, useQueryClient } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
-const { rootKeys, sessionOptions } = await import("@/lib/auth-queries");
+const { rootKeys, sessionOptions } = await import("@/lib/auth-query-options");
 const { useMountEffect } = await import("@stll/ui/effects");
 const { memberKnowledgeKeys } = await import("@/lib/knowledge/knowledge-cache");
 const { installSessionCacheGuard, settleAuthTransition } =
@@ -152,14 +152,15 @@ test("frame replacement completes cleanup after a delayed route update", async (
       queryClient.setQueryData(rootKeys.session, session("frame-two"));
       await settleAuthTransition(queryClient);
     });
-    // The mounted observer still uses the matched route's first context.
+    // The frame leaves with its session, before the route has another member,
+    // and reads nothing more.
     await testing.waitFor(() => {
-      expect(queryClient.getQueryState(frameKey("frame-one"))?.data).toEqual(
-        session("frame-two"),
-      );
+      expect(view.queryByTestId("frame-frame-one") === null).toBe(true);
     });
-    expect(view.queryByTestId("frame-frame-one")).not.toBeNull();
-    expect(removalsAfterHiding).toContain(false);
+    expect(removalsAfterHiding).toEqual([false]);
+    expect(queryClient.getQueryState(frameKey("frame-one"))).toBeUndefined();
+    // An answer that arrives late for it goes before the next frame shows.
+    queryClient.setQueryData(frameKey("frame-one"), session("frame-one"));
 
     routeMember = member("frame-two");
     delayContext = true;
@@ -168,14 +169,25 @@ test("frame replacement completes cleanup after a delayed route update", async (
       invalidation.pending = appRouter.invalidate();
     });
     await contextStarted.promise;
-    expect(view.queryByTestId("frame-frame-one")).not.toBeNull();
+    await testing.waitFor(() =>
+      expect(observations).toEqual([
+        "mounted:frame-one",
+        "unmounted:frame-one",
+      ]),
+    );
     await testing.act(async () => {
       contextReleased.resolve(undefined);
       await invalidation.pending;
     });
     await testing.waitFor(() => view.getByTestId("frame-frame-two"));
-    expect(observations).toContain("unmounted:frame-one");
-    expect(removalsAfterHiding).toContain(true);
+    await testing.waitFor(() =>
+      expect(observations).toEqual([
+        "mounted:frame-one",
+        "unmounted:frame-one",
+        "mounted:frame-two",
+      ]),
+    );
+    expect(removalsAfterHiding).toEqual([false, true]);
     expect(queryClient.getQueryState(frameKey("frame-one"))).toBeUndefined();
   } finally {
     contextReleased.resolve(undefined);
@@ -184,4 +196,29 @@ test("frame replacement completes cleanup after a delayed route update", async (
     view.unmount();
     queryClient.clear();
   }
+});
+
+test("knowledge open to everyone is not sure to keep the member's frame", async () => {
+  const { leavesAppFrame } = await import("@/routes/-route-pending-view");
+  const rootRoute = router.createRootRoute();
+  const matters = router.createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/matters",
+    staticData: { appFrame: APP_FRAME_SCOPE.member },
+  });
+  const knowledge = router.createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/knowledge",
+    staticData: { appFrame: APP_FRAME_SCOPE.knowledge },
+  });
+  const { routesById } = router.createRouter({
+    routeTree: rootRoute.addChildren([matters, knowledge]),
+  });
+  const leaves = (current: string, next: string) =>
+    leavesAppFrame(routesById, {
+      current: { pathname: current, routeId: current },
+      next: { pathname: next, routeId: next },
+    });
+  expect(leaves("/matters", "/knowledge")).toBe(true);
+  expect(leaves("/knowledge", "/matters")).toBe(false);
 });

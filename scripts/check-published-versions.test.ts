@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { compareCodeUnit } from "../packages/collation/src/collation";
+import { runBoundedChild } from "./bounded-child";
 import {
   checkRegistry,
   classifyPackage,
@@ -16,6 +17,7 @@ import {
 } from "./check-npm-publish-lag";
 import { checkPublishedVersions } from "./check-published-versions";
 import type { GitRunner } from "./promoted-cli-target";
+import { selectPublishPackages } from "./publish-package-selection";
 import { ALL_PACKAGE_ORDER } from "./publish-packages";
 
 const NOW = 2_000_000_000;
@@ -376,7 +378,9 @@ const run = async ({
       bumpedAt,
       now: NOW,
       registry: server.url.toString(),
-      timeoutMs: 50,
+      // Only a held answer meets the limit: a real answer on a busy machine
+      // can take longer than 50 ms.
+      timeoutMs: delay ? 50 : 2000,
     });
     expect(requests).toEqual(["/%40stll%2Ffixture/latest"]);
     expect(JSON.stringify(result)).not.toContain(SENTINEL);
@@ -391,20 +395,28 @@ const run = async ({
 
 describe("published registry versions", () => {
   test("checks the same complete package set the publisher selects", async () => {
-    const selection = await Bun.file(
-      new URL("publish-package-selection.ts", import.meta.url),
-    ).text();
-    expect(selection).toMatch(
-      /import\s*\{[^}]*ALL_PACKAGE_ORDER[^}]*\}\s*from "\.\/publish-packages"/u,
-    );
-    const checker = await Bun.file(
-      new URL("check-published-versions.ts", import.meta.url),
-    ).text();
-    expect(checker).toMatch(
-      /import\s*\{[^}]*ALL_PACKAGE_ORDER[^}]*\}\s*from "\.\/publish-packages"/u,
-    );
-    expect(selection).toMatch(
-      /if \(manualPackage === "all"\)\s*\{\s*return ALL_PACKAGE_ORDER;\s*\}/u,
+    const manifests: string[] = [];
+    await checkPublishedVersions({
+      ref: "main",
+      registry: "https://registry.invalid",
+      timeoutMs: 50,
+      now: NOW,
+      gitRunner: (args) => {
+        manifests.push(args.join(" "));
+        return { exitCode: 1, stdout: "", stderr: "" };
+      },
+      promotionFetch: async () => Response.json([]),
+      registryFetch: async () => Response.json({}),
+      log: () => undefined,
+    });
+    expect(manifests.toSorted(compareCodeUnit)).toEqual(
+      selectPublishPackages({
+        eventName: "workflow_dispatch",
+        manualPackage: "all",
+        changedPaths: [],
+      })
+        .map((directory) => `show main:packages/${directory}/package.json`)
+        .toSorted(compareCodeUnit),
     );
     const workflow = await Bun.file(
       new URL("../.github/workflows/publish-npm.yml", import.meta.url),
@@ -1022,27 +1034,19 @@ const runLagCli = async ({
     );
     await chmod(fakeGit, 0o755);
     await chmod(fakeNpm, 0o755);
-    const child = Bun.spawn(
-      [
+    const { stdout, stderr, exitCode } = await runBoundedChild({
+      description: "the publish lag check to finish",
+      command: [
         process.execPath,
         fileURLToPath(new URL("check-npm-publish-lag.ts", import.meta.url)),
         ...args,
       ],
-      {
-        env: {
-          ...process.env,
-          PATH: `${directory}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
+      env: {
+        ...process.env,
+        PATH: `${directory}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
       },
-    );
-    const [stdout, stderr, exit] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    return { stdout, stderr, exit };
+    });
+    return { stdout, stderr, exit: exitCode };
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

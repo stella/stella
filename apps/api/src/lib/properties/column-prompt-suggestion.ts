@@ -4,6 +4,7 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import type { AiExtractablePropertyContent } from "@/api/db/schema-validators";
 import { resolveCaching } from "@/api/lib/ai-config";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -17,6 +18,7 @@ import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 /**
  * Drafting a column's prompt with the model, for either set of columns that
@@ -325,6 +327,7 @@ type SuggestColumnPromptOptions = {
   admission: ModelDispatchAdmission;
   userId: SafeId<"user">;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   safeDb: SafeDb;
@@ -341,6 +344,7 @@ export const suggestColumnPrompt = async ({
   context,
   draft,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   organizationId,
   admission,
@@ -368,7 +372,7 @@ export const suggestColumnPrompt = async ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId: scope.workspaceId,
+      workspaceId: scope.workspaceId ?? noMatter("unscoped_request"),
     },
     feature: scope.feature,
     modelTask: "short-text",
@@ -391,6 +395,8 @@ export const suggestColumnPrompt = async ({
           task: "short-text",
           serviceTier: "standard",
           orgAIConfig,
+          orgAIConfigStatus,
+          storedChat: null,
           managedAIResidency,
           organizationId,
           userId,

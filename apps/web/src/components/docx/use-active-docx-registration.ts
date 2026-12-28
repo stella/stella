@@ -13,7 +13,7 @@ type UseActiveDocxRegistrationOptions = {
   editorRef: RefObject<DocxEditorRef | null>;
   entityId: string;
   fieldId: string;
-  isUnlocked: boolean;
+  canEdit: boolean;
   requestEditMode: () => Promise<DocxEditModeResult>;
 };
 
@@ -26,7 +26,7 @@ export const useActiveDocxRegistration = ({
   editorRef,
   entityId,
   fieldId,
-  isUnlocked,
+  canEdit,
   requestEditMode,
 }: UseActiveDocxRegistrationOptions) => {
   // Capture the token returned by `registerEditor` and pass it back to
@@ -34,7 +34,7 @@ export const useActiveDocxRegistration = ({
   // unmounts AFTER instance B has already registered) doesn't
   // delete B's slot.
   const tokenRef = useRef<ActiveDocxRegistrationToken | null>(null);
-  // `isUnlocked` is intentionally NOT in deps: this effect owns the
+  // `canEdit` is intentionally NOT in deps: this effect owns the
   // register/unregister lifecycle, and the next sync below propagates
   // lock-state changes via `updateEditable`. Including it here would
   // tear down + re-create the registration on every toggle,
@@ -45,7 +45,7 @@ export const useActiveDocxRegistration = ({
       .registerEditor(entityId, fieldId, {
         editorRef,
         requestEditMode,
-        editable: isUnlocked,
+        editable: canEdit,
       });
     tokenRef.current = token;
     return () => {
@@ -69,6 +69,6 @@ export const useActiveDocxRegistration = ({
     }
     useActiveDocxStore
       .getState()
-      .updateEditable(entityId, fieldId, isUnlocked, token);
-  }, [entityId, fieldId, isUnlocked]);
+      .updateEditable(entityId, fieldId, canEdit, token);
+  }, [entityId, fieldId, canEdit]);
 };

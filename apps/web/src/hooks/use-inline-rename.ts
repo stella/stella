@@ -13,7 +13,8 @@ import { detached } from "@/lib/detached";
  * validation failures such as 409 conflicts).
  *
  * Commit semantics:
- *  - Trimmed value equals current `initial`: silently cancel.
+ *  - Trimmed value equals the text the field opened with: silently
+ *    cancel, also when `initial` has changed since.
  *  - `validate` runs next and may return a string for any value
  *    (including the empty string) to keep the editor open with
  *    `state.error` set; returning `null` lets the commit proceed.
@@ -43,13 +44,14 @@ type CommitHelpers = {
    * Re-enters edit mode with the rejected draft and surfaces an
    * inline error. Use this from `onCommit` when a server-side
    * validation failure (e.g., 409 conflict) needs to be displayed
-   * next to the input rather than thrown as a toast.
+   * next to the input rather than thrown as a toast. False when
+   * the edit this came from is over, so nothing was shown.
    */
-  setError: (message: string) => void;
+  setError: (message: string) => boolean;
 };
 
 type UseInlineRenameOptions = {
-  /** Current persisted value; used as the seed for `draft` and to detect no-op commits. */
+  /** Current persisted value: the seed for `draft` when an edit starts. */
   initial: string;
   /**
    * Invoked with the trimmed draft once it has passed `validate`
@@ -94,12 +96,17 @@ export const useInlineRename = ({
   // started or cancelled. Bumped on every commit, cancel, and
   // explicit `startEditing`.
   const generationRef = useRef(0);
+  // The text the field opened with: text nobody changed is no new name, whatever
+  // the persisted value has become meanwhile.
+  const openedWithRef = useRef(initial);
 
   const startEditing = (override?: string) => {
     cancelledRef.current = false;
     committedRef.current = false;
     generationRef.current += 1;
-    setState({ mode: "edit", draft: override ?? initial });
+    const draft = override ?? initial;
+    openedWithRef.current = draft;
+    setState({ mode: "edit", draft });
   };
 
   const setDraft = (draft: string) => {
@@ -121,7 +128,7 @@ export const useInlineRename = ({
       return { kind: "skip" };
     }
     const trimmed = state.draft.trim();
-    if (trimmed === initial) {
+    if (trimmed === openedWithRef.current.trim()) {
       return { kind: "close" };
     }
     // Run client-side validation before the empty-string
@@ -157,10 +164,11 @@ export const useInlineRename = ({
         // user has already moved past (cancelled, started over,
         // or kicked off another commit).
         if (generationRef.current !== generation) {
-          return;
+          return false;
         }
         committedRef.current = false;
         setState({ mode: "edit", draft: value, error: message });
+        return true;
       },
     });
     if (result instanceof Promise) {

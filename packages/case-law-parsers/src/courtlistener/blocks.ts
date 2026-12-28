@@ -50,6 +50,7 @@ import {
 
 import type { UnitPosition } from "./opinion-class";
 import type { NoteCallCounts, TextUnit } from "./outcome";
+import type { WalkRanges } from "./walk-ranges";
 
 export type PageAnchor = Extract<Inline, { type: "page-anchor" }>;
 
@@ -288,13 +289,8 @@ const buildTextUnits = (
  * label. Page anchors met between blocks open the next inline block; a
  * paragraph holding nothing but anchors hands them on the same way.
  */
-export const createUnitBuilder = ({
-  blockAllowance,
-  bodyRole,
-  boundaries,
-  prefix,
-  rootOpinionPolicy,
-}: {
+type BuilderOptions = {
+  readonly ranges?: WalkRanges | undefined;
   readonly prefix: string;
   /** XML declares separate root opinions; extra HTML wrappers cannot inherit the row class. */
   readonly rootOpinionPolicy: "single" | "multiple";
@@ -306,7 +302,15 @@ export const createUnitBuilder = ({
   /** Blocks this row may still emit; past it the row is over the limit. */
   readonly blockAllowance: number;
   readonly boundaries: TextUnit["boundaries"];
-}) => {
+};
+export const createUnitBuilder = ({
+  ranges,
+  blockAllowance,
+  bodyRole,
+  boundaries,
+  prefix,
+  rootOpinionPolicy,
+}: BuilderOptions) => {
   const units: { frame: Frame; blocks: Block[] }[] = [];
   const captionFrame = outsideFrame(-1);
   const frames: Frame[] = [];
@@ -333,6 +337,7 @@ export const createUnitBuilder = ({
   };
 
   const push = (block: Block) => {
+    ranges?.commit(block.id);
     const caption =
       block.type === "paragraph" &&
       block.note === undefined &&
@@ -404,6 +409,7 @@ export const createUnitBuilder = ({
   };
 
   return {
+    ranges,
     enterOpinion: (domType: string | null) => {
       nextFrame += 1;
       if (frames.length === 0) {
@@ -474,13 +480,18 @@ export const createUnitBuilder = ({
      * Blocks emitted until `endNote` are one footnote, anchored at its id;
      * `endNote` tells whether it kept a block, and so has that anchor.
      */
-    beginNote: (label: string): string => {
+    beginNote: (label: string, element: Element): string => {
+      ranges?.begin(element, note !== null);
       noteNumber += 1;
       note = { label, noteId: `${prefix}-fn${noteNumber}`, blocks: 0 };
       return note.noteId;
     },
     endNote: (): boolean => {
       const kept = note !== null && note.blocks > 0;
+      if (note) {
+        const last = kept ? units.at(-1)?.blocks.at(-1) : undefined;
+        ranges?.endNote(note.noteId, last);
+      }
       counts.notes += kept ? 1 : 0;
       note = null;
       return kept;
@@ -500,6 +511,7 @@ export const createUnitBuilder = ({
         counts.pageAnchors += pending.length;
         pending = [];
       }
+      ranges?.finish(last?.id);
       // Only the row's own first opinion can open with its root title.
       return {
         units: buildTextUnits(units, boundaries),
@@ -541,6 +553,7 @@ export type BodyVocabulary = {
    * Absent, calls stay plain text.
    */
   readonly noteCall?: (element: Element) => NoteCall | null;
+  readonly recordCall?: (call: Element, note: Element) => void;
   /** The ids a note can be linked to by. Absent, only its own `id`. */
   readonly noteIds?: (element: Element) => readonly string[];
 };
@@ -613,7 +626,7 @@ const markNoteCalls = (
     const list = map.get(key);
     if (list === undefined) {
       map.set(key, [note]);
-    } else if (!list.includes(note)) {
+    } else if (list.length === 1 && list[0] !== note) {
       list.push(note);
     }
   };
@@ -700,20 +713,29 @@ const markNoteCalls = (
     ) {
       continue;
     }
-    const [note, ...others] = candidates(call, element);
+    const matches = candidates(call, element);
+    const note = matches.at(0);
     if (note === undefined) {
       // An in-document link to something else is not a note call.
       result.unmatchedMarks += call.kind === "mark" ? 1 : 0;
       continue;
     }
-    if (others.length > 0) {
+    if (matches.length > 1) {
       result.ambiguous += 1;
+      continue;
+    }
+    const printed = noteMarkOf(courtListenerNodeText(element));
+    const label = noteMarkOf(vocabulary.footnote(note)?.label ?? "");
+    if (!printed || (label && printed !== label)) {
       continue;
     }
     const number = String(result.targets.size + 1);
     element.attribs[NOTE_CALL_ATTRIBUTE] = number;
     result.targets.set(number, note);
     calls.add(element);
+    if (call.kind === "target") {
+      vocabulary.recordCall?.(element, note);
+    }
   }
   return result;
 };
@@ -833,11 +855,13 @@ export const sourceTextOf = (
   root: ParentNode,
   vocabulary: BodyVocabulary,
 ): {
+  readonly printed: string;
   readonly paragraphs: readonly string[];
   readonly paginationCharacters: number;
   readonly backlinkCharacters: number;
 } => {
   const paragraphs: string[] = [];
+  let printedText = "";
   let current = "";
   let paginationCharacters = 0;
   let backlinkCharacters = 0;
@@ -849,7 +873,9 @@ export const sourceTextOf = (
   };
   const visit = (node: AnyNode, inNote: boolean) => {
     if (isText(node) || isCDATA(node)) {
-      current += courtListenerNodeText(node);
+      const value = courtListenerNodeText(node);
+      current += value;
+      printedText += value;
       return;
     }
     if (
@@ -864,6 +890,7 @@ export const sourceTextOf = (
       // Only the printed page (`*123`) leaves the text: anything more a
       // marker holds stays in the source, where the block walk has lost it.
       const markerText = courtListenerNodeText(node);
+      printedText += markerText;
       const printed = markerText.replace(/\s+/gu, "");
       const label = `*${anchor.label}`;
       const rest = printed.startsWith(label)
@@ -879,7 +906,9 @@ export const sourceTextOf = (
       return;
     }
     if (inNote && vocabulary.backlink(node)) {
-      backlinkCharacters += courtListenerNodeText(node).trim().length;
+      const value = courtListenerNodeText(node);
+      printedText += value;
+      backlinkCharacters += value.trim().length;
       return;
     }
     const name = nameOf(node);
@@ -903,10 +932,15 @@ export const sourceTextOf = (
     visit(child, false);
   }
   close();
-  return { paragraphs, paginationCharacters, backlinkCharacters };
+  return {
+    printed: printedText,
+    paragraphs,
+    paginationCharacters,
+    backlinkCharacters,
+  };
 };
 
-const blockText = (block: Block): string => {
+export const publishedBlockText = (block: Block): string => {
   switch (block.type) {
     case "table":
       return block.rows
@@ -936,7 +970,7 @@ export const conservesText = (
 ): boolean => {
   const visibleSource = source.replace(/\s/gu, "");
   const visibleBlocks = units
-    .flatMap(({ blocks }) => blocks.map(blockText))
+    .flatMap(({ blocks }) => blocks.map(publishedBlockText))
     .join(" ")
     .replace(/\s/gu, "");
   return visibleSource === visibleBlocks;
@@ -1003,6 +1037,7 @@ const createTableWalker = ({
 
   const cellOf = (cell: AnyNode): TableCell | null => {
     if (isText(cell)) {
+      builder.ranges?.visit([cell], vocabulary.pageAnchor);
       const inlines = collapseMarkupWhitespace([
         { type: "text", text: cell.data },
       ]);
@@ -1014,6 +1049,7 @@ const createTableWalker = ({
       return null;
     }
     const inlines = flowInlines(cell);
+    builder.ranges?.through(cell);
     const colSpanResult = parseIntegerToken(cell.attribs["colspan"]?.trim(), {
       sign: "unsigned",
       min: 2,
@@ -1061,6 +1097,9 @@ const createTableWalker = ({
           rows.push(
             child.children.flatMap((cell) => {
               const read = cellOf(cell);
+              if (read) {
+                builder.ranges?.finishCell();
+              }
               return read === null ? [] : [read];
             }),
           );
@@ -1098,6 +1137,29 @@ type WalkedBody = {
  * container when it holds blocks and read as an `unknown` paragraph when it
  * does not, and counted either way.
  */
+const preformatted = (nodes: readonly Inline[]): Inline[] =>
+  nodes.flatMap((node): Inline[] => {
+    if (hasInlineChildren(node)) {
+      return [{ ...node, children: preformatted(node.children) }];
+    }
+    if (node.type !== "text") {
+      return [node];
+    }
+    return node.text
+      .replace(/\r\n?/gu, "\n")
+      .split("\n")
+      .flatMap((text, index): Inline[] => {
+        const result: Inline[] = [];
+        if (index > 0) {
+          result.push({ type: "line-break" });
+        }
+        if (text !== "") {
+          result.push({ ...node, text });
+        }
+        return result;
+      });
+  });
+
 export const walkBody = ({
   $,
   builder,
@@ -1170,29 +1232,12 @@ export const walkBody = ({
     unknownConstructs.set(name, (unknownConstructs.get(name) ?? 0) + 1);
   };
 
-  const preformatted = (nodes: readonly Inline[]): Inline[] =>
-    nodes.flatMap((node): Inline[] => {
-      if (hasInlineChildren(node)) {
-        return [{ ...node, children: preformatted(node.children) }];
-      }
-      if (node.type !== "text") {
-        return [node];
-      }
-      return node.text
-        .replace(/\r\n?/gu, "\n")
-        .split("\n")
-        .flatMap((text, index): Inline[] => {
-          const result: Inline[] = [];
-          if (index > 0) {
-            result.push({ type: "line-break" });
-          }
-          if (text !== "") {
-            result.push({ ...node, text });
-          }
-          return result;
-        });
-    });
-  const readInlines = (element: Element): Inline[] => {
+  const readInlines = (
+    element: Element,
+    original?: readonly AnyNode[],
+  ): Inline[] => {
+    builder.ranges?.through(original?.at(-1) ?? element);
+    builder.ranges?.visit(original ?? element.children, vocabulary.pageAnchor);
     const inlines = walkInlines($, $(element), inlineOptions);
     return nameOf(element) === "pre"
       ? preformatted(inlines)
@@ -1205,7 +1250,9 @@ export const walkBody = ({
       wrapper.append($(node).clone());
     }
     const [element] = wrapper.toArray();
-    return element !== undefined && isTag(element) ? readInlines(element) : [];
+    return element !== undefined && isTag(element)
+      ? readInlines(element, nodes)
+      : [];
   };
 
   const countInlineUnknowns = (element: Element) => {
@@ -1251,8 +1298,19 @@ export const walkBody = ({
   };
 
   const walkNote = (element: Element, label: string, inherited: DraftRole) => {
-    const noteId = builder.beginNote(label);
-    walkContainer(element, inherited, vocabulary.backlink);
+    const noteId = builder.beginNote(label, element);
+    walkContainer(element, inherited, (child) => {
+      if (!vocabulary.backlink(child)) {
+        return false;
+      }
+      builder.ranges?.add(child, {
+        kind: "return",
+        sourceId: element.attribs["id"] ?? "",
+        call: child.attribs["href"]?.slice(1) ?? "",
+        label: courtListenerNodeText(child).trim(),
+      });
+      return true;
+    });
     if (builder.endNote()) {
       noteAnchors.set(element, { noteId, labelled: noteMarkOf(label) !== "" });
     }

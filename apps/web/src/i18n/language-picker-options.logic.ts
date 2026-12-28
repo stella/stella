@@ -4,7 +4,6 @@ import {
   toLanguageCode,
   UI_LANGUAGES,
 } from "@stll/locales";
-import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 
 /** One language a picker offers: the stored code, its display label, and
  *  every name a reader may type to find it. */
@@ -43,6 +42,11 @@ export const languagePickerLabel = (
     prefer: "localized",
     standalone: true,
   });
+
+/** A stored language's code as a picker or chip shows it: "CS", "PT-BR".
+ *  A legacy value somebody typed has no code and keeps its letters. */
+export const languagePickerTag = (code: string): string =>
+  toLanguageCode(code) === null ? code : code.toUpperCase();
 
 /**
  * The languages a content-language picker offers: the languages stella ships
@@ -92,10 +96,3 @@ export const selectedLanguagePickerOption = (
     null
   );
 };
-
-/** The combobox `filter` for language options: a query finds a row by its
- *  label, the language's own name, or its code. */
-export const matchesLanguagePickerOption = (
-  option: LanguagePickerOption,
-  query: string,
-): boolean => option.searchTerms.some(createSearchQueryMatcher(query));

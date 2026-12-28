@@ -263,6 +263,32 @@ describe("chat thread compactor", () => {
     expect(accessLostLogs()).toEqual([]);
   });
 
+  test("a thread marked before its member moved it to their computer leaves the queue unread", async () => {
+    const threadId = await seedDueThread([ids.wsA1]);
+    await testDb
+      .update(chatThreads)
+      .set({
+        chatLocalRunTarget: {
+          kind: "local",
+          harness: "codex",
+          model: "gpt-5-codex",
+          approvals: "ask",
+          reasoningEffort: null,
+        },
+      })
+      .where(eq(chatThreads.id, threadId));
+
+    await runCompactor();
+
+    expect(
+      promptsSentToModel().filter((prompt) => prompt.includes(threadId)),
+    ).toEqual([]);
+    expect(await readCheckpoints(threadId)).toEqual([]);
+    expect(await readThread(threadId)).toEqual({
+      compactionScheduledAt: null,
+    });
+  });
+
   test("uses the current authorized data scope at provider dispatch", async () => {
     const threadId = await seedDueThread([ids.wsA1]);
     settingsSpy.mockImplementation(async () => {

@@ -5,7 +5,7 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 
 import type { ScopedDb } from "@/api/db/safe-db";
-import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type { StoredProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { applyStoredDecisionBackfill } from "@/api/handlers/case-law/ingestion/pipeline/stored-decision-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -19,7 +19,7 @@ const BACKFILL_OUTCOMES = [
   {
     name: "persisted output",
     outcome: { status: "complete", inserted: true, searchVectorFailed: false },
-    expected: { applied: 6, deferred: 7 },
+    expected: { applied: 6, deferred: 7, identityConflicts: 2 },
   },
   {
     name: "a terminal superseded row",
@@ -29,7 +29,7 @@ const BACKFILL_OUTCOMES = [
       kept: "nothing",
       searchVectorFailed: false,
     },
-    expected: { applied: 5, deferred: 7 },
+    expected: { applied: 5, deferred: 7, identityConflicts: 2 },
   },
   {
     name: "a retryable raw write",
@@ -38,17 +38,26 @@ const BACKFILL_OUTCOMES = [
       inserted: false,
       reason: "source-raw-write",
     },
-    expected: { applied: 5, deferred: 8 },
+    expected: { applied: 5, deferred: 8, identityConflicts: 2 },
   },
   {
     name: "a retryable corpus settlement",
     outcome: { status: "retryable", inserted: true, reason: "corpus-write" },
-    expected: { applied: 5, deferred: 8 },
+    expected: { applied: 5, deferred: 8, identityConflicts: 2 },
+  },
+  {
+    name: "a terminal identity conflict",
+    outcome: {
+      status: "identity-conflict",
+      inserted: false,
+      sourceDocumentId: "ABCDEF0123456789ABCDEF0123456789",
+    },
+    expected: { applied: 5, deferred: 7, identityConflicts: 3 },
   },
 ] as const satisfies readonly {
   name: string;
-  outcome: ProcessResult;
-  expected: { applied: number; deferred: number };
+  outcome: StoredProcessResult;
+  expected: { applied: number; deferred: number; identityConflicts: number };
 }[];
 
 test.each(BACKFILL_OUTCOMES)(
@@ -56,7 +65,7 @@ test.each(BACKFILL_OUTCOMES)(
   async ({ outcome, expected }) => {
     for (const sourceHash of [null, "stored-crawl-hash"]) {
       const events: string[] = [];
-      const report = { applied: 5, deferred: 7 };
+      const report = { applied: 5, deferred: 7, identityConflicts: 2 };
       const source = caseLawSourceRow();
       const row = {
         id: createSafeId<"caseLawDecision">(),

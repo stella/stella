@@ -8,9 +8,10 @@ import {
   test,
 } from "bun:test";
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import { playbookDefinitions } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import approvePlaybookDefinition from "@/api/handlers/playbooks/approve";
 import createPlaybookDefinition from "@/api/handlers/playbooks/create";
 import updatePlaybookDefinition from "@/api/handlers/playbooks/update";
@@ -18,11 +19,13 @@ import listPlaybookVersions from "@/api/handlers/playbooks/versions/list";
 import restorePlaybookVersion from "@/api/handlers/playbooks/versions/restore";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
+import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { changeBeforeAuditedWrite } from "@/api/tests/helpers/change-before-audited-write";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -63,6 +66,7 @@ const createOrgContext = (
     request: new Request("https://example.test/playbooks"),
     route: "/v1/playbooks" satisfies ApiRoutePath,
     safeDb,
+    scopedDb: createScopedDb(testDb, [], organizationId, userId),
     session: { activeOrganizationId: organizationId },
     user: { id: userId },
   };
@@ -202,6 +206,9 @@ describe("POST /playbooks/:playbookId/approve", () => {
     const updateResult = await runHandler(updatePlaybookDefinition, context, {
       params: { playbookId },
       body: {
+        expectedUpdatedAt: (
+          await readStoredPlaybook(playbookId)
+        ).updatedAt.toISOString(),
         name: "Changed in another editor",
         positions: { version: 3, items: [] },
       },
@@ -337,22 +344,13 @@ describe("PUT /playbooks/:playbookId concurrency", () => {
     expect((await readStoredPlaybook(playbookId)).name).toBe("Second save");
   });
 
-  test("a caller that sends no expectedUpdatedAt still saves", async () => {
-    const context = createOrgContext(ids.orgA, ids.userA1);
-    const playbookId = await createPlaybook(context, "Unguarded caller");
-
-    const result = await runHandler(updatePlaybookDefinition, context, {
-      params: { playbookId },
-      body: {
+  test("an edit requires the version read with the definition", () => {
+    expect(
+      v.safeParse(updatePlaybookDefinition.config.body, {
         name: "Written without a token",
         positions: { version: 3, items: [] },
-      },
-    });
-
-    expect(getStatusCode(result)).toBeNull();
-    expect((await readPlaybook(playbookId))?.name).toBe(
-      "Written without a token",
-    );
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -367,6 +365,9 @@ describe("update after approval", () => {
     const updateResult = await runHandler(updatePlaybookDefinition, context, {
       params: { playbookId },
       body: {
+        expectedUpdatedAt: (
+          await readStoredPlaybook(playbookId)
+        ).updatedAt.toISOString(),
         name: "Revert on edit (edited)",
         positions: { version: 3, items: [] },
       },
@@ -389,6 +390,9 @@ describe("POST /playbooks/:playbookId/versions/:version/restore", () => {
     await runHandler(updatePlaybookDefinition, context, {
       params: { playbookId },
       body: {
+        expectedUpdatedAt: (
+          await readStoredPlaybook(playbookId)
+        ).updatedAt.toISOString(),
         name: "Mutated after approval",
         positions: { version: 3, items: [] },
       },
@@ -422,6 +426,32 @@ describe("POST /playbooks/:playbookId/versions/:version/restore", () => {
     const result = await runHandler(restorePlaybookVersion, context, {
       params: { playbookId, version: 1 },
     });
+    expect(getStatusCode(result)).toBe(404);
+  });
+
+  test("a playbook deleted while its version was read 404s and records no restore", async () => {
+    const context = createOrgContext(ids.orgA, ids.userA1);
+    const playbookId = await createPlaybook(context, "Deleted meanwhile");
+    await approvePlaybook(context, playbookId);
+    const { recordAuditEvent, recorded, reached, safeDb } =
+      changeBeforeAuditedWrite({
+        base: context.safeDb,
+        change: async () =>
+          await testDb
+            .delete(playbookDefinitions)
+            .where(eq(playbookDefinitions.id, playbookId)),
+        isAudited: ({ action, resourceId }) =>
+          action === AUDIT_ACTION.UPDATE && resourceId === playbookId,
+      });
+
+    const result = await runHandler(
+      restorePlaybookVersion,
+      { ...context, recordAuditEvent, safeDb },
+      { params: { playbookId, version: 1 } },
+    );
+
+    expect(reached()).toBe(true);
+    expect(recorded()).toEqual([]);
     expect(getStatusCode(result)).toBe(404);
   });
 });

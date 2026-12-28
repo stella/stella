@@ -56,7 +56,8 @@ const loadExternalMcpToolsForTest = async () => {
 const sendMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: async () => undefined,
+  announceCommentsChange: () => undefined,
+  flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: loadExternalMcpToolsForTest,
   loadWebSearchProviders: async () => ({
     urlFetcher: null,

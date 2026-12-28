@@ -18,6 +18,7 @@ const OUTCOMES = [
   { type: "no-summary" },
   { type: "superseded" },
   { type: "anonymized" },
+  { type: "member-computer" },
   {
     reason: OWNER_ACCESS_LOST_REASON.ORGANIZATION,
     type: "owner-access-lost",

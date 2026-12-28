@@ -78,9 +78,7 @@ test(
     ).toBe("{YYYY}-{MM}/{SEQ}");
 
     // 2. VAT rates preset (Czechia).
-    await page.goto("/settings/organization/vat-rates", {
-      waitUntil: "commit",
-    });
+    await page.goto("/settings/organization/billing", { waitUntil: "commit" });
     const [vatSaved] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -100,8 +98,7 @@ test(
       ),
     ).toBe(true);
 
-    // 3. Seller profile.
-    await page.goto("/settings/organization/billing", { waitUntil: "commit" });
+    // 3. Seller profile, on the same page.
     await page
       .getByRole("button", { name: "Add seller profile", exact: true })
       .click(ready);
@@ -277,7 +274,7 @@ test(
       waitUntil: "commit",
     });
     await expect(
-      page.getByRole("heading", { name: "Invoice detail", exact: true }),
+      page.getByRole("heading", { name: "Invoice", exact: true }),
     ).toBeVisible(ready);
     await expect(page.getByText("CZK 4,356.00").first()).toBeVisible(ready);
   },

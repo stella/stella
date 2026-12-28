@@ -12,8 +12,16 @@ import type {
   ModelOverrideGroup,
   OrganizationAIProvider,
 } from "@stll/ai-catalog";
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 
+import type { SafeDb } from "@/api/db/safe-db";
 import { organizationSettings } from "@/api/db/schema";
+import {
+  aiConfigRevision,
+  aiConfigRevisionSchema,
+  lockAIConfig,
+  storeAIConfig,
+} from "@/api/handlers/organization-settings/ai-config-revision";
 import {
   type DataRegion,
   type DecisionModelProvider,
@@ -39,6 +47,7 @@ import type { ProviderProbeResult } from "@/api/lib/ai-provider-probe";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
@@ -51,6 +60,7 @@ import type {
   AzureFoundryDeploymentInput,
 } from "@/api/lib/azure-foundry";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { OPTIONAL_ANTHROPIC_WORKSPACE_ID_PATTERN } from "@/api/lib/chat/anthropic-config";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -61,9 +71,11 @@ import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
 import { openAICompatibleNetworkPolicy } from "@/api/lib/openai-compatible/transport";
 import { isAllowedOrgModelForTask } from "@/api/lib/tanstack-ai-models";
 import { probeDecisionModel } from "@/api/lib/workflow/decisions/decision-model";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 import { resolveDecisionConfig } from "./ai-config-decision";
 import { resolveAIConfigDefaults } from "./ai-config-defaults";
+import { keyToStore } from "./ai-config-key";
 
 const BYOK_PROVIDER_VALUES = ORGANIZATION_AI_PROVIDERS;
 type BYOKProvider = OrganizationAIProvider;
@@ -131,6 +143,8 @@ const overrideModelsBodyEntries = {
 >;
 
 const updateAIConfigBody = v.object({
+  /** The `revision` of the configuration the save was made from. */
+  revision: aiConfigRevisionSchema,
   providers: v.pipe(v.array(providerBody), v.minLength(1), v.maxLength(32)),
   overrideModels: v.optional(v.nullable(v.object(overrideModelsBodyEntries))),
   decision: v.optional(v.nullable(decisionBody)),
@@ -139,13 +153,13 @@ const updateAIConfigBody = v.object({
 export const updateAIConfigConfig = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId:
-      "apps/api/src/handlers/organization-settings/update-ai-config.ts",
-  },
+  precondition: { type: "revision", fields: ["revision"] },
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  aggregateMutation: {
+    type: "aggregate",
+    aggregates: ["organizationSettings"],
+  },
   mcp: { type: "internal", reason: "provider_secret" },
   body: updateAIConfigBody,
 } satisfies HandlerConfig;
@@ -169,19 +183,7 @@ const updateAIConfig = createSafeRootHandler(
   async function* ({ safeDb, session, body, recordAuditEvent }) {
     let existingConfig: OrgAIConfig | undefined;
     const row = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.organizationSettings.findFirst({
-          where: {
-            organizationId: {
-              eq: session.activeOrganizationId,
-            },
-          },
-          columns: {
-            aiConfigEncrypted: true,
-            aiConfigIv: true,
-          },
-        }),
-      ),
+      readStoredAIConfig(safeDb, session.activeOrganizationId),
     );
 
     const ciphertext = row?.aiConfigEncrypted;
@@ -199,6 +201,19 @@ const updateAIConfig = createSafeRootHandler(
         return Result.err(storedAIConfigUnreadableError());
       }
       existingConfig = decryptResult.value;
+    }
+
+    // The stored configuration fills in what the request leaves out, so a
+    // stale save is refused before it is merged or its keys are tried.
+    const stale = enforceWritePrecondition({
+      type: "revision",
+      field: "revision",
+      expectedRevision: body.revision,
+      storedRevision: aiConfigRevision(iv),
+      resource: "AI configuration",
+    });
+    if (stale) {
+      return Result.err(stale);
     }
 
     const providerResult = resolveProviderConfigs(
@@ -267,40 +282,12 @@ const updateAIConfig = createSafeRootHandler(
       ),
     );
 
-    if (
-      validationResults.some(
-        (result) =>
-          !result.valid && result.code === PROVIDER_PROBE_UNAVAILABLE.code,
-      )
-    ) {
-      return Result.err(new HandlerError(PROVIDER_PROBE_UNAVAILABLE));
-    }
-
-    const failures = validationResults.flatMap((result, index) => {
-      if (result.valid) {
-        return [];
-      }
-      const providerConfig =
-        providersToValidate[index] ??
-        panic("validation result index out of range");
-      return [`${providerConfig.provider}: ${result.error}`];
+    const refusedKeys = providerKeyRefusal({
+      providers: providersToValidate,
+      results: validationResults,
     });
-
-    const failedResults = validationResults.filter((result) => !result.valid);
-    const firstErrorCode = failedResults.at(0)?.code;
-    const setupErrorCode = failedResults.every(
-      (result) => result.code === firstErrorCode,
-    )
-      ? firstErrorCode
-      : undefined;
-    if (failures.length > 0) {
-      return Result.err(
-        new HandlerError({
-          code: setupErrorCode ?? AI_CONFIG_ERROR_CODE.providerValidationFailed,
-          status: 400,
-          message: failures.join("; "),
-        }),
-      );
+    if (refusedKeys) {
+      return Result.err(refusedKeys);
     }
 
     const decision = decisionResult.decision;
@@ -332,46 +319,60 @@ const updateAIConfig = createSafeRootHandler(
       decision,
     };
 
-    const { ciphertext: newCiphertext, iv: newIv } = await encryptAIConfig(
+    const encryptedConfig = await encryptAIConfig(
       session.activeOrganizationId,
       orgConfig,
     );
 
-    yield* Result.await(
+    if (body.revision === ABSENT_AI_CONFIG_REVISION) {
+      yield* Result.await(
+        ensureSettingsRow({
+          safeDb,
+          organizationId: session.activeOrganizationId,
+          recordAuditEvent,
+        }),
+      );
+    }
+    const saved = yield* Result.await(
       safeDb(async (tx) => {
-        await tx
-          .insert(organizationSettings)
-          .values({
-            id: createSafeId<"organizationSettings">(),
-            organizationId: session.activeOrganizationId,
-            aiConfigEncrypted: newCiphertext,
-            aiConfigIv: newIv,
-          })
-          .onConflictDoUpdate({
-            target: organizationSettings.organizationId,
-            set: {
-              aiConfigEncrypted: newCiphertext,
-              aiConfigIv: newIv,
-              updatedAt: new Date(),
-            },
-          });
-
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-          resourceId: session.activeOrganizationId,
-          metadata: {
-            field: "aiConfig",
-            providers: orgConfig.providers.map(
-              (providerConfig) => providerConfig.provider,
-            ),
-            decision: orgConfig.decision?.provider ?? null,
-          },
+        const locked = await lockAIConfig(tx, {
+          organizationId: session.activeOrganizationId,
         });
+        if (Result.isError(locked)) {
+          return locked;
+        }
+        const stored = locked.value;
+        const conflict = enforceWritePrecondition({
+          type: "revision",
+          field: "revision",
+          expectedRevision: body.revision,
+          storedRevision: stored.revision,
+          resource: "AI configuration",
+        });
+        if (conflict) {
+          return Result.err(conflict);
+        }
+        return Result.ok(
+          await storeAIConfig(tx, {
+            locked: stored,
+            revision: body.revision,
+            next: encryptedConfig,
+            audit: {
+              recordAuditEvent,
+              metadata: {
+                field: "aiConfig",
+                providers: orgConfig.providers.map(({ provider }) => provider),
+                decision: orgConfig.decision?.provider ?? null,
+              },
+            },
+          }),
+        );
       }),
     );
+    const stored = yield* saved;
 
     return Result.ok({
+      revision: stored.revision,
       providers: orgConfig.providers.map((providerConfig) => ({
         provider: providerConfig.provider,
         ...providerKeyResponse(providerConfig),
@@ -388,6 +389,96 @@ const updateAIConfig = createSafeRootHandler(
 );
 
 type ValidationResult = ProviderProbeResult;
+
+const readStoredAIConfig = async (
+  safeDb: SafeDb,
+  organizationId: SafeId<"organization">,
+) =>
+  await safeDb((tx) =>
+    tx.query.organizationSettings.findFirst({
+      where: { organizationId: { eq: organizationId } },
+      columns: { aiConfigEncrypted: true, aiConfigIv: true },
+    }),
+  );
+
+type EnsureSettingsRowOptions = {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * An organization may have no settings row to lock yet. Concurrent first
+ * saves insert one row between them; all then meet at its lock.
+ */
+const ensureSettingsRow = async ({
+  safeDb,
+  organizationId,
+  recordAuditEvent,
+}: EnsureSettingsRowOptions) =>
+  await safeDb(async (tx) => {
+    const [created] = await tx
+      .insert(organizationSettings)
+      .values({
+        id: createSafeId<"organizationSettings">(),
+        organizationId,
+      })
+      .onConflictDoNothing({ target: organizationSettings.organizationId })
+      .returning({ organizationId: organizationSettings.organizationId });
+    if (created) {
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.CREATE,
+        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+        resourceId: created.organizationId,
+      });
+    }
+  });
+
+type ProviderKeyRefusalOptions = {
+  providers: readonly OrgAIProviderConfig[];
+  /** One result per provider, in the same order. */
+  results: readonly ValidationResult[];
+};
+
+/** Why the tried keys cannot be stored, or null when every one works. */
+const providerKeyRefusal = ({
+  providers,
+  results,
+}: ProviderKeyRefusalOptions): HandlerError | null => {
+  if (
+    results.some(
+      (result) =>
+        !result.valid && result.code === PROVIDER_PROBE_UNAVAILABLE.code,
+    )
+  ) {
+    return new HandlerError(PROVIDER_PROBE_UNAVAILABLE);
+  }
+
+  const failures = results.flatMap((result, index) => {
+    if (result.valid) {
+      return [];
+    }
+    const providerConfig =
+      providers[index] ?? panic("validation result index out of range");
+    return [`${providerConfig.provider}: ${result.error}`];
+  });
+  if (failures.length === 0) {
+    return null;
+  }
+
+  const failedResults = results.filter((result) => !result.valid);
+  const firstErrorCode = failedResults.at(0)?.code;
+  const setupErrorCode = failedResults.every(
+    (result) => result.code === firstErrorCode,
+  )
+    ? firstErrorCode
+    : undefined;
+  return new HandlerError({
+    code: setupErrorCode ?? AI_CONFIG_ERROR_CODE.providerValidationFailed,
+    status: 400,
+    message: failures.join("; "),
+  });
+};
 
 /**
  * A provider config as stored after its validation: an Azure config records
@@ -437,6 +528,15 @@ type ProviderConfigInput = {
   models?: readonly OpenAICompatibleModel[] | undefined;
 };
 
+const apiKeyRequired = (provider: BYOKProvider): string =>
+  `API key is required for ${provider}`;
+
+/** The stored address as it normalizes today, or null when it no longer does:
+ *  no key may be kept for it then. */
+const acceptedAddress = (
+  normalized: { ok: true; baseURL: string } | { ok: false },
+): string | null => (normalized.ok ? normalized.baseURL : null);
+
 type OpenAICompatibleProviderConfig = Extract<
   OrgAIProviderConfig,
   { provider: "openai_compatible" }
@@ -485,6 +585,29 @@ const resolveOpenAICompatibleConfig = ({
   if (!normalized.ok) {
     return { valid: false, error: normalized.error };
   }
+  const kept = keyToStore({
+    entered: providerInput.apiKey,
+    scope: {
+      provider: "openai_compatible",
+      address: normalized.baseURL,
+    },
+    stored: existing && {
+      apiKey: existing.apiKey,
+      apiKeyId: existing.apiKeyId,
+      scope: {
+        provider: existing.provider,
+        address: acceptedAddress(
+          normalizeOpenAICompatibleBaseURL(
+            existing.baseURL,
+            openAICompatibleNetworkPolicy(),
+          ),
+        ),
+      },
+    },
+  });
+  if (kept.type === "entry-required") {
+    return { valid: false, error: apiKeyRequired(providerInput.provider) };
+  }
   const models = providerInput.models ?? existing?.models;
   if (models === undefined) {
     return {
@@ -492,15 +615,11 @@ const resolveOpenAICompatibleConfig = ({
       error: "Add at least one model for openai_compatible",
     };
   }
-  const apiKey =
-    providerInput.apiKey === null
-      ? undefined
-      : providerInput.apiKey?.trim() || existing?.apiKey;
   return {
     valid: true,
     config: {
       provider: "openai_compatible",
-      ...(apiKey === undefined ? {} : { apiKey }),
+      ...kept.key,
       baseURL: normalized.baseURL,
       models: [...models],
     },
@@ -527,13 +646,11 @@ type AzureFoundryProviderConfig = Extract<
 >;
 
 type ResolveAzureFoundryConfigOptions = {
-  apiKey: string;
   existingProvider: OrgAIProviderConfig | undefined;
   providerInput: ProviderConfigInput;
 };
 
 const resolveAzureFoundryConfig = ({
-  apiKey,
   existingProvider,
   providerInput,
 }: ResolveAzureFoundryConfigOptions):
@@ -550,6 +667,27 @@ const resolveAzureFoundryConfig = ({
   const normalized = normalizeAzureFoundryBaseURL(endpoint);
   if (!normalized.ok) {
     return { valid: false, error: normalized.error };
+  }
+  const kept = keyToStore({
+    // Azure is never stored without a key, so null keeps the stored one.
+    entered: providerInput.apiKey ?? undefined,
+    scope: {
+      provider: "azure_foundry",
+      address: normalized.baseURL,
+    },
+    stored: existing && {
+      apiKey: existing.apiKey,
+      apiKeyId: existing.apiKeyId,
+      scope: {
+        provider: existing.provider,
+        address: acceptedAddress(
+          normalizeAzureFoundryBaseURL(existing.baseURL),
+        ),
+      },
+    },
+  });
+  if (kept.type === "entry-required" || kept.key === null) {
+    return { valid: false, error: apiKeyRequired(providerInput.provider) };
   }
   const stored = validatedDeployments(existing);
   const deployments =
@@ -576,7 +714,7 @@ const resolveAzureFoundryConfig = ({
     valid: true,
     config: {
       provider: "azure_foundry",
-      apiKey,
+      ...kept.key,
       baseURL: normalized.baseURL,
       deployments,
     },
@@ -691,16 +829,6 @@ const resolveProviderConfig = ({
       error: "Models are listed only for an OpenAI-compatible server",
     };
   }
-  const apiKey =
-    (providerInput.apiKey ?? undefined)?.trim() || existingProvider?.apiKey;
-
-  if (!apiKey) {
-    return {
-      valid: false,
-      error: `API key is required for ${providerInput.provider}`,
-    };
-  }
-
   const existingRegion =
     existingProvider?.provider === providerInput.provider &&
     existingProvider.provider !== "azure_foundry"
@@ -723,7 +851,6 @@ const resolveProviderConfig = ({
       };
     }
     const resolved = resolveAzureFoundryConfig({
-      apiKey,
       existingProvider,
       providerInput,
     });
@@ -742,6 +869,21 @@ const resolveProviderConfig = ({
     };
   }
 
+  const kept = keyToStore({
+    // Only an OpenAI-compatible server is stored without a key.
+    entered: providerInput.apiKey ?? undefined,
+    scope: { provider: providerInput.provider, address: null },
+    stored: existingProvider && {
+      apiKey: existingProvider.apiKey,
+      apiKeyId: existingProvider.apiKeyId,
+      scope: { provider: existingProvider.provider, address: null },
+    },
+  });
+  if (kept.type === "entry-required" || kept.key === null) {
+    return { valid: false, error: apiKeyRequired(providerInput.provider) };
+  }
+  const { key } = kept;
+
   if (providerInput.provider === "anthropic") {
     const existingAnthropicWorkspaceId =
       existingProvider?.provider === "anthropic"
@@ -758,7 +900,7 @@ const resolveProviderConfig = ({
       valid: true,
       config: {
         provider: "anthropic",
-        apiKey,
+        ...key,
         region,
         anthropicWorkspaceId,
       },
@@ -774,7 +916,7 @@ const resolveProviderConfig = ({
     valid: true,
     config: {
       provider: providerInput.provider,
-      apiKey,
+      ...key,
       region,
     },
   };

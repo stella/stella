@@ -6,6 +6,7 @@ import {
 } from "@stll/api-contract/professional-use";
 
 import { E2E_API_ORIGIN } from "./api";
+import { postAuth } from "./people";
 
 /**
  * Signs `email` in on `api` through the email OTP flow, reading the code from
@@ -82,8 +83,6 @@ export const nameSignedInUser = async (
   api: APIRequestContext,
   name: string,
 ): Promise<void> => {
-  const updated = await api.post(`${E2E_API_ORIGIN}/api/auth/update-user`, {
-    data: { name },
-  });
-  expect(updated.ok(), await updated.text()).toBe(true);
+  const updated = await postAuth(api, "update-user", { name });
+  expect(updated.status, updated.body).toBe(200);
 };

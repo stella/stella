@@ -78,6 +78,21 @@ describe("a harness process kept for its background work", () => {
     expect(session.session.backgroundTasks).toBe(0);
   });
 
+  test("stays with nothing running while a result waits for the next turn", async () => {
+    const { process, background, session, counts } = kept(1);
+    background.set(0, 1);
+    expect(counts).toEqual([0]);
+    expect(session.session.backgroundTasks).toBe(0);
+    expect(session.session.status).toBe("open");
+    expect(process.asked).toEqual([]);
+    background.set(0);
+    expect(session.session.status).toBe("ended");
+    await session.session.ended;
+    // Nothing more to tell: it reported 0 when the work ended.
+    expect(counts).toEqual([0]);
+    expect(process.asked).toEqual(["stopBackground", "closeInput"]);
+  });
+
   test("ending it stops its work first, and every call is the same ending", async () => {
     const { process, session, counts } = kept(1);
     await Promise.all([session.session.end(), session.session.end()]);

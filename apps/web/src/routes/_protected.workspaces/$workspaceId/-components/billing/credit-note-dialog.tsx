@@ -31,15 +31,20 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import {
+  InvoiceActionButton,
+  InvoiceBlockNotice,
+} from "@/features/billing/invoice-transition";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { localISODate } from "@/lib/local-iso-date";
+import { readOrganizationToday } from "@/lib/organization/organization-today";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
@@ -133,6 +138,7 @@ const CreditNoteForm = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const navigate = useNavigate();
+  const user = useAuthenticatedUser();
   const isMounted = useIsMounted();
   // Each line's controls are named by their action and the line they act on.
   const labelIds = useId();
@@ -159,20 +165,24 @@ const CreditNoteForm = ({
       workspaceId: string;
       creditLines: readonly CreditLineInput[];
     }): Promise<CreatedInvoice> => {
+      const today = await readOrganizationToday(queryClient, {
+        organizationId: user.activeOrganizationId,
+        userId: user.id,
+      });
       const body = {
         documentType: "credit_note",
         originalInvoiceId: toSafeId<"invoice">(invoice.id),
-        invoiceDate: localISODate(),
         currency: invoice.currency,
         timeEntryIds: [],
         creditLines: variables.creditLines.map((line) => ({
           ...line,
           lineId: toSafeId<"invoiceLine">(line.lineId),
         })),
-      } satisfies CreateInvoiceBody;
+      } satisfies Omit<CreateInvoiceBody, "invoiceDate">;
       return unwrapApiResponse(
-        await submit.run({
+        await submit.runDated({
           operation: `invoices.${workspaceId}.credit.${invoice.id}`,
+          day: { type: "automatic", today },
           body,
           send: async (payload, replay) =>
             await invokeCapability("invoices.create", async (request) =>
@@ -180,13 +190,16 @@ const CreditNoteForm = ({
                 .invoices({
                   workspaceId: toSafeId<"workspace">(variables.workspaceId),
                 })
-                .put(payload, {
-                  ...request,
-                  headers: {
-                    "Idempotency-Key": replay.headers["Idempotency-Key"],
-                    ...request.headers,
+                .put(
+                  { ...payload, invoiceDate: replay.day },
+                  {
+                    ...request,
+                    headers: {
+                      "Idempotency-Key": replay.headers["Idempotency-Key"],
+                      ...request.headers,
+                    },
                   },
-                }),
+                ),
             ),
         }),
       );
@@ -345,6 +358,7 @@ const CreditNoteForm = ({
           })}
         </ul>
       </BlockingFields>
+      <InvoiceBlockNotice />
       <DialogFooter>
         <Button
           disabled={submission.pending}
@@ -355,7 +369,7 @@ const CreditNoteForm = ({
         >
           {t("common.cancel")}
         </Button>
-        <Button
+        <InvoiceActionButton
           disabled={result.type !== "ok" || submission.pending}
           disabledReason={
             submission.pending
@@ -367,7 +381,7 @@ const CreditNoteForm = ({
           size="sm"
         >
           {t("billing.invoices.credit.create")}
-        </Button>
+        </InvoiceActionButton>
       </DialogFooter>
     </>
   );

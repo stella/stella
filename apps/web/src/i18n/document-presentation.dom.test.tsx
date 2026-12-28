@@ -25,7 +25,7 @@ const { selectLoadedLang, selectRenderedMessages, useI18nStore } =
 const { seedLegacyBrowserStorage } =
   await import("@/lib/account/browser-storage.test-fixtures");
 const { legacyBrowserStorage } = await import("@/lib/account/browser-storage");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 
 const createTestPrefsSync = () => {
   let savedPrefs = defaultPresentationPrefs;

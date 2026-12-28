@@ -15,6 +15,11 @@ export const nextMacrotask = async (): Promise<void> => {
  * Lets a long CPU pass on a serving event loop give way to other work. Call
  * the returned pause between units of work; once the current slice has run
  * for `sliceMs` it waits for {@link nextMacrotask} and starts a new slice.
+ *
+ * Passes that can run side by side share one pause and begin with
+ * {@link nextMacrotask}. The macrotasks of one event-loop turn run back to
+ * back, so a pause each would add up their slices; sharing one, they run one
+ * after another in the order they began.
  */
 export const createEventLoopSlicer = ({
   sliceMs = DEFAULT_SLICE_MS,
@@ -25,10 +30,13 @@ export const createEventLoopSlicer = ({
 } = {}): (() => Promise<void>) => {
   let sliceStartedAt = now();
   return async () => {
-    if (now() - sliceStartedAt < sliceMs) {
-      return;
+    while (now() - sliceStartedAt >= sliceMs) {
+      const usedSlice = sliceStartedAt;
+      await nextMacrotask();
+      if (sliceStartedAt === usedSlice) {
+        sliceStartedAt = now();
+        return;
+      }
     }
-    await nextMacrotask();
-    sliceStartedAt = now();
   };
 };

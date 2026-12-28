@@ -1,5 +1,5 @@
 // Resolved theme colours and WCAG contrast, for the tests that hold theme
-// tokens to a contrast floor in every palette and colour scheme.
+// tokens to a contrast floor in every colour scheme.
 
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
@@ -30,19 +30,10 @@ const tailwindPalette = new Map(
   ),
 );
 
-/** Each palette and scheme, its own declarations first. */
+/** Each scheme, its own declarations first. */
 export const THEME_SCHEMES = {
   light: [":root"],
   dark: [".dark", ":root"],
-  "flexoki light": [".palette-flexoki", ":root"],
-  "flexoki dark": [
-    ".palette-flexoki.dark",
-    ".palette-flexoki",
-    ".dark",
-    ":root",
-  ],
-  "nord light": [".palette-nord", ":root"],
-  "nord dark": [".palette-nord.dark", ".palette-nord", ".dark", ":root"],
 } as const satisfies Record<string, readonly string[]>;
 
 /** Whether a scheme's selectors put it in dark mode. */

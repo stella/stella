@@ -16,6 +16,7 @@ import {
 } from "@stll/api-contract/search";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { placeGaps } from "@stll/legal-ast/text-gap";
 
 import {
   decisionTextRead,
@@ -962,14 +963,19 @@ export const readCompatStatute = async ({
       return panic("Unhandled statute text answer");
   }
 
+  const whole = placeGaps(
+    answer.text,
+    hasUsableAst(document.documentAst) ? document.documentAst.blocks : [],
+  );
   return {
     type: "read",
     subject: {
       kind: "statute",
       documentStatus: document.status,
       wordingCheck: document.wordingCheck,
+      gaps: whole.gaps,
     },
-    text: answer.text,
+    text: whole.text,
     title: document.title,
     url,
     ...(source_url === undefined ? {} : { source_url }),

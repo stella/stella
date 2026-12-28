@@ -6,6 +6,7 @@ import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -106,7 +107,13 @@ type ApiCall = {
 const serveLines = ({
   refuse = false,
   loseReply = false,
-}: { refuse?: boolean; loseReply?: boolean } = {}) => {
+  until,
+}: {
+  refuse?: boolean;
+  loseReply?: boolean;
+  /** Holds back every answer until it settles. */
+  until?: Promise<undefined>;
+} = {}) => {
   const calls: ApiCall[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -120,6 +127,7 @@ const serveLines = ({
         capability: request.headers.get(CAPABILITY_REQUEST_HEADER),
         body: text === "" ? null : JSON.parse(text),
       });
+      await until;
       if (refuse) {
         return Response.json(
           {
@@ -162,6 +170,7 @@ const mount = (
             editable={editable}
             invoiceId={INVOICE}
             line={line}
+            readAt={0}
             workspaceId={WORKSPACE}
           />
         </FormattingProvider>
@@ -169,6 +178,37 @@ const mount = (
     </QueryClientProvider>,
   );
   return client;
+};
+
+/** The editor of one line, and a way to show a newer version of that line. */
+const mountStoredLine = (line: InvoiceLine) => {
+  const client = new QueryClient();
+  let reads = 0;
+  const page = (shown: InvoiceLine) => (
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en-GB" timeZone="UTC">
+          <InvoiceLineEditor
+            currency={CURRENCY}
+            editable
+            invoiceId={INVOICE}
+            line={shown}
+            readAt={reads}
+            workspaceId={WORKSPACE}
+          />
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(page(line));
+  return {
+    show: async (newer: InvoiceLine) => {
+      reads += 1;
+      await act(async () => {
+        rerender(page(newer));
+      });
+    },
+  };
 };
 
 const invalidated = (
@@ -195,6 +235,10 @@ describe("editing a draft invoice line", () => {
   test("saving sends only what changed and refreshes the invoice and its time", async () => {
     const calls = serveLines();
     const client = mount(draftLine());
+    expect(
+      screen.getByRole("form", { name: "Lease review" }),
+      "each line is named after what it bills",
+    ).toBeDefined();
     // Nothing to save until a value changes.
     expect(
       screen.queryByRole("button", { name: messages.common.save }),
@@ -234,10 +278,149 @@ describe("editing a draft invoice line", () => {
       expect(calls).toHaveLength(1);
     });
     expect(calls[0]?.body).toEqual({
-      description: "Lease review",
       quantity: "2",
       unitPriceMinor: 3000,
     });
+  });
+
+  test("the same amount written another way is not a change", async () => {
+    const calls = serveLines();
+    mount(draftLine());
+    const quantity = field(messages.billing.invoices.lineOverrides.quantity);
+
+    await typeInto(quantity, "1.50");
+    await click(messages.common.save);
+
+    await waitFor(() => expect(quantity).toHaveProperty("value", "1.5"));
+    expect(calls).toEqual([]);
+    expect(
+      screen.queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
+  });
+
+  test("a newer line keeps the unsaved edit and shows the rest", async () => {
+    const calls = serveLines();
+    const { show } = mountStoredLine(draftLine());
+    const description = field(messages.common.description);
+    const quantity = field(messages.billing.invoices.lineOverrides.quantity);
+    const rate = field(messages.billing.invoiceComposer.rate);
+    await typeInto(description, "Lease review, call");
+
+    // Twice: the first newer line must not turn the edit into a stored value.
+    await show(draftLine({ description: "By a colleague", quantity: "2" }));
+    await show(
+      draftLine({
+        description: "By a colleague again",
+        quantity: "3",
+        unitPrice: cents(3000),
+      }),
+    );
+
+    expect(description).toHaveProperty("value", "Lease review, call");
+    expect(quantity).toHaveProperty("value", "3");
+    expect(rate).toHaveProperty("value", "3000");
+    await click(messages.common.save);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.body).toEqual({ description: "Lease review, call" });
+  });
+
+  test("an amount written another way does not hold back a newer one", async () => {
+    const calls = serveLines();
+    const { show } = mountStoredLine(draftLine());
+    const quantity = field(messages.billing.invoices.lineOverrides.quantity);
+    await typeInto(quantity, "1.50");
+    await typeInto(field(messages.common.description), "Lease review, call");
+
+    await show(draftLine({ quantity: "2" }));
+
+    expect(quantity).toHaveProperty("value", "2");
+    await click(messages.common.save);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.body).toEqual({ description: "Lease review, call" });
+  });
+
+  test("a newer line replaces a field put back to its stored value", async () => {
+    serveLines();
+    const { show } = mountStoredLine(draftLine());
+    const description = field(messages.common.description);
+    await typeInto(description, "Typed by mistake");
+    await typeInto(description, "Lease review");
+
+    await show(draftLine({ description: "By a colleague" }));
+
+    expect(description).toHaveProperty("value", "By a colleague");
+    expect(
+      screen.queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
+  });
+
+  test("a line that arrives while a save runs is not an edit afterwards", async () => {
+    const answer = Promise.withResolvers<undefined>();
+    const calls = serveLines({ until: answer.promise });
+    const { show } = mountStoredLine(draftLine());
+    const description = field(messages.common.description);
+    const quantity = field(messages.billing.invoices.lineOverrides.quantity);
+    await typeInto(description, "Lease review, call");
+    await click(messages.common.save);
+    await waitFor(() => expect(calls).toHaveLength(1));
+
+    await show(draftLine({ quantity: "2" }));
+    await act(async () => {
+      answer.resolve(undefined);
+      await answer.promise;
+    });
+    await waitFor(() => expect(description).toHaveProperty("disabled", false));
+    await show(draftLine({ description: "Lease review, call", quantity: "3" }));
+
+    expect(quantity).toHaveProperty("value", "3");
+    expect(
+      screen.queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
+  });
+
+  test("a saved amount undone before it is read back is not an edit", async () => {
+    serveLines();
+    const { show } = mountStoredLine(draftLine());
+    const quantity = field(messages.billing.invoices.lineOverrides.quantity);
+    await typeInto(quantity, "2");
+    await click(messages.common.save);
+    await waitFor(() => expect(quantity).toHaveProperty("disabled", false));
+    expect(quantity).toHaveProperty("value", "2");
+
+    await show(draftLine());
+
+    expect(quantity).toHaveProperty("value", "1.5");
+    expect(
+      screen.queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
+  });
+
+  test("a line that arrives while a save is refused keeps the edit", async () => {
+    const answer = Promise.withResolvers<undefined>();
+    serveLines({ refuse: true, until: answer.promise });
+    const toasts = spyOn(stellaToast, "add").mockReturnValue("toast");
+    try {
+      const { show } = mountStoredLine(draftLine());
+      const description = field(messages.common.description);
+      await typeInto(description, "Lease review, call");
+      await click(messages.common.save);
+      await show(draftLine({ description: "By a colleague", quantity: "2" }));
+      await act(async () => {
+        answer.resolve(undefined);
+        await answer.promise;
+      });
+      await waitFor(() => expect(toasts).toHaveBeenCalled());
+
+      expect(description).toHaveProperty("value", "Lease review, call");
+      expect(
+        field(messages.billing.invoices.lineOverrides.quantity),
+      ).toHaveProperty("value", "2");
+      await waitFor(() =>
+        expect(description).toHaveProperty("disabled", false),
+      );
+    } finally {
+      toasts.mockRestore();
+    }
   });
 
   test("a Slovak redisplay preserves stored quantity and price", async () => {
@@ -354,24 +537,34 @@ describe("editing a draft invoice line", () => {
     },
   );
 
-  test.each([
+  // The write settles before or after the page renders what it read back.
+  const SCHEDULERS = [
+    { rendered: "at once", schedule: queueMicrotask },
+    { rendered: "later", schedule: defaultScheduler },
+  ] as const;
+  const WRITES = [
     { write: "save", loseReply: false },
     { write: "save", loseReply: true },
     { write: "reset", loseReply: false },
     { write: "reset", loseReply: true },
-  ] as const)(
-    "a $write keeps the line locked until the invoice is read back once, reply lost $loseReply",
-    async ({ write, loseReply }) => {
+  ] as const;
+
+  test.each(
+    WRITES.flatMap((write) =>
+      SCHEDULERS.map((scheduler) => ({ ...write, ...scheduler })),
+    ),
+  )(
+    "a $write keeps the line locked until the invoice is read back once, reply lost $loseReply, rendered $rendered",
+    async ({ write, loseReply, schedule }) => {
       serveLines({ loseReply });
-      notifyManager.setScheduler(queueMicrotask);
+      notifyManager.setScheduler(schedule);
       const toasts = spyOn(stellaToast, "add");
       const stored = draftLine({ description: "Lease review and call" });
       const saved = draftLine({ description: "Stored by the server" });
       const readback = Promise.withResolvers<InvoiceLine>();
       let reads = 0;
-      // The invoice page remounts the editor when the stored line changes.
       const InvoicePage = () => {
-        const { data } = useQuery({
+        const { data, dataUpdatedAt } = useQuery({
           queryKey: INVOICE_KEY,
           queryFn: async () => {
             reads += 1;
@@ -382,11 +575,11 @@ describe("editing a draft invoice line", () => {
         });
         return (
           <InvoiceLineEditor
-            key={data.description}
             currency={CURRENCY}
             editable
             invoiceId={INVOICE}
             line={data}
+            readAt={dataUpdatedAt}
             workspaceId={WORKSPACE}
           />
         );
@@ -423,20 +616,34 @@ describe("editing a draft invoice line", () => {
           true,
         );
         for (const button of screen.getAllByRole("button")) {
-          expect(
-            button.hasAttribute("disabled") ||
-              button.getAttribute("aria-disabled") === "true",
-          ).toBe(true);
+          expect(isDisabledControl(button)).toBe(true);
         }
 
         await act(async () => {
           readback.resolve(saved);
           await readback.promise;
         });
+        // A reply that was lost may be a write that never happened: what was
+        // typed stays, while an unedited field shows what is stored.
         await waitFor(() => {
           const description = field(messages.common.description);
-          expect(description).toHaveProperty("value", "Stored by the server");
+          expect(description).toHaveProperty(
+            "value",
+            write === "save" && loseReply
+              ? "Lease review, call"
+              : "Stored by the server",
+          );
           expect(description).toHaveProperty("disabled", false);
+          expect(
+            field(messages.billing.invoices.lineOverrides.quantity),
+          ).toHaveProperty(
+            "value",
+            write === "reset" && loseReply ? "2" : "1.5",
+          );
+          expect(
+            screen.queryByRole("button", { name: messages.common.save }) !==
+              null,
+          ).toBe(loseReply);
         });
         expect(reads).toBe(1);
         expect(toasts).toHaveBeenCalledTimes(loseReply ? 1 : 0);
@@ -537,4 +744,16 @@ describe("editing a draft invoice line", () => {
     expect(screen.queryByRole("button")).toBeNull();
     expect(within(document.body).getByText("Lease review")).toBeTruthy();
   });
+
+  test.each([
+    { unit: "h", shown: "0.0041 hr" },
+    { unit: "pcs", shown: "0.0041 pcs" },
+  ])(
+    "a small quantity of $unit is never shown as nothing",
+    ({ unit, shown }) => {
+      mount(draftLine({ quantity: "0.0041", unit }), false);
+
+      expect(document.body.textContent).toContain(shown);
+    },
+  );
 });

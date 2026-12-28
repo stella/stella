@@ -9,8 +9,8 @@ import {
   buildDictationCleanupPrompt,
   parseDictationCleanupText,
 } from "@stll/api-contract/dictation-cleanup-model";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 
-import type { CoalesceSchedule } from "../harness/chunk-coalescer";
 import type { ClaudeWarmCompletion } from "../harness/claude-code/warm-completion";
 import type { HarnessFailure } from "../harness/events";
 import type { Detached } from "../harness/turn-lifecycle";
@@ -66,7 +66,7 @@ export type DictationCleanupOptions = {
   /** One line in the holder's log. Never passed text. */
   log: (line: string) => void;
   detached: Detached;
-  schedule: CoalesceSchedule;
+  schedule: ScheduleTimeout;
 };
 
 type Waiting =
@@ -96,6 +96,7 @@ const FAILURES = {
   auth_required: "needs_login",
   usage_limit: "usage_limit",
   model_at_capacity: "failed",
+  model_unavailable: "failed",
   provider_error: "failed",
   harness_exited: "failed",
   protocol_violation: "failed",

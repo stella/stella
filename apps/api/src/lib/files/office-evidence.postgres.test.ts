@@ -1,14 +1,5 @@
 import { panic, Result } from "better-result";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -17,7 +8,6 @@ import { rootDb } from "@/api/db/root";
 import { officeFileEvidence } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
-import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import {
   flushFailureObservations,
   resetFailureObservationsForTesting,
@@ -48,8 +38,6 @@ describe.skipIf(!enabled)("Office evidence storage boundaries", () => {
   });
   beforeAll(fixture.seed);
   afterAll(fixture.dispose);
-  beforeEach(() => resetWorkAdmissionForTesting({ readRssBytes: () => 0 }));
-  afterEach(() => resetWorkAdmissionForTesting());
   const evidence = () =>
     rootDb
       .select()

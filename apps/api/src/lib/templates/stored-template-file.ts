@@ -41,6 +41,7 @@ type ReadStoredTemplateFileOptions = {
   row: { s3Key: string; scanState: StoredFileScanState };
   fileName?: string | undefined;
   scan?: typeof scanUpload | undefined;
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -54,6 +55,7 @@ export const readStoredTemplateFile = async ({
   row,
   fileName = DEFAULT_TEMPLATE_FILE_NAME,
   scan,
+  signal,
 }: ReadStoredTemplateFileOptions): Promise<
   Result<ScannedFile, HandlerError<404 | 422 | 500 | 503>>
 > => {
@@ -72,6 +74,7 @@ export const readStoredTemplateFile = async ({
         markScanned: async (object) =>
           await recordTemplateFileScanned({ safeDb, organizationId, object }),
         scan,
+        signal,
       }),
     catch: (cause) =>
       new HandlerError({

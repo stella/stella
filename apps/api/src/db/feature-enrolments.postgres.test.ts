@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 
 import { FEATURE_ENROLMENT_REFUSAL_CODE } from "@stll/api-contract/feature-enrolments";
 import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestClock } from "@stll/test-kit";
@@ -397,6 +398,82 @@ describe.skipIf(!runPostgresTests)(
           for (const userId of [userA, userB]) {
             await client`DELETE FROM "user" WHERE id = ${userId}`;
           }
+        }
+      });
+    });
+
+    test("turning agents on the member's computer off ends the run there", async () => {
+      if (!databaseUrl) {
+        panic("DATABASE_URL required");
+      }
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { sql: client, db } = openClient();
+        const organizationId = mintAuthProviderId<"organization">();
+        const userId = mintAuthProviderId<"user">();
+        const desktopId = Bun.randomUUIDv7();
+        const runId = Bun.randomUUIDv7();
+        try {
+          await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${organizationId}, 'Enrolment organization', ${organizationId}, now())`;
+          await recordNewOrganizationAccessState(db, {
+            organizationId,
+            now: new Date(clock.now()),
+          });
+          await client`INSERT INTO "user" (id, name, email, email_verified) VALUES (${userId}, 'Enrolment user', ${`${userId}@example.test`}, true)`;
+          await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${Bun.randomUUIDv7()}, ${organizationId}, ${userId}, 'member', now())`;
+          await client`INSERT INTO feature_enrolments (user_id, organization_id, feature_id) VALUES (${userId}, ${organizationId}, 'local-agents')`;
+          await client`INSERT INTO desktop_runners (user_id, organization_id, desktop_id, device_jkt, key_id, session_id, instance_id, connection, protocol, app_version, sidecar_version, harnesses, connected_at, last_seen_at) VALUES (${userId}, ${organizationId}, ${desktopId}, 'device', 'key', ${Bun.randomUUIDv7()}, 'api-elsewhere', 'connected', 1, '1.4.0', '1.4.0', '[]'::jsonb, now(), now())`;
+          await client`INSERT INTO desktop_runner_runs (run_id, user_id, organization_id, desktop_id, device_jkt, harness, harness_version, workspace_ids, state, delivered_at, accepted_at, lease_expires_at) VALUES (${runId}, ${userId}, ${organizationId}, ${desktopId}, 'device', 'codex', '1.0.0', '{}', 'running', now(), now(), now() + interval '1 minute')`;
+          const readRun = async () =>
+            (
+              await client<
+                {
+                  state: string;
+                  lost_reason: string | null;
+                  connection: string;
+                }[]
+              >`SELECT r.state, r.lost_reason, c.connection FROM desktop_runner_runs r JOIN desktop_runners c USING (user_id, organization_id, desktop_id, device_jkt) WHERE r.run_id = ${runId}`
+            ).at(0);
+
+          await unenrolFeature.handler(
+            createTestHandlerContext<
+              Parameters<typeof unenrolFeature.handler>[0]
+            >({
+              scopedDb: NO_DB,
+              safeDb: safeDbFromScoped(
+                driverScopedDb(
+                  createScopedDb(
+                    markRlsDatabase(db),
+                    [],
+                    organizationId,
+                    userId,
+                  ),
+                ),
+              ),
+              session: { activeOrganizationId: organizationId },
+              user: { id: userId },
+              params: { featureId: "local-agents" },
+              audit: auditRecorderDouble(),
+            }),
+          );
+          // The run ends after the switch committed, beside its answer.
+          expect(
+            await waitForExternalState({
+              description: "the run ended",
+              read: async () => {
+                const run = await readRun();
+                return run?.state === "running" ? null : run;
+              },
+            }),
+          ).toEqual({
+            state: "lost",
+            lost_reason: "turned_off_by_member",
+            connection: "disconnected",
+          });
+        } finally {
+          await client.unsafe(ORGANIZATION_DELETION_FOR_TEST_SQL("$1"), [
+            organizationId,
+          ]);
+          await client`DELETE FROM "user" WHERE id = ${userId}`;
         }
       });
     });

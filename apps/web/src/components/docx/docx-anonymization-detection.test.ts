@@ -2,6 +2,7 @@ import { Schema } from "@tiptap/pm/model";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { beforeEach, expect, jest, test } from "bun:test";
 
+import type { ListedTerm } from "@stll/anonymize-chat/listed-terms";
 import type { FolioAnonymizationTerm } from "@stll/folio-react";
 
 import { useInspectorAnonymizationStore } from "@/components/inspector/inspector-anonymization-store";
@@ -68,6 +69,7 @@ const createHarness = ({
 }) => {
   let work = emptyWork();
   let requestsFail = failRequests;
+  let listedTerms: ListedTerm[] = [];
   const paragraphs = Array.from({ length: paragraphCount }, (_, index) =>
     paragraphText(index),
   );
@@ -98,21 +100,29 @@ const createHarness = ({
   let delivered: FolioAnonymizationTerm[] = [];
   const detection = startAnonymizationDetection({
     // oxlint-disable-next-line typescript/promise-function-async -- the fake returns the pending promise directly
-    detect: ({ text }) => {
+    detect: ({ text, listedTerms: requested }) => {
       work.requests += 1;
       work.requestedChars += text.length;
       requestTexts.push(text);
       const pairs = text.includes(PERSON)
         ? [{ original: PERSON, label: "person" }]
         : [];
+      const listed = requested.map(({ canonical, label }) => ({
+        original: `${canonical}s`,
+        label,
+      }));
       if (requestsFail) {
         return Promise.reject(new Error("detection failed"));
       }
       if (!holdRequests) {
-        return Promise.resolve({ pairs });
+        return Promise.resolve({ listed, pairs });
       }
       return new Promise((resolve, reject) => {
-        pending.push({ text, resolve: () => resolve({ pairs }), reject });
+        pending.push({
+          text,
+          resolve: () => resolve({ listed, pairs }),
+          reject,
+        });
       });
     },
     fieldId,
@@ -124,6 +134,7 @@ const createHarness = ({
       work.checks += 1;
       return [];
     },
+    readListedTerms: () => listedTerms,
     view,
     workspaceId: "workspace-1",
   });
@@ -161,6 +172,10 @@ const createHarness = ({
     editParagraph,
     fieldId,
     flush,
+    listTerm: (term: ListedTerm) => {
+      listedTerms = [...listedTerms, term];
+      detection.run();
+    },
     get delivered() {
       return delivered;
     },
@@ -255,6 +270,23 @@ test("a match-list echo without a document change does no work", async () => {
 
   expect(harness.work).toEqual(emptyWork());
   expect(jest.getTimerCount()).toBe(0);
+  harness.detection.stop();
+});
+
+test("a term listed for an unchanged document is detected in the forms it takes there", async () => {
+  const harness = createHarness({ paragraphCount: 1 });
+  await harness.advance(1000);
+  harness.listTerm({
+    canonical: "Nordkai",
+    label: "organization",
+    variants: [],
+  });
+  await harness.flush();
+  expect(harness.delivered).toEqual([
+    { canonical: "Nordkais", label: "organization" },
+    { canonical: PERSON, label: "person" },
+  ]);
+  expect(harness.status()).toBe("ready");
   harness.detection.stop();
 });
 

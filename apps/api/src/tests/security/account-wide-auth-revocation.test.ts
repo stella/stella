@@ -248,7 +248,7 @@ test("membership revocation ends only that member’s organization sessions and 
 
   await testDb.transaction(
     async (tx) =>
-      await revokeOrganizationMemberAuthArtifacts(tx, {
+      await revokeOrganizationMemberAuthArtifacts(testTransaction(tx), {
         organizationId: toSafeId<"organization">(ORG_A),
         userId: toSafeId<"user">(LEAVER),
       }),

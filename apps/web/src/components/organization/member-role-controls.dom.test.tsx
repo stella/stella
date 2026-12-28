@@ -2,33 +2,25 @@ import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import {
-  afterAll,
-  afterEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import * as v from "valibot";
 
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { assignableRoles } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import type { Role } from "@/lib/auth-client";
-import {
-  defaultInviteRole,
-  inviteMemberSchema,
-} from "@/lib/organization/role-assignment.logic";
+import { defaultInviteRole } from "@/lib/organization/role-assignment.logic";
 import type { MemberInvitation } from "@/routes/_protected.settings/organization/-components/members-invitations";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/organization/members",
 });
 
+const words = messages.organization.invitations;
 const originalFetch = globalThis.fetch;
 const inviteCases = [{ reply: "received" }, { reply: "lost" }] as const;
 const invitations: MemberInvitation[] = [];
@@ -69,7 +61,10 @@ globalThis.fetch = Object.assign(
     }
     if (inviteReply && path === "/api/auth/organization/invite-member") {
       const invite = v.parse(
-        inviteMemberSchema("owner", messages.validation.invalidEmail),
+        v.object({
+          email: v.pipe(v.string(), v.email()),
+          role: v.picklist(ORGANIZATION_ROLE_NAMES),
+        }),
         body,
       );
       if (inviteReply === "interrupted") {
@@ -110,10 +105,23 @@ const { organizationOptions } = await import("@/lib/organization/queries");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { IntlProvider } = await import("use-intl");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
 const { InviteMemberDialog } = await import("./invite-member-dialog");
 const { RoleCell } =
   await import("@/routes/_protected.settings/organization/-components/organization/member-role-cell");
 
+const USER = {
+  activeOrganizationId: "organization",
+  email: "owner@example.com",
+  id: "user_owner",
+  image: null,
+  name: "Owner",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
   await act(async () => {
@@ -142,11 +150,21 @@ const mount = (actorRole: Role, children: ReactElement) => {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(sessionOptions.queryKey, {
+    session: {
+      ...MEMBER_SESSION.session,
+      activeOrganizationId: USER.activeOrganizationId,
+      userId: USER.id,
+    },
+    user: { ...MEMBER_SESSION.user, id: USER.id },
+  });
   client.setQueryData(roleOptions.queryKey, actorRole);
   return render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        {children}
+        <AuthenticatedUserProvider user={USER}>
+          {children}
+        </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );
@@ -201,7 +219,7 @@ const sendInvitation = async (attempt = 1) => {
   await act(async () => {
     fireEvent.click(
       screen.getByRole("button", {
-        name: messages.organization.invitations.sendInvitation,
+        name: "Send invitation",
       }),
     );
   });
@@ -290,38 +308,27 @@ test("a cancelled invitation disappears from pending after a timeout", async () 
   ]);
 });
 
-test("an interrupted invite leaves the address and role available for an explicit retry", async () => {
-  const toast = spyOn(stellaToast, "add");
+test("an interrupted invite says so and keeps the role for an explicit retry", async () => {
   inviteReply = "interrupted";
   await mountInvitations();
   await openInvite();
   await chooseRole(await openPicker(), "admin");
   await sendInvitation();
-  const dialog = screen.getByRole("dialog");
-  await waitFor(() =>
-    expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "error",
-        title: messages.errors.actionFailed,
-      }),
-    ),
-  );
-  expect(screen.queryByText("member@example.com")).toBeNull();
+  await screen.findByText(words.unconfirmedReason);
+  const retry = await screen.findByRole("button", { name: "Retry 1 address" });
   expect(screen.getByText("another@example.com")).toBeTruthy();
-  await waitFor(() => {
-    const button = within(dialog).getByRole("button", {
-      name: messages.organization.invitations.sendInvitation,
-    });
-    expect(button.matches(":disabled, [aria-disabled=true]")).toBe(false);
-  });
   inviteReply = "received";
-  await sendInvitation(2);
-  await screen.findByText("member@example.com");
+  await act(async () => {
+    fireEvent.click(retry);
+  });
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(requests.at(1)?.body).toEqual(requests.at(0)?.body);
   expect(requests.at(1)?.body).toMatchObject({
     email: "member@example.com",
     role: "admin",
   });
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  await screen.findByText("member@example.com");
 });
 
 test.each(inviteCases)(
@@ -332,11 +339,15 @@ test.each(inviteCases)(
     await openInvite();
     await chooseRole(await openPicker(), "admin");
     await sendInvitation();
-    const recipient = await screen.findByText("member@example.com");
-    const row = recipient.closest("tr");
-    if (!row) {
-      panic("Expected pending invitation row");
-    }
+    // The dialog names the address as well while an answer is missing.
+    const row = await waitFor(
+      () =>
+        screen
+          .getAllByText("member@example.com")
+          .map((name) => name.closest("tr"))
+          .find((found) => found !== null) ??
+        panic("Expected pending invitation row"),
+    );
     expect(
       within(row).getByText(messages.organization.roles.admin),
     ).toBeTruthy();
@@ -350,15 +361,8 @@ test.each(inviteCases)(
 
 describe("mounted membership role controls", () => {
   for (const actorRole of ORGANIZATION_ROLE_NAMES) {
-    test(`${actorRole} sees invitation options equal to the accepted form roles`, async () => {
+    test(`${actorRole} sees the roles it may assign as invitation options`, async () => {
       const expected = [...assignableRoles(actorRole)];
-      const schema = inviteMemberSchema(actorRole, "Invalid email");
-      expect(
-        ORGANIZATION_ROLE_NAMES.filter(
-          (role) =>
-            v.safeParse(schema, { email: "member@example.com", role }).success,
-        ),
-      ).toEqual(expected);
       const view = mount(actorRole, <InviteMemberDialog />);
       if (expected.length === 0) {
         expect(view.queryByRole("button")).toBeNull();
@@ -415,7 +419,7 @@ describe("mounted membership role controls", () => {
         const confirmation = screen.getByRole("button", {
           name: messages.organization.members.changeRole,
         });
-        expect(confirmation.hasAttribute("disabled")).toBe(false);
+        expect(isDisabledControl(confirmation)).toBe(false);
         await act(async () => {
           fireEvent.click(confirmation);
         });

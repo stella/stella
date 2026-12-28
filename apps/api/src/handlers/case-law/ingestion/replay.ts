@@ -87,6 +87,7 @@ import type { RefreshComparedColumn } from "@/api/handlers/case-law/ingestion/pi
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { partialObservationMetadata } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
+  checkStoredIdentityConflictTx,
   findIdentityRowTx,
   type IdentityRow,
   persistedSourceDocumentIdOf,
@@ -118,6 +119,7 @@ import {
   PROCESS_DECISION_STATUS,
   type ProcessResult,
   processResultForCorpusOutcome,
+  type StoredProcessResult,
   type StoredRederivation,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
@@ -149,7 +151,6 @@ import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
-  decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
@@ -192,6 +193,25 @@ import {
 } from "@/api/lib/legal-search/decision-language-identity";
 import { decisionSections } from "@/api/lib/legal-search/decision-payload";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
+
+import {
+  addCitationComparison,
+  addLawLinks,
+  citationsRewritten,
+  compareReplayCitations,
+  emptyCitationTotals,
+  emptyLawLinkTotals,
+  plannedReplayCitations,
+  readReplayLawLinks,
+  REPLAY_CITATION_LOSS_POLICY,
+  type ReplayCitationComparison,
+  type ReplayCitationLossPolicy,
+  type ReplayCitationTotals,
+  type ReplayLawLinks,
+  type ReplayLawLinkTotals,
+  type ReplayPlannedCitations,
+  storedPlanCitations,
+} from "./replay-citations";
 /**
  * Re-parse decisions a source already ingested, from the raw payload stored
  * with them, without asking the publisher for anything.
@@ -237,25 +257,6 @@ import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
  * shared text rule refused keeps its document under either policy: the
  * refusal says nothing about whether the source holds one.
  */
-
-import {
-  addCitationComparison,
-  addLawLinks,
-  citationsRewritten,
-  compareReplayCitations,
-  emptyCitationTotals,
-  emptyLawLinkTotals,
-  plannedReplayCitations,
-  readReplayLawLinks,
-  REPLAY_CITATION_LOSS_POLICY,
-  type ReplayCitationComparison,
-  type ReplayCitationLossPolicy,
-  type ReplayCitationTotals,
-  type ReplayLawLinks,
-  type ReplayLawLinkTotals,
-  type ReplayPlannedCitations,
-  storedPlanCitations,
-} from "./replay-citations";
 import {
   classifyReplayFailure,
   REPLAY_PREVIEW_FAILURE,
@@ -264,6 +265,7 @@ import {
   ReplayStageError,
   ReplayWriteError,
 } from "./replay-failure";
+import { replayInputOpen, replayRawAvailable } from "./replay-input";
 
 export { REPLAY_ROW_OUTCOME, REPLAY_UNWRITTEN };
 export type { ReplayRowOutcome, ReplayUnwritten };
@@ -436,8 +438,7 @@ const replayableRows = (
   and(
     eq(caseLawDecisions.sourceId, sourceId),
     replayScopePredicate(scope),
-    isNotNull(caseLawDecisions.sourceRawS3Key),
-    decisionTextShownSql(caseLawDecisions),
+    replayRawAvailable(),
   );
 
 /** The rows an operator walk visits after `after`, in its `(created_at, id)` order. */
@@ -569,8 +570,7 @@ export const replayReadmissionInputPredicate = (
   }: ReplayReadmissionTarget = DEFAULT_REPLAY_READMISSION_TARGET,
 ) =>
   sql<boolean>`coalesce((${and(
-    isNotNull(caseLawDecisions.sourceRawS3Key),
-    decisionTextShownSql(caseLawDecisions),
+    replayRawAvailable(),
     eq(
       caseLawDecisions.corpusMirrorStatus,
       CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
@@ -1208,7 +1208,7 @@ export const countReplayability = async ({
           eq(caseLawDecisions.sourceId, sourceId),
           replayScopePredicate(scope),
           isNull(caseLawDecisions.sourceRawS3Key),
-          decisionTextShownSql(caseLawDecisions),
+          replayInputOpen(),
           operatorAfter(after),
           sql`(${caseLawDecisions.createdAt}, ${caseLawDecisions.id}) < (select e.created_at, e.id from case_law_decisions e where e.id = ${last})`,
         ),
@@ -1752,6 +1752,7 @@ const emptyRejectionCounts = (): Record<StoredRawReparseRejection, number> => ({
   [STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST]: 0,
   [STORED_RAW_REPARSE_REJECTION.UNSUPPORTED_CONTENT]: 0,
   [STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT]: 0,
+  [STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT]: 0,
   [STORED_RAW_REPARSE_REJECTION.UNRESOLVED_OVERLAP]: 0,
   [STORED_RAW_REPARSE_REJECTION.SUPPLEMENT]: 0,
 });
@@ -1903,6 +1904,8 @@ type ReplayRowOptions = {
    * settled when the page flushes it, not here.
    */
   corpusBatch: CorpusPackBatch;
+  /** Prospective ids adopted earlier in the same dry-run batch. */
+  previewAdoptedIds?: Map<string, SafeId<"caseLawDecision">>;
 };
 
 /**
@@ -2786,7 +2789,7 @@ const readHeldDocument = async ({
           eq(caseLawDecisions.id, row.id),
           timestampMatchesCasToken(caseLawDecisions.updatedAt, row.updateToken),
           // Read only while shown, not by the update time's precision alone.
-          decisionTextShownSql(caseLawDecisions),
+          replayInputOpen(),
         ),
       )
       .limit(1);
@@ -2964,7 +2967,7 @@ const readStoredRederivation = async ({
       asPlanned: sql<boolean>`(${timestampMatchesCasToken(
         caseLawDecisions.updatedAt,
         row.updateToken,
-      )} AND ${decisionTextShownSql(caseLawDecisions)})`,
+      )} AND ${replayInputOpen()})`,
       behind: (versions) => derivationsBehind(versions, completeDerives),
       write: async (tx, { observedAt }) =>
         await writeStoredDerivationsTx(tx, plan, { observedAt }),
@@ -3195,7 +3198,7 @@ const replayInputProof = async ({
             caseLawDecisions.corpusMirrorStatus,
             CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
           ),
-          decisionTextShownSql(caseLawDecisions),
+          replayInputOpen(),
         )}, false)`,
         derivationCurrent: sql<boolean>`coalesce(${derivationCurrent}, false)`,
       })
@@ -3494,6 +3497,200 @@ const keptOnDryRun = (
     ? { keptObservation: true }
     : {};
 
+type VerifyReplayRowIdentityOptions = {
+  base: Omit<ReplayRowReport, "outcome">;
+  reparsed: Extract<StoredRawReparseOutcome, { type: "parsed" }>;
+  resolveSourceContract: SourceContractResolver;
+  row: ReplayDecisionRow;
+  sourceId: SafeId<"caseLawSource">;
+};
+
+const verifyReplayRowIdentity = async ({
+  base,
+  reparsed,
+  resolveSourceContract,
+  row,
+  sourceId,
+}: VerifyReplayRowIdentityOptions) => {
+  // A legacy spelling the adapter vouched for stands in for the regenerated
+  // docket, and only on a row the write locates by publisher document: one
+  // keyed by its docket would be inserted again under the new spelling.
+  const identityCaseNumber =
+    reparsed.legacyCaseNumber !== undefined && reparsed.result.sourceDocumentId
+      ? reparsed.legacyCaseNumber
+      : reparsed.result.caseNumber;
+  // A null-id row may adopt a publisher document id only when the adapter
+  // explicitly declares that exact id; a row holding an id never gets another.
+  const adoptedSourceDocumentId =
+    row.sourceDocumentId === null &&
+    reparsed.adoptedSourceDocumentId !== undefined &&
+    reparsed.adoptedSourceDocumentId === reparsed.result.sourceDocumentId
+      ? reparsed.adoptedSourceDocumentId
+      : null;
+  const { heldDecisionAttachment, languageIdentity } =
+    await resolveSourceContract(sourceId);
+  const regeneratedIdentity = decisionReplayIdentity(languageIdentity, {
+    caseNumber: identityCaseNumber,
+    country: reparsed.result.country,
+    language: reparsed.result.language,
+    sourceDocumentId:
+      adoptedSourceDocumentId !== null
+        ? null
+        : (reparsed.result.sourceDocumentId ?? null),
+  });
+  const selectedIdentity = decisionReplayIdentity(languageIdentity, row);
+  if (!Bun.deepEquals(regeneratedIdentity, selectedIdentity)) {
+    return {
+      type: "rejected" as const,
+      report: {
+        ...base,
+        outcome: REPLAY_ROW_OUTCOME.REJECTED,
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+        detail: `selected ${JSON.stringify(selectedIdentity)}, regenerated ${JSON.stringify(regeneratedIdentity)}`,
+      },
+    };
+  }
+  return {
+    type: "matched" as const,
+    heldDecisionAttachment,
+    languageIdentity,
+    adoptedSourceDocumentId,
+  };
+};
+
+type CheckPreviewIdentityOptions = {
+  base: Omit<ReplayRowReport, "outcome">;
+  row: ReplayDecisionRow;
+  result: IngestionResult;
+  sourceId: SafeId<"caseLawSource">;
+  scopedDb: ScopedDb;
+  adoptedSourceDocumentId: string | null;
+  previewAdoptedIds: Map<string, SafeId<"caseLawDecision">> | undefined;
+};
+
+const checkPreviewIdentityConflict = async ({
+  base,
+  row,
+  sourceId,
+  scopedDb,
+  adoptedSourceDocumentId,
+  result,
+  candidateIds,
+  previewAdoptedIds,
+}: CheckPreviewIdentityOptions & {
+  candidateIds: readonly string[];
+}): Promise<ReplayRowReport | null> => {
+  if (previewAdoptedIds !== undefined && candidateIds.length > 0) {
+    const batchOwner = candidateIds
+      .map((id) => previewAdoptedIds.get(id))
+      .find((owner): owner is SafeId<"caseLawDecision"> => owner !== undefined);
+    if (batchOwner !== undefined && batchOwner !== row.id) {
+      return {
+        ...base,
+        outcome: REPLAY_ROW_OUTCOME.REJECTED,
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+        detail: `source document id ${adoptedSourceDocumentId ?? result.sourceDocumentId ?? ""} is already adopted in this batch by ${batchOwner}`,
+      };
+    }
+  }
+  const conflict = await scopedDb(
+    async (tx) =>
+      await checkStoredIdentityConflictTx(tx, {
+        sourceId,
+        decisionId: row.id,
+        sourceDocumentIds: candidateIds,
+      }),
+  );
+  if (conflict !== null) {
+    return {
+      ...base,
+      outcome: REPLAY_ROW_OUTCOME.REJECTED,
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      detail:
+        conflict.type === "retired"
+          ? `decision ${conflict.decisionId} is retired into an alias`
+          : `source document id ${adoptedSourceDocumentId ?? result.sourceDocumentId ?? ""} is already held by ${conflict.ownerDecisionId}`,
+    };
+  }
+  return null;
+};
+
+const previewReplayWouldApply = async ({
+  base,
+  row,
+  result,
+  sourceId,
+  scopedDb,
+  adoptedSourceDocumentId,
+  previewAdoptedIds,
+  citationLossPolicy,
+  citations,
+  corpus,
+  reading,
+  previews,
+  readOptions,
+}: CheckPreviewIdentityOptions & {
+  citationLossPolicy: ReplayCitationLossPolicy;
+  citations: ReplayRowReading["citations"];
+  corpus: CaseLawCorpusDependencies;
+  reading: ReplayRowReading;
+  previews: boolean;
+  readOptions: Pick<ReplayRowOptions, "signal" | "s3Policy">;
+}): Promise<ReplayRowReport> => {
+  const candidateSet = new Set<string>();
+  if (result.sourceDocumentId !== undefined) {
+    candidateSet.add(result.sourceDocumentId);
+  }
+  if (result.sourceDocumentIdAliases !== undefined) {
+    for (const alias of result.sourceDocumentIdAliases) {
+      candidateSet.add(alias);
+    }
+  }
+  const candidateIds = [...candidateSet];
+  // Check citation loss before recording any prospective batch adoption so a
+  // row that would be held never excludes a later candidate in the same batch.
+  const citationVerdict = await readCitationVerdict({
+    citationLossPolicy,
+    planned: citations,
+    row,
+    scopedDb,
+  });
+  const conflictReport = await checkPreviewIdentityConflict({
+    base,
+    row,
+    result,
+    sourceId,
+    scopedDb,
+    adoptedSourceDocumentId,
+    candidateIds,
+    previewAdoptedIds,
+  });
+  if (conflictReport !== null) {
+    return citationVerdict.type === "held"
+      ? { ...base, ...citationVerdict.report }
+      : conflictReport;
+  }
+  if (citationVerdict.type !== "held" && previewAdoptedIds !== undefined) {
+    for (const id of candidateIds) {
+      previewAdoptedIds.set(id, row.id);
+    }
+  }
+  return {
+    ...base,
+    outcome: REPLAY_ROW_OUTCOME.WOULD_APPLY,
+    ...keptOnDryRun(reading),
+    ...(previews
+      ? await previewWouldApplyRow({
+          corpus,
+          reading,
+          row,
+          scopedDb,
+          ...readOptions,
+        })
+      : {}),
+  };
+};
+
 /**
  * Apply one re-parsed result, or say what applying it would do.
  *
@@ -3518,6 +3715,7 @@ const replayRow = async ({
   withdraw,
   corpus,
   corpusBatch,
+  previewAdoptedIds,
   ...readOptions // the run's signal and S3 policy, as every read takes them
 }: ReplayRowOptions): Promise<Result<ReplayRowReport, unknown>> => {
   readOptions.signal?.throwIfAborted();
@@ -3573,30 +3771,17 @@ const replayRow = async ({
     return plainTextRefusalResult(row, plainTextOutcome.error);
   }
 
-  // A legacy spelling the adapter vouched for stands in for the regenerated
-  // docket, and only on a row the write locates by publisher document: one
-  // keyed by its docket would be inserted again under the new spelling.
-  const identityCaseNumber =
-    reparsed.legacyCaseNumber !== undefined && reparsed.result.sourceDocumentId
-      ? reparsed.legacyCaseNumber
-      : reparsed.result.caseNumber;
-  const { heldDecisionAttachment, languageIdentity } =
-    await resolveSourceContract(sourceId);
-  const regeneratedIdentity = decisionReplayIdentity(languageIdentity, {
-    caseNumber: identityCaseNumber,
-    country: reparsed.result.country,
-    language: reparsed.result.language,
-    sourceDocumentId: reparsed.result.sourceDocumentId ?? null,
+  const identityCheck = await verifyReplayRowIdentity({
+    base,
+    reparsed,
+    resolveSourceContract,
+    row,
+    sourceId,
   });
-  const selectedIdentity = decisionReplayIdentity(languageIdentity, row);
-  if (!Bun.deepEquals(regeneratedIdentity, selectedIdentity)) {
-    return Result.ok({
-      ...base,
-      outcome: REPLAY_ROW_OUTCOME.REJECTED,
-      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
-      detail: `selected ${JSON.stringify(selectedIdentity)}, regenerated ${JSON.stringify(regeneratedIdentity)}`,
-    });
+  if (identityCheck.type === "rejected") {
+    return Result.ok(identityCheck.report);
   }
+  const { heldDecisionAttachment, languageIdentity } = identityCheck;
 
   // Only a dry run previews, and only when its caller asked: a write, and
   // the inspection that precedes one, pay for no reading beyond the first
@@ -3672,20 +3857,23 @@ const replayRow = async ({
     decisionId: row.id,
   } as const satisfies ReplayWriteCandidate;
   if (sourceLease === null) {
-    return Result.ok({
-      ...base,
-      outcome: candidate.outcome,
-      ...keptOnDryRun(reading.value),
-      ...(previews
-        ? await previewWouldApplyRow({
-            corpus,
-            reading: reading.value,
-            row,
-            scopedDb,
-            ...readOptions,
-          })
-        : {}),
-    });
+    return Result.ok(
+      await previewReplayWouldApply({
+        ...identityCheck,
+        base,
+        row,
+        result: reparsed.result,
+        sourceId,
+        scopedDb,
+        previewAdoptedIds,
+        citationLossPolicy,
+        citations,
+        corpus,
+        reading: reading.value,
+        previews,
+        readOptions,
+      }),
+    );
   }
   const citationVerdict = await readCitationVerdict({
     citationLossPolicy,
@@ -3794,7 +3982,7 @@ const rowAfterWrite = ({
 }: {
   row: Omit<ReplayRowReport, "outcome">;
   claim: ReplayWriteClaim;
-  disposition: ProcessResult;
+  disposition: StoredProcessResult;
 }): ReplayRowReport => {
   switch (disposition.status) {
     case PROCESS_DECISION_STATUS.COMPLETE:
@@ -3865,6 +4053,18 @@ const rowAfterWrite = ({
         REPLAY_ROW_OUTCOME.RETRYABLE,
         disposition.reason,
       );
+    case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT: {
+      let detail = `source document id ${disposition.sourceDocumentId} is already held by another decision`;
+      if (disposition.retired === true) {
+        detail = `decision ${row.id} is retired into an alias`;
+      } else if (disposition.ownerDecisionId !== undefined) {
+        detail = `source document id ${disposition.sourceDocumentId} is already held by ${disposition.ownerDecisionId}`;
+      }
+      return {
+        ...withoutCitationVerdict(row, REPLAY_ROW_OUTCOME.REJECTED, detail),
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      };
+    }
     default:
       disposition satisfies never;
       return panic("Unhandled replay write disposition");
@@ -4174,6 +4374,7 @@ type ReplayOneRowOptions = {
   s3Policy?: S3CredentialRefreshOptions;
   corpus: CaseLawCorpusDependencies;
   corpusBatch: CorpusPackBatch;
+  previewAdoptedIds?: Map<string, SafeId<"caseLawDecision">>;
   resolveSourceContract: SourceContractResolver;
   metadataUrlSchema?: unknown;
   capability: Extract<ReplayCapability, { type: "supported" }>;
@@ -4214,6 +4415,7 @@ const replayOneRow = async ({
   withdraw,
   corpus,
   corpusBatch,
+  previewAdoptedIds,
   signal,
   s3Policy,
 }: ReplayOneRowOptions): Promise<Result<ReplayRowReport, unknown>> => {
@@ -4316,6 +4518,7 @@ const replayOneRow = async ({
           withdraw,
           corpus,
           corpusBatch,
+          ...(previewAdoptedIds === undefined ? {} : { previewAdoptedIds }),
         }),
     )
   ).andThen((outcome) => outcome);
@@ -4710,6 +4913,31 @@ const listProblem = ({
   return true;
 };
 
+type AttemptReplayPageOptions = Omit<
+  Parameters<typeof attemptReplayRow>[0],
+  "row"
+> & {
+  readonly page: readonly ReplayDecisionRow[];
+};
+
+const attemptReplayPage = async ({
+  page,
+  ...rowContext
+}: AttemptReplayPageOptions): Promise<ReplayPageAttempt> => {
+  const attempted: AttemptedReplayRow[] = [];
+  for (const row of page) {
+    const attempt = await attemptReplayRow({ ...rowContext, row });
+    if (Result.isError(attempt)) {
+      return { attempted, failed: { row, error: attempt.error } };
+    }
+    attempted.push({ row, report: attempt.value });
+    if (attempt.value.outcome === REPLAY_ROW_OUTCOME.RETRYABLE) {
+      return { attempted, failed: null };
+    }
+  }
+  return { attempted, failed: null };
+};
+
 /**
  * Walk a source's replayable decisions, oldest first, one at a time.
  *
@@ -4798,50 +5026,35 @@ export const replayCaseLawSource = async ({
     },
   });
 
-  /** The page's rows in order, into its pack; stops where the walk would. */
-  const attemptRows = async (
-    page: readonly ReplayDecisionRow[],
-    corpusBatch: CorpusPackBatch,
-    attempted: AttemptedReplayRow[] = [],
-    index = 0,
-  ): Promise<ReplayPageAttempt> => {
-    const row = page.at(index);
-    if (row === undefined) {
-      return { attempted, failed: null };
-    }
-    const attempt = await attemptReplayRow({
-      ...(signal === undefined ? {} : { signal }),
-      ...(s3Policy === undefined ? {} : { s3Policy }),
-      resolveSourceContract,
-      metadataUrlSchema: metadataUrlSchemaForAdapter(adapter.key),
-      capability,
-      readStoredRaw: readRaw,
-      ...(expectedRawS3Key === undefined ? {} : { expectedRawS3Key }),
-      row,
-      rejectionPolicy,
-      citationLossPolicy,
-      scopedDb,
-      sourceId,
-      sourceLease,
-      fieldPreview,
-      withdraw,
-      corpus,
-      corpusBatch,
-    });
-    if (Result.isError(attempt)) {
-      return { attempted, failed: { row, error: attempt.error } };
-    }
-    attempted.push({ row, report: attempt.value });
-    return attempt.value.outcome === REPLAY_ROW_OUTCOME.RETRYABLE
-      ? { attempted, failed: null }
-      : await attemptRows(page, corpusBatch, attempted, index + 1);
+  const previewAdoptedIds = new Map<string, SafeId<"caseLawDecision">>();
+  const rowContext = {
+    ...(signal === undefined ? {} : { signal }),
+    ...(s3Policy === undefined ? {} : { s3Policy }),
+    resolveSourceContract,
+    metadataUrlSchema: metadataUrlSchemaForAdapter(adapter.key),
+    capability,
+    readStoredRaw: readRaw,
+    ...(expectedRawS3Key === undefined ? {} : { expectedRawS3Key }),
+    rejectionPolicy,
+    citationLossPolicy,
+    scopedDb,
+    sourceId,
+    sourceLease,
+    fieldPreview,
+    withdraw,
+    corpus,
+    previewAdoptedIds,
   };
 
   const replayPage = async (
     page: readonly ReplayDecisionRow[],
   ): Promise<{ type: "complete" } | { type: "halted" }> => {
     const pack = openReplayPagePack({ scopedDb, corpus, s3Policy });
-    const attempt = await attemptRows(page, pack.corpusBatch);
+    const attempt = await attemptReplayPage({
+      ...rowContext,
+      page,
+      corpusBatch: pack.corpusBatch,
+    });
     const recorded = await recordRows(await pack.settle(attempt.attempted));
     if (recorded.type === "halted") {
       return recorded;

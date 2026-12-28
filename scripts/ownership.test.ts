@@ -331,6 +331,22 @@ describe("renderOwnershipDocument", () => {
     ).toContain("call `.getState()` in `apps/api/src/`");
   });
 
+  test("renders the receiver of a member-call row that names one", () => {
+    expect(
+      renderOwnershipDocument([
+        entry({
+          enforcement: {
+            kind: "member-call",
+            method: "setActive",
+            on: "organization",
+            within: ["apps/web/src/"],
+            allowed: [],
+          },
+        }),
+      ]),
+    ).toContain("call `organization.setActive()` in `apps/web/src/`");
+  });
+
   test("renders a function-call row with its scope", () => {
     expect(
       renderOwnershipDocument([
@@ -413,6 +429,177 @@ describe("validateOwnership", () => {
     expect(validateOwnership([entry({}), entry({})], repoRoot)).toEqual([
       "duplicate ownership id: example",
     ]);
+  });
+});
+
+describe("cloud model availability ownership", () => {
+  const boundary = OWNERSHIP.find(
+    ({ id }) => id === "cloud-model-availability",
+  );
+  if (boundary?.enforcement.kind !== "import") {
+    throw new TypeError("The cloud model check must be import-confined");
+  }
+  // Every line, as once the dated rollout ends.
+  const { rollout: _rollout, ...enforcement } = boundary.enforcement;
+  const ruleOptions = { entries: [{ ...boundary, enforcement }] };
+  const source =
+    'import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";';
+
+  test("rejects a handler that refuses on the cloud alone", async () => {
+    expect(
+      await lintSingleRule("confine-owner", source, {
+        ruleOptions,
+        sourcePath: "apps/api/src/handlers/time-entries/polish-narrative.ts",
+      }),
+    ).toEqual([1]);
+  });
+
+  test("admits the place decision and the listed cloud-only callers", async () => {
+    for (const sourcePath of [
+      ...boundary.owner,
+      ...enforcement.allowed.map((allowed) => allowed.path),
+    ]) {
+      expect({
+        sourcePath,
+        lines: await lintSingleRule("confine-owner", source, {
+          ruleOptions,
+          sourcePath,
+        }),
+      }).toEqual({ sourcePath, lines: [] });
+    }
+  });
+});
+
+describe("chat page tools ownership", () => {
+  const boundary = OWNERSHIP.find(({ id }) => id === "chat-page-tools");
+  if (
+    boundary?.enforcement.kind !== "import" ||
+    boundary.enforcement.names === undefined
+  ) {
+    throw new TypeError("The page tools' schemas must be import-confined");
+  }
+  const { names } = boundary.enforcement;
+  // Every line, as once the dated rollout ends.
+  const { rollout: _rollout, ...enforcement } = boundary.enforcement;
+  const ruleOptions = { entries: [{ ...boundary, enforcement }] };
+
+  test.each([
+    [
+      "the server",
+      "@stll/api-contract/browser-control",
+      "apps/api/src/handlers/chat/tools/browser-control-tool.ts",
+    ],
+    [
+      "the page",
+      "@stll/api-contract/browser-control",
+      "apps/web/src/features/chat/browser-control/browser-client-tool.ts",
+    ],
+    [
+      "another contract module",
+      "./browser-control",
+      "packages/api-contract/src/browser-tool-schema.ts",
+    ],
+  ])(
+    "rejects a second definition in %s",
+    async (_place, specifier, sourcePath) => {
+      for (const name of names) {
+        expect(
+          await lintSingleRule(
+            "confine-owner",
+            `import { ${name} } from "${specifier}";`,
+            // A relative import is resolved from the file it is in.
+            { cwd: "scratch", ruleOptions, sourcePath },
+          ),
+        ).toEqual([1]);
+      }
+    },
+  );
+
+  test("admits the definition and the listed tests", async () => {
+    for (const sourcePath of [
+      ...boundary.owner,
+      ...enforcement.allowed.map((allowed) => allowed.path),
+    ]) {
+      expect(
+        await lintSingleRule(
+          "confine-owner",
+          'import { browserControlCommandSchema } from "@stll/api-contract/browser-control";',
+          { cwd: "scratch", ruleOptions, sourcePath },
+        ),
+      ).toEqual([]);
+    }
+  });
+});
+
+describe("web AI availability ownership", () => {
+  // Every line, as once the dated rollout ends.
+  const entries = OWNERSHIP.flatMap((boundary) => {
+    if (
+      boundary.id !== "web-ai-availability" &&
+      boundary.id !== "web-ai-availability-endpoint"
+    ) {
+      return [];
+    }
+    if (
+      boundary.enforcement.kind !== "import" &&
+      boundary.enforcement.kind !== "literal-pattern"
+    ) {
+      return [];
+    }
+    const { rollout: _rollout, ...enforcement } = boundary.enforcement;
+    return [{ ...boundary, enforcement }];
+  });
+  const lint = async (source: string, sourcePath: string) =>
+    await lintSingleRule("confine-owner", source, {
+      // An `@/` import is resolved from the app its file is in.
+      cwd: "scratch",
+      ruleOptions: { entries },
+      sourcePath,
+    });
+
+  test.each([
+    [
+      "the query",
+      'import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";',
+    ],
+    [
+      "the cached answer",
+      'import { aiConfigKeys } from "@/lib/organization/ai-config-queries";',
+    ],
+    [
+      "the endpoint",
+      'api["organization-settings"]["ai-availability"].get({ fetch: { signal } });',
+    ],
+    [
+      "the query's key",
+      'queryClient.getQueryData(["organization-ai-availability", organizationId, userId]);',
+    ],
+    [
+      "the path",
+      'fetch(apiUrl + "/v1/organization-settings/ai-availability");',
+    ],
+  ])("rejects a control that reads %s itself", async (_way, source) => {
+    expect(
+      await lint(source, "apps/web/src/components/search-dialog.tsx"),
+    ).toEqual([1]);
+  });
+
+  test("admits the owners and the listed readers", async () => {
+    for (const { enforcement, owner } of entries) {
+      const source =
+        enforcement.kind === "import"
+          ? 'import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";'
+          : 'api["organization-settings"]["ai-availability"].get();';
+      for (const sourcePath of [
+        ...owner,
+        ...enforcement.allowed.map((allowed) => allowed.path),
+      ]) {
+        expect({
+          sourcePath,
+          lines: await lint(source, sourcePath),
+        }).toEqual({ sourcePath, lines: [] });
+      }
+    }
   });
 });
 
@@ -668,6 +855,11 @@ describe("model-run-failure-projection coverage", () => {
 
 const RENEWAL_OWNER = "apps/api/src/lib/business-registries/desktop/renewal.ts";
 const RENEWAL_SPECIFIER = "@/api/lib/business-registries/desktop/renewal";
+const RENEWAL_OPERATIONS = [
+  "probeDesktopCredential",
+  "renewDesktopCredential",
+  "verifyDesktopCredentialKey",
+] as const;
 
 const renewalDoor = () => {
   const door = ROOT_CONNECTION_DOORS.find(
@@ -713,7 +905,7 @@ const assertRenewalExports = (text: string) => {
       continue;
     }
     if (declaration.type !== "VariableDeclaration") {
-      throw new TypeError("Renewal exports only its two bounded operations");
+      throw new TypeError("Renewal exports only its bounded operations");
     }
     for (const declarator of declaration.declarations) {
       if (declarator.id.type !== "Identifier") {
@@ -724,12 +916,9 @@ const assertRenewalExports = (text: string) => {
       names.push(declarator.id.name);
     }
   }
-  if (
-    names.toSorted().join(",") !==
-    "probeDesktopCredential,renewDesktopCredential"
-  ) {
+  if (names.toSorted().join(",") !== RENEWAL_OPERATIONS.join(",")) {
     throw new TypeError(
-      "Renewal exports only probeDesktopCredential and renewDesktopCredential",
+      `Renewal exports only ${RENEWAL_OPERATIONS.join(", ")}`,
     );
   }
 };
@@ -847,7 +1036,7 @@ describe("desktop renewal root connection door", () => {
     ).toEqual([1, 2, 3, 4, 5]);
   }, 60_000);
 
-  test("exposes bounded renewal and probe operations without exposing the root connection", () => {
+  test("exposes bounded check, renewal and probe operations without exposing the root connection", () => {
     const source = readFileSync(
       new URL(RENEWAL_OWNER, new URL("../", import.meta.url)),
       "utf-8",

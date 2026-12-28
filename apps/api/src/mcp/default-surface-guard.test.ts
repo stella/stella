@@ -102,6 +102,8 @@ describe("default MCP purpose-built tool guard", () => {
       "run_document_review",
       "read_document_review",
       "search_memory",
+      "search_library",
+      "read_library_section",
       "create_organization",
       ...genericTools,
     ]);

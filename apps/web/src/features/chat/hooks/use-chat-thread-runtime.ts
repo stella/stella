@@ -1,14 +1,26 @@
+import { use } from "react";
+
 import { useQueryClient } from "@tanstack/react-query";
 
-import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
+import { ChatSurfacePresenceContext } from "@/features/chat/chat-surface-presence";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 
+/**
+ * What a mounted surface gives its runtime. It always says which matters its
+ * requests name; `undefined` is a surface that shows none, whose requests
+ * leave the thread's stored matters alone.
+ */
+type MountedChatSurfaceContext = ChatSurfaceContext & {
+  getContextMatterIds: ChatSurfaceContext["getContextMatterIds"];
+};
+
 type UseChatThreadRuntimeArgs = {
   activeOrganizationId: string;
-  context: ChatThreadOptionsContext | undefined;
+  context: MountedChatSurfaceContext;
   /** The pure-data result of `useSuspenseQuery(chatThreadOptions(...))`. */
   data: ChatThreadFetched;
   key: ChatThreadRef;
@@ -47,12 +59,14 @@ export const useChatThreadRuntime = ({
   key,
 }: UseChatThreadRuntimeArgs): ChatRuntime => {
   const queryClient = useQueryClient();
+  const presence = use(ChatSurfacePresenceContext);
 
   return acquireChatRuntime({
     activeOrganizationId,
     context,
     data,
     key,
+    presence,
     queryClient,
   });
 };

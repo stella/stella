@@ -24,6 +24,8 @@ export type TableFindHighlight = {
 
 const FindHighlightContext = createContext<TableFindHighlight | null>(null);
 
+export const useTableFindHighlight = () => use(FindHighlightContext);
+
 /**
  * Mark the runs of `text` the find term produced.
  *
@@ -53,6 +55,31 @@ export const HighlightedText = ({
     ) : (
       segment.text
     ),
+  );
+};
+
+/**
+ * Mark a badge or an icon whole when the find reached the `text` it stands
+ * for, so a row kept for that text shows why.
+ */
+export const HighlightedStandIn = ({
+  children,
+  columnId,
+  text,
+}: {
+  children: ReactNode;
+  columnId: string;
+  text: string;
+}): ReactNode => {
+  const highlight = use(FindHighlightContext);
+  const isMatched =
+    highlight !== null &&
+    isSearched(highlight, columnId) &&
+    splitByMatch(text, highlight.term).some(({ matched }) => matched);
+  return isMatched ? (
+    <TextMark {...SEARCH_HIT_MARK}>{children}</TextMark>
+  ) : (
+    children
   );
 };
 

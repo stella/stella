@@ -1,13 +1,19 @@
-import type { Block as DocumentBlock } from "./document-ast.js";
+import type { Block as DocumentBlock, HeadingBlock } from "./document-ast.js";
 
 export type HeadingPathEntry = {
   readonly anchorId: string;
   readonly title: string;
 };
 
-/** Verbatim enclosing headings; a heading's own anchor excludes itself. */
+const verbatimTitle = (heading: HeadingBlock): string => heading.plainText;
+
+/**
+ * The enclosing headings, verbatim unless `titleOf` words them otherwise; a
+ * heading's own anchor excludes itself.
+ */
 export const headingPathsByAnchor = (
   blocks: readonly DocumentBlock[],
+  titleOf: (heading: HeadingBlock) => string = verbatimTitle,
 ): ReadonlyMap<string, readonly HeadingPathEntry[]> => {
   const paths = new Map<string, readonly HeadingPathEntry[]>();
   const headings: { level: number; entry: HeadingPathEntry }[] = [];
@@ -31,7 +37,7 @@ export const headingPathsByAnchor = (
       level: block.level,
       entry: Object.freeze({
         anchorId: block.anchorId,
-        title: block.plainText,
+        title: titleOf(block),
       }),
     });
     currentPath = Object.freeze(headings.map(({ entry }) => entry));

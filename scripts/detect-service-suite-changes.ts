@@ -39,6 +39,7 @@ const repositoryImports = new Map<
   ReturnType<Bun.Transpiler["scanImports"]>
 >();
 const repositoryGlobs = new Map<string, readonly string[]>();
+const repositoryResolutions = new Map<string, readonly string[] | undefined>();
 const tsTranspiler = new Bun.Transpiler({ loader: "ts" });
 const tsxTranspiler = new Bun.Transpiler({ loader: "tsx" });
 
@@ -198,12 +199,7 @@ const derivedInputFiles = (inputs: readonly string[], root: string) =>
       : [input],
   );
 
-/**
- * The repository files a local import stands for, or undefined when it names
- * nothing. A derived output maps to its generator inputs whether or not a
- * local run already generated it.
- */
-const resolveLocalImport = (
+const findLocalImport = (
   candidate: string,
   root: string,
 ): readonly string[] | undefined => {
@@ -236,6 +232,17 @@ const resolveLocalImport = (
   );
   return resolved === undefined ? undefined : [resolved];
 };
+
+/**
+ * The repository files a local import stands for, or undefined when it names
+ * nothing. A derived output maps to its generator inputs whether or not a
+ * local run already generated it. Most modules are imported many times, and
+ * each lookup asks the disk for up to eight names.
+ */
+const resolveLocalImport = (candidate: string, root: string) =>
+  cachedForRepository(repositoryResolutions, { root, key: candidate }, () =>
+    findLocalImport(candidate, root),
+  );
 
 // `@stll/<name>/subpath` → `<name>`.
 const workspacePackageName = (specifier: string): string =>

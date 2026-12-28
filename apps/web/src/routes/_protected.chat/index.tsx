@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { groupedChatThreadsOptions } from "@/features/chat/queries";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { skillsOptions } from "@/lib/knowledge/queries";

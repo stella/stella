@@ -4,6 +4,11 @@ import { panic } from "better-result";
 import type { DesktopPresence } from "@stll/api-contract/desktop-presence";
 import { acceptsDocumentOcrRequests } from "@stll/api-contract/document-ocr-availability";
 import type { DocumentOcrAvailability } from "@stll/api-contract/document-ocr-availability";
+import { CHAT_TURN_ON_COMPUTER } from "@stll/api-contract/organization-ai-availability";
+import type {
+  AIActionKind,
+  OrganizationAIAvailability,
+} from "@stll/api-contract/organization-ai-availability";
 
 import type { TranslationKey } from "@/i18n/types";
 import { anyAvailable } from "@/lib/organization/feature-access/availability";
@@ -16,6 +21,8 @@ import { CALLER_FEATURE } from "./surfaces";
 
 export type Capability =
   | "ai"
+  | "chat"
+  | "cloudChat"
   | "deepl"
   | "translation"
   | "ocr"
@@ -31,9 +38,9 @@ export type CapabilityReason =
   | "featureUnavailable"
   | "availabilityUnknown";
 const CAPABILITY_SETTINGS_ROUTES = {
-  ai: "/settings/organization/ai",
+  ai: "/settings/organization/models",
   desktop: "/settings/account/connections",
-  features: "/settings/account/beta",
+  features: "/settings/account/profile",
 } as const satisfies Record<string, NonNullable<LinkProps["to"]>>;
 export type CapabilitySettingsRoute =
   (typeof CAPABILITY_SETTINGS_ROUTES)[keyof typeof CAPABILITY_SETTINGS_ROUTES];
@@ -46,9 +53,19 @@ type CapabilityAvailability =
       reason: CapabilityReason;
       settingsLink: CapabilitySettingsRoute;
     };
-export type ActionDescriptor = { capability: Capability | null };
+/**
+ * What an action needs before it can start. An AI action names its kind: the
+ * member's computer runs some kinds and not others, so no single answer says
+ * whether AI is available. A chat turn is no such kind, for where it runs
+ * depends on the chat: `chat` where the member can choose their computer,
+ * `cloudChat` where only a cloud model takes the turn.
+ */
+export type ActionDescriptor =
+  | { capability: Exclude<Capability, "ai"> | null }
+  | { capability: "ai"; actionKind: Exclude<AIActionKind, "chat.send"> };
 export type ActionCapabilities = {
   role: "admin" | "member";
+  /** `ai` answers for the action kind that was asked about. */
   capabilities: Record<Capability, CapabilityAvailability>;
   /** Whether a worker is live or requests wait for a batch; unknown until observed. */
   documentOcr: DocumentOcrAvailability | undefined;
@@ -75,6 +92,10 @@ export const CAPABILITY_REASON_KEYS = {
 type ResolveActionCapabilitiesOptions = {
   role: string | undefined;
   ai: boolean | undefined | { status: "error" };
+  /** Whether a chat can take a turn anywhere; what AI answers when unnamed. */
+  chat?: boolean | undefined | { status: "error" };
+  /** Whether a cloud model takes a chat turn; what AI answers when unnamed. */
+  cloudChat?: boolean | undefined | { status: "error" };
   deepl: boolean | undefined | { status: "error" };
   ocr: DocumentOcrAvailability | undefined | { status: "error" };
   desktop: DesktopPresence["type"] | undefined | { status: "error" };
@@ -158,10 +179,44 @@ const translationObservation = (
   }
 };
 
+/**
+ * Whether a chat can take a turn: a cloud model answers, or the server takes
+ * one for the member's computer. A computer that is not connected or not
+ * signed in counts: the chat's Run on states say so, and a send there opens
+ * stella desktop.
+ */
+export const canStartChat = ({
+  available,
+  computer,
+}: Pick<OrganizationAIAvailability, "available" | "computer">):
+  boolean | { status: "error" } => {
+  if (available) {
+    return true;
+  }
+  // The server would take the turn and end it: there is nothing to send it to.
+  if (computer.status === "none") {
+    return false;
+  }
+  const turn = CHAT_TURN_ON_COMPUTER[computer.status];
+  switch (turn) {
+    case "taken":
+      return true;
+    case "refused":
+      return false;
+    case "unknown":
+      return { status: "error" };
+    default:
+      turn satisfies never;
+      return panic("Unknown answer to a turn on the computer");
+  }
+};
+
 /** Unknown observations never advertise a flow whose prerequisite was not established. */
 export const resolveActionCapabilities = ({
   role,
   ai,
+  chat = ai,
+  cloudChat = ai,
   deepl,
   ocr,
   desktop,
@@ -180,6 +235,14 @@ export const resolveActionCapabilities = ({
     role: hasOrganizationManagementAccess(role) ? "admin" : "member",
     capabilities: {
       ai: availability(ai, {
+        reason: "aiMissing",
+        settingsLink: CAPABILITY_SETTINGS_ROUTES.ai,
+      }),
+      chat: availability(chat, {
+        reason: "aiMissing",
+        settingsLink: CAPABILITY_SETTINGS_ROUTES.ai,
+      }),
+      cloudChat: availability(cloudChat, {
         reason: "aiMissing",
         settingsLink: CAPABILITY_SETTINGS_ROUTES.ai,
       }),

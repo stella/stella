@@ -49,6 +49,10 @@ from the route files, such as `/time/approvals`. The observer follows the
 address bar of every tab, records the screen's name without its identifiers, and
 fails a journey that never opened a screen it covers.
 
+A send that rewrites stored chat history counts as `send-<intent>`, never as
+`send`. `CHAT_REWRITE_JOURNEY` in `areas/chat.ts` names the journey of each
+intent, so a new intent does not compile without one.
+
 ## What needs a journey
 
 Every resource a person can save, every screen and every queue needs a journey.
@@ -97,6 +101,8 @@ With the seeded browser stack configured, run
 `bun --filter @stll/web test:e2e:core` for the whole inventory.
 For diagnosis only, use `--grep @core-docx --reporter=list` to select the
 document cases without asserting that the other workflows ran.
+Start its API with `E2E_NOTIFICATION_EMAIL_DELAY_SECONDS=10`, as CI does: the
+email journey waits 30 seconds, and the default delay is 120.
 
 Run `bun apps/api/scripts/chat-mutation-matrix.ts --only docx-last-slot-leave`
 in an isolated checkout to exercise the save boundary. The matrix runs on
@@ -109,6 +115,12 @@ checks that the registered scenario ran when its file was selected.
 proves it, or a gap with its reason and last day. A new action, tool or
 capability fails the type check until it has an entry. Tag each test in
 `local-run/` with `localRunTags`; the suite's reporter fails a listed scenario
-without one first-attempt success, and a test the list does not name. The
-nightly verdict fails once a gap is past its last day. For a run of a few
-files, pass `--reporter=list`.
+without one first-attempt success, and a test the list does not name. For a run
+of a few files, pass `--reporter=list`.
+
+`local-run-e2e.yml` is the only workflow that runs the suite. A pull request or
+a push to main runs it whole and judges it there. `core-journeys.yml` calls it
+every night with `set: full`, which runs it in parts that share one build of the
+stand-in computer; the verdict judges their merged reports and names each
+scenario and agent that is not proven. A suite without a complete report is
+unknown, and a gap past its last day fails too: both fail the night.

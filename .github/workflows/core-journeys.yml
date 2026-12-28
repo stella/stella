@@ -4,9 +4,10 @@ defaults:
   run:
     shell: bash
 
-# Every registered user journey against the production build, once a night.
-# The verdict is the first run of each journey. A failed journey runs a second
-# time only so the report can name it flaky; the night stays red either way.
+# Every registered user journey against the production build, and every chat
+# scenario on the member's own computer, once a night. The verdict is the first
+# run of each. A failed journey runs a second time only so the report can name
+# it flaky; the night stays red either way.
 on:
   schedule:
     # 03:27 UTC daily, before the nightly full test.
@@ -43,7 +44,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        # A part takes about 20 journeys: the slowest runner then stays well
+        # inside its ten minutes.
+        include:
+          - part: 1
+            select: --project=chromium --project=core --shard=1/7
+            services: mail features legal ocr
+          - part: 2
+            select: --project=chromium --project=core --shard=2/7
+            services: mail features legal ocr
+          - part: 3
+            select: --project=chromium --project=core --shard=3/7
+            services: mail features legal ocr
+          - part: 4
+            select: --project=chromium --project=core --shard=4/7
+            services: mail features legal ocr
+          - part: 5
+            select: --project=chromium --project=core --shard=5/7
+            services: mail features legal ocr
+          - part: 6
+            select: --project=chromium --project=core --shard=6/7
+            services: mail features legal ocr
+          - part: 7
+            select: --project=chromium --project=core --shard=7/7
+            services: mail features legal ocr
+          # What needs SharePoint, so that only one part starts it.
+          - part: 8
+            select: --project=core-flagged
+            services: features sharepoint
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
@@ -51,9 +79,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The template catalogue is content of its own.
+          submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -71,17 +101,17 @@ jobs:
 
       - name: Build production web
         env:
+          VITE_BETA_FEATURES_ENABLED: "true"
           VITE_FEATURE_INBOX: "true"
+          VITE_PUBLIC_KNOWLEDGE_ENABLED: "true"
           VITE_PUBLIC_LAW_ENABLED: "true"
-          VITE_PUBLIC_TOOLS_ENABLED: "true"
-          VITE_WORKFLOWS_ENABLED: "true"
         run: bun --filter @stll/web build
 
       - name: Start docker stack and API server
         id: e2e-stack
         uses: ./.github/actions/setup-e2e-stack
         with:
-          journey-services: mail features
+          journey-services: ${{ matrix.services }}
 
       - name: Login to GitHub Container Registry for browser images
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
@@ -128,7 +158,7 @@ jobs:
         run: >-
           bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh"
           bun --filter @stll/web test:e2e:core --
-          --shard=${{ matrix.part }}/${{ strategy.job-total }}
+          ${{ matrix.select }}
           --reporter=list,blob
 
       # Uploaded before the second run, which clears the report directory.
@@ -168,6 +198,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Check that jobs start after their writes commit
+        timeout-minutes: 1
+        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
+        run: bash scripts/ci/guard-committed-side-effects.sh
+
       - name: Upload server logs
         if: ${{ failure() && steps.e2e-stack.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -179,21 +214,34 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Chats on the member's own computer, for the commit of this run, by the
+  # workflow that also runs them for pull requests and main.
+  # scripts/core-journeys-parts.ts finds their parts by this name.
+  local-runs:
+    name: Local runs
+    permissions:
+      contents: read
+      packages: read
+      actions: read
+    uses: ./.github/workflows/local-run-e2e.yml
+    with:
+      set: full
+
   # scheduled-run-alerts.yml reads the journey names from this job's
   # annotation, by the job's name.
   verdict:
     name: Verdict
-    needs: journeys
+    needs: [journeys, local-runs]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 37
     permissions:
       contents: read
       actions: read
     env:
       CORE_VERDICT_FILE: ${{ github.workspace }}/.cache/core-journeys/verdict.json
       SECOND_RUN_FILE: ${{ github.workspace }}/.cache/core-journeys/second-run.json
-      LOCAL_RUNS_FILE: ${{ github.workspace }}/.cache/core-journeys/local-runs.json
+      LOCAL_RUN_VERDICT_FILE: ${{ github.workspace }}/.cache/core-journeys/local-runs.json
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -201,7 +249,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -213,15 +261,18 @@ jobs:
           NPM_TOKEN: ""
 
       # The reports of every attempt, each under its own name.
-      - name: Download the journey reports
+      - name: Download the reports of the journeys and the local runs
         id: first-reports
-        timeout-minutes: 6
+        timeout-minutes: 17
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          bash scripts/download-run-artifact.sh
-          --pattern 'core-journeys-part-*'
-          --path .cache/core-journeys/artifacts
+        run: |
+          bash scripts/download-run-artifact.sh \
+            --pattern 'core-journeys-part-*' \
+            --path .cache/core-journeys/artifacts
+          bash scripts/download-run-artifact.sh \
+            --pattern 'local-run-part-*' \
+            --path .cache/core-journeys/artifacts
 
       - name: List the jobs of every attempt
         timeout-minutes: 5
@@ -248,11 +299,18 @@ jobs:
         working-directory: apps/web
         run: bun run report:e2e:core "$GITHUB_WORKSPACE/.cache/core-journeys/reports/first-run"
 
+      # Without a merged report the verdict calls the suite unknown and fails.
+      - name: Merge the local run reports
+        if: ${{ !cancelled() && steps.first-reports.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: apps/web
+        run: bun run report:e2e:local-run "$GITHUB_WORKSPACE/.cache/core-journeys/reports/local-runs"
+
       # Only names a journey flaky: a lost download costs that label, no more.
       - name: Download the second runs' reports
         id: second-reports
         continue-on-error: true
-        timeout-minutes: 6
+        timeout-minutes: 9
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
@@ -280,21 +338,6 @@ jobs:
           cd apps/web
           bun run report:e2e:core:second-run "$reports"
 
-      # Chats on the member's own computer run on every main commit, in a
-      # workflow of their own. A list that cannot be read, or that has no
-      # finished run of this commit, fails the verdict.
-      - name: List the local run suite's results for this commit
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$(dirname "$LOCAL_RUNS_FILE")"
-          bash scripts/gh-retry.sh api \
-            "repos/${GITHUB_REPOSITORY}/actions/workflows/local-run-e2e.yml/runs?branch=main&event=push&head_sha=${GITHUB_SHA}&per_page=100" \
-            > "$LOCAL_RUNS_FILE"
-
       - name: Report the verdict
         id: verdict
         if: ${{ !cancelled() && steps.first-reports.outcome == 'success' }}
@@ -309,9 +352,7 @@ jobs:
             --verdict "$CORE_VERDICT_FILE" \
             --parts .cache/core-journeys/reports/parts.json \
             --second-run "$SECOND_RUN_FILE" \
-            --local-runs "$LOCAL_RUNS_FILE" \
-            --commit "$GITHUB_SHA" \
-            --ref "$GITHUB_REF" \
+            --local-runs "$LOCAL_RUN_VERDICT_FILE" \
             --today "$(date -u +%F)"
 
       - name: Upload the merged report

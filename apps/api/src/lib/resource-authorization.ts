@@ -8,6 +8,7 @@ type ResourceAuthorizationOwner =
   | "chat"
   | "clauses"
   | "contacts"
+  | "correspondence"
   | "document_types"
   | "entities"
   | "expenses"
@@ -20,9 +21,11 @@ type ResourceAuthorizationOwner =
   | "playbooks"
   | "properties"
   | "rates"
+  | "reader_annotations"
   | "reports"
   | "saved_searches"
   | "saved_time_narratives"
+  | "signals"
   | "style_sets"
   | "templates"
   | "time_entries"
@@ -85,6 +88,10 @@ export const RESOURCE_AUTHORIZATION_DISPOSITION = {
     owner: "clauses",
   },
   [RESOURCE_TYPE.CONTACT]: { type: "domain_policy", owner: "contacts" },
+  [RESOURCE_TYPE.CORRESPONDENCE]: {
+    type: "domain_policy",
+    owner: "correspondence",
+  },
   [RESOURCE_TYPE.DOCUMENT_TYPE]: {
     type: "domain_policy",
     owner: "document_types",
@@ -103,6 +110,10 @@ export const RESOURCE_AUTHORIZATION_DISPOSITION = {
   [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION]: {
     type: "domain_policy",
     owner: "legal_lists",
+  },
+  [RESOURCE_TYPE.LEGAL_READER_ANNOTATION]: {
+    type: "domain_policy",
+    owner: "reader_annotations",
   },
   [RESOURCE_TYPE.LEGISLATION_DOCUMENT]: {
     type: "corpus_policy",
@@ -140,6 +151,7 @@ export const RESOURCE_AUTHORIZATION_DISPOSITION = {
   },
   [RESOURCE_TYPE.NUMBER_SERIES]: { type: "domain_policy", owner: "billing" },
   [RESOURCE_TYPE.VAT_RATE]: { type: "domain_policy", owner: "billing" },
+  [RESOURCE_TYPE.SIGNAL]: { type: "domain_policy", owner: "signals" },
   [RESOURCE_TYPE.STYLE_SET]: { type: "domain_policy", owner: "style_sets" },
   [RESOURCE_TYPE.TEMPLATE]: { type: "domain_policy", owner: "templates" },
   [RESOURCE_TYPE.TEMPLATE_CATEGORY]: {

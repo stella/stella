@@ -8,20 +8,17 @@ import { isAuthFlowPathname, normalizeRedirectTo } from "@/lib/redirect";
 
 const SESSION_EXPIRED_TOAST_ID = "session-expired";
 
-// Whether this page has held a member. A visitor who never signed in has no
-// session to lose, and the flag outlives the session read that comes back null.
-let memberSeen = false;
-
-export const resetSessionExpiredNoticeForTests = (): void => {
-  memberSeen = false;
-};
-
-export const setSessionMemberSeen = (seen: boolean): void => {
-  memberSeen = seen;
-};
-
 export const closeSessionExpiredNotice = (): void => {
   stellaToast.close(SESSION_EXPIRED_TOAST_ID);
+};
+
+// Whether this page has read a member's session. A read that finds nobody
+// later leaves it: the page may still hold what that member typed. A visitor
+// who never signed in has no session to lose.
+let isSessionExpected = false;
+
+export const expectSession = (expected: boolean): void => {
+  isSessionExpected = expected;
 };
 
 const isSessionRejection = (error: unknown): boolean =>
@@ -42,7 +39,7 @@ const openSignIn = () => {
  */
 export const notifySessionExpired = (error: unknown): boolean => {
   if (
-    !memberSeen ||
+    !isSessionExpected ||
     !isSessionRejection(error) ||
     isAuthFlowPathname(window.location.pathname)
   ) {

@@ -77,6 +77,7 @@ import {
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
+import { UNREAD_CITATIONS } from "@/api/lib/document-content-provenance";
 import type { DocumentOcrPayload } from "@/api/lib/document-processing-contract";
 import {
   DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
@@ -177,13 +178,13 @@ import {
   deadlineScoutDue,
 } from "@/api/lib/scouts/document-deadline-skip";
 import { documentScoutsEnabled } from "@/api/lib/scouts/document-scout-config";
-import { upsertSearchDocument } from "@/api/lib/search/index-entity";
 import {
   EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
   executeNativeExtraction,
   readNativeExtraction,
   requiresDurableNativeExtraction,
 } from "@/api/lib/search/process-extraction";
+import { indexEntityProjection } from "@/api/lib/search/projection-repair-queue";
 import { getSearchMaintenance } from "@/api/lib/search/provider";
 import { dispatchDocumentNaming } from "@/api/lib/uploads/document-naming/dispatch";
 import {
@@ -967,6 +968,7 @@ export const persistOcrProjection = async ({
           iv,
           charCount: textLength,
           language: null,
+          ...UNREAD_CITATIONS,
           extractedAt: new Date(),
         },
       });
@@ -1354,7 +1356,10 @@ const runNativeExtractionAttempt = async ({
   }
   await indexDocumentProjectionAtJobBoundary({
     indexEntity: async () =>
-      await upsertSearchDocument(run.entityId, { database }),
+      await indexEntityProjection(database, {
+        entityId: run.entityId,
+        lookup: "now",
+      }),
   });
   attemptSignal.throwIfAborted();
   await completeDocumentProcessingRun({ claimToken, database, run });
@@ -1793,7 +1798,10 @@ export const processDocumentProcessingRun = async (
 
       await indexDocumentProjectionAtJobBoundary({
         indexEntity: async () =>
-          await upsertSearchDocument(run.entityId, { database }),
+          await indexEntityProjection(database, {
+            entityId: run.entityId,
+            lookup: "now",
+          }),
       });
       attemptSignal.throwIfAborted();
 
@@ -2340,7 +2348,7 @@ type ReconciliationPhaseResult = {
  * therefore always begins or resumes a pass, and each worker's phase set
  * owns its memo, so no two workers share a rest.
  */
-export type RepairPassMemo = {
+type RepairPassMemo = {
   /** Epoch milliseconds of the latest finished pass, or null if none. */
   completedAt: () => number | null;
   recordCompleted: (completedAt: number) => void;
@@ -3494,7 +3502,7 @@ export const handleDocumentProcessingFailure = ({
 /** Fields the structure census reads per tick; each costs no file read. */
 const STRUCTURE_CENSUS_PAGE_SIZE = 50;
 /** Queued structure runs handed to the queue per tick; each may read a file. */
-export const STRUCTURE_DISPATCH_LIMIT = 25;
+const STRUCTURE_DISPATCH_LIMIT = 25;
 /**
  * The census looks back this far for files whose structure went missing
  * after upload; older files are the history backfill's
@@ -3507,7 +3515,7 @@ type StructureCensusCursor = { value: SafeId<"field"> | null };
 /** Records the description census reads per tick; each costs no file read. */
 const DESCRIPTION_CENSUS_PAGE_SIZE = 50;
 /** Queued description runs handed to the description worker per tick; each is one model call. */
-export const DESCRIPTION_DISPATCH_LIMIT = 25;
+const DESCRIPTION_DISPATCH_LIMIT = 25;
 /**
  * Between description census passes. Short, so a matter that just became
  * active is described within minutes; each pass is bounded by its page and

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { VISUAL_PREVIEW_TOOL_NAME } from "@stll/api-contract/visual-preview";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -27,10 +28,6 @@ import {
   READ_DOCUMENT_TOOL_NAME,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
-import {
-  READ_LIBRARY_SECTION_TOOL_NAME,
-  SEARCH_LIBRARY_TOOL_NAME,
-} from "@/api/handlers/chat/tools/library-tools";
 import { createNormattivaTools } from "@/api/handlers/chat/tools/normattiva-tools";
 import {
   PAST_CHAT_SCOPE_TYPE,
@@ -68,6 +65,10 @@ import {
   SESSION_CREDENTIAL,
 } from "@/api/lib/permission-authorization";
 import type { UrlFetcher, WebSearchProvider } from "@/api/lib/web-search/types";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/mcp/library-tools";
 import { offeredSkillCatalog } from "@/api/tests/helpers/offered-skills";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
@@ -531,7 +532,10 @@ test("pending feature-bound write approvals use current caller access for valida
     input: canonicalInput,
     arguments: JSON.stringify(canonicalInput),
     state: "approval-requested",
-    approval: { id: "feature-write-approval", needsApproval: true },
+    approval: {
+      id: engineApprovalId("feature-write-call"),
+      needsApproval: true,
+    },
   } satisfies ChatPart;
   const messageId = toSafeId<"chatMessage">(
     "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -803,7 +807,10 @@ test("revoked calendar reads leave persisted calls valid without advertising or 
     input,
     arguments: JSON.stringify(input),
     state: "approval-requested",
-    approval: { id: "calendar-approval", needsApproval: true },
+    approval: {
+      id: engineApprovalId("calendar-approval-call"),
+      needsApproval: true,
+    },
   } satisfies ChatPart;
   const resumed = {
     ...original,

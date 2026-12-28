@@ -1,0 +1,4 @@
+{
+  "add-column": "computer_wait_started_at and computer_wait_ended_at are nullable without a default, so adding them changes only the catalog and scans no rows. The lock is awaited up to 1s and the statement runs up to 5s.",
+  "add-constraint": "chat_queued_messages_computer_wait_check is added NOT VALID, so no row is scanned and the statement changes only the catalog; an online constraint entry validates it after deploy. The lock is awaited up to 1s and the statement runs up to 5s."
+}

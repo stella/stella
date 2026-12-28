@@ -10,6 +10,7 @@ import {
   hasBillableItems,
   includedExpenseIdsOf,
   lastIncludedWorkDate,
+  openingEntryChoices,
   parseHoursInput,
   submitComposedInvoice,
   vatOnSupplyDate,
@@ -53,7 +54,7 @@ describe("invoice composer totals", () => {
   test("price every included entry and expense with per-line VAT", () => {
     const totals = composeTotals({
       entries,
-      choices: new Map(),
+      choices: openingEntryChoices(entries),
       expenses,
       includedExpenseIds: new Set(["x"]),
       vat,
@@ -94,6 +95,7 @@ describe("invoice composer totals", () => {
 
   test("the supply date follows the included work", () => {
     const choices = new Map<string, EntryChoice>([
+      ["a", { included: true, billedMinutes: 90, noCharge: false }],
       ["b", { included: false, billedMinutes: 30, noCharge: false }],
     ]);
     expect(
@@ -168,7 +170,7 @@ describe("flat-fee invoices", () => {
     expect(
       composeTotals({
         entries,
-        choices: new Map(),
+        choices: openingEntryChoices(entries),
         expenses,
         includedExpenseIds: new Set(["x"]),
         vat,

@@ -41,6 +41,7 @@ export {
   passthroughId,
   publicUrl,
   projectionBranch,
+  strippedObject,
   textWithRefs,
 } from "./projection-fields";
 export type { ChatProjectionSchema } from "./projection-fields";
@@ -351,6 +352,30 @@ const UNION_TYPES = new Set(["union", "variant"]);
 const asSchemaNode = (value: unknown): Record<string, unknown> =>
   isRecord(value) ? value : panic("expected a valibot schema node");
 
+/**
+ * Whether a list holds `contentText`: the one annotation an array item may
+ * carry. Text is masked where it stands, so no path has to address it; an id
+ * needs one, and the path grammar cannot name a single item.
+ */
+const isContentTextItem = (item: Record<string, unknown>): boolean => {
+  const annotation = readFieldAnnotation(item);
+  if (annotation === undefined) {
+    return false;
+  }
+  return annotation.role === "contentText"
+    ? true
+    : panic(
+        "the ref path grammar cannot address annotated array items; annotate an object field instead",
+      );
+};
+
+/**
+ * Document or record text: a UUID inside it is content, not a handle, so it
+ * is masked in place and the rest of the text is kept.
+ */
+const projectContentText = (value: unknown): unknown =>
+  typeof value === "string" ? maskUuids(value) : value;
+
 type AnnotationVisitor = (
   path: string,
   annotation: ChatProjectionAnnotation,
@@ -382,10 +407,8 @@ const walkFieldSchema = (
   }
   if (node["type"] === "array") {
     const item = asSchemaNode(node["item"]);
-    if (readAnnotation(item) !== undefined) {
-      panic(
-        "the ref path grammar cannot address annotated array items; annotate an object field instead",
-      );
+    if (isContentTextItem(item)) {
+      return;
     }
     walkContainerSchema(item, [...segments, `${key}[]`], visit);
     return;
@@ -1019,9 +1042,7 @@ const projectField = ({
         return value;
       }
       case "contentText": {
-        // Document or record text: a UUID inside it is content, not a handle,
-        // so it is masked in place and the rest of the text is kept.
-        return typeof value === "string" ? maskUuids(value) : value;
+        return projectContentText(value);
       }
       case "textWithRefs": {
         return typeof value === "string"
@@ -1075,10 +1096,8 @@ const projectField = ({
       panic("array projection schema admitted a non-array value");
     }
     const item = asSchemaNode(schemaNode["item"]);
-    if (readAnnotation(item) !== undefined) {
-      panic(
-        "the ref path grammar cannot address annotated array items; annotate an object field instead",
-      );
+    if (isContentTextItem(item)) {
+      return value.map(projectContentText);
     }
     const itemSegments = [...segments, `${key}[]`];
     // Items are never dropped: a data string is masked in place and a

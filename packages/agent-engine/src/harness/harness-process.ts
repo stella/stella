@@ -1,6 +1,11 @@
 import { Result } from "better-result";
 
 import {
+  type ScheduleTimeout,
+  scheduleTimeout,
+} from "@stll/concurrency/schedule-timeout";
+
+import {
   type ProtocolChannel,
   type ProtocolLog,
   protocolTap,
@@ -74,6 +79,8 @@ export type HarnessProcessDeadlines = {
    * SIGTERM before SIGKILL.
    */
   terminateMs: number;
+  /** Times the requests; the system's timers when unset. */
+  schedule?: ScheduleTimeout | undefined;
 };
 
 type StartHarnessProcessOptions<TError> = {
@@ -97,6 +104,39 @@ type StartHarnessProcessOptions<TError> = {
   exit: (exit: HarnessExit) => void;
 };
 
+/** A request owns its progress callback only while awaiting an answer. */
+export type HarnessRequestProgress = { refresh: (() => void) | null };
+
+type RequestDeadline =
+  number | { idleMs: number; maxMs: number; progress: HarnessRequestProgress };
+
+type ScheduleRequestDeadlineOptions = {
+  schedule: ScheduleTimeout;
+  expire: () => void;
+  timeout: RequestDeadline;
+};
+
+const scheduleRequestDeadline = ({
+  schedule,
+  expire,
+  timeout,
+}: ScheduleRequestDeadlineOptions) => {
+  if (typeof timeout === "number") {
+    return schedule(expire, timeout);
+  }
+  const cancelLimit = schedule(expire, timeout.maxMs);
+  let cancelIdle = schedule(() => expire(), timeout.idleMs);
+  timeout.progress.refresh = () => {
+    cancelIdle();
+    cancelIdle = schedule(() => expire(), timeout.idleMs);
+  };
+  return () => {
+    timeout.progress.refresh = null;
+    cancelIdle();
+    cancelLimit();
+  };
+};
+
 type HarnessProcess<TId, TError> = {
   /** The harness process's id, for the desktop to track it. */
   pid: number;
@@ -105,13 +145,13 @@ type HarnessProcess<TId, TError> = {
   /**
    * Writes `message` as the request `id` and waits for `settle` with that id,
    * the deadline, or the process's exit, whichever comes first.
+   * Progress can postpone the idle deadline, never the overall deadline.
    */
-  /** `timeoutMs` overrides the process's request deadline for this one. */
   request: (
     id: TId,
     label: string,
     message: object,
-    timeoutMs?: number,
+    timeout?: RequestDeadline,
   ) => Promise<Result<unknown, TError>>;
   /** Answers the pending request `id`; false when none is pending. */
   settle: (id: TId, result: Result<unknown, TError>) => boolean;
@@ -304,32 +344,37 @@ export const startHarnessProcess = <TId, TError>({
   return Result.ok({
     pid: child.pid,
     write,
-    request: async (id, label, outgoing, timeoutMs) => {
+    request: async (id, label, outgoing, timeout = deadlines.requestMs) => {
       if (state.closed) {
         return Result.err(unanswered("closed", "The harness is not running."));
       }
       const { promise, resolve } =
         Promise.withResolvers<Result<unknown, TError>>();
       pending.set(id, resolve);
-      const deadline = setTimeout(() => {
-        if (!pending.delete(id)) {
-          return;
-        }
-        resolve(
-          Result.err(
-            unanswered(
-              "timed_out",
-              `The harness did not answer ${label} in time.`,
+      const { schedule = scheduleTimeout } = deadlines;
+      const cancelDeadline = scheduleRequestDeadline({
+        schedule,
+        timeout,
+        expire: () => {
+          if (!pending.delete(id)) {
+            return;
+          }
+          resolve(
+            Result.err(
+              unanswered(
+                "timed_out",
+                `The harness did not answer ${label} in time.`,
+              ),
             ),
-          ),
-        );
-        // A harness that stops answering cannot be trusted with the session.
-        state.missedDeadline = true;
-        terminate();
-      }, timeoutMs ?? deadlines.requestMs);
+          );
+          // A harness that stops answering cannot be trusted with the session.
+          state.missedDeadline = true;
+          terminate();
+        },
+      });
       write(outgoing);
       const result = await promise;
-      clearTimeout(deadline);
+      cancelDeadline();
       return result;
     },
     settle: (id, result) => {

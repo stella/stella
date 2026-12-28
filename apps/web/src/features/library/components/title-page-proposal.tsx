@@ -118,7 +118,10 @@ export const TitlePageProposal = ({
   }
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <CapabilityAction action={{ capability: "ai" }} surface="control">
+      <CapabilityAction
+        action={{ capability: "ai", actionKind: "library.read-title-page" }}
+        surface="control"
+      >
         {(unavailable) => (
           <Button
             loading={reading.isPending}

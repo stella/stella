@@ -120,7 +120,9 @@ const duplicateEntity = createDuplicateEntity({
   fileUsageDb: {
     transaction: async (run) => await testFileUsageDb().transaction(run),
   },
+  enqueueWorkspaceSearchRepairs: async () => undefined,
   flushEntitySearchRepairs: flushEntitySearchRepairsMock,
+  flushWorkspaceSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
   lockCopyPublicationIntentsInTransaction: lockCopyPublicationIntentsMock,
   requestNativeExtractionRuns: requestNativeExtractionRunsMock,
   retirePublishedCopyIntentsInTransaction: retirePublishedCopyIntentsMock,
@@ -315,6 +317,7 @@ const sourceEntities = [
     kind: "folder" as const,
     name: "Root",
     parentId: null,
+    entityFeatureGate: "open" as const,
     currentVersion: {
       id: toSafeId<"entityVersion">("version_root"),
       fields: [],
@@ -325,6 +328,7 @@ const sourceEntities = [
     kind: "document" as const,
     name: "Child.docx",
     parentId: rootFolderId,
+    entityFeatureGate: "open" as const,
     currentVersion: {
       id: toSafeId<"entityVersion">("version_child"),
       fields: [{ id: sourceFileFieldId, propertyId, content: fileContent }],
@@ -335,6 +339,7 @@ const sourceEntities = [
     kind: "folder" as const,
     name: "Nested",
     parentId: rootFolderId,
+    entityFeatureGate: "open" as const,
     currentVersion: {
       id: toSafeId<"entityVersion">("version_nested"),
       fields: [],
@@ -785,6 +790,7 @@ describe("duplicate entity", () => {
       };
       const { safeDb } = createScopedDbMock(tx, {
         visibleResources: { entity: [rootFolderId, documentId] },
+        activeMatters: [workspaceId],
       });
 
       const result = await duplicateEntity.handler(
@@ -872,6 +878,7 @@ describe("duplicate entity", () => {
     };
     const { safeDb } = createScopedDbMock(tx, {
       visibleResources: { entity: [rootFolderId, documentId] },
+      activeMatters: [workspaceId],
     });
 
     const result = await duplicateEntity.handler(
@@ -961,6 +968,7 @@ describe("duplicate entity", () => {
     };
     const { safeDb: committedSafeDb } = createScopedDbMock(tx, {
       visibleResources: { entity: [rootFolderId, documentId] },
+      activeMatters: [workspaceId],
     });
     const safeDb = interceptSafeDb(
       committedSafeDb,
@@ -1106,6 +1114,7 @@ describe("duplicate entity", () => {
 
     const { safeDb } = createScopedDbMock(tx, {
       visibleResources: { entity: [rootFolderId, documentId] },
+      activeMatters: [workspaceId],
     });
     const result = await duplicateEntity.handler(createContext({ safeDb }));
 
@@ -1213,6 +1222,7 @@ describe("duplicate entity", () => {
         kind: "folder" as const,
         name: "Nested",
         parentId: rootFolderId,
+        entityFeatureGate: "open" as const,
         currentVersion: null,
       },
     ];
@@ -1252,6 +1262,7 @@ describe("duplicate entity", () => {
 
     const { safeDb } = createScopedDbMock(tx, {
       visibleResources: { entity: [rootFolderId, documentId] },
+      activeMatters: [workspaceId],
     });
     const result = await duplicateEntity.handler(createContext({ safeDb }));
 

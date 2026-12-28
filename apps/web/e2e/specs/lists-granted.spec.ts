@@ -89,9 +89,20 @@ test(
           listsPage.getByRole("heading", { name: "Lists", exact: true }),
         ).toBeVisible();
         await expect(page).toHaveURL(new RegExp(`${route}$`, "u"));
-        const listName = listsPage
-          .getByRole("complementary")
-          .getByRole("textbox", { name: "Name", exact: true });
+        await listsPage
+          .getByRole("button", { name: "Requirements to check", exact: true })
+          .click();
+        await expect(
+          listsPage.getByRole("heading", { name: "Requirements", exact: true }),
+        ).toBeVisible();
+        await listsPage
+          .getByRole("button", { name: "Actions", exact: true })
+          .click();
+        await page.getByRole("menuitem", { name: "Rename" }).click();
+        const listName = listsPage.getByRole("textbox", {
+          name: "Name",
+          exact: true,
+        });
         await listName.fill("Review checklist");
         await listName.press("Enter");
         await expect(
@@ -101,7 +112,7 @@ test(
           }),
         ).toBeVisible();
         const newItem = listsPage.getByRole("textbox", {
-          name: "Add item",
+          name: "Add an entry",
           exact: true,
         });
         await newItem.fill("Confirm signing date");
@@ -111,8 +122,8 @@ test(
           async () => await newItem.press("Enter"),
         );
         const savedItem = listsPage
-          .getByRole("table")
-          .getByRole("button", { name: "Confirm signing date", exact: true });
+          .getByRole("listitem")
+          .filter({ hasText: "Confirm signing date" });
         await expect(savedItem).toBeVisible();
         await page.reload({ waitUntil: "commit" });
         await expect(savedItem).toBeVisible();
@@ -125,8 +136,10 @@ test(
           `/lists/${workspace.id}`,
         );
         expect(lists.nextCursor).toBeNull();
-        expect(lists.items.map(({ id, name }) => ({ id, name }))).toEqual([
-          { id: listId, name: "Review checklist" },
+        expect(
+          lists.items.map(({ id, name, purpose }) => ({ id, name, purpose })),
+        ).toEqual([
+          { id: listId, name: "Review checklist", purpose: "requirements" },
         ]);
         const stored = await apiGet<
           ApiOk<"v1/lists/:workspaceId/:listId/items", "get">
@@ -134,6 +147,92 @@ test(
         expect(stored.nextCursor).toBeNull();
         expect(stored.items.map(({ id, name }) => ({ id, name }))).toEqual([
           { id: entityId, name: "Confirm signing date" },
+        ]);
+        const activeListIds = async () =>
+          (
+            await apiGet<ApiOk<"v1/lists/:workspaceId", "get">>(
+              api,
+              `/lists/${workspace.id}`,
+            )
+          ).items.map(({ id }) => id);
+        await listsPage
+          .getByRole("button", { name: "Actions", exact: true })
+          .click();
+        await page.getByRole("menuitem", { name: "Archive" }).click();
+        const undo = page.getByRole("button", { name: "Undo", exact: true });
+        await expect(undo).toBeVisible();
+        expect(await activeListIds()).toEqual([]);
+        await undo.click();
+        await expect(savedItem).toBeVisible();
+        expect(await activeListIds()).toEqual([listId]);
+
+        await listsPage
+          .getByRole("button", { name: "New list", exact: true })
+          .click();
+        await listsPage
+          .getByRole("button", { name: "What happened and when", exact: true })
+          .click();
+        await expect(
+          listsPage.getByRole("heading", { name: "Timeline", exact: true }),
+        ).toBeVisible();
+        const timelineId =
+          new URL(page.url()).searchParams.get("list") ??
+          panic("The new timeline was not opened");
+        const event = (name: string) =>
+          listsPage.getByRole("listitem").filter({ hasText: name });
+        const pickDay = async (day: string) =>
+          await page
+            .getByRole("gridcell")
+            .getByText(day, { exact: true })
+            .first()
+            .click();
+        // Entered out of order: the later event first, with its day.
+        await newItem.fill("Final notice sent");
+        await listsPage
+          .getByRole("button", { name: "Add a date", exact: true })
+          .click();
+        await pickDay("20");
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("gridcell")).toHaveCount(0);
+        await newItem.press("Enter");
+        await expect(event("Final notice sent")).toBeVisible();
+        await newItem.fill("Agreement signed");
+        await newItem.press("Enter");
+        await event("Agreement signed")
+          .getByRole("button", { name: "Add a date", exact: true })
+          .click();
+        await pickDay("10");
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("gridcell")).toHaveCount(0);
+        const events = listsPage
+          .getByRole("listitem")
+          .filter({ hasText: /Final notice sent|Agreement signed/u });
+        await expect(events).toHaveText([
+          /Agreement signed/u,
+          /Final notice sent/u,
+        ]);
+        await event("Agreement signed")
+          .getByRole("button", { name: "Mark as checked", exact: true })
+          .click();
+        await expect(listsPage.getByText("1 of 2 checked")).toBeVisible();
+
+        await page.reload({ waitUntil: "commit" });
+        await expect(events).toHaveText([
+          /Agreement signed/u,
+          /Final notice sent/u,
+        ]);
+        const timeline = await apiGet<
+          ApiOk<"v1/lists/:workspaceId/:listId/items", "get">
+        >(api, `/lists/${workspace.id}/${timelineId}/items?order=date`);
+        expect(
+          timeline.items.map(({ name, factDetails, verified }) => ({
+            name,
+            day: factDetails?.occurredOn?.slice(-2),
+            checked: verified !== null,
+          })),
+        ).toEqual([
+          { name: "Agreement signed", day: "10", checked: true },
+          { name: "Final notice sent", day: "20", checked: false },
         ]);
       } finally {
         await deleteTestWorkspace(api, workspace.id);

@@ -16,9 +16,9 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { BreadcrumbSwitcher } from "@/components/breadcrumbs/breadcrumb-switcher";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import {
   type ChatHistoryItem,
-  groupedChatThreadsOptions,
   listChatHistoryItems,
   mergeGroupedChatThreadPages,
 } from "@/features/chat/queries";

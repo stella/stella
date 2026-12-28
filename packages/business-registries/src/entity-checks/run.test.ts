@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
+
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { lookupCzInsolvencyProceeding } from "./index.js";
 import type {
@@ -46,6 +48,7 @@ let restoreFetch: () => void = () => {
 };
 
 afterEach(() => {
+  restoreRealTimers();
   restoreFetch();
 });
 
@@ -1042,13 +1045,33 @@ describe("Polish VAT status check", () => {
   );
 
   test("reports a stalled WL2 response body as a timeout", async () => {
-    stubFetch([{ body: new ReadableStream<Uint8Array>() }]);
-    expect(await check({ kind: "pl-vat-status", subject, asOf })).toMatchObject(
+    // Without a buffer the stream is pulled only once the body is being read.
+    const reading = Promise.withResolvers<null>();
+    stubFetch([
       {
-        status: "unavailable",
-        reason: "timeout",
+        body: new ReadableStream<Uint8Array>(
+          {
+            pull: () => {
+              reading.resolve(null);
+            },
+          },
+          { highWaterMark: 0 },
+        ),
       },
-    );
+    ]);
+    jest.useFakeTimers();
+    const pending = check({ kind: "pl-vat-status", subject, asOf });
+    await reading.promise;
+    // The idle deadline fires at three seconds, before the request's own.
+    const armed = jest.getTimerCount();
+    jest.advanceTimersByTime(2999);
+    expect(jest.getTimerCount()).toBe(armed);
+    jest.advanceTimersByTime(1);
+    expect(jest.getTimerCount()).toBe(armed - 1);
+    expect(await pending).toMatchObject({
+      status: "unavailable",
+      reason: "timeout",
+    });
   });
 
   test("rejects a future or impossible date and an invalid NIP before fetching", async () => {

@@ -211,7 +211,10 @@ export const TranscribeRecording = ({
   }
 
   return (
-    <CapabilityAction action={{ capability: "ai" }} surface="control">
+    <CapabilityAction
+      action={{ capability: "ai", actionKind: "recording-transcription.start" }}
+      surface="control"
+    >
       {(capabilityProps) => (
         <Button
           onClick={() => {

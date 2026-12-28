@@ -10,6 +10,9 @@ import {
   test,
 } from "bun:test";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { toSafeId } from "@/api/lib/branded-types";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import {
@@ -20,8 +23,14 @@ import { currentReadWork } from "@/api/lib/observability/request-work";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import { anonymizeTextFieldsWithDependencies } from "@/api/mcp/anonymization-core";
 import type { AnonymizeTextFieldsInput } from "@/api/mcp/anonymization-core";
+import type { McpErrorCode } from "@/api/mcp/error-codes";
+import { MCP_ERROR_CODES } from "@/api/mcp/error-codes";
+import { REFUSAL_SENTENCES } from "@/api/mcp/refusal-sentences";
 import type { McpEgressPlan } from "@/api/mcp/tool-types";
-import { serializeToolResult } from "@/api/mcp/tool-utils";
+import {
+  serializeToolResult,
+  structuredErrorResult,
+} from "@/api/mcp/tool-utils";
 import { windowAnonymizationCache } from "@/api/mcp/window-anonymization-cache";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import {
@@ -235,21 +244,51 @@ describe("finalizeMcpEgress", () => {
     loadAllowlistByWorkspaceMock.mockImplementation(emptyCatalogsByWorkspace);
   });
 
-  test("returns a finished internal result untouched", async () => {
-    const finished = {
-      status: "success" as const,
-      data: { message: "already done" },
-    };
-    expect(
-      await finalizeToolEgress({
+  const FINISHED = [
+    { status: "success" as const, data: { message: "already done" } },
+    {
+      status: "error" as const,
+      error: { type: "text", message: "no" } as const,
+    },
+  ];
+
+  test.each(FINISHED)(
+    "returns a finished $status of a tool served as it is untouched",
+    async (finished) => {
+      expect(
+        await finalizeToolEgress({
+          outputSchema: undefined,
+          context: createContext(),
+          mode: "anonymized",
+          exposure: "passthrough",
+          response: finished,
+        }),
+      ).toBe(finished);
+      expect(anonymizeTextFieldsMock).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([undefined, "anonymize", "excluded"] as const)(
+    "takes a finished success of a tool that anonymizes for a defect (%s)",
+    async (exposure) => {
+      const finished = {
         outputSchema: undefined,
         context: createContext(),
-        mode: "anonymized",
-        response: finished,
-      }),
-    ).toBe(finished);
-    expect(anonymizeTextFieldsMock).not.toHaveBeenCalled();
-  });
+        exposure,
+        response: { status: "success", data: { message: "done" } },
+      } as const;
+      expect(
+        await rejectionOf(
+          finalizeToolEgress({ ...finished, mode: "anonymized" }),
+        ),
+      ).toMatchObject({
+        message: "A tool that anonymizes must answer with an egress plan",
+      });
+      expect(await finalizeToolEgress({ ...finished, mode: "default" })).toBe(
+        finished.response,
+      );
+    },
+  );
 
   test("compatFetch windows the raw text in default mode without anonymizing", async () => {
     const rawText = `${"x".repeat(8000)}${"y".repeat(10)}`;
@@ -823,6 +862,106 @@ describe("an anonymizer failure at egress", () => {
       ]);
     });
   }
+});
+
+describe("a refusal of a tool that anonymizes", () => {
+  const STORED_NAME = "Ludmila Hlaváčová";
+
+  const refusalOf = (code: McpErrorCode) => {
+    const words = {
+      message: `No single match for ${STORED_NAME}`,
+      hint: `Pass the id of ${STORED_NAME}`,
+      retryable: false,
+    };
+    return code === "validation_error"
+      ? structuredErrorResult({
+          ...words,
+          code,
+          issues: [
+            {
+              path: "name",
+              message: `${STORED_NAME} is not a name here`,
+              reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+            },
+          ],
+        })
+      : structuredErrorResult({ ...words, code });
+  };
+
+  const FAILURES = {
+    "the anonymizer fails": () => {
+      anonymizeTextFieldsMock.mockRejectedValue(new TypeError("down"));
+    },
+    "its terms cannot be read": () => {
+      loadGazetteerByWorkspaceMock.mockRejectedValue(new TypeError("down"));
+    },
+    "its exceptions cannot be read": () => {
+      loadAllowlistByWorkspaceMock.mockRejectedValue(new TypeError("down"));
+    },
+  };
+
+  beforeEach(() => {
+    anonymizeTextFieldsMock.mockImplementation(redactGazetteerTerms);
+    loadGazetteerByWorkspaceMock.mockImplementation(emptyCatalogsByWorkspace);
+    loadAllowlistByWorkspaceMock.mockImplementation(emptyCatalogsByWorkspace);
+  });
+
+  for (const [when, fail] of Object.entries(FAILURES)) {
+    test(`keeps its code and says a fixed sentence when ${when}`, async () => {
+      fail();
+      for (const code of MCP_ERROR_CODES) {
+        const refusal = refusalOf(code);
+        const finished = await finalizeToolEgress(
+          {
+            outputSchema: undefined,
+            context: createContext(),
+            mode: "anonymized",
+            response: refusal,
+          },
+          {
+            anonymizeTextFields: anonymizeTextFieldsForTest,
+            loadAnonymizationAllowlistCanonicalsByWorkspace:
+              loadAllowlistByWorkspaceMock,
+            loadAnonymizationGazetteerEntriesByWorkspace:
+              loadGazetteerByWorkspaceMock,
+          },
+        );
+        expect(finished).toMatchObject({
+          status: "error",
+          error: { code, message: REFUSAL_SENTENCES[code], retryable: false },
+        });
+        expect(JSON.stringify(finished)).not.toContain(STORED_NAME);
+        expect(JSON.stringify(refusal)).toContain(STORED_NAME);
+      }
+    });
+  }
+
+  const NAMED = [
+    [{ matter_id: "ws_2" }, "[ORG_1]"],
+    [{ ids: ["ws_2"], detail: "full" }, "[ORG_1]"],
+    [{ query: "a" }, WORKSPACE_TERM],
+    [{ matter_id: "ws_3" }, WORKSPACE_TERM],
+  ] as const;
+
+  test.each(NAMED)(
+    "is held to the terms of the matter the call names (%j)",
+    async (args, expected) => {
+      givenWorkspaceScopedTerm();
+      const result = await finalizeMcpEgress({
+        args,
+        context: {
+          ...createContext(),
+          accessibleWorkspaceIdSet: new Set(["ws_1", "ws_2"]),
+        },
+        mode: "anonymized",
+        response: structuredErrorResult({
+          code: "conflict",
+          message: `${WORKSPACE_TERM} is closed`,
+        }),
+      });
+      expect(JSON.stringify(result)).toContain(`${expected} is closed`);
+    },
+  );
 });
 
 describe("egress whose anonymization output lost its field structure", () => {

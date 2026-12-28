@@ -33,6 +33,14 @@
 
 @source "../../../../packages/decision-reader/src/**/*.{ts,tsx}";
 
+/* A tap can reach a choice as soon as the example mounts. Keep its panel
+ * visible and still while the surrounding illustration settles. */
+@media (any-pointer: coarse) {
+  [data-slot="empty-screen"] [data-setup-scene] > :has(button) {
+    animation: none;
+  }
+}
+
 /* The browser's selection blue is the loudest thing in a chat answer once the
  * selection bar opens over it; a tint of the theme's own ink marks the words
  * without shouting (the clause editor's selection uses the same mix). */
@@ -55,6 +63,33 @@
     var(--background) 40%,
     var(--auth-gradient-end)
   );
+}
+
+/* Keep the sign-in columns on one line unless the permissions need the
+ * entire height. On phones the room follows the on-screen keyboard. */
+.auth-gradient > main {
+  --auth-anchor: clamp(0rem, calc(var(--room, 100dvh) * 0.45 - 15rem), 12rem);
+  --auth-step-anchor: var(--auth-anchor);
+  --auth-message: max(0px, calc(45dvh - 11.7rem - var(--auth-anchor)));
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 10);
+  padding-block: calc(var(--spacing) * 10);
+
+  @variant lg {
+    --auth-anchor: clamp(7rem, calc(50dvh - 16rem), 9rem);
+    display: grid;
+    min-height: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) auto;
+    column-gap: calc(var(--spacing) * 16);
+
+    &:has([data-slot="consent-step"]) {
+      --auth-step-anchor: 0px;
+      padding-block: calc(var(--spacing) * 2);
+    }
+  }
 }
 
 /* The canvas continues the frame. What a phone shows past the frame's last

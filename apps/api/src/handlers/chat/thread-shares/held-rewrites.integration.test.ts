@@ -25,6 +25,7 @@ import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import { storeAnswerMatter } from "@/api/tests/helpers/stored-answer-matters";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   driverScopedDb,
@@ -166,8 +167,13 @@ const privateChat = async () => {
     .update(chatThreads)
     .set({ dataWorkspaceIds: [ids.wsA1, ids.wsA2] })
     .where(eq(chatThreads.id, threadId));
-  const [question] = await storedOf(threadId);
-  return { question: question ?? panic("No question stored"), threadId };
+  const stored = await storedOf(threadId);
+  await storeAnswerMatter({
+    messageId: stored.at(-1)?.id ?? panic("No answer stored"),
+    testDb,
+    workspaceId: ids.wsA1,
+  });
+  return { question: stored.at(0) ?? panic("No question stored"), threadId };
 };
 
 const holdMatter = async (workspaceId: SafeId<"workspace">) => {
@@ -333,7 +339,14 @@ describe("rewriting a private chat a legal hold retains", () => {
     expect(kept).toHaveLength(4 + later.length);
 
     // Released: the next edit keeps nothing more, and the chat still names
-    // the matter its copies draw on.
+    // the matter its copies draw on, though that edit removes an answer
+    // which names it.
+    await storeAnswerMatter({
+      messageId:
+        (await storedOf(threadId)).at(-1)?.id ?? panic("No answer stored"),
+      testDb,
+      workspaceId: ids.wsA1,
+    });
     expect(await edit("Kdy lhůta začíná?")).toEqual({ status: "streamed" });
     expect(await copiesOf(threadId)).toEqual(kept);
     const [thread] = await testDb

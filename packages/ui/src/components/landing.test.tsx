@@ -46,6 +46,13 @@ describe("landing layout in one column", () => {
     );
   });
 
+  // One or two columns wider than the box above them left a hole beside it.
+  test("keeps to the box's width until a third column needs more", () => {
+    const columns = classesOf(markup, COLUMNS_PATTERN);
+    expect(columns).toContain("max-w-2xl");
+    expect(columns).toContain("has-[&gt;:nth-child(3)]:max-w-none");
+  });
+
   test("bounds a column's rows only side by side", () => {
     // The section's second child, after its heading, is the rows' scroll area.
     const rows = classesOf(
@@ -78,6 +85,30 @@ describe("landing layout in one column", () => {
     expect(hero.some((name) => /^(?:@2xl:)?(?:min-)?h-/u.test(name))).toBe(
       false,
     );
+  });
+});
+
+describe("landing layout whose page scrolls", () => {
+  const markup = renderToStaticMarkup(
+    <LandingLayout hero={<p>hero</p>} scrolls="page">
+      <LandingSection heading="Recent">
+        <p>row</p>
+      </LandingSection>
+    </LandingLayout>,
+  );
+
+  test("its rows stand in no scroll box but the page's", () => {
+    const beforeRow = markup.slice(0, markup.indexOf("<p>row</p>"));
+    expect(beforeRow.match(/data-slot="scroll-area-viewport"/gu)).toHaveLength(
+      1,
+    );
+  });
+
+  test("the columns take the height of their rows", () => {
+    const columns = classesOf(markup, COLUMNS_PATTERN);
+    expect(columns).toContain("@2xl:flex-row");
+    expect(columns).not.toContain("@2xl:flex-1");
+    expect(markup).not.toContain("@2xl:h-full");
   });
 });
 

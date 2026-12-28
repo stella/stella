@@ -8,6 +8,7 @@ import { createLogger, createServer } from "vite";
 import {
   bootChainChunks,
   bootChainPreloadsPlugin,
+  domainCatalogsByLocale,
   lazyImportChunks,
 } from "./boot-chain-preloads-plugin";
 
@@ -38,6 +39,7 @@ const moduleIds = {
   "auth-client": "/app/src/lib/auth-client.ts",
   "client-document-locale": "/app/src/i18n/client-document-locale.ts",
   "auth-frame-pickers": "/app/src/routes/-auth-frame-pickers.tsx",
+  "knowledge-public-frame": "/app/src/routes/-knowledge-public-frame.tsx",
 };
 
 // The production shape: the entry and its vendor chunks load eagerly, each
@@ -81,6 +83,10 @@ const chunks = [
     imports: ["assets/vendor-react.js"],
     facadeOf: moduleIds["auth-frame-pickers"],
   }),
+  chunk("assets/knowledge-public-frame.js", {
+    imports: ["assets/vendor-react.js"],
+    facadeOf: moduleIds["knowledge-public-frame"],
+  }),
   chunk("assets/auth-en.js", { facadeOf: "/app/src/i18n/en/auth.json" }),
   chunk("assets/core-en.js", {
     imports: ["assets/router.js"],
@@ -100,6 +106,7 @@ describe("boot chain chunks", () => {
         "assets/router.js",
       ],
       "auth-frame-pickers": ["assets/auth-frame-pickers.js"],
+      "knowledge-public-frame": ["assets/knowledge-public-frame.js"],
     });
   });
 
@@ -147,6 +154,46 @@ describe("boot chain chunks", () => {
         moduleIds,
       }),
     ).toThrow("assets/vendor-auth.js");
+  });
+});
+
+describe("message catalogs", () => {
+  const catalog = (locale: string, domain: string) =>
+    `/repo/apps/web/src/i18n/namespaces/${locale}/${domain}.json`;
+
+  test("group by locale as the loaders import them", () => {
+    expect(
+      domainCatalogsByLocale([
+        catalog("en", "auth"),
+        catalog("pt-BR", "auth"),
+        catalog("en", "chat"),
+        catalog("pt-BR", "chat"),
+      ]),
+    ).toEqual(
+      new Map([
+        ["en", [catalog("en", "auth"), catalog("en", "chat")]],
+        ["pt-BR", [catalog("pt-BR", "auth"), catalog("pt-BR", "chat")]],
+      ]),
+    );
+  });
+
+  test("a locale without every domain fails the build", () => {
+    expect(() =>
+      domainCatalogsByLocale([
+        catalog("en", "auth"),
+        catalog("en", "chat"),
+        catalog("cs", "auth"),
+      ]),
+    ).toThrow("different domains per locale");
+    expect(() => domainCatalogsByLocale([])).toThrow(
+      "different domains per locale",
+    );
+  });
+
+  test("an import that is no catalog fails the build", () => {
+    expect(() =>
+      domainCatalogsByLocale(["/repo/apps/web/src/i18n/other.ts"]),
+    ).toThrow("which is no catalog");
   });
 });
 

@@ -511,6 +511,77 @@ describe("agent-auth service_auth flow", () => {
     );
     expect(payload["sub"]).toBe(first.userId);
   });
+
+  test("a repeated confirm answers the person who confirmed, and nobody else", async () => {
+    const human = await createHumanSession();
+    const colleague = await createHumanSession();
+    const reg = await readJson(
+      await postIdentity({ type: "service_auth", login_hint: human.email }),
+    );
+    const registrationId = String(reg["registration_id"]);
+    const body = { user_code: String(asJson(reg["claim"])["user_code"]) };
+    const stored = async () =>
+      await rootDb
+        .select()
+        .from(agentRegistration)
+        .where(eq(agentRegistration.id, registrationId));
+
+    expect((await postConfirm(body, human.cookieHeader)).status).toBe(200);
+    const confirmed = await stored();
+    expect(confirmed.at(0)?.authorizationCode).toBeString();
+
+    const repeated = await postConfirm(body, human.cookieHeader);
+    expect(repeated.status).toBe(200);
+    expect((await readJson(repeated))["status"]).toBe("claimed");
+    // The first confirm's code stays: a repeat issues no second one.
+    expect(await stored()).toEqual(confirmed);
+
+    const unknown = await postConfirm(
+      { user_code: "ZZZZ-9999" },
+      colleague.cookieHeader,
+    );
+    const refused = await postConfirm(body, colleague.cookieHeader);
+    expect(refused.status).toBe(404);
+    expect((await readJson(refused))["message"]).toBe(
+      (await readJson(unknown))["message"],
+    );
+
+    const token = {
+      grant_type: AGENT_AUTH_CLAIM_GRANT_TYPE,
+      claim_token: String(reg["claim_token"]),
+    };
+    expect((await postToken(token)).status).toBe(200);
+    // Also once the agent has its access; the spent code does not come back.
+    expect((await postConfirm(body, human.cookieHeader)).status).toBe(200);
+    expect((await stored()).at(0)?.authorizationCode).toBeNull();
+
+    await rootDb
+      .update(agentRegistration)
+      .set({ boundOrganizationId: colleague.organizationId })
+      .where(eq(agentRegistration.id, registrationId));
+    expect((await postConfirm(body, human.cookieHeader)).status).toBe(404);
+    await rootDb
+      .update(agentRegistration)
+      .set({
+        boundOrganizationId: human.organizationId,
+        expiresAt: new Date(0),
+      })
+      .where(eq(agentRegistration.id, registrationId));
+    expect((await postConfirm(body, human.cookieHeader)).status).toBe(404);
+  });
+
+  test("two confirms at once both answer the person", async () => {
+    const human = await createHumanSession();
+    const reg = await readJson(
+      await postIdentity({ type: "service_auth", login_hint: human.email }),
+    );
+    const body = { user_code: String(asJson(reg["claim"])["user_code"]) };
+    const answers = await Promise.all([
+      postConfirm(body, human.cookieHeader),
+      postConfirm(body, human.cookieHeader),
+    ]);
+    expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+  });
 });
 
 describe("agent-auth anonymous flow", () => {

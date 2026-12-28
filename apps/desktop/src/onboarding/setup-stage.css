@@ -1,26 +1,12 @@
-/* The pictures beside the setup screens. Each piece settles in once, one
- * after another; without motion the scene is the finished picture. What a
- * choice changes moves by transition instead, so a second click interrupts
- * it. */
+/* What moves only on the desktop's setup pictures; how every picture arrives
+ * and changes is in `@stll/ui/setup-stage`. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-setup-scene] > * {
-    animation: setup-scene-settle 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-  [data-setup-scene] > :nth-child(2) {
-    animation-delay: 110ms;
-  }
-  [data-setup-scene] > :nth-child(3) {
-    animation-delay: 220ms;
-  }
   [data-setup-grow] {
     animation: setup-grow 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
     transform-origin: left center;
   }
   [dir="rtl"] [data-setup-grow] {
     transform-origin: right center;
-  }
-  [data-setup-caret] {
-    animation: setup-caret 1100ms steps(1) infinite;
   }
   /* Not `both`: an animation that still holds the opacity keeps a dropped
    * word from fading, so it would go before it is seen crossed out. */
@@ -30,21 +16,6 @@
   [data-setup-connection="waiting"] [data-setup-connection-pulse] {
     animation: setup-connection-travel 1500ms ease-in-out infinite alternate;
   }
-}
-
-/* Text a choice hides or shows: it stays in place and goes out of focus. */
-[data-setup-focus] {
-  transition:
-    filter 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-[data-setup-focus="hidden"] {
-  filter: blur(6px);
-  opacity: 0.55;
-}
-[data-setup-focus="gone"] {
-  filter: blur(8px);
-  opacity: 0;
 }
 
 /* The sample phrase, a word at a time. The words the cleanup drops are
@@ -105,29 +76,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-setup-focus],
   [data-setup-connection-check],
   [data-setup-connection-end] {
     transition: none;
   }
 }
 
-@keyframes setup-scene-settle {
-  from {
-    opacity: 0;
-    translate: 0 14px;
-  }
-}
-
 @keyframes setup-grow {
   from {
     transform: scaleX(0);
-  }
-}
-
-@keyframes setup-caret {
-  50% {
-    opacity: 0;
   }
 }
 

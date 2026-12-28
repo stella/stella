@@ -5,18 +5,22 @@ import * as v from "valibot";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { contacts, workspaceContacts, workspaces } from "@/api/db/schema";
 import { lockContactCapacity } from "@/api/handlers/contacts/contact-capacity";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { PG_ERROR } from "@/api/lib/pg-error";
-import { announceContactSetChanged } from "@/api/lib/resource-realtime";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import { isRowStillReferenced } from "@/api/lib/pg-error";
+import {
+  announceContactSetChanged,
+  announceSignalSetChanged,
+} from "@/api/lib/resource-realtime";
+import {
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -145,10 +149,7 @@ export const deleteContactHandler = async function* ({
   });
 
   if (Result.isError(txResult)) {
-    if (
-      DatabaseError.is(txResult.error) &&
-      txResult.error.code === PG_ERROR.FOREIGN_KEY_VIOLATION
-    ) {
+    if (isRowStillReferenced(txResult.error)) {
       return yield* Result.err(
         new HandlerError({
           status: 409,
@@ -173,21 +174,17 @@ export const deleteContactHandler = async function* ({
   }
 
   const flushedWorkspaceIds = txResult.value.affectedWorkspaceIds;
-  afterCommit(() => {
-    detached(
-      async () =>
-        flushDeletedContactSearchRepairs(flushedWorkspaceIds).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "deleteContactHandler.flushWorkspaceSearchRepairs",
-            ),
-          ),
-        ),
-      "contacts-delete.flush-workspace-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushDeletedContactSearchRepairs,
+    ids: flushedWorkspaceIds,
+    context: handlerErrorContext(
+      "deleteContactHandler.flushWorkspaceSearchRepairs",
+    ),
   });
 
   announceContactSetChanged(organizationId);
+  // The skills bound to a client go with it, and their law signals with them.
+  announceSignalSetChanged(organizationId);
   return Result.ok({});
 };
 

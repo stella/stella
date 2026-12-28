@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Block } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER, OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import {
   decodeStatuteQueryCursor,
@@ -92,6 +94,188 @@ describe("searchStatuteProvisions", () => {
     ];
     expect(search("finanční asistence", { blocks }).hitCount).toBe(0);
     expect(search("asistence", { blocks }).hitCount).toBe(1);
+  });
+
+  test("words on the two sides of missing words are no phrase, and the page says where words are missing", () => {
+    const marked = (
+      anchorId: string,
+      before: string,
+      after: string,
+    ): Block => ({
+      id: anchorId,
+      anchorId,
+      type: "paragraph",
+      inlines: [
+        { type: "text", text: before },
+        textGapInline({ kind: "picture" }),
+        { type: "text", text: after },
+      ],
+      plainText: `${before}${OBJECT_SIGN}${after}`,
+    });
+    const section = (anchorId: string, text: string): Block => ({
+      id: anchorId,
+      anchorId,
+      type: "heading",
+      level: 4,
+      inlines: [{ type: "text", text }],
+      plainText: text,
+    });
+    const blocks: Block[] = [
+      section("par_1", "§ 1"),
+      marked("par_1-odst_1", "Vzor uvádí finanční ", " asistence se nekoná."),
+      section("par_2", "§ 2"),
+      marked("par_2-odst_1", "Finanční asistence podle ", " je možná."),
+    ];
+
+    const found = search("finanční asistence", { blocks });
+
+    expect(found.provisions.map(({ anchor }) => anchor)).toEqual(["par_2"]);
+    expect(found.provisions.at(0)?.snippet).toBe(
+      "Finanční asistence podle [stella: text missing here (picture), see source_url] je možná.",
+    );
+    expect(found.gaps.here.map(({ anchorId }) => anchorId)).toEqual([
+      "par_2-odst_1",
+    ]);
+    expect(found.gaps.elsewhere.map(({ anchorId }) => anchorId)).toEqual([
+      "par_1-odst_1",
+    ]);
+  });
+
+  test("counts gaps shown in a matched provision's heading and headingPath as here", () => {
+    const partHeading: Block = {
+      id: "h-part-1",
+      anchorId: "part_1",
+      type: "heading",
+      level: 1,
+      inlines: [
+        { type: "text", text: "Part I " },
+        textGapInline({ kind: "characters" }),
+      ],
+      plainText: `Part I ${OBJECT_SIGN}`,
+    };
+    const sectionHeading: Block = {
+      id: "h-par-1",
+      anchorId: "par_1",
+      type: "heading",
+      level: 2,
+      inlines: [
+        { type: "text", text: "§ 1 " },
+        textGapInline({ kind: "table" }),
+      ],
+      plainText: `§ 1 ${OBJECT_SIGN}`,
+    };
+    const body: Block = {
+      id: "p-par-1-odst-1",
+      anchorId: "par_1-odst_1",
+      type: "paragraph",
+      inlines: [{ type: "text", text: "Finanční asistence je možná." }],
+      plainText: "Finanční asistence je možná.",
+    };
+    const found = search("finanční asistence", {
+      blocks: [partHeading, sectionHeading, body],
+    });
+
+    expect(found.provisions.at(0)?.heading).toContain(
+      "[stella: text missing here (table), see source_url]",
+    );
+    expect(found.provisions.at(0)?.headingPath.at(0)).toContain(
+      "[stella: text missing here (characters), see source_url]",
+    );
+    expect(found.gaps.here.map(({ anchorId }) => anchorId)).toEqual([
+      "part_1",
+      "par_1",
+    ]);
+    expect(found.gaps.elsewhere).toEqual([]);
+  });
+
+  test("tracks shown headings by block identity and marks only known gaps in headings", () => {
+    const literalHeading: Block = {
+      id: "h-par-1",
+      anchorId: "par_1",
+      type: "heading",
+      level: 2,
+      inlines: [{ type: "text", text: `§ 1 ${OBJECT_SIGN}` }],
+      plainText: `§ 1 ${OBJECT_SIGN}`,
+    };
+    const duplicateAnchorBody: Block = {
+      id: "p-dup",
+      anchorId: "par_1",
+      type: "paragraph",
+      inlines: [
+        { type: "text", text: "Unshown body " },
+        textGapInline({ kind: "picture" }),
+      ],
+      plainText: `Unshown body ${OBJECT_SIGN}`,
+    };
+    const matchedBody: Block = {
+      id: "p-par-1-odst-2",
+      anchorId: "par_1-odst_2",
+      type: "paragraph",
+      inlines: [{ type: "text", text: "Finanční asistence je možná." }],
+      plainText: "Finanční asistence je možná.",
+    };
+    const found = search("finanční asistence", {
+      blocks: [literalHeading, duplicateAnchorBody, matchedBody],
+    });
+
+    expect(found.provisions.at(0)?.heading).toBe(`§ 1 ${OBJECT_SIGN}`);
+    expect(found.gaps.here).toEqual([]);
+    expect(found.gaps.elsewhere.map(({ anchorId }) => anchorId)).toEqual([
+      "par_1",
+    ]);
+  });
+
+  test("matches a phrase across a non-gap sign (image inline or literal sign)", () => {
+    const withImage: Block = {
+      id: "p-img",
+      anchorId: "par_1-odst_1",
+      type: "paragraph",
+      inlines: [
+        { type: "text", text: "fee " },
+        IMAGE_PLACEHOLDER,
+        { type: "text", text: " day" },
+      ],
+      plainText: `fee ${OBJECT_SIGN} day`,
+    };
+    const withLiteral: Block = {
+      id: "p-lit",
+      anchorId: "par_2-odst_1",
+      type: "paragraph",
+      inlines: [{ type: "text", text: `fee ${OBJECT_SIGN} day` }],
+      plainText: `fee ${OBJECT_SIGN} day`,
+    };
+    const found = search("fee day", {
+      blocks: [
+        {
+          id: "h1",
+          anchorId: "par_1",
+          type: "heading",
+          level: 2,
+          inlines: [{ type: "text", text: "§ 1" }],
+          plainText: "§ 1",
+        },
+        withImage,
+        {
+          id: "h2",
+          anchorId: "par_2",
+          type: "heading",
+          level: 2,
+          inlines: [{ type: "text", text: "§ 2" }],
+          plainText: "§ 2",
+        },
+        withLiteral,
+      ],
+    });
+
+    expect(found.provisions.map(({ anchor }) => anchor)).toEqual([
+      "par_1",
+      "par_2",
+    ]);
+    expect(found.provisions.map(({ snippet }) => snippet)).toEqual([
+      `fee ${OBJECT_SIGN} day`,
+      `fee ${OBJECT_SIGN} day`,
+    ]);
+    expect(found.gaps).toEqual({ here: [], elsewhere: [] });
   });
 
   test("a title's own heading wording finds that provision", () => {

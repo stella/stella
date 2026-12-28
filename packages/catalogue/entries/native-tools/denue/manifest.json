@@ -3,7 +3,7 @@
   "kind": "native-tool",
   "slug": "denue",
   "displayName": "INEGI DENUE",
-  "description": "Mexican establishment and economic-unit lookup by DENUE establishment Id, name, or legal name from INEGI's official DENUE API. DENUE is an establishment directory, not the Registro Público de Comercio corporate-law register. Requires a free INEGI API token.",
+  "description": "Look up a Mexican business by its name or DENUE number in the national directory of businesses. Needs a free key from INEGI.",
   "author": "stella",
   "authorUrl": "https://github.com/stella",
   "license": "Apache-2.0",

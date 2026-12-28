@@ -36,6 +36,7 @@
 // env at module load), so run under `bun --env-file=apps/api/.env`. Wired into
 // `bun run verify` and CI next to the CLI registry-snapshot drift guard.
 import { panic, Result } from "better-result";
+import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -194,14 +195,11 @@ const DOMAIN_SCOPE: Record<string, string> = {
   "entity-views": "stella:matters_write",
   expenses: "stella:billing_write",
   fields: "stella:matters_write",
-  // Workflow (flow) definition CRUD plus run start/cancel/review: org-scoped
-  // automations that read and write workspace matter content, so they reuse the
-  // workspace write bucket rather than a dedicated read scope.
-  flows: "stella:matters_write",
   // A transcription reads a recording in the matter and writes its
   // transcript back as a new document, like a translation run.
   "recording-transcriptions": "stella:matters_write",
   signals: "stella:matters_write",
+  inbox: "stella:matters_write",
   // Now carries invoice create/delete/transition capabilities, not just the
   // read tool, so it reuses the billing write bucket.
   invoices: "stella:billing_write",
@@ -1114,7 +1112,7 @@ const collectClassGuardErrors = ({
   return errors;
 };
 
-const readFeatureDeclarationSources = async () => {
+const readFeatureDeclarationSources = () => {
   const featureSources = new Map<string, string>();
   for (const file of new Bun.Glob(
     "apps/api/{src,scripts}/**/*.{ts,tsx}",
@@ -1128,7 +1126,7 @@ const readFeatureDeclarationSources = async () => {
     }
     featureSources.set(
       repoFile,
-      await Bun.file(path.join(REPO_ROOT, repoFile)).text(),
+      readFileSync(path.join(REPO_ROOT, repoFile), "utf-8"),
     );
   }
   return featureSources;
@@ -1179,7 +1177,7 @@ const buildCatalog = async (
 ): Promise<BuildResult> => {
   const { endpoints, files, importErrors } = await discoverSafeHandlers();
   const errors: string[] = [];
-  const featureSources = await readFeatureDeclarationSources();
+  const featureSources = readFeatureDeclarationSources();
   const { invoiceSendManagementRoute } =
     await import("../src/handlers/invoices/routes");
   const { classifyRouteGate: classifyManagementGate } =

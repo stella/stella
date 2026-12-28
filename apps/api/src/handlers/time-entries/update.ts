@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/domain-schemas";
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { timeEntries } from "@/api/db/schema";
 import { timeEntryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -32,10 +33,15 @@ import {
   timeEntryMoveTargetError,
 } from "@/api/lib/billing/time-entry-move";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
+import {
+  guardTimeEntryVersion,
+  timeEntryChanged,
+} from "@/api/lib/billing/time-entry-version";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
+import { optionalExpectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { pickDefined } from "@/api/lib/pick-defined";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -43,6 +49,7 @@ import { formatTodayInTimeZone } from "@/api/lib/timezone";
 
 const updateTimeEntryBodySchema = v.object({
   id: resourceIdSchema("timeEntry"),
+  expectedUpdatedAt: optionalExpectedUpdatedAtSchema,
   dateWorked: v.optional(apiDateSchema),
   timezoneId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
   durationMinutes: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
@@ -381,7 +388,6 @@ export const updateTimeEntryHandler = async function* ({
           currency: resolvedRateUpdate.currency,
         }
       : {}),
-    updatedAt: new Date(),
   };
 
   const updated = yield* Result.await(
@@ -406,6 +412,17 @@ export const updateTimeEntryHandler = async function* ({
       if (moveError) {
         return moveError;
       }
+      const versionError = await guardTimeEntryVersion(tx, {
+        entryId: body.id,
+        workspaceId,
+        expectedUpdatedAt: body.expectedUpdatedAt,
+      });
+      if (versionError) {
+        return versionError;
+      }
+      if (Object.keys(updates).length === 0) {
+        return true;
+      }
       const rows = await tx
         .update(timeEntries)
         .set(updates)
@@ -413,7 +430,7 @@ export const updateTimeEntryHandler = async function* ({
           and(
             eq(timeEntries.id, body.id),
             eq(timeEntries.workspaceId, workspaceId),
-            eq(timeEntries.status, existing.status),
+            lifecycleIs(timeEntries.status, existing.status),
             eq(timeEntries.dateWorked, existing.dateWorked),
             eq(timeEntries.timezoneId, existing.timezoneId),
             eq(timeEntries.durationMinutes, existing.durationMinutes),
@@ -467,12 +484,7 @@ export const updateTimeEntryHandler = async function* ({
     return Result.err(updated);
   }
   if (!updated) {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        message: "Time entry changed; reload and try again",
-      }),
-    );
+    return Result.err(timeEntryChanged());
   }
 
   return Result.ok({ id: body.id });
@@ -490,7 +502,8 @@ const updateTimeEntryById = createSafeHandler(
       "refused. Making an entry billable or moving its date re-resolves the " +
       "rate and fails when none applies. The write is conditional on the " +
       "entry being unchanged since it was read, so a concurrent edit returns " +
-      "a conflict instead of overwriting. A draft can move to another " +
+      "a conflict instead of overwriting; send the updatedAt you read as " +
+      "expectedUpdatedAt to compare with your own reading. A draft can move to another " +
       "active matter you can access (moveToWorkspaceId): its rate and currency " +
       "come from that matter's rates, its work item is cleared unless one " +
       "in the new matter is given, and an entry on an invoice or with a " +

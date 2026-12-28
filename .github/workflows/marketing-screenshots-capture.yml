@@ -33,7 +33,7 @@ jobs:
       startsWith(github.ref, 'refs/heads/')
       && github.ref != 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 23
     permissions:
       contents: read
 
@@ -46,7 +46,7 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 

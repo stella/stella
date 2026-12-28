@@ -1,9 +1,11 @@
+import { runApiScript } from "../helpers/api-script";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import {
   type Agent,
   agentLog,
   AGENTS,
+  answers,
   choosePermission,
   chooseRunOn,
   chosenPermission,
@@ -61,7 +63,7 @@ for (const agent of ["codex", "claude-code"] as const) {
       await expect(page).toHaveURL(THREAD_URL, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
-      await expect(transcript(page)).toContainText(ANSWERS[agent].answer, {
+      await expect(answers(page, ANSWERS[agent].answer)).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
       await expectTurnsFinished(page, 1);
@@ -85,7 +87,7 @@ for (const agent of ["codex", "claude-code"] as const) {
       });
 
       // The page that loaded again keeps the chat's place and its answer.
-      await expect(transcript(page)).toContainText(ANSWERS[agent].answer, {
+      await expect(answers(page, ANSWERS[agent].answer)).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
       await expectRunOn(page, {
@@ -180,7 +182,7 @@ test(
     await send(page, "Answer slowly");
 
     // The first words stream before Stop.
-    await expect(transcript(page)).toContainText("Lease one", {
+    await expect(answers(page, "Lease one")).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
     await stopButton(page).click();
@@ -195,50 +197,82 @@ test(
         ),
       )
       .toBe(true);
-    await expect(transcript(page)).not.toContainText("the warehouse.");
+    await expect(answers(page, "the warehouse.")).toHaveCount(0);
   },
 );
 
-test(
-  "new chats start on the last Run on choice, and on Ask whatever permission was chosen before",
-  {
-    tag: localRunTags({
-      group: "chat",
-      scenario: "new-chat-defaults",
-      harnesses: ["claude-code"],
-    }),
-  },
-  async ({ page }) => {
-    await openNewChat(page);
-    await chooseRunOn(page, {
-      place: "computer",
-      agent: "claude-code",
-      model: "tool_calls",
-    });
-    const widest = await widestPermission(page);
-    test.info().annotations.push({ type: "permission", description: widest });
-    await choosePermission(page, widest);
-    expect(await chosenPermission(page)).toEqual([widest]);
-    await send(page, "Remember where this ran");
-    await expect(transcript(page)).toContainText(
-      ANSWERS["claude-code"].answer,
-      {
+/** Give the organization a cloud model of its own, or take it away again. */
+const ownCloudModel = async (change: "set" | "unset") => {
+  await runApiScript("set-seeded-own-model.ts", [change], {
+    timeoutMs: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
+};
+
+test.describe("where new chats start", () => {
+  // The rest of the suite has no cloud model.
+  test.afterEach(async () => {
+    await ownCloudModel("unset");
+  });
+
+  test(
+    "new chats start on the last Run on choice, and on Ask whatever permission was chosen before",
+    {
+      tag: localRunTags({
+        group: "chat",
+        scenario: "new-chat-defaults",
+        harnesses: ["claude-code"],
+      }),
+    },
+    async ({ page }) => {
+      await openNewChat(page);
+      await chooseRunOn(page, {
+        place: "computer",
+        agent: "claude-code",
+        model: "tool_calls",
+      });
+      const widest = await widestPermission(page);
+      test.info().annotations.push({ type: "permission", description: widest });
+      await choosePermission(page, widest);
+      expect(await chosenPermission(page)).toEqual([widest]);
+      await send(page, "Remember where this ran");
+      await expect(answers(page, ANSWERS["claude-code"].answer)).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-      },
-    );
-    await expectTurnsFinished(page, 1);
+      });
+      await expectTurnsFinished(page, 1);
 
-    await openNewChat(page);
-    await expectRunOn(page, {
-      place: "computer",
-      agent: "claude-code",
-      model: "tool_calls",
-    });
-    expect(await chosenPermission(page)).toEqual(["ask"]);
+      await openNewChat(page);
+      await expectRunOn(page, {
+        place: "computer",
+        agent: "claude-code",
+        model: "tool_calls",
+      });
+      expect(await chosenPermission(page)).toEqual(["ask"]);
 
-    // Back in the cloud, the next new chat starts there.
-    await chooseRunOn(page, { place: "cloud" });
-    await openNewChat(page);
-    await expectRunOn(page, { place: "cloud" });
-  },
-);
+      // Back in the cloud, the next new chat starts there while a model can
+      // answer, though the computer is ready.
+      await ownCloudModel("set");
+      await openNewChat(page);
+      const remembered = page.waitForResponse(
+        (response) =>
+          response.ok() &&
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname ===
+            "/v1/organization-settings/my-chat-run-on",
+        { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
+      );
+      await chooseRunOn(page, { place: "cloud" });
+      await remembered;
+      await openNewChat(page);
+      await expectRunOn(page, { place: "cloud" });
+
+      // With no model there any more, it starts where it can be answered.
+      await ownCloudModel("unset");
+      await openNewChat(page);
+      await expectRunOn(page, {
+        place: "computer",
+        agent: "codex",
+        model: ANSWERS.codex.model,
+      });
+    },
+  );
+});

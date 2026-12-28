@@ -31,7 +31,7 @@ import {
   MCP_CAPABILITY_CATALOG,
   MCP_CAPABILITY_EXECUTORS,
 } from "./generated/mcp-contract.js";
-import { MCP_HTTP_PATH } from "./mcp-constants.js";
+import { MCP_HTTP_PATH, MCP_REQUEST_TIMEOUT_MS } from "./mcp-constants.js";
 import { mcpSdkLogger } from "./mcp-sdk-logger.js";
 import { timingEnd } from "./timing.js";
 
@@ -43,7 +43,6 @@ import { timingEnd } from "./timing.js";
 // tighter ceiling bounds how long an offline/slow client stalls before it falls
 // back to the baked-in tree.
 
-const REQUEST_TIMEOUT_MS = 30_000;
 const LIST_REQUEST_TIMEOUT_MS = 10_000;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -331,7 +330,7 @@ const runMcpOperation = async <T>({
   );
   const result = await Result.tryPromise({
     try: async () => {
-      const timeout = timeoutMs ?? REQUEST_TIMEOUT_MS;
+      const timeout = timeoutMs ?? MCP_REQUEST_TIMEOUT_MS;
       await client.connect(transport, {
         signal: AbortSignal.timeout(timeout),
         timeout,

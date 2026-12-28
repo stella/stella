@@ -4,10 +4,12 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { Result } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import englishMessages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/contacts?tab=people",
@@ -18,12 +20,12 @@ const sessionRejection = () =>
     { code: "permission_denied", message: "Sign in to continue." },
     { status: 401 },
   );
-let answer = sessionRejection;
+let answer: (url: string) => Response = sessionRejection;
 let requests = 0;
 globalThis.fetch = Object.assign(
-  async () => {
+  async (input: string | URL | Request) => {
     requests += 1;
-    return answer();
+    return answer(input instanceof Request ? input.url : String(input));
   },
   { preconnect: originalFetch.preconnect },
 );
@@ -37,8 +39,9 @@ const { sessionOptions } = await import("@/lib/auth-query-options");
 const { useCreateContact } = await import("@/lib/contacts/mutations");
 const { installSessionExpiredNotice } =
   await import("@/lib/errors/session-expired-install");
-const { resetSessionExpiredNoticeForTests } =
-  await import("@/lib/errors/session-expired");
+const { claimPage, memberOfSession, setPageHost } =
+  await import("@/lib/account/page-document");
+const { expectSession } = await import("@/lib/errors/session-expired");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { APIError } = await import("@/lib/errors/api");
 
@@ -72,6 +75,8 @@ const renderForm = ({ signedIn }: RenderOptions) => {
   const stopNotice = installSessionExpiredNotice(queryClient);
   if (signedIn) {
     queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    setPageHost(testPageHost());
+    claimPage(memberOfSession(MEMBER_SESSION));
   }
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -97,7 +102,8 @@ const renderForm = ({ signedIn }: RenderOptions) => {
 afterEach(async () => {
   await act(async () => stellaToast.dismiss());
   cleanup();
-  resetSessionExpiredNoticeForTests();
+  expectSession(false);
+  setPageHost(null);
   answer = sessionRejection;
   requests = 0;
   mock.restore();
@@ -122,6 +128,65 @@ test("failed saves of an expired session show one notice and keep the form", asy
   expect(view.getByLabelText("Name")).toHaveProperty("value", "Test contact");
   expect(window.location.pathname).toBe("/contacts");
   expect(requests).toBe(3);
+  stopNotice();
+});
+
+/** The server's answers to a page whose session was refused before a save. */
+const answerRefusedSave = (sessionNow: typeof MEMBER_SESSION | null) => {
+  const saves: number[] = [];
+  answer = (url) => {
+    if (url.includes("/get-session")) {
+      return Response.json(sessionNow);
+    }
+    const refused = saves.length === 0 || sessionNow === null;
+    saves.push(refused ? 401 : 200);
+    return refused
+      ? Response.json(
+          { code: "permission_denied", message: "Sign in to continue." },
+          { status: 401, headers: { [SESSION_REFUSED_HEADER]: "1" } },
+        )
+      : Response.json({ id: "contact-1" });
+  };
+  return saves;
+};
+
+test("a save on its way while the session is replaced arrives, and nothing asks to sign in", async () => {
+  const { queryClient, stopNotice, typeName, view } = renderForm({
+    signedIn: true,
+  });
+  const saves = answerRefusedSave(MEMBER_SESSION);
+  typeName("Test contact");
+
+  fireEvent.click(view.getByText(SAVE_LABEL));
+  await waitFor(() => {
+    expect(saves).toEqual([401, 200]);
+    expect(queryClient.isMutating()).toBe(0);
+  });
+
+  expect(view.queryByText(englishMessages.session.expired)).toBeNull();
+  expect(view.queryByText(englishMessages.errors.actionFailed)).toBeNull();
+  expect(view.getByLabelText("Name")).toHaveProperty("value", "Test contact");
+  stopNotice();
+});
+
+test("a save refused because the session ended is not sent again and keeps the form", async () => {
+  const { queryClient, stopNotice, typeName, view } = renderForm({
+    signedIn: true,
+  });
+  const saves = answerRefusedSave(null);
+  typeName("Test contact");
+
+  fireEvent.click(view.getByText(SAVE_LABEL));
+  await waitFor(() => {
+    expect(view.queryByText(englishMessages.session.expired) !== null).toBe(
+      true,
+    );
+    expect(queryClient.isMutating()).toBe(0);
+  });
+
+  expect(view.getAllByText(englishMessages.session.expired)).toHaveLength(1);
+  expect(saves).toEqual([401]);
+  expect(view.getByLabelText("Name")).toHaveProperty("value", "Test contact");
   stopNotice();
 });
 

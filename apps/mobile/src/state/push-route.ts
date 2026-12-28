@@ -1,29 +1,47 @@
 import type { Href } from "expo-router";
 import * as v from "valibot";
 
+import { documentCommentKey } from "@stll/api-contract/document-comment";
+
+import type { NotificationSummary } from "@/state/notifications";
+
+const pointerEntries = {
+  commentId: v.nullish(v.string()),
+  documentCommentId: v.nullish(v.string()),
+  documentPropertyId: v.nullish(v.string()),
+  entityId: v.nullish(v.string()),
+  entityType: v.nullish(v.string()),
+  workspaceId: v.nullish(v.string()),
+};
+
 /**
  * What a notification carries for the app to open: opaque ids only, never a
  * matter's or a document's name, since the alert passes through Apple.
  */
 const pushDataSchema = v.object({
-  kind: v.string(),
-  workspaceId: v.nullish(v.string()),
-  entityType: v.nullish(v.string()),
-  entityId: v.nullish(v.string()),
+  ...pointerEntries,
+  notificationId: v.nullish(v.string()),
 });
 
+const pushSchema = v.object({ stella: pushDataSchema });
+
+type NotificationPointer = v.InferOutput<
+  v.ObjectSchema<typeof pointerEntries, undefined>
+>;
+
 /**
- * Where a tapped notification leads: the chat it points at, or the item it
- * points at in its matter, else the matter, else the app's first tab. Data the app cannot read opens
- * the app and nothing more.
+ * Where a pointer leads: the chat, the document or the item it names, in its
+ * matter, each at the comment it tells of, else the matter; null for one that
+ * names nothing.
  */
-export const routeForPush = (data: unknown): Href => {
-  // The server puts its part beside `aps`, under `stella`.
-  const parsed = v.safeParse(v.object({ stella: pushDataSchema }), data);
-  if (!parsed.success) {
-    return "/";
-  }
-  const { entityId, entityType, workspaceId } = parsed.output.stella;
+const routeForPointer = ({
+  commentId,
+  documentCommentId,
+  documentPropertyId,
+  entityId,
+  entityType,
+  workspaceId,
+}: NotificationPointer): Href | null => {
   // A chat opens by its id, inside or outside a matter.
   if (
     entityType === "chat_thread" &&
@@ -33,20 +51,79 @@ export const routeForPush = (data: unknown): Href => {
     // A matter's chat reads only within its matter.
     return {
       pathname: "/thread/[threadId]",
-      params:
-        workspaceId === null || workspaceId === undefined
-          ? { threadId: entityId }
-          : { matterId: workspaceId, threadId: entityId },
+      params: {
+        ...(workspaceId === null || workspaceId === undefined
+          ? {}
+          : { matterId: workspaceId }),
+        ...(commentId === null || commentId === undefined ? {} : { commentId }),
+        threadId: entityId,
+      },
     };
   }
   if (workspaceId === null || workspaceId === undefined) {
-    return "/";
+    return null;
   }
-  if (entityType === "entity" && entityId !== null && entityId !== undefined) {
+  if (
+    (entityType === "entity" || entityType === "task") &&
+    entityId !== null &&
+    entityId !== undefined
+  ) {
     return {
       pathname: "/matter/[workspaceId]/[entityId]",
-      params: { entityId, workspaceId },
+      params:
+        commentId === null || commentId === undefined
+          ? { entityId, workspaceId }
+          : { commentId, entityId, workspaceId },
+    };
+  }
+  if (
+    entityType === "document" &&
+    entityId !== null &&
+    entityId !== undefined
+  ) {
+    return {
+      pathname: "/document/[workspaceId]/[entityId]",
+      params: {
+        ...(documentCommentId ? { comment: documentCommentId } : {}),
+        entityId,
+        ...(documentPropertyId ? { file: documentPropertyId } : {}),
+        workspaceId,
+      },
     };
   }
   return { pathname: "/matter/[workspaceId]", params: { workspaceId } };
+};
+
+/** Where a row of the notifications list leads; null for one that leads nowhere. */
+export const routeForNotification = ({
+  documentComment,
+  item,
+  ...pointer
+}: NotificationSummary): Href | null =>
+  item.status === "unavailable"
+    ? null
+    : routeForPointer({
+        ...pointer,
+        documentCommentId:
+          documentComment === null ? null : documentCommentKey(documentComment),
+        documentPropertyId: documentComment?.propertyId,
+      });
+
+/**
+ * What a tapped push opens, and the notification it told of. Data the app
+ * cannot read opens the app's first tab and nothing more.
+ */
+export const openedPush = (
+  data: unknown,
+): { href: Href; notificationId: string | null } => {
+  // The server puts its part beside `aps`, under `stella`.
+  const parsed = v.safeParse(pushSchema, data);
+  if (!parsed.success) {
+    return { href: "/", notificationId: null };
+  }
+  const { notificationId, ...pointer } = parsed.output.stella;
+  return {
+    href: routeForPointer(pointer) ?? "/",
+    notificationId: notificationId ?? null,
+  };
 };

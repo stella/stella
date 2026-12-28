@@ -3,16 +3,24 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { LINK_DELIVERY } from "@stll/api-contract/storage-link";
 
 import messages from "@/i18n/langs/en.json";
+import {
+  isPageStoring,
+  pageWorkFailures,
+  pageWorkUnderWay,
+} from "@/lib/account/page-work";
 import { externalApiOrigin } from "@/lib/api-origins";
 import { APIError, isSessionRefusal } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import {
+  fetchAuthenticatedDownload,
   fetchDeliveredFile,
   fetchStorageArrayBuffer,
+  fetchStoredFileByLink,
   FILE_URL_REFUSAL_CODE,
 } from "@/lib/files/storage-fetch";
 
 const originalFetch = globalThis.fetch;
+const DELIVERY_URL = `${externalApiOrigin()}/v1/file-content/delivery/grant`;
 type FetchHandler = (
   input: Parameters<typeof fetch>[0],
   init?: Parameters<typeof fetch>[1],
@@ -208,7 +216,6 @@ describe("storage fetches", () => {
 
 describe("a file URL that answers with a refusal", () => {
   const STORAGE_URL = "https://storage.local/file";
-  const DELIVERY_URL = `${externalApiOrigin()}/v1/file-content/delivery/grant`;
   const FALLBACK = "The file could not be downloaded.";
 
   const refusal = (status: number, redirected: boolean) =>
@@ -327,6 +334,45 @@ describe("a file URL that answers with a refusal", () => {
 
     expect(await blob.text()).toBe("document");
     expect(blob.type).toBe("application/pdf");
+  });
+});
+
+describe("a file being prepared for the person", () => {
+  const ROUTE = `${externalApiOrigin()}/v1/skills/one/resources/archive`;
+  test.each<[string, () => Promise<unknown>]>([
+    [
+      "a stored file",
+      async () =>
+        await fetchStorageArrayBuffer("https://storage.example.test/file", {
+          purpose: "download",
+          signal: new AbortController().signal,
+        }),
+    ],
+    ["a file by its link", async () => await fetchStoredFileByLink(ROUTE)],
+    ["a delivered file", async () => await fetchDeliveredFile(DELIVERY_URL)],
+    [
+      "a file asked for by its address",
+      async () => await fetchAuthenticatedDownload({ url: ROUTE }),
+    ],
+    [
+      "a file asked for with a list",
+      async () =>
+        await fetchAuthenticatedDownload({ url: ROUTE, jsonBody: { ids: [] } }),
+    ],
+  ])("%s counts as a download only, slow or failed", async (_name, load) => {
+    const answer = Promise.withResolvers<Response>();
+    setFetch(async () => await answer.promise);
+    const failedBefore = pageWorkFailures();
+
+    const loading = Promise.allSettled([load()]);
+    await Promise.resolve();
+    expect([...pageWorkUnderWay()]).toEqual(["download"]);
+    expect(isPageStoring()).toBe(false);
+
+    answer.resolve(new Response("Unavailable", { status: 503 }));
+    await loading;
+    expect([...pageWorkUnderWay()]).toEqual([]);
+    expect(pageWorkFailures()).toBe(failedBefore);
   });
 });
 

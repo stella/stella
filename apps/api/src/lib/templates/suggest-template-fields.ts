@@ -1,4 +1,6 @@
 import * as v from "valibot";
+
+import { isFieldPath } from "@stll/template-conditions";
 /**
  * The model half of AI template preparation: given a (typically filled)
  * document's plain text, ask the model which values should become fillable
@@ -16,10 +18,12 @@ import * as v from "valibot";
  * first so it is not silent.
  */
 
-import { isFieldPath } from "@stll/template-conditions";
-
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
+import {
+  ORG_AI_CONFIG_STATUS,
+  type OrgAIConfigStatus,
+} from "@/api/lib/ai-config-loader-core";
 import {
   type CustomerCompletionDeps,
   type CustomerObjectDeps,
@@ -29,12 +33,20 @@ import type { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tan
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { FieldSuggestion } from "@/api/lib/docx/apply-field-suggestions";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  documentJson,
+  type DocumentPrompt,
+  documentPrompt,
+  promptDirective,
+} from "@/api/lib/prompt-safety";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
-const SUGGEST_TIMEOUT_MS = 45_000;
+/** How long the model has for one document's fields. */
+export const SUGGEST_TIMEOUT_MS = 45_000;
 
 // strictObject + nullable (not object/optional): OpenAI's strict structured
 // output rejects schema objects without `additionalProperties: false` and any
@@ -88,11 +100,14 @@ const sanitizeFieldPath = (raw: string): string | null => {
   return dotted.length > 0 && isFieldPath(dotted) ? dotted : null;
 };
 
-const buildPrompt = (documentText: string, instructions?: string): string => {
+const buildPrompt = (
+  documentText: string,
+  instructions?: string,
+): DocumentPrompt => {
   const extra = instructions
     ? `Additional instructions from the user, follow them:\n${instructions}\n\n`
     : "";
-  return `${FIELD_SUGGESTION_SPEC}\n\n${extra}Document:\n${documentText}`;
+  return documentPrompt`${promptDirective(FIELD_SUGGESTION_SPEC)}\n\n${promptDirective(extra)}Document (JSON string, copy decoded values):\n${documentJson(documentText)}`;
 };
 
 /** A model field suggestion plus the proposed fill hint (FieldMeta.hint).
@@ -116,9 +131,11 @@ export type TemplateFieldSuggestions = {
 
 export const suggestTemplateFields = async ({
   completion,
+  deadlineMs,
   documentText,
   instructions,
   orgAIConfig,
+  orgAIConfigStatus = ORG_AI_CONFIG_STATUS.ok,
   managedAIResidency,
   organizationId,
   admission,
@@ -126,9 +143,12 @@ export const suggestTemplateFields = async ({
   generateObjectForTask,
 }: {
   completion: ReturnType<TemplateFieldsCompletionDeps>;
+  deadlineMs: number;
   documentText: string;
   instructions?: string | undefined;
   orgAIConfig: OrgAIConfig | null;
+  /** Omitted by a chat turn's tool: its turn was admitted with these settings. */
+  orgAIConfigStatus?: OrgAIConfigStatus | undefined;
   managedAIResidency: ManagedAIResidency;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
@@ -147,6 +167,8 @@ export const suggestTemplateFields = async ({
       dataClass: "customer",
       task: "short-text",
       orgAIConfig,
+      orgAIConfigStatus,
+      storedChat: null,
       managedAIResidency,
       organizationId,
       admission,
@@ -159,9 +181,9 @@ export const suggestTemplateFields = async ({
         scopeKey: organizationId,
       }),
       system: SYSTEM_PROMPT,
-      prompt: buildPrompt(documentText, instructions),
+      prompt: buildPrompt(documentText, instructions) satisfies DocumentPrompt,
       outputSchema: fieldSuggestionsSchema,
-      deadlineMs: SUGGEST_TIMEOUT_MS,
+      deadlineMs,
       serviceTier: "standard",
     },
     {
@@ -207,6 +229,11 @@ export const suggestTemplateFieldsOrEmpty = async (
   try {
     return { status: "ok", ...(await suggestTemplateFields(args)) };
   } catch (error) {
+    // Nothing could run it: an empty list would read as a document without
+    // fields, so the caller answers with what the member can do.
+    if (error instanceof ActionUnavailableError) {
+      throw error;
+    }
     args.aiAnalytics.captureError(error);
     return { status: "failed" };
   }
@@ -224,7 +251,10 @@ const isHandlerError = (error: unknown): error is HandlerError =>
  * generic 500.
  */
 export const toSuggestFieldsError = (cause: unknown): HandlerError => {
-  if (isHandlerError(cause) && cause.status < 500) {
+  if (
+    cause instanceof ActionUnavailableError ||
+    (isHandlerError(cause) && cause.status < 500)
+  ) {
     return cause;
   }
   return new HandlerError({

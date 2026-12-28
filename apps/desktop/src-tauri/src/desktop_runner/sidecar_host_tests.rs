@@ -16,19 +16,30 @@ use std::{
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
-use super::harness::{HarnessHost, HarnessReports};
-use super::journal::SharedJournal;
+use super::harness::{
+  Forwarded, HarnessHost, HarnessReports, JournaledRun, RunSink, ServedAccount,
+};
+use super::journal::{Decision, SharedJournal};
+use super::lifecycle::{self, Agents, Computer, Phase, StartedRunner};
+use super::lifecycle_tests::on;
+use super::quit::QUIT_LIMIT;
 use super::sidecar_host::{
   HarnessCredentials, HostSettings, InstallSettled, InstalledHarness, LinkedFolderLook,
-  LinkedFolderLooks, LocalHarnesses, SidecarHarnessHost, linked_folder_within,
-  skill_folders_within,
+  LinkedFolderLooks, LocalHarnesses, SidecarHarnessHost, held_for,
+  linked_folder_within, skill_folders_within,
 };
-use super::tests::{Connection, Gateway, Setup};
-use crate::harness_sidecar::tests::{Fixture, NEVER_COOLED};
-use crate::harness_sidecar::{HarnessLaunchSettings, HarnessSidecar, SkillFolderRef};
+use super::state::RunnerState;
+use super::tests::{ACCOUNT, Connection, Gateway, Setup};
+use crate::feature_gate::AgentAccess;
+use crate::harness_sidecar::tests::{Fixture, NEVER_COOLED, is_running};
+use crate::harness_sidecar::{
+  HarnessLaunchSettings, HarnessSidecar, Shutdown, SkillFolderRef,
+};
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
-  ApprovalDecision, Harness, HarnessReport, LinkedFolderReport, RunApproval,
+  ApprovalDecision, Harness, HarnessReport, LinkedFolderReport, MissingHarness,
+  RejectReason, RunAnswer, RunApproval, RunInput, RunSiteGrants, RunStart,
+  RunTokenRefresh,
 };
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -45,6 +56,7 @@ const INPUT_ID: &str = "0192f3a0-6b1c-7d2e-8f30-0000000000c3";
 const MODELS: &[&str] = &[
   "gpt-test",
   "wait",
+  "background-wait",
   "interruptible",
   "approve",
   "ask",
@@ -74,6 +86,16 @@ struct ClaudeRelease {
   held: Arc<tokio::sync::watch::Sender<usize>>,
   /// Runs whenever the host looks for it.
   looked_for: Arc<dyn Fn() + Send + Sync>,
+  /// Runs whenever the host lets go of it.
+  let_go: Arc<dyn Fn() + Send + Sync>,
+}
+
+struct LetGo(Arc<dyn Fn() + Send + Sync>);
+
+impl Drop for LetGo {
+  fn drop(&mut self) {
+    (self.0)();
+  }
 }
 
 impl LocalHarnesses for FakeHarnesses {
@@ -87,7 +109,7 @@ impl LocalHarnesses for FakeHarnesses {
         executable: self.root.join("harness/claude"),
         config_dir: self.root.join("harness-home/claude"),
         tool_path: Vec::new(),
-        lease: Box::new(Held(release.held)),
+        lease: Box::new((Held(release.held), LetGo(release.let_go))),
       });
     }
     (harness == Harness::Codex).then(|| InstalledHarness {
@@ -344,6 +366,10 @@ impl Place {
     settled();
   }
 
+  fn holders(&self) -> PathBuf {
+    self.fixture.holders()
+  }
+
   fn workspaces(&self) -> PathBuf {
     self.fixture.root.join("runs")
   }
@@ -501,6 +527,17 @@ async fn host_shows(
   assert!(shown.is_ok(), "timed out: {what}");
 }
 
+/// Wait until Claude Code is reported and the holder has read every end sent
+/// for that report: what it reads of a dictation from then on, the test sent.
+async fn claude_code_settled(host: &SidecarHarnessHost) {
+  host_shows(host, "Claude Code is reported", || {
+    host.claude_code_report().is_some()
+  })
+  .await;
+  // Answered after everything sent before it was read.
+  host.cool_dictation_and_wait(WAIT).await;
+}
+
 /// Wait for a condition the stand-in holder process makes true: it signals
 /// only through the files it writes, so its progress is polled.
 async fn until(what: &str, condition: impl Fn() -> bool) {
@@ -531,7 +568,10 @@ fn stop_holders(place: &Place) {
       let settings = place
         .fixture
         .settings_for("1.4.0", place.fixture.stand_in());
-      HarnessSidecar::spawn(settings).shutdown().await;
+      assert_eq!(
+        HarnessSidecar::spawn(settings).shutdown().await,
+        Shutdown::Ended
+      );
     });
 }
 
@@ -1075,10 +1115,7 @@ fn ending_the_waiting_claude_code_reaches_the_holder_without_a_held_release() {
     let gateway = Gateway::bind().await;
     let runner = setup.start(&gateway);
     let _connection = connect(&gateway, &[], "ready").await;
-    host_shows(&host, "Claude Code is reported", || {
-      host.claude_code_report().is_some()
-    })
-    .await;
+    claude_code_settled(&host).await;
     for _end in 0..2 {
       let before = place.received("dictation.cool").len();
       host.cool_dictation();
@@ -1115,10 +1152,7 @@ fn a_claude_code_ended_while_one_starts_does_not_wait() {
     let gateway = Gateway::bind().await;
     let runner = setup.start(&gateway);
     let _connection = connect(&gateway, &[], "ready").await;
-    host_shows(&host, "Claude Code is reported", || {
-      host.claude_code_report().is_some()
-    })
-    .await;
+    claude_code_settled(&host).await;
 
     for ended in [
       Ended::Before,
@@ -1135,6 +1169,7 @@ fn a_claude_code_ended_while_one_starts_does_not_wait() {
             ending.cool_dictation();
           }
         }),
+        let_go: Arc::new(|| {}),
       });
       let sent = || {
         place
@@ -1190,6 +1225,7 @@ fn a_claude_code_that_could_not_be_told_to_end_keeps_its_release() {
     *place.claude_code.lock().unwrap() = Some(ClaudeRelease {
       held: Arc::clone(&held),
       looked_for: Arc::new(|| {}),
+      let_go: Arc::new(|| {}),
     });
     let (sidecar, supervisor) = HarnessSidecar::stalled(1);
     host.connect_to(sidecar);
@@ -1205,6 +1241,41 @@ fn a_claude_code_that_could_not_be_told_to_end_keeps_its_release() {
   });
 }
 
+/// Whoever reads that Claude Code can be used starts one for it, so the end an
+/// earlier report asks for must be on its way before that report can be read.
+#[test]
+fn a_report_that_ends_the_waiting_claude_code_is_shown_only_after_the_end_was_sent() {
+  let place = Place::new();
+  run(async {
+    let host = place.host(None, Duration::from_secs(3600));
+    let held = Arc::new(tokio::sync::watch::channel(0).0);
+    let readable_at_the_end = Arc::new(Mutex::new(Vec::new()));
+    let (ending, noted) = (host.clone(), Arc::clone(&readable_at_the_end));
+    *place.claude_code.lock().unwrap() = Some(ClaudeRelease {
+      held: Arc::clone(&held),
+      looked_for: Arc::new(|| {}),
+      let_go: Arc::new(move || {
+        noted.lock().unwrap().push(ending.reports_can_be_read());
+      }),
+    });
+    // Room for the start and the end.
+    let (sidecar, _supervisor) = HarnessSidecar::stalled(2);
+    host.connect_to(sidecar);
+    host.warm_dictation(Duration::from_secs(300), || Some("account-a".to_owned()));
+    assert_eq!(*held.borrow(), 1);
+
+    host.store_report(
+      Harness::ClaudeCode,
+      HarnessReport::NotInstalled(MissingHarness {
+        id: Harness::ClaudeCode,
+      }),
+    );
+    assert_eq!(*held.borrow(), 0, "the process was told to end");
+    assert_eq!(*readable_at_the_end.lock().unwrap(), [false]);
+    assert!(host.claude_code_report().is_some());
+  });
+}
+
 /// A removal goes on without an answer, and not before it was given time.
 #[test]
 fn the_exit_of_the_waiting_claude_code_is_waited_for_only_so_long() {
@@ -1215,6 +1286,8 @@ fn the_exit_of_the_waiting_claude_code_is_waited_for_only_so_long() {
     let gateway = Gateway::bind().await;
     let runner = setup.start(&gateway);
     let _connection = connect(&gateway, &[], "ready").await;
+    claude_code_settled(&host).await;
+    let before = place.received("dictation.cool").len();
     std::fs::write(place.fixture.root.join(NEVER_COOLED), "").unwrap();
     tokio::select! {
       biased;
@@ -1222,7 +1295,7 @@ fn the_exit_of_the_waiting_claude_code_is_waited_for_only_so_long() {
         panic!("the wait ended without an answer");
       }
       () = until("the holder is told to end it", || {
-        !place.received("dictation.cool").is_empty()
+        place.received("dictation.cool").len() > before
       }) => {}
     }
     let waited = host.cool_dictation_and_wait(Duration::from_millis(50));
@@ -1450,7 +1523,7 @@ fn a_burst_during_a_runner_outage_is_journaled_whole_and_resent() {
   assert_eq!(cancels, 1);
 }
 
-/// The first app: start a run and see its first event journaled, then quit
+/// The first app: start a run and see its first event journaled, then go
 /// (the runtime and every task on it end, as when the process exits). The
 /// journal stays in `journal_dir`.
 fn first_app(
@@ -1653,4 +1726,582 @@ fn a_restore_asked_again_by_a_new_socket_while_it_runs_ends_restored_on_that_soc
   let asked = place.received("folder.restore");
   assert_eq!(asked.len(), 2);
   assert_eq!(asked[0]["requestId"], asked[1]["requestId"]);
+}
+
+/// The computer of one app, on a real host, runner and holder, for the owner
+/// under test. Its member's account decision is the test's to change.
+struct Desk {
+  host: SidecarHarnessHost,
+  setup: Mutex<Setup>,
+  gateway: Arc<Gateway>,
+  holder_root: PathBuf,
+  access: Mutex<AgentAccess>,
+  state: Mutex<Option<tokio::sync::watch::Receiver<RunnerState>>>,
+}
+
+impl Computer for Arc<Desk> {
+  fn access(&self) -> AgentAccess {
+    self.access.lock().unwrap().clone()
+  }
+
+  fn left_for(&self) -> Option<String> {
+    held_for(&self.holder_root)
+  }
+
+  fn start(&self, account: &str) -> StartedRunner {
+    self.host.open();
+    let started = {
+      let mut setup = self.setup.lock().unwrap();
+      account.clone_into(&mut setup.account);
+      setup.start(&self.gateway)
+    };
+    *self.state.lock().unwrap() = Some(started.state);
+    StartedRunner {
+      stop: started.stop,
+      task: started.task,
+    }
+  }
+
+  fn end(&self) -> BoxFuture<'_, Shutdown> {
+    Box::pin(self.host.end())
+  }
+
+  fn telling(&self) -> bool {
+    let journal = Arc::clone(&self.setup.lock().unwrap().journal);
+    let state = self.state.lock().unwrap();
+    state
+      .as_ref()
+      .is_some_and(|state| lifecycle::telling(&state.borrow(), &journal))
+  }
+
+  fn decided(&self, _on: bool) {}
+}
+
+/// An app whose agents follow [`Desk::access`].
+struct App {
+  desk: Arc<Desk>,
+  gateway: Arc<Gateway>,
+  agents: Arc<Agents>,
+  owner: tokio::task::JoinHandle<()>,
+}
+
+impl App {
+  async fn open(place: &Place) -> Self {
+    Self::open_waiting(place, lifecycle::TOLD_LIMIT).await
+  }
+
+  /// An app whose endings wait `told_within` for the API.
+  async fn open_waiting(place: &Place, told_within: Duration) -> Self {
+    let host = place.host(None, Duration::from_secs(3600));
+    let mut setup = setup(&host);
+    let own = std::mem::replace(&mut setup.journal_dir, journal_dir(place));
+    let _unused = std::fs::remove_dir_all(own);
+    let gateway = Arc::new(Gateway::bind().await);
+    let desk = Arc::new(Desk {
+      host,
+      setup: Mutex::new(setup),
+      gateway: Arc::clone(&gateway),
+      holder_root: place.holders(),
+      access: Mutex::new(AgentAccess::NotKnown),
+      state: Mutex::new(None),
+    });
+    let agents = Arc::new(Agents::default());
+    let orders = agents.orders.subscribe();
+    let owned = (Arc::clone(&desk), Arc::clone(&agents));
+    let owner = tokio::spawn(async move {
+      lifecycle::follow(&owned.0, orders, &owned.1.phase, told_within).await;
+    });
+    Self {
+      desk,
+      gateway,
+      agents,
+      owner,
+    }
+  }
+
+  fn decide(&self, access: AgentAccess) {
+    *self.desk.access.lock().unwrap() = access;
+    self.agents.decided();
+  }
+
+  async fn shows(&self, wanted: Phase) {
+    let mut phases = self.agents.phase.subscribe();
+    let shown = tokio::time::timeout(WAIT, phases.wait_for(|phase| *phase == wanted));
+    assert!(matches!(shown.await, Ok(Ok(_))), "timed out: {wanted:?}");
+  }
+
+  /// Turn the agents on for [`ACCOUNT`] and start a run that never ends by
+  /// itself.
+  async fn at_work(&self, place: &Place, id: &str, model: &str) -> Connection {
+    self.decide(on(ACCOUNT));
+    let mut connection = connect(&self.gateway, &[], "ready").await;
+    start_working(place, &mut connection, id, model).await;
+    connection
+  }
+
+  /// The app goes as it does for an update or in a crash: the journal stays
+  /// for the next app, and so does what is at work.
+  async fn go(self, place: &Place) {
+    let Self { desk, owner, .. } = self;
+    owner.abort();
+    until("the runner stopped", || {
+      let state = desk.state.lock().unwrap();
+      state
+        .as_ref()
+        .is_none_or(|state| *state.borrow() == RunnerState::Off)
+    })
+    .await;
+    desk.setup.lock().unwrap().journal_dir = place.fixture.root.join("no-journal");
+  }
+}
+
+/// Start a run and see its first event journaled.
+async fn start_working(
+  place: &Place,
+  connection: &mut Connection,
+  id: &str,
+  model: &str,
+) {
+  connection.send(run_start(id, model)).await;
+  until_type(connection, "run.event").await;
+  until("the holder was acked for the event", || {
+    place.acks(id) == vec![1]
+  })
+  .await;
+}
+
+/// The next message of type `kind`; reports and background counts arrive in
+/// between whenever they change.
+async fn until_type(connection: &mut Connection, kind: &str) -> Value {
+  loop {
+    let message = connection.receive().await;
+    if message["type"] == kind {
+      return message;
+    }
+    assert_ne!(
+      message["type"], "run.rejected",
+      "unexpected run.rejected while waiting for {kind}: {message}"
+    );
+  }
+}
+
+/// An app that left a run at work when it went; the holder that runs it.
+fn gone_app(place: &Place, id: &str) -> rustix::process::Pid {
+  gone_app_with(place, id, None)
+}
+
+/// The same with `another` run beside the first.
+fn gone_app_with(
+  place: &Place,
+  id: &str,
+  another: Option<&str>,
+) -> rustix::process::Pid {
+  run(async {
+    let app = App::open(place).await;
+    let mut connection = app.at_work(place, id, "wait").await;
+    if let Some(another) = another {
+      start_working(place, &mut connection, another, "wait").await;
+    }
+    app.go(place).await;
+  });
+  place.fixture.last_process().unwrap()
+}
+
+#[test]
+fn agents_turned_off_end_every_run_and_the_api_hears_how_before_the_socket_closes() {
+  let place = Place::new();
+  run(async {
+    let app = App::open(&place).await;
+    let mut processes = Vec::new();
+    // Off, and on again for the same account: a holder of its own each time.
+    for model in ["wait", "background-wait"] {
+      let id = run_id();
+      let mut connection = app.at_work(&place, &id, model).await;
+      let holder = place.fixture.last_process().unwrap();
+      assert!(!processes.contains(&holder), "a new start is a new holder");
+      assert_eq!(held_for(&place.holders()).as_deref(), Some(ACCOUNT));
+
+      app.decide(AgentAccess::Off);
+      let finished = until_type(&mut connection, "run.finished").await;
+      assert_eq!(
+        (finished["runId"].as_str(), finished["outcome"].as_str()),
+        (Some(id.as_str()), Some("cancelled"))
+      );
+      // The runner waits for this before it goes.
+      connection
+        .send(json!({"type": "ack", "runId": id, "seq": finished["seq"]}))
+        .await;
+      connection.closed().await;
+      app.shows(Phase::Off).await;
+      until("the holder exited", || !is_running(holder)).await;
+      assert_eq!(held_for(&place.holders()), None);
+      processes.push(holder);
+    }
+    app.go(&place).await;
+  });
+}
+
+#[test]
+fn an_app_that_starts_with_the_agents_off_ends_what_an_earlier_one_left() {
+  let place = Place::new();
+  let id = run_id();
+  let holder = gone_app(&place, &id);
+  run(async {
+    let app = App::open(&place).await;
+    // Until the decision is read, nothing says the agents are off.
+    app.decide(AgentAccess::NotKnown);
+    place.fixture.until_released("1.4.0").await;
+    assert!(is_running(holder), "the app before left the run at work");
+    assert!(place.received("shutdown").is_empty());
+
+    app.decide(AgentAccess::Off);
+    until("the earlier app's holder exited", || !is_running(holder)).await;
+    assert_eq!(place.fixture.starts(), 1, "nothing was started to end it");
+    app.go(&place).await;
+  });
+}
+
+#[test]
+fn a_member_who_quits_with_an_agent_at_work_leaves_none_behind() {
+  let place = Place::new();
+  run(async {
+    let app = App::open(&place).await;
+    let id = run_id();
+    let mut connection = app.at_work(&place, &id, "wait").await;
+    let holder = place.fixture.last_process().unwrap();
+    assert_eq!(app.desk.setup.lock().unwrap().journal.at_work(), 1);
+
+    let told = async {
+      let finished = until_type(&mut connection, "run.finished").await;
+      assert_eq!(finished["outcome"], "cancelled");
+      connection
+        .send(json!({"type": "ack", "runId": id, "seq": finished["seq"]}))
+        .await;
+      connection.closed().await;
+    };
+    let (ended, ()) = tokio::join!(app.agents.end_to_quit(QUIT_LIMIT), told);
+    assert_eq!(ended, Shutdown::Ended);
+    until("the holder exited", || !is_running(holder)).await;
+    assert_eq!(held_for(&place.holders()), None);
+    app.go(&place).await;
+  });
+}
+
+/// "Restart the computer" is what stella says when it cannot end an agent, so
+/// no app start after one may bring the agent back.
+#[test]
+fn after_the_computer_restarted_an_app_brings_no_ended_agent_back() {
+  let place = Place::new();
+  let id = run_id();
+  let holder = gone_app(&place, &id);
+  run(async {
+    // Every process is gone; what the holder and the app wrote is still there.
+    rustix::process::kill_process(holder, rustix::process::Signal::KILL).unwrap();
+    until("the holder is gone", || !is_running(holder)).await;
+    assert_eq!(held_for(&place.holders()).as_deref(), Some(ACCOUNT));
+
+    let app = App::open(&place).await;
+    app.decide(AgentAccess::Off);
+    until("the owner found nothing left", || {
+      held_for(&place.holders()).is_none()
+    })
+    .await;
+    app.shows(Phase::Off).await;
+    assert_eq!(
+      place.fixture.starts(),
+      1,
+      "an app that is off starts nothing"
+    );
+
+    // Turned on later, it takes new runs and does not repeat the old one.
+    app.decide(on(ACCOUNT));
+    let mut connection = app.gateway.accept().await;
+    let hello = connection.hello().await;
+    assert_eq!(hello["activeRuns"][0]["runId"], id.as_str());
+    connection.welcome(&[(id.as_str(), 1)]).await;
+    let finished = until_type(&mut connection, "run.finished").await;
+    assert_eq!(finished["outcome"], "failed");
+    assert_eq!(place.received("run.start").len(), 1, "the run started once");
+    app.go(&place).await;
+  });
+}
+
+#[test]
+fn another_account_starts_only_once_the_first_ones_agents_ended() {
+  let place = Place::new();
+  let id = run_id();
+  let holder = gone_app(&place, &id);
+  run(async {
+    let app = App::open(&place).await;
+    // Linked again to the same account: the run goes on.
+    app.decide(on(ACCOUNT));
+    let mut connection = app.gateway.accept().await;
+    connection.hello().await;
+    connection.welcome(&[(id.as_str(), 1)]).await;
+    assert!(is_running(holder));
+
+    app.decide(on("another-account"));
+    let finished = until_type(&mut connection, "run.finished").await;
+    assert_eq!(finished["outcome"], "cancelled");
+    connection
+      .send(json!({"type": "ack", "runId": id, "seq": finished["seq"]}))
+      .await;
+    connection.closed().await;
+    let mut connection = app.gateway.accept().await;
+    until("the first account's holder exited", || !is_running(holder)).await;
+    // The other account's journal knows nothing of the first one's run.
+    assert_eq!(connection.hello().await["activeRuns"], json!([]));
+    assert_eq!(
+      held_for(&place.holders()).as_deref(),
+      Some("another-account")
+    );
+    app.decide(AgentAccess::Off);
+    until("the other account's holder ended too", || {
+      held_for(&place.holders()).is_none()
+    })
+    .await;
+    app.go(&place).await;
+  });
+}
+
+/// What ends the agents while the runner is on its way to `Connected`.
+#[derive(Debug, Clone, Copy)]
+enum EndedBy {
+  AnotherAccount,
+  TurnedOff,
+  Quit,
+}
+
+/// Where the runner stands when the ending starts.
+#[derive(Debug, Clone, Copy)]
+enum HeldBack {
+  /// Before the welcome, which then names one of the two runs held.
+  Welcome,
+  /// Amid the resume.
+  Resume,
+}
+
+/// Longer than any computer takes for the steps below, so none of them
+/// depends on how fast it is.
+const PATIENT: Duration = Duration::from_secs(120);
+
+/// The host, holding the runner where it stops the run `held`: amid the resume,
+/// when that run is one the API dropped.
+struct HoldingHost {
+  host: SidecarHarnessHost,
+  held: String,
+  reached: tokio::sync::watch::Sender<bool>,
+  goes_on: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl HarnessHost for HoldingHost {
+  fn cancel(&self, run_id: &str) -> Forwarded {
+    if run_id != self.held {
+      return self.host.cancel(run_id);
+    }
+    self.reached.send_replace(true);
+    tokio::task::block_in_place(|| self.goes_on.lock().unwrap().recv_timeout(PATIENT))
+      .unwrap();
+    Ok(())
+  }
+
+  fn sidecar_version(&self) -> String {
+    self.host.sidecar_version()
+  }
+
+  fn start(&self, start: RunStart, sink: RunSink) -> Result<(), RejectReason> {
+    self.host.start(start, sink)
+  }
+
+  fn input(&self, input: RunInput) -> Forwarded {
+    self.host.input(input)
+  }
+
+  fn approval(&self, approval: RunApproval) -> Forwarded {
+    self.host.approval(approval)
+  }
+
+  fn answer(&self, answer: RunAnswer) -> Forwarded {
+    self.host.answer(answer)
+  }
+
+  fn site_grants(&self, grants: RunSiteGrants) -> Forwarded {
+    self.host.site_grants(grants)
+  }
+
+  fn interrupt(&self, run_id: &str) -> Forwarded {
+    self.host.interrupt(run_id)
+  }
+
+  fn token(&self, refresh: RunTokenRefresh) -> Forwarded {
+    self.host.token(refresh)
+  }
+
+  fn connecting(&self, account: ServedAccount<'_>) {
+    self.host.connecting(account);
+  }
+
+  fn reattach(&self, runs: Vec<JournaledRun>) {
+    self.host.reattach(runs);
+  }
+}
+
+/// An app that went on with the runs an earlier one left, and ends them while
+/// the runner is `held_back`: the API still hears how the one it keeps ended.
+fn the_api_hears_the_end(held_back: HeldBack, ended_by: EndedBy) {
+  let place = Place::new();
+  let id = run_id();
+  let dropped = run_id();
+  let holder = match held_back {
+    HeldBack::Welcome => gone_app_with(&place, &id, Some(&dropped)),
+    HeldBack::Resume => gone_app(&place, &id),
+  };
+  run(async {
+    let app = App::open_waiting(&place, PATIENT).await;
+    let (go_on, goes_on) = std::sync::mpsc::channel();
+    let (reached, mut amid_resume) = tokio::sync::watch::channel(false);
+    let journal = {
+      let mut setup = app.desk.setup.lock().unwrap();
+      setup.timing.welcome_timeout = PATIENT;
+      if matches!(held_back, HeldBack::Resume) {
+        setup.host = Arc::new(HoldingHost {
+          host: app.desk.host.clone(),
+          held: dropped.clone(),
+          reached,
+          goes_on: Mutex::new(goes_on),
+        });
+      }
+      Arc::clone(&setup.journal)
+    };
+    app.decide(on(ACCOUNT));
+    let mut connection = app.gateway.accept().await;
+    connection.hello().await;
+    if matches!(held_back, HeldBack::Resume) {
+      journal
+        .insert(dropped.clone(), Decision::Accepted, 0)
+        .unwrap();
+      connection.welcome(&[(id.as_str(), 1)]).await;
+      tokio::time::timeout(WAIT, amid_resume.wait_for(|reached| *reached))
+        .await
+        .expect("the runner resumes")
+        .unwrap();
+    }
+
+    let quit = {
+      let agents = Arc::clone(&app.agents);
+      match ended_by {
+        EndedBy::AnotherAccount => {
+          app.decide(on("another-account"));
+          None
+        }
+        EndedBy::TurnedOff => {
+          app.decide(AgentAccess::Off);
+          None
+        }
+        EndedBy::Quit => {
+          Some(tokio::spawn(
+            async move { agents.end_to_quit(PATIENT).await },
+          ))
+        }
+      }
+    };
+    until("every run's end is journaled", || {
+      let ended = |id: &str| journal.get(id).is_some_and(|record| record.finished());
+      ended(&id) && (matches!(held_back, HeldBack::Resume) || ended(&dropped))
+    })
+    .await;
+    assert!(app.desk.telling(), "the ending waits for the API");
+    assert_eq!(app.desk.setup.lock().unwrap().account, ACCOUNT);
+
+    match held_back {
+      HeldBack::Welcome => connection.welcome(&[(id.as_str(), 1)]).await,
+      HeldBack::Resume => go_on.send(()).unwrap(),
+    }
+    let finished = until_type(&mut connection, "run.finished").await;
+    assert_eq!(
+      (finished["runId"].as_str(), finished["outcome"].as_str()),
+      (Some(id.as_str()), Some("cancelled"))
+    );
+    connection
+      .send(json!({"type": "ack", "runId": id, "seq": finished["seq"]}))
+      .await;
+    assert_eq!(connection.closed().await, Some(1000));
+    until("the holder exited", || !is_running(holder)).await;
+
+    if let Some(quit) = quit {
+      assert_eq!(quit.await.unwrap(), Shutdown::Ended);
+    }
+    if matches!(ended_by, EndedBy::AnotherAccount) {
+      let mut connection = app.gateway.accept().await;
+      // Nothing of the first account's journal is sent under this one.
+      assert_eq!(connection.hello().await["activeRuns"], json!([]));
+      app.decide(AgentAccess::Off);
+    }
+    app.shows(Phase::Off).await;
+    app.go(&place).await;
+  });
+}
+
+#[test]
+fn an_ending_before_the_welcome_still_tells_the_api_how_each_run_ended() {
+  for ended_by in [EndedBy::AnotherAccount, EndedBy::TurnedOff, EndedBy::Quit] {
+    the_api_hears_the_end(HeldBack::Welcome, ended_by);
+  }
+}
+
+#[test]
+fn an_ending_during_the_resume_still_tells_the_api_how_each_run_ended() {
+  for ended_by in [EndedBy::AnotherAccount, EndedBy::TurnedOff, EndedBy::Quit] {
+    the_api_hears_the_end(HeldBack::Resume, ended_by);
+  }
+}
+
+#[tokio::test(start_paused = true)]
+async fn background_work_holds_sleep_once_per_run_until_zero_expiry_or_disconnect() {
+  use super::journal::{AccountReports, Journal, JournalBacking};
+  use super::lifecycle_tests::go_by;
+  use super::sidecar_host::{BACKGROUND_HOLD_LIMIT, relay_background};
+  use crate::harness_sidecar::{BackgroundTasks, KeptReport};
+  use crate::keep_awake::{KeepAwake, NoSystemInTests};
+  use tokio::sync::mpsc;
+
+  let awake = KeepAwake::new(Box::new(NoSystemInTests), Default::default());
+  let journal = Arc::new(SharedJournal::default());
+  journal.replace(ACCOUNT.to_owned(), Journal::open(JournalBacking::Memory, 0));
+  let (live, mut sent) = mpsc::unbounded_channel();
+  journal.set_live(live);
+  let account = AccountReports::new(ACCOUNT.to_owned(), journal);
+  let (holder, reports) = mpsc::unbounded_channel();
+  let relay = tokio::spawn(relay_background(account, reports, Arc::clone(&awake)));
+  let report = |run_id: &str, count| {
+    holder
+      .send(KeptReport::Background(BackgroundTasks {
+        run_id: run_id.to_owned(),
+        count,
+      }))
+      .unwrap();
+  };
+  for (id, count, holds) in [
+    ("first", 2, 1),
+    ("first", 1, 1),
+    ("second", 1, 2),
+    ("second", 0, 1),
+    ("second", 0, 1),
+  ] {
+    report(id, count);
+    sent.recv().await.unwrap();
+    assert_eq!(awake.holds(), holds);
+  }
+  go_by(BACKGROUND_HOLD_LIMIT / 2).await;
+  report("first", 1);
+  report("third", 1);
+  sent.recv().await.unwrap();
+  sent.recv().await.unwrap();
+  assert_eq!(awake.holds(), 2);
+  // Replaying the first count did not prolong it. The third is still live.
+  go_by(BACKGROUND_HOLD_LIMIT / 2 + Duration::from_secs(1)).await;
+  assert_eq!(awake.holds(), 1);
+  drop(holder);
+  relay.await.unwrap();
+  assert_eq!(awake.holds(), 0);
 }

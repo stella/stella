@@ -125,7 +125,10 @@ import {
 } from "./case-law-result-projections";
 import { decisionBodySourceProjection } from "./decision-body-source-projection";
 import { DECISION_REVIEWS_PROJECTION } from "./decision-review-projection";
-import { statuteExpressionLabel } from "./legislation-result-projections";
+import {
+  statuteExpressionLabel,
+  statuteTextGapsProjection,
+} from "./legislation-result-projections";
 import {
   chatEntityRef,
   chatRef,
@@ -134,6 +137,7 @@ import {
   projectionBranch,
   publicUrl,
   strippedField,
+  strippedObject,
   unenumeratedJson,
 } from "./projection-schema";
 
@@ -377,6 +381,7 @@ export const READ_CONTENT_ACROSS_MATTERS_PROJECTION = v.strictObject({
  */
 export const READ_CONTACT_PROJECTION = v.strictObject({
   contactId: chatRef("contact"),
+  updatedAt: v.string(),
   /** Source system and id when the contact was imported; else null. */
   external: v.nullable(
     v.strictObject({ source: v.string(), id: passthroughId() }),
@@ -580,7 +585,16 @@ const documentProcessingRemediationProjection = v.variant("type", [
       tool: v.literal(MCP_CAPABILITY_EXECUTORS.write),
       // Internal chat cannot invoke generic capabilities. Strip arguments
       // defensively if this unreachable branch is ever returned.
-      arguments: strippedField(),
+      arguments: strippedObject({
+        capability: v.literal("entities.ocr.create"),
+        input: v.strictObject({
+          params: v.strictObject({
+            matterId: passthroughId(),
+            entityId: passthroughId(),
+          }),
+          body: v.strictObject({ fieldId: passthroughId() }),
+        }),
+      }),
     }),
   ),
   projectionBranch(
@@ -679,6 +693,37 @@ export const READ_DOCUMENT_DEFAULT_PROJECTION = v.strictObject({
   kind: v.string(),
   name: contentText(),
   fields: v.array(documentFieldProjection),
+  citationsStatus: v.optional(
+    v.picklist([
+      "not_indexed",
+      "none_found",
+      "indexed",
+      "maximum_reached",
+      "failed",
+    ]),
+  ),
+  citations: v.optional(
+    v.array(
+      v.strictObject({
+        kind: v.picklist(["decision", "provision"]),
+        rawText: contentText(),
+        start: v.number(),
+        end: v.number(),
+        page: v.nullable(v.number()),
+        resolution: v.picklist([
+          "resolved",
+          "unresolved",
+          "ambiguous",
+          "not_checked",
+        ]),
+        decisionId: v.nullable(passthroughId()),
+        eli: v.nullable(v.string()),
+        readerPath: v.nullable(v.string()),
+      }),
+    ),
+  ),
+  hasMoreCitations: v.optional(v.boolean()),
+  nextCitationsCursor: v.optional(v.nullable(passthroughId())),
   contentState: documentContentStateProjection,
   searchIndexState: documentSearchIndexStateProjection,
   versions: v.optional(v.array(documentVersionEntryProjection)),
@@ -758,6 +803,7 @@ export const LIST_PROPERTIES_PROJECTION = v.strictObject({
       name: v.string(),
       valueType: v.string(),
       status: v.string(),
+      updatedAt: v.string(),
       writeMethod: v.picklist(["set_field_value", "unsupported"]),
     }),
   ),
@@ -774,6 +820,7 @@ const LIST_TASKS_DETAIL_PROJECTION = v.strictObject({
   // The task a full read serves is the page's one record; its matter is
   // that record's `matterId`.
   taskId: chatEntityRef({ from: "outputPath", path: "tasks.0.matterId" }),
+  updatedAt: v.string(),
   name: v.string(),
   status: v.nullable(v.string()),
   priority: v.nullable(v.string()),
@@ -2438,6 +2485,7 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
           documentType: v.nullable(v.string()),
           effectiveDate: v.nullable(v.string()),
           wordingCheck: wordingDateSchema,
+          windowEnd: statuteExpressionLabel.windowEnd,
           versionValidFrom: v.nullable(v.string()),
           versionValidTo: v.nullable(v.string()),
           eli: v.string(),
@@ -2531,6 +2579,7 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     resourceName: passthroughId(),
     status: v.string(),
     text: v.nullable(contentText()),
+    ...statuteTextGapsProjection,
     // Present only where the source permits displaying wording but bars
     // derived AI use; the metadata, outline and versions still answer.
     textWithheldReason: v.optional(v.string()),
@@ -3132,7 +3181,6 @@ export const TEMPLATE_DESCRIBE_PROJECTION = v.strictObject({
     fields: v.array(
       v.strictObject({
         path: v.string(),
-        label: v.optional(v.string()),
         input_type: v.optional(v.string()),
         source: TEMPLATE_FIELD_SOURCE_PROJECTION,
       }),
@@ -3150,6 +3198,7 @@ export const LIST_TEMPLATES_PROJECTION = v.strictObject({
   templates: v.array(
     v.strictObject({
       id: passthroughId(),
+      updatedAt: v.string(),
       name: v.string(),
       fieldCount: v.number(),
       tags: v.nullable(v.array(v.string())),
@@ -3227,6 +3276,7 @@ export const LIST_READER_ANNOTATIONS_PROJECTION = v.strictObject({
       mine: v.boolean(),
       authorName: v.string(),
       createdAt: v.string(),
+      updatedAt: v.string(),
       passages: v.array(listedReaderAnnotationPassageProjection),
     }),
   ),
@@ -3247,6 +3297,7 @@ export const UPDATE_READER_ANNOTATION_PROJECTION = v.strictObject({
 /** save_contact: both branches return `{ contactId }`. */
 export const SAVE_CONTACT_PROJECTION = v.strictObject({
   contactId: chatRef("contact"),
+  updatedAt: v.string(),
 });
 
 /**

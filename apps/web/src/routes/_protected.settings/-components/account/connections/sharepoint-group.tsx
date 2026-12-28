@@ -24,6 +24,7 @@ import {
   SHAREPOINT_FILE_GRANT,
   type SharepointAccess,
   sharepointConnectionState,
+  sharepointOffer,
   sharepointWriteGrantMissing,
 } from "@/features/sharepoint/sharepoint-access.logic";
 import {
@@ -37,12 +38,10 @@ import { matchesConnectionQuery } from "@/lib/account/connections.logic";
 import { detached } from "@/lib/detached";
 import { FULL_DATE_MEDIUM_TIME_FORMAT } from "@/lib/relative-time";
 
-type FailedSharepointRead = Extract<SharepointAccessView, { type: "error" }>;
-
 /** What the row shows: the gate's answer, or a read that failed. */
 type SharepointRowState =
   | Exclude<SharepointAccess, { type: typeof SHAREPOINT_ACCESS.unavailable }>
-  | { type: "failed"; read: FailedSharepointRead };
+  | { type: "failed"; retry: () => Promise<unknown> };
 
 type EnabledRowState = Extract<
   SharepointRowState,
@@ -54,15 +53,18 @@ export type SharepointConnectionRow =
   | { visible: true; state: SharepointRowState; access: SharepointAccessView };
 
 const rowState = (access: SharepointAccessView): SharepointRowState | null => {
+  if (sharepointOffer(access) !== "offered") {
+    return null;
+  }
   switch (access.type) {
     case "pending":
     case "empty":
       return null;
     case "error":
-      return { type: "failed", read: access };
+      return { type: "failed", retry: access.retry };
     case "items":
       return access.items.type === SHAREPOINT_ACCESS.unavailable
-        ? null
+        ? { type: "failed", retry: access.retry }
         : access.items;
     default:
       access satisfies never;
@@ -132,7 +134,7 @@ const SharepointRowContent = ({ state }: { state: SharepointRowState }) => {
             message: t("common.somethingWentWrong"),
             recovery: {
               label: t("common.retry"),
-              onRecover: () => detached(state.read.retry(), "sharepoint.retry"),
+              onRecover: () => detached(state.retry(), "sharepoint.retry"),
             },
           }}
         />

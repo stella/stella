@@ -9,6 +9,8 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { SHAREPOINT_WRITE_RUN_KIND } from "@stll/api-contract/sharepoint";
+
 import {
   entities,
   sharepointConnections,
@@ -16,6 +18,7 @@ import {
   sharepointOAuthState,
   sharepointPushAttempts,
   sharepointSyncConflicts,
+  sharepointWriteRuns,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -59,6 +62,8 @@ const linkA1 = createSafeId<"sharepointFileLink">();
 const linkB1 = createSafeId<"sharepointFileLink">();
 const attemptA1 = createSafeId<"sharepointPushAttempt">();
 const attemptB1 = createSafeId<"sharepointPushAttempt">();
+const writeRunA1 = createSafeId<"sharepointWriteRun">();
+const writeRunB1 = createSafeId<"sharepointWriteRun">();
 const conflictA1 = createSafeId<"sharepointSyncConflict">();
 const conflictB1 = createSafeId<"sharepointSyncConflict">();
 /** A document of matter A1 no link names yet. */
@@ -184,6 +189,26 @@ beforeAll(async () => {
       entityVersionId: ids.entityVersionB1,
       baseEtag: '"{6B0F2C1D-3E4A-4B5C-8D9E-0F1A2B3C4D5E},1"',
       actorUserId: ids.userB1,
+    },
+  ]);
+  await testDb.insert(sharepointWriteRuns).values([
+    {
+      id: writeRunA1,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      entityId: ids.entityA1,
+      entityVersionId: ids.entityVersionA1,
+      kind: SHAREPOINT_WRITE_RUN_KIND.update,
+      requestedBy: ids.userA1,
+    },
+    {
+      id: writeRunB1,
+      organizationId: ids.orgB,
+      workspaceId: ids.wsB1,
+      entityId: ids.entityB1,
+      entityVersionId: ids.entityVersionB1,
+      kind: SHAREPOINT_WRITE_RUN_KIND.update,
+      requestedBy: ids.userB1,
     },
   ]);
   await testDb.insert(sharepointSyncConflicts).values([
@@ -580,6 +605,83 @@ describe("sharepoint_push_attempts RLS", () => {
         .where(eq(sharepointPushAttempts.linkId, linkB1)),
     ).toEqual([{ id: attemptB1 }]);
   });
+});
+
+describe("sharepoint_write_runs RLS", () => {
+  const selectRuns = async (tx: TestDatabaseTransaction) =>
+    await tx.select({ id: sharepointWriteRuns.id }).from(sharepointWriteRuns);
+
+  test("a member of the matter reads its runs and no other organization's", async () => {
+    expect(
+      await scopedQuery([ids.wsA1, ids.wsB1], ids.orgA, selectRuns, ids.userA1),
+    ).toEqual([{ id: writeRunA1 }]);
+  });
+
+  test("a member of another matter in the organization sees no run", async () => {
+    expect(
+      await scopedQuery([ids.wsA2], ids.orgA, selectRuns, ids.userA2),
+    ).toEqual([]);
+  });
+
+  test("another organization cannot change or delete a run, even naming its matter", async () => {
+    const changed = await scopedQuery(
+      [ids.wsB1],
+      ids.orgA,
+      async (tx) =>
+        await tx
+          .update(sharepointWriteRuns)
+          .set({ requestedBy: ids.userA1 })
+          .where(eq(sharepointWriteRuns.id, writeRunB1))
+          .returning({ id: sharepointWriteRuns.id }),
+      ids.userA1,
+    );
+    const deleted = await scopedQuery(
+      [ids.wsB1],
+      ids.orgA,
+      async (tx) =>
+        await tx
+          .delete(sharepointWriteRuns)
+          .where(eq(sharepointWriteRuns.id, writeRunB1))
+          .returning({ id: sharepointWriteRuns.id }),
+      ids.userA1,
+    );
+    expect([changed, deleted]).toEqual([[], []]);
+    expect(
+      await testDb
+        .select({ requestedBy: sharepointWriteRuns.requestedBy })
+        .from(sharepointWriteRuns)
+        .where(eq(sharepointWriteRuns.id, writeRunB1)),
+    ).toEqual([{ requestedBy: ids.userB1 }]);
+  });
+
+  // The policies keep a run in the caller's own organization and matter; its
+  // foreign key keeps the document in that matter.
+  test.each([
+    ["in that organization's matter", "orgB", PG_ERROR.INSUFFICIENT_PRIVILEGE],
+    ["in the caller's own matter", "orgA", PG_ERROR.FOREIGN_KEY_VIOLATION],
+  ] as const)(
+    "a run cannot be written for another organization's document: %s",
+    async (_, named, code) => {
+      const forged = await refusalOf(
+        async () =>
+          await scopedQuery(
+            [ids.wsA1],
+            ids.orgA,
+            async (tx) =>
+              await tx.insert(sharepointWriteRuns).values({
+                organizationId: ids[named],
+                workspaceId: named === "orgA" ? ids.wsA1 : ids.wsB1,
+                entityId: ids.entityB1,
+                entityVersionId: ids.entityVersionB1,
+                kind: SHAREPOINT_WRITE_RUN_KIND.update,
+                requestedBy: ids.userA1,
+              }),
+            ids.userA1,
+          ),
+      );
+      expect(isPgError(forged, code)).toBe(true);
+    },
+  );
 });
 
 describe("sharepoint_sync_conflicts RLS", () => {

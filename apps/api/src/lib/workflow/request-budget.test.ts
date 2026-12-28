@@ -8,6 +8,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { DocumentTooLargeError } from "@/api/lib/errors/tagged-errors";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import { logger } from "@/api/lib/observability/logger";
 import { sanitizeForPrompt, untrustedText } from "@/api/lib/prompt-safety";
 import {
@@ -26,6 +27,8 @@ import {
   requestBudgetBytes,
 } from "@/api/lib/workflow/request-budget";
 
+const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
+
 const block = (id: string, text: string): FolioAIBlock => ({
   id,
   kind: "paragraph",
@@ -38,6 +41,7 @@ const docx = (index: number, texts: readonly string[]): PreparedDocxFile => ({
   fileFieldId: toSafeId<"field">(`field-${String(index)}`),
   fileId: `file-${String(index)}`,
   simplifiedName: `F${String(index)}`,
+  paragraphHashes: new Map(),
   blocks: texts.map((text, position) =>
     block(`seq-${String(index)}-${String(position)}`, text),
   ),
@@ -122,6 +126,24 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
+  test.each([
+    ["one-byte", "x"],
+    ["two-byte", "ع"],
+    ["three-byte", "契"],
+    ["four-byte", "😀"],
+  ])("%s letters fill the budget to its last byte", (_, letter) => {
+    const files = [docx(0, [letter.repeat(3000)])];
+    const budgetBytes = promptBytes(files);
+    const full = fitFilesToRequestBudget({ files, budgetBytes });
+    const over = fitFilesToRequestBudget({
+      files,
+      budgetBytes: budgetBytes - 1,
+    });
+
+    expect(Result.isOk(full) && full.value.type).toBe("whole");
+    expect(Result.isOk(over) && over.value.type).toBe("cut");
+  });
+
   test("every block id survives", () => {
     assertProperty(
       "every block id survives",
@@ -188,12 +210,16 @@ describe("fitting documents to a request budget", () => {
             kept: fit.value.files[fileIndex]?.blocks[blockIndex]?.text ?? "",
           })),
         );
-        const size = (text: string) =>
-          Buffer.byteLength(JSON.stringify(text)) - 2;
         const cut = pairs.filter(({ original, kept }) => original !== kept);
         const whole = pairs.filter(({ original, kept }) => original === kept);
 
         expect(cut.length).toBeGreaterThan(0);
+        // JSON writes these in two bytes; the budget allows every control
+        // character the six of the longest escape.
+        const size = (text: string) =>
+          Buffer.byteLength(JSON.stringify(text)) -
+          2 +
+          4 * (text.match(/[\b\t\n\f\r]/gu)?.length ?? 0);
         const shortestCutOriginal = Math.min(
           ...cut.map(({ original }) => size(original)),
         );
@@ -325,7 +351,7 @@ describe("fitting documents to a request budget", () => {
       kind: "pdf",
       fileFieldId: toSafeId<"field">("field-pdf"),
       fileId: "file-pdf",
-      content: new Uint8Array([1, 2, 3]),
+      content: modelPdf,
       pageCount: 10,
       mimeType: PDF_MIME_TYPE,
       simplifiedName: "F1",

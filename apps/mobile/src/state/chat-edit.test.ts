@@ -273,11 +273,18 @@ describe("the edit's request", () => {
 
   test("says the edit's own refusal in the web's words, else a send's", () => {
     const refused = (code: string | undefined, status = 409) =>
-      new ApiRequestError({ message: "refused", status, code });
+      ({
+        error: new ApiRequestError({ message: "refused", status, code }),
+        undelivered: "not_sent",
+      }) as const;
     expect(editNoticeOf(refused("chat_edit_turn_running"), false)).toBe(
       "refused",
     );
     expect(editNoticeOf(refused("chat_edit_history_changed"), false)).toBe(
+      "history-changed",
+    );
+    // The chat runs elsewhere than the form was shown.
+    expect(editNoticeOf(refused("chat_history_changed"), false)).toBe(
       "history-changed",
     );
     expect(editNoticeOf(refused("chat_edit_target_missing"), false)).toBe(

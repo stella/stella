@@ -59,6 +59,44 @@ test("create mutation retries retain the key and success starts a new intent", a
   client.clear();
 });
 
+test("a file keeps its key through retries and when picked again; another file gets its own", async () => {
+  const client = new QueryClient({
+    defaultOptions: { mutations: { retry: 1, retryDelay: 0 } },
+  });
+  const keys: string[] = [];
+  const { result } = renderHook(
+    () =>
+      useIdempotentMutation({
+        mutationFn: async (_input: { file: File }, request) => {
+          keys.push(request.headers["Idempotency-Key"]);
+          await Promise.resolve();
+          throw new TypeError("transport failed");
+        },
+      }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  const upload = async (content: string) => {
+    const file = new File([content], "letterhead.docx");
+    await act(async () => {
+      expect(
+        await rejectionOf(result.current.mutateAsync({ file })),
+      ).toMatchObject({ message: "transport failed" });
+    });
+  };
+  await upload("first");
+  await upload("first");
+  await upload("other");
+  expect(keys).toHaveLength(6);
+  expect(new Set(keys.slice(0, 4)).size).toBe(1);
+  expect(new Set(keys.slice(4)).size).toBe(1);
+  expect(keys.at(4)).not.toBe(keys.at(0));
+  client.clear();
+});
+
 test("overlapping submissions and a later automatic retry keep the captured key", async () => {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: 1, retryDelay: 0 } },
@@ -164,7 +202,7 @@ test("mutation state observers see original submitted variables through pending 
     () => ({
       create: useIdempotentMutation({
         mutationKey: ["observed-create"],
-        mutationFn: async (_variables: typeof variables) =>
+        mutationFn: async (_variables: typeof variables, _request) =>
           await response.promise,
       }),
       states: useObservedMutationState({
@@ -318,7 +356,7 @@ test.each([
         useIdempotentMutation({
           mutationKey: ["create-task"],
           idempotencyScope: matter,
-          mutationFn: async (name: string) => {
+          mutationFn: async (name: string, _request) => {
             events.push(`send ${name} in ${matter}`);
             return name;
           },
@@ -370,7 +408,7 @@ test.each([true, false])(
       ({ matter }: { matter: string }) =>
         useIdempotentMutation({
           idempotencyScope: matter,
-          mutationFn: async (name: string) => {
+          mutationFn: async (name: string, _request) => {
             started.resolve(undefined);
             await release.promise;
             if (!succeeds) {

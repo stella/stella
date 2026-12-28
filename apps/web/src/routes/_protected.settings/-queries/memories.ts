@@ -2,9 +2,11 @@ import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { clampMemorySearch } from "@stll/api-contract/memory-search";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 
 import { fetchMemoriesPage, memoriesRootKey } from "@/lib/memory-api";
 import type { MemoryScope, MemoryStatus } from "@/lib/memory-api";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type { MemoryListItem, MemoryScope } from "@/lib/memory-api";
 
@@ -76,28 +78,38 @@ export const memoriesOptions = ({
   // One clamp for the cache key and the request, so a search the list cannot
   // take is cut, not refused, and a cut search reuses its cached page.
   const search = query === undefined ? "" : clampMemorySearch(query);
-  return infiniteQueryOptions({
-    queryKey: memoriesKeys.list({
-      activeOrganizationId,
-      ...(search !== "" && { query: search }),
-      scope,
-      status,
-      userId,
-      workspaceId,
-    }),
-    queryFn: async ({ pageParam, signal }) =>
-      await fetchMemoriesPage({
-        cursor: pageParam === INITIAL_PAGE_CURSOR ? null : pageParam,
-        limit: MEMORIES_PAGE_SIZE,
+  return resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: memoriesKeys.list({
+        activeOrganizationId,
         ...(search !== "" && { query: search }),
         scope,
-        signal,
         status,
+        userId,
         workspaceId,
       }),
-    initialPageParam: INITIAL_PAGE_CURSOR,
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-  });
+      queryFn: async ({ pageParam, signal }) =>
+        await fetchMemoriesPage({
+          cursor: pageParam === INITIAL_PAGE_CURSOR ? null : pageParam,
+          limit: MEMORIES_PAGE_SIZE,
+          ...(search !== "" && { query: search }),
+          scope,
+          signal,
+          status,
+          workspaceId,
+        }),
+      initialPageParam: INITIAL_PAGE_CURSOR,
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+    }),
+    {
+      resources: [RESOURCE_TYPE.AI_MEMORY],
+      scope: {
+        type: "organization",
+        organizationId: activeOrganizationId,
+        userId,
+      },
+    },
+  );
 };
 
 export const invalidateMemories = async (

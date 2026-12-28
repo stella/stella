@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/erasure.ts",
+  "delta": 4,
+  "reason": "Drain dependent stores before each publication change. Each completed decision clears its own addresses in bounded pages and commits with its own audit so unfinished members retain their retry keys."
+}

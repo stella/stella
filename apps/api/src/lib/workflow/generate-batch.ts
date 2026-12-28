@@ -12,8 +12,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import { openScannedDocxReviewer } from "@/api/lib/file-scan/document-parsers";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
-import { labelPdfForModel } from "@/api/lib/files/darkline-page-editor";
 import { createFileKey } from "@/api/lib/files/utils";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { readS3BytesBounded } from "@/api/lib/s3";
 import { extractOfficeDocumentTextResult } from "@/api/lib/search/extract-content";
@@ -64,7 +64,7 @@ export type PreparedPdfFile = {
   kind: "pdf";
   fileFieldId: SafeId<"field">;
   fileId: string;
-  content: Uint8Array;
+  content: ModelPdf;
   pageCount: number;
   mimeType: typeof PDF_MIME_TYPE;
   simplifiedName: string;
@@ -75,6 +75,12 @@ export type PreparedDocxFile = {
   fileFieldId: SafeId<"field">;
   fileId: string;
   blocks: FolioAIBlock[];
+  /**
+   * Each editable paragraph's content hash, from the same snapshot as `blocks`.
+   * An edit derived from this reading carries it, so the editor can tell a
+   * paragraph that changed since. A read-only block has none.
+   */
+  paragraphHashes: ReadonlyMap<string, string>;
   simplifiedName: string;
 };
 
@@ -93,10 +99,12 @@ export const fetchAndPrepareFiles = async (
   resolvedFiles: ResolvedFile[],
   organizationId: SafeId<"organization">,
   workspaceId: SafeId<"workspace">,
+  signal?: AbortSignal,
 ): Promise<PreparedInputFile[]> =>
   await Promise.all(
     resolvedFiles.map(async (meta, index): Promise<PreparedInputFile> => {
       const simplifiedName = `F${index}`;
+      const reading = signal === undefined ? {} : { signal };
 
       // DOCX without a converted PDF: parse to folio blocks and let
       // the AI cite block IDs directly. Falling through to the PDF
@@ -111,14 +119,24 @@ export const fetchAndPrepareFiles = async (
           mimeType: DOCX_MIME_TYPE,
         });
         const reviewer = await openScannedDocxReviewer(
-          await readStoredFile({ key: fileKey, mimeType: DOCX_MIME_TYPE }),
+          await readStoredFile({
+            key: fileKey,
+            mimeType: DOCX_MIME_TYPE,
+            ...reading,
+          }),
         );
-        const blocks = reviewer.getContent();
+        const { anchors, blocks } = reviewer.snapshot();
         return {
           kind: "docx",
           fileFieldId: meta.fileFieldId,
           fileId: meta.fileId,
-          blocks,
+          blocks: [...blocks],
+          paragraphHashes: new Map(
+            Object.values(anchors).map(({ id, contentHash }) => [
+              id,
+              contentHash,
+            ]),
+          ),
           simplifiedName,
         };
       }
@@ -132,8 +150,12 @@ export const fetchAndPrepareFiles = async (
         });
         // `canPrepareExtractedTextFile` admits Office documents alone.
         const extracted = await extractOfficeDocumentTextResult(
-          await readStoredFile({ key: fileKey, mimeType: meta.mimeType }),
-          {},
+          await readStoredFile({
+            key: fileKey,
+            mimeType: meta.mimeType,
+            ...reading,
+          }),
+          reading,
         );
         if (Result.isError(extracted)) {
           throw new WorkflowIntegrationError({
@@ -162,8 +184,16 @@ export const fetchAndPrepareFiles = async (
       const fileBuffer = await readS3BytesBounded({
         key: fileKey,
         maxBytes: FILE_SIZE_LIMIT_BYTES.document,
+        ...reading,
       });
-      const preparedPdf = await labelPdfForModel(fileBuffer, (pageIndex) =>
+      const modelPdf = await ModelPdf.read(fileBuffer);
+      if (modelPdf.isErr()) {
+        throw new WorkflowIntegrationError({
+          message: "Failed to prepare a PDF for AI review",
+          cause: modelPdf.error,
+        });
+      }
+      const preparedPdf = await modelPdf.value.labelled((pageIndex) =>
         batesStamp(simplifiedName, pageIndex),
       );
       return {

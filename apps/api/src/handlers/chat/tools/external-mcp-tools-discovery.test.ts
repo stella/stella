@@ -1,12 +1,20 @@
 import type { AnyServerTool } from "@tanstack/ai";
 import type { MCPClient } from "@tanstack/ai-mcp";
+import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import * as v from "valibot";
 
 import { loadExternalMcpToolsForUser } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
+import { createMcpClientForConnection } from "@/api/lib/mcp-upstream/connections";
 import type { LoadedMcpConnection } from "@/api/lib/mcp-upstream/connections";
+import {
+  resetMetricLineSinkForTesting,
+  setMetricLineSinkForTesting,
+} from "@/api/lib/observability/request-metrics";
+import { createConnectorServer } from "@/api/tests/helpers/connector-server";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -55,6 +63,7 @@ const stubSafeDb = () => {
 
 type FakeMcpClient = {
   close: ReturnType<typeof mock<() => Promise<void>>>;
+  getDiscoverResult: MCPClient["getDiscoverResult"];
   tools: ReturnType<typeof mock<() => Promise<AnyServerTool[]>>>;
 };
 
@@ -75,6 +84,7 @@ const buildFakeClient = (
   overrides: Partial<FakeMcpClient> = {},
 ): FakeMcpClient => ({
   close: mock(async () => undefined),
+  getDiscoverResult: () => undefined,
   tools: mock(async () => []),
   ...overrides,
 });
@@ -105,9 +115,26 @@ const passThroughTimeout = async (
 // The real capture path runs; only the sink is in memory, and installing per
 // test clears its repeat-suppression window.
 let analytics: RecordingAnalytics;
+let metricLines: string[] = [];
+
+const metricLineSchema = v.record(v.string(), v.unknown());
+
+/** The recorded loads, without the time each one took. */
+const recordedLoads = () =>
+  metricLines
+    .map((line) => v.parse(metricLineSchema, JSON.parse(line)))
+    .filter(({ event }) => event === "chat.connector.load")
+    .map(({ durationMs, ...load }) => {
+      expect(durationMs).toBeGreaterThanOrEqual(0);
+      return load;
+    });
 
 beforeEach(() => {
   analytics = installRecordingAnalytics();
+  metricLines = [];
+  setMetricLineSinkForTesting((line) => {
+    metricLines.push(line);
+  });
   loadActiveMcpConnectionsForUserMock.mockReset();
   createMcpClientForConnectionMock.mockReset();
   withTimeoutMock.mockReset();
@@ -116,6 +143,7 @@ beforeEach(() => {
 
 afterEach(() => {
   analytics.restore();
+  resetMetricLineSinkForTesting();
 });
 
 describe("loadExternalMcpToolsForUser client lifecycle", () => {
@@ -285,6 +313,14 @@ describe("loadExternalMcpToolsForUser client lifecycle", () => {
     // right away — the fix does not wait for the permanently-hung
     // `tools()` call to settle before closing the leaked client/sockets.
     expect(fakeClient.close).toHaveBeenCalledTimes(1);
+    expect(recordedLoads()).toEqual([
+      {
+        event: "chat.connector.load",
+        protocol: "legacy",
+        outcome: "timed_out",
+        requests: 0,
+      },
+    ]);
   });
 });
 
@@ -353,5 +389,105 @@ describe("loadExternalMcpToolsForUser across connectors", () => {
       expect(loaded.tools.toMap()[tool.name]).toBe(tool);
     }
     await loaded.close();
+  });
+});
+
+describe("loadExternalMcpToolsForUser against a connector's server", () => {
+  const loadFrom = async (
+    options: Parameters<typeof createConnectorServer>[0],
+  ) => {
+    const server = createConnectorServer(options);
+    loadActiveMcpConnectionsForUserMock.mockResolvedValue({
+      status: "loaded",
+      connections: [buildRow()],
+    });
+    createMcpClientForConnectionMock.mockImplementation(
+      async (input: Parameters<typeof createMcpClientForConnection>[0]) =>
+        await createMcpClientForConnection({
+          ...input,
+          outboundFetch: server.outboundFetch,
+        }),
+    );
+    const loaded = await loadExternalMcpToolsForUserForTest({
+      nullUnionStrategy: "json-schema",
+      organizationId: orgId,
+      safeDb: asTestRaw(async () => await Promise.resolve(Result.ok([]))),
+      userId,
+    });
+    return { loaded, server };
+  };
+
+  test("ends the server's session when listing its tools fails", async () => {
+    const { loaded, server } = await loadFrom({
+      protocol: "older",
+      sessionId: "session-1",
+      failingMethod: "tools/list",
+    });
+    expect(loaded.connectors).toEqual([]);
+    await flushMicrotasks();
+    expect(server.sessionEnds).toHaveLength(1);
+
+    await loaded.close();
+    await flushMicrotasks();
+    expect(server.sessionEnds).toHaveLength(1);
+  });
+
+  test.each([
+    {
+      server: { protocol: "older", sessionId: "session-1" },
+      load: { protocol: "legacy", outcome: "loaded", requests: 5 },
+    },
+    {
+      server: { protocol: "newer" },
+      load: { protocol: "modern", outcome: "loaded", requests: 2 },
+    },
+    {
+      server: { protocol: "older", failingMethod: "tools/list" },
+      load: { protocol: "legacy", outcome: "failed", requests: 5 },
+    },
+    {
+      // The request that ends the session is not part of the load.
+      server: {
+        protocol: "older",
+        failingMethod: "notifications/initialized",
+        sessionId: "session-1",
+      },
+      load: { protocol: "unknown", outcome: "failed", requests: 3 },
+    },
+    {
+      server: { protocol: "older", failingMethod: "initialize" },
+      load: { protocol: "unknown", outcome: "failed", requests: 2 },
+    },
+  ] as const)("records the load: $load", async ({ load, server: options }) => {
+    const { loaded } = await loadFrom(options);
+    // The exact record: anything that names the connector would show here.
+    expect(recordedLoads()).toEqual([
+      { event: "chat.connector.load", ...load },
+    ]);
+    await loaded.close();
+  });
+
+  test("records a connector the member has no usable credential for", async () => {
+    loadActiveMcpConnectionsForUserMock.mockResolvedValue({
+      status: "loaded",
+      connections: [buildRow()],
+    });
+    createMcpClientForConnectionMock.mockResolvedValue({
+      status: "unavailable",
+    });
+    await loadExternalMcpToolsForUserForTest({
+      nullUnionStrategy: "json-schema",
+      organizationId: orgId,
+      safeDb: stubSafeDb,
+      userId,
+    });
+    expect(recordedLoads()).toEqual([
+      {
+        event: "chat.connector.load",
+        protocol: "unknown",
+        outcome: "skipped",
+        requests: 0,
+      },
+    ]);
   });
 });

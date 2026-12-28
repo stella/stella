@@ -1,0 +1,87 @@
+/* The pictures on a setup screen's stage (`@stll/ui/setup-stage`). Each piece
+ * settles in once, one after another; without motion the scene is the
+ * finished picture. What a choice changes moves by transition instead, so a
+ * second click interrupts it. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-setup-scene] > * {
+    animation: setup-scene-settle 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  [data-setup-scene] > :nth-child(2) {
+    animation-delay: 110ms;
+  }
+  [data-setup-scene] > :nth-child(3) {
+    animation-delay: 220ms;
+  }
+  [data-setup-caret] {
+    animation: setup-caret 1100ms steps(1) infinite;
+  }
+  /* An arrival's film: its delays and lengths come from the component. */
+  [data-setup-arrival="drop"] {
+    animation: setup-arrival-drop cubic-bezier(0.5, 0, 0.2, 1) both;
+  }
+  [data-setup-arrival="land"] {
+    animation: setup-arrival-land ease-out both;
+  }
+  [data-setup-arrival="notice"] {
+    animation: setup-scene-settle cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+/* What arrived has left its place above the matter. */
+[data-setup-arrival="drop"] {
+  opacity: 0;
+}
+
+/* Text a choice hides or shows: it stays in place and goes out of focus. */
+[data-setup-focus] {
+  transition:
+    filter 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-setup-focus="hidden"] {
+  filter: blur(6px);
+  opacity: 0.55;
+}
+[data-setup-focus="gone"] {
+  filter: blur(8px);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-setup-focus] {
+    transition: none;
+  }
+}
+
+@keyframes setup-scene-settle {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+
+@keyframes setup-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes setup-arrival-drop {
+  0% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 var(--setup-arrival-drop);
+  }
+}
+
+@keyframes setup-arrival-land {
+  from {
+    opacity: 0;
+  }
+}

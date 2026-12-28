@@ -698,7 +698,7 @@ const installNativeBoundary = async ({
               id: "matter-1",
               name: "Example matter",
               reference: "M-001",
-              color: "--option-emerald",
+              color: "--option-teal",
             },
           ] satisfies DesktopMatter[],
         time_entry_candidates: async () => {
@@ -714,7 +714,7 @@ const installNativeBoundary = async ({
               {
                 id: "matter-1",
                 name: "Example matter",
-                color: "--option-emerald",
+                color: "--option-teal",
               },
               {
                 id: "matter-2",
@@ -3042,7 +3042,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
             ? element.style.borderInlineStartColor
             : null,
         ),
-      ).toBe("var(--option-emerald)");
+      ).toBe("var(--option-teal)");
     }
     const proposed = preview.locator("[data-activity-preview-matter]");
     if (motion === "reduce") {
@@ -3250,7 +3250,7 @@ test("suggestions render as dashed blocks and the day is triaged from the keyboa
   const card = suggestionCard(page, "Third matter");
   await expect(
     card.getByRole("button", { name: acceptName(enMessages) }),
-  ).toContainText(/↩|Enter/u);
+  ).toContainText(/↵|Enter/u);
   await expect(
     card.getByRole("button", { name: rejectName(enMessages) }),
   ).toContainText(/⌫|Backspace/u);
@@ -4274,13 +4274,16 @@ test("Settings allows stella AI drafts again with the consent a card asks for", 
   await expect(
     page.getByText(enMessages.activity.billingDraftsRevoked),
   ).toBeVisible();
-  // What a draft sends shows on focus, as a tooltip.
+  // What a draft sends opens from the keyboard, and Escape puts it away.
   await page
     .getByRole("button", { name: enMessages.activity.aiDraftWhatIsSent })
-    .focus();
-  await expect(page.locator("[data-slot=tooltip-popup]")).toContainText(
+    .press("Enter");
+  const sent = page.locator("[data-slot=dotted-detail-card]");
+  await expect(sent).toContainText(
     enMessages.activity.aiDraftConsent.slice(0, 20),
   );
+  await page.keyboard.press("Escape");
+  await expect(sent).toBeHidden();
   await page
     .getByRole("switch", { name: enMessages.activity.billingDraftsTitle })
     .click();
@@ -4406,10 +4409,10 @@ test("the minutes an entry claims can be set apart from what was recorded, and t
     .filter({ hasText: "Lease review.docx" });
   await lease.getByRole("button", { name: review.makeEntry }).click();
   const editor = page.locator("[data-activity-entry-editor]");
-  const worked = editor.getByRole("spinbutton", {
+  const worked = editor.getByRole("textbox", {
     name: enMessages.activity.entryWorked,
   });
-  await expect(worked).toHaveValue("30");
+  await expect(worked).toHaveValue("0:30");
   await worked.fill("45");
   await worked.blur();
   const useRecorded = editor.getByRole("button", {
@@ -4417,9 +4420,16 @@ test("the minutes an entry claims can be set apart from what was recorded, and t
   });
   await expect(useRecorded).toBeVisible();
   await useRecorded.click();
-  await expect(worked).toHaveValue("30");
+  await expect(worked).toHaveValue("0:30");
   await expect(useRecorded).toHaveCount(0);
-  await worked.fill("45");
+  // A text that is no duration claims nothing, not the last one typed.
+  await worked.fill("soon");
+  await worked.blur();
+  await expect(worked).toHaveAttribute("aria-invalid", "true");
+  await expect(
+    editor.getByRole("button", { name: review.createEntry }),
+  ).toBeDisabled();
+  await worked.fill("45 min");
   await worked.blur();
   await editor.getByRole("button", { name: review.createEntry }).click();
   await expect
@@ -4481,8 +4491,8 @@ test("rows picked together become one entry on one matter, holding all their tim
     .getByRole("textbox", { name: enMessages.activity.entryNarrative })
     .fill("Lease review and client correspondence");
   await expect(
-    editor.getByRole("spinbutton", { name: enMessages.activity.entryWorked }),
-  ).toHaveValue("45");
+    editor.getByRole("textbox", { name: enMessages.activity.entryWorked }),
+  ).toHaveValue("0:45");
   await editor.getByRole("button", { name: review.createEntry }).click();
   await expect
     .poll(async () => batchRequests(await tauriInvocations(page)))
@@ -4876,7 +4886,7 @@ test("adding time by hand starts clean each time", async ({ page }) => {
   await expect(
     page
       .locator("[data-activity-entry-editor]")
-      .getByRole("spinbutton", { name: enMessages.activity.entryWorked }),
+      .getByRole("textbox", { name: enMessages.activity.entryWorked }),
   ).toHaveCount(0);
   await narrative.fill("Call with the other side");
   await page

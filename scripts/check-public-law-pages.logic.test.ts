@@ -357,10 +357,10 @@ describe("public law fetch failures", () => {
     expect(result.isErr()).toBe(true);
     if (result.isErr()) {
       expect(result.error).toMatchObject({
-        cause: timeout,
         step: "country shard",
         url: shardUrl,
       });
+      expect(result.error.cause).toBe(timeout);
       expect(result.error.message).toBe(
         `country shard fetch failed at ${shardUrl}: The operation timed out`,
       );

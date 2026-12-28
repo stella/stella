@@ -26,19 +26,34 @@ afterAll(async () => {
 const ERROR_COPY = {
   preparation_failed: {
     kind: "preparation_failed",
-    copy: "sendErrorPreparationFailed",
+    text: ({ chat }) => chat.sendErrorPreparationFailed,
   },
   connection_failed: {
     kind: "connection_failed",
-    copy: "sendErrorConnectionFailed",
+    text: ({ chat }) => chat.sendErrorConnectionFailed,
   },
-  timed_out: { kind: "timed_out", copy: "sendErrorTimedOut" },
-  not_started: { kind: "not_started", copy: "sendErrorNotStarted" },
+  timed_out: {
+    kind: "timed_out",
+    text: ({ chat }) => chat.sendErrorTimedOut,
+  },
+  not_started: {
+    kind: "not_started",
+    text: ({ chat }) => chat.sendErrorNotStarted,
+  },
+  computer_cannot_take: {
+    kind: "computer_cannot_take",
+    text: ({ chat }) => chat.localRun.refusalHarnessUnavailable,
+  },
+  shared_chat_on_computer: {
+    kind: "shared_chat_on_computer",
+    text: ({ errors }) =>
+      errors.apiCodes.chatShareLocalRunUnavailableWhileCoworking,
+  },
 } as const satisfies Record<
   InstanceType<typeof ChatRequestError>["kind"],
   {
     kind: InstanceType<typeof ChatRequestError>["kind"];
-    copy: keyof typeof en.chat;
+    text: (messages: typeof en | typeof cs) => string;
   }
 >;
 
@@ -46,7 +61,7 @@ for (const { locale, messages } of [
   { locale: "en", messages: en },
   { locale: "cs", messages: cs },
 ]) {
-  for (const { kind, copy } of Object.values(ERROR_COPY)) {
+  for (const { kind, text } of Object.values(ERROR_COPY)) {
     test(`${locale} assistant bubble explains ${kind} through a wrapped cause`, () => {
       const error = new ChatRequestError({
         kind,
@@ -62,7 +77,7 @@ for (const { locale, messages } of [
         </IntlProvider>,
       );
 
-      expect(view.getByText(messages.chat[copy])).toBeDefined();
+      expect(view.getByText(text(messages))).toBeDefined();
       expect(view.queryByText(messages.chat.sendError)).toBeNull();
       expect(view.container.textContent).not.toContain("diagnostic");
       expect(view.container.textContent).not.toContain("Private transport");

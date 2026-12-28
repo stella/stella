@@ -160,6 +160,26 @@ export const isMemberAnsweredPart = (part: unknown): boolean => {
   }
 };
 
+/**
+ * Whether the turn itself stops for a kind of wait, and goes on with the
+ * request that brings the answer. For a harness question the run on the
+ * member's computer waits, and its turn runs on around it.
+ */
+const WAIT_PARKS_TURN = {
+  approval: true,
+  "ask-user": true,
+  "client-tool": true,
+  "harness-question": false,
+} as const satisfies Record<ChatTurnInteractionType, boolean>;
+
+/** Whether the turn is parked until the member answers what `part` waits on. */
+export const isTurnParkingPart = (part: unknown): boolean => {
+  const wait = memberWaitOfPart(part);
+  return (
+    wait !== null && WAIT_PARKS_TURN[wait.type] && isMemberAnsweredPart(part)
+  );
+};
+
 /** A message, as much of it as tells whether its turn waits. */
 type MemberWaitMessage = {
   readonly role: string;

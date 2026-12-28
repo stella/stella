@@ -35,20 +35,22 @@ import { Textarea } from "@stll/ui/textarea";
 
 import { DEFAULT_CURRENCY } from "@/components/billing/format-currency";
 import { MatterCombobox } from "@/components/billing/matter-combobox";
+import { StoredNow } from "@/components/billing/stored-now";
+import { useStoredExpense } from "@/components/billing/use-stored-expense";
 import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useFormattingLocale } from "@/i18n/formatting-context";
-import { localISODate } from "@/lib/local-iso-date";
+import { useDayReading } from "@/lib/organization/day-reading";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
 export type ExpenseFormValues = {
   matterId: string;
   dateIncurred: string;
-  amount: number;
-  currency: string;
+  /** One value: minor units mean nothing without their currency. */
+  money: { amount: number; currency: string };
   category: ExpenseCategory;
   description: string;
   billable: boolean;
@@ -57,13 +59,24 @@ export type ExpenseFormValues = {
 
 type ExpenseFormProps = {
   workspaceId: string;
+  /** The zone the caller sends with the expense: the API reads "today" in it. */
+  timezoneId: string;
   defaultValues?: Partial<ExpenseFormValues>;
+  /**
+   * What the person had already changed when the expense was read again; it
+   * stays in the form, over the new values, and counts as not saved.
+   */
+  editedValues?: Partial<ExpenseFormValues> | undefined;
+  /** What someone else changed meanwhile, said where it was edited here too. */
+  storedValues?: Partial<ExpenseFormValues> | undefined;
+  /** Why the expense can no longer be saved; what was typed stays. */
+  refusal?: string | undefined;
   onSubmit: (values: ExpenseFormValues) => Promise<void>;
   /** The same expense is still being saved, by a form closed since. */
   busy?: boolean;
   onCancel?: () => void;
   submitLabel?: string;
-  contextState?: "available" | "unavailable";
+  contextState?: ContextState;
 };
 
 type NormalizeAmountOptions = {
@@ -88,6 +101,29 @@ const normalizeAmount = ({
       });
 };
 
+type InitialAmountOptions = {
+  amount: number | undefined;
+  currency: string;
+  locale: string;
+};
+
+/** The recorded amount as the currency writes it; empty for a new expense. */
+const initialAmount = ({ amount, currency, locale }: InitialAmountOptions) =>
+  amount === undefined || amount <= 0
+    ? EMPTY_LOCALE_INPUT_TEXT
+    : formatLocaleMinorUnitsInput({ amountCents: amount, currency, locale });
+
+type TypedMoney = { amountInputValue: string; currency: string };
+
+/** The amount and currency typed, once they read as one. */
+const typedMoney = (
+  { amountInputValue: amount, currency }: TypedMoney,
+  locale: string,
+) => {
+  const parsed = parseLocaleMinorUnits({ amount, currency, locale });
+  return parsed.isErr() ? {} : { money: { amount: parsed.value, currency } };
+};
+
 type AmountPlaceholderOptions = { currency: string; locale: string };
 
 const amountPlaceholder = ({ currency, locale }: AmountPlaceholderOptions) => {
@@ -99,21 +135,52 @@ const amountPlaceholder = ({ currency, locale }: AmountPlaceholderOptions) => {
   }).format(350);
 };
 
-export const ExpenseForm = ({
-  workspaceId,
-  defaultValues,
-  onSubmit,
-  busy = false,
+type ExpenseFormActionsProps = {
+  onCancel: (() => void) | undefined;
+  pending: boolean;
+  refusal: string | undefined;
+  submitLabel: string | undefined;
+};
+
+const ExpenseFormActions = ({
   onCancel,
+  pending,
+  refusal,
   submitLabel,
-  contextState = "available",
-}: ExpenseFormProps) => {
+}: ExpenseFormActionsProps) => {
+  const t = useTranslations("common");
+  return (
+    <>
+      {refusal !== undefined && (
+        <p className="text-destructive text-sm" role="alert">
+          {refusal}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        {onCancel && (
+          <Button onClick={onCancel} type="button" variant="outline">
+            {t("cancel")}
+          </Button>
+        )}
+        <Button
+          disabled={refusal !== undefined}
+          disabledReason={refusal}
+          loading={pending}
+          type="submit"
+        >
+          {submitLabel ?? t("save")}
+        </Button>
+      </div>
+    </>
+  );
+};
+
+type ContextState = "available" | "unavailable";
+
+const useExpenseSchema = (contextState: ContextState) => {
   const t = useTranslations();
   const locale = useFormattingLocale();
-  const fieldId = useId();
-  const initialCurrency = defaultValues?.currency ?? DEFAULT_CURRENCY;
-
-  const schema = v.pipe(
+  return v.pipe(
     v.strictObject({
       matterId: v.pipe(
         v.string(),
@@ -174,30 +241,48 @@ export const ExpenseForm = ({
       if (amount <= 0) {
         return refuseAmount(t("billing.amountMustBePositive"));
       }
-      return { ...rest, currency, amount };
+      return { ...rest, money: { amount, currency } };
     }),
   );
+};
 
+export const ExpenseForm = ({
+  workspaceId,
+  timezoneId,
+  defaultValues,
+  editedValues,
+  storedValues,
+  refusal,
+  onSubmit,
+  busy = false,
+  onCancel,
+  submitLabel,
+  contextState = "available",
+}: ExpenseFormProps) => {
+  const t = useTranslations();
+  const locale = useFormattingLocale();
+  const fieldId = useId();
+  const initial = { ...defaultValues, ...editedValues };
+  const initialCurrency = initial.money?.currency ?? DEFAULT_CURRENCY;
+  const schema = useExpenseSchema(contextState);
+  const day = useDayReading(timezoneId);
   const form = useForm(
     schemaFormOptions({
       schema,
       submitValues: "schema-output",
       defaultValues: {
-        matterId: defaultValues?.matterId ?? "",
-        dateIncurred: defaultValues?.dateIncurred ?? localISODate(),
+        matterId: initial.matterId ?? "",
+        dateIncurred: initial.dateIncurred ?? day.today,
         currency: initialCurrency,
-        category: defaultValues?.category ?? "other",
-        description: defaultValues?.description ?? "",
-        billable: defaultValues?.billable ?? true,
-        markup: defaultValues?.markup ?? 0,
-        amountInputValue:
-          (defaultValues?.amount ?? 0) > 0
-            ? formatLocaleMinorUnitsInput({
-                amountCents: defaultValues?.amount ?? 0,
-                currency: initialCurrency,
-                locale,
-              })
-            : EMPTY_LOCALE_INPUT_TEXT,
+        category: initial.category ?? "other",
+        description: initial.description ?? "",
+        billable: initial.billable ?? true,
+        markup: initial.markup ?? 0,
+        amountInputValue: initialAmount({
+          amount: initial.money?.amount,
+          currency: initialCurrency,
+          locale,
+        }),
       },
       onSubmit: async ({ value }) => {
         await onSubmit(value);
@@ -210,9 +295,34 @@ export const ExpenseForm = ({
     onSubmit: async () => await form.handleSubmit(),
   });
   const currentCurrency = useSelector(form.store, (s) => s.values.currency);
+  // Read whole only while there is a change to say beside a field.
+  const values = useSelector(form.store, (state) =>
+    storedValues === undefined ? undefined : state.values,
+  );
+  const stored = useStoredExpense({
+    stored: storedValues,
+    edited: editedValues,
+    current:
+      values === undefined ? {} : { ...values, ...typedMoney(values, locale) },
+    take: {
+      matterId: (value) => form.setFieldValue("matterId", value),
+      dateIncurred: (value) => form.setFieldValue("dateIncurred", value),
+      money: ({ amount, currency }) => {
+        form.setFieldValue("currency", currency);
+        form.setFieldValue(
+          "amountInputValue",
+          initialAmount({ amount, currency, locale }),
+        );
+      },
+      category: (value) => form.setFieldValue("category", value),
+      description: (value) => form.setFieldValue("description", value),
+      billable: (value) => form.setFieldValue("billable", value),
+      markup: (value) => form.setFieldValue("markup", value),
+    },
+  });
   const { formErrors, dirty } = useSelector(form.store, (state) => ({
     formErrors: toFormErrors(state.fieldMeta),
-    dirty: !state.isDefaultValue,
+    dirty: editedValues !== undefined || !state.isDefaultValue,
   }));
 
   return (
@@ -228,12 +338,13 @@ export const ExpenseForm = ({
           {(field) => (
             <Field name={field.name}>
               <FieldLabel>{t("common.matter")}</FieldLabel>
-              {contextState === "unavailable" ? (
+              {contextState === "unavailable" && field.state.value === "" ? (
                 <span>{t("common.unavailable")}</span>
               ) : (
                 <MatterCombobox
                   popup={submission.picker(field.name)}
                   onChange={field.handleChange}
+                  stored={stored.matterId}
                   value={field.state.value}
                   workspaceId={workspaceId}
                 />
@@ -243,7 +354,7 @@ export const ExpenseForm = ({
           )}
         </form.Field>
 
-        <div className="flex gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex flex-1 flex-col gap-1.5">
             <Label htmlFor={`${fieldId}-date`} id={`${fieldId}-date-label`}>
               {t("billing.expenses.dateIncurred")}
@@ -251,14 +362,18 @@ export const ExpenseForm = ({
             <form.Field name="dateIncurred">
               {(field) => (
                 <DatePickerPopover
+                  day={day}
                   {...submission.picker(field.name)}
                   id={`${fieldId}-date`}
                   labelledBy={`${fieldId}-date-label`}
                   onChange={(value) => field.handleChange(value ?? "")}
                   value={field.state.value}
+                  yearlessDate="latest"
+                  variant="field"
                 />
               )}
             </form.Field>
+            <StoredNow change={stored.dateIncurred} />
           </div>
 
           <div className="flex flex-1 flex-col gap-1.5">
@@ -289,57 +404,61 @@ export const ExpenseForm = ({
                 </Select>
               )}
             </form.Field>
+            <StoredNow change={stored.category} />
           </div>
         </div>
 
-        <div className="flex gap-3">
-          <form.Field name="amountInputValue">
-            {(field) => (
-              <Field className="flex-1" name={field.name}>
-                <FieldLabel>{t("billing.amount")}</FieldLabel>
-                <Input
-                  dir="ltr"
-                  inputMode="decimal"
-                  onBlur={() => {
-                    field.handleBlur();
-                    const normalized = normalizeAmount({
-                      amount: field.state.value,
+        <div className="flex flex-col gap-1.5">
+          <div className="flex gap-3">
+            <form.Field name="amountInputValue">
+              {(field) => (
+                <Field className="flex-1" name={field.name}>
+                  <FieldLabel>{t("billing.amount")}</FieldLabel>
+                  <Input
+                    dir="ltr"
+                    inputMode="decimal"
+                    onBlur={() => {
+                      field.handleBlur();
+                      const normalized = normalizeAmount({
+                        amount: field.state.value,
+                        currency: currentCurrency,
+                        locale,
+                      });
+                      if (normalized !== null) {
+                        field.handleChange(normalized);
+                      }
+                    }}
+                    onChange={(e) =>
+                      field.handleChange(localeInputText(e.currentTarget))
+                    }
+                    placeholder={amountPlaceholder({
                       currency: currentCurrency,
                       locale,
-                    });
-                    if (normalized !== null) {
-                      field.handleChange(normalized);
+                    })}
+                    value={field.state.value}
+                  />
+                  <FieldError />
+                </Field>
+              )}
+            </form.Field>
+            <form.Field name="currency">
+              {(field) => (
+                <Field className="w-20" name={field.name}>
+                  <FieldLabel>{t("common.currency")}</FieldLabel>
+                  <Input
+                    dir="ltr"
+                    maxLength={CURRENCY_CODE_LENGTH}
+                    onChange={(e) =>
+                      field.handleChange(e.currentTarget.value.toUpperCase())
                     }
-                  }}
-                  onChange={(e) =>
-                    field.handleChange(localeInputText(e.currentTarget))
-                  }
-                  placeholder={amountPlaceholder({
-                    currency: currentCurrency,
-                    locale,
-                  })}
-                  value={field.state.value}
-                />
-                <FieldError />
-              </Field>
-            )}
-          </form.Field>
-          <form.Field name="currency">
-            {(field) => (
-              <Field className="w-20" name={field.name}>
-                <FieldLabel>{t("common.currency")}</FieldLabel>
-                <Input
-                  dir="ltr"
-                  maxLength={CURRENCY_CODE_LENGTH}
-                  onChange={(e) =>
-                    field.handleChange(e.currentTarget.value.toUpperCase())
-                  }
-                  value={field.state.value}
-                />
-                <FieldError />
-              </Field>
-            )}
-          </form.Field>
+                    value={field.state.value}
+                  />
+                  <FieldError />
+                </Field>
+              )}
+            </form.Field>
+          </div>
+          <StoredNow change={stored.money} />
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -357,6 +476,7 @@ export const ExpenseForm = ({
               />
             )}
           </form.Field>
+          <StoredNow change={stored.description} />
         </div>
 
         <div className="flex gap-3">
@@ -397,17 +517,15 @@ export const ExpenseForm = ({
             </form.Field>
           </div>
         </div>
+        <StoredNow change={stored.billable} />
+        <StoredNow change={stored.markup} />
 
-        <div className="flex justify-end gap-2">
-          {onCancel && (
-            <Button onClick={onCancel} type="button" variant="outline">
-              {t("common.cancel")}
-            </Button>
-          )}
-          <Button loading={submission.pending} type="submit">
-            {submitLabel ?? t("common.save")}
-          </Button>
-        </div>
+        <ExpenseFormActions
+          onCancel={onCancel}
+          pending={submission.pending}
+          refusal={refusal}
+          submitLabel={submitLabel}
+        />
       </BlockingFields>
     </Form>
   );

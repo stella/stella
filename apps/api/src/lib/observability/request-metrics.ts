@@ -155,12 +155,40 @@ export const buildMcpRequestMetricRecord = ({
     ...(slotWaitMs === undefined ? {} : { slotWait: Math.floor(slotWaitMs) }),
     ...(latencyBudgetMs === undefined
       ? {}
-      : { budget: latencyBudgetMs, overBudget: total > latencyBudgetMs }),
+      : {
+          budget: latencyBudgetMs,
+          overBudget: totalMs - (slotWaitMs ?? 0) > latencyBudgetMs,
+        }),
   };
 };
 
 export const emitMcpRequestMetric = (input: McpRequestMetricInput): void => {
   writeMetricLine(buildMcpRequestMetricRecord(input));
+};
+
+export type ConnectorLoadMetricInput = {
+  /** The handshake the server took; unknown when connecting never finished. */
+  protocol: "legacy" | "modern" | "unknown";
+  outcome: "loaded" | "skipped" | "failed" | "timed_out";
+  /** Requests sent to the connector's server by the time the load settled. */
+  requests: number;
+  durationMs: number;
+};
+
+/** One line per connector a chat turn loads; it never says which connector. */
+export const emitConnectorLoadMetric = ({
+  protocol,
+  outcome,
+  requests,
+  durationMs,
+}: ConnectorLoadMetricInput): void => {
+  writeMetricLine({
+    event: "chat.connector.load",
+    protocol,
+    outcome,
+    requests,
+    durationMs: Math.max(0, Math.round(durationMs)),
+  });
 };
 
 /** One rejection per budget name; caller identifiers are never dimensions. */

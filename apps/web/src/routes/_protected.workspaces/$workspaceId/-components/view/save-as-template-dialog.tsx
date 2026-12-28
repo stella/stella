@@ -15,6 +15,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useIsMounted, useLatest } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
@@ -22,7 +23,6 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { detached } from "@/lib/detached";
-import { fieldIssueOrToast } from "@/lib/errors/user-toast";
 import type { ViewLayout } from "@/lib/types";
 import { useCreateViewTemplate } from "@/routes/_protected.workspaces/$workspaceId/-mutations/view-templates";
 
@@ -37,13 +37,15 @@ type SaveAsTemplateDialogProps = {
 type SaveTemplateHandlers = {
   onSettled: () => void;
   onSuccess: () => void;
-  onError: (error: unknown) => void;
 };
 
 type SaveAsTemplateDialogViewProps = {
   defaultName: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The server's verdict on the name, shown under it until it changes. */
+  nameIssue: string | undefined;
+  onNameIssueClear: () => void;
   /** Whether a save is in flight. */
   pending: boolean;
   save: (name: string, handlers: SaveTemplateHandlers) => void;
@@ -54,10 +56,21 @@ export const SaveAsTemplateDialog = ({
   layout,
   ...props
 }: SaveAsTemplateDialogProps) => {
-  const createTemplate = useCreateViewTemplate();
+  const isMounted = useIsMounted();
+  const openRef = useLatest(props.open);
+  const [nameIssue, setNameIssue] = useState<string | undefined>();
+  const createTemplate = useCreateViewTemplate((issue) => {
+    if (!isMounted() || !openRef.current) {
+      return false;
+    }
+    setNameIssue(issue);
+    return true;
+  });
   return (
     <SaveAsTemplateDialogView
       {...props}
+      nameIssue={nameIssue}
+      onNameIssueClear={() => setNameIssue(undefined)}
       pending={createTemplate.isPending}
       save={(name, handlers) => {
         createTemplate.mutate({ workspaceId, name, layout }, handlers);
@@ -68,6 +81,8 @@ export const SaveAsTemplateDialog = ({
 
 export const SaveAsTemplateDialogView = ({
   defaultName,
+  nameIssue,
+  onNameIssueClear,
   open,
   onOpenChange,
   pending,
@@ -75,14 +90,12 @@ export const SaveAsTemplateDialogView = ({
 }: SaveAsTemplateDialogViewProps) => {
   const t = useTranslations();
   const [name, setName] = useState(defaultName);
-  // The server's verdict on the name, shown under the field until it changes.
-  const [nameIssue, setNameIssue] = useState<string | undefined>();
   const submitOnce = useSingleFlight();
 
   const handleOpenChange = (next: boolean) => {
     if (next) {
       setName(defaultName);
-      setNameIssue(undefined);
+      onNameIssueClear();
     }
     onOpenChange(next);
   };
@@ -104,11 +117,6 @@ export const SaveAsTemplateDialogView = ({
         });
         onOpenChange(false);
       },
-      onError: (error) => {
-        setNameIssue(
-          fieldIssueOrToast(error, "name", t("errors.failedToSaveTemplate")),
-        );
-      },
     });
   };
   const handleSubmit = () => {
@@ -122,7 +130,7 @@ export const SaveAsTemplateDialogView = ({
           dirty={name !== defaultName}
           onDiscard={() => {
             setName(defaultName);
-            setNameIssue(undefined);
+            onNameIssueClear();
           }}
         />
         <Form
@@ -147,7 +155,7 @@ export const SaveAsTemplateDialogView = ({
                 maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
                 onChange={(e) => {
                   setName(e.target.value);
-                  setNameIssue(undefined);
+                  onNameIssueClear();
                 }}
                 placeholder={t("workspaces.views.templates.namePlaceholder")}
                 value={name}

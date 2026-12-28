@@ -110,7 +110,7 @@ const runMove = async ({
           }),
       ),
       recordAuditEvent: async () => undefined,
-      syncSearchActivity: async () => undefined,
+      flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
     });
   });
 

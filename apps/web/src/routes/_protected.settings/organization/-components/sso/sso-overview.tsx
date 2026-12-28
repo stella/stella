@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import type { OrganizationSsoDomainSummary } from "@stll/api-contract/sso";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { CheckIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
@@ -66,14 +67,13 @@ const ChecklistStep = ({
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-3 pt-0.5">
         <div className="flex flex-col gap-1">
-          <h2
-            className={cn(
-              "text-base font-semibold",
-              upcoming && "text-muted-foreground",
-            )}
+          <Heading
+            level={2}
+            tone={upcoming ? "muted" : "default"}
+            variant="section"
           >
             {title}
-          </h2>
+          </Heading>
           {done && (
             <span className="sr-only">
               {t("settings.organization.sso.overview.stepDone")}
@@ -89,6 +89,7 @@ const ChecklistStep = ({
 
 type SsoOverviewProps = {
   domains: readonly OrganizationSsoDomainSummary[];
+  domainsTruncated: boolean;
   onChanged: () => Promise<void>;
 };
 
@@ -96,7 +97,11 @@ type SsoOverviewProps = {
  * The setup checklist before any provider is connected: verify a domain,
  * connect a provider (open once a domain is verified), test, set the rules.
  */
-export const SsoOverview = ({ domains, onChanged }: SsoOverviewProps) => {
+export const SsoOverview = ({
+  domains,
+  domainsTruncated,
+  onChanged,
+}: SsoOverviewProps) => {
   const t = useTranslations();
   const domainVerified = domains.some((domain) => domain.status === "verified");
   return (
@@ -117,7 +122,11 @@ export const SsoOverview = ({ domains, onChanged }: SsoOverviewProps) => {
           title={t("settings.organization.sso.overview.domainTitle")}
           upcoming={false}
         >
-          <SsoDomains domains={domains} onChanged={onChanged} />
+          <SsoDomains
+            domains={domains}
+            domainsTruncated={domainsTruncated}
+            onChanged={onChanged}
+          />
         </ChecklistStep>
         <ChecklistStep
           description={t(

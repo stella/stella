@@ -265,6 +265,10 @@ test("raw outbound requests are confined to the permit facade", async () => {
       "apps/api/src/handlers/documents/read.ts",
       "apps/api/src/lib/legal-search/public-read-timeout-context.ts",
       "apps/api/src/lib/auth/authorized-outbound-fetch.ts",
+      "apps/api/src/dev/register-local-microsoft.ts",
+      // Only that exact path: a neighbour or another file of that name is not it.
+      "apps/api/src/dev/register-mock-ai.ts",
+      "apps/api/src/lib/register-local-microsoft.ts",
     ].map((callerPath) => ({ code, callerPath }));
   });
   const results = await Promise.all(
@@ -279,11 +283,43 @@ test("raw outbound requests are confined to the permit facade", async () => {
   );
   for (const { callerPath, lines } of results) {
     expect(lines).toEqual(
-      callerPath.endsWith("authorized-outbound-fetch.ts")
+      callerPath === "apps/api/src/lib/auth/authorized-outbound-fetch.ts" ||
+        callerPath === "apps/api/src/dev/register-local-microsoft.ts"
         ? [6, 7, 8]
         : [1, 2, 4, 5, 6, 7, 8],
     );
   }
+});
+
+test("no module names the local Microsoft preload", async () => {
+  const code = [
+    'import "@/api/dev/register-local-microsoft";',
+    'import * as local from "../dev/register-local-microsoft.ts";',
+    'export * from "@/api/dev/register-local-microsoft";',
+    'export { local } from "@/api/dev/register-local-microsoft";',
+    'await import("@/api/dev/register-local-microsoft");',
+    "await import(`../dev/register-local-microsoft.ts`);",
+    'require("../dev/register-local-microsoft");',
+    'import.meta.resolve("../dev/register-local-microsoft");',
+    'new Worker("./src/dev/register-local-microsoft.ts");',
+    'import "@/api/dev/register-mock-ai";',
+  ].join("\n");
+  const callers = [
+    "apps/api/src/server.ts",
+    "apps/api/src/lib/auth/authorized-outbound-fetch.ts",
+    "apps/api/src/dev/register-mock-ai.ts",
+  ];
+  const results = await Promise.all(
+    callers.map(
+      async (caller) =>
+        await lintSingleRule("require-owned-public-read-transport", code, {
+          plugin: "public-law-read-boundary",
+          sourcePath: caller,
+          cwd: "scratch",
+        }),
+    ),
+  );
+  expect(results).toEqual(callers.map(() => [1, 2, 3, 4, 5, 6, 7, 8, 9]));
 });
 
 test("the credential endpoint request is confined to the runtime credential reader", async () => {

@@ -23,24 +23,31 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
-import {
-  Frame,
-  FrameDescription,
-  FrameHeader,
-  FramePanel,
-  FrameTitle,
-} from "@stll/ui/frame";
 import { getInitials } from "@stll/ui/initials";
 import { Input } from "@stll/ui/input";
-
-import { OAuthAccountList } from "@/components/oauth-consent/consent-control-faces.pending";
 import {
-  OAuthAccountRow,
+  ListItem,
+  ListItemContent,
+  ListItemDescription,
+  ListItemTitle,
+} from "@stll/ui/list";
+
+import {
+  SIGN_IN_CREDENTIAL_INPUT_SIZE,
+  SignInChoices,
+  SignInHeading,
+  SignInStepShell,
+} from "@/components/auth/sign-in-panel-face.pending";
+import {
+  SignedInAs,
+  UseAnotherAccount,
   useOAuthAccountSwitch,
 } from "@/components/oauth-consent/oauth-account";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { changeActiveOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
@@ -73,7 +80,6 @@ import {
   OrganizationPending,
   OrganizationPendingBody,
   OrganizationPickerShell,
-  OrganizationRowFace,
 } from "./-organization.pending";
 
 const routeApi = getRouteApi("/auth/organization");
@@ -143,11 +149,9 @@ const OrganizationFlow = ({ hydrated }: { hydrated: boolean }) => {
     (organizationView.type === "items" && organizationView.items.length === 0)
   ) {
     return (
-      <Frame className="w-full max-w-sm">
-        <FramePanel>
-          <QueryViewFeedback view={organizationView} />
-        </FramePanel>
-      </Frame>
+      <OrganizationPageShell>
+        <QueryViewFeedback view={organizationView} />
+      </OrganizationPageShell>
     );
   }
 
@@ -167,39 +171,34 @@ const OrganizationFlow = ({ hydrated }: { hydrated: boolean }) => {
   );
 };
 
-/**
- * Who the organizations below belong to, with the same switch the consent step
- * offers: signing in as someone else resumes the same authorization request.
- */
-const SignedInAccount = ({ disabled }: { disabled: boolean }) => {
-  const t = useTranslations();
+/** Whose organizations this step is about. */
+const SignedInAccount = () => {
   const email = routeApi.useRouteContext({ select: (ctx) => ctx.user?.email });
+  return email ? <SignedInAs email={email} /> : null;
+};
+
+/**
+ * The same switch the consent step offers: signing in as someone else resumes
+ * the same authorization request.
+ */
+const SwitchAccount = ({ disabled }: { disabled: boolean }) => {
+  const t = useTranslations();
   const switchAccount = useOAuthAccountSwitch();
   const { isPending, mutate } = useMutation({
     mutationFn: switchAccount,
     onSuccess: (outcome) => {
-      if (outcome.isErr()) {
-        notifyUserError(outcome.error, t("errors.actionFailed"));
+      if (outcome.type === "ran" && outcome.result.isErr()) {
+        notifyUserError(outcome.result.error, t("errors.actionFailed"));
       }
     },
   });
-
-  if (!email) {
-    return null;
-  }
-
   return (
-    <div className="mt-3">
-      <OAuthAccountList>
-        <OAuthAccountRow
-          disabled={disabled || isPending}
-          email={email}
-          onAccountSwitch={() => {
-            mutate();
-          }}
-        />
-      </OAuthAccountList>
-    </div>
+    <UseAnotherAccount
+      disabled={disabled || isPending}
+      onAccountSwitch={() => {
+        mutate();
+      }}
+    />
   );
 };
 
@@ -265,29 +264,28 @@ const OrganizationList = ({
   const queryClient = useQueryClient();
 
   const { isPending: isSelectPending, mutate: selectOrg } = useMutation({
-    mutationFn: async (organizationId: string) => {
-      const { error } = await authClient.organization.setActive({
-        organizationId,
-      });
+    mutationFn: async (organizationId: string) =>
+      await settleBeforeSessionChange(async (left) => {
+        const { error } = await changeActiveOrganization(left, organizationId);
 
-      if (error) {
-        const authError = toAuthClientError(error);
-        notifyUserError(authError, t("errors.actionFailed"));
-        return readQueryResult(Result.err(authError));
-      }
+        if (error) {
+          const authError = toAuthClientError(error);
+          notifyUserError(authError, t("errors.actionFailed"));
+          return readQueryResult(Result.err(authError));
+        }
 
-      const refreshed = await completeOrganizationFlow({
-        isOauthPostLogin,
-        navigate,
-        queryClient,
-        redirectTo,
-        status: "selected",
-      });
-      if (refreshed.isErr()) {
-        notifyUserError(refreshed.error, t("errors.actionFailed"));
-      }
-      return readQueryResult(refreshed);
-    },
+        const refreshed = await completeOrganizationFlow({
+          isOauthPostLogin,
+          navigate,
+          queryClient,
+          redirectTo,
+          status: "selected",
+        });
+        if (refreshed.isErr()) {
+          notifyUserError(refreshed.error, t("errors.actionFailed"));
+        }
+        return readQueryResult(refreshed);
+      }),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "OrganizationList:failure",
@@ -316,32 +314,33 @@ const OrganizationList = ({
 
   return (
     <OrganizationPickerShell
-      account={<SignedInAccount disabled={isSelectPending} />}
+      account={<SignedInAccount />}
+      switchAccount={<SwitchAccount disabled={isSelectPending} />}
     >
       {organizations.map((org) => {
         const logo = organizationLogoSrc(org.logo);
         return (
-          <Button
-            className="w-full"
-            disabled={isSelectPending}
-            disabledReason={t("common.switchingOrganization")}
+          <ListItem
             key={org.id}
-            onClick={() => selectOrg(org.id)}
-            variant="plain"
+            render={
+              <Button
+                disabled={isSelectPending}
+                disabledReason={t("common.switchingOrganization")}
+                onClick={() => selectOrg(org.id)}
+                variant="plain"
+              />
+            }
+            surface={isSelectPending ? "unavailable" : "plain"}
           >
-            <OrganizationRowFace dimmed={isSelectPending}>
-              <Avatar aria-hidden="true" className="size-10">
-                {logo ? <AvatarImage alt="" src={logo} /> : null}
-                <AvatarFallback>{getInitials(org.name)}</AvatarFallback>
-              </Avatar>
-              <span>
-                <span className="block font-medium">{org.name}</span>
-                <span className="text-muted-foreground block text-sm">
-                  {org.slug}
-                </span>
-              </span>
-            </OrganizationRowFace>
-          </Button>
+            <Avatar aria-hidden="true" className="size-8">
+              {logo ? <AvatarImage alt="" src={logo} /> : null}
+              <AvatarFallback>{getInitials(org.name)}</AvatarFallback>
+            </Avatar>
+            <ListItemContent>
+              <ListItemTitle>{org.name}</ListItemTitle>
+              <ListItemDescription>{org.slug}</ListItemDescription>
+            </ListItemContent>
+          </ListItem>
         );
       })}
     </OrganizationPickerShell>
@@ -365,81 +364,81 @@ const CreateOrganizationForm = ({
   const form = useForm(
     schemaFormOptions({
       schema: getOrganizationSchema(),
-      defaultValues: { name: "", slug: "" },
+      defaultValues: { name: "" },
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
-        const createResult = await Result.tryPromise({
-          try: async () =>
-            await invokeCapability("organizations.create", async (request) =>
-              unwrapApiResponse(
-                await api.organizations.post(
-                  {
-                    name: value.name,
-                    ...(value.slug === undefined ? {} : { slug: value.slug }),
-                  },
-                  {
-                    ...request,
-                    headers: {
-                      "Idempotency-Key": createIntent.prepare({
-                        body: value,
-                        operation: "organizations.create",
-                      }).headers["Idempotency-Key"],
-                      ...request.headers,
+        // Asked before anything is created: what is made here is opened at once.
+        await settleBeforeSessionChange(async (left) => {
+          const createResult = await Result.tryPromise({
+            try: async () =>
+              await invokeCapability("organizations.create", async (request) =>
+                unwrapApiResponse(
+                  await api.organizations.post(
+                    { name: value.name },
+                    {
+                      ...request,
+                      headers: {
+                        "Idempotency-Key": createIntent.prepare({
+                          body: value,
+                          operation: "organizations.create",
+                        }).headers["Idempotency-Key"],
+                        ...request.headers,
+                      },
                     },
-                  },
+                  ),
                 ),
               ),
-            ),
-          catch: (error) => error,
+            catch: (error) => error,
+          });
+
+          if (Result.isError(createResult)) {
+            analytics.captureError(createResult.error, {
+              fingerprintKey: "CreateOrganizationForm.onSubmit:failure-2",
+              scope: {
+                type: "handler",
+                handlerId: "CreateOrganizationForm.onSubmit:failure-2",
+              },
+            });
+            notifyUserError(createResult.error, t("errors.actionFailed"));
+            return;
+          }
+          const data = createResult.value;
+
+          const { error: setActiveError } = await changeActiveOrganization(
+            left,
+            data.organizationId,
+          );
+
+          if (setActiveError) {
+            analytics.captureError(toAuthClientError(setActiveError), {
+              fingerprintKey: "CreateOrganizationForm.onSubmit:failure-3",
+              scope: {
+                type: "handler",
+                handlerId: "CreateOrganizationForm.onSubmit:failure-3",
+              },
+            });
+            notifyAuthClientError(setActiveError, t("errors.actionFailed"));
+            return;
+          }
+
+          const completion = await completeOrganizationFlow({
+            isOauthPostLogin,
+            navigate,
+            queryClient,
+            redirectTo,
+            status: "created",
+          });
+          if (completion.isErr()) {
+            analytics.captureError(completion.error, {
+              fingerprintKey: "CreateOrganizationForm.onSubmit:failure-4",
+              scope: {
+                type: "handler",
+                handlerId: "CreateOrganizationForm.onSubmit:failure-4",
+              },
+            });
+            notifyUserError(completion.error, t("errors.actionFailed"));
+          }
         });
-
-        if (Result.isError(createResult)) {
-          analytics.captureError(createResult.error, {
-            fingerprintKey: "CreateOrganizationForm.onSubmit:failure-2",
-            scope: {
-              type: "handler",
-              handlerId: "CreateOrganizationForm.onSubmit:failure-2",
-            },
-          });
-          notifyUserError(createResult.error, t("errors.actionFailed"));
-          return;
-        }
-        const data = createResult.value;
-
-        const { error: setActiveError } =
-          await authClient.organization.setActive({
-            organizationId: data.organizationId,
-          });
-
-        if (setActiveError) {
-          analytics.captureError(toAuthClientError(setActiveError), {
-            fingerprintKey: "CreateOrganizationForm.onSubmit:failure-3",
-            scope: {
-              type: "handler",
-              handlerId: "CreateOrganizationForm.onSubmit:failure-3",
-            },
-          });
-          notifyAuthClientError(setActiveError, t("errors.actionFailed"));
-          return;
-        }
-
-        const completion = await completeOrganizationFlow({
-          isOauthPostLogin,
-          navigate,
-          queryClient,
-          redirectTo,
-          status: "created",
-        });
-        if (completion.isErr()) {
-          analytics.captureError(completion.error, {
-            fingerprintKey: "CreateOrganizationForm.onSubmit:failure-4",
-            scope: {
-              type: "handler",
-              handlerId: "CreateOrganizationForm.onSubmit:failure-4",
-            },
-          });
-          notifyUserError(completion.error, t("errors.actionFailed"));
-        }
       },
     }),
   );
@@ -447,62 +446,58 @@ const CreateOrganizationForm = ({
   const formErrors = useSelector(form.store, (s) => toFormErrors(s.fieldMeta));
 
   return (
-    <Frame className="w-full max-w-sm">
-      <FrameHeader>
-        <FrameTitle>{t("auth.createOrganization")}</FrameTitle>
-        <FrameDescription>{t("auth.createFirstOrganization")}</FrameDescription>
-        <SignedInAccount disabled={false} />
-      </FrameHeader>
-      <FramePanel>
-        <Form
-          errors={formErrors}
-          onSubmit={(event) => {
-            event.preventDefault();
-            detached(
-              creationFlight.run(async () => await form.handleSubmit()),
-              "auth-organization.submit",
-            );
-          }}
-        >
-          <form.Field name="name">
-            {(field) => (
-              <Field name={field.name}>
-                <FieldLabel>{t("common.organizationName")}</FieldLabel>
-                <Input
-                  autoFocus
-                  onBlur={field.handleBlur}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  placeholder={t("auth.organizationNamePlaceholder")}
-                  required
-                  value={field.state.value}
-                />
-                <FieldError />
-              </Field>
-            )}
-          </form.Field>
-          <form.Field name="slug">
-            {(field) => (
-              <Field name={field.name}>
-                <FieldLabel>{t("common.urlIdentifier")}</FieldLabel>
-                <Input
-                  dir="ltr"
-                  onBlur={field.handleBlur}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  value={field.state.value}
-                />
-                <FieldError />
-              </Field>
-            )}
-          </form.Field>
-          <form.Subscribe selector={(state) => state.isSubmitting}>
-            {(isSubmitting) => (
-              <Button className="w-full" loading={isSubmitting} type="submit">
-                {t("auth.createOrganizationButton")}
-              </Button>
-            )}
-          </form.Subscribe>
-        </Form>
-      </FramePanel>
-    </Frame>
+    <Form
+      className="w-full"
+      errors={formErrors}
+      onSubmit={(event) => {
+        event.preventDefault();
+        detached(
+          creationFlight.run(async () => await form.handleSubmit()),
+          "auth-organization.submit",
+        );
+      }}
+    >
+      <SignInStepShell
+        heading={
+          <SignInHeading
+            line={<SignedInAccount />}
+            title={t("auth.createOrganization")}
+          />
+        }
+      >
+        <form.Field name="name">
+          {(field) => (
+            <Field name={field.name}>
+              <FieldLabel>{t("common.organizationName")}</FieldLabel>
+              <Input
+                autoFocus
+                onBlur={field.handleBlur}
+                onChange={(event) => field.handleChange(event.target.value)}
+                placeholder={t("auth.organizationNamePlaceholder")}
+                required
+                size={SIGN_IN_CREDENTIAL_INPUT_SIZE}
+                value={field.state.value}
+              />
+              <FieldError />
+            </Field>
+          )}
+        </form.Field>
+        <form.Subscribe selector={(state) => state.isSubmitting}>
+          {(isSubmitting) => (
+            <Button
+              className="w-full"
+              loading={isSubmitting}
+              size="lg"
+              type="submit"
+            >
+              {t("auth.createOrganizationButton")}
+            </Button>
+          )}
+        </form.Subscribe>
+        <SignInChoices>
+          <SwitchAccount disabled={false} />
+        </SignInChoices>
+      </SignInStepShell>
+    </Form>
   );
 };

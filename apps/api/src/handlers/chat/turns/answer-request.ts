@@ -94,6 +94,8 @@ const answerChatTurnRequest = createSafeRootHandler(
       // this only spares a run this process produces the poll's delay.
       if (stop.isOk() && stop.value.type === "requested") {
         const { executionId } = stop.value;
+        // loss-ok: the stop is stored on the turn, and its run reads it with
+        // the next heartbeat
         detached(async () => {
           await stopLocalChatTurnRun(executionId);
         }, "answer-request.stop");

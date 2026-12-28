@@ -1,21 +1,19 @@
 import { useState } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
-import { GitPullRequestIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
 import { ReviewDecisionActions } from "@stll/ui/review-decision-actions";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
-import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import { cn } from "@stll/ui/utils";
 
 import { useFormatter } from "@/i18n/formatting-context";
+import { harnessName } from "@/lib/ai-execution/harness-name";
 import { describeUserError } from "@/lib/errors/user-toast";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
 
@@ -27,16 +25,13 @@ import type {
   SkillProposalSummary,
 } from "./skill-history.logic";
 import {
-  countOpenProposals,
   isOpenProposalStatus,
   isReviewableProposalStatus,
   PROPOSAL_STATUS_LABEL_KEY,
   proposalBarActions,
 } from "./skill-history.logic";
 
-type ProposalMenuProps = {
-  /** Too little room for the words: the count stays, a reader hears both. */
-  compact: boolean;
+type ProposalListProps = {
   proposals: readonly SkillProposalSummary[];
   openProposalId: string | null;
   authorName: MemberNameLookup;
@@ -44,81 +39,57 @@ type ProposalMenuProps = {
 };
 
 /** The proposals waiting for a decision, beside every one raised before. */
-export const ProposalMenu = ({
-  compact,
+export const ProposalList = ({
   proposals,
   openProposalId,
   authorName,
   onOpenProposal,
-}: ProposalMenuProps) => {
+}: ProposalListProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const openCount = countOpenProposals(proposals);
-
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button size="xs" variant={openProposalId ? "outline" : "ghost"}>
-            <GitPullRequestIcon className="size-3.5" />
-            <span className={cn(compact && "sr-only")}>
-              {t("skillHistory.proposals")}
-            </span>
-            <span className="bg-muted text-muted-foreground text-3xs ms-0.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 font-medium tabular-nums">
-              {format.number(openCount)}
+    <ul className="divide-y">
+      {proposals.map((proposal) => (
+        <li key={proposal.id}>
+          <Button
+            aria-current={proposal.id === openProposalId ? "true" : undefined}
+            className="h-auto flex-col items-start px-3"
+            layout="wrap"
+            onClick={() => {
+              onOpenProposal(proposal.id);
+            }}
+            selected={proposal.id === openProposalId}
+            size="row"
+            variant="ghost"
+          >
+            <span className="flex w-full flex-col gap-0.5 font-normal">
+              <span className="flex items-center gap-1.5">
+                <ProposalStatusBadge proposal={proposal} />
+                <TruncatedText className="text-muted-foreground text-2xs">
+                  {t("skillHistory.proposalMeta", {
+                    author: authorName(proposal.authorId),
+                    date: format.dateTime(new Date(proposal.createdAt), {
+                      day: "numeric",
+                      month: "short",
+                    }),
+                  })}
+                </TruncatedText>
+              </span>
+              <span className="text-foreground text-xs wrap-anywhere">
+                {proposal.summary === ""
+                  ? t("skillHistory.proposalNoSummary")
+                  : proposal.summary}
+              </span>
+              <span className="text-muted-foreground text-2xs">
+                {proposal.baseIsCurrent
+                  ? t("skillHistory.basedOnCurrent")
+                  : t("common.outOfDate")}
+              </span>
             </span>
           </Button>
-        }
-      />
-      <PopoverContent align="start" className="w-80" padding="none">
-        <ScrollArea className="max-h-72">
-          <ul className="divide-y">
-            {proposals.map((proposal) => (
-              <li key={proposal.id}>
-                <Button
-                  aria-current={
-                    proposal.id === openProposalId ? "true" : undefined
-                  }
-                  className="h-auto flex-col items-start"
-                  layout="wrap"
-                  onClick={() => {
-                    onOpenProposal(proposal.id);
-                  }}
-                  selected={proposal.id === openProposalId}
-                  size="row"
-                  variant="ghost"
-                >
-                  <span className="flex w-full flex-col gap-0.5 font-normal">
-                    <span className="flex items-center gap-1.5">
-                      <ProposalStatusBadge proposal={proposal} />
-                      <TruncatedText className="text-muted-foreground text-2xs">
-                        {t("skillHistory.proposalMeta", {
-                          author: authorName(proposal.authorId),
-                          date: format.dateTime(new Date(proposal.createdAt), {
-                            day: "numeric",
-                            month: "short",
-                          }),
-                        })}
-                      </TruncatedText>
-                    </span>
-                    <span className="text-foreground text-xs wrap-anywhere">
-                      {proposal.summary === ""
-                        ? t("skillHistory.proposalNoSummary")
-                        : proposal.summary}
-                    </span>
-                    <span className="text-muted-foreground text-2xs">
-                      {proposal.baseIsCurrent
-                        ? t("skillHistory.basedOnCurrent")
-                        : t("common.outOfDate")}
-                    </span>
-                  </span>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </ScrollArea>
-      </PopoverContent>
-    </Popover>
+        </li>
+      ))}
+    </ul>
   );
 };
 
@@ -153,9 +124,96 @@ const STATUS_TONE = {
   rejected: "neutral",
 } as const satisfies Record<SkillProposalStatus, ReviewStatusTone>;
 
+type ProposalTakeOverProps = {
+  onTakeOver: () => void;
+  state: SkillProposalDetail["takeOver"];
+  takingOver: boolean;
+};
+
+/** Puts the proposed text into the draft, or says why it cannot go there. */
+const ProposalTakeOver = ({
+  onTakeOver,
+  state,
+  takingOver,
+}: ProposalTakeOverProps) => {
+  const t = useTranslations();
+  switch (state) {
+    case "available":
+      return (
+        <Button
+          loading={takingOver}
+          onClick={onTakeOver}
+          size="xs"
+          variant="outline"
+        >
+          {t("skillHistory.takeOver")}
+        </Button>
+      );
+    case "taken":
+      return (
+        <span className="text-muted-foreground text-xs">
+          {t("skillHistory.takenOver")}
+        </span>
+      );
+    case "draft_changed":
+      return (
+        <p className="text-muted-foreground order-last w-full text-xs">
+          {t("skillHistory.takeOverDraftChanged")}.{" "}
+          {t("skillHistory.takeOverDraftChangedDescription")}
+        </p>
+      );
+    // The bar already offers to bring an outdated proposal up to date.
+    case "base_changed":
+    case "decided":
+    case "law_change":
+    case "unchanged":
+    case null:
+      return null;
+    default:
+      state satisfies never;
+      return panic("Unhandled proposal take-over state");
+  }
+};
+
+/**
+ * Where a law change suggestion was written. In the cloud it says so only
+ * when a member's computer was meant to write it and did not. Undefined from
+ * an API that does not say it yet.
+ */
+const ProposalWrittenOn = ({
+  writtenOn,
+}: {
+  writtenOn: SkillProposalDetail["writtenOn"] | undefined;
+}) => {
+  const t = useTranslations();
+  if (writtenOn === null || writtenOn === undefined) {
+    return null;
+  }
+  const line = () => {
+    switch (writtenOn.target) {
+      case "desktop":
+        return t("skillHistory.writtenOnMemberComputer", {
+          harness: harnessName(writtenOn.harness),
+        });
+      case "cloud":
+        return writtenOn.reason === "no_computer_answered"
+          ? t("skillHistory.writtenInCloudInstead")
+          : null;
+      default:
+        writtenOn satisfies never;
+        return panic("Unknown place a proposal was written");
+    }
+  };
+  const text = line();
+  return text === null ? null : (
+    <p className="text-muted-foreground order-last w-full text-xs">{text}</p>
+  );
+};
+
 type ProposalActionBarProps = {
   proposal: Pick<
     SkillProposalDetail,
+    | "writtenOn"
     | "status"
     | "summary"
     | "baseIsCurrent"
@@ -163,14 +221,17 @@ type ProposalActionBarProps = {
     | "publishAt"
     | "canSchedule"
     | "canReview"
+    | "takeOver"
   >;
   isAuthor: boolean;
   deciding: boolean;
   updatingBase?: boolean;
+  takingOver?: boolean;
   onSummaryChange: (summary: string) => void;
   onSubmitForReview: () => void;
   onDelete: () => Promise<DestructiveConfirmOutcome>;
   onUpdateToCurrent: () => void;
+  onTakeOver: () => void;
   onDecide: (decision: SkillProposalDecision) => void;
   onBack: () => void;
 };
@@ -184,10 +245,12 @@ export const ProposalActionBar = ({
   isAuthor,
   deciding,
   updatingBase = false,
+  takingOver = false,
   onSummaryChange,
   onSubmitForReview,
   onDelete,
   onUpdateToCurrent,
+  onTakeOver,
   onDecide,
   onBack,
 }: ProposalActionBarProps) => {
@@ -231,17 +294,18 @@ export const ProposalActionBar = ({
       {isAuthor && isOpen ? (
         <Input
           aria-label={t("skillHistory.summaryLabel")}
-          className="h-7 min-w-40 flex-1 text-xs"
+          className="min-w-40 flex-1"
           onChange={(event) => {
             setSummary(event.currentTarget.value);
             onSummaryChange(event.currentTarget.value);
           }}
           placeholder={t("skillHistory.summaryPlaceholder")}
+          size="sm"
           value={summary}
         />
       ) : (
         <TruncatedText
-          className="text-muted-foreground flex-1 text-xs"
+          className="text-muted-foreground min-w-40 flex-1 text-xs"
           render={<p />}
         >
           {summary === "" ? t("skillHistory.proposalNoSummary") : summary}
@@ -262,6 +326,12 @@ export const ProposalActionBar = ({
           {t("skillHistory.updateToCurrent")}
         </Button>
       ) : null}
+      <ProposalWrittenOn writtenOn={proposal.writtenOn} />
+      <ProposalTakeOver
+        onTakeOver={onTakeOver}
+        state={proposal.takeOver}
+        takingOver={takingOver}
+      />
       {actions.reject ? (
         <>
           {scheduleDate !== null && (

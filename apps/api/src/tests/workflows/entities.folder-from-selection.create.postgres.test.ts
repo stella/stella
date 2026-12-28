@@ -56,7 +56,7 @@ testPostgresWriteWorkflow(
           versions: before.versions,
           eventCount: 0,
           events: new Set(),
-          repairs: [],
+          repairs: new Set(),
         },
         refused: input([...selected, sibling.id]),
         refusal: { code: 409, response: { message: "Entity is read-only" } },
@@ -101,7 +101,10 @@ testPostgresWriteWorkflow(
               changes: { parentId: { old: null, new: id } },
             })),
           ]),
-          repairs: [{ kind: SEARCH_PROJECTION_KIND.entity, sourceId: id }],
+          repairs: new Set([
+            { kind: SEARCH_PROJECTION_KIND.entity, sourceId: id },
+            { kind: SEARCH_PROJECTION_KIND.workspace, sourceId: workspaceId },
+          ]),
         }),
       });
     });

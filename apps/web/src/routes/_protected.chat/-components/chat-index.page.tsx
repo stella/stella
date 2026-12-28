@@ -8,7 +8,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { CHAT_SEND_INTENT } from "@stll/api-contract/chat-send-intent";
@@ -45,6 +44,7 @@ import {
 import { ChatInputSurface } from "@/components/chat-input-surface";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
+import { useChatSendGate } from "@/components/chat/chat-send-gate";
 import {
   ChatThreadDecisionLabel,
   drawableChatThreadDecision,
@@ -53,11 +53,11 @@ import {
 import { ChatThreadOriginPrefix } from "@/components/chat/chat-thread-origin-prefix";
 import { McpReconnectNotice } from "@/components/chat/mcp-reconnect-notice";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
-import { useAIKeyGate } from "@/components/require-ai-key";
 import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { useChatDraftMeta } from "@/features/chat/hooks/use-chat-draft-meta";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
 import { buildChatRequestMessage } from "@/features/chat/lib/build-chat-request-message";
@@ -67,7 +67,6 @@ import {
   startNewThreadCommandHandoff,
 } from "@/features/chat/lib/start-new-thread-command-handoff";
 import {
-  groupedChatThreadsOptions,
   invalidateGroupedChatThreads,
   listChatHistoryItems,
   mergeGroupedChatThreadPages,
@@ -193,7 +192,6 @@ const MatterColleagues = ({
 export function ChatIndexPage() {
   const t = useTranslations();
   const { focusThread } = useChatEditorManager();
-  const { availability, ensureAIAvailable } = useAIKeyGate();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const userContext = useChatUserContext();
@@ -247,13 +245,13 @@ export function ChatIndexPage() {
   );
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
-  const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
   const [contextMatterIds, setContextMatterIds] = useState<string[]>([]);
-  const getContextMatterIds = useLatestCallback(() => contextMatterIds);
-  const { draftMeta: chatDraftMeta, draftMetaQueryKey } = useChatDraftMeta({
+  const { draftMetaView, draftMetaQueryKey, holdDraftMeta } = useChatDraftMeta({
     activeOrganizationId,
     threadRef,
   });
+  const chatDraftMeta =
+    draftMetaView.type === "items" ? draftMetaView.items : undefined;
 
   // The draft's model and where its turns run. A choice is stored on the
   // draft's row, the first send carries it, and the route-handoff send below
@@ -262,19 +260,20 @@ export function ChatIndexPage() {
   const composerModels = useChatComposerModels({
     activeOrganizationId,
     threadRef,
-    stored: chatDraftMeta,
+    stored: draftMetaView,
     queryKey: draftMetaQueryKey,
-    opensNewChats: true,
+    holdRead: holdDraftMeta,
   });
-  const { getRunTarget } = composerModels;
+  const sendGate = useChatSendGate(composerModels);
   // The capability set `ChatThreadPage` passes, so the runtime the first
-  // send registers is the one the thread page reattaches to.
-  const chatThreadContext = {
+  // send registers is the one the thread page reattaches to. It answers for
+  // this render's draft: a send goes on with it after a `/new` rotated the
+  // page to another.
+  const handoffContext = {
     allowMissingThread: true,
     getUserContext,
-    getContextMatterIds,
-    getSendMode,
-    getRunTarget,
+    getContextMatterIds: () => contextMatterIds,
+    getSendMode: () => getChatSendMode(threadRef),
   };
 
   // Mirror the per-thread seeding from ChatThreadPage: if the user
@@ -479,18 +478,17 @@ export function ChatIndexPage() {
       if (newThreadMessage === undefined) {
         return CHAT_SEND_SENT;
       }
-      if (!(await ensureAIAvailable())) {
-        return CHAT_SEND_KEPT;
-      }
-      if (Result.isError(await composerModels.awaitPendingSelection())) {
+      const newThreadTarget = await sendGate.ensureAvailable();
+      if (newThreadTarget === null) {
         return CHAT_SEND_KEPT;
       }
       const handoff = await startNewThreadCommandHandoff({
         activeOrganizationId,
-        context: chatThreadContext,
+        context: handoffContext,
         files: draft.files,
         html: newThreadMessage,
         queryClient,
+        runTarget: newThreadTarget,
         threadRef,
       });
       if (handoff.isErr()) {
@@ -507,18 +505,14 @@ export function ChatIndexPage() {
       );
       return CHAT_SEND_SENT;
     }
-    if (!(await ensureAIAvailable())) {
-      return CHAT_SEND_KEPT;
-    }
-    // A model just picked in the (+) menu may still be
-    // mid-PATCH: wait for it to settle so the route-handoff
-    // send below can never race onto the thread's previous
-    // model, which is worst here since a brand-new draft
-    // thread has no persisted model until this PATCH lands. On
-    // failure the hook has already toasted; abort instead of
-    // sending with a model that may not match what the server
-    // has persisted.
-    if (Result.isError(await composerModels.awaitPendingSelection())) {
+    // A model just picked in the (+) menu may still be mid-PATCH: the gate
+    // waits for it to settle, so the route-handoff send below can never race
+    // onto the thread's previous model, which is worst here since a brand-new
+    // draft thread has no persisted model until this PATCH lands. On failure
+    // the hook has already toasted; abort instead of sending with a model
+    // that may not match what the server has persisted.
+    const runTarget = await sendGate.ensureAvailable();
+    if (runTarget === null) {
       return CHAT_SEND_KEPT;
     }
     // Build the request payload and fetch the pure thread data
@@ -545,8 +539,9 @@ export function ChatIndexPage() {
       buildChatRequestMessage(draft),
       readHandoffThread({
         activeOrganizationId,
-        context: chatThreadContext,
+        context: handoffContext,
         queryClient,
+        runTarget,
         threadRef,
       }),
     ]);
@@ -556,7 +551,7 @@ export function ChatIndexPage() {
     }
     const chat = acquireChatRuntime({
       activeOrganizationId,
-      context: chatThreadContext,
+      context: { ...handoffContext, getRunTarget: () => runTarget },
       data: threadData,
       key: threadRef,
       queryClient,
@@ -568,6 +563,7 @@ export function ChatIndexPage() {
     // the composer restores the draft instead of
     // navigating to an empty thread.
     const started = await chat.startRouteHandoffMessage(message.value, {
+      body: { runTarget },
       timingSurface: "chat-thread",
     });
     if (started.isErr()) {
@@ -612,7 +608,7 @@ export function ChatIndexPage() {
           />
           <McpReconnectNotice editor={controller.editor} />
           <ChatInputSurface
-            sendDisabled={availability !== "available"}
+            sendGate={sendGate}
             anonymized={anonymized}
             autoFocus
             context={{ activeOrganizationId, threadRef }}
@@ -621,7 +617,10 @@ export function ChatIndexPage() {
             variant="large"
             mcpOrganizationId={activeOrganizationId}
             models={composerModels.models}
-            reservedCommands={{ hasPersistedThread: false }}
+            reservedCommands={{
+              hasSentMessages: false,
+              hasSentOrQueuedMessages: false,
+            }}
             skillChat={{
               contextMatterIds,
               document: null,
@@ -642,7 +641,7 @@ export function ChatIndexPage() {
                   guideAnchorsEnabled
                   leadingContext={matterPicker}
                   models={composerModels.models}
-                  status="pending"
+                  status={draftMetaView.type === "error" ? "failed" : "pending"}
                   threadRef={threadRef}
                 />
               ) : (

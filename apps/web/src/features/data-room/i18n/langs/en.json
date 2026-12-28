@@ -1,0 +1,14 @@
+{
+  "dataRoomImport": {
+    "archiveLimit": "ZIP limit: {size} MB before and after extraction, {entries} entries. Extract the archive and select the folder instead.",
+    "description": "Choose a ZIP archive or folder. Files keep their folder structure. An optional index checks the file paths before upload.",
+    "failed": "Couldn’t read this selection. Choose another file or folder.",
+    "index": "Check index (CSV, XLSX)",
+    "indexLimit": "Use an index up to {size} MB with at most 10,000 data rows.",
+    "matches": "Index rows matched to a single file: {matched} / {total}",
+    "repeated": "Repeated references to the same file",
+    "title": "Import data room",
+    "unlisted": "Files missing from the index",
+    "unmatched": "Unmatched or ambiguous index rows"
+  }
+}

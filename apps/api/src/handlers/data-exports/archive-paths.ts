@@ -144,6 +144,9 @@ export const sanitizeArchiveSegment = (name: string): string => {
  */
 export class ArchivePathAllocator {
   readonly #taken = new Set<string>();
+  // Taken paths never become free. Only the exact spelling guarantees the
+  // same suffix placement (folding can change the extension's byte length).
+  readonly #nextSuffix = new Map<string, number>();
 
   /** Reserve a fixed path (manifest, metadata) that must not be renamed. */
   reserve(path: string): string {
@@ -177,14 +180,17 @@ export class ArchivePathAllocator {
     }
     const prefix = parent.length > 0 ? `${parent}/` : "";
     const first = `${prefix}${segment}`;
-    if (!this.#taken.has(archivePathKey(first))) {
-      this.#taken.add(archivePathKey(first));
+    const firstKey = archivePathKey(first);
+    if (!this.#taken.has(firstKey)) {
+      this.#taken.add(firstKey);
       return first;
     }
-    for (let n = 2; ; n++) {
+    for (let n = this.#nextSuffix.get(first) ?? 2; ; n++) {
       const candidate = `${prefix}${withSegmentSuffix(segment, ` (${n})`)}`;
-      if (!this.#taken.has(archivePathKey(candidate))) {
-        this.#taken.add(archivePathKey(candidate));
+      const key = archivePathKey(candidate);
+      if (!this.#taken.has(key)) {
+        this.#taken.add(key);
+        this.#nextSuffix.set(first, n + 1);
         return candidate;
       }
     }

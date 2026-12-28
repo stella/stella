@@ -60,7 +60,6 @@
     "chronology": {
       "claims": "{count, plural, one {# affermazione si basa su questo fatto} many {# affermazioni si basano su questo fatto} other {# affermazioni si basano su questo fatto}}",
       "empty": "Questo elenco non contiene ancora fatti.",
-      "moreClaims": "{count, plural, one {# altra affermazione} many {# altre affermazioni} other {# altre affermazioni}}",
       "undated": "Senza data"
     },
     "claimDetail": {
@@ -169,8 +168,7 @@
     "extraction": {
       "busy": "Termina prima l’estrazione in corso e la relativa revisione.",
       "confirmStart": "{units, plural, one {Avvia, # unità} many {Avvia, # unità} other {Avvia, # unità}}",
-      "dialogDescription": "Accetti o rifiuti ogni fatto prima che entri a far parte della documentazione.",
-      "dialogTitle": "Estrai i fatti dai documenti",
+      "dialogDescription": "Ogni fatto va accettato o rifiutato prima che entri nell’elenco.",
       "documentsChosen": "{count, plural, one {# scelto, fino a {max}} many {# scelti, fino a {max}} other {# scelti, fino a {max}}}",
       "documentsLabel": "Documenti da leggere",
       "errors": {
@@ -184,7 +182,6 @@
         "sourceUnavailable": "Un documento è cambiato o è stato rimosso dopo l’avvio dell’estrazione. Scegli di nuovo i documenti.",
         "unsupportedFormat": "Solo i file DOCX, i PDF e i file con una versione PDF possono essere letti per estrarre i fatti."
       },
-      "extractFromDocuments": "Estrai dai documenti",
       "failedTitle": "Estrazione dei fatti non riuscita",
       "instructionLabel": "Cosa cercare (facoltativo)",
       "instructionPlaceholder": "Ad esempio: pagamenti tra le parti e quando sono stati effettuati",
@@ -197,7 +194,7 @@
       "selectDocument": "Seleziona almeno un documento.",
       "startFailed": "Impossibile avviare l’estrazione dei fatti",
       "starting": "Avvio dell’estrazione dei fatti…",
-      "submit": "{count, plural, =0 {Estrai fatti} one {Estrai fatti da # documento} many {Estrai fatti da # documenti} other {Estrai fatti da # documenti}}"
+      "submit": "{count, plural, =0 {Trova fatti} one {Trova fatti in # documento} many {Trova fatti in # di documenti} other {Trova fatti in # documenti}}"
     },
     "factTier": {
       "testimony": {
@@ -425,7 +422,6 @@
       "unreadParts": "{count, plural, one {# parte del documento non è stata letta, quindi le sue affermazioni non sono state controllate.} many {# parti del documento non sono state lette, quindi le loro affermazioni non sono state controllate.} other {# parti del documento non sono state lette, quindi le loro affermazioni non sono state controllate.}}"
     },
     "save": {
-      "failed": "Non salvato",
       "failedTitle": "La modifica non è stata salvata"
     },
     "scope": {
@@ -643,6 +639,19 @@
         "file": "Indirizzo del file",
         "page": "Scaricato da"
       },
+      "citations": {
+        "failed": "Al momento non è stato possibile verificare alcune citazioni.",
+        "itemStates": {
+          "ambiguous": "Norma non chiara",
+          "notChecked": "Non verificata",
+          "unresolved": "Non trovata nella raccolta"
+        },
+        "loadMoreFailed": "Impossibile caricare altre citazioni.",
+        "loadingMore": "Caricamento di altre citazioni…",
+        "maximumReached": "Questo elenco potrebbe essere incompleto: il documento contiene più testo o più citazioni di quanto stella possa verificare.",
+        "noneFound": "Nessuna citazione giuridica trovata in questo documento.",
+        "notIndexed": "Le citazioni di questo documento non sono ancora state verificate."
+      },
       "documentProperties": {
         "empty": "Questo file non registra proprietà proprie",
         "heading": "Proprietà del file",
@@ -674,16 +683,26 @@
         "saveFailed": "Non è stato possibile salvare questa proprietà.",
         "tooLarge": "Il file è troppo grande per leggerne le proprietà",
         "unreadable": "Non è stato possibile leggere le proprietà del file",
-        "unsupportedFormat": "Questo tipo di file non contiene proprietà del documento"
+        "unsupportedFormat": "Questo tipo di file non contiene proprietà del documento",
+        "unusual": {
+          "comment": "Il file contiene un commento: «{comment}»",
+          "heading": "Da controllare",
+          "hiddenTextOnPage": "La pagina {page} contiene testo che non si vede",
+          "hiddenTextOnPages": "{count, plural, one {# pagina contiene testo che non si vede} many {# pagine contengono testo che non si vede} other {# pagine contengono testo che non si vede}}",
+          "otherTitle": "Il file si definisce «{title}»",
+          "savedBeforeCreated": "Secondo il file, è stato salvato prima di essere creato",
+          "savedInFuture": "Secondo il file, è stato salvato nel futuro"
+        }
       },
+      "foldNotChecked": "Controllo non riuscito",
+      "foldNotCheckedYet": "Non ancora controllato",
+      "foldNotRead": "Non leggibile",
       "lastUpdatedBy": "Ultimo aggiornamento di",
       "matterColumnsHeading": "Informazioni sulla pratica",
-      "noMatterColumns": "Nessuna informazione registrata su questo documento",
       "similarDocuments": {
         "heading": "Documenti simili",
         "similarity": "{percent} simile"
       },
-      "stellaHeading": "Archiviato in stella",
       "versionCurrent": "v{version} (corrente)"
     },
     "moveToMain": "Sposta nella vista principale",
@@ -694,17 +713,16 @@
     "resizePane": "Ridimensiona il riquadro",
     "review": {
       "acceptChange": "Accetta modifica",
-      "acceptFinding": "Accetta rilievo",
+      "acceptEffect": "Accettando si aggiunge al documento una revisione.",
+      "acceptFinding": "Da modificare",
+      "acceptedInDraft": "Accettato in una bozza, non ancora completata",
+      "acceptedInOthersDraft": "Accettato nella bozza di un’altra persona, non ancora completata",
       "addNote": "Aggiungi commento per la controparte",
       "addNotePlaceholder": "Ciò che la controparte deve vedere",
       "addNoteSubmit": "Aggiungi commento",
-      "addReference": "Aggiungi {name} come documento di riferimento",
-      "allDecided": "Ogni rilievo qui è stato deciso.",
-      "basisCombined": "{count, plural, one {Revisione rispetto a {name} e confronto con # documento di riferimento} many {Revisione rispetto a {name} e confronto con # documenti di riferimento} other {Revisione rispetto a {name} e confronto con # documenti di riferimento}}",
-      "basisDivider": "e / o",
-      "basisPlaybook": "Revisione rispetto a {name}",
-      "basisReferences": "{count, plural, one {Confronto con # documento di riferimento} many {Confronto con # documenti di riferimento} other {Confronto con # documenti di riferimento}}",
-      "basisToggle": "Che cosa è stato confrontato",
+      "answered": {
+        "issue": "Da modificare"
+      },
       "changeBasis": "Cambia base di revisione",
       "chatDraft": {
         "finding": "Rilievo:",
@@ -713,17 +731,16 @@
         "question": "Come riscriveresti il documento su questo punto?",
         "rationale": "Motivazione:"
       },
-      "checks": "Verifiche:",
       "commentFailed": "Non è stato possibile aggiungere il commento",
       "completePositionIssues": "Inserisci una questione per ogni posizione selezionata.",
-      "decidedCount": "{count, number} decise",
+      "continueDraft": "Continua a modificare",
       "decision": "Decisione",
       "decisionFailed": "Non è stato possibile registrare la tua decisione",
       "decisions": {
         "accepted": "Accettato",
         "dismissed": "Respinto"
       },
-      "dismissFinding": "Ignora rilievo",
+      "dismissFinding": "Va bene così",
       "documentChanged": "Questo documento è cambiato dopo questa revisione.",
       "documentCutNotice": "<strong>{documentName} non è stato letto per intero.</strong> È troppo lungo per questo modello, quindi circa il {percent} del testo è stato escluso. Una posizione senza risposta viene segnalata per la revisione, perché la risposta potrebbe trovarsi nella parte esclusa.",
       "documentTooLarge": "Questo documento è troppo lungo perché questo modello ne legga una parte sufficiente. Prova un modello con una finestra di contesto più ampia.",
@@ -742,11 +759,7 @@
         "xlsx": "Excel (.xlsx)"
       },
       "failed": "Revisione del documento non riuscita",
-      "filterCoverage": "Copertura",
-      "filterDeviations": "Scostamenti",
       "fixesWithheldNotice": "Per questa revisione non sono state create modifiche proposte perché ha usato un documento di riferimento di una pratica non disponibile alla persona che l’ha eseguita. I rilievi non sono interessati.",
-      "flag": "Segnala",
-      "flaggedPositions": "{total, plural, one {{flagged, number} posizione segnalata su #} many {{flagged, number} posizioni segnalate su #} other {{flagged, number} posizioni segnalate su #}}",
       "fromChat": "Dalla chat",
       "fromThisMatter": "Da questa pratica",
       "history": {
@@ -774,9 +787,7 @@
         "unanchored": "Non collegato a una clausola"
       },
       "noEditor": "Apri il documento per accettare le modifiche",
-      "noMaterialDifferences": "Nessuna differenza sostanziale rilevata",
       "noPassage": "Nessun passaggio",
-      "noPlaybooksMatch": "Nessun playbook corrispondente.",
       "notCompared": "Non confrontata",
       "notComparedCount": "Non confrontate: {count, number}",
       "noteAdded": "Commento aggiunto per la controparte",
@@ -787,53 +798,41 @@
       "noteNotAdded": "Commento non aggiunto",
       "openPlaybooks": "Apri i playbook",
       "pane": {
-        "document": "Riquadro: rilievi accanto al documento",
-        "margin": "Margine: rilievi accanto alle loro clausole",
-        "review": "Principale: rilievi nel riquadro largo"
+        "document": "Mostra nel pannello laterale",
+        "margin": "Mostra accanto alle clausole",
+        "review": "Mostra nel riquadro largo"
       },
       "passageUnavailable": "Testo di riferimento non disponibile",
-      "passagesCount": "{count, plural, one {# passaggio} many {# passaggi} other {# passaggi}}",
       "passagesToggle": "Passaggi",
       "pendingCount": "{count, plural, one {# in sospeso} many {# in sospeso} other {# in sospeso}}",
       "perspective": {
-        "neutral": "Non specificato",
         "other": "Altro…",
         "otherPlaceholder": "Il ruolo come lo indica il documento",
         "title": "Assistiamo"
       },
       "playbookDeleted": "Questo playbook non esiste più; la revisione è conservata come documentazione.",
       "playbookOutdated": "Esiste una versione approvata più recente di questo playbook.",
-      "playbookSection": "Playbook",
       "presence": {
         "absent": "No",
         "present": "Sì"
       },
       "progressPositions": "{total, plural, one {{completed, number} posizione su #} many {{completed, number} posizioni su #} other {{completed, number} posizioni su #}}",
       "proposedChange": "Modifica proposta",
-      "proposing": "Proposta di posizioni… {count, number}",
       "readOnlyRun": "Decise in questa esecuzione",
       "recommendation": "Raccomandazione:",
       "referenceDocument": "Documento di riferimento",
-      "referenceLimitReached": "Limite di riferimenti raggiunto",
-      "referencePlaceholder": "Cerca documenti di riferimento",
-      "referencesCount": "{count, number}/{max, number}",
       "referencesDisagree": "I riferimenti divergono",
-      "referencesSection": "Documenti di riferimento",
       "removeReference": "Rimuovi il riferimento {name}",
       "reopen": "Riapri",
       "results": "Risultati della revisione",
-      "reviewAgain": "Esegui un’altra revisione",
-      "reviewPositionsFirst": "Esamina prima le posizioni",
+      "reviewAgain": "Verifica di nuovo",
       "reviewing": "Revisione in corso…",
       "reviewingHint": "Per i documenti di grandi dimensioni può richiedere un paio di minuti.",
-      "run": "Avvia la revisione",
       "saveAsPlaybook": "Salva come playbook",
       "saveAsPlaybookFailed": "Impossibile salvare questa revisione come playbook",
       "savedAsPlaybook": "Salvata come playbook",
       "searchPlaybooks": "Cerca playbook",
       "selectPositionFirst": "Seleziona almeno una posizione.",
-      "selectReviewBasis": "Scegli un playbook o aggiungi un documento di riferimento.",
-      "selectReviewPositionOrReference": "Scegli un playbook con posizioni attive o aggiungi un documento di riferimento.",
       "showInDocument": "Mostra nel documento",
       "sizeConfirmStart": "Avvia la revisione",
       "sizeConfirmTitle": "Revisione di grandi dimensioni",
@@ -842,8 +841,50 @@
         "lowerWeight": "Minore rilievo commerciale",
         "structural": "Differenza strutturale"
       },
-      "standardColumn": "Standard",
+      "standardColumn": "Il tuo playbook richiede",
       "standardColumnFrom": "Standard ({name})",
+      "start": {
+        "accepted": "Accettati da te così come sono",
+        "acceptedAll": "{count, plural, one {Hai accettato l’unica differenza} many {Hai accettato tutte le # di differenze} other {Hai accettato tutte le # differenze}}",
+        "addDocument": "Confronta con un documento…",
+        "allPoints": "Tutti i punti",
+        "answered": "Risposte: {answered, number} su {flagged, number}",
+        "check": "Verifica il documento",
+        "checking": "{count, plural, one {Verifica di # punto} many {Verifica di # punti} other {Verifica di # punti}}",
+        "chooseTitle": "Rispetto a cosa va verificato questo documento?",
+        "compareTitle": "{count, plural, one {# documento da confrontare} many {# di documenti da confrontare} other {# documenti da confrontare}}",
+        "differ": "{total, plural, one {Il punto differisce} many {{count, plural, one {# punto su {total, number} differisce} many {# di punti su {total, number} differiscono} other {# punti su {total, number} differiscono}}} other {{count, plural, one {# punto su {total, number} differisce} many {# di punti su {total, number} differiscono} other {# punti su {total, number} differiscono}}}}",
+        "documentsLabel": "Documenti da confrontare",
+        "documentsOnly": "Solo i documenti",
+        "first": "Vai al primo punto",
+        "firstPoint": "Questo è il primo punto",
+        "found": "{count, plural, one {# punto finora} many {# di punti finora} other {# punti finora}}",
+        "lastPoint": "Questo è l’ultimo punto",
+        "leaveOut": "Escludi",
+        "marked": "{count, plural, one {Hai segnato # punto da modificare} many {Hai segnato # di punti da modificare} other {Hai segnato # punti da modificare}}",
+        "match": "{count, plural, one {# punto è conforme} many {# di punti sono conformi} other {# punti sono conformi}}",
+        "neitherSide": "nessuna delle parti",
+        "neitherSideOption": "Nessuna delle parti",
+        "next": "Vai al punto successivo",
+        "notChecked": "{total, plural, one {Non è stato possibile verificare il punto} many {Punti che non è stato possibile verificare: {count, number} su {total, number}} other {Punti che non è stato possibile verificare: {count, number} su {total, number}}}",
+        "otherPoints": "Altri punti",
+        "partiesFailed": "Impossibile leggere le parti dal documento.",
+        "place": "{at, number} di {total, number}",
+        "playbookHint": "I punti che vuoi sempre trovare in un contratto",
+        "points": "{count, plural, one {# punto} many {# di punti} other {# punti}}",
+        "pointsFirst": "Mostra prima i punti",
+        "pointsLabel": "Cosa richiede il tuo playbook",
+        "progress": "Punti verificati: {completed, number} su {total, number}",
+        "putBack": "Ripristina",
+        "reading": "Lettura dei tuoi documenti",
+        "side": "Parte assistita: {side}",
+        "standardLabel": "Verifica rispetto a",
+        "trustedDocument": "Un documento di cui ti fidi",
+        "trustedDocumentHint": "Per esempio un contratto che hai già firmato",
+        "unjudged": "stella non è riuscita a verificare questi punti",
+        "waiting": "Non ancora verificato",
+        "yourClient": "{role}, il tuo cliente"
+      },
       "suggestionSkipped": "Non corrisponde più al documento",
       "suggestionStaged": "Inserita nel documento come revisione",
       "summary": {
@@ -858,10 +899,14 @@
         "runAnotherReview": "Per ottenere collegamenti e modifiche proposte, usa <action>{label}</action>."
       },
       "targetAsReference": "Il documento in revisione non può essere riferimento di sé stesso.",
-      "targetColumn": "Questo documento",
+      "targetColumn": "Il documento dice",
       "targetDocument": "Documento da esaminare",
       "title": "Esamina il documento",
-      "topicsTitle": "Che cosa deve coprire questa revisione?",
+      "weight": {
+        "serious": "Grave",
+        "smaller": "Minore",
+        "unflagged": "Non segnalato"
+      },
       "why": "Perché",
       "whyItMatters": "Perché è rilevante:"
     },

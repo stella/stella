@@ -8,6 +8,7 @@ import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents";
 
 import {
@@ -49,6 +50,7 @@ import type {
 } from "@/components/chat/chat-ui-tools";
 import { MCP_CHAT_TOOL_GRANT_POLICIES } from "@/lib/api-contract";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
+import { toSafeId } from "@/lib/safe-id";
 
 describe("playbook save consumption", () => {
   test("a reverse completion refreshes caches without following the older call", () => {
@@ -542,7 +544,7 @@ describe("isApprovalPart", () => {
 
   test("treats DOCX comment mutation tools as approval parts", () => {
     const part = {
-      approval: { id: "approval-1", needsApproval: true },
+      approval: { id: engineApprovalId("tool-call-1"), needsApproval: true },
       arguments: JSON.stringify({ blockId: "b-1", text: "Note" }),
       id: "tool-call-1",
       input: { blockId: "b-1", text: "Note" },
@@ -556,7 +558,7 @@ describe("isApprovalPart", () => {
 
   test("treats external MCP tools as approval parts", () => {
     const part = {
-      approval: { id: "approval-1", needsApproval: true },
+      approval: { id: engineApprovalId("tool-call-1"), needsApproval: true },
       arguments: JSON.stringify({ query: "civil code" }),
       id: "tool-call-1",
       input: { query: "civil code" },
@@ -570,7 +572,7 @@ describe("isApprovalPart", () => {
 
   test("extracts approval tool names from external MCP approval requests", () => {
     const part = {
-      approval: { id: "approval-1", needsApproval: true },
+      approval: { id: engineApprovalId("tool-call-1"), needsApproval: true },
       arguments: JSON.stringify({ query: "protección de datos" }),
       id: "tool-call-1",
       input: { query: "protección de datos" },
@@ -589,7 +591,7 @@ describe("isApprovalPart", () => {
 
   test("does not treat legacy dynamic tool parts as approval parts", () => {
     const part = {
-      approval: { id: "approval-1" },
+      approval: { id: engineApprovalId("tool-call-1") },
       input: { ico: "99000008" },
       providerExecuted: false,
       state: "approval-requested",
@@ -692,7 +694,7 @@ describe("hasApprovalResponseAwaitingModelStep", () => {
               {
                 approval: {
                   approved: true,
-                  id: "approval-1",
+                  id: engineApprovalId("tool-call-1"),
                   needsApproval: true,
                 },
                 arguments: JSON.stringify({ query: "protección de datos" }),
@@ -1286,7 +1288,9 @@ describe("sanitizeRunningToolCalls", () => {
         },
       },
     } as const satisfies PersistedChatMessage;
-    expect(sanitizeRunningToolCalls([waiting])).toEqual([waiting]);
+    expect(
+      sanitizeRunningToolCalls({ activeTurnId: null, messages: [waiting] }),
+    ).toEqual([waiting]);
     expect(isChatTurnInFlight({ status: "ready", messages: [waiting] })).toBe(
       false,
     );
@@ -1294,10 +1298,38 @@ describe("sanitizeRunningToolCalls", () => {
       isChatTurnInFlight({ status: "streaming", messages: [waiting] }),
     ).toBe(true);
     expect(
-      sanitizeRunningToolCalls([message]).at(0)?.parts.at(0),
+      sanitizeRunningToolCalls({ activeTurnId: null, messages: [message] })
+        .at(0)
+        ?.parts.at(0),
     ).toMatchObject({
       state: "error",
     });
+  });
+
+  test("the active turn's answer keeps the call its log goes on to finish, and an earlier answer does not", () => {
+    const call = {
+      ...runningToolPart,
+      metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" },
+    } as const satisfies ChatPart;
+    const earlier = {
+      id: "earlier",
+      parts: [call],
+      role: "assistant",
+    } as const satisfies PersistedChatMessage;
+    const newest = {
+      ...earlier,
+      id: "newest",
+    } as const satisfies PersistedChatMessage;
+    const loaded = sanitizeRunningToolCalls({
+      activeTurnId: toSafeId<"chatTurn">("turn"),
+      messages: [earlier, newest],
+    });
+    expect(loaded.at(0)?.parts.at(0)).toMatchObject({ state: "error" });
+    expect(loaded.at(1)).toBe(newest);
+    // A page that cannot follow the turn is not left generating.
+    expect(isChatTurnInFlight({ status: "ready", messages: loaded })).toBe(
+      false,
+    );
   });
 
   test("rewrites a dead running tool call in the last assistant message to the terminal error state", () => {
@@ -1305,7 +1337,10 @@ describe("sanitizeRunningToolCalls", () => {
       { id: "message-1", parts: [runningToolPart], role: "assistant" },
     ];
 
-    const sanitized = sanitizeRunningToolCalls(messages);
+    const sanitized = sanitizeRunningToolCalls({
+      activeTurnId: null,
+      messages,
+    });
     const part = sanitized[0]?.parts[0];
     if (part?.type !== "tool-call") {
       throw new Error("Expected a tool-call part");
@@ -1328,7 +1363,10 @@ describe("sanitizeRunningToolCalls", () => {
       },
     ];
 
-    const sanitized = sanitizeRunningToolCalls(messages);
+    const sanitized = sanitizeRunningToolCalls({
+      activeTurnId: null,
+      messages,
+    });
     const part = sanitized[0]?.parts[0];
     if (part?.type !== "tool-call") {
       throw new Error("Expected a tool-call part");
@@ -1358,7 +1396,9 @@ describe("sanitizeRunningToolCalls", () => {
     ];
 
     // Long-lived by design: the message keeps its reference (no change).
-    expect(sanitizeRunningToolCalls(messages)[0]).toBe(messages[0]);
+    expect(sanitizeRunningToolCalls({ activeTurnId: null, messages })[0]).toBe(
+      messages[0],
+    );
   });
 
   test("leaves a resumable create-document draft untouched", () => {
@@ -1385,7 +1425,9 @@ describe("sanitizeRunningToolCalls", () => {
       },
     ];
 
-    expect(sanitizeRunningToolCalls(messages)[0]).toBe(messages[0]);
+    expect(sanitizeRunningToolCalls({ activeTurnId: null, messages })[0]).toBe(
+      messages[0],
+    );
     expect(isChatTurnInFlight({ status: "ready", messages })).toBe(true);
   });
 
@@ -1395,7 +1437,10 @@ describe("sanitizeRunningToolCalls", () => {
         id: "message-1",
         parts: [
           {
-            approval: { id: "approval-1", needsApproval: true },
+            approval: {
+              id: engineApprovalId("tool-call-1"),
+              needsApproval: true,
+            },
             arguments: JSON.stringify({ query: "civil code" }),
             id: "tool-call-1",
             input: { query: "civil code" },
@@ -1408,7 +1453,9 @@ describe("sanitizeRunningToolCalls", () => {
       },
     ];
 
-    expect(sanitizeRunningToolCalls(messages)[0]).toBe(messages[0]);
+    expect(sanitizeRunningToolCalls({ activeTurnId: null, messages })[0]).toBe(
+      messages[0],
+    );
   });
 
   test.each(["", "   \n\t"])(
@@ -1431,11 +1478,12 @@ describe("sanitizeRunningToolCalls", () => {
         },
       ];
 
-      const part = sanitizeRunningToolCalls(messages)[0]?.parts[0];
+      const part = sanitizeRunningToolCalls({ activeTurnId: null, messages })[0]
+        ?.parts[0];
       expect(part).toMatchObject({ state: "error", type: "tool-call" });
       expect(
         hasRunningToolCallInLatestAssistantMessage({
-          messages: sanitizeRunningToolCalls(messages),
+          messages: sanitizeRunningToolCalls({ activeTurnId: null, messages }),
         }),
       ).toBe(false);
     },
@@ -1460,11 +1508,15 @@ describe("sanitizeRunningToolCalls", () => {
       },
     ];
 
-    expect(sanitizeRunningToolCalls(messages)[0]).toBe(messages[0]);
+    expect(sanitizeRunningToolCalls({ activeTurnId: null, messages })[0]).toBe(
+      messages[0],
+    );
   });
 
   test("is a no-op for an empty thread or a user-last transcript", () => {
-    expect(sanitizeRunningToolCalls([])).toEqual([]);
+    expect(
+      sanitizeRunningToolCalls({ activeTurnId: null, messages: [] }),
+    ).toEqual([]);
 
     const messages: PersistedChatMessage[] = [
       {
@@ -1479,7 +1531,10 @@ describe("sanitizeRunningToolCalls", () => {
       },
     ];
 
-    const sanitized = sanitizeRunningToolCalls(messages);
+    const sanitized = sanitizeRunningToolCalls({
+      activeTurnId: null,
+      messages,
+    });
     // Nothing running anywhere: every message keeps its reference.
     expect(sanitized[0]).toBe(messages[0]);
     expect(sanitized[1]).toBe(messages[1]);
@@ -1574,7 +1629,7 @@ describe("getCurrentApprovalPendingMessageId", () => {
     id: "assistant-1",
     parts: [
       {
-        approval: { id: "approval-1", needsApproval: true },
+        approval: { id: engineApprovalId("tool-call-1"), needsApproval: true },
         arguments: JSON.stringify({ query: "civil code" }),
         id: "tool-call-1",
         input: { query: "civil code" },

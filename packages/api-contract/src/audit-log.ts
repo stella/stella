@@ -198,6 +198,21 @@ export type AuditResource =
       available: false;
     };
 
+/** What happened to a list item, as its audit records name it. */
+export const LEGAL_LIST_ITEM_OPERATION = {
+  commentAdded: "comment_added",
+  factDetailsSet: "fact_details_set",
+  itemUpdated: "list_item_updated",
+  occurredOnSet: "occurred_on_set",
+  reviewRecorded: "review_recorded",
+  sampleFactCreated: "sample_case_fact_created",
+  sourceAdded: "source_added",
+  sourceVerificationChanged: "source_verification_changed",
+} as const;
+
+export type LegalListItemOperation =
+  (typeof LEGAL_LIST_ITEM_OPERATION)[keyof typeof LEGAL_LIST_ITEM_OPERATION];
+
 export const AUDIT_CHANGES_STATUS = {
   visible: "visible",
   featureUnavailable: "feature_unavailable",

@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { InfoIcon } from "@stll/ui/icons";
+import { InfoIcon, SearchIcon } from "@stll/ui/icons";
 import { PropertyIcon } from "@stll/workspace-ui/property-icon";
 
 import { entityPickerColumns } from "@/components/workspaces/table/entity-find.logic";
@@ -74,6 +74,7 @@ export const ViewToolbarSearch = ({
         }),
       )}
       find={find}
+      glyph={<SearchIcon className="size-3.5" />}
       paneRef={paneRef}
       selection={selection}
     />

@@ -35,10 +35,18 @@ import { sanitizeHref } from "./sanitize-href";
 export type SourceLinkPolicy = {
   /** Hosts of this document's own publisher; empty allows no absolute link. */
   readonly publisherHosts: readonly string[];
+  /**
+   * Where the publisher shows this document itself, for the places its text
+   * here lacks words; null where the reader holds no address.
+   */
+  readonly officialUrl: string | null;
 };
 
 /** What a reader that names no publisher gets: link text, no links. */
-const NO_PUBLISHER: SourceLinkPolicy = { publisherHosts: [] };
+const NO_PUBLISHER: SourceLinkPolicy = {
+  publisherHosts: [],
+  officialUrl: null,
+};
 
 const SourceLinkPolicyContext = createContext<SourceLinkPolicy>(NO_PUBLISHER);
 
@@ -55,18 +63,21 @@ const hostOf = (url: string | null | undefined): string | null => {
  * The policy for a document published at these URLs. Every one the reader
  * holds is passed: a publisher serves its catalogue and its permalinks from
  * different hosts often enough that reading only one blocks its own links.
+ * The first of them is where a reader is sent for the official text.
  */
 export const sourceLinkPolicyOf = (
   urls: readonly (string | null | undefined)[],
 ): SourceLinkPolicy => {
   const hosts = new Set<string>();
+  let officialUrl: string | null = null;
   for (const url of urls) {
     const host = hostOf(url);
     if (host !== null) {
       hosts.add(host);
+      officialUrl ??= sanitizeHref(url) ?? null;
     }
   }
-  return { publisherHosts: [...hosts].toSorted() };
+  return { publisherHosts: [...hosts].toSorted(), officialUrl };
 };
 
 /**

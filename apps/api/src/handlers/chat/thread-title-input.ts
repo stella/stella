@@ -25,12 +25,14 @@ export const readThreadTitleInput = async ({
   await safeDb(async (tx) => {
     const thread = await tx.query.chatThreads.findFirst({
       where: { id: { eq: threadId }, userId: { eq: userId } },
-      columns: { usedAnonymization: true, subjectDecisionId: true },
+      columns: {
+        usedAnonymization: true,
+        chatLocalRunTarget: true,
+        subjectDecisionId: true,
+      },
     });
-    if (
-      threadStoredContentSendModeOf(thread) ===
-      THREAD_STORED_CONTENT_SEND_MODE.anonymized
-    ) {
+    const sendMode = threadStoredContentSendModeOf(thread);
+    if (sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
       return { type: "anonymized" } as const;
     }
     const projection = await readWithdrawnCopyProjection({
@@ -43,6 +45,7 @@ export const readThreadTitleInput = async ({
     }
     return {
       type: "available",
+      sendMode,
       messages,
       projection,
       sources: {

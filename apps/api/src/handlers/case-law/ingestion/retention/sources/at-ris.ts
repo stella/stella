@@ -14,7 +14,7 @@ import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-ra
  * part of the decision.
  */
 import { load } from "@stll/html";
-import { type AnyNode, isTag, isText } from "@stll/html/nodes";
+import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 
 import {
   RETENTION_PROJECTION_FAILURE,
@@ -40,6 +40,16 @@ const PARAGRAPH_ELEMENTS = new Set([
   "schluss",
 ]);
 
+/** Elements that hold paragraphs: sections and the lists. */
+const CONTAINER_ELEMENTS = new Set([
+  "abschnitt",
+  "liste",
+  "ziffernliste",
+  "literaliste",
+  "aufzaehlung",
+  "strichliste",
+]);
+
 /**
  * Elements printed as a character rather than as their content: the schema
  * spells a tab stop, a line break, a protected dash and the two angle
@@ -48,6 +58,9 @@ const PARAGRAPH_ELEMENTS = new Set([
 const PRINTED_AS = new Map<string, string>(
   Object.entries({
     tab: " ",
+    nbsp: " ",
+    // An optional hyphen, printed only where a line breaks.
+    bdash: "",
     br: " ",
     gdash: "-",
     gt: ">",
@@ -55,6 +68,24 @@ const PRINTED_AS = new Map<string, string>(
     amp: "&",
   }),
 );
+
+/**
+ * A picture prints as a marker and then what stands beside its address. The
+ * address (the first `src` of text alone) is the one part it does not print.
+ */
+const PICTURE = "binary";
+const PICTURE_MARKER = "\u{FFFC}";
+const pictureText = ({ children }: Element): string => {
+  const address = children.findIndex(
+    (child) =>
+      isTag(child) && child.name === "src" && child.children.every(isText),
+  );
+  const beside = children
+    .filter((_, index) => index !== address)
+    .map(printedText)
+    .join("");
+  return beside.trim() === "" ? PICTURE_MARKER : `${PICTURE_MARKER} ${beside}`;
+};
 
 /** Run-level markup that sits inside a paragraph's line of text. */
 const INLINE_ELEMENTS = new Set([
@@ -67,10 +98,13 @@ const INLINE_ELEMENTS = new Set([
   "span",
   "feld",
   "gs",
+  "n",
+  "gldsym",
   "link",
   "symbol",
   "aw",
   "wechsel",
+  PICTURE,
 ]);
 
 const collapsed = (text: string): string =>
@@ -88,11 +122,20 @@ const printedText = (node: AnyNode): string => {
   if (printed !== undefined) {
     return printed;
   }
-  return node.children.map(printedText).join("");
+  if (node.name === PICTURE) {
+    return pictureText(node);
+  }
+  const text = node.children.map(printedText).join("");
+  // Read within a line, a block still stands apart from its neighbours.
+  return PARAGRAPH_ELEMENTS.has(node.name) || CONTAINER_ELEMENTS.has(node.name)
+    ? ` ${text} `
+    : text;
 };
 
 const holdsParagraph = (node: AnyNode): boolean =>
   isTag(node) &&
+  // A picture and what stands beside it are one run of the line.
+  node.name !== PICTURE &&
   (PARAGRAPH_ELEMENTS.has(node.name) || node.children.some(holdsParagraph));
 
 /**

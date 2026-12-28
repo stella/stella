@@ -2,6 +2,8 @@ import { create } from "zustand";
 
 import { sha256Hex } from "@stll/sha256/browser";
 
+import { duringPageWork } from "@/lib/account/page-work";
+import type { DuringPageWorkOptions } from "@/lib/account/page-work";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { validateUploadFileSize } from "@/lib/files/upload-file-validation";
 
@@ -38,15 +40,16 @@ export const retainActiveUpload = (): (() => void) => {
 
 /**
  * Run one upload whose bytes live only in this page, counted as in flight
- * until it settles. Every matter-file upload (new files and new versions)
- * goes through here so a reload cannot drop it without a prompt.
+ * until it settles. Every upload goes through here, whole: a reload prompts,
+ * and a change of the session waits for it.
  */
 export const withActiveUpload = async <T>(
   upload: () => Promise<T>,
+  options?: DuringPageWorkOptions<T>,
 ): Promise<T> => {
   const release = retainActiveUpload();
   try {
-    return await upload();
+    return await duringPageWork("upload", upload, options);
   } finally {
     release();
   }

@@ -6,13 +6,16 @@ import {
   section5Text,
   section5Unfiled,
 } from "@stll/legal-ast/fixtures/cz-435-2004-section-5";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import {
   E_SBIRKA_ANCHORS,
   PL_SEJM_ANCHORS,
   SLOV_LEX_ANCHORS,
 } from "@stll/legal-ast/statute-anchor-scheme";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import {
+  everyPrintedReading,
   extractProvisionText as extractProvisionTextOn,
   readProvision as readProvisionOn,
 } from "@/api/handlers/legislation/provision-text";
@@ -341,29 +344,29 @@ describe("extractProvisionText: Slov-Lex subdivision anchors", () => {
 describe("a read of § 5 písm. e) of the Employment Act", () => {
   test("returns the sentence the publisher files under the letter", () => {
     const reading = readProvision(czech(section5Filed), "par_5-pism_e");
-    expect(reading?.text.endsWith(section5Text.closing)).toBe(true);
+    expect(reading?.body.text.endsWith(section5Text.closing)).toBe(true);
     expect(reading?.governing).toEqual([
       {
         anchor: "par_5-frag_6062863",
         position: "lead-in",
-        text: section5Text.leadIn,
+        body: { text: section5Text.leadIn, gaps: [] },
       },
     ]);
   });
 
   test("surfaces an unfiled closing sentence beside the letter instead of dropping it", () => {
     const reading = readProvision(czech(section5Unfiled), "par_5-pism_e");
-    expect(reading?.text).not.toContain(section5Text.closing);
+    expect(reading?.body.text).not.toContain(section5Text.closing);
     expect(reading?.governing).toEqual([
       {
         anchor: "frag_6062863",
         position: "lead-in",
-        text: section5Text.leadIn,
+        body: { text: section5Text.leadIn, gaps: [] },
       },
       {
         anchor: "frag_6070235",
         position: "closing",
-        text: section5Text.closing,
+        body: { text: section5Text.closing, gaps: [] },
       },
     ]);
   });
@@ -374,7 +377,7 @@ describe("a read of § 5 písm. e) of the Employment Act", () => {
         const own = readProvision(czech(stream), block.anchorId);
         expect({
           anchor: block.anchorId,
-          reads: own?.text.includes(block.plainText),
+          reads: own?.body.text.includes(block.plainText),
         }).toEqual({
           anchor: block.anchorId,
           reads: true,
@@ -383,7 +386,7 @@ describe("a read of § 5 písm. e) of the Employment Act", () => {
     }
     // A link written against the bare publisher id still reaches the filed
     // wording.
-    expect(readProvision(czech(section5Filed), "frag_6070235")?.text).toBe(
+    expect(readProvision(czech(section5Filed), "frag_6070235")?.body.text).toBe(
       section5Text.closing,
     );
   });
@@ -404,4 +407,175 @@ test("governing wording past its bound is flagged, never cut silently", () => {
   expect(reading?.governing).toHaveLength(LIMITS.legislationGoverningTextMax);
   expect(reading?.governingTruncated).toBe(true);
   expect(readProvision(statute, "par_9")?.governingTruncated).toBe(false);
+});
+
+test("everyPrintedReading counts each gap once, keeps identical distinct gaps, and excludes printed bodies from otherGaps", () => {
+  const titleBlock: Block = {
+    id: "h-title",
+    anchorId: "title",
+    type: "heading",
+    level: 1,
+    inlines: [
+      { type: "text", text: "Act " },
+      textGapInline({ kind: "title-page-only" }),
+      { type: "text", text: " " },
+      textGapInline({ kind: "title-page-only" }),
+    ],
+    plainText: `Act ${OBJECT_SIGN} ${OBJECT_SIGN}`,
+  };
+  const untilHeading = heading("arti_65", 2, "Art. 65.");
+  const fromHeading = heading("arti_65~2", 2, "Art. 65.");
+  if (untilHeading.type !== "heading" || fromHeading.type !== "heading") {
+    throw new Error("expected headings");
+  }
+  const para1New: Block = {
+    id: "p-arti_65~2-para_1",
+    anchorId: "arti_65~2-para_1",
+    type: "paragraph",
+    inlines: [
+      { type: "text", text: "New rule " },
+      textGapInline({ kind: "picture" }),
+    ],
+    plainText: `New rule ${OBJECT_SIGN}`,
+  };
+  const statute: Statute = {
+    scheme: PL_SEJM_ANCHORS,
+    blocks: [
+      titleBlock,
+      { ...untilHeading, wording: { type: "until", date: null } },
+      paragraph("arti_65-para_1", "Old rule."),
+      { ...fromHeading, wording: { type: "from", date: null } },
+      para1New,
+    ],
+  };
+  const read = readProvisionOn(statute, {
+    anchorId: "arti_65",
+    day: "2099-01-01",
+  });
+  expect(read.type).toBe("undetermined");
+  const combined = everyPrintedReading(read);
+  expect(
+    combined?.body.gaps.map(({ anchorId, kind }) => ({ anchorId, kind })),
+  ).toEqual([{ anchorId: "arti_65~2-para_1", kind: "picture" }]);
+  expect(combined?.otherGaps).toEqual([
+    { anchorId: "title", kind: "title-page-only" },
+    { anchorId: "title", kind: "title-page-only" },
+  ]);
+
+  // A gap printed in one wording's body must not also remain in otherGaps
+  // when another wording in the same section listed it as beside its own body.
+  if (read.type !== "undetermined") {
+    throw new Error("expected undetermined");
+  }
+  const [first, second] = read.printed;
+  if (second === undefined) {
+    throw new Error("expected two printed wordings");
+  }
+  const withSiblingOverlap = everyPrintedReading({
+    ...read,
+    printed: [
+      {
+        ...first,
+        reading: {
+          ...first.reading,
+          otherGaps: [
+            { anchorId: "arti_65~2-para_1", kind: "picture" },
+            ...first.reading.otherGaps,
+          ],
+        },
+      },
+      second,
+    ],
+  });
+  expect(withSiblingOverlap?.otherGaps).toEqual([
+    { anchorId: "title", kind: "title-page-only" },
+    { anchorId: "title", kind: "title-page-only" },
+  ]);
+});
+
+test("gaps in governing text cut off by the slice move to otherGaps in readProvision and everyPrintedReading", () => {
+  // Build enough nested governing lead-ins around a deep subdivision to exceed
+  // LIMITS.legislationGoverningTextMax so readSettled slices the governing list.
+  const limit = LIMITS.legislationGoverningTextMax;
+  const nestedCount = limit + 2;
+  const governingBlocks: Block[] = [];
+  let prefix = "par_1";
+  for (let index = 1; index <= nestedCount; index += 1) {
+    prefix = `${prefix}-u_${String(index)}`;
+    const isCut = index > limit;
+    governingBlocks.push({
+      id: `p-${prefix}`,
+      anchorId: prefix,
+      type: "paragraph",
+      inlines: isCut
+        ? [
+            { type: "text", text: `Lead ${String(index)} ` },
+            textGapInline({ kind: "table" }),
+          ]
+        : [{ type: "text", text: `Lead ${String(index)}:` }],
+      plainText: isCut
+        ? `Lead ${String(index)} ${OBJECT_SIGN}`
+        : `Lead ${String(index)}:`,
+    });
+  }
+  const leafAnchor = `${prefix}-leaf_1`;
+  const statute: Statute = {
+    scheme: E_SBIRKA_ANCHORS,
+    blocks: [
+      heading("par_1", 2, "§ 1"),
+      ...governingBlocks,
+      paragraph(leafAnchor, "Leaf rule."),
+    ],
+  };
+
+  const reading = readProvision(statute, leafAnchor);
+  expect(reading?.governingTruncated).toBe(true);
+  expect(reading?.governing).toHaveLength(limit);
+  expect(reading?.otherGaps).toEqual(
+    governingBlocks
+      .slice(limit)
+      .map(({ anchorId }) => ({ anchorId, kind: "table" })),
+  );
+
+  // In everyPrintedReading, governing text from a second wording cut off by
+  // the combined slice must also move its gaps into otherGaps.
+  if (reading === null) {
+    throw new Error("expected reading");
+  }
+  const secondGoverning = {
+    anchor: "par_1~2-odst_1",
+    position: "lead-in" as const,
+    body: {
+      text: `Second lead ${OBJECT_SIGN}`,
+      gaps: [
+        {
+          kind: "picture" as const,
+          anchorId: "par_1~2-odst_1",
+          at: "Second lead ".length,
+        },
+      ],
+    },
+  };
+  const combined = everyPrintedReading({
+    type: "undetermined",
+    reason: "wording_overlap",
+    printed: [
+      { wording: null, reading },
+      {
+        wording: null,
+        reading: {
+          ...reading,
+          otherGaps: [],
+          governing: [secondGoverning],
+          governingTruncated: false,
+        },
+      },
+    ],
+  });
+  expect(combined?.governingTruncated).toBe(true);
+  expect(combined?.governing).toHaveLength(limit);
+  expect(combined?.otherGaps).toContainEqual({
+    anchorId: "par_1~2-odst_1",
+    kind: "picture",
+  });
 });

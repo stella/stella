@@ -11,6 +11,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { storedChatRunTarget } from "@/api/lib/chat/run-target";
 import { lockChatThreadSettings } from "@/api/lib/db/aggregate-lock";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 
 import { readerThreadPredicate } from "./reader-state";
 
@@ -154,6 +155,9 @@ export const writeThreadSettings = async (
     .returning({ id: chatThreads.id });
   if (!saved) {
     return panic("Locked chat thread was not updated");
+  }
+  if (change.type === "rename") {
+    await enqueueChatThreadSearchRepairs(tx, [saved.id]);
   }
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,

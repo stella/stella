@@ -301,6 +301,7 @@ export const databaseComponentEnvSchema = {
   DB_USER: v.optional(v.string()),
   DB_PASSWORD: v.optional(v.string()),
   DB_NAME: v.optional(v.string()),
+  DB_PASSWORD_SECRET_ARN: v.optional(v.string()),
   DB_SSLMODE: v.optional(v.picklist(["require", "verify-ca", "verify-full"])),
 };
 

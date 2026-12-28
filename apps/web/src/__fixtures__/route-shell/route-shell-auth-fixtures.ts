@@ -1,8 +1,11 @@
+import type { DesktopPresence } from "@stll/api-contract/desktop-presence";
+
 import type { AuthCapabilities } from "@/components/auth/sign-in-panel.logic";
 import type { api } from "@/lib/api";
 import type { authClient } from "@/lib/auth-client";
 import type { Route as InvitationRoute } from "@/routes/auth/accept-invitation.$invitationId";
 import type { Route as ErrorRoute } from "@/routes/auth/error";
+import type { Route as JoinedRoute } from "@/routes/auth/joined";
 import type { Route as OrganizationRoute } from "@/routes/auth/organization";
 import type { Route as OtpRoute } from "@/routes/auth/otp";
 
@@ -19,6 +22,17 @@ export const authFixtureBeforeLoadData = (routeId: string, email: string) => {
     case "/auth/organization":
       return { userId } satisfies Awaited<
         ReturnType<NonNullable<typeof OrganizationRoute.options.beforeLoad>>
+      >;
+    case "/auth/accept-invitation/$invitationId":
+      return {
+        signedInEmail: email,
+        signedInName: "Member",
+      } satisfies ReturnType<
+        NonNullable<typeof InvitationRoute.options.beforeLoad>
+      >;
+    case "/auth/joined":
+      return { organizationId, userId } satisfies ReturnType<
+        NonNullable<typeof JoinedRoute.options.beforeLoad>
       >;
     case "/auth/professional-use":
     case "/agent-claim":
@@ -58,6 +72,7 @@ export const authFixtureLoaderData = (routeId: string) => {
       return {
         type: "invitation",
         invitation,
+        isFirstOrganization: true,
       } satisfies typeof InvitationRoute.types.loaderData;
     default:
       return undefined;
@@ -99,6 +114,9 @@ export const authFixtureResponse = (pathname: string): Response | undefined => {
       return Response.json(capabilities);
     case "/api/auth/organization/list":
       return Response.json(organizations);
+    // The end of a colleague's setup offers the desktop app until it runs.
+    case "/v1/desktop/presence":
+      return Response.json({ type: "none" } satisfies DesktopPresence);
     case "/v1/catalogue/native-tool-deploy-availability":
       return Response.json({
         unavailableNativeToolBackendSlugs: [],

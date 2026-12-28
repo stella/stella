@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { createTranslator } from "use-intl";
 
 import {
+  isLegislationWindowStatus,
   LEGISLATION_DOCUMENT_STATUSES,
   LEGISLATION_WINDOW_STATUSES,
 } from "@stll/api-contract/legislation-status";
+import MCP_APP_MESSAGES from "@stll/api-contract/mcp-app-messages";
 
 import {
   compareAdjacentVersions,
@@ -11,6 +14,7 @@ import {
   mergeHistory,
   timelineWindows,
   versionWording,
+  windowLabel,
 } from "./model";
 import type { ProvisionVersion, StatuteTimelineHistory } from "./parse";
 import { parseStatuteTimelineHistory } from "./parse";
@@ -23,6 +27,7 @@ const version = (overrides: Partial<FoundVersion> = {}): FoundVersion => ({
   resourceName: "resource-1",
   versionValidFrom: "2024-01-01",
   versionValidTo: null,
+  windowEnd: { type: "open" },
   documentStatus: "current",
   expressionKind: "consolidation",
   windowDisposition: "effective",
@@ -50,7 +55,12 @@ describe("statute timeline model", () => {
   test("keeps null version bounds open and clips them to the displayed domain", () => {
     const windows = timelineWindows(
       [
-        version({ versionValidFrom: null, versionValidTo: "2024-06-01" }),
+        version({
+          versionValidFrom: null,
+          versionValidTo: "2024-06-01",
+          windowEnd: { type: "ended", on: "2024-06-01" },
+          documentStatus: "historical",
+        }),
         version({
           documentId: "version-2",
           versionValidFrom: "2024-06-01",
@@ -60,11 +70,59 @@ describe("statute timeline model", () => {
       "2024-07-01",
     );
 
-    expect(windows.rows[0]).toMatchObject({ openStart: true, openEnd: false });
-    expect(windows.rows[1]).toMatchObject({ openStart: false, openEnd: true });
+    expect(windows.rows[0]).toMatchObject({
+      openStart: true,
+      endType: "ended",
+    });
+    expect(windows.rows[1]).toMatchObject({
+      openStart: false,
+      endType: "open",
+    });
     expect(windows.rows[0]?.start).toEqual(windows.domain[0]);
     expect(windows.rows[1]?.end).toEqual(windows.domain[1]);
   });
+
+  test.each(["2024-01-22", "2030-01-01"])(
+    "a version from %s whose end is not stated is neither open, nor current, nor drawn on",
+    (versionValidFrom) => {
+      const ended = version({
+        documentId: "version-2",
+        versionValidFrom,
+        versionValidTo: null,
+        windowDisposition: "invalid-window",
+        windowDispositionBasis: "missing-end",
+        documentStatus: "unknown",
+        windowEnd: { type: "not-stated" },
+      });
+      const words = {
+        date: (value: string) => value,
+        t: (key: string) => key,
+      };
+      expect(windowLabel(ended, words)).toBe(
+        `${versionValidFrom} – timelineEndNotStated`,
+      );
+      expect(windowLabel(version(), words)).toBe(
+        "2024-01-01 – timelineOpenEnd",
+      );
+      for (const today of [versionValidFrom, "2024-01-23", "2031-01-01"]) {
+        expect(isCurrentVersion(ended, today)).toBe(false);
+        const { rows } = timelineWindows(
+          [version({ versionValidFrom: "2000-01-01" }), ended],
+          today,
+        );
+        expect(rows[1]).toMatchObject({
+          current: false,
+          eligible: false,
+          endType: "not-stated",
+        });
+        const [open, stub] = rows.map(
+          ({ start, end }) => end.getTime() - start.getTime(),
+        );
+        expect(stub).toBeGreaterThan(0);
+        expect(stub).toBeLessThan((open ?? 0) / 10);
+      }
+    },
+  );
 
   test("marks a version current only inside an effective half-open window", () => {
     const bounded = version({
@@ -114,6 +172,38 @@ describe("statute timeline model", () => {
     expect(current).toEqual([...LEGISLATION_WINDOW_STATUSES]);
   });
 
+  test("a current window stops at the stated limit", () => {
+    const on = "2024-06-01";
+    const words = {
+      date: (value: string) => value,
+      t: createTranslator({ locale: "en", messages: MCP_APP_MESSAGES.en }),
+    };
+    for (const documentStatus of LEGISLATION_DOCUMENT_STATUSES) {
+      const item = version({
+        windowEnd: { type: "stated-until", on },
+        documentStatus,
+      });
+      expect(parseStatuteTimelineHistory(history([item]))).toEqual(
+        history([item]),
+      );
+      expect(windowLabel(item, words)).toBe(
+        `from 2024-01-01, stated until ${on}`,
+      );
+      expect(windowLabel({ ...item, versionValidFrom: null }, words)).toBe(
+        `stated until ${on}`,
+      );
+      for (const today of ["2024-01-01", on, "2024-08-01"]) {
+        const { rows, domain } = timelineWindows([item], today);
+        expect(rows.at(0)).toMatchObject({
+          current: isLegislationWindowStatus(documentStatus) && today < on,
+          endType: "stated-until",
+          end: new Date(on),
+        });
+        expect(domain[1].getTime()).toBeGreaterThan(new Date(on).getTime());
+      }
+    }
+  });
+
   test("parses found, withheld and truncated wording using the exact projection", () => {
     const withheldVersion = {
       url: null,
@@ -121,6 +211,7 @@ describe("statute timeline model", () => {
       resourceName: "resource-2",
       versionValidFrom: "2023-01-01",
       versionValidTo: "2024-01-01",
+      windowEnd: { type: "ended", on: "2024-01-01" },
       documentStatus: "historical",
       expressionKind: "consolidation",
       windowDisposition: "effective",
@@ -138,7 +229,10 @@ describe("statute timeline model", () => {
       nextCursor: "cursor-next",
     } as const satisfies StatuteTimelineHistory;
 
-    const parsed = parseStatuteTimelineHistory(payload);
+    const parsed = parseStatuteTimelineHistory({
+      ...payload,
+      items: payload.items.map(({ windowEnd: _end, ...item }) => item),
+    });
     expect(parsed).toEqual(payload);
     expect(
       parseStatuteTimelineHistory({ ...payload, unexpected: true }),
@@ -170,6 +264,7 @@ describe("statute timeline model", () => {
       resourceName: base.resourceName,
       versionValidFrom: base.versionValidFrom,
       versionValidTo: base.versionValidTo,
+      windowEnd: base.windowEnd,
       documentStatus: base.documentStatus,
       expressionKind: base.expressionKind,
       windowDisposition: base.windowDisposition,
@@ -179,7 +274,10 @@ describe("statute timeline model", () => {
     } as const satisfies Extract<ProvisionVersion, { status: "unavailable" }>;
     const payload = { ...history([version()]), items: [unchecked] };
 
-    expect(parseStatuteTimelineHistory(payload)).toEqual(payload);
+    const { windowEnd: _end, ...item } = unchecked;
+    expect(parseStatuteTimelineHistory({ ...payload, items: [item] })).toEqual(
+      payload,
+    );
     expect(versionWording(unchecked)).toEqual({
       type: "unavailable",
       message: "Not checked",
@@ -270,6 +368,7 @@ describe("statute timeline model", () => {
             resourceName: "resource-withheld",
             versionValidFrom: "2024-01-01",
             versionValidTo: null,
+            windowEnd: { type: "open" },
             documentStatus: "current",
             expressionKind: "consolidation",
             windowDisposition: "effective",

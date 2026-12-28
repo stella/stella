@@ -1,0 +1,19 @@
+{
+  "id": "no-document-redirect",
+  "rules": ["no-document-redirect/no-document-redirect"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-document-redirect/no-document-redirect",
+    "apps",
+    "packages"
+  ]
+}

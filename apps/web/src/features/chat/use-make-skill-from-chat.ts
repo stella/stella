@@ -13,6 +13,7 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import {
@@ -79,13 +80,18 @@ export const useSaveDraftedSkill = () => {
   const queryClient = useQueryClient();
   const openSaved = useOpenSavedSkill();
   const openReview = useMakeSkillReviewStore((store) => store.open);
+  const submit = useIdempotentSubmit();
   return useMutation({
     mutationFn: resourceMutation({
       mutation: "saveSkillDraft",
       queryClient,
       scope: { type: "organization" },
       mutationFn: async ({ draft }: OwnedDraft) =>
-        await saveSkillDraft(draft, []),
+        await submit.run({
+          operation: "skills.save-draft",
+          body: { draft, approvedNames: [] },
+          send: async (input, replay) => await saveSkillDraft(input, replay),
+        }),
     }),
     onSuccess: (
       outcome: SkillDraftSaveOutcome,

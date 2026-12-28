@@ -21,6 +21,8 @@ const snapshot = {
   bodyText: "a".repeat(OUTLOOK_AI_INPUT_MAX_CHARS),
   cc: [],
   conversationId: null,
+  draftKind: "reply",
+  fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: null,
   internetMessageId: null,
@@ -32,6 +34,8 @@ const snapshot = {
   to: [],
   userEmail: null,
 } satisfies MailSnapshot;
+
+const NO_SKILL = { skill: null, workspaceId: null };
 
 describe("Outlook AI request bodies", () => {
   test("preserves summary text at the boundary and truncates overlong text", () => {
@@ -49,10 +53,12 @@ describe("Outlook AI request bodies", () => {
     };
 
     expect(
-      buildAIDraftRequest({ intent: "Reply", snapshot }).originalBody,
+      buildAIDraftRequest({ ...NO_SKILL, intent: "Reply", snapshot })
+        .originalBody,
     ).toBe(snapshot.bodyText);
     expect(
       buildAIDraftRequest({
+        ...NO_SKILL,
         intent: "Reply",
         snapshot: overLimitSnapshot,
       }).originalBody,
@@ -61,6 +67,7 @@ describe("Outlook AI request bodies", () => {
 
   test("keeps the subject and sender within the endpoint's limits", () => {
     const request = buildAIDraftRequest({
+      ...NO_SKILL,
       intent: "Reply",
       snapshot: {
         ...snapshot,
@@ -79,6 +86,7 @@ describe("Outlook AI request bodies", () => {
 describe("buildAIAskRequest", () => {
   test("sends the question with the email and the matter when one is known", () => {
     const body = buildAIAskRequest({
+      skill: null,
       question: "q".repeat(OUTLOOK_AI_INTENT_MAX_CHARS + 10),
       snapshot,
       workspaceId: "workspace-1",
@@ -91,10 +99,40 @@ describe("buildAIAskRequest", () => {
 
   test("leaves the matter out when none is known", () => {
     const body = buildAIAskRequest({
+      skill: null,
       question: "When?",
       snapshot,
       workspaceId: null,
     });
     expect("workspaceId" in body).toBe(false);
+  });
+});
+
+describe("a picked skill", () => {
+  const picked = {
+    skill: "a".repeat(64),
+    snapshot,
+    workspaceId: "workspace-1",
+  };
+
+  test("goes with a question and with a draft, each with the matter", () => {
+    expect(buildAIAskRequest({ ...picked, question: "When?" })).toMatchObject({
+      skill: "a".repeat(64),
+      workspaceId: "workspace-1",
+    });
+    expect(buildAIDraftRequest({ ...picked, intent: "Reply" })).toMatchObject({
+      skill: "a".repeat(64),
+      workspaceId: "workspace-1",
+    });
+  });
+
+  test("a draft without one names neither a skill nor the matter", () => {
+    const body = buildAIDraftRequest({
+      ...picked,
+      intent: "Reply",
+      skill: null,
+    });
+    expect(body).not.toHaveProperty("skill");
+    expect(body).not.toHaveProperty("workspaceId");
   });
 });

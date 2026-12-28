@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
-import { IntlProvider } from "use-intl";
+import { createFormatter, IntlProvider } from "use-intl";
 
 import { TEXT_FIELD_TYPE } from "@stll/api-contract/case-law-text-field";
 import {
@@ -12,6 +12,7 @@ import {
 
 import {
   DecisionKeywords,
+  formatDecisionDate,
   HEADNOTE_VIEW,
   HeadnoteProse,
 } from "@/features/case-law/components/decision-cells";
@@ -54,6 +55,14 @@ const prose = ({
   );
 
 const collapsed = { type: HEADNOTE_VIEW.COLLAPSED } as const;
+
+test.each(["America/Los_Angeles", "UTC", "Pacific/Auckland"])(
+  "a reader in %s sees the day the court decided",
+  (timeZone) => {
+    const format = createFormatter({ locale: "en", timeZone });
+    expect(formatDecisionDate("2026-01-01", format)).toBe("Jan 1, 2026");
+  },
+);
 
 describe("a cut headnote can be read whole", () => {
   test("a cut row offers the rest of the line, a complete one offers nothing", () => {

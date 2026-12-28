@@ -1,6 +1,7 @@
 import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
 import { Temporal, todayFor } from "@stll/time";
 
+import { headOf } from "@/api/lib/chat/text-head";
 import {
   type SanitizedFileName,
   sanitizeFilename,
@@ -57,9 +58,10 @@ export const buildMessageFilesZipName = (
   if (trimmedTitle === "") {
     return sanitizeFilename(`${FALLBACK_ARCHIVE_PREFIX}-${datePart}.zip`);
   }
-  const sanitizedTitle = sanitizeFilename(trimmedTitle)
-    .slice(0, MAX_ARCHIVE_TITLE_CHARS)
-    .trim();
+  const sanitizedTitle = headOf(
+    sanitizeFilename(trimmedTitle),
+    MAX_ARCHIVE_TITLE_CHARS,
+  ).trim();
   const prefix =
     sanitizedTitle === "" || sanitizedTitle === "file"
       ? FALLBACK_ARCHIVE_PREFIX

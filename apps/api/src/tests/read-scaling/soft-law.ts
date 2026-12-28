@@ -17,6 +17,7 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
+import { toolAnswer } from "@/api/tests/read-scaling/tool-answer";
 
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 
@@ -160,21 +161,11 @@ export const softLawReadScalingScenario = {
   },
 };
 
-const toolPayload = (response: unknown, tool: string) => {
-  const payload: unknown =
-    isRecord(response) && response["status"] === "success"
-      ? response["data"]
-      : undefined;
-  return isRecord(payload)
-    ? payload
-    : panic(`${tool} scaling requires a successful response`);
-};
-
 export const measureSearchGuidanceTool = async ({ db, size }: ReadFixture) => {
   const seeded = await seedServedGuidance(db, size);
   try {
     return await runWithMeasuredQueryCounter(async (counter) => {
-      const response: unknown = await mcpToolHandler(
+      const response = await mcpToolHandler(
         SOFT_LAW_TOOL_SET,
         "search_guidance",
       )({
@@ -190,7 +181,7 @@ export const measureSearchGuidanceTool = async ({ db, size }: ReadFixture) => {
           },
         }),
       });
-      const payload = toolPayload(response, "search_guidance");
+      const payload = toolAnswer(response, "search_guidance");
       const results = payload["results"];
       if (!isUnknownArray(results)) {
         return panic("search_guidance scaling requires a results array");
@@ -211,7 +202,7 @@ export const measureReadGuidanceTool = async ({ db, size }: ReadFixture) => {
   const seeded = await seedServedGuidance(db, size);
   try {
     return await runWithMeasuredQueryCounter(async (counter) => {
-      const response: unknown = await mcpToolHandler(
+      const response = await mcpToolHandler(
         SOFT_LAW_TOOL_SET,
         "read_guidance",
       )({
@@ -229,7 +220,7 @@ export const measureReadGuidanceTool = async ({ db, size }: ReadFixture) => {
           },
         }),
       });
-      const payload = toolPayload(response, "read_guidance");
+      const payload = toolAnswer(response, "read_guidance");
       return {
         statements: counter.count,
         transactionRoundTrips: counter.transactions,

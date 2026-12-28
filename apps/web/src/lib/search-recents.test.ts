@@ -8,6 +8,7 @@ import {
   userStorageKey,
 } from "@/lib/account/user-scoped-storage";
 import {
+  forgetRecentFilesOfMatters,
   readRecentFiles,
   readRecentSearches,
   recordRecentFile,
@@ -427,3 +428,23 @@ test.each([
     );
   },
 );
+
+test("forgets the recent files of the named matters only", () => {
+  const storage = new MemoryStorage();
+  for (const [entityId, workspaceId] of [
+    ["file-1", "matter-1"],
+    ["file-2", "matter-2"],
+    ["file-3", "matter-1"],
+  ] as const) {
+    recordRecentFile(
+      { entityId, workspaceId, workspaceName: workspaceId, title: entityId },
+      scope,
+      storage,
+    );
+  }
+
+  const kept = forgetRecentFilesOfMatters(["matter-1"], scope, storage);
+
+  expect(kept.map(({ entityId }) => entityId)).toEqual(["file-2"]);
+  expect(readRecentFiles(scope, storage)).toEqual(kept);
+});

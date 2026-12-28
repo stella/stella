@@ -36,11 +36,15 @@ export const ENUM_COLUMN_ROLES = {
   agent_skill_citations: {
     kind: ATTRIBUTE,
   },
+  agent_skill_law_member_settings: {
+    answer: ATTRIBUTE,
+  },
   agent_skill_grants: {
     grantee_type: ATTRIBUTE,
     tier: ATTRIBUTE,
   },
   agent_skills: {
+    icon: ATTRIBUTE,
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
     // A library item takes no transitions; publish-draft.ts alone moves it.
@@ -203,6 +207,9 @@ export const ENUM_COLUMN_ROLES = {
     outcome: ATTRIBUTE,
     reason: ATTRIBUTE,
   },
+  case_law_reread_items: {
+    prior_clear_reason: ATTRIBUTE,
+  },
   case_law_research_answers: {
     failure_reason: ATTRIBUTE,
   },
@@ -252,6 +259,10 @@ export const ENUM_COLUMN_ROLES = {
   chat_queue_holds: {
     reason: ATTRIBUTE,
   },
+  // The level a message was accepted at; an edit may lower it.
+  chat_queued_messages: {
+    accepted_approvals: ATTRIBUTE,
+  },
   chat_secrets: {
     decision: ATTRIBUTE,
   },
@@ -276,6 +287,7 @@ export const ENUM_COLUMN_ROLES = {
     failure_code: ATTRIBUTE,
     interaction_type: ATTRIBUTE,
     interruption_reason: ATTRIBUTE,
+    placed_approvals: ATTRIBUTE,
   },
   // Any recorded decision may replace another (a conflict later waived); the
   // decision path still moves it through the transition owner, with a
@@ -405,6 +417,9 @@ export const ENUM_COLUMN_ROLES = {
   desktop_runner_events: {
     type: ATTRIBUTE,
   },
+  desktop_runner_document_calls: {
+    decline_reason: ATTRIBUTE,
+  },
   desktop_runner_folder_restores: {
     reason: ATTRIBUTE,
   },
@@ -417,6 +432,11 @@ export const ENUM_COLUMN_ROLES = {
   },
   desktop_runners: {
     connection: ATTRIBUTE,
+  },
+  document_citations: {
+    entity_feature_gate: ATTRIBUTE,
+    kind: ATTRIBUTE,
+    resolution: ATTRIBUTE,
   },
   document_naming_runs: {
     entity_feature_gate: ATTRIBUTE,
@@ -492,6 +512,7 @@ export const ENUM_COLUMN_ROLES = {
     category: ATTRIBUTE,
   },
   extracted_content: {
+    citations_outcome: ATTRIBUTE,
     entity_feature_gate: ATTRIBUTE,
   },
   extraction_runs: {
@@ -613,6 +634,21 @@ export const ENUM_COLUMN_ROLES = {
   legal_list_generation_sources: {
     entity_feature_gate: ATTRIBUTE,
   },
+  comment_mentions: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  document_comment_mentions: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  inbox_item_marks: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  comments: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  notification_mutes: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   legal_list_item_comments: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -643,6 +679,9 @@ export const ENUM_COLUMN_ROLES = {
   legal_list_verification_runs: {
     entity_feature_gate: ATTRIBUTE,
     error_code: ATTRIBUTE,
+  },
+  legal_lists: {
+    purpose: ATTRIBUTE,
   },
   legal_reader_annotations: {
     color: ATTRIBUTE,
@@ -717,6 +756,7 @@ export const ENUM_COLUMN_ROLES = {
     run_kind: ATTRIBUTE,
   },
   notifications: {
+    entity_feature_gate: ATTRIBUTE,
     entity_type: ATTRIBUTE,
     kind: ATTRIBUTE,
   },
@@ -745,6 +785,7 @@ export const ENUM_COLUMN_ROLES = {
     provisioning_mode: ATTRIBUTE,
   },
   organization_sso_pending_member: {
+    requested_through: ATTRIBUTE,
     reason: ATTRIBUTE,
   },
   // Either requirement may follow the other at any time.
@@ -766,6 +807,15 @@ export const ENUM_COLUMN_ROLES = {
     personal_api_key_policy: ATTRIBUTE,
     sanctions_monitoring_mode: ATTRIBUTE,
     sharepoint_access_policy: ATTRIBUTE,
+  },
+  owed_work: {
+    kind: ATTRIBUTE,
+  },
+  pdf_hidden_text_checks: {
+    entity_feature_gate: ATTRIBUTE,
+    not_checked_reason: ATTRIBUTE,
+    // The latest reading's result; any may follow any other.
+    outcome: ATTRIBUTE,
   },
   pdf_signing_sessions: {
     close_reason: ATTRIBUTE,
@@ -854,6 +904,11 @@ export const ENUM_COLUMN_ROLES = {
     reason: ATTRIBUTE,
     resolution: ATTRIBUTE,
   },
+  sharepoint_write_runs: {
+    entity_feature_gate: ATTRIBUTE,
+    kind: ATTRIBUTE,
+    outcome: ATTRIBUTE,
+  },
   signal_events: {
     type: ATTRIBUTE,
   },
@@ -907,6 +962,9 @@ export const ENUM_COLUMN_ROLES = {
     bundle_id: ATTRIBUTE,
     environment: ATTRIBUTE,
   },
+  unsaved_document_copies: {
+    format: ATTRIBUTE,
+  },
   usage_allocations: {
     reason: ATTRIBUTE,
     source_type: ATTRIBUTE,
@@ -937,6 +995,9 @@ export const ENUM_COLUMN_ROLES = {
   },
   user_professional_use_acceptances: {
     source: ATTRIBUTE,
+  },
+  waiting_extraction_starts: {
+    service_tier: ATTRIBUTE,
   },
   work_obligation_events: {
     entity_feature_gate: ATTRIBUTE,

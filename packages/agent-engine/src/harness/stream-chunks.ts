@@ -19,6 +19,7 @@ import {
 import {
   type ChatLocalRunNotice,
   DESKTOP_RUNNER_NOTICE_EVENT,
+  type DesktopRunnerNotice,
   withChatLocalRunNotice,
 } from "@stll/api-contract/chat-local-run-notice";
 import {
@@ -121,6 +122,8 @@ const FAILURE_KIND = {
   // moment. So is a provider the harness kept retrying without progress.
   model_at_capacity: "provider_unavailable",
   retry_stalled: "provider_unavailable",
+  // The plan does not run the model: choose another one.
+  model_unavailable: "local_runner_model_unavailable",
   // A model request nothing answered in time: try again in a moment.
   request_unanswered: "deadline_exceeded",
   // The harness ended the turn; trying again can help.
@@ -239,7 +242,9 @@ const shownAttempt = (count: number | null): number | null =>
     : null;
 
 /** A harness notice as the chat keeps it; a retry starts out under way. */
-const chatNotice = (notice: HarnessNotice): ChatLocalRunNotice => {
+const chatNotice = (
+  notice: Exclude<HarnessNotice, { kind: "silent" }>,
+): ChatLocalRunNotice => {
   switch (notice.kind) {
     case "retrying":
       return {
@@ -381,6 +386,10 @@ class ChunkMapper {
         );
         break;
       case "notice":
+        if (event.notice.kind === "silent") {
+          this.report(event.notice);
+          return;
+        }
         this.notice(chatNotice(event.notice));
         return;
       case "input.settled":
@@ -745,6 +754,10 @@ class ChunkMapper {
       return;
     }
     this.notices = next;
+    this.report(notice);
+  }
+
+  private report(notice: DesktopRunnerNotice) {
     this.ensureSegment();
     this.push({
       type: EventType.CUSTOM,

@@ -137,14 +137,9 @@ const useGenerationCandidateDecisions = ({
   // A refused decision may mean the candidate moved on elsewhere, so the
   // run, its candidates and the list are re-read either way.
   const refresh = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: legalListKeys.items(workspaceId, listId),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: legalListKeys.generations(workspaceId, listId),
-      }),
-    ]);
+    await queryClient.invalidateQueries({
+      queryKey: legalListKeys.detail(workspaceId, listId),
+    });
   };
 
   const decide = async (

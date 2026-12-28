@@ -15,9 +15,19 @@
     "reason": "Compressed publisher page for offline adapter validation and the nightly freshness check. The original page remains pinned for decision-specific replay."
   },
   {
+    "path": "apps/api/scripts/test-peak-rss.json",
+    "maxBytes": 2097152,
+    "reason": "Measured memory peak of every API test file, refreshed by the API test memory workflow (docs/test-memory.md) and read by the test planner. It grows with the number of test files, so the ceiling leaves headroom."
+  },
+  {
     "path": "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/pl-courts-page.json.gz",
     "maxBytes": 2192674,
     "reason": "Compressed page recording that the case-law source-surface census replays."
+  },
+  {
+    "path": "apps/api/src/lib/db/role-policy-census.json",
+    "maxBytes": 1310720,
+    "reason": "Reviewed census of every row policy, compared with a migrated database by role-privilege-census.db.test.ts. It grows with the schema, so the ceiling leaves headroom for new tables."
   },
   {
     "path": "apps/api/src/lib/files/pdf-signing/fonts/NotoSansSC-Subset.ttf",
@@ -36,8 +46,8 @@
   },
   {
     "path": "packages/pdf-engine/generated/darkline_bg.wasm",
-    "maxBytes": 7777000,
-    "reason": "Darkline 1.5.0 reader with supplementary font support, offline fonts, CMaps and styled glyphs. The 7,776,338-byte module is shared by web, mobile and Bun."
+    "maxBytes": 7803000,
+    "reason": "Darkline 1.5.0 reader with supplementary font support, offline fonts, CMaps, styled glyphs with their corners and a render without text. The 7,802,787-byte module is shared by web, mobile and Bun."
   },
   {
     "path": "packages/recording-wasm/generated/recording_bg.wasm",

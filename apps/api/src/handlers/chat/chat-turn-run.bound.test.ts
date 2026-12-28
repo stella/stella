@@ -86,7 +86,7 @@ const startTurn = ({ clock, runsOn, source }: TurnOptions) => {
     mode: "raw",
     ownership,
     owner: {
-      indexThread: async () => {},
+      flushSearchRepairs: async () => {},
       execution: { id: TURN_ID, executionId: Bun.randomUUIDv7() },
       owningAssistantMessage: undefined,
       recordAuditEvent: async () => {},

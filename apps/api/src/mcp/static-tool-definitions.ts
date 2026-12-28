@@ -4,6 +4,7 @@ import type * as v from "valibot";
 import type { McpDefaultResourceScope } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 
+import { SUGGEST_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { unreachable } from "@/api/lib/errors/tagged-errors";
 import { BILLING_TOOL_SET } from "@/api/mcp/billing-tools";
 import { CAPABILITY_TOOL_SET } from "@/api/mcp/capability-tools";
@@ -16,6 +17,7 @@ import {
 } from "@/api/mcp/constants";
 import type { McpMode } from "@/api/mcp/constants";
 import { DECISION_READER_TOOL_SET } from "@/api/mcp/decision-reader-tools";
+import { DOCUMENT_EDIT_TOOL_SET } from "@/api/mcp/document-edit-tools";
 import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
 import { FEEDBACK_TOOL_SET } from "@/api/mcp/feedback-tools";
 import {
@@ -28,6 +30,7 @@ import {
 import { KNOWLEDGE_TOOL_SET } from "@/api/mcp/knowledge-tools";
 import { LEGAL_RESOLVE_TOOL_SET } from "@/api/mcp/legal-resolve-tools";
 import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
+import { LIBRARY_TOOL_SET } from "@/api/mcp/library-tools";
 import { MATTER_TOOL_SET } from "@/api/mcp/matter-tools";
 import { MEMORY_TOOL_SET } from "@/api/mcp/memory-tools";
 import { READER_ANNOTATION_TOOL_SET } from "@/api/mcp/reader-annotation-tools";
@@ -76,6 +79,8 @@ type DefaultMcpToolSets = readonly [
   typeof READER_ANNOTATION_TOOL_SET,
   typeof SITE_NOTES_TOOL_SET,
   typeof MEMORY_TOOL_SET,
+  typeof DOCUMENT_EDIT_TOOL_SET,
+  typeof LIBRARY_TOOL_SET,
   typeof BILLING_TOOL_SET,
   typeof RESEARCH_ADMIN_TOOL_SET,
   typeof FEEDBACK_TOOL_SET,
@@ -99,6 +104,8 @@ export const DEFAULT_MCP_TOOL_SETS: DefaultMcpToolSets = [
   READER_ANNOTATION_TOOL_SET,
   SITE_NOTES_TOOL_SET,
   MEMORY_TOOL_SET,
+  DOCUMENT_EDIT_TOOL_SET,
+  LIBRARY_TOOL_SET,
   BILLING_TOOL_SET,
   RESEARCH_ADMIN_TOOL_SET,
   FEEDBACK_TOOL_SET,
@@ -145,6 +152,8 @@ export const DEFAULT_MCP_TOOL_DEFINITIONS: readonly RegisteredMcpToolDefinition[
     ...READER_ANNOTATION_TOOL_SET.definitions,
     ...SITE_NOTES_TOOL_SET.definitions,
     ...MEMORY_TOOL_SET.definitions,
+    ...DOCUMENT_EDIT_TOOL_SET.definitions,
+    ...LIBRARY_TOOL_SET.definitions,
     ...BILLING_TOOL_SET.definitions,
     ...RESEARCH_ADMIN_TOOL_SET.definitions,
     ...FEEDBACK_TOOL_SET.definitions,
@@ -164,8 +173,14 @@ export const MODEL_VISIBLE_MCP_TOOL_DEFINITIONS =
       isMcpToolVisibleTo(tool, "model"),
   );
 
-const isPurposeBuiltMcpTool = ({ name, scope }: McpToolDefinition): boolean =>
+const isPurposeBuiltMcpTool = ({
+  agentRunSurface,
+  name,
+  scope,
+}: McpToolDefinition): boolean =>
   MCP_DEFAULT_RESOURCE_SCOPES.some((candidate) => candidate === scope) &&
+  // Served there to an agent run alone (`isToolServed`).
+  agentRunSurface === undefined &&
   // Chat and advanced clients can poll individual runs. The default
   // audience keeps the existing matter-wide playbook operation.
   name !== "run_document_review" &&
@@ -700,9 +715,15 @@ export const getStaticMcpToolDefinition = (
   mode: McpMode = "default",
 ) => getServedMcpToolDefinition(toolName, { mode, session: {} });
 
-/** Chat chooses its tools through its own projection and permission checks. */
+/**
+ * Chat chooses its tools through its own projection and permission checks.
+ * Its own `suggest_changes`, run by the page, is not this server's tool of the
+ * same name, so nothing of that one applies to it.
+ */
 export const getChatRegistryToolDefinition = (name: string) =>
-  REGISTERED_MCP_TOOL_DEFINITION_MAP.get(name);
+  name === SUGGEST_CHANGES_TOOL_NAME
+    ? undefined
+    : REGISTERED_MCP_TOOL_DEFINITION_MAP.get(name);
 
 export const getStaticMcpToolOutputContract = (
   toolName: string,

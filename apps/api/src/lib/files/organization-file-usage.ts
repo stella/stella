@@ -72,29 +72,9 @@ const ORGANIZATION_FILE_USAGE_CODE = {
 type OrganizationFileUsageErrorCode =
   (typeof ORGANIZATION_FILE_USAGE_CODE)[OrganizationFileUsageErrorProps["reason"]];
 
-export class OrganizationFileUsageError extends HandlerError<409 | 503> {
-  declare code: OrganizationFileUsageErrorCode;
-  static {
-    declareFingerprintFields(this, ["reason"]);
-  }
-
-  readonly reason: OrganizationFileUsageErrorProps["reason"];
-
-  constructor({ message, reason, cause }: OrganizationFileUsageErrorProps) {
-    super({
-      message,
-      status: reason === "storage_unavailable" ? 503 : 409,
-      code: ORGANIZATION_FILE_USAGE_CODE[reason],
-      cause,
-    });
-    this.name = "OrganizationFileUsageError";
-    this.reason = reason;
-  }
-}
-
 /** Client status for a ledger outcome: full capacity is 413, contention 409. */
 export const organizationFileUsageResponseStatus = (
-  reason: OrganizationFileUsageError["reason"],
+  reason: OrganizationFileUsageErrorProps["reason"],
 ): 409 | 413 | 503 => {
   switch (reason) {
     case "capacity_exceeded":
@@ -110,6 +90,26 @@ export const organizationFileUsageResponseStatus = (
       return panic("Unhandled organization file usage reason");
   }
 };
+
+export class OrganizationFileUsageError extends HandlerError<409 | 413 | 503> {
+  declare code: OrganizationFileUsageErrorCode;
+  static {
+    declareFingerprintFields(this, ["reason"]);
+  }
+
+  readonly reason: OrganizationFileUsageErrorProps["reason"];
+
+  constructor({ message, reason, cause }: OrganizationFileUsageErrorProps) {
+    super({
+      message,
+      status: organizationFileUsageResponseStatus(reason),
+      code: ORGANIZATION_FILE_USAGE_CODE[reason],
+      cause,
+    });
+    this.name = "OrganizationFileUsageError";
+    this.reason = reason;
+  }
+}
 
 export const organizationFileUsageHandlerError = (
   error: OrganizationFileUsageError,
@@ -177,6 +177,11 @@ export type FileUsageInput = {
   objectKey: string;
   sizeBytes: number;
   contentSha256Hex?: string | undefined;
+  /**
+   * `recorded` counts the bytes and never refuses them for a full plan: text
+   * that would otherwise be lost. Everything else is held to the capacity.
+   */
+  capacity?: "enforced" | "recorded" | undefined;
 };
 
 type PrepublicationWorkspaceScope = {
@@ -314,7 +319,13 @@ const lockOrganizationFileLedger = async ({
 
 /** The organization row is the lock for every object and byte transition. */
 export const reserveOrganizationFileBytes = async (
-  { organizationId, objectKey, sizeBytes, contentSha256Hex }: FileUsageInput,
+  {
+    organizationId,
+    objectKey,
+    sizeBytes,
+    contentSha256Hex,
+    capacity = "enforced",
+  }: FileUsageInput,
   db?: FileUsageDb,
   evidence: ReservedObjectEvidence = ownerObjectEvidence,
 ): Promise<Result<FileUsageReservation, OrganizationFileUsageError>> => {
@@ -360,7 +371,10 @@ export const reserveOrganizationFileBytes = async (
             ? positiveDifference(BigInt(sizeBytes), existing.sizeBytes)
             : BigInt(sizeBytes);
 
-          const cap = await readOrganizationStorageCapacity(tx, organizationId);
+          const cap =
+            capacity === "recorded"
+              ? null
+              : await readOrganizationStorageCapacity(tx, organizationId);
           if (cap !== null) {
             const nextBytes =
               counter.committedBytes + counter.reservedBytes + additionalBytes;
@@ -452,7 +466,7 @@ export const reserveOrganizationFileBytes = async (
       }
       if (recovered.value) {
         return await reserveOrganizationFileBytes(
-          { organizationId, objectKey, sizeBytes, contentSha256Hex },
+          { organizationId, objectKey, sizeBytes, contentSha256Hex, capacity },
           db,
           evidence,
         );

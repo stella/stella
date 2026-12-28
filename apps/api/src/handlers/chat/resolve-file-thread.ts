@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -75,16 +75,11 @@ const resolveFileThread = createSafeHandler(
       if (existing) {
         const messagePage = await loadResolvedThreadMessagePage({
           tx,
-          threadId: existing.id,
+          thread: existing,
           userId: input.userId,
           organizationId: input.organizationId,
           orgAIConfig,
           webSearchAvailable,
-          chatModel: existing.chatModel,
-          chatReasoningEffort: existing.chatReasoningEffort,
-          contextMatterIds: existing.contextMatterIds,
-          usedAnonymization: existing.usedAnonymization,
-          webSearchEnabled: existing.webSearchEnabled,
         });
 
         return {
@@ -98,10 +93,14 @@ const resolveFileThread = createSafeHandler(
         // Keep the inaccessible historical thread and its link intact, but
         // detach the link. The file's one mapping slot can then point to a new
         // B-scoped thread that the current user may actually open.
-        await tx
+        const detached = await tx
           .update(fileChatThreads)
           .set({ detachedAt: sql`now()` })
-          .where(eq(fileChatThreads.id, mapping.id));
+          .where(eq(fileChatThreads.id, mapping.id))
+          .returning({ id: fileChatThreads.id });
+        if (detached.length === 0) {
+          return panic("A locked file chat link was not detached");
+        }
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
@@ -147,16 +146,11 @@ const resolveFileThread = createSafeHandler(
 
           const messagePage = await loadResolvedThreadMessagePage({
             tx,
-            threadId: mapping.thread.id,
+            thread: mapping.thread,
             userId: input.userId,
             organizationId: input.organizationId,
             orgAIConfig,
             webSearchAvailable,
-            chatModel: mapping.thread.chatModel,
-            chatReasoningEffort: mapping.thread.chatReasoningEffort,
-            contextMatterIds: mapping.thread.contextMatterIds,
-            usedAnonymization: mapping.thread.usedAnonymization,
-            webSearchEnabled: mapping.thread.webSearchEnabled,
           });
 
           return { chatThreadId: mapping.thread.id, messagePage };

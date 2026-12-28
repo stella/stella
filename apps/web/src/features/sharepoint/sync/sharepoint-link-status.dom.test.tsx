@@ -6,6 +6,7 @@ import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_LINK_KEEPER,
+  SHAREPOINT_LINK_LAST_CHECK,
   SHAREPOINT_LINK_PUSH_RESULT,
   SHAREPOINT_LINK_SYNC_RESULT,
   SHAREPOINT_SYNC_AVAILABILITY,
@@ -18,6 +19,8 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
+
+import { sharepointWriteRunServer } from "./sharepoint-write-run.test-support";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
@@ -72,6 +75,7 @@ const linkOf = (
   seenAt: "2026-12-01T09:00:00Z",
   observedAt: "2026-12-07T09:00:00Z",
   failureCode: null,
+  lastCheck: SHAREPOINT_LINK_LAST_CHECK.read,
   syncedVersionId,
 });
 
@@ -124,12 +128,17 @@ const mount = (
   const writes: { method: string; path: string; body: unknown }[] = [];
   let current = stored;
   let linkReads = 0;
+  const writeRuns = sharepointWriteRunServer();
   // A link read waits while a test holds it, as a slow network would.
   let linkGate: Promise<undefined> | null = null;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
+      const ended = writeRuns.read(pathname);
+      if (ended !== null) {
+        return ended;
+      }
       if (pathname.endsWith("/sharepoint/connection")) {
         return Response.json({
           connection: {
@@ -186,7 +195,10 @@ const mount = (
             link: current === "not-linked" ? null : current,
           });
         }
-        const body = request.method === "PATCH" ? await request.json() : null;
+        const body =
+          request.method === "PATCH" || pathname.endsWith("/push")
+            ? await request.json()
+            : null;
         writes.push({ method: request.method, path: pathname, body });
         if (
           accessPolicy === SHAREPOINT_ACCESS_POLICY.warn &&
@@ -206,7 +218,11 @@ const mount = (
           if (pushResult !== SHAREPOINT_LINK_PUSH_RESULT.superseded) {
             current = linkOf(VIEWER, currentVersionId);
           }
-          return Response.json({ result: pushResult, link: current });
+          return writeRuns.start({
+            status: "completed",
+            outcome: pushResult,
+            link: current,
+          });
         }
         current = linkOf(VIEWER);
         return pathname.endsWith("/sync")
@@ -450,7 +466,7 @@ test("a version uploaded here says it is not in SharePoint yet, and sends it on 
       {
         method: "POST",
         path: `/v1/sharepoint/links/${WORKSPACE_ID}/${ENTITY_ID}/push`,
-        body: null,
+        body: { versionId: UPLOADED_VERSION },
       },
     ]);
     expect(screen.queryByRole("button", { name: link.send })).toBeNull();

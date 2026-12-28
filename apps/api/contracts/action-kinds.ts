@@ -50,7 +50,6 @@ import type {
 }) satisfies AdmittedActionIdentity;
 
 "workflow.background" satisfies ConcurrencyOnlyActionKind;
-"flow.background" satisfies ConcurrencyOnlyActionKind;
 
 // @ts-expect-error kickoff kinds cannot use background admission
 "workflow.start" satisfies ConcurrencyOnlyActionKind;

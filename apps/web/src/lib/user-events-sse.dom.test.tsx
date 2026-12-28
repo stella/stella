@@ -7,6 +7,7 @@ import {
   chatQueueChangedRealtimeEvent,
   chatRunsChangedRealtimeEvent,
   chatThreadsChangedRealtimeEvent,
+  lawSuggestionComputerChangedRealtimeEvent,
   newNotificationRealtimeEvent,
   RESOURCE_TYPE,
   resourceSetUpdatedRealtimeEvent,
@@ -52,7 +53,8 @@ class FakeEventSource extends EventTarget {
 }
 Object.assign(globalThis, { EventSource: FakeEventSource });
 
-const { act, cleanup, renderHook } = await import("@testing-library/react");
+const { act, cleanup, renderHook, waitFor } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, QueryObserver } =
   await import("@tanstack/react-query");
 const { activeChatRunsOptions } = await import("@/features/chat/active-runs");
@@ -60,10 +62,13 @@ const { setChatConsult, takeChatConsult } =
   await import("@/features/chat/chat-consult-store");
 const { chatKeys } = await import("@/features/chat/chat-query-contract");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
+const { lawSuggestionComputerOptions } =
+  await import("@/features/law-suggestions/law-suggestion-computer-query");
 const { timeTimersOptions } = await import("@/features/time-timers/queries");
 const { contactsKeys } = await import("@/lib/contacts/queries");
-const { notificationsOptions } =
+const { notificationsOptions, taskMuteStateOptions } =
   await import("@/lib/notifications/notification-queries");
 const { useUserEventRefreshes } = await import("./user-events-sse");
 const { taskDetailOptions, taskKeys } =
@@ -81,8 +86,10 @@ const { MEMBER_SESSION } =
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { readQueryResult } = await import("@/lib/errors/query-result");
 
+const originalFetch = globalThis.fetch;
 afterEach(() => {
   cleanup();
+  globalThis.fetch = originalFetch;
   FakeEventSource.opened.length = 0;
 });
 afterAll(async () => await unregisterDomEnvironment());
@@ -117,19 +124,30 @@ const mount = () => {
   const activeRuns = activeChatRunsOptions({
     activeOrganizationId: ORGANIZATION,
     userId: USER,
-  }).queryKey;
+  });
   // The history's pinned section: any grouped list of the reader's chats.
   const chatThreads = groupedChatThreadsOptions({
     activeOrganizationId: ORGANIZATION,
     pinState: "pinned",
     userId: USER,
-  }).queryKey;
+  });
   // One open chat's queue.
   const chatQueue = chatKeys.queue(ORGANIZATION, USER, "thread-one");
+  const taskMuteState = taskMuteStateOptions({
+    organizationId: ORGANIZATION,
+    taskId: "task-one",
+    userId: USER,
+    workspaceId: "matter-one",
+  }).queryKey;
+  queryClient.setQueryData(taskMuteState, { muteState: "unmuted" });
+  // What people said in one open chat.
+  const chatComments = [
+    ...chatKeys.commentLists(ORGANIZATION, USER),
+    "thread-one",
+  ];
   for (const key of [
-    activeRuns,
+    chatComments,
     chatQueue,
-    chatThreads,
     contactsList,
     otherFirmContacts,
   ]) {
@@ -144,7 +162,19 @@ const mount = () => {
     "2026-10-31",
   );
   const pendingApprovals = timeApprovalPendingOptions(ORGANIZATION, USER);
-  for (const { queryKey, meta } of [timers, matterTime, pendingApprovals]) {
+  const lawSuggestionComputer = lawSuggestionComputerOptions({
+    organizationId: ORGANIZATION,
+    userId: USER,
+  });
+  // Each query keeps its own `meta`: it names the owner a refresh must match.
+  for (const { queryKey, meta } of [
+    activeRuns,
+    chatThreads,
+    lawSuggestionComputer,
+    timers,
+    matterTime,
+    pendingApprovals,
+  ]) {
     queryClient.getQueryCache().build(queryClient, { queryKey, meta });
     // The placeholder is no real answer, so the key's data type is set aside.
     const placeholderKey: QueryKey = queryKey;
@@ -153,7 +183,7 @@ const mount = () => {
   // The notification refresh trims an infinite list to its first page.
   queryClient.setQueryData(notifications, {
     pages: [{ items: [], nextCursor: null, limit: 20, unreadCount: 0 }],
-    pageParams: [null],
+    pageParams: [undefined],
   });
   renderHook(
     () => useUserEventRefreshes({ organizationId: ORGANIZATION, userId: USER }),
@@ -168,16 +198,19 @@ const mount = () => {
   const isStale = (key: readonly unknown[]) =>
     queryClient.getQueryState(key)?.isInvalidated === true;
   return {
-    activeRuns,
+    activeRuns: activeRuns.queryKey,
+    chatComments,
     chatQueue,
-    chatThreads,
+    chatThreads: chatThreads.queryKey,
     contactsList,
     isStale,
+    lawSuggestionComputer: lawSuggestionComputer.queryKey,
     matterTime: matterTime.queryKey,
     notifications,
     otherFirmContacts,
     pendingApprovals: pendingApprovals.queryKey,
     queryClient,
+    taskMuteState,
     timers: timers.queryKey,
   };
 };
@@ -201,13 +234,14 @@ test("an organization contact change refreshes that firm's contacts only", async
   expect(view.isStale(view.notifications)).toBe(false);
 });
 
-test("a notification event refreshes the notifications", async () => {
+test("a notification event refreshes the notifications and the mute of the open task", async () => {
   const view = mount();
   await act(async () => {
     FakeEventSource.opened.at(0)?.push(newNotificationRealtimeEvent());
   });
 
   expect(view.isStale(view.notifications)).toBe(true);
+  expect(view.isStale(view.taskMuteState)).toBe(true);
   expect(view.isStale(view.contactsList)).toBe(false);
 });
 
@@ -222,6 +256,80 @@ test("a chat run change refreshes the active runs, the chat lists, whose rows tu
   expect(view.isStale(view.chatQueue)).toBe(true);
   expect(view.isStale(view.notifications)).toBe(false);
   expect(view.isStale(view.contactsList)).toBe(false);
+});
+
+/** Answers the member's law suggestions, and counts how often they are read. */
+const lawSuggestionReads = () => {
+  let reads = 0;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { pathname } = new URL(new Request(input, init).url);
+      if (pathname.endsWith("/organization-settings/my-law-suggestions")) {
+        reads += 1;
+      }
+      return Response.json({ running: "running" });
+    },
+    { preconnect: () => undefined },
+  );
+  return () => reads;
+};
+
+test("a change of the member's law suggestions reads their answer only", async () => {
+  const reads = lawSuggestionReads();
+  const view = mount();
+  await act(async () => {
+    FakeEventSource.opened
+      .at(0)
+      ?.push(lawSuggestionComputerChangedRealtimeEvent());
+  });
+
+  // Nothing on the page asks for it.
+  await waitFor(() =>
+    expect(
+      view.queryClient.getQueryData(view.lawSuggestionComputer),
+    ).toMatchObject({ running: "running" }),
+  );
+  expect(reads()).toBe(1);
+  expect(view.isStale(view.notifications)).toBe(false);
+  expect(view.isStale(view.chatThreads)).toBe(false);
+});
+
+test("the member's law suggestions are read on their own event only, also as the first word of them", async () => {
+  const reads = lawSuggestionReads();
+  const client = createStreamClient();
+  const { queryKey } = lawSuggestionComputerOptions({
+    organizationId: ORGANIZATION,
+    userId: USER,
+  });
+  renderHook(
+    () => useUserEventRefreshes({ organizationId: ORGANIZATION, userId: USER }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  const stream = FakeEventSource.opened.at(0);
+  const elsewhere = async () =>
+    await act(async () => {
+      stream?.open();
+      for (const resource of [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER]) {
+        stream?.push(resourceSetUpdatedRealtimeEvent(resource));
+      }
+      stream?.drop();
+      stream?.open();
+    });
+  await elsewhere();
+  expect(client.getQueryState(queryKey)).toBeUndefined();
+
+  await act(async () => {
+    stream?.push(lawSuggestionComputerChangedRealtimeEvent());
+  });
+  await waitFor(() =>
+    expect(client.getQueryState(queryKey)?.status).toBe("success"),
+  );
+  await elsewhere();
+  expect(reads()).toBe(1);
 });
 
 test("a chat read or pin change refreshes the chat lists only", async () => {
@@ -472,8 +580,11 @@ test("a reopen after a drop re-reads everything the stream keeps fresh", async (
   expect(view.isStale(view.activeRuns)).toBe(true);
   expect(view.isStale(view.chatThreads)).toBe(true);
   expect(view.isStale(view.chatQueue)).toBe(true);
+  expect(view.isStale(view.chatComments)).toBe(true);
   expect(view.isStale(view.notifications)).toBe(true);
+  expect(view.isStale(view.taskMuteState)).toBe(true);
   expect(view.isStale(view.contactsList)).toBe(true);
+  expect(view.isStale(view.lawSuggestionComputer)).toBe(true);
   expect(view.isStale(view.timers)).toBe(true);
   expect(view.isStale(view.otherFirmContacts)).toBe(false);
 });

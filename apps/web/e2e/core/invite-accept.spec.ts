@@ -42,9 +42,11 @@ test(
       .getByRole("button", { name: "Invite", exact: true })
       .first()
       .click(ready);
-    const dialog = page.getByRole("dialog", { name: "Invite member" });
-    await dialog.getByRole("textbox", { name: "Email address" }).fill(email);
-    await dialog.getByRole("combobox", { name: "Role" }).click(ready);
+    const dialog = page.getByRole("dialog", { name: "Invite people" });
+    await dialog.getByRole("textbox", { name: "Email addresses" }).fill(email);
+    await dialog
+      .getByRole("combobox", { name: "Role for everyone on the list" })
+      .click(ready);
     await page
       .getByRole("option", { name: "Intern", exact: true })
       .click(ready);
@@ -94,13 +96,14 @@ test(
       browserErrors.expectCaptured(/status of 403 \(Forbidden\)/u);
       await other.page.goto(link, { waitUntil: "commit" });
       await expect(
-        other.page.getByText(
-          "This invitation was sent to a different email address.",
-        ),
+        other.page.getByRole("heading", {
+          name: "This invitation is for another address",
+          exact: true,
+        }),
       ).toBeVisible(ready);
       await expect(other.page.getByText(email)).toHaveCount(0);
       await expect(
-        other.page.getByRole("button", { name: "Accept", exact: true }),
+        other.page.getByRole("button", { name: "Join", exact: true }),
       ).toHaveCount(0);
       const refused = await acceptAs(member.api);
       expect(refused.status).toBe(403);
@@ -113,10 +116,14 @@ test(
       await requestCode(theirs, email);
       await enterMailedCode(theirs, email);
       await expect(
-        theirs.getByText(`by ${ownOrganization.email} as an intern`),
+        theirs.getByText(`${ownOrganization.email} invited you as an intern`),
       ).toBeVisible(ready);
       await theirs
-        .getByRole("button", { name: "Accept", exact: true })
+        .getByRole("button", { name: "Join", exact: true })
+        .click(ready);
+      await expect(theirs).toHaveURL(/\/auth\/joined\/?$/u, ready);
+      await theirs
+        .getByRole("button", { name: "Open in the browser", exact: true })
         .click(ready);
       await expect(theirs).toHaveURL(/\/workspaces\/?$/u, ready);
       const joined = await readOrganizationSession(theirs.request);
@@ -142,7 +149,7 @@ test(
       await theirs.goto(link, { waitUntil: "commit" });
       await expect(
         theirs.getByRole("heading", {
-          name: "We could not find what you requested.",
+          name: "This invitation is closed",
           exact: true,
         }),
       ).toBeVisible(ready);

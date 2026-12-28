@@ -12,7 +12,8 @@ const { isRedirect } = await import("@tanstack/react-router");
 const { panic, Result } = await import("better-result");
 const { hasCurrentAuthQueryOwner } =
   await import("@/lib/account/auth-query-owner");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { loadProtectedContext } = await import("@/routes/-protected-guard");
 const { requireProfessionalUseForSignedInRoute } =
   await import("@/routes/-auth-context");

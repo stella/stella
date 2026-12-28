@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { SKILL_BLIND_TEST_LIMITS } from "@stll/api-contract/skill-blind-test";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import {
   List,
   ListItem,
@@ -108,9 +109,9 @@ const TestList = ({ onNew, onOpen, tests, truncated }: TestListProps) => {
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-foreground text-base font-semibold">
+        <Heading level={3} variant="section">
           {tTests("title")}
-        </h3>
+        </Heading>
         <Button onClick={onNew} size="sm">
           {tTests("newTest")}
         </Button>

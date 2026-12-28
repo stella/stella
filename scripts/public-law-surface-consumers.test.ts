@@ -45,10 +45,13 @@ const SURFACE_LITERAL = {
 const CONSUMERS = {
   // Decisions and IDs resolved by identity.
   "apps/api/src/handlers/legal-resolve/decision.ts": "identity",
+  "apps/api/src/mcp/legal-resolve-input.ts": "identity",
   // Decision and statute pages, and the API reads that serve them.
   "apps/api/src/handlers/case-law/decisions/lookup-by-identity.ts": "pages",
   "apps/api/src/handlers/case-law/public-routes.ts": "pages",
   "apps/api/src/lib/case-law/decision-badges.ts": "pages",
+  "apps/api/src/lib/document-citations/read-links.ts": "pages",
+  "apps/api/src/lib/case-law/public-reference-resolution.ts": "pages",
   "apps/api/src/lib/case-law/decision-reviews.ts": "pages",
   "apps/api/src/lib/case-law/language-alternates.ts": "pages",
   "apps/api/src/handlers/legislation/by-slug.ts": "pages",
@@ -58,6 +61,8 @@ const CONSUMERS = {
   "apps/web/src/components/chat/chat-decision-citation.tsx": "pages",
   "apps/web/src/components/chat/source-chips.logic.ts": "pages",
   "apps/web/src/features/statutes/statute-route-resolution.ts": "pages",
+  "apps/web/src/routes/knowledge/-components/skill-citation-review.tsx":
+    "pages",
   // The iOS app opens decisions as the web's decision pages do.
   "apps/mobile/src/state/case-law.ts": "pages",
   // Jurisdiction and court hubs: crawlable pages that link into decisions.
@@ -119,6 +124,8 @@ const CONSUMERS = {
   // A skill is built for a country whose law stella can search.
   "apps/web/src/routes/knowledge/-member/skill-build/skill-build.logic.ts":
     "search",
+  // Setup names a country's law where stella can search it.
+  "apps/web/src/components/setup/country-sources.logic.ts": "search",
   "apps/web/src/lib/case-law-route.ts": "search",
   "apps/web/src/components/legal-citation-search.ts": "search",
   "apps/web/src/routes/law/index.tsx": "search",

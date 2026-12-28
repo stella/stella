@@ -1,6 +1,6 @@
 import { EventType, type ModelMessage } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
@@ -13,6 +13,7 @@ import {
   CHAT_LOCAL_RUN_REFUSAL,
   chatCloudRunTarget,
   type ChatLocalRunApprovalCeiling,
+  chatRunPlaceOf,
   type ChatRunTarget,
   chatRunTargetSchema,
   isApprovalModeWithin,
@@ -36,10 +37,13 @@ import {
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
 } from "@/api/handlers/chat/local-run-plan";
+import type { ServerStartedChatTurn } from "@/api/lib/auth/member-caller";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  type AgentOnComputer,
   chatRunTargetOf,
   NO_STORED_CHAT_RUN_TARGET,
+  queuedTurnRunTarget,
   storedChatRunTarget,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
@@ -276,12 +280,14 @@ const refusalCodeOf = (
 const start = async (
   options: Parameters<typeof resolve>[0] & {
     messages?: readonly ModelMessage[];
+    historyTrimmed?: boolean;
     onHistoryTrimmed?: () => void;
     handOverSignal?: AbortSignal;
   } = {},
 ) => {
   const {
     messages = [],
+    historyTrimmed = false,
     onHistoryTrimmed,
     handOverSignal = new AbortController().signal,
     ...resolveOptions
@@ -301,6 +307,7 @@ const start = async (
     resume: undefined,
     abortSignal: new AbortController().signal,
     handOverSignal,
+    historyTrimmed,
     ...(onHistoryTrimmed === undefined ? {} : { onHistoryTrimmed }),
   })) {
     chunks.push(chunk);
@@ -810,10 +817,11 @@ const CONSULT: ChatConsultRequest = {
 };
 
 /**
- * The level a consult that names no target runs at: by where its thread runs,
- * the level stored there, and the organization's ceiling now.
+ * The level a turn runs at on stella's models when its send names no target, a
+ * consult or one for the agent sandbox: by where its thread runs, the level
+ * stored there, and the organization's ceiling now.
  */
-const CONSULT_LEVELS = {
+const STELLA_LEVELS = {
   cloud: {
     plan: { ask: "plan", auto: "plan", full_auto: "plan" },
     ask: { ask: "ask", auto: "ask", full_auto: "ask" },
@@ -834,8 +842,26 @@ const CONSULT_LEVELS = {
   >
 >;
 
+/** Where the rule places a turn. */
+const placedAt = async <E>(
+  turn: Parameters<typeof turnRunTarget<E>>[0],
+): Promise<Result<ChatRunTarget, E>> =>
+  (await turnRunTarget(turn)).map(({ runTarget }) => runTarget);
+
+type QueuedPlace =
+  Awaited<ReturnType<typeof queuedTurnRunTarget>> extends Result<
+    infer TPlace,
+    unknown
+  >
+    ? TPlace
+    : never;
+const placementOf = (place: QueuedPlace) =>
+  place.type === "placed"
+    ? place.placement
+    : panic(`The message was not placed: ${place.type}`);
+
 describe("a thread's stored run target", () => {
-  test("a target survives the thread columns, and the default cloud level stores nothing", () => {
+  test("a target survives the thread columns, the default cloud level as a choice of its own", () => {
     for (const approvals of DESKTOP_RUNNER_APPROVAL_MODES) {
       const target: ChatRunTarget = { ...LOCAL, approvals };
       expect(chatRunTargetOf(storedChatRunTarget(target))).toEqual(target);
@@ -850,7 +876,7 @@ describe("a thread's stored run target", () => {
     }
     expect(storedChatRunTarget(CHAT_CLOUD_RUN_TARGET)).toEqual({
       chatLocalRunTarget: null,
-      chatCloudApprovals: null,
+      chatCloudApprovals: CHAT_CLOUD_RUN_TARGET.approvals,
     });
     expect(chatRunTargetOf(NO_STORED_CHAT_RUN_TARGET)).toEqual(
       CHAT_CLOUD_RUN_TARGET,
@@ -886,7 +912,7 @@ describe("a thread's stored run target", () => {
       for (const requested of targets) {
         for (const named of [{}, SANDBOX]) {
           expect(
-            await turnRunTarget({
+            await placedAt({
               readApprovalCeiling,
               send: { ...named, runTarget: requested },
               thread,
@@ -894,12 +920,12 @@ describe("a thread's stored run target", () => {
           ).toEqual(Result.ok(requested));
         }
       }
-      expect(
-        await turnRunTarget({ readApprovalCeiling, send: {}, thread }),
-      ).toEqual(Result.ok(thread));
+      expect(await placedAt({ readApprovalCeiling, send: {}, thread })).toEqual(
+        Result.ok(thread),
+      );
       // The agent sandbox is a place of its own, never the thread's computer.
       expect(
-        await turnRunTarget({ readApprovalCeiling, send: SANDBOX, thread }),
+        await placedAt({ readApprovalCeiling, send: SANDBOX, thread }),
       ).toEqual(Result.ok(CHAT_CLOUD_RUN_TARGET));
     }
   });
@@ -919,19 +945,176 @@ describe("a thread's stored run target", () => {
           const approvals = isApprovalModeWithin(mode, ceiling)
             ? mode
             : ceiling;
-          expect(await turnRunTarget({ ...turn, send: {} })).toEqual(
+          expect(await placedAt({ ...turn, send: {} })).toEqual(
             Result.ok({ ...thread, approvals }),
           );
           // A level the send names is never changed for it.
           expect(
-            await turnRunTarget({ ...turn, send: { runTarget: thread } }),
+            await placedAt({ ...turn, send: { runTarget: thread } }),
           ).toEqual(Result.ok(thread));
         }
       }
     }
   });
 
-  test("a consult that names no target runs on stella's models within its thread's level, and leaves the thread as it is", async () => {
+  test("a turn the server started stays where it was placed", async () => {
+    const placement = (
+      await turnRunTarget({
+        readApprovalCeiling: async () =>
+          await Promise.resolve(Result.ok("ask" as const)),
+        send: {},
+        thread: { ...LOCAL, approvals: "full_auto" },
+      })
+    ).unwrap();
+    for (const thread of [
+      chatCloudRunTarget("full_auto"),
+      { ...LOCAL, approvals: "full_auto" },
+    ] satisfies ChatRunTarget[]) {
+      expect(
+        await placedAt({
+          readApprovalCeiling: () => panic("Its placement held the ceiling"),
+          send: {},
+          serverStarted: { placement },
+          thread,
+        }),
+      ).toEqual(Result.ok(LOCAL));
+    }
+  });
+
+  test("a queued message runs in its shown place, never with more than its thread allows now", async () => {
+    const AGENT = {
+      kind: "local",
+      harness: LOCAL.harness,
+      model: `${MODEL}-default`,
+      reasoningEffort: null,
+    } as const;
+    const levels = DESKTOP_RUNNER_APPROVAL_MODES;
+    for (const shown of [CHAT_CLOUD_RUN_TARGET, LOCAL]) {
+      for (const mode of levels) {
+        for (const thread of [
+          chatCloudRunTarget(mode),
+          { ...LOCAL, approvals: mode },
+        ] satisfies ChatRunTarget[]) {
+          for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
+            const place = (
+              await queuedTurnRunTarget({
+                accepted: "full_auto",
+                readAgentOnComputer: async () =>
+                  await Promise.resolve(
+                    Result.ok({
+                      type: "found",
+                      agent: AGENT,
+                      approvalModes: levels,
+                    }),
+                  ),
+                readApprovalCeiling: async () =>
+                  await Promise.resolve(Result.ok(ceiling)),
+                send: {},
+                shownPlace: chatRunPlaceOf(shown),
+                thread,
+              })
+            ).unwrap();
+            const placement = placementOf(place);
+            const target = placement.runTarget;
+            const stayed = shown.kind === thread.kind;
+            const most = stayed ? ceiling : "ask";
+            const approvals = isApprovalModeWithin(mode, most) ? mode : most;
+            const moved =
+              shown.kind === "cloud"
+                ? chatCloudRunTarget(approvals)
+                : { ...AGENT, approvals };
+            expect(target).toEqual(stayed ? { ...thread, approvals } : moved);
+            // Under the lock it holds to the thread as it is by then.
+            for (const later of levels) {
+              for (const now of [
+                chatCloudRunTarget(later),
+                { ...LOCAL, approvals: later },
+              ] satisfies ChatRunTarget[]) {
+                expect(placement.matchesThread(now)).toBe(
+                  now.kind === thread.kind &&
+                    isApprovalModeWithin(approvals, later),
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test("a queued consult or agent sandbox message is placed as a send", async () => {
+    for (const send of [{ consult: CONSULT }, SANDBOX]) {
+      const turn = {
+        readApprovalCeiling: async () =>
+          await Promise.resolve(Result.ok("ask" as const)),
+        send,
+        thread: { ...LOCAL, approvals: "full_auto" },
+      } as const;
+      const queued = (
+        await queuedTurnRunTarget({
+          accepted: "full_auto",
+          ...turn,
+          readAgentOnComputer: () => panic("Its shown place decides nothing"),
+          shownPlace: chatRunPlaceOf(CHAT_CLOUD_RUN_TARGET),
+        })
+      ).unwrap();
+      expect(placementOf(queued).runTarget).toEqual(
+        (await placedAt(turn)).unwrap(),
+      );
+    }
+  });
+
+  test("a queued message runs at a level its shown agent offers, or not at all", async () => {
+    const { approvals: _level, ...agent } = LOCAL;
+    const placeAt = async (
+      found: AgentOnComputer,
+      level: DesktopRunnerApprovalMode,
+    ) =>
+      (
+        await queuedTurnRunTarget({
+          accepted: "full_auto",
+          readAgentOnComputer: async () =>
+            await Promise.resolve(Result.ok(found)),
+          readApprovalCeiling: () => panic("Nothing to hold to a ceiling"),
+          send: {},
+          shownPlace: chatRunPlaceOf(LOCAL),
+          thread: chatCloudRunTarget(level),
+        })
+      ).unwrap();
+    const offers: (DesktopRunnerApprovalMode[] | null)[] = [
+      ["ask", "auto", "full_auto"],
+      ["plan", "ask"],
+      null,
+    ];
+    for (const approvalModes of offers) {
+      const found: AgentOnComputer = { type: "found", agent, approvalModes };
+      for (const level of ["ask", "auto", "full_auto"] as const) {
+        expect(placementOf(await placeAt(found, level)).runTarget).toEqual({
+          ...agent,
+          approvals: "ask",
+        });
+      }
+      const atPlan = await placeAt(found, "plan");
+      if (approvalModes?.includes("plan") === false) {
+        expect(atPlan).toEqual({ type: "no-level" });
+      } else {
+        expect(placementOf(atPlan).runTarget).toMatchObject({
+          approvals: "plan",
+        });
+      }
+    }
+    // Why the agent takes no turn is passed on as it was found.
+    const unreported = { type: "not-reported" } as const;
+    expect(await placeAt(unreported, "ask")).toEqual(unreported);
+  });
+
+  test("only the rule places a turn the server starts", () => {
+    expectTypeOf<{ runTarget: ChatRunTarget }>().not.toExtend<
+      ServerStartedChatTurn["placement"]
+    >();
+  });
+
+  test("a consult or an agent sandbox turn that names no target runs on stella's models within its thread's level", async () => {
     for (const mode of DESKTOP_RUNNER_APPROVAL_MODES) {
       for (const stored of [
         chatCloudRunTarget(mode),
@@ -939,58 +1122,61 @@ describe("a thread's stored run target", () => {
       ] satisfies ChatRunTarget[]) {
         const thread = chatRunTargetOf(storedChatRunTarget(stored));
         for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
-          for (const named of [{}, SANDBOX]) {
+          for (const send of [
+            SANDBOX,
+            { consult: CONSULT },
+            { ...SANDBOX, consult: CONSULT },
+          ]) {
             const runTarget = (
-              await turnRunTarget({
+              await placedAt({
                 readApprovalCeiling: async () =>
                   await Promise.resolve(Result.ok(ceiling)),
-                send: { ...named, consult: CONSULT },
+                send,
                 thread,
               })
             ).unwrap();
             expect(runTarget).toEqual({
               kind: "cloud",
-              approvals: CONSULT_LEVELS[stored.kind][mode][ceiling],
+              approvals: STELLA_LEVELS[stored.kind][mode][ceiling],
             });
-            expect(
-              threadRunTargetToStore({
-                requested: undefined,
-                resumed: false,
-                runTarget,
-                thread,
-              }),
-            ).toBeNull();
           }
         }
       }
     }
   });
 
-  test("a thread stores where a computer ran its turn and the level its send names for stella's models", () => {
-    const stores = (
-      turn: Partial<Parameters<typeof threadRunTargetToStore>[0]> & {
-        runTarget: ChatRunTarget;
-      },
-    ) =>
-      threadRunTargetToStore({
-        requested: turn.runTarget,
-        resumed: false,
-        thread: CHAT_CLOUD_RUN_TARGET,
-        ...turn,
-      });
+  test("a thread stores the target its send names, and keeps its own when none is named", () => {
     const auto = chatCloudRunTarget("auto");
-    expect(stores({ runTarget: LOCAL })).toEqual(LOCAL);
-    expect(stores({ runTarget: auto })).toEqual(auto);
+    const fullAuto = { ...LOCAL, approvals: "full_auto" } as const;
+    const stores = (
+      send: Pick<
+        Parameters<typeof threadRunTargetToStore>[0],
+        "requested" | "thread"
+      >,
+    ) => threadRunTargetToStore({ ...send, resumed: false });
+    for (const thread of [CHAT_CLOUD_RUN_TARGET, auto, LOCAL]) {
+      expect(stores({ requested: fullAuto, thread })).toEqual(fullAuto);
+      expect(stores({ requested: thread, thread })).toBeNull();
+      expect(stores({ requested: undefined, thread })).toBeNull();
+      expect(
+        threadRunTargetToStore({
+          requested: fullAuto,
+          resumed: true,
+          thread,
+        }),
+      ).toBeNull();
+    }
+    expect(stores({ requested: auto, thread: CHAT_CLOUD_RUN_TARGET })).toEqual(
+      auto,
+    );
     // One turn on stella's models moves no thread off its computer.
-    expect(stores({ runTarget: auto, thread: LOCAL })).toBeNull();
-    expect(stores({ runTarget: auto, resumed: true })).toBeNull();
-    expect(stores({ runTarget: CHAT_CLOUD_RUN_TARGET })).toBeNull();
+    expect(stores({ requested: auto, thread: LOCAL })).toBeNull();
   });
 
   test("a ceiling that cannot be read lets no turn run above what every one allows", async () => {
     const failure = "unread";
     const read = async (approvals: DesktopRunnerApprovalMode) =>
-      await turnRunTarget({
+      await placedAt({
         readApprovalCeiling: async () =>
           await Promise.resolve(Result.err(failure)),
         send: {},
@@ -1116,6 +1302,37 @@ describe("bounded transcript handoff before desktop run admission", () => {
     expect(fitsRunStartWireFrame(admitted)).toBe(true);
     expect(trimmedCount).toBe(1);
   });
+
+  test.each([
+    { session: { type: "fresh" }, notices: 1 },
+    { session: { type: "lost", reason: "session_not_saved" }, notices: 1 },
+    { session: { type: "resume", sessionId: "session-123" }, notices: 0 },
+    {
+      session: {
+        type: "fork",
+        sessionId: "session-123",
+        boundary: "turn-2",
+      },
+      notices: 0,
+    },
+  ] as const)(
+    "history the send cut is told where the session starts from it, and one that keeps its own says nothing ($session.type)",
+    async ({ session, notices }) => {
+      let trimmedCount = 0;
+      const { starts } = await start({
+        inserted: ASSIGNED,
+        session,
+        messages: [{ role: "user", content: "Summarize clause 9." }],
+        historyTrimmed: true,
+        handOverSignal: AbortSignal.abort(),
+        onHistoryTrimmed: () => {
+          trimmedCount += 1;
+        },
+      });
+      expect(starts).toHaveLength(1);
+      expect(trimmedCount).toBe(notices);
+    },
+  );
 
   test("a resumed session keeps bounded fallback history without firing the standalone trim notice", async () => {
     const messages: ModelMessage[] = [

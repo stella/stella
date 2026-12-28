@@ -5,7 +5,12 @@ import {
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet } from "../helpers/api";
-import { codeInput, enterMailedCode, requestCode } from "../helpers/auth-pages";
+import {
+  codeInput,
+  enterMailedCode,
+  requestCode,
+  signOutOnScreen,
+} from "../helpers/auth-pages";
 import {
   readOrganizationMembers,
   readOrganizationSession,
@@ -46,25 +51,30 @@ test(
     await page
       .getByRole("textbox", { name: "Team name", exact: true })
       .fill(TEAM);
-    await page.getByRole("button", { name: "Next", exact: true }).click(ready);
+    const forward = page.locator("[data-step-action=primary]");
+    await forward.click(ready);
     for (const step of [
-      "Pick your practice jurisdictions",
-      "Customize your AI",
-      "Connect your AI provider",
+      "Where do you practice?",
+      "Use the AI you already pay for",
       "Invite your team",
-      "Get stella everywhere",
     ]) {
       await expect(heading(step)).toBeVisible(ready);
-      await page
-        .getByRole("button", { name: "Skip this step", exact: true })
-        .click(ready);
+      await forward.click(ready);
     }
+    await expect(heading("You're set")).toBeVisible(ready);
+    await page
+      .getByRole("button", { name: "Open in the browser", exact: true })
+      .click(ready);
     await expect(sidebar).toBeVisible(ready);
     await expect(page).not.toHaveURL(/\/onboarding/u);
 
     const { session, user } = await readOrganizationSession(page.request);
     expect(await readOrganizationMembers(page.request)).toEqual([
-      { role: "owner", user: { email, id: user.id } },
+      {
+        id: expect.any(String),
+        role: "owner",
+        user: { email, id: user.id },
+      },
     ]);
     expect(await apiGet(page.request, "/me/professional-use")).toMatchObject({
       status: PROFESSIONAL_USE_STATUS.accepted,
@@ -74,7 +84,7 @@ test(
     await page.goto("/workspaces", { waitUntil: "commit" });
     await page
       .getByRole("main")
-      .getByRole("button", { name: "New matter", exact: true })
+      .getByRole("button", { name: "Create your first matter", exact: true })
       .click(ready);
     const dialog = page.getByRole("dialog", {
       name: "New matter",
@@ -93,12 +103,7 @@ test(
     await expect(
       page.getByRole("menu").getByText(TEAM, { exact: true }).first(),
     ).toBeVisible(ready);
-    await page
-      .getByRole("menuitem", { name: "Sign out", exact: true })
-      .click(ready);
-    await expect(
-      page.getByRole("textbox", { name: "Email", exact: true }),
-    ).toBeVisible(ready);
+    await signOutOnScreen({ email, from: page.url(), page });
     await expect(page.getByText(MATTER)).toHaveCount(0);
     const signedOut = await apiAnswer(page.request, {
       method: "GET",

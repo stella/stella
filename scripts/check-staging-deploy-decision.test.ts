@@ -595,6 +595,7 @@ describe("staging readiness cutover", () => {
 
   test("delegates post-deploy readiness to the rollout-aware smoke waiter", async () => {
     const workflow = await Bun.file(WORKFLOW_URL).text();
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the waiter polls the live staging service when it runs
     const stagingSetup = await Bun.file(STAGING_SETUP_URL).text();
 
     expect(workflow).not.toContain("      - name: Verify staging readiness\n");

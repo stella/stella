@@ -12,7 +12,6 @@ import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-a
 import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import {
-  splitFrontmatter,
   toEditorMarkdown,
   toStoredMarkdown,
 } from "@/components/skill-body-markdown";
@@ -26,10 +25,9 @@ import { BUILT_IN_SKILL_ORIGIN } from "./inspector-store-types";
 import type { InstalledSkillResourceTab } from "./inspector-store-types";
 import { InspectorTabHeader } from "./inspector-tab-header";
 import type { SkillResourceTab } from "./inspector-tabs-store";
-import { ProposalMenu } from "./skill-history/proposal-panel";
 import { RevisionMenu } from "./skill-history/revision-menu";
 import { SkillBodyWorkspace } from "./skill-history/skill-body-workspace";
-import { countOpenProposals } from "./skill-history/skill-history.logic";
+import { SkillReviewMenu } from "./skill-history/skill-review-panel";
 import {
   SkillSaveFailure,
   SkillTextConflict,
@@ -254,12 +252,11 @@ const SkillBodyPanel = ({
 }: SkillBodyPanelProps) => {
   const t = useTranslations();
   const review = useSkillBodyReview({
+    body: content,
     onRestoreBody: (markdown) => replace(toStoredMarkdown(markdown, content)),
     skillId: tab.skillId,
   });
-  const actions = useSkillReviewActions(review, {
-    listsProposals: "none-open",
-  });
+  const actions = useSkillReviewActions(review, { onOpenReview: null });
   return (
     <div className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <InspectorTabHeader
@@ -271,15 +268,7 @@ const SkillBodyPanel = ({
               <EntityActions actions={actions} label={t("common.actions")}>
                 <div className="flex items-center gap-1">
                   <RevisionMenu review={review} />
-                  {countOpenProposals(review.proposals) > 0 && (
-                    <ProposalMenu
-                      authorName={review.authorName}
-                      compact={false}
-                      onOpenProposal={review.openProposal}
-                      openProposalId={review.openProposalId}
-                      proposals={review.proposals}
-                    />
-                  )}
+                  <SkillReviewMenu compact review={review} />
                   <EntityActionsButton />
                 </div>
               </EntityActions>
@@ -293,7 +282,6 @@ const SkillBodyPanel = ({
       {conflict}
       <SkillBodyWorkspace
         editorKey={editorKey}
-        frontmatterLength={splitFrontmatter(content).frontmatter.length}
         liveMarkdown={toEditorMarkdown(content)}
         onPersistBody={(markdown) => edit(toStoredMarkdown(markdown, content))}
         review={review}

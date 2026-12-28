@@ -1,12 +1,16 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
+
+import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
+import { roleGrantsAction } from "@stll/permissions/role-grants";
 
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { detached } from "@/lib/detached";
 import {
   skillCommentsOptions,
   skillDetailOptions,
@@ -20,25 +24,30 @@ import { useQueryViewError } from "@/lib/use-query-view";
 
 import type { SkillProposalNavigation } from "./skill-history.logic";
 import {
+  canCommentOnSkill,
+  countOpenProposals,
   createMemberNameLookup,
   hasDraftInstructions,
   isProposableOrigin,
 } from "./skill-history.logic";
+import type { SkillNoteActions } from "./skill-note-list";
+import {
+  findPassage,
+  isOpenNote,
+  placeNotes,
+  type SkillNote,
+} from "./skill-notes.logic";
 import { useSkillHistoryActions } from "./use-skill-history-actions";
 
 /**
- * What the editor pane is showing. Comparing against a revision and commenting
- * both apply to the live body; opening a proposal replaces it entirely.
+ * What the editor pane is showing. Comparing against a revision applies to the
+ * live body; opening a proposal replaces it entirely.
  */
 type BodyMode =
-  | { type: "live"; compareRevisionId: string | null; commenting: boolean }
+  | { type: "live"; compareRevisionId: string | null }
   | { type: "proposal"; proposalId: string };
 
-const LIVE_MODE: BodyMode = {
-  type: "live",
-  compareRevisionId: null,
-  commenting: false,
-};
+const LIVE_MODE: BodyMode = { type: "live", compareRevisionId: null };
 
 // Stable empty list while a query has no data yet: a fresh `[]` per render
 // would defeat memoized children.
@@ -49,6 +58,8 @@ const rowsOf = <TRow>(
 ): readonly TRow[] => (view.type === "items" ? view.items.items : NO_ROWS);
 
 type UseSkillBodyReviewOptions = {
+  /** The instructions on screen, which the notes are placed in. */
+  body: string;
   /** Brings on screen the text, or the proposal, the review turns to. */
   onShow?: ((shown: BodyMode["type"]) => void) | undefined;
   /** Puts the given text in place of the live body. */
@@ -59,12 +70,28 @@ type UseSkillBodyReviewOptions = {
 
 export type SkillBodyReview = ReturnType<typeof useSkillBodyReview>;
 
+const noteWrites = ({
+  deleteComment,
+  setCommentResolved,
+}: Pick<
+  ReturnType<typeof useSkillHistoryActions>,
+  "deleteComment" | "setCommentResolved"
+>): Pick<SkillNoteActions, "onDelete" | "onToggleResolved"> => ({
+  onDelete: async ({ id }) => await deleteComment(id),
+  onToggleResolved: (note) =>
+    detached(
+      setCommentResolved(note.id, isOpenNote(note)),
+      "skill-history.resolve-comment",
+    ),
+});
+
 /**
- * The review of a skill's instructions: revisions, range comments and change
+ * The review of a skill's instructions: revisions, notes and change
  * proposals. The page holds it above the text, because its controls stand in
  * the header while the text shows what they chose.
  */
 export const useSkillBodyReview = ({
+  body,
   onShow,
   onRestoreBody,
   proposalNavigation,
@@ -73,7 +100,8 @@ export const useSkillBodyReview = ({
   const t = useTranslations();
   const user = useAuthenticatedUser();
   const organizationId = user.activeOrganizationId;
-  const { ensureAIAvailable } = useAIKeyGate();
+  const proposing = useAIKeyGate("skills.propose-from-comments");
+  const suggesting = useAIKeyGate("skills.suggest-improvements");
   // The full-page editor keeps the selection in the URL. Inspector tabs
   // have no skill route and keep their selection local to the tab.
   const [localMode, setLocalMode] = useState<BodyMode>(LIVE_MODE);
@@ -92,7 +120,9 @@ export const useSkillBodyReview = ({
     }
     setLocalMode(next);
   };
+  const [openNoteId, setOpenNoteId] = useState<SkillNote["id"] | null>(null);
   const show = (next: BodyMode) => {
+    setOpenNoteId(null);
     onShow?.(next.type);
     setMode(next);
   };
@@ -123,11 +153,9 @@ export const useSkillBodyReview = ({
   );
   const comparedRevisionView = queryView(comparedRevision);
 
-  const commenting = mode.type === "live" && mode.commenting;
-  const comments = useQuery({
-    ...skillCommentsOptions(organizationId, user.id, skillId),
-    enabled: commenting,
-  });
+  const comments = useQuery(
+    skillCommentsOptions(organizationId, user.id, skillId),
+  );
   const commentsView = queryView(comments);
   useQueryViewError(commentsView, "useSkillBodyReview:query-6");
 
@@ -142,20 +170,45 @@ export const useSkillBodyReview = ({
   const canManage =
     detail.status === "success" && detail.data.editAccess !== "none";
 
+  const memberRole = roleView.type === "items" ? roleView.items : undefined;
+
+  const commentRows = rowsOf(commentsView);
+  const notes = placeNotes(commentRows, body);
+
+  // The editor reads its text once it stands, so a note opened from another
+  // view waits for it.
+  const editor = useRef<MarkdownHybridEditorHandle>(null);
+  const awaited = useRef<string | null>(null);
+  const revealAwaited = () => {
+    const passage = awaited.current;
+    if (editor.current === null || passage === null) {
+      return;
+    }
+    awaited.current = null;
+    const match = findPassage(editor.current.currentMarkdown(), passage);
+    if (match.type === "once") {
+      editor.current.revealRange(match);
+    }
+  };
+
+  const authorName = createMemberNameLookup({
+    members:
+      organizationView.type === "items"
+        ? organizationView.items.members
+        : undefined,
+    fallback: t("common.unknownUser"),
+  });
+  const canComment = canCommentOnSkill(memberRole);
   return {
     actions,
-    authorName: createMemberNameLookup({
-      members:
-        organizationView.type === "items"
-          ? organizationView.items.members
-          : undefined,
-      fallback: t("common.unknownUser"),
-    }),
+    authorName,
+    canComment,
     canManage,
-    comments: rowsOf(commentsView).filter(
-      (comment) => comment.proposalId === null,
-    ),
-    commenting,
+    canPropose:
+      isProposable &&
+      memberRole !== undefined &&
+      roleGrantsAction(memberRole, "agentSkill", "propose"),
+    comments: commentRows,
     compareRevisionId,
     comparedRevisionView,
     /** The skill as last read, with its unpublished changes. */
@@ -164,15 +217,32 @@ export const useSkillBodyReview = ({
     isProposable,
     /** The published instructions differ from the ones in the draft. */
     draftInstructions: hasDraftInstructions(detail.data),
-    // Every published body records a revision, so the newest one is what the
-    // live text corresponds to; comment mode is read-only, so the text cannot
-    // drift while a comment is being written.
+    editor,
+    // Every published body records a revision: the newest is what notes are
+    // written on.
     latestRevisionId: rowsOf(revisionsView).at(0)?.id ?? null,
+    /** What may be done with a note, wherever it is shown. */
+    noteActions: {
+      authorName,
+      canDelete: ({ authorId }: SkillNote) => canManage || authorId === user.id,
+      canResolve: canComment,
+      ...noteWrites(actions),
+    } satisfies SkillNoteActions,
+    notes,
+    /** The note shown beside its passage, while the text still has it. */
+    shownNote:
+      notes.find(({ id, place }) => id === openNoteId && place === "text") ??
+      null,
+    closeNote: () => setOpenNoteId(null),
+    /** Proposals waiting for a decision, and notes nobody has resolved. */
+    openCount:
+      countOpenProposals(rowsOf(proposalsView)) +
+      notes.filter(isOpenNote).length,
     openProposalId: mode.type === "proposal" ? mode.proposalId : null,
     proposals: rowsOf(proposalsView),
     revisions: rowsOf(revisionsView),
     revisionsPending: revisions.isPending,
-    role: roleView.type === "items" ? roleView.items : undefined,
+    role: memberRole,
     views: {
       comments: commentsView,
       detail: detailView,
@@ -185,8 +255,19 @@ export const useSkillBodyReview = ({
       show({
         type: "live",
         compareRevisionId: revisionId,
-        commenting: false,
       }),
+    /** Goes to a note's passage, or to the proposal it was written on. */
+    openNote: ({ anchorText, id, proposalId }: SkillNote) => {
+      if (proposalId !== null) {
+        show({ type: "proposal", proposalId });
+        return;
+      }
+      awaited.current = anchorText;
+      show(LIVE_MODE);
+      setOpenNoteId(id);
+      revealAwaited();
+    },
+    onEditorReady: revealAwaited,
     openProposal: (proposalId: string) =>
       show({ type: "proposal", proposalId }),
     propose: async () => {
@@ -206,8 +287,20 @@ export const useSkillBodyReview = ({
       setMode(LIVE_MODE);
     },
     returnToText: () => setMode(LIVE_MODE),
+    /** Turns notes into a proposal; nothing is published by it. */
+    proposeFromNotes: async (chosen: readonly SkillNote[]) => {
+      if (!(await proposing.ensureAIAvailable())) {
+        return;
+      }
+      const proposalId = await actions.proposeFromNotes(
+        chosen.map(({ id }) => id),
+      );
+      if (proposalId !== null) {
+        show({ type: "proposal", proposalId });
+      }
+    },
     suggestImprovements: async () => {
-      if (!(await ensureAIAvailable())) {
+      if (!(await suggesting.ensureAIAvailable())) {
         return;
       }
       const proposalId = await actions.suggestImprovements();
@@ -215,7 +308,5 @@ export const useSkillBodyReview = ({
         show({ type: "proposal", proposalId });
       }
     },
-    toggleComments: () =>
-      show({ type: "live", compareRevisionId, commenting: !commenting }),
   };
 };

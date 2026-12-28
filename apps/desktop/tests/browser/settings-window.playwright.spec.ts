@@ -48,3 +48,17 @@ for (const { tab, variant } of PAGE_VARIANTS) {
     }
   });
 }
+
+for (const variant of WINDOW_VARIANTS) {
+  test(`AI and agents fits the note about an agent still at work (${variant.language}, ${variant.platform}, ${variant.scheme})`, async ({
+    page,
+  }) => {
+    await openSettingsWindow(page, "agents", {
+      ...variant,
+      agentsPhase: "notEnded",
+    });
+
+    await expect(page.getByRole("status").first()).not.toBeEmpty();
+    expect(await windowGeometryViolations(page, WINDOW_EDGE_INSET)).toEqual([]);
+  });
+}

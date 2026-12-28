@@ -50,7 +50,8 @@ type LoadRecapMessageWindowProps = {
  * The thread's send mode is read after the messages, so a window holding a
  * turn stored in anonymized mode always comes back as `anonymized`, and its
  * messages are not returned: these generators send without an anonymization
- * step.
+ * step. Any other mode says which models may read the messages, and goes with
+ * them to the completion owner.
  */
 export const loadRecapMessageWindow = async ({
   safeDb,
@@ -97,6 +98,7 @@ export const loadRecapMessageWindow = async ({
     switch (sendMode) {
       case THREAD_STORED_CONTENT_SEND_MODE.anonymized:
         return { sendMode };
+      case THREAD_STORED_CONTENT_SEND_MODE.memberComputer:
       case THREAD_STORED_CONTENT_SEND_MODE.raw: {
         const { projection, subjectByThread } = await readChatCopyProjection({
           tx,

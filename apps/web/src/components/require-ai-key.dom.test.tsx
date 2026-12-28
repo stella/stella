@@ -1,8 +1,15 @@
 import type { PropsWithChildren, ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, jest, spyOn, test } from "bun:test";
+import * as v from "valibot";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import type {
+  ChatLocalRunTarget,
+  ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import {
   AI_PROVIDER_CONFIGURATION,
   AI_UNAVAILABLE_REASON,
@@ -10,27 +17,41 @@ import {
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { isOrganizationManagementRole, roles } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import {
   aiAvailableResponse,
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
-import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
+import { isProviderValue } from "@/components/ai-config-role-models.logic";
+import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cz/cases/1" });
 
 const originalFetch = globalThis.fetch;
+const AZURE_ENDPOINT = "https://fixture.openai.azure.com/openai";
 let configStatus = 200;
 let availabilityStatus = 200;
 let availabilityHold: Promise<void> | null = null;
+/** Holds the reads of the configuration back until it resolves. */
+let configHold: Promise<void> | null = null;
 let instanceProvisioned = false;
+let computer: OrganizationAIAvailability["computer"] = { status: "none" };
+let answersAsBeforeComputers = false;
 let unavailableReason: NonNullable<
   OrganizationAIAvailability["unavailableReason"]
 > = "provider_not_configured";
 let providerConfiguration: OrganizationAIAvailability["providerConfiguration"] =
   "allowed";
 let aiConfigRequests = 0;
+let availabilityRequests = 0;
+/** How many of the next availability reads fail, whatever the status after. */
+let availabilityFailures = 0;
 const model = { provider: "google", modelId: "gemini-3.8-flash" } as const;
 const defaultModels = {
   chat: model,
@@ -47,8 +68,34 @@ const googlePreview = {
   "defaultModels" | "providerDefaultModels"
 >;
 let orgConfigured = false;
+/** Whose keys the organization stores once it is configured. */
+let storedProviders = ["google"];
+const storedRevision = () =>
+  orgConfigured ? storedProviders.join("+") : "none";
+const submissionSchema = v.object({
+  revision: v.string(),
+  providers: v.array(v.object({ provider: v.string() })),
+});
 const submissions: unknown[] = [];
 let saveFailure: { code: string; status: number } | null = null;
+const availabilityAnswer = (): OrganizationAIAvailability => {
+  if (unavailableReason === "unreadable") {
+    return aiUnavailableResponse({ providerConfiguration, unavailableReason });
+  }
+  if (instanceProvisioned || orgConfigured) {
+    return {
+      ...aiAvailableResponse(),
+      instanceProvisioned,
+      orgConfigured,
+      providerConfiguration,
+    };
+  }
+  return aiUnavailableResponse({
+    computer,
+    providerConfiguration,
+    unavailableReason,
+  });
+};
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -56,8 +103,13 @@ globalThis.fetch = Object.assign(
       return Response.json(null);
     }
     if (url.pathname.endsWith("/organization-settings/ai-availability")) {
+      availabilityRequests += 1;
       if (availabilityHold !== null) {
         await availabilityHold;
+      }
+      if (availabilityFailures > 0) {
+        availabilityFailures -= 1;
+        return Response.json({ error: "Unavailable" }, { status: 500 });
       }
       if (availabilityStatus !== 200) {
         return Response.json(
@@ -65,24 +117,11 @@ globalThis.fetch = Object.assign(
           { status: availabilityStatus },
         );
       }
-      if (unavailableReason === "unreadable") {
-        return Response.json(
-          aiUnavailableResponse({
-            providerConfiguration,
-            unavailableReason: "unreadable",
-          }),
-        );
-      }
-      if (instanceProvisioned || orgConfigured) {
-        return Response.json({
-          ...aiAvailableResponse(),
-          instanceProvisioned,
-          orgConfigured,
-          providerConfiguration,
-        });
-      }
+      const answer = availabilityAnswer();
       return Response.json(
-        aiUnavailableResponse({ providerConfiguration, unavailableReason }),
+        answersAsBeforeComputers
+          ? { ...answer, computer: undefined, computerActionKinds: undefined }
+          : answer,
       );
     }
     if (
@@ -104,21 +143,59 @@ globalThis.fetch = Object.assign(
         (init?.method ?? (input instanceof Request ? input.method : "GET")) ===
         "POST"
       ) {
-        submissions.push(await new Request(input, init).json());
+        const submission: unknown = await new Request(input, init).json();
+        submissions.push(submission);
         if (saveFailure) {
           return Response.json(
             { code: saveFailure.code, message: "Internal diagnostic" },
             { status: saveFailure.status },
           );
         }
+        const { providers, revision } = v.parse(submissionSchema, submission);
+        if (revision !== storedRevision()) {
+          return Response.json(
+            {
+              code: API_VERSION_CONFLICT_ERROR_CODE,
+              message: "Internal diagnostic",
+            },
+            { status: 409 },
+          );
+        }
         orgConfigured = true;
+        storedProviders = providers.map(({ provider }) => provider);
+      } else {
+        if (configHold !== null) {
+          await configHold;
+        }
+        if (configStatus !== 200) {
+          return Response.json(
+            { error: "Forbidden" },
+            { status: configStatus },
+          );
+        }
       }
       if (orgConfigured) {
         return Response.json({
           ...googlePreview,
-          providers: [
-            { provider: "google", region: "global", apiKeyMasked: "****tial" },
-          ],
+          revision: storedRevision(),
+          providers: storedProviders
+            .filter(isProviderValue)
+            .map((provider) => ({
+              provider,
+              region: "global",
+              apiKeyMasked: `${provider}****tial`,
+              ...(provider === "azure_foundry"
+                ? {
+                    endpoint: AZURE_ENDPOINT,
+                    deployments: {
+                      status: "validated" as const,
+                      deployments: [
+                        { name: "main", family: "openai" as const },
+                      ],
+                    },
+                  }
+                : {}),
+            })),
           overrideModels: null,
           decision: null,
 
@@ -126,24 +203,35 @@ globalThis.fetch = Object.assign(
           instanceProvisioned: false,
           decisionInstanceProvisioned: false,
           verificationDecisionModel: { enabled: false, available: false },
+          lawSuggestions: {
+            enabled: false,
+            available: false,
+            writer: null,
+            usedUpToday: null,
+          },
         } satisfies OrganizationAIConfig);
       }
-      return configStatus === 200
-        ? Response.json({
-            configured: false,
-            instanceProvisioned: false,
-            decisionInstanceProvisioned: false,
-            verificationDecisionModel: { enabled: false, available: false },
-            providerDefaultModels: [],
-            defaultModels: {
-              chat: null,
-              fast: null,
-              reasoning: null,
-              pdf: null,
-              browse: null,
-            },
-          })
-        : Response.json({ error: "Forbidden" }, { status: configStatus });
+      return Response.json({
+        revision: storedRevision(),
+        configured: false,
+        instanceProvisioned: false,
+        decisionInstanceProvisioned: false,
+        verificationDecisionModel: { enabled: false, available: false },
+        lawSuggestions: {
+          enabled: false,
+          available: false,
+          writer: null,
+          usedUpToday: null,
+        },
+        providerDefaultModels: [],
+        defaultModels: {
+          chat: null,
+          fast: null,
+          reasoning: null,
+          pdf: null,
+          browse: null,
+        },
+      });
     }
     return Response.json({});
   },
@@ -168,22 +256,35 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const {
-  AIAvailabilityProvider,
-  AIUnavailableDialogTrigger,
-  RequireAIKey,
-  useAIKeyGate,
-} = await import("./require-ai-key");
+const { AIAvailabilityProvider, useAIKeyGate } =
+  await import("./require-ai-key");
+const { ChatSendGateNotice, pinnedToCloud, useChatKeyPrompt, useChatSendGate } =
+  await import("./chat/chat-send-gate");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
+const { createAppQueryClient } = await import("@/lib/react-query");
+
+/** The notice above a chat whose turns need a cloud model. */
+const CloudChatNotice = () => (
+  <ChatSendGateNotice sendGate={useChatSendGate(pinnedToCloud())} />
+);
 
 afterEach(() => {
   cleanup();
+  configStatus = 200;
   providerConfiguration = "allowed";
   availabilityStatus = 200;
   availabilityHold = null;
+  configHold = null;
   instanceProvisioned = false;
   unavailableReason = "provider_not_configured";
+  computer = { status: "none" };
+  answersAsBeforeComputers = false;
   aiConfigRequests = 0;
+  availabilityRequests = 0;
+  availabilityFailures = 0;
   orgConfigured = false;
+  storedProviders = ["google"];
   submissions.length = 0;
   saveFailure = null;
 });
@@ -192,6 +293,11 @@ afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
+
+/** Clicks, and lets the popup the click opens or closes take its place. */
+const pressControl = async (control: Element) => {
+  await act(async () => fireEvent.click(control));
+};
 
 const settle = async () => {
   for (let tick = 0; tick < 5; tick += 1) {
@@ -231,7 +337,7 @@ test.each([
           <IntlProvider locale="en" messages={messages} timeZone="UTC">
             <FormattingProvider locale="en" timeZone="UTC">
               <AIAvailabilityProvider>
-                <AIUnavailableDialogTrigger />
+                <CloudChatNotice />
               </AIAvailabilityProvider>
             </FormattingProvider>
           </IntlProvider>
@@ -247,7 +353,7 @@ test.each([
       );
     };
     expect(isOpen()).toBe(false);
-    fireEvent.click(
+    await pressControl(
       await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
     );
     const heading = await screen.findByRole("heading", {
@@ -280,7 +386,7 @@ test.each([
       ).toBeNull();
     }
     if (dismissal === "cancel") {
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await pressControl(screen.getByRole("button", { name: "Cancel" }));
     } else {
       fireEvent.keyDown(document.activeElement ?? document.body, {
         key: "Escape",
@@ -322,7 +428,7 @@ test.each([
           <IntlProvider locale="en" messages={messages} timeZone="UTC">
             <FormattingProvider locale="en" timeZone="UTC">
               <AIAvailabilityProvider>
-                <AIUnavailableDialogTrigger />
+                <CloudChatNotice />
               </AIAvailabilityProvider>
             </FormattingProvider>
           </IntlProvider>
@@ -353,7 +459,7 @@ test("an AI action a member cannot unblock says why instead of doing nothing", a
   });
   const gates = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
   const CaptureGate = () => {
-    gates.set("gate", useAIKeyGate());
+    gates.set("gate", useAIKeyGate("chat.send"));
     return null;
   };
   try {
@@ -401,16 +507,67 @@ test("an AI action a member cannot unblock says why instead of doing nothing", a
   }
 });
 
+test("a press asks again before it refuses an action a computer runs", async () => {
+  providerConfiguration = "allowed";
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const gates = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
+  const CaptureGate = () => {
+    gates.set("gate", useAIKeyGate("versions.summarize"));
+    return null;
+  };
+  render(
+    <QueryClientProvider client={queryClient}>
+      <AuthenticatedUserProvider
+        user={{
+          activeOrganizationId: "org-1",
+          email: "member@example.test",
+          id: "user-1",
+          image: null,
+          name: "Member",
+          preferredName: null,
+          timezoneId: "UTC",
+          wordEditShortcut: null,
+        }}
+      >
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <AIAvailabilityProvider>
+              <CaptureGate />
+            </AIAvailabilityProvider>
+          </FormattingProvider>
+        </IntlProvider>
+      </AuthenticatedUserProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(gates.get("gate")?.availability).toBe("unavailable"),
+  );
+
+  computer = { status: "ready" };
+  let proceeded: boolean | undefined;
+  await act(async () => {
+    proceeded = await gates.get("gate")?.ensureAIAvailable();
+  });
+  expect(proceeded).toBe(true);
+  expect(
+    screen.queryByRole("heading", { name: messages.ai.keyRequired.title }),
+  ).toBeNull();
+  await waitFor(() =>
+    expect(gates.get("gate")?.availability).toBe("available"),
+  );
+  queryClient.clear();
+});
+
 test("a provider under another provider reuses the outer gate", async () => {
   configStatus = 200;
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  // The gate's value changes as the availability read resolves, so only the
-  // latest value each surface saw is compared.
-  const gates = new Map<"inner" | "outer", unknown>();
+  const gates = new Map<"inner" | "outer", ReturnType<typeof useAIKeyGate>>();
   const CaptureGate = ({ at }: { at: "inner" | "outer" }) => {
-    gates.set(at, useAIKeyGate());
+    gates.set(at, useAIKeyGate("chat.send"));
     return null;
   };
   render(
@@ -443,44 +600,59 @@ test("a provider under another provider reuses the outer gate", async () => {
   await settle();
   // A second provider would hand the inner surface its own gate, and with it
   // a second dialog the outer surfaces cannot see or close.
-  expect(gates.get("outer")).toBeDefined();
-  expect(gates.get("inner")).toBe(gates.get("outer"));
+  await waitFor(() =>
+    expect(gates.get("outer")?.availability).toBe("unavailable"),
+  );
+  act(() => {
+    gates.get("outer")?.openAIKeyDialog();
+    gates.get("inner")?.openAIKeyDialog();
+  });
+  await screen.findByRole("dialog");
+  expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
   queryClient.clear();
 });
 
 const { AIProviderSettingsBoundary: AIProviderSettingsAdmission } =
   await import("@/routes/_protected.settings/organization/-components/organization/ai-provider-settings-boundary");
 
-/** The settings boundary with a stand-in for the settings' pending phase. */
+/** Where AI runs: beside the settings while they show, else on its own. */
+const WHERE_AI_RUNS = messages.settings.organization.desktopAIActions.title;
+
+/** The settings boundary with stand-ins for its slots. */
 const AIProviderSettingsBoundary = ({ children }: PropsWithChildren) => (
   <AIProviderSettingsAdmission
     pending={<p role="status">{messages.common.loading}</p>}
+    withheld={<p>{WHERE_AI_RUNS}</p>}
   >
-    {children}
+    {({ hidden }) => (
+      <>
+        {children}
+        {!hidden && <p>{WHERE_AI_RUNS}</p>}
+      </>
+    )}
   </AIProviderSettingsAdmission>
 );
 
 const surfaceBoundaries = {
-  panel: ({ children }: PropsWithChildren) => (
+  chat: ({ children }: PropsWithChildren) => (
     <>
-      <AIUnavailableDialogTrigger />
+      <CloudChatNotice />
       {children}
     </>
   ),
-  page: RequireAIKey,
   settings: AIProviderSettingsBoundary,
 };
 
 const renderSurface = (
   Boundary: (props: PropsWithChildren) => ReactNode,
   children: ReactNode = <button type="button">{messages.common.cancel}</button>,
-) => {
-  const queryClient = new QueryClient({
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+) => {
   const gates = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
   const Capture = () => {
-    gates.set("gate", useAIKeyGate());
+    gates.set("gate", useAIKeyGate("chat.send"));
     return null;
   };
   render(
@@ -519,7 +691,7 @@ test("automatic template suggestions follow availability through setup and revoc
     <output>{useTemplateFieldSuggestions() ? "enabled" : "manual"}</output>
   );
   const { queryClient, gates } = renderSurface(
-    surfaceBoundaries.panel,
+    surfaceBoundaries.chat,
     <Probe />,
   );
   await waitFor(() =>
@@ -562,8 +734,8 @@ test.each([
       suggestions.set("template", useTemplateFieldSuggestions());
       return null;
     };
-    const { queryClient } = renderSurface(surfaceBoundaries.panel, <Probe />);
-    fireEvent.click(
+    const { queryClient } = renderSurface(surfaceBoundaries.chat, <Probe />);
+    await pressControl(
       await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
     );
     const dialog = within(await screen.findByRole("dialog"));
@@ -571,11 +743,11 @@ test.each([
       messages.organization.aiConfig.apiKey,
     );
     fireEvent.change(input, { target: { value: "example-credential" } });
-    const save = dialog.getByRole("button", {
-      name: messages.organization.aiConfig.configure,
-    });
-    await waitFor(() => expect(isDisabledControl(save)).toBe(false));
-    fireEvent.click(save);
+    const save = () =>
+      dialog.getByRole("button", {
+        name: messages.organization.aiConfig.configure,
+      });
+    await pressWhenEnabled(save);
     expect(await dialog.findByText(message)).toBeDefined();
     expect(dialog.queryByText("Internal diagnostic")).toBeNull();
     expect(suggestions.get("template")).toBeNull();
@@ -585,7 +757,7 @@ test.each([
       expect(dialog.queryByText(message) === null).toBe(true),
     );
     expect(suggestions.get("template")).toBeNull();
-    fireEvent.click(save);
+    await pressControl(save());
     await waitFor(() =>
       expect(screen.queryByRole("dialog") === null).toBe(true),
     );
@@ -607,7 +779,7 @@ test.each([
   },
 );
 
-// These are the production admission boundaries mounted by the three surfaces;
+// These are the production admission boundaries mounted by the two surfaces;
 // send remains independently authorized by the API.
 const roleSurfaceCases = Object.keys(roles).flatMap((role) =>
   Object.entries(surfaceBoundaries).map(([surface, Boundary]) => ({
@@ -667,7 +839,7 @@ test.each(missingCredentialsCases)(
   "missing credentials tell a member with $capability configuration what they can do",
   async ({ capability, message, actions }) => {
     providerConfiguration = capability;
-    const { queryClient } = renderSurface(surfaceBoundaries.panel);
+    const { queryClient } = renderSurface(surfaceBoundaries.chat);
 
     const status = await screen.findByRole("status");
     expect(within(status).getByText(message)).toBeDefined();
@@ -720,7 +892,7 @@ test.each(unavailableSurfaceCases)(
     unavailableReason = "provider_not_configured";
     availabilityStatus = 200;
     instanceProvisioned = true;
-    fireEvent.click(
+    await pressControl(
       screen.getByRole("button", { name: messages.common.retry }),
     );
     await waitFor(() => {
@@ -736,9 +908,506 @@ test.each(unavailableSurfaceCases)(
   },
 );
 
+test("a chat asks for a provider once when it opens, and again only after it could send", async () => {
+  const OpenChat = () => {
+    const sendGate = useChatSendGate(pinnedToCloud());
+    useChatKeyPrompt(sendGate);
+    return <ChatSendGateNotice sendGate={sendGate} />;
+  };
+  const { queryClient } = renderSurface(OpenChat);
+  const dialog = await screen.findByRole("dialog");
+  await pressControl(
+    within(dialog).getByRole("button", { name: messages.common.cancel }),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+
+  const read = Promise.withResolvers<undefined>();
+  availabilityHold = read.promise;
+  let refresh!: Promise<void>;
+  act(() => {
+    refresh = queryClient.invalidateQueries();
+  });
+  // The notice stays where it is while the answer is read again, and what it
+  // says holds until there is another one.
+  const isReading = () =>
+    screen
+      .getByRole("button", { name: messages.common.retry })
+      .getAttribute("aria-busy") === "true";
+  await waitFor(() => expect(isReading()).toBe(true));
+  expect(screen.getByRole("status").textContent).toContain(
+    messages.ai.keyRequired.description,
+  );
+  await act(async () => {
+    read.resolve(undefined);
+    await refresh;
+  });
+  await waitFor(() => expect(isReading()).toBe(false));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  instanceProvisioned = true;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  await waitFor(() => expect(screen.queryByRole("status") === null).toBe(true));
+  instanceProvisioned = false;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  expect(await screen.findByRole("dialog")).toBeDefined();
+  queryClient.clear();
+});
+
+/** The app's own client, whose reads are repeated, with an answer it has. */
+const clientWithAnswer = () => {
+  const queryClient = createAppQueryClient();
+  queryClient.setQueryData(
+    aiAvailabilityOptions({ organizationId: "org-1", userId: "user-1" })
+      .queryKey,
+    availabilityAnswer(),
+  );
+  return queryClient;
+};
+
+/** Presses on a fake clock that stops where the press must be decided. */
+const pressForThreeSeconds = async (
+  press: () => Promise<boolean | undefined>,
+) => {
+  let proceeded: boolean | undefined;
+  jest.useFakeTimers();
+  const pressed = act(async () => {
+    proceeded = await press();
+  });
+  // The request itself may take ten times as long.
+  restoreRealTimers({ advanceMs: 3000 });
+  await pressed;
+  return proceeded;
+};
+
+test.each([
+  { capability: "allowed", says: "dialog" },
+  { capability: "permission_required", says: "toast" },
+] as const)(
+  "a press whose new read fails is decided by the known answer ($capability)",
+  async ({ capability, says }) => {
+    providerConfiguration = capability;
+    const toast = spyOn(stellaToast, "add").mockReturnValue("toast-1");
+    const queryClient = clientWithAnswer();
+    const { gates } = renderSurface(
+      surfaceBoundaries.chat,
+      undefined,
+      queryClient,
+    );
+    try {
+      await settle();
+      availabilityStatus = 500;
+      expect(
+        await pressForThreeSeconds(
+          async () => await gates.get("gate")?.ensureAIAvailable(),
+        ),
+      ).toBe(false);
+      expect(availabilityRequests).toBeGreaterThan(0);
+      if (says === "dialog") {
+        expect(screen.getByRole("dialog")).toBeDefined();
+      } else {
+        expect(toast).toHaveBeenCalledWith({
+          title: messages.ai.keyRequired.permissionRequired,
+          type: "info",
+        });
+      }
+    } finally {
+      toast.mockRestore();
+      queryClient.clear();
+    }
+  },
+);
+
+test("an answer that comes after the press was decided closes the dialog of an action it lets run", async () => {
+  computer = { status: "needs_login" };
+  const queryClient = clientWithAnswer();
+  const rewrites = new Map<"gate", ReturnType<typeof useAIKeyGate>>();
+  const Rewrite = () => {
+    rewrites.set("gate", useAIKeyGate("skills.rewrite-resource"));
+    return null;
+  };
+  renderSurface(surfaceBoundaries.chat, <Rewrite />, queryClient);
+  await settle();
+  const read = Promise.withResolvers<undefined>();
+  availabilityHold = read.promise;
+  expect(
+    await pressForThreeSeconds(
+      async () => await rewrites.get("gate")?.ensureAIAvailable(),
+    ),
+  ).toBe(false);
+  expect(screen.getByRole("dialog")).toBeDefined();
+
+  computer = { status: "ready" };
+  read.resolve(undefined);
+  await waitFor(() =>
+    expect(rewrites.get("gate")?.availability).toBe("available"),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  queryClient.clear();
+});
+
+test("a save refused over another admin's key keeps the typed one and stores both on the next", async () => {
+  configStatus = 200;
+  const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  const typedKey = async () =>
+    await dialog.findByLabelText<HTMLInputElement>(
+      messages.organization.aiConfig.apiKey,
+    );
+  fireEvent.change(await typedKey(), {
+    target: { value: "example-credential" },
+  });
+  const save = dialog.getByRole("button", {
+    name: messages.organization.aiConfig.configure,
+  });
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+
+  orgConfigured = true;
+  storedProviders = ["openai", "mistral"];
+  fireEvent.click(save);
+
+  expect(
+    await dialog.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+  expect(storedProviders).toEqual(["openai", "mistral"]);
+  expect((await typedKey()).value).toBe("example-credential");
+  for (const provider of storedProviders) {
+    expect(
+      dialog.getByText(new RegExp(`${provider}\\*+tial`, "u")),
+    ).toBeDefined();
+  }
+
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  expect(submissions).toEqual([
+    expect.objectContaining({ revision: "none" }),
+    expect.objectContaining({
+      revision: "openai+mistral",
+      providers: [
+        { provider: "openai", region: "global" },
+        { provider: "mistral", region: "global" },
+        { provider: "google", region: "global", apiKey: "example-credential" },
+      ],
+    }),
+  ]);
+  expect(storedProviders).toEqual(["openai", "mistral", "google"]);
+  queryClient.clear();
+});
+
+test("an Azure key is asked for beside the address it goes to, and the saved one can be kept", async () => {
+  configStatus = 200;
+  const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  const { aiConfig } = messages.organization;
+  fireEvent.change(await dialog.findByLabelText(aiConfig.apiKey), {
+    target: { value: "example-credential" },
+  });
+  const save = dialog.getByRole("button", { name: aiConfig.configure });
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+  orgConfigured = true;
+  storedProviders = ["azure_foundry"];
+  fireEvent.click(save);
+
+  fireEvent.click(
+    await dialog.findByRole("button", { name: aiConfig.replaceKey }),
+  );
+  expect(dialog.getByLabelText(aiConfig.newApiKey)).toBeDefined();
+  expect(dialog.getByLabelText<HTMLInputElement>(aiConfig.endpoint).value).toBe(
+    AZURE_ENDPOINT,
+  );
+
+  fireEvent.click(
+    within(
+      dialog.getByLabelText(aiConfig.newApiKey).closest("div.min-w-0") ??
+        panic("The key field has no row"),
+    ).getByRole("button", { name: messages.common.cancel }),
+  );
+  expect(dialog.queryByLabelText(aiConfig.newApiKey)).toBeNull();
+  expect(dialog.getByText(/azure_foundry\*+tial/u)).toBeDefined();
+  queryClient.clear();
+});
+
+test("a key typed before the configuration was read is saved over it without a word of a change", async () => {
+  configStatus = 200;
+  let answer = () => {};
+  configHold = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  const { aiConfig } = messages.organization;
+  fireEvent.change(await dialog.findByLabelText(aiConfig.apiKey), {
+    target: { value: "example-credential" },
+  });
+  orgConfigured = true;
+  storedProviders = ["openai"];
+  await act(async () => {
+    answer();
+    await configHold;
+  });
+  expect(await dialog.findByText(/openai\*+tial/u)).toBeDefined();
+  const save = dialog.getByRole("button", { name: aiConfig.configure });
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  expect(submissions).toEqual([
+    expect.objectContaining({
+      revision: "openai",
+      providers: [
+        { provider: "openai", region: "global" },
+        { provider: "google", region: "global", apiKey: "example-credential" },
+      ],
+    }),
+  ]);
+  queryClient.clear();
+});
+
+test("a refused save whose stored settings cannot be read again claims no merge", async () => {
+  configStatus = 200;
+  const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(
+    await dialog.findByLabelText(messages.organization.aiConfig.apiKey),
+    { target: { value: "example-credential" } },
+  );
+  const save = dialog.getByRole("button", {
+    name: messages.organization.aiConfig.configure,
+  });
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+
+  orgConfigured = true;
+  storedProviders = ["openai"];
+  // A status the read does not retry.
+  configStatus = 400;
+  fireEvent.click(save);
+
+  expect(
+    await dialog.findByText(messages.common.somethingWentWrong),
+  ).toBeDefined();
+  expect(submissions).toHaveLength(1);
+  expect(
+    dialog.queryByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeNull();
+  expect(
+    dialog.getByLabelText<HTMLInputElement>(
+      messages.organization.aiConfig.apiKey,
+    ).value,
+  ).toBe("example-credential");
+  queryClient.clear();
+});
+
+test("one failed read behind a press closes nothing a ready computer runs", async () => {
+  computer = { status: "ready" };
+  const queryClient = clientWithAnswer();
+  const seen = new Set<string>();
+  const Summarize = () => {
+    seen.add(useAIKeyGate("versions.summarize").availability);
+    return null;
+  };
+  const { gates } = renderSurface(
+    surfaceBoundaries.chat,
+    <Summarize />,
+    queryClient,
+  );
+  await settle();
+  availabilityFailures = 1;
+  let proceeded = true;
+  await act(async () => {
+    proceeded = (await gates.get("gate")?.ensureAIAvailable()) ?? true;
+  });
+  expect(proceeded).toBe(false);
+  // The read goes on behind the press: another press makes up for the failure,
+  // and answers for its own kind, which no computer runs.
+  let proceededAgain: boolean | undefined;
+  await act(async () => {
+    proceededAgain = await gates.get("gate")?.ensureAIAvailable();
+  });
+  expect(proceededAgain).toBe(false);
+  await waitFor(() => expect(availabilityRequests).toBe(2));
+  expect([...seen]).toEqual(["available"]);
+  queryClient.clear();
+});
+
+/** Lets a press be decided while no time passes and its read stays open. */
+const pressWhileReadHangs = async (
+  press: () => Promise<boolean | undefined>,
+) => {
+  const read = Promise.withResolvers<undefined>();
+  availabilityHold = read.promise;
+  const outcome = { decided: false };
+  jest.useFakeTimers();
+  const pressed = act(async () => {
+    const proceeded = await press();
+    expect(proceeded).toBe(false);
+    outcome.decided = true;
+  });
+  for (let tick = 0; tick < 50; tick += 1) {
+    await Promise.resolve();
+  }
+  const { decided } = outcome;
+  restoreRealTimers({ advanceMs: 3000 });
+  read.resolve(undefined);
+  await pressed;
+  return decided;
+};
+
+test.each([
+  { known: "what is missing", answers: true },
+  { known: "nothing", answers: false },
+])(
+  "a press after a failed read is decided at once, knowing $known",
+  async ({ answers }) => {
+    const toast = spyOn(stellaToast, "add").mockReturnValue("toast-1");
+    if (!answers) {
+      availabilityStatus = 500;
+    }
+    const { queryClient, gates } = renderSurface(surfaceBoundaries.chat);
+    try {
+      await waitFor(() =>
+        expect(gates.get("gate")?.availability).toBe("unavailable"),
+      );
+      availabilityStatus = 500;
+      await act(async () => {
+        await queryClient.invalidateQueries();
+      });
+      const decided = await pressWhileReadHangs(
+        async () => await gates.get("gate")?.ensureAIAvailable(),
+      );
+      expect(decided).toBe(true);
+      expect(screen.queryByRole("dialog") !== null).toBe(answers);
+      expect(toast.mock.calls).toEqual(
+        answers
+          ? []
+          : [
+              [
+                {
+                  title: messages.chat.sendErrorProviderUnavailable,
+                  type: "info",
+                },
+              ],
+            ],
+      );
+    } finally {
+      toast.mockRestore();
+      queryClient.clear();
+    }
+  },
+);
+
+test("the first failure of a press's own read decides it, and the page follows once a read succeeds", async () => {
+  const queryClient = clientWithAnswer();
+  const { gates } = renderSurface(
+    surfaceBoundaries.chat,
+    undefined,
+    queryClient,
+  );
+  await settle();
+  availabilityStatus = 500;
+  await act(async () => {
+    expect(await gates.get("gate")?.ensureAIAvailable()).toBe(false);
+  });
+  expect(availabilityRequests).toBe(1);
+  expect(await screen.findByRole("dialog")).toBeDefined();
+
+  availabilityStatus = 200;
+  instanceProvisioned = true;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  expect(gates.get("gate")?.availability).toBe("available");
+  queryClient.clear();
+});
+
+test.each([{ answer: "available" }, { answer: "unreadable" }] as const)(
+  "a key being typed outlives an answer that reads $answer",
+  async ({ answer }) => {
+    configStatus = 200;
+    const { queryClient, gates } = renderSurface(surfaceBoundaries.chat);
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    const key = await dialog.findByLabelText(
+      messages.organization.aiConfig.apiKey,
+    );
+    fireEvent.change(key, { target: { value: "example-cred" } });
+
+    if (answer === "available") {
+      // Someone else saved a key: the stored configuration changes as well.
+      orgConfigured = true;
+    } else {
+      unavailableReason = "unreadable";
+    }
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await waitFor(() =>
+      expect(gates.get("gate")?.availability).toBe(
+        answer === "available" ? "available" : "unavailable",
+      ),
+    );
+    await settle();
+    expect(screen.queryByRole("dialog") !== null).toBe(true);
+    expect(screen.queryByDisplayValue("example-cred") !== null).toBe(true);
+    queryClient.clear();
+  },
+);
+
+test("a failed read does not take back what is known to be missing", async () => {
+  const { queryClient } = renderSurface(surfaceBoundaries.chat);
+  await screen.findByText(messages.ai.keyRequired.description);
+  availabilityStatus = 500;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  expect(screen.getByText(messages.ai.keyRequired.description)).toBeDefined();
+  expect(
+    screen.queryByText(messages.chat.sendErrorProviderUnavailable),
+  ).toBeNull();
+  queryClient.clear();
+});
+
+test("Retry after a failed first read stays in place while it reads", async () => {
+  availabilityStatus = 500;
+  const { queryClient } = renderSurface(surfaceBoundaries.chat);
+  await screen.findByText(messages.chat.sendErrorProviderUnavailable);
+  const read = Promise.withResolvers<undefined>();
+  availabilityHold = read.promise;
+  const retry = screen.getByRole("button", { name: messages.common.retry });
+  await pressControl(retry);
+  await waitFor(() => expect(retry.getAttribute("aria-busy")).toBe("true"));
+  expect(retry.isConnected).toBe(true);
+  expect(
+    screen.getByText(messages.chat.sendErrorProviderUnavailable),
+  ).toBeDefined();
+
+  availabilityStatus = 200;
+  instanceProvisioned = true;
+  read.resolve(undefined);
+  await waitFor(() => expect(retry.isConnected).toBe(false));
+  queryClient.clear();
+});
+
 test("a failed availability refresh cannot reuse a cached successful provider read", async () => {
   instanceProvisioned = true;
-  const { queryClient, gates } = renderSurface(RequireAIKey);
+  const { queryClient, gates } = renderSurface(surfaceBoundaries.chat);
   expect(
     await screen.findByRole("button", { name: messages.common.cancel }),
   ).toBeDefined();
@@ -796,10 +1465,11 @@ test.each(settingsReadFailures)(
     expect(
       screen.queryByRole("button", { name: messages.common.cancel }),
     ).toBeNull();
+    expect(screen.getAllByText(WHERE_AI_RUNS)).toHaveLength(1);
     expect(aiConfigRequests).toBe(0);
     availabilityStatus = 200;
     providerConfiguration = capability;
-    fireEvent.click(
+    await pressControl(
       screen.getByRole("button", { name: messages.common.retry }),
     );
     await waitFor(() => {
@@ -809,6 +1479,7 @@ test.each(settingsReadFailures)(
     expect(
       screen.queryByRole("button", { name: messages.common.cancel }) !== null,
     ).toBe(capability === "allowed");
+    expect(screen.getAllByText(WHERE_AI_RUNS)).toHaveLength(1);
     queryClient.clear();
   },
 );
@@ -828,7 +1499,9 @@ test("settings admission reports failed refreshes instead of retaining cached ma
   ).toBeNull();
   availabilityStatus = 200;
   providerConfiguration = "permission_required";
-  fireEvent.click(screen.getByRole("button", { name: messages.common.retry }));
+  await pressControl(
+    screen.getByRole("button", { name: messages.common.retry }),
+  );
   await waitFor(() => {
     expect(screen.queryByRole("alert") === null).toBe(true);
   });
@@ -853,8 +1526,11 @@ test("settings admission keeps unsaved edits through a failed refresh", async ()
   });
   expect(await screen.findByRole("alert")).toBeDefined();
   expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.getAllByText(WHERE_AI_RUNS)).toHaveLength(1);
   availabilityStatus = 200;
-  fireEvent.click(screen.getByRole("button", { name: messages.common.retry }));
+  await pressControl(
+    screen.getByRole("button", { name: messages.common.retry }),
+  );
   await waitFor(() => {
     expect(screen.queryByRole("alert") === null).toBe(true);
   });
@@ -863,6 +1539,14 @@ test("settings admission keeps unsaved edits through a failed refresh", async ()
   expect(screen.getByDisplayValue("unsaved edit")).toBe(field);
   queryClient.clear();
 });
+
+const CODEX_TARGET: ChatLocalRunTarget = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+};
 
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
@@ -877,26 +1561,48 @@ const canaryThread = {
   threadId: toChatThreadId("availability-composer"),
 } as const;
 
+/** Where the composer's next turn runs. */
+const TURN_TARGETS = {
+  cloud: pinnedToCloud(),
+  computer: {
+    models: { state: { type: "ready" } },
+    runTarget: CODEX_TARGET,
+    awaitRunTarget: async (
+      isAvailable: (target: ChatRunTarget) => Promise<boolean>,
+    ) => ((await isAvailable(CODEX_TARGET)) ? CODEX_TARGET : null),
+  },
+  /** The chat's stored choice is not read yet. */
+  notRead: { ...pinnedToCloud(), models: { state: { type: "loading" } } },
+} as const;
+
 type CanaryComposerProps = {
+  target: keyof typeof TURN_TARGETS;
   controllers: Map<"editor", ReturnType<typeof useChatEditor>>;
   sends: string[];
 };
 
-const CanaryComposer = ({ controllers, sends }: CanaryComposerProps) => {
+const CanaryComposer = ({
+  target,
+  controllers,
+  sends,
+}: CanaryComposerProps) => {
   const controller = useChatEditor({ threadRef: canaryThread });
   controllers.set("editor", controller);
-  const { availability, ensureAIAvailable } = useAIKeyGate();
+  const sendGate = useChatSendGate(TURN_TARGETS[target]);
   return (
     <LandingLayout
       hero={
         <ChatInputSurface
           controller={controller}
           models={null}
-          sendDisabled={availability !== "available"}
+          sendGate={sendGate}
           variant="large"
-          reservedCommands={{ hasPersistedThread: false }}
+          reservedCommands={{
+            hasSentMessages: false,
+            hasSentOrQueuedMessages: false,
+          }}
           onSubmit={async (draft) => {
-            if (!(await ensureAIAvailable())) {
+            if (!(await sendGate.ensureAvailable())) {
               return CHAT_SEND_KEPT;
             }
             sends.push(draft.html);
@@ -910,14 +1616,52 @@ const CanaryComposer = ({ controllers, sends }: CanaryComposerProps) => {
   );
 };
 
-const renderCanaryComposer = () => {
+test("a held send says whether AI or the chat's own choice holds it", async () => {
+  const placeOn = async (target: Parameters<typeof useChatSendGate>[0]) => {
+    const seen = new Map<"gate", ReturnType<typeof useChatSendGate>>();
+    const { queryClient } = renderSurface(() => {
+      seen.set("gate", useChatSendGate(target));
+      return null;
+    });
+    await settle();
+    let place: ChatSendPlace | undefined;
+    await act(async () => {
+      place = await seen.get("gate")?.awaitPlace();
+    });
+    queryClient.clear();
+    cleanup();
+    return place;
+  };
+  // No provider is connected: a cloud turn is held for it.
+  expect(await placeOn(TURN_TARGETS.cloud)).toEqual({
+    type: "held",
+    reason: "ai-unavailable",
+  });
+  expect(await placeOn(TURN_TARGETS.computer)).toEqual({
+    type: "open",
+    runTarget: CODEX_TARGET,
+  });
+  // The choice is not stored, or is another one than was shown.
+  expect(
+    await placeOn({
+      ...TURN_TARGETS.cloud,
+      awaitRunTarget: async () => await Promise.resolve(null),
+    }),
+  ).toEqual({ type: "held", reason: "choice-unsettled" });
+});
+
+const renderCanaryComposer = (target: keyof typeof TURN_TARGETS = "cloud") => {
   const controllers = new Map<"editor", ReturnType<typeof useChatEditor>>();
   const sends: string[] = [];
   const surface = renderSurface(
-    RequireAIKey,
+    ({ children }) => <div>{children}</div>,
     <ChatThreadTestRouter>
       <ChatEditorProvider>
-        <CanaryComposer controllers={controllers} sends={sends} />
+        <CanaryComposer
+          controllers={controllers}
+          sends={sends}
+          target={target}
+        />
       </ChatEditorProvider>
     </ChatThreadTestRouter>,
   );
@@ -969,7 +1713,7 @@ test.each(composerAvailabilityCases)(
       unavailableReason = "provider_not_configured";
       availabilityStatus = 200;
       instanceProvisioned = true;
-      fireEvent.click(
+      await pressControl(
         screen.getByRole("button", { name: messages.common.retry }),
       );
       await waitFor(() => {
@@ -979,7 +1723,7 @@ test.each(composerAvailabilityCases)(
         screen.getByRole("textbox", { name: messages.chat.placeholder }),
       ).toBe(textbox);
       expect(textbox.textContent).toContain("Which clauses need revision?");
-      fireEvent.click(send);
+      await pressControl(send);
       await waitFor(() => {
         expect(sends.length).toBe(1);
       });
@@ -1031,4 +1775,105 @@ test("the real chat textbox mounts during a pending availability read", async ()
     textbox,
   );
   queryClient.clear();
+});
+
+/** Type a prompt; the Send button it leaves. */
+const writePrompt = async ({
+  controllers,
+}: Pick<ReturnType<typeof renderCanaryComposer>, "controllers">) => {
+  await screen.findByRole("textbox", { name: messages.chat.placeholder });
+  await act(async () => {
+    controllers
+      .get("editor")
+      ?.setContent(composerText("Which clauses need revision?"));
+  });
+  return screen.getByRole("button", { name: messages.chat.sendPrompt });
+};
+
+test.each(composerAvailabilityCases)(
+  "a chat on the member's computer sends whatever the cloud answers: %j",
+  async (state) => {
+    if (state.type === "readFailed") {
+      availabilityStatus = state.status;
+    } else if (state.type === "unavailable") {
+      unavailableReason = state.reason;
+    }
+    const composer = renderCanaryComposer("computer");
+    const send = await writePrompt(composer);
+    await settle();
+    expect(isDisabledControl(send)).toBe(false);
+    expect(screen.queryByRole("status")).toBeNull();
+    await pressControl(send);
+    await waitFor(() => {
+      expect(composer.sends.length).toBe(1);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    composer.queryClient.clear();
+  },
+);
+
+test("a chat on the member's computer does not wait for the cloud's answer", async () => {
+  const admission = Promise.withResolvers<undefined>();
+  availabilityHold = admission.promise;
+  const composer = renderCanaryComposer("computer");
+  const send = await writePrompt(composer);
+  expect(isDisabledControl(send)).toBe(false);
+  await pressControl(send);
+  await waitFor(() => {
+    expect(composer.sends.length).toBe(1);
+  });
+  admission.resolve(undefined);
+  composer.queryClient.clear();
+});
+
+test("a chat whose place is not read yet asks for no cloud model", async () => {
+  const composer = renderCanaryComposer("notRead");
+  await writePrompt(composer);
+  await settle();
+  const send = screen.getByRole("button", {
+    name: messages.chat.sendPrompt,
+    description: messages.common.loading,
+  });
+  expect(isDisabledControl(send)).toBe(true);
+  expect(screen.queryByText(messages.ai.keyRequired.description)).toBeNull();
+  composer.queryClient.clear();
+});
+
+test.each([
+  { cloud: true, sends: true, target: "cloud" },
+  { cloud: false, sends: false, target: "cloud" },
+  { cloud: false, sends: true, target: "computer" },
+] as const)(
+  "a server that does not say what the member's computers can do yet leaves the chat as it was: %j",
+  async ({ cloud, sends, target }) => {
+    answersAsBeforeComputers = true;
+    instanceProvisioned = cloud;
+    const composer = renderCanaryComposer(target);
+    const send = await writePrompt(composer);
+    await waitFor(() =>
+      expect(composer.gates.get("gate")?.availability).toBe(
+        cloud ? "available" : "unavailable",
+      ),
+    );
+    expect(isDisabledControl(send)).toBe(!sends);
+    await pressControl(send);
+    await settle();
+    expect(composer.sends).toHaveLength(sends ? 1 : 0);
+    composer.queryClient.clear();
+  },
+);
+
+test("a member who may start no AI work is told so on their computer too", async () => {
+  unavailableReason = "member_assignment_required";
+  computer = { status: "not_permitted" };
+  const composer = renderCanaryComposer("computer");
+  const send = await writePrompt(composer);
+  await waitFor(() => {
+    expect(isDisabledControl(send)).toBe(true);
+  });
+  expect(await screen.findByRole("status")).toBeDefined();
+  await pressControl(send);
+  await settle();
+  expect(composer.sends).toEqual([]);
+  composer.queryClient.clear();
 });

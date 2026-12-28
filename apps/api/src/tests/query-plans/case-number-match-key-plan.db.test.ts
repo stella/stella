@@ -16,6 +16,7 @@ import {
   settledCitationSql,
 } from "@/api/lib/case-law/citation-resolution-status";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
+import { decisionsStatingReferenceSql } from "@/api/lib/case-law/public-reference-resolution";
 import { publishedCaseLawDecisionSqlFor } from "@/api/lib/case-law/published-decisions-sql";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -77,6 +78,9 @@ beforeAll(
                'CZE', date '2010-01-01' + (n % 3000), '{}'::jsonb, NULL, NULL
           FROM generate_series(1, ${String(ROWS)}) AS n;
       CREATE UNIQUE INDEX case_law_decisions_pkey ON case_law_decisions (id);
+      CREATE VIEW case_law_published_decisions AS
+        SELECT d.* FROM case_law_decisions d
+         WHERE ${publishedCaseLawDecisionSqlFor("d")};
       INSERT INTO case_law_decision_aliases
         SELECT id, next_id
           FROM (
@@ -172,6 +176,23 @@ test("identifier lookups and holder joins read the identifier match-key index", 
          )}
     `),
   ).toEqual(["case_law_decision_identifiers_match_key_idx"]);
+});
+
+test("a stated case number is read through an index in both places that hold it", async () => {
+  const batch = JSON.stringify([
+    { type: "case-number", key: PRINTED },
+    { type: "ecli", key: "ECLI:EU:C:2022:97" },
+  ]);
+  expect(
+    await indexesRead(sql`
+      SELECT stating.decision_id
+        FROM jsonb_to_recordset(${batch}::text::jsonb) AS b(type text, key text)
+       CROSS JOIN LATERAL (${decisionsStatingReferenceSql()}) stating
+    `),
+  ).toEqual([
+    "case_law_decision_identifiers_match_key_idx",
+    "case_law_decisions_citation_match_key_published_idx",
+  ]);
 });
 
 test("the resolver's identifier join probes the holder by its key", async () => {

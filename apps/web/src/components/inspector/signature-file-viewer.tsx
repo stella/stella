@@ -10,6 +10,7 @@ import type {
 } from "@stll/api-contract/signature";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { DownloadIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -48,7 +49,9 @@ const SignedFiles = ({
   const unlisted = statedFileNames.filter((name) => !listed.has(name));
   return (
     <section className="space-y-2 text-sm">
-      <h3 className="font-medium">{t("signedFile.signs")}</h3>
+      <Heading level={3} variant="label">
+        {t("signedFile.signs")}
+      </Heading>
       {signedFiles.length === 0 ? (
         <p className="text-muted-foreground">
           {t("signedFile.signedFileMissing")}
@@ -168,9 +171,9 @@ export const SignatureFileViewer = ({
       <ScrollArea axis="vertical" className="min-h-0 flex-1">
         <article {...DOCKED_COMPOSER_CLEARANCE} className="space-y-4 p-4">
           <header className="space-y-1">
-            <h2 className="text-base font-medium wrap-break-word">
+            <Heading className="wrap-break-word" level={2} variant="section">
               <BidiText>{document?.fileName ?? tab.fileName}</BidiText>
-            </h2>
+            </Heading>
             <p className="text-muted-foreground text-sm">
               {t("signedFile.unverified")}
             </p>
@@ -188,7 +191,9 @@ export const SignatureFileViewer = ({
             <DeliveryEvidenceCard evidence={data.deliveryEvidence} />
           )}
           <section className="space-y-1 text-sm">
-            <h3 className="font-medium">{t("signedFile.signers")}</h3>
+            <Heading level={3} variant="label">
+              {t("signedFile.signers")}
+            </Heading>
             <ul className="space-y-1">
               {signers.map((signer) => (
                 <li className="wrap-break-word" key={signer.id}>

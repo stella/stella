@@ -22,7 +22,9 @@ const UNCOMMITTED_SIDE_EFFECT_SINK = failureSink({
  * modules is still seen. Request such work through `afterCommit` instead.
  *
  * A local test run panics, so the suite names the call site; a deployed one
- * reports it and lets the work proceed, as it did before the guard.
+ * reports it and lets the work proceed, as it did before the guard. The
+ * end-to-end jobs fail on that report
+ * (`scripts/ci/guard-committed-side-effects.sh`).
  */
 export const requireCommittedWrites = (sideEffect: string): void => {
   if (!hasUncommittedWrites()) {
@@ -35,5 +37,8 @@ export const requireCommittedWrites = (sideEffect: string): void => {
   if (isLocalTestRun()) {
     panic(error.message, error);
   }
-  observeFailure(error, { sink: UNCOMMITTED_SIDE_EFFECT_SINK });
+  observeFailure(error, {
+    sink: UNCOMMITTED_SIDE_EFFECT_SINK,
+    ctx: { operation: sideEffect },
+  });
 };

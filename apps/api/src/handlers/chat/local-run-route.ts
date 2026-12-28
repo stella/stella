@@ -41,18 +41,49 @@ type LocalRunDestination = {
 export type LocalRunRouteRefusal =
   /** None of the member's computers is connected. */
   | { type: "no_computer" }
-  /** The harness is not ready on the computer; `report` says why, if known. */
-  | { type: "harness_unavailable"; report: DesktopRunnerHarnessReport | null }
+  /** The computer holding the chat's linked folder is not connected. */
+  | { type: "folder_computer_away" }
+  /** A computer is connected, but has not reported about the harness yet. */
+  | { type: "harness_not_reported" }
+  /** The harness is not ready on the computer; `report` says why. */
+  | { type: "harness_unavailable"; report: DesktopRunnerHarnessReport }
   | { type: "model_unavailable" }
   | { type: "reasoning_effort_unavailable" }
   | { type: "approvals_unavailable" }
-  /** The chat's folder: its computer is away, or reports it not available. */
+  /** The folder's computer is connected, and reports the folder not available. */
   | { type: "folder_unavailable" }
   /** The member has not yet let runs work in the chat's folder. */
   | { type: "folder_not_approved" };
 
 export type LocalRunRoute =
   { type: "routed"; destination: LocalRunDestination } | LocalRunRouteRefusal;
+
+/**
+ * Whether a queued local turn waits for a computer instead of being sent now:
+ * only when no computer that could take it is connected, or none has reported
+ * about its harness yet. Any definite report (ready, signed out, limit, folder
+ * missing on a connected computer) goes to the send so it runs or fails with
+ * the exact reason.
+ */
+export const routeWaitsForComputer = (route: LocalRunRoute): boolean => {
+  switch (route.type) {
+    case "no_computer":
+    case "folder_computer_away":
+    case "harness_not_reported":
+      return true;
+    case "routed":
+    case "harness_unavailable":
+    case "model_unavailable":
+    case "reasoning_effort_unavailable":
+    case "approvals_unavailable":
+    case "folder_unavailable":
+    case "folder_not_approved":
+      return false;
+    default:
+      route satisfies never;
+      return panic("Unhandled local run route");
+  }
+};
 
 type RouteLocalRunOptions = {
   control: Pick<DesktopRunnerControl, "pickDesktop">;
@@ -86,13 +117,17 @@ export const routeLocalRun = async ({
       return Result.ok(
         folder === undefined
           ? { type: "no_computer" }
-          : { type: "folder_unavailable" },
+          : { type: "folder_computer_away" },
       );
     case "harness_unavailable":
-      return Result.ok({
-        type: "harness_unavailable",
-        report: desktop.report,
-      });
+      return Result.ok(
+        desktop.report === null
+          ? { type: "harness_not_reported" }
+          : {
+              type: "harness_unavailable",
+              report: desktop.report,
+            },
+      );
     case "available": {
       const model = desktop.harness.models.find(
         ({ id }) => id === target.model,

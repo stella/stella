@@ -60,6 +60,8 @@ const STATUTE_VERSION_UNCOMPARED_REASONS = [
   "unreadable",
   /** The comparison itself refused the pair. */
   "comparison-failed",
+  /** No difference shows, and one side lacks words that could differ. */
+  "missing-text",
 ] as const;
 
 /**

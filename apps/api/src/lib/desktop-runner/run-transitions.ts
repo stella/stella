@@ -1,4 +1,5 @@
 import {
+  desktopRunnerDocumentCalls,
   desktopRunnerFolderRestores,
   desktopRunnerRuns,
 } from "@/api/db/schema";
@@ -18,6 +19,9 @@ import { defineLifecycle } from "@/api/lib/db/transitions";
  *   desktop's next run message; → `rejected` when a run it never accepted is
  *   refused; → `lost` when the desktop comes back without an accepted run,
  *   or never comes back within the abandon window.
+ *
+ * Any open run → `lost` when its account, its member's switch or its
+ * computer's credential no longer lets it run (`run-access.ts`).
  *
  * A run never moves to another desktop, so no edge leaves the final states.
  */
@@ -68,6 +72,28 @@ export const DESKTOP_RUNNER_FOLDER_RESTORE_TRANSITIONS = defineLifecycle({
         expired: [],
       },
       terminal: ["restored", "refused", "expired"],
+    },
+  },
+});
+
+/**
+ * Where a run's change to its open document may move: `open` → `claimed` when
+ * a page takes it, → `closed` when none did in time; `claimed` → `answered`
+ * with what that page's editor returned, however late, or → `closed` when the
+ * page was gone before it stored anything.
+ */
+export const DESKTOP_RUNNER_DOCUMENT_CALL_TRANSITIONS = defineLifecycle({
+  table: desktopRunnerDocumentCalls,
+  key: "id",
+  graphs: {
+    state: {
+      edges: {
+        open: ["claimed", "closed"],
+        claimed: ["answered", "closed"],
+        answered: [],
+        closed: [],
+      },
+      terminal: ["answered", "closed"],
     },
   },
 });

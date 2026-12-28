@@ -4,7 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import {
   closeSessionExpiredNotice,
-  setSessionMemberSeen,
+  expectSession,
 } from "@/lib/errors/session-expired";
 
 /**
@@ -14,16 +14,22 @@ import {
  */
 export const installSessionExpiredNotice = (queryClient: QueryClient) => {
   const sessionHash = hashKey(rootKeys.session);
-  const hasMember = () =>
-    queryClient.getQueryData(sessionOptions.queryKey)?.user !== undefined;
-  setSessionMemberSeen(hasMember());
-  return queryClient.getQueryCache().subscribe((event) => {
+  const hasMember = () => {
+    const session = queryClient.getQueryData(sessionOptions.queryKey);
+    return session !== undefined && session !== null;
+  };
+  expectSession(hasMember());
+  const stop = queryClient.getQueryCache().subscribe((event) => {
     if (event.query.queryHash !== sessionHash || !hasMember()) {
       return;
     }
-    setSessionMemberSeen(true);
+    expectSession(true);
     if (event.type === "updated" && event.action.type === "success") {
       closeSessionExpiredNotice();
     }
   });
+  return () => {
+    stop();
+    expectSession(false);
+  };
 };

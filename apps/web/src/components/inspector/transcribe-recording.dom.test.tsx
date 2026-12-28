@@ -92,7 +92,8 @@ const show = (
     defaultOptions: { queries: { retry: false } },
   });
   queryClient.setQueryData(
-    aiAvailabilityOptions({ organizationId: ORGANIZATION_ID }).queryKey,
+    aiAvailabilityOptions({ organizationId: ORGANIZATION_ID, userId: "user" })
+      .queryKey,
     {
       available: true,
       unavailableReason: null,
@@ -100,6 +101,8 @@ const show = (
       deferredServiceTierAvailable: false,
       instanceProvisioned: false,
       mockAnswers: false,
+      computer: { status: "none" },
+      computerActionKinds: [],
       orgConfigured: true,
     },
   );

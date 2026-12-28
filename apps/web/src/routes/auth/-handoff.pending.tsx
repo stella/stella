@@ -11,12 +11,12 @@ export const HandoffPending = framePendingView(() => (
     title={<PendingText id="auth.handoffTitle" barClassName="w-48" />}
     account={<FaceLabelPending className="w-56" />}
     confirm={
-      <ButtonFace size="default" variant="default">
+      <ButtonFace className="w-full" size="lg" variant="default">
         <PendingText id="common.confirm" barClassName="w-14" />
       </ButtonFace>
     }
     cancel={
-      <ButtonFace size="default" variant="outline">
+      <ButtonFace size="default" variant="ghost">
         <PendingText id="common.cancel" barClassName="w-12" />
       </ButtonFace>
     }

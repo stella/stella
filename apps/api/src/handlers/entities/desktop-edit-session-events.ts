@@ -259,6 +259,8 @@ export const desktopEditSessionEventsHandler = async (
   };
 
   const scheduleLivenessRefresh = (): void => {
+    // loss-ok: the stream this keeps alive ends with the process; the client
+    // opens a new one, which refreshes the session first
     detached(
       refreshLivenessInBackground,
       "desktop-edit-session.liveness-refresh",

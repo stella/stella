@@ -9,7 +9,12 @@ import type { statuteVersionsOptions } from "@/features/statutes/queries/statute
 
 type CitedStatuteFixture = Omit<
   ResolvedCitedStatute,
-  "expressionKind" | "status" | "windowDisposition" | "wordingCheck"
+  | "claimCutoff"
+  | "expressionKind"
+  | "status"
+  | "windowDisposition"
+  | "windowDispositionBasis"
+  | "wordingCheck"
 > & {
   /** The date the read tested; null for a row of the version list. */
   asOf: string | null;
@@ -19,9 +24,11 @@ type CitedStatuteFixture = Omit<
 export const citedStatute = ({ asOf, ...statute }: CitedStatuteFixture) => {
   const version = {
     ...statute,
+    claimCutoff: null,
     status: "current",
     expressionKind: "consolidation",
     windowDisposition: "effective",
+    windowDispositionBasis: null,
   } as const;
   return {
     ...version,
@@ -62,5 +69,4 @@ export const listedStatuteVersion = (
     effectiveDate: statute.versionValidFrom,
     isDefault: true,
     sourceUrl: null,
-    windowDispositionBasis: null,
   }) satisfies ListedStatuteVersion;

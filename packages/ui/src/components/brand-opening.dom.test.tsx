@@ -1,5 +1,13 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -7,7 +15,10 @@ GlobalRegistrator.register();
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { BrandOpening } = await import("./brand-opening");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mock.restore();
+});
 
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -69,6 +80,29 @@ describe("BrandOpening", () => {
     expect(container.querySelector("[data-opening]")).not.toBeNull();
     fireEvent.animationEnd(opening, { animationName: LEAVES });
     expect(container.querySelector("[data-opening]")).toBeNull();
+  });
+
+  test("listens for a press only while it is on view", () => {
+    const added = spyOn(window, "addEventListener");
+    const removed = spyOn(window, "removeEventListener");
+    const presses = ([type]: readonly unknown[]) =>
+      type === "keydown" || type === "pointerdown";
+    const listening = () =>
+      added.mock.calls.filter(presses).length -
+      removed.mock.calls.filter(presses).length;
+    const opening = (leaving: boolean) => (
+      <BrandOpening claim={SENTENCE} leaving={leaving} onOpened={() => {}} />
+    );
+    const { container, rerender, unmount } = render(opening(false));
+    expect(listening()).toBe(2);
+    rerender(opening(true));
+    expect(listening()).toBe(2);
+    fireEvent.animationEnd(pane(container), { animationName: LEAVES });
+    expect(listening()).toBe(0);
+    rerender(opening(false));
+    expect(listening()).toBe(2);
+    unmount();
+    expect(listening()).toBe(0);
   });
 
   // Setup can be started again in the window that already played it.

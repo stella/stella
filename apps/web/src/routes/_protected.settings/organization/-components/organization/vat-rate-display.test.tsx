@@ -1,9 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
-import { createFormatter, IntlProvider } from "use-intl";
-
-import { Temporal } from "@stll/time";
+import { IntlProvider } from "use-intl";
 
 import { FormattingProvider } from "@/i18n/formatting-context";
 import ar from "@/i18n/langs/ar.json";
@@ -11,14 +9,10 @@ import en from "@/i18n/langs/en.json";
 import { APIError } from "@/lib/errors/api";
 import type { VatRate } from "@/lib/organization/vat-rates";
 import {
-  UTC_FULL_DATE_FORMAT,
-  UTC_MEDIUM_DATE_FORMAT,
-} from "@/lib/relative-time";
-import {
-  VatRateDate,
   VatRatePercentage,
+  VatRatePeriod,
+  vatRatePeriod,
   VatRateRefusal,
-  vatRateStatus,
 } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-display";
 
 const LOCALES = [
@@ -81,48 +75,40 @@ describe("VAT rate display", () => {
 
   test("validity starts inclusively and ends exclusively", () => {
     const cases = [
-      { date: "2030-01-31", status: "future" },
-      { date: PERIOD.validFrom, status: "current" },
-      { date: "2030-02-28", status: "current" },
-      { date: PERIOD.validTo, status: "past" },
-      { date: "2030-03-02", status: "past" },
+      { date: "2030-01-31", type: "future" },
+      { date: PERIOD.validFrom, type: "ending" },
+      { date: "2030-02-28", type: "ending" },
+      { date: PERIOD.validTo, type: "past" },
+      { date: "2030-03-02", type: "past" },
     ] as const;
-    for (const { date, status } of cases) {
-      expect(vatRateStatus({ rate: PERIOD, date })).toBe(status);
+    for (const { date, type } of cases) {
+      expect(vatRatePeriod({ rate: PERIOD, date }).type).toBe(type);
     }
     const openPeriod = {
       validFrom: PERIOD.validFrom,
       validTo: null,
     } as const satisfies Pick<VatRate, "validFrom" | "validTo">;
-    expect(vatRateStatus({ rate: openPeriod, date: "2099-12-31" })).toBe(
+    expect(vatRatePeriod({ rate: openPeriod, date: "2099-12-31" }).type).toBe(
       "current",
     );
-    expect(vatRateStatus({ rate: openPeriod, date: "2030-01-31" })).toBe(
+    expect(vatRatePeriod({ rate: openPeriod, date: "2030-01-31" }).type).toBe(
       "future",
     );
   });
 
-  test("preserves the VAT calendar date in time zones west of UTC", () => {
-    const markup = renderToStaticMarkup(
-      <IntlProvider locale="en" messages={en} timeZone="America/Los_Angeles">
-        <FormattingProvider locale="en" timeZone="America/Los_Angeles">
-          <VatRateDate date={PERIOD.validFrom} />
-        </FormattingProvider>
-      </IntlProvider>,
+  test("says when a rate applies, in calendar days, west of UTC", () => {
+    const sentence = (date: string) =>
+      renderToStaticMarkup(
+        <IntlProvider locale="en" messages={en} timeZone="America/Los_Angeles">
+          <FormattingProvider locale="en" timeZone="America/Los_Angeles">
+            <VatRatePeriod date={date} rate={PERIOD} />
+          </FormattingProvider>
+        </IntlProvider>,
+      );
+    expect(sentence("2030-01-31")).toBe("Starts on Feb 1, 2030");
+    expect(sentence("2030-02-10")).toBe(
+      "In use from Feb 1, 2030, no longer from Mar 1, 2030",
     );
-    const instant = Temporal.PlainDate.from(PERIOD.validFrom).toZonedDateTime({
-      plainTime: Temporal.PlainTime.from("00:00"),
-      timeZone: "UTC",
-    }).epochMilliseconds;
-    const format = createFormatter({
-      locale: "en",
-      timeZone: "America/Los_Angeles",
-    });
-    const expectedCell = format.dateTime(instant, UTC_MEDIUM_DATE_FORMAT);
-    const expectedTooltip = format.dateTime(instant, UTC_FULL_DATE_FORMAT);
-    expect(markup).toContain(expectedCell);
-    expect(expectedCell).toContain("Feb 1, 2030");
-    expect(expectedTooltip).toContain("February 1, 2030");
-    expect(expectedTooltip).not.toContain("January 31");
+    expect(sentence("2030-03-01")).toBe("Not used since Mar 1, 2030");
   });
 });

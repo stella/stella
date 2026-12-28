@@ -1418,17 +1418,21 @@ if (!databaseUrl || !runPostgresTests) {
           refusedTo + PUBLISHER_REFUSAL_BASE_HOLD_MS,
         );
         const resumeAt = new Date(untilMs);
-        expect(refused).toMatchObject({ type: "paused", resumeAt });
+        expect(refused).toEqual(
+          expect.objectContaining({ type: "paused", resumeAt }),
+        );
         expect(probes).toBe(1);
 
         refusing = false;
         for (const at of [cycleNow, new Date(untilMs + 60_000)]) {
-          expect(await sweep(at)).toMatchObject({
-            type: "paused",
-            checked: 0,
-            retried: 0,
-            resumeAt,
-          });
+          expect(await sweep(at)).toEqual(
+            expect.objectContaining({
+              type: "paused",
+              checked: 0,
+              retried: 0,
+              resumeAt,
+            }),
+          );
         }
         expect(probes).toBe(1);
 

@@ -71,6 +71,10 @@ export const CHAT_READ_SCRIPT_POLICY = {
   // Its results are the memories the answer shows as chips, which read a
   // call of its own.
   search_memory: "direct-only",
+  // Book text is quoted with its page, one section at a time, from calls the
+  // answer's steps show by name.
+  search_library: "direct-only",
+  read_library_section: "direct-only",
 } as const satisfies ChatReadScriptPolicyMap;
 
 type DirectOnlyChatReadToolName = {
@@ -97,6 +101,8 @@ export const DIRECT_ONLY_CHAT_READ_TOOLS = {
   search_boe_legislation: "boe_search_legislation",
   lookup_business_registry: "business_registry_lookup",
   search_memory: "search_memory",
+  search_library: "search_library",
+  read_library_section: "read_library_section",
 } as const satisfies Record<DirectOnlyChatReadToolName, string>;
 
 /** The `direct-only` reads whose direct tool is the registry's projection. */

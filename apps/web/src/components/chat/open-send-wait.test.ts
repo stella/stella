@@ -13,6 +13,7 @@ import {
   chatSendIntent,
   type ChatSendWait,
 } from "@stll/api-contract/chat-send-intent";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import {
   openMemberWaitKeys,
@@ -47,7 +48,7 @@ const approval: Parts[number] = {
   arguments: "{}",
   input: {},
   state: "approval-requested",
-  approval: { id: "approval-delete", needsApproval: true },
+  approval: { id: engineApprovalId("call-delete"), needsApproval: true },
 };
 const question = (
   asked: Partial<ChatLocalRunQuestion> = {},
@@ -63,7 +64,10 @@ const question = (
 });
 const pause = (
   ...questions: ChatLocalRunQuestion[]
-): LocalRunQuestionPause => ({ interruptId: "interrupt-1", questions });
+): LocalRunQuestionPause => ({
+  interruptId: "interrupt-1",
+  questions,
+});
 
 const {
   approval: approvalWait,

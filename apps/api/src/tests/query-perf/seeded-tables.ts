@@ -102,14 +102,81 @@ export const seedStepClock = (seed: string) => {
   };
 };
 
+/** How long a fixture waits for open transactions, and how often it looks. */
+const SETTLE_LIMIT_MS = 30_000;
+const SETTLE_PAUSE_MS = 250;
+
+const isUnsettledRelation = (row: unknown): row is { name: string } =>
+  isRecord(row) && typeof row["name"] === "string";
+
+/** Relations with rows whose last VACUUM left a page not all-visible. */
+const unsettledRelations = async (database: GatedTestDb) => {
+  const rows = executedRows(
+    await database.execute(sql`SELECT c.relname AS name
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relkind IN (${RELATION_KIND.TABLE}, ${RELATION_KIND.MATERIALIZED_VIEW})
+        AND c.reltuples > 0
+        AND c.relallvisible < c.relpages
+      ORDER BY c.relname`),
+  );
+  if (!rows.every(isUnsettledRelation)) {
+    return panic("Could not decode unsettled relations");
+  }
+  return rows.map(({ name }) => name);
+};
+
+/** The session whose snapshot is the oldest, which VACUUM has to respect. */
+const oldestSnapshotHolder = async (database: GatedTestDb) =>
+  JSON.stringify(
+    executedRows(
+      await database.execute(sql`SELECT pid, datname, backend_type, state,
+          application_name, backend_xmin::text AS backend_xmin
+        FROM pg_stat_activity
+        WHERE backend_xmin IS NOT NULL AND pid <> pg_backend_pid()
+        ORDER BY age(backend_xmin) DESC
+        LIMIT 1`),
+    ),
+  );
+
+/**
+ * Vacuums until every page is all-visible. VACUUM marks a page only when no
+ * open transaction could still miss its rows, and another session may hold
+ * one just then; the planner prices an index-only scan by the marked pages.
+ */
+const settleVisibility = async (database: GatedTestDb) => {
+  const startedAt = performance.now();
+  let unsettled = await unsettledRelations(database);
+  while (unsettled.length > 0) {
+    // db-await-in-loop: read while the relations are unsettled, so a holder still shows.
+    const holder = await oldestSnapshotHolder(database);
+    process.stdout.write(
+      `${JSON.stringify({ event: "query_perf_unsettled", relations: unsettled, holder })}\n`,
+    );
+    if (performance.now() - startedAt > SETTLE_LIMIT_MS) {
+      panic(
+        `Pages stay not all-visible after VACUUM in ${unsettled.join(", ")}; oldest snapshot: ${holder}`,
+      );
+    }
+    // db-await-in-loop: waits for the open transaction, then vacuums again.
+    await Bun.sleep(SETTLE_PAUSE_MS);
+    for (const name of unsettled) {
+      // db-await-in-loop: PostgreSQL requires one relation per VACUUM statement.
+      await database.execute(sql`VACUUM ${sql.identifier(name)}`);
+    }
+    // db-await-in-loop: the relations the next attempt still has to vacuum.
+    unsettled = await unsettledRelations(database);
+  }
+};
+
 /**
  * Runs a seed, then freezes the physical state measurements read: autovacuum
  * off for every relation and its TOAST table (the fixture database starts so;
  * this covers relations the seed created) and a VACUUM (ANALYZE) of every
- * relation holding rows, so page counts depend on code and fixture, not vacuum
- * timing. An empty relation keeps no statistics, as in a fresh database:
- * analyzed as empty, the planner would scan it sequentially, which no
- * production-sized table would get.
+ * relation holding rows, repeated until every page is all-visible, so page
+ * counts depend on code and fixture, not vacuum timing. An empty relation
+ * keeps no statistics, as in a fresh database: analyzed as empty, the planner
+ * would scan it sequentially, which no production-sized table would get.
  */
 export const withSeededTableMaintenance = async <T>(
   database: GatedTestDb,
@@ -127,6 +194,8 @@ export const withSeededTableMaintenance = async <T>(
     }
   }
   lap("autovacuum off and VACUUM (ANALYZE) of every seeded relation");
+  await settleVisibility(database);
+  lap("every page all-visible");
   return value;
 };
 

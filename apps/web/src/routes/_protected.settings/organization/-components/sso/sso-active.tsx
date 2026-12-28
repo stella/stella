@@ -41,6 +41,7 @@ import {
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { ExternalLinkIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -74,7 +75,7 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { SsoDomains } from "./sso-domains";
 import { parseSeatLimitInput, scimBaseUrl } from "./sso-setup.logic";
-import { CopyValueField, ssoAuthOrigin } from "./sso-shared";
+import { CopyValueField, ssoAuthOrigin, SsoListTruncated } from "./sso-shared";
 
 type Refresh = () => Promise<void>;
 
@@ -158,8 +159,11 @@ const TechnicalDetails = ({
 const SsoConnections = ({
   onChanged,
   providers,
+  providersTruncated,
 }: {
   providers: readonly OrganizationSsoProviderSummary[];
+  /** The organization has more providers than `providers` holds. */
+  providersTruncated: boolean;
   onChanged: Refresh;
 }) => {
   const t = useTranslations();
@@ -277,6 +281,11 @@ const SsoConnections = ({
           </SettingsRow>
         );
       })}
+      {providersTruncated && (
+        <SettingsPanel>
+          <SsoListTruncated shown={providers.length} />
+        </SettingsPanel>
+      )}
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={pendingDeleteLabel}
@@ -511,6 +520,8 @@ type NewPeopleProps = {
   seatLimit: number | null;
   activeSeatCount: number;
   pendingMembers: readonly OrganizationSsoPendingMemberSummary[];
+  /** More people wait than `pendingMembers` holds. */
+  pendingMembersTruncated: boolean;
   onChanged: Refresh;
 };
 
@@ -519,6 +530,7 @@ const SsoNewPeople = ({
   activeSeatCount,
   onChanged,
   pendingMembers,
+  pendingMembersTruncated,
   provisioningMode,
   seatLimit,
 }: NewPeopleProps) => {
@@ -650,11 +662,11 @@ const SsoNewPeople = ({
       </SettingsPanel>
       {pendingMembers.length > 0 && (
         <SettingsPanel inset="flush">
-          <h3 className="text-foreground px-4 pt-3 text-sm font-medium">
+          <Heading className="mx-4 mt-3" level={3} variant="label">
             {t("settings.organization.sso.active.pendingTitle", {
-              count: String(pendingMembers.length),
+              count: `${format.number(pendingMembers.length)}${pendingMembersTruncated ? "+" : ""}`,
             })}
-          </h3>
+          </Heading>
         </SettingsPanel>
       )}
       {pendingMembers.map((pending) => (
@@ -704,6 +716,11 @@ const SsoNewPeople = ({
           </Button>
         </SettingsRow>
       ))}
+      {pendingMembersTruncated && (
+        <SettingsPanel>
+          <SsoListTruncated shown={pendingMembers.length} />
+        </SettingsPanel>
+      )}
     </SettingsSection>
   );
 };
@@ -900,9 +917,14 @@ type SsoActiveProps = {
 /** The page once a provider is connected: connections and access rules. */
 export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
   const t = useTranslations();
+  const truncated = new Set(settings.truncatedLists);
   return (
     <>
-      <SsoConnections onChanged={onChanged} providers={settings.providers} />
+      <SsoConnections
+        onChanged={onChanged}
+        providers={settings.providers}
+        providersTruncated={truncated.has("providers")}
+      />
       <SsoSignInMode
         membersWithoutSsoCount={settings.membersWithoutSsoCount}
         onChanged={onChanged}
@@ -912,12 +934,14 @@ export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
         activeSeatCount={settings.activeSeatCount}
         onChanged={onChanged}
         pendingMembers={settings.pendingMembers}
+        pendingMembersTruncated={truncated.has("pendingMembers")}
         provisioningMode={settings.provisioningMode}
         seatLimit={settings.seatLimit}
       />
       <SsoScim onChanged={onChanged} tokens={settings.scimTokens} />
       <SsoDomains
         domains={settings.domains}
+        domainsTruncated={truncated.has("domains")}
         header={{
           title: t("settings.organization.sso.domains.title"),
           description: t("settings.organization.sso.domains.description"),

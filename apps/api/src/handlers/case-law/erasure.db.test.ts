@@ -18,6 +18,7 @@ import {
 import { envBase } from "@/api/env-base";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { analysisSentinel } from "@/api/lib/case-law/stored-analysis";
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -465,6 +466,31 @@ test("redaction clears the inline raw column a row may still hold", async () => 
       .from(caseLawDecisions)
       .where(eq(caseLawDecisions.id, DECISION_ID)),
   ).toEqual([{ sourceRaw: null }]);
+});
+
+test("redaction clears the analysis derived from the text", async () => {
+  await db
+    .update(caseLawDecisions)
+    .set({
+      analysis: analysisSentinel(
+        "f".repeat(64),
+        new Date("2026-09-01T12:00:00.000Z"),
+      ),
+    })
+    .where(eq(caseLawDecisions.id, DECISION_ID));
+
+  await redactCaseLawDecision({
+    reason: "takedown",
+    decisionId: DECISION_ID,
+    scopedDb,
+  });
+
+  expect(
+    await db
+      .select({ analysis: caseLawDecisions.analysis })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, DECISION_ID)),
+  ).toEqual([{ analysis: null }]);
 });
 
 test("a failed file delete keeps the redaction a retry target", async () => {

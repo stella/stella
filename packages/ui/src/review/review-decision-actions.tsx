@@ -54,6 +54,8 @@ type ReviewDecisionActionsProps = {
   acceptTooltip?: ReactNode;
   rejectTooltip?: ReactNode;
   disabledReason?: string | undefined;
+  /** Why accepting alone is refused; the way out stays open. */
+  acceptDisabledReason?: string | undefined;
   className?: string;
 } & (
   | { state: Exclude<ReviewDecisionState, "applying">; applyingReason?: never }
@@ -69,6 +71,7 @@ export const ReviewDecisionActions = ({
   onReopen,
   size = "sm",
   emphasis = "primary",
+  acceptDisabledReason,
   acceptLabel,
   acceptName,
   rejectLabel,
@@ -82,6 +85,7 @@ export const ReviewDecisionActions = ({
   className,
 }: ReviewDecisionActionsProps) => {
   const controls = renderControls({
+    acceptDisabledReason,
     acceptLabel,
     acceptName,
     acceptTooltip,
@@ -122,6 +126,7 @@ type RenderControlsOptions = Required<
   >;
 
 const renderControls = ({
+  acceptDisabledReason,
   acceptLabel,
   acceptName,
   acceptTooltip,
@@ -142,13 +147,14 @@ const renderControls = ({
   switch (state) {
     case "pending":
     case "applying": {
+      const acceptRefusal = disabledReason ?? acceptDisabledReason;
       return (
         <>
           {onAccept === undefined ? null : (
             <Button
               aria-label={acceptName}
-              disabled={disabledReason !== undefined}
-              disabledReason={disabledReason}
+              disabled={acceptRefusal !== undefined}
+              disabledReason={acceptRefusal}
               onClick={onAccept}
               size={size}
               tooltip={acceptTooltip}

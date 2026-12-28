@@ -13,11 +13,15 @@ import {
   vatRatePercentInput,
 } from "./vat-rate-form.logic";
 
+const TODAY = "2024-01-31";
 const schema = vatRateFormSchema({
-  required: "Required",
-  invalidField: "Invalid field",
-  invalidRate: "Invalid rate",
-  invalidPeriod: "Invalid period",
+  today: TODAY,
+  messages: {
+    required: "Required",
+    invalidField: "Invalid field",
+    invalidRate: "Invalid rate",
+    invalidPeriod: "Invalid period",
+  },
 });
 const raw = {
   code: " STANDARD ",
@@ -216,4 +220,12 @@ describe("VAT rate edits", () => {
   test("an emptied end date is sent as null", () => {
     expect(edit({ validTo: "" })).toEqual({ validTo: null });
   });
+});
+
+test("a start that was not picked is the current day, a cleared one is refused", () => {
+  expect(v.parse(schema, { ...raw, validFrom: null }).validFrom).toBe(TODAY);
+  expect(v.safeParse(schema, { ...raw, validFrom: "" }).success).toBe(false);
+  expect(
+    v.safeParse(schema, { ...raw, validFrom: null, validTo: TODAY }).success,
+  ).toBe(false);
 });

@@ -25,8 +25,9 @@ import {
   type TaskTab,
 } from "@/components/inspector/inspector-store-types";
 import {
-  isGenericInspectorTab,
+  isWindowLocalTab,
   reconcileSharedInspectorTabs,
+  unsavedTabsMissingFrom,
 } from "@/components/inspector/inspector-tabs-slice";
 import {
   getInspectorPersistenceReference,
@@ -264,6 +265,7 @@ export const startNewPageLoadForTest = (): void => {
     pageLoad.settleTimer = null;
   }
   pageLoad = createPageLoad();
+  failedPersistenceScope = null;
 };
 
 /* oxlint-disable unicorn/require-post-message-target-origin -- BroadcastChannel.postMessage does not accept targetOrigin. */
@@ -586,8 +588,8 @@ const toPersistedInspectorTab = (tab: InspectorTab): InspectorTab | null => {
   // document finds its conversation on the server when it opens.
   if (
     tab.type === "chat" &&
-    tab.activeLegalKey !== undefined &&
-    tab.started !== true
+    (tab.ownerRouteId !== undefined ||
+      (tab.activeLegalKey !== undefined && tab.started !== true))
   ) {
     return null;
   }
@@ -780,7 +782,7 @@ export const createInspectorBroadcastSession = (
       return;
     }
     const state = store.getState();
-    const tabs = state.tabs.filter((tab) => !isGenericInspectorTab(tab));
+    const tabs = state.tabs.filter((tab) => !isWindowLocalTab(tab));
     if (
       recipientId !== undefined &&
       tabs.length === 0 &&
@@ -906,14 +908,18 @@ type RestorePersistedTabsOptions = {
   /** The saved set has no tab to put in place of the ones on screen. */
   keepsTabsOnScreen: boolean;
   persisted: PersistedInspectorState;
+  /** The tabs on screen belong to another member or organization. */
+  switchingScope: boolean;
 };
 
 /** Puts a member's saved tab set into the store. */
 const restorePersistedTabs = (
   store: StoreApi<InspectorTabsStore>,
-  { keepsTabsOnScreen, persisted }: RestorePersistedTabsOptions,
+  { keepsTabsOnScreen, persisted, switchingScope }: RestorePersistedTabsOptions,
 ) => {
-  const tabs = persisted.tabs.map(normalizeInspectorBroadcastTab);
+  const saved = persisted.tabs.map(normalizeInspectorBroadcastTab);
+  const ownTabs = switchingScope ? [] : store.getState().tabs;
+  const tabs = [...saved, ...unsavedTabsMissingFrom(ownTabs, saved)];
   adoptRestoredLegalDocumentChatThreads(legalDocumentChatThreadsIn(tabs));
   store.setState({
     ...(keepsTabsOnScreen
@@ -985,7 +991,11 @@ const initializeInspectorScope = (
       } else if (recovering) {
         writeRestorePending(scope, false);
       }
-      restorePersistedTabs(store, { keepsTabsOnScreen, persisted });
+      restorePersistedTabs(store, {
+        keepsTabsOnScreen,
+        persisted,
+        switchingScope,
+      });
     } else if (switchingScope) {
       store.setState({
         tabs: [],

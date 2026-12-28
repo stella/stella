@@ -22,7 +22,11 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { CONTENT_DELIVERY_AUDIT_ACTION } from "@/api/lib/audited-download";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DocxArchiveError } from "@/api/lib/docx-archive";
-import { injectStamp, isStampableDocx } from "@/api/lib/docx-stamp";
+import {
+  DocxStampError,
+  injectStamp,
+  isStampableDocx,
+} from "@/api/lib/docx-stamp";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { scrubDocumentProperties } from "@/api/lib/files/document-properties";
@@ -45,7 +49,11 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
 import { getS3 } from "@/api/lib/s3";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import type { SanitizedFileName } from "@/api/lib/sanitize-filename";
+import {
+  fileNameWithExtension,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import {
   parseContentLengthHeader,
   secureDocumentResponse,
@@ -241,12 +249,12 @@ type PrintPdfHandlerProps = {
   recordAuditEvent: AuditRecorder;
 };
 
-const pdfFileName = (fileName: string): string => {
+const pdfFileName = (fileName: string): SanitizedFileName => {
   const dotIndex = fileName.lastIndexOf(".");
-  if (dotIndex <= 0) {
-    return `${fileName}.pdf`;
-  }
-  return `${fileName.slice(0, dotIndex)}.pdf`;
+  return fileNameWithExtension({
+    name: dotIndex <= 0 ? fileName : fileName.slice(0, dotIndex),
+    extension: ".pdf",
+  });
 };
 
 const STORED_FILE_UNREADABLE = failureSink({
@@ -290,16 +298,19 @@ const fetchStoredFileResponse = async (
     : Result.err(storedFileUnavailable(response.value.status));
 };
 
-const pdfResponse = (buffer: ArrayBuffer, fileName: string) =>
+const pdfResponse = (buffer: ArrayBuffer, fileName: SanitizedFileName) =>
   secureDocumentResponse({
     body: buffer,
     contentLength: buffer.byteLength,
     contentType: PDF_MIME_TYPE,
     disposition: "inline",
-    fileName: sanitizeFilename(fileName),
+    fileName,
   });
 
-const streamedPdfResponse = (response: Response, fileName: string) => {
+const streamedPdfResponse = (
+  response: Response,
+  fileName: SanitizedFileName,
+) => {
   const contentLength = parseContentLengthHeader(
     response.headers.get("Content-Length"),
   );
@@ -308,7 +319,7 @@ const streamedPdfResponse = (response: Response, fileName: string) => {
     ...(contentLength === undefined ? {} : { contentLength }),
     contentType: PDF_MIME_TYPE,
     disposition: "inline",
-    fileName: sanitizeFilename(fileName),
+    fileName,
   });
 };
 
@@ -504,8 +515,11 @@ export const stampedDownloadHandler = async ({
         : new Error("Stamp injection failed", { cause }),
   });
   if (Result.isError(stampResult)) {
-    if (stampResult.error instanceof DocxArchiveError) {
-      // The stored bytes are not a DOCX archive this path can read, so no
+    if (
+      stampResult.error instanceof DocxArchiveError ||
+      stampResult.error instanceof DocxStampError
+    ) {
+      // The stored bytes are not a DOCX this path can read or stamp, so no
       // stamped rendition exists; answer as the metadata scrub below does.
       // The archive is the user's own upload, so this boundary classifies the
       // failure as a request the stored document cannot serve.

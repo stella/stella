@@ -21,13 +21,13 @@ type StatuteColumnModel = {
 
 /** The act column is the row's identity, so it never hides. */
 export const STATUTE_COLUMN_MODEL = {
-  act: { size: 460, hide: false, emphasis: "content" },
-  type: { size: 140, hide: true, emphasis: "metadata" },
-  validity: { size: 130, hide: true, emphasis: "metadata" },
-  firstVersion: { size: 130, hide: true, emphasis: "metadata" },
-  amendments: { size: 150, hide: true, emphasis: "metadata" },
-  lastAmended: { size: 150, hide: true, emphasis: "metadata" },
-  citedBy: { size: 110, hide: true, emphasis: "metadata" },
+  act: { size: 365, hide: false, emphasis: "content" },
+  type: { size: 110, hide: true, emphasis: "metadata" },
+  validity: { size: 110, hide: true, emphasis: "metadata" },
+  firstVersion: { size: 120, hide: true, emphasis: "metadata" },
+  amendments: { size: 140, hide: true, emphasis: "metadata" },
+  lastAmended: { size: 120, hide: true, emphasis: "metadata" },
+  citedBy: { size: 90, hide: true, emphasis: "metadata" },
 } as const satisfies Record<StatuteColumnId, StatuteColumnModel>;
 
 /**

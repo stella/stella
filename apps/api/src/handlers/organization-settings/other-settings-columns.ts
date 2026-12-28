@@ -36,6 +36,7 @@ export const OTHER_ORGANIZATION_SETTINGS_COLUMNS = [
   "managedAIResidency", // AI policy belongs to general settings.
   "promptCachingEnabled", // AI policy belongs to general settings.
   "verificationDecisionModelEnabled", // AI policy belongs to the AI settings.
+  "lawSuggestionsEnabledAt", // AI policy belongs to the AI settings.
   "aiInstructions", // AI policy belongs to general settings.
   "sharepointConnectionEnabled", // Connection policy belongs to general settings.
   "microsoft365CalendarReadEnabled", // Connection policy belongs to SharePoint settings.

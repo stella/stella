@@ -7,6 +7,7 @@ import type {
 } from "@stll/agent-input";
 import {
   AGENT_INPUT_REFUSAL_REASON,
+  formatRefusalMessage,
   normalizeAgentInput,
   withNullOptionalsOmitted,
 } from "@stll/agent-input";
@@ -57,17 +58,23 @@ export const toBoundaryNormalizationFailure = (
 
 export const agentInputValidationError = ({
   failure,
-  subject,
 }: {
   failure: BoundaryNormalizationFailure;
-  subject: string;
+  subject?: string;
 }): InternalToolErrorResult =>
   structuredErrorResult({
     code: "validation_error",
-    message: `${subject} need clarification`,
+    message: formatRefusalMessage(failure.issues),
     issues: failure.issues,
     hint: failure.hint,
   });
+
+export type RemovedInputIssue = McpValidationIssue & {
+  /** Exact unsplit key name removed by the schema cleaner. */
+  unknownKey: string;
+  /** Parent path where `unknownKey` appeared (without `unknownKey` itself). */
+  parentPath: string;
+};
 
 /**
  * Report keys the schema cleaner removed. Capability handlers intentionally use
@@ -85,7 +92,7 @@ export const findRemovedInputIssues = ({
   before: unknown;
   after: unknown;
   path: string;
-}): McpValidationIssue[] => {
+}): RemovedInputIssue[] => {
   if (isUnknownArray(before) && isUnknownArray(after)) {
     return before.flatMap((entry, index) =>
       findRemovedInputIssues({
@@ -99,7 +106,7 @@ export const findRemovedInputIssues = ({
   if (!isRecord(before) || !isRecord(after)) {
     return [];
   }
-  const issues: McpValidationIssue[] = [];
+  const issues: RemovedInputIssue[] = [];
   for (const [key, value] of Object.entries(before)) {
     const fieldPath = path.length === 0 ? key : `${path}.${key}`;
     if (!(key in after)) {
@@ -110,6 +117,8 @@ export const findRemovedInputIssues = ({
         path: fieldPath,
         message: `Unknown parameter: ${key}`,
         reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+        unknownKey: key,
+        parentPath: path,
       });
       continue;
     }

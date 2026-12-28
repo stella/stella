@@ -27,6 +27,7 @@ import {
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import {
   ArrowRightIcon,
   FilePlusIcon,
@@ -705,9 +706,9 @@ export const LinkedFacts = ({
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-muted-foreground text-xs font-bold tracking-wide uppercase">
+        <Heading level={3} tone="muted" variant="note">
           {t("avt.gap.linked")}
-        </h3>
+        </Heading>
         <Button
           disabled={busy || recheckLocked}
           disabledReason={

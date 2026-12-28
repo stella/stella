@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Accès qu'il obtiendra",
-    "accessReadSearch": "Accès en lecture et recherche",
     "approve": "Approuver",
     "codeLabel": "Saisissez le code affiché par votre agent",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lecture et recherche",
     "connectedDescription": "Retournez à votre agent pour continuer.",
     "connectedTitle": "Votre agent est connecté",
-    "description": "Un agent IA demande l'accès à votre espace de travail stella en votre nom. N'approuvez que si vous en êtes à l'origine.",
+    "description": "stella ne connaît pas le nom de cette application. N’approuvez qu’un code que vous avez demandé vous-même.",
     "error": "Une erreur s'est produite. Veuillez réessayer.",
     "errorExpired": "Cette demande a expiré. Relancez la connexion depuis votre agent.",
     "errorInvalid": "Ce code ne semble pas correct. Vérifiez-le et réessayez.",
@@ -53,7 +51,8 @@
     "rewriting": "Reformulation du texte…"
   },
   "aiDisclosure": {
-    "caseLaw": "Les résumés, notes et analyses de décisions de justice produits par l’IA sont générés par stella ; ils ne sont pas approuvés par les juridictions et ne reflètent pas leur propre raisonnement. Ce sont des outils d’aide destinés aux professionnels du droit ; seul le texte de la décision fait foi."
+    "caseLaw": "Les résumés, notes et analyses de décisions de justice produits par l’IA sont générés par stella ; ils ne sont pas approuvés par les juridictions et ne reflètent pas leur propre raisonnement. Ce sont des outils d’aide destinés aux professionnels du droit ; seul le texte de la décision fait foi.",
+    "title": "Rédigé par l’IA"
   },
   "capabilityActions": {
     "aiMissing": "L’IA n’est pas configurée.",
@@ -277,6 +276,14 @@
     "chatAbout": "Insérer dans la conversation IA",
     "choosePromptImprovementStrategy": "Options d’amélioration du prompt",
     "commandsSection": "Commandes",
+    "comments": {
+      "cannotOpenYet": "{names} : pas encore d’accès à cette conversation.",
+      "earlierVersion": "Commentaires sur une version antérieure de la réponse",
+      "notSharedYet": "Pas encore partagé",
+      "onlyPeople": "Toute personne ayant accès à cette conversation peut lire votre commentaire. Il n’est pas envoyé à l’IA.",
+      "shareAndComment": "Partager en lecture et commenter",
+      "shareExplained": "Le partage montre toute la conversation, y compris les messages à venir. L’IA cesse alors d’utiliser ici votre mémoire personnelle et vos connecteurs."
+    },
     "composer": {
       "waitForChat": "Attendez que l’envoi soit de nouveau possible dans cette conversation."
     },
@@ -398,6 +405,8 @@
     "dictationDenied": "La dictée a besoin du micro. Autorisez-le pour ce site dans votre navigateur.",
     "dictationFailed": "L’enregistrement n’a pas pu être transcrit. Réessayez.",
     "dictationFinish": "Terminer la dictée",
+    "dictationMicrophoneEnded": "Le micro s’est arrêté. Ce qui a été enregistré jusqu’ici est en cours de transcription.",
+    "dictationMicrophoneMuted": "Le micro est coupé. Réactivez-le pour continuer à dicter.",
     "dictationNoMicrophone": "Aucun micro n'a été détecté. Branchez un micro et réessayez.",
     "dictationSilent": "Aucune parole n’a été entendue.",
     "dictationTranscribing": "Transcription…",
@@ -428,6 +437,12 @@
     "extractingContent": "Extraction du contenu…",
     "fileThreadRebound": "La conversation sur ce fichier a déjà été lancée dans une autre session. Votre message a été conservé ; envoyez-le à nouveau pour continuer là-bas.",
     "fileTooLarge": "Le fichier dépasse la limite de {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {# fichier n’a pas été ajouté} many {# fichiers n’ont pas été ajoutés} other {# fichiers n’ont pas été ajoutés}}",
+      "tooLarge": "Un fichier ne peut pas dépasser {maxSize}.",
+      "tooMany": "Un message peut contenir jusqu’à {count} fichiers.",
+      "unreadable": "stella ne peut pas lire ce type de fichier."
+    },
     "focusSuggestion": "Cibler la suggestion : {topic}",
     "folioCitationFallback": "p. {n}",
     "forkFromHere": "Créer une nouvelle conversation à partir d’ici",
@@ -450,8 +465,7 @@
         "powerpoint": "Présentation",
         "text": "Fichier texte",
         "word": "Document Word"
-      },
-      "showLess": "Afficher moins"
+      }
     },
     "generatedView": "Vue générée",
     "generatedViewDrill": "Recherche les décisions avec le filtre de juridiction {court} pour l’année {year}.",
@@ -461,7 +475,8 @@
     "history": {
       "matterUnavailable": "Ce dossier n'est pas disponible",
       "older": "Plus anciennes",
-      "previous7Days": "7 jours précédents"
+      "previous7Days": "7 jours précédents",
+      "search": "Rechercher dans les conversations"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -537,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {et # autre fichier} many {et # autres fichiers} other {et # autres fichiers}}",
       "approvalPaths": "Fichiers et dossiers",
       "approvalScopeUnknown": "On ne sait pas quels fichiers sont concernés ni ce que cela autorise d’autre.",
+      "backgroundStopFailed": "{count, plural, one {Impossible d'arrêter # tâche en arrière-plan} other {Impossible d'arrêter # tâches en arrière-plan} many {Impossible d'arrêter # tâches en arrière-plan}}",
+      "backgroundStopUndelivered": "Votre ordinateur s'est déconnecté avant de confirmer l'arrêt. {count, plural, one {# tâche en arrière-plan y est peut-être encore en cours.} other {# tâches en arrière-plan y sont peut-être encore en cours.} many {# tâches en arrière-plan y sont peut-être encore en cours.}}",
+      "backgroundStopping": "{count, plural, one {Arrêt de # tâche en arrière-plan…} other {Arrêt de # tâches en arrière-plan…} many {Arrêt de # tâches en arrière-plan…}}",
       "backgroundTasks": "{count, plural, one {# tâche en arrière-plan en cours} other {# tâches en arrière-plan en cours} many {# tâches en arrière-plan en cours}}",
       "desktopSettingsSteps": "Dans stella desktop sur votre ordinateur, ouvrez Paramètres › Général › Abonnements IA.",
+      "errorAccessEnded": "Votre accès à un dossier de cette conversation ou aux agents sur votre ordinateur a pris fin, l’agent s’est donc arrêté. Adressez-vous à un administrateur si vous en avez encore besoin.",
       "errorActionsUnchecked": "L’agent de code de votre ordinateur n’a pas pu vérifier certaines de ses actions, elles n’ont donc pas été exécutées. Choisissez une autre option sous Autorisations pour qu’il vous les soumette, puis renvoyez votre message.",
       "errorFailed": "L’agent de votre ordinateur a mis fin à cette réponse sans en donner la raison. Réessayez.",
       "errorFolderUnavailable": "Le dossier lié à cette conversation n’est pas disponible sur votre ordinateur. Vérifiez-le dans stella desktop, puis renvoyez ceci.",
@@ -551,7 +570,9 @@
       "errorRelinked": "stella desktop a été associé à nouveau sur votre ordinateur, cette réponse s'est donc arrêtée. Renvoyez-la.",
       "errorRestoring": "Votre ordinateur annule encore des modifications de fichiers. Renvoyez ceci dans un instant.",
       "errorToolsUnavailable": "L’agent de code de votre ordinateur n’a pas pu se connecter aux outils de stella, cette réponse n’a donc pas été exécutée. Vérifiez que votre ordinateur peut joindre stella, puis réessayez.",
+      "errorTurnedOff": "« Agents sur votre ordinateur » a été désactivé, l’agent s’est donc arrêté. Activez l’option dans les paramètres, puis réessayez.",
       "errorUnavailable": "Votre ordinateur a cessé de traiter cette réponse. Vérifiez que stella desktop est ouvert et connecté, puis réessayez.",
+      "errorUnlinked": "Votre ordinateur a été déconnecté de stella, l’agent qui y travaillait s’est donc arrêté. Reconnectez-le dans stella desktop, puis réessayez.",
       "filesNotShared": "Les fichiers qui n'ont pas pu être partagés restent sur votre ordinateur : {fileNames}",
       "folderApprovalDescription": "Autorisez {harness} à travailler dans le dossier « {folder} » de votre ordinateur. L’agent peut y lire, modifier et supprimer des fichiers, et les fichiers joints y sont copiés.",
       "folderApprove": "Autoriser dans {folder}",
@@ -577,6 +598,7 @@
         "retrying": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative.",
         "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number}).",
         "signInEnding": "L’agent de code de votre ordinateur vous demandera de vous reconnecter entre le {from} et le {until}. Connectez-vous depuis stella desktop avant cette date.",
+        "silent": "L’agent de code de votre ordinateur n’a rien envoyé depuis un moment. Il est peut-être encore en train de travailler.",
         "skillsUnavailable": "Vos compétences n’ont pas pu être chargées pour ce message : l’agent a donc travaillé sans elles."
       },
       "permissionAboveLimit": "Non autorisé par votre organisation",
@@ -778,12 +800,14 @@
       "editNeedsComposer": "Ouvrez cette conversation pour modifier un message en file d'attente.",
       "heldByMember": "File d’attente en pause.",
       "heldComputerAway": "En attente de votre ordinateur : les messages en file d’attente partent dès qu’il se connecte.",
+      "heldComputerAwayExpired": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Reprenez la file pour réessayer.",
       "heldSendRefused": "File d’attente en pause : le premier message n’a pas pu être envoyé. Modifiez-le ou retirez-le, puis reprenez.",
       "heldTurnFailed": "File d’attente en pause : la dernière réponse a échoué. Reprenez pour envoyer le message suivant.",
       "heldTurnInterrupted": "File d’attente en pause : la dernière réponse a été interrompue. Reprenez pour envoyer le message suivant.",
       "heldUsageLimit": "File d’attente en pause : votre limite d’utilisation est atteinte. Reprenez une fois qu’elle sera réinitialisée.",
       "noLongerQueued": "Ce message n’est plus dans la file d’attente.",
       "notSent": "Envoi impossible",
+      "notSentComputerAway": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Choisissez « Envoyer maintenant » pour réessayer.",
       "pause": "Mettre la file en pause",
       "replaceDescription": "Cette conversation attend votre réponse. Envoyer ce message maintenant annule la question ou l’approbation qu’elle attend.",
       "replaceTitle": "Envoyer ce message maintenant ?",
@@ -885,6 +909,7 @@
     "sendError": "Un problème est survenu lors de l’envoi de votre message. Contactez le support si l’erreur persiste.",
     "sendErrorActiveFileNoText": "Le fichier ouvert ne contient aucun texte que stella puisse lire. Fermez-le ou ouvrez un autre fichier.",
     "sendErrorActiveFileTooLarge": "Le fichier ouvert est trop volumineux pour la conversation. Fermez-le ou ouvrez un fichier plus petit.",
+    "sendErrorAgentRunAtPlan": "Une exécution de l’agent modifie des données, et cette conversation est en mode « {planLevel} ». Choisissez « {askLevel} » et renvoyez votre message.",
     "sendErrorAgentRunsDisabled": "Les exécutions de l’agent ne sont pas disponibles ici. Contactez l’administrateur de l’espace de travail.",
     "sendErrorAnonymizationBlocked": "stella n’a pas pu anonymiser une pièce jointe, donc rien n’a été envoyé. Retirez le fichier ou envoyez ce message sans anonymisation.",
     "sendErrorAnonymizationFailed": "stella n’a pas pu anonymiser ce message, donc rien n’a été envoyé. Réessayez dans un instant.",
@@ -904,6 +929,7 @@
     "sendErrorMessageEmpty": "Ce message ne contient aucun texte à envoyer. Saisissez votre question ou joignez un fichier, puis envoyez-le.",
     "sendErrorModelUnavailable": "Le modèle d’IA configuré n’est plus disponible. Demandez à l’administrateur de l’espace de travail de le mettre à jour dans les paramètres de l’organisation.",
     "sendErrorNotStarted": "La conversation est encore occupée. Patientez un instant et réessayez.",
+    "sendErrorPdfHiddenText": "Un PDF contient du texte que vous ne pouvez pas voir, et stella n’a pas pu l’exclure. Demandez une copie propre ou envoyez votre message sans le fichier.",
     "sendErrorPreparationFailed": "Votre message n’a pas pu être préparé. Rouvrez la conversation et réessayez.",
     "sendErrorProviderBilling": "Le fournisseur d’IA a signalé un problème de facturation. Contactez l’administrateur de l’espace de travail.",
     "sendErrorProviderCredentialsRejected": "Le fournisseur d’IA a rejeté les identifiants configurés. Demandez à l’administrateur de l’espace de travail de vérifier la clé API dans les paramètres de l’organisation.",
@@ -1069,6 +1095,8 @@
     "threadFiles": {
       "title": "Fichiers de cette conversation"
     },
+    "threadGreeting": "Quelle question souhaitez-vous poser ?",
+    "threadPlaceholder": "Saisissez votre question",
     "tool": {
       "add_comment": "Ajout d’un commentaire",
       "add_matter_member": "Ajouter un membre au dossier",
@@ -1089,6 +1117,7 @@
       "compare_versions": "Comparaison des versions",
       "configure_template_fields": "Configurer les champs du modèle",
       "connect_connector": "Demande de connexion d’un connecteur",
+      "copy_documents_to_folder": "Copie des fichiers d’origine",
       "counterparty_check": "Vérification de la contrepartie",
       "create-document": "Préparation du document",
       "create_matter_document": "Création du document",
@@ -1264,7 +1293,6 @@
       "fetchedFrom": "depuis {source}",
       "sources": "Sources",
       "toggleDescription": "Autoriser le modèle à rechercher sur le web public et à lire des pages pour cette conversation.",
-      "toggleLabel": "Recherche web",
       "toggleOff": "Désactiver la recherche web",
       "toggleOn": "Activer la recherche web"
     },
@@ -1330,26 +1358,32 @@
     "backToCurrent": "Revenir à la version actuelle",
     "basedOnCurrent": "Basée sur la révision actuelle",
     "clearComparison": "Annuler la comparaison",
-    "commentFromEarlierRevision": "Rédigé sur une révision antérieure",
-    "comments": "Commentaires",
-    "commentsEmpty": "Sélectionnez du texte pour le commenter.",
     "deleteProposal": "Supprimer la proposition",
-    "deleteProposalConsequence": "Ses commentaires sont supprimés avec elle. Cette action est irréversible.",
+    "deleteProposalConsequence": "Ses notes sont supprimées avec elle. Cette action est irréversible.",
     "deleteProposalTitle": "Supprimer cette proposition ?",
     "exitFullScreen": "Quitter le plein écran",
     "namesFound": "Noms trouvés : {names}",
     "noNames": "Vérification terminée, aucun nom trouvé",
+    "noNoteChosen": "Choisissez au moins une note.",
     "noRevisions": "Aucune révision pour l'instant",
+    "noteDeleteFailed": "La note n’a pas été supprimée. Réessayez.",
+    "noteLimit": "Une proposition reprend au maximum {limit} notes. Sélection : {selected} sur {open}.",
+    "noteNotPublished": "Ce texte n’est pas encore publié. Vous pourrez y ajouter une note une fois qu’il le sera.",
+    "notePlaceholder": "Qu’est-ce qui ne va pas ici ?",
+    "noteTextChanged": "Le texte a changé depuis la rédaction de cette note.",
+    "noteTextRepeats": "Ce texte apparaît plusieurs fois dans la version publiée. Sélectionnez un passage plus long.",
+    "notesEmpty": "Sélectionnez du texte dans les instructions, choisissez Note et indiquez ce qui ne va pas.",
+    "proposalBeingPrepared": "Une proposition est en cours de préparation.",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Sans résumé",
     "proposals": "Propositions",
-    "proposalsEmpty": "Aucune proposition pour l'instant",
     "proposeChange": "Proposer une modification",
     "proposeFor": "Proposer une modification de « {name} »",
+    "proposeFromNotes": "Préparer une proposition à partir des notes",
     "publishNow": "Publier maintenant",
     "publishOn": "Publier le {date}",
     "reject": "Refuser",
-    "resolveComment": "Résoudre",
+    "resolveNote": "Résoudre",
     "restoreRevision": "Restaurer cette révision",
     "reviewAlreadyDecided": "Quelqu’un d’autre a déjà statué sur cette proposition",
     "reviewAlreadyDecidedDescription": "Son statut actuel est maintenant affiché.",
@@ -1368,18 +1402,21 @@
     "statusScheduled": "Publication planifiée",
     "submitForReview": "Soumettre pour examen",
     "suggestImprovements": "Suggérer des améliorations",
-    "suggestingImprovements": "Suggestion en cours…",
     "summaryLabel": "Résumé",
     "summaryPlaceholder": "Qu'est-ce qui change ?",
-    "updateToCurrent": "Mettre à jour vers la version actuelle"
+    "takeOver": "Reprendre dans le brouillon",
+    "takeOverDraftChanged": "Le brouillon contient d’autres modifications",
+    "takeOverDraftChangedDescription": "Publiez-les ou abandonnez-les d’abord. La proposition les écraserait.",
+    "takenOver": "Reprise dans le brouillon",
+    "updateToCurrent": "Mettre à jour vers la version actuelle",
+    "writtenInCloudInstead": "Rédigée dans le cloud, car aucun ordinateur d’un membre ne s’en est chargé",
+    "writtenOnMemberComputer": "Rédigée sur l’ordinateur d’un membre · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Utilisez vos propres clés d’API de recherche web pour que l’IA puisse, dans les conversations, chercher sur le web et lire des pages avec votre propre compte fournisseur. Sans elles, elle utilise les clés partagées de la plateforme lorsqu’elles sont disponibles. La lecture de pages fonctionne sans clé ; ajoutez-en une pour relever les limites de débit.",
-      "fetchTitle": "Clé du lecteur de pages (Jina)",
-      "platformFallback": "La clé partagée de la plateforme est utilisée. Ajoutez la vôtre pour utiliser votre propre compte et quota auprès du fournisseur.",
-      "searchTitle": "Clé du fournisseur de recherche (Tavily)",
-      "title": "Clés de recherche web"
+      "fetchDescription": "Lit des pages web pour les conversations. Fonctionne sans clé ; la vôtre relève les limites.",
+      "searchDescription": "Recherche sur le web pour les conversations."
     }
   }
 }

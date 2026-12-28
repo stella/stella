@@ -25,7 +25,9 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
+import { settledWithin } from "@stll/test-kit";
 
+import { backgroundTasksReach } from "../../../scripts/background-count";
 import {
   FAKE_APPROVAL_REASON,
   FAKE_CLAUDE_CONTEXT_WINDOW,
@@ -54,6 +56,7 @@ import {
   FAKE_STELLA_ANSWER,
   FAKE_STELLA_SERVER,
 } from "../../../scripts/fake-stella-turn";
+import { createHeldDeadlines } from "../../../scripts/held-deadlines";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import { createCodexHarnessAdapter } from "../codex/adapter";
@@ -128,15 +131,16 @@ const LogEntrySchema = v.looseObject({
   ),
 });
 
+const REQUEST_TIMEOUT_MS = 10_000;
+const STARTUP_REQUEST_TIMEOUT_MS = 20_000;
+
 const harnessFor = (
   scenario: FakeScenarioName,
   {
     platform = "darwin",
-    requestTimeoutMs = 10_000,
     environment = {},
   }: {
     platform?: NodeJS.Platform;
-    requestTimeoutMs?: number;
     environment?: Readonly<Record<string, string>>;
   } = {},
 ) => {
@@ -147,6 +151,7 @@ const harnessFor = (
   const logPath = path.join(root, "fake.log");
   mkdirSync(claudeConfigDir);
   mkdirSync(workspaceDir);
+  const deadlines = createHeldDeadlines();
   const adapter = createClaudeCodeHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_CLI, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
@@ -158,7 +163,9 @@ const harnessFor = (
       PATH: process.env["PATH"] ?? "",
     },
     gracePeriodMs: 1000,
-    requestTimeoutMs,
+    requestTimeoutMs: REQUEST_TIMEOUT_MS,
+    startupRequestTimeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
+    scheduleRequestTimeout: deadlines.schedule,
     onBackgroundError: (error) => {
       backgroundErrors.push(error);
     },
@@ -182,6 +189,15 @@ const harnessFor = (
         message.type === "control_request" &&
         message.request?.subtype === subtype,
     );
+  /** See `createHeldDeadlines`. */
+  const missDeadline = async (subtype: string, timesRead: number) =>
+    await deadlines.miss(subtype, timesRead, () =>
+      received().flatMap(({ type, request }) =>
+        type === "control_request" && request !== undefined
+          ? [request.subtype]
+          : [],
+      ),
+    );
   /** The client's answers to the fake CLI's control requests. */
   const answers = () =>
     received().flatMap((message) =>
@@ -195,6 +211,7 @@ const harnessFor = (
     received,
     startups,
     controlRequests,
+    missDeadline,
     answers,
   };
 };
@@ -499,11 +516,12 @@ describe("Claude Code adapter over stream-json stdio", () => {
           localOutput: { type: "command", output: "notes.md\n" },
         },
       },
-      { type: "text.delta", messageId: "msg-3:0", delta: "Found" },
-      { type: "text.delta", messageId: "msg-3:0", delta: " two" },
+      { type: "text.delta", messageId: "msg-3:text-1", delta: "Found" },
+      { type: "text.delta", messageId: "msg-3:text-1", delta: " two" },
+      { type: "text.delta", messageId: "msg-3:text-1", delta: " leases." },
       {
         type: "text.completed",
-        messageId: "msg-3:0",
+        messageId: "msg-3:text-1",
         text: "Found two leases.",
       },
     ]);
@@ -824,6 +842,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
           : [],
       ),
     ).toMatchObject([
+      { type: "text.delta", delta: "The lease caps arrears." },
       { type: "text.completed", text: "The lease caps arrears." },
     ]);
     expect(terminal(events)).toMatchObject({
@@ -1170,35 +1189,58 @@ describe("Claude Code adapter over stream-json stdio", () => {
     ).toEqual([
       {
         type: "text.delta",
-        messageId: "msg-1:0",
+        messageId: "msg-1:text-1",
         delta: "Reading every lea",
       },
       {
         type: "text.completed",
-        messageId: "msg-1:0",
+        messageId: "msg-1:text-1",
         text: "Reading every lea",
       },
-      { type: "text.delta", messageId: "msg-2:0", delta: "Only the" },
+      { type: "text.delta", messageId: "msg-2:text-2", delta: "Only the" },
+      { type: "text.delta", messageId: "msg-2:text-2", delta: " garage." },
       {
         type: "text.completed",
-        messageId: "msg-2:0",
+        messageId: "msg-2:text-2",
         text: "Only the garage.",
       },
     ]);
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
-  test("each text block of one response ends once, with its own words", async () => {
-    const { events } = await run("two_text_blocks");
-    expect(
-      events.flatMap((event) =>
-        event.type === "text.completed" ? [[event.messageId, event.text]] : [],
-      ),
-    ).toEqual([
-      ["msg-1:0", "The first lease ends."],
-      ["msg-1:1", "The second goes on."],
-    ]);
-  });
+  test.each(["text_in_blocks", "text_in_blocks_unstreamed"])(
+    "text blocks right after one another are one message, and what stands between ends it: %s",
+    async (scenario) => {
+      const { events } = await run(scenario);
+      const texts = events.filter(
+        (event) =>
+          event.type === "text.delta" || event.type === "text.completed",
+      );
+      const messages = [...new Set(texts.map(({ messageId }) => messageId))];
+      expect(
+        messages.map((id) => ({
+          streamed: texts
+            .flatMap((event) =>
+              event.type === "text.delta" && event.messageId === id
+                ? [event.delta]
+                : [],
+            )
+            .join(""),
+          ended: texts.flatMap((event) =>
+            event.type === "text.completed" && event.messageId === id
+              ? [event.text]
+              : [],
+          ),
+        })),
+      ).toEqual([
+        {
+          streamed: "According to the lease, the term ends in 2027.",
+          ended: ["According to the lease, the term ends in 2027."],
+        },
+        { streamed: "The annex is silent.", ended: ["The annex is silent."] },
+      ]);
+    },
+  );
 
   test("an empty text block neither opens a message nor ends the one after it", async () => {
     const { events } = await run("empty_text_block");
@@ -1207,10 +1249,11 @@ describe("Claude Code adapter over stream-json stdio", () => {
         ({ type }) => type === "text.delta" || type === "text.completed",
       ),
     ).toEqual([
-      { type: "text.delta", messageId: "msg-1:1", delta: "The second" },
+      { type: "text.delta", messageId: "msg-1:text-1", delta: "The second" },
+      { type: "text.delta", messageId: "msg-1:text-1", delta: " goes on." },
       {
         type: "text.completed",
-        messageId: "msg-1:1",
+        messageId: "msg-1:text-1",
         text: "The second goes on.",
       },
     ]);
@@ -1767,12 +1810,21 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(events.map(({ type }) => type)).not.toContain("notice");
   });
 
+  // timeout: six launches of the fake, each a real process.
   test("a start too slow for its deadline is tried once more, and the turn runs", async () => {
-    for (const scenario of ["slow_first_start", "slow_first_mcp"] as const) {
-      const harness = harnessFor(scenario, { requestTimeoutMs: 2000 });
-      const started = await harness.adapter.startTurn(
+    for (const { scenario, unanswered } of [
+      { scenario: "slow_first_start", unanswered: "initialize" },
+      { scenario: "slow_first_settings", unanswered: "get_settings" },
+      { scenario: "slow_first_mcp", unanswered: "mcp_set_servers" },
+    ] as const) {
+      const harness = harnessFor(scenario);
+      const starting = harness.adapter.startTurn(
         turnInput(harness.workspaceDir),
       );
+      expect(await harness.missDeadline(unanswered, 1)).toBe(
+        STARTUP_REQUEST_TIMEOUT_MS,
+      );
+      const started = await starting;
       if (Result.isError(started)) {
         throw started.error;
       }
@@ -1786,19 +1838,24 @@ describe("Claude Code adapter over stream-json stdio", () => {
       // Only the second launch was given the prompt.
       expect(memberMessages(harness.received())).toHaveLength(1);
     }
-  });
+  }, 30_000);
 
+  // timeout: two launches of the fake, each a real process.
   test("a start that misses its deadline twice fails the turn", async () => {
-    const harness = harnessFor("unresponsive", { requestTimeoutMs: 300 });
-    const started = await harness.adapter.startTurn(
-      turnInput(harness.workspaceDir),
-    );
+    const harness = harnessFor("unresponsive");
+    const starting = harness.adapter.startTurn(turnInput(harness.workspaceDir));
+    for (const timesRead of [1, 2]) {
+      expect(await harness.missDeadline("initialize", timesRead)).toBe(
+        STARTUP_REQUEST_TIMEOUT_MS,
+      );
+    }
+    const started = await starting;
     expect(Result.isError(started) && started.error).toMatchObject({
       reason: "harness_unavailable",
       message: "The harness did not answer initialize in time.",
     });
     expect(harness.startups()).toHaveLength(2);
-  });
+  }, 30_000);
 
   test("auth and usage-limit failures map to their typed states", async () => {
     const auth = await run("auth_expired");
@@ -2010,11 +2067,26 @@ describe("Claude Code adapter over stream-json stdio", () => {
   });
 
   test("a CLI that never answers initialize is ended by the request deadline", async () => {
-    const harness = harnessFor("unresponsive", { requestTimeoutMs: 300 });
-    const probed = await harness.adapter.probe();
+    const harness = harnessFor("unresponsive");
+    const probing = harness.adapter.probe();
+    expect(await harness.missDeadline("initialize", 1)).toBe(
+      STARTUP_REQUEST_TIMEOUT_MS,
+    );
+    const probed = await probing;
     expect(Result.isError(probed) && probed.error).toMatchObject({
       reason: "harness_unavailable",
       message: "The harness did not answer initialize in time.",
+    });
+  });
+
+  test("a probe whose usage goes unanswered reports the sign-in and no limit", async () => {
+    const harness = harnessFor("slow_first_settings");
+    const probing = harness.adapter.probe();
+    expect(await harness.missDeadline("get_usage", 1)).toBe(REQUEST_TIMEOUT_MS);
+    const probed = await probing;
+    expect(Result.isOk(probed) && probed.value).toMatchObject({
+      auth: { type: "signed_in" },
+      usageLimit: null,
     });
   });
 
@@ -3876,7 +3948,7 @@ describe("Claude Code skill folders", () => {
   });
 });
 
-describe("Claude Code background commands after a turn", () => {
+describe("Claude Code background work after a turn", () => {
   const completedTurn = async (scenario: FakeScenarioName) => {
     const harness = harnessFor(scenario);
     const started = await harness.adapter.startTurn(
@@ -4027,7 +4099,160 @@ describe("Claude Code background commands after a turn", () => {
     );
   });
 
-  test("a sub-agent is stopped at the turn's end and a turn the CLI opens itself is interrupted", async () => {
+  const kept = async (scenario: FakeScenarioName) => {
+    const completed = await completedTurn(scenario);
+    const live = await completed.turn.release();
+    if (live === null) {
+      throw new Error("The turn did not keep its process.");
+    }
+    return { ...completed, live };
+  };
+  const stopped = ({
+    controlRequests,
+  }: Pick<Awaited<ReturnType<typeof completedTurn>>, "controlRequests">) =>
+    controlRequests("stop_task").map(({ request }) => request?.["task_id"]);
+
+  /** The tasks of a kind that is not kept were reported, `count` of them. */
+  const expectNotKept = (count: number) => {
+    const errors = backgroundErrors.splice(0);
+    expect(errors).toHaveLength(count);
+    for (const error of errors) {
+      expect(error).toMatchObject({ _tag: "ClaudeTaskKindNotKept" });
+    }
+  };
+
+  test("a sub-agent alone keeps the process, works on, and is stopped before the process ends", async () => {
+    const left = await kept("background_agent");
+    const { live, received, controlRequests } = left;
+    expect(live.backgroundTasks).toBe(1);
+    // Without this, an interrupt would end every sub-agent with the turn.
+    expect(received()[0]).toMatchObject({
+      request: { subtype: "initialize", perTaskStopAffordance: true },
+    });
+    await live.end();
+    // What the sub-agent wrote was no turn of the CLI's own.
+    expect(controlRequests("interrupt")).toEqual([]);
+    expect(stopped(left)).toEqual(["task-agent"]);
+    expect(live.backgroundTasks).toBe(0);
+  });
+
+  test("of two sub-agents, one that ends first leaves the other at work, which a refused permission does not hang", async () => {
+    const left = await kept("background_two_agents");
+    const { live, controlRequests, logPath } = left;
+    expect(live.backgroundTasks).toBe(2);
+    const counts: number[] = [];
+    live.watch((count) => {
+      counts.push(count);
+    });
+    await settledWithin(live.ended, {
+      description: "the process to end once both sub-agents did",
+      timeoutMs: 10_000,
+    });
+    expect(counts).toEqual([1, 0]);
+    // Only the turn the CLI opened itself, not what the sub-agents wrote.
+    expect(controlRequests("interrupt")).toHaveLength(1);
+    expect(stopped(left)).toEqual([]);
+    // An error is no approval, and the sub-agent got it.
+    expect(readFileSync(logPath, "utf-8")).toContain(
+      JSON.stringify({ decision: null }),
+    );
+  });
+
+  test("the next turn takes the process while the CLI's own turn about one sub-agent ends, and the other works on", async () => {
+    const left = await kept("background_agent_next_turn");
+    const { adapter, live, workspaceDir } = left;
+    await backgroundTasksReach(live, 1);
+    const next = await adapter.startTurn(
+      turnInput(workspaceDir, {
+        continuation: { type: "live", session: live },
+      }),
+    );
+    if (Result.isError(next)) {
+      throw next.error;
+    }
+    const events: HarnessEvent[] = [];
+    for await (const event of next.value.events) {
+      events.push(event);
+    }
+    expect(terminal(events)).toMatchObject({ type: "turn.completed" });
+    const again = await next.value.release();
+    expect(again?.backgroundTasks).toBe(1);
+    expect(stopped(left)).toEqual([]);
+    await again?.end();
+    expect(stopped(left)).toEqual(["task-agent-b"]);
+  });
+
+  test("the process of a sub-agent that ended is held until its report is saved", async () => {
+    const { live, logPath } = await kept("background_agent_report_waits");
+    const counts: number[] = [];
+    live.watch((count) => {
+      counts.push(count);
+    });
+    await settledWithin(live.ended, {
+      description: "the process to end once the report was saved",
+      timeoutMs: 10_000,
+    });
+    expect(counts).toEqual([0]);
+    expect(readFileSync(logPath, "utf-8")).toContain(
+      JSON.stringify({ savedReport: true }),
+    );
+  });
+
+  test("a message sent as a sub-agent ends waits for the CLI's own turn about it", async () => {
+    const left = await kept("background_agent_report_then_turn");
+    const { adapter, live, startups, workspaceDir } = left;
+    await backgroundTasksReach(live, 0);
+    const next = await adapter.startTurn(
+      turnInput(workspaceDir, {
+        continuation: { type: "live", session: live },
+      }),
+    );
+    if (Result.isError(next)) {
+      throw next.error;
+    }
+    const events: HarnessEvent[] = [];
+    for await (const event of next.value.events) {
+      events.push(event);
+    }
+    await next.value.dispose();
+    expect(terminal(events)).toMatchObject({ type: "turn.completed" });
+    expect(left.controlRequests("interrupt")).toHaveLength(1);
+    expect(startups()).toHaveLength(1);
+  });
+
+  test("Stop during a turn ends the sub-agent it left, which the interrupt spares", async () => {
+    const harness = harnessFor("background_agent_turn_interrupted");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir),
+    );
+    if (Result.isError(started)) {
+      throw started.error;
+    }
+    const events: HarnessEvent[] = [];
+    let toolCalls = 0;
+    for await (const event of started.value.events) {
+      events.push(event);
+      // The sub-agent's own call is the first, the turn's command the second.
+      if (event.type === "tool.started" && ++toolCalls === 2) {
+        await started.value.interrupt();
+      }
+    }
+    expect(terminal(events)).toMatchObject({ type: "turn.interrupted" });
+    expect(await started.value.release()).toBeNull();
+    expect(stopped(harness)).toEqual(["task-agent"]);
+  });
+
+  test("a task of a kind that is not kept is stopped when a kept sub-agent starts one", async () => {
+    const left = await kept("background_agent_starts_other");
+    await settledWithin(left.live.ended, {
+      description: "the process to end once its tasks did",
+      timeoutMs: 10_000,
+    });
+    expect(stopped(left)).toEqual(["task-other"]);
+    expectNotKept(1);
+  });
+
+  test("a task of a kind that is not kept is stopped at the turn's end and a turn the CLI opens itself is interrupted", async () => {
     const { turn, controlRequests } = await completedTurn(
       "background_own_turn",
     );
@@ -4036,19 +4261,19 @@ describe("Claude Code background commands after a turn", () => {
       throw new Error("The turn did not keep its process.");
     }
     expect(controlRequests("stop_task").map(({ request }) => request)).toEqual([
-      { subtype: "stop_task", task_id: "task-agent" },
+      { subtype: "stop_task", task_id: "task-other" },
     ]);
-    expect(live.backgroundTasks).toBe(2);
-    const { promise: oneLeft, resolve } = Promise.withResolvers<number>();
-    live.watch(resolve);
+    expect(live.backgroundTasks).toBe(3);
     // The CLI lists one command fewer only once it was interrupted.
-    expect(await oneLeft).toBe(1);
+    await backgroundTasksReach(live, 2);
     expect(controlRequests("interrupt")).toHaveLength(1);
     await live.end();
     expect(controlRequests("stop_task").map(({ request }) => request)).toEqual([
-      { subtype: "stop_task", task_id: "task-agent" },
+      { subtype: "stop_task", task_id: "task-other" },
       { subtype: "stop_task", task_id: "task-serve" },
+      { subtype: "stop_task", task_id: "task-agent" },
     ]);
+    expectNotKept(1);
   });
 
   test("the next turn waits for a turn the CLI opened itself to end, so its result is not the next turn's", async () => {
@@ -4059,10 +4284,8 @@ describe("Claude Code background commands after a turn", () => {
     if (live === null) {
       throw new Error("The turn did not keep its process.");
     }
-    const { promise: interrupted, resolve } = Promise.withResolvers<number>();
-    live.watch(resolve);
     // The own turn was interrupted and has not ended yet.
-    expect(await interrupted).toBe(1);
+    await backgroundTasksReach(live, 1);
     const next = await adapter.startTurn(
       turnInput(workspaceDir, {
         continuation: { type: "live", session: live },
@@ -4083,17 +4306,18 @@ describe("Claude Code background commands after a turn", () => {
     await next.value.dispose();
   });
 
-  test("a sub-agent that cannot be stopped keeps nothing: the process and its work end", async () => {
+  test("a task of another kind that cannot be stopped keeps nothing: the process and its work end", async () => {
     const { turn, logPath } = await completedTurn(
-      "background_agent_unstoppable",
+      "background_other_unstoppable",
     );
     expect(await turn.release()).toBeNull();
     expect(readFileSync(logPath, "utf-8")).toContain(
       JSON.stringify({ stoppedTask: "task-serve" }),
     );
+    expectNotKept(1);
   });
 
-  test("a turn the CLI opens while its sub-agent stops is interrupted, and the next turn waits for it", async () => {
+  test("a turn the CLI opens while another task stops is interrupted, and the next turn waits for it", async () => {
     const { adapter, workspaceDir, turn } = await completedTurn(
       "background_own_turn_while_stopping",
     );
@@ -4116,6 +4340,7 @@ describe("Claude Code background commands after a turn", () => {
     expect(events.filter(({ type }) => type === "turn.failed")).toEqual([]);
     expect(terminal(events)).toMatchObject({ type: "turn.completed" });
     await next.value.dispose();
+    expectNotKept(1);
   });
 
   test("a kept process ends by itself once its last background command exits", async () => {

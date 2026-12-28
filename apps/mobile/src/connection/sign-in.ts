@@ -1,7 +1,8 @@
 import { Result } from "better-result";
 
+import type { SignInOption } from "@stll/api-contract/sign-in-options";
+
 import { buildAuthorizeUrl, readAuthorizationCallback } from "./authorize";
-import type { MobileSignInProvider } from "./capabilities";
 import { resolveClientId } from "./client-id";
 import { discoverAuthorizationServer } from "./discovery";
 import {
@@ -64,7 +65,7 @@ export const signIn = async ({
   readonly fetch: Fetch;
   readonly now: () => number;
   readonly openAuthSession: OpenAuthSession;
-  readonly provider?: MobileSignInProvider;
+  readonly provider?: SignInOption;
   /** This build's redirect (`mobileRedirectUri`). */
   readonly redirectUri: string;
   readonly resourceFor: (serverUrl: string) => string;

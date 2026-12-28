@@ -89,6 +89,12 @@ test(
       commitButton.click(ready),
     ]);
     await expect.poll(() => interruptedOnce, ready).toBe(true);
+    // The message leaves the button free that sends the import again.
+    const failure = page.locator('[data-slot="toast-title"]').filter({
+      hasText:
+        "Network error. Please check your internet connection and try again.",
+    });
+    await expect(failure).toBeVisible(ready);
     await expect(commitButton).toBeEnabled(ready);
     await expect(stagingDialog).toBeVisible(ready);
 

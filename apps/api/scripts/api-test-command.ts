@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
+import type { ApiTestNetwork } from "../src/tests/test-network-policy";
 import { API_TEST_TIMEOUT_MS } from "../src/tests/test-timeouts";
 import { testRunnerFlagArity } from "./test-path-filters";
 
@@ -13,6 +14,11 @@ type BuildApiTestCommandOptions = {
   bunRuntimeArguments: readonly string[];
   /** Where the run writes its JUnit report, if it writes one. */
   junitPath?: string;
+  /**
+   * What the runner's `ciGateTestRunners` entry lets its tests connect to.
+   * Without one, `network-guard.ts` allows the test services.
+   */
+  network?: ApiTestNetwork;
   testArguments: readonly string[];
   testFiles: readonly string[];
   timingsDirectory?: string;
@@ -47,6 +53,7 @@ export const buildApiTestCommand = ({
   bunExecutable,
   bunRuntimeArguments,
   junitPath,
+  network,
   testArguments,
   testFiles,
   timingsDirectory = process.env["API_TEST_TIMINGS_DIR"] ??
@@ -68,6 +75,11 @@ export const buildApiTestCommand = ({
     `--timeout=${API_TEST_TIMEOUT_MS}`,
     `--timings=${timingPath}`,
     "--update-timings",
+    // On the command line, because a variable would let every shell and
+    // workflow switch the guard off, and reach the processes tests start.
+    ...(network === undefined
+      ? []
+      : ["--define", `API_TEST_NETWORK=${JSON.stringify(network)}`]),
     ...testArguments.slice(0, flagCount),
     ...(junitPath === undefined
       ? []

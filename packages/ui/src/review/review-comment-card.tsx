@@ -5,7 +5,7 @@ import { Temporal } from "temporal-polyfill/full";
 import { BidiText } from "../components/bidi-text";
 import { Button } from "../components/button";
 import { TruncatedText } from "../components/truncated-text";
-import { CheckIcon, RotateCcwIcon, Trash2Icon } from "../icons";
+import { CheckIcon, PencilIcon, RotateCcwIcon, Trash2Icon } from "../icons";
 import { cn } from "../lib/utils";
 import { ReviewAuthorAvatar } from "./review-author-avatar";
 
@@ -19,6 +19,8 @@ type CommentActions = {
   onToggleResolved?: (() => void) | undefined;
   resolveLabel?: string | undefined;
   reopenLabel?: string | undefined;
+  onEdit?: (() => void) | undefined;
+  editLabel?: string | undefined;
   canDelete?: boolean | undefined;
   onDelete?: (() => void) | undefined;
   deleteLabel?: string | undefined;
@@ -54,6 +56,8 @@ export const ReviewCommentCard = ({
   onToggleResolved,
   resolveLabel,
   reopenLabel,
+  onEdit,
+  editLabel,
   canDelete = false,
   onDelete,
   deleteLabel,
@@ -109,6 +113,8 @@ export const ReviewCommentCard = ({
         onToggleResolved,
         resolveLabel,
         reopenLabel,
+        onEdit,
+        editLabel,
         canDelete,
         onDelete,
         deleteLabel,
@@ -135,6 +141,7 @@ export const ReviewCommentNote = ({
   identity,
   text,
   metadata,
+  quote,
   children,
   onJump,
   onHover,
@@ -145,6 +152,8 @@ export const ReviewCommentNote = ({
   identity: ReactNode;
   text: string;
   metadata?: ReactNode;
+  /** The commented passage, above what is said about it. */
+  quote?: ReactNode;
   children?: ReactNode;
   onJump?: (() => void) | undefined;
   onHover?: ((hover: boolean) => void) | undefined;
@@ -174,9 +183,10 @@ export const ReviewCommentNote = ({
         {identity}
         {metadata}
       </div>
+      {quote}
       {onJump === undefined ? (
-        <p className="text-foreground-muted mt-0.5 text-start text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
-          {text}
+        <p className="text-foreground mt-0.5 text-start text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
+          <bdi>{text}</bdi>
         </p>
       ) : (
         <Button
@@ -184,8 +194,8 @@ export const ReviewCommentNote = ({
           onClick={onJump}
           variant="plain"
         >
-          <span className="text-foreground-muted hover:text-foreground-strong-muted block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
-            {text}
+          <span className="text-foreground block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug hover:underline">
+            <bdi>{text}</bdi>
           </span>
         </Button>
       )}
@@ -199,6 +209,8 @@ export const ReviewCommentActions = ({
   onToggleResolved,
   resolveLabel,
   reopenLabel,
+  onEdit,
+  editLabel,
   canDelete,
   onDelete,
   deleteLabel,
@@ -212,6 +224,16 @@ export const ReviewCommentActions = ({
         variant="ghost"
       >
         {resolved ? <RotateCcwIcon /> : <CheckIcon />}
+      </Button>
+    )}
+    {onEdit === undefined ? null : (
+      <Button
+        aria-label={editLabel}
+        onClick={onEdit}
+        size="icon-xs"
+        variant="ghost"
+      >
+        <PencilIcon />
       </Button>
     )}
     {canDelete && onDelete !== undefined ? (

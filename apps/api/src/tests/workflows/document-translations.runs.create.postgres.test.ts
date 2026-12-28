@@ -19,6 +19,7 @@ import {
 } from "@/api/lib/document-translation/contract";
 import * as queue from "@/api/lib/document-translation/run-queue";
 import { hasUncommittedWrites } from "@/api/lib/idempotency/commit-effects";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { verifyCompletedRunReplay } from "@/api/tests/helpers/completed-run-replay";
 import { withEntityWorkflow } from "@/api/tests/helpers/entity-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -73,9 +74,11 @@ testPostgresWriteWorkflow(
         const enqueue = spyOn(
           queue,
           "enqueueDocumentTranslationRun",
-        ).mockImplementation(async () => {
-          committedAtEnqueue.push(!hasUncommittedWrites());
-        });
+        ).mockImplementation(
+          committedEnqueue("enqueueDocumentTranslationRun", async () => {
+            committedAtEnqueue.push(!hasUncommittedWrites());
+          }),
+        );
         const read = async () =>
           await scopedDb(async (tx) => ({
             rows: await tx

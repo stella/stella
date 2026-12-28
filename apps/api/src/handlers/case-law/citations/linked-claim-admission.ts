@@ -34,7 +34,10 @@ export const admitLinkedClaim = async ({
   const read = await safeDb(
     async (tx) =>
       await tx
-        .select({ usedAnonymization: chatThreads.usedAnonymization })
+        .select({
+          usedAnonymization: chatThreads.usedAnonymization,
+          chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+        })
         .from(chatThreads)
         .where(
           and(
@@ -59,6 +62,9 @@ export const admitLinkedClaim = async ({
   }
   const sendMode = threadStoredContentSendModeOf(thread);
   switch (sendMode) {
+    // The member picks one sentence and asks for its check, which only the
+    // organization's decision model makes, wherever the chat runs.
+    case THREAD_STORED_CONTENT_SEND_MODE.memberComputer:
     case THREAD_STORED_CONTENT_SEND_MODE.raw:
       return Result.ok(undefined);
     case THREAD_STORED_CONTENT_SEND_MODE.anonymized:

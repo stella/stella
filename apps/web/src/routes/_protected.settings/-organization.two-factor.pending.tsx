@@ -13,10 +13,7 @@ export const OrganizationTwoFactorPageShell = ({
   children: ReactNode;
 }) => (
   <>
-    <SettingsPageHeaderPending
-      description="settings.organization.twoFactor.intro"
-      title="settings.organization.twoFactor.title"
-    />
+    <SettingsPageHeaderPending page="/settings/organization/two-factor" />
     {children}
   </>
 );

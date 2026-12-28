@@ -1,5 +1,52 @@
 # @stll/workspace-ui
 
+## 0.29.2
+
+### Patch Changes
+
+- Updated dependencies [[`e136c17`](https://github.com/stella/stella/commit/e136c1759a628e70deeeea9f6a9de5e9179358d7), [`869d3d5`](https://github.com/stella/stella/commit/869d3d5606e3c151623963d5787ebc41540d58b4), [`a2780c9`](https://github.com/stella/stella/commit/a2780c9d523995366a3485e84cdfde01a93babca), [`28c7fcf`](https://github.com/stella/stella/commit/28c7fcfc2f26c645f32031a650ea6c02b0df42db), [`90b20b1`](https://github.com/stella/stella/commit/90b20b1422f53533e8019b639d2a2e67d17a717a), [`ff707f3`](https://github.com/stella/stella/commit/ff707f36f4626c7fa74782f918fe11b53639bfe6), [`e136c17`](https://github.com/stella/stella/commit/e136c1759a628e70deeeea9f6a9de5e9179358d7), [`a72da97`](https://github.com/stella/stella/commit/a72da977c346bcf6c3cc5b36a45f711d579908eb), [`31ff8d4`](https://github.com/stella/stella/commit/31ff8d423d19ff9c848f1c47e3ee8e05c58537a8), [`ff707f3`](https://github.com/stella/stella/commit/ff707f36f4626c7fa74782f918fe11b53639bfe6), [`9a8ba52`](https://github.com/stella/stella/commit/9a8ba520cf26c2d93edef978a9cd32e6a4482b67), [`28775a3`](https://github.com/stella/stella/commit/28775a33940fd86ef1442aff48432d244ae67390), [`c0d3b29`](https://github.com/stella/stella/commit/c0d3b29d3f491a1bdedae8cf4396df3e496112af)]:
+  - @stll/ui@0.136.0
+
+## 0.29.1
+
+### Patch Changes
+
+- Updated dependencies [[`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9), [`f776206`](https://github.com/stella/stella/commit/f7762063c8019bdf9c0492f9813448ed1026fd36), [`de9cdd1`](https://github.com/stella/stella/commit/de9cdd1bb9148275b760cf1655a8ef7049ffce20), [`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9), [`8033a4b`](https://github.com/stella/stella/commit/8033a4b23a8760840ef449e129faab0233c3fb94), [`b44abc2`](https://github.com/stella/stella/commit/b44abc20fc56b989658de32845944524c4fe4a9d), [`c363a9b`](https://github.com/stella/stella/commit/c363a9b3807c0362b9bd74d7a5863744136d34a1), [`de9cdd1`](https://github.com/stella/stella/commit/de9cdd1bb9148275b760cf1655a8ef7049ffce20), [`c363a9b`](https://github.com/stella/stella/commit/c363a9b3807c0362b9bd74d7a5863744136d34a1), [`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9), [`2d03fec`](https://github.com/stella/stella/commit/2d03fec98d4631ae7bef6a71a45c44c4ff42270b), [`cac6433`](https://github.com/stella/stella/commit/cac643342ec16ba0c0c1eaf21eee8ebce510561e), [`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9), [`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9), [`d9bb7fc`](https://github.com/stella/stella/commit/d9bb7fceb289638c5b0648dee2cc4c5c4413775c), [`8033a4b`](https://github.com/stella/stella/commit/8033a4b23a8760840ef449e129faab0233c3fb94), [`82b5ab3`](https://github.com/stella/stella/commit/82b5ab36ce5de7e9da343ba14120080e59f6033a), [`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9)]:
+  - @stll/ui@0.135.0
+
+## 0.29.0
+
+### Minor Changes
+
+- [#12710](https://github.com/stella/stella/pull/12710) [`2ea9c7c`](https://github.com/stella/stella/commit/2ea9c7cdaefc5efd4e938ff4ab8f5dd994404c63) Thanks [@jan-kubica](https://github.com/jan-kubica)! - One palette, the sky palette, replaces the Nord and Flexoki themes: eight colours in light and dark, each with a tint, soft, main and text step. `ColorPicker` offers those and gray, without a free colour field; `HexColorPicker` is gone. The options of a list can also be red, amber or green, which are the status colours (`OPTION_PRESETS`, `optionColors`). `paletteColorOf` says which palette colour an older name paints.
+
+  Removed from `@stll/ui`: the entrypoints `./hex-color-picker` and `./components/hex-color-picker` with `HexColorPicker`, `HexColorPickerLabels` and `HexColorPickerProps`; the exports `./color-picker#ColorPickerLabels`, `./components/color-picker#ColorPickerLabels`, `./color-picker#DefaultColorName` and `./components/color-picker#DefaultColorName` (use `PresetColorName`).
+
+### Patch Changes
+
+- Updated dependencies [[`93a6811`](https://github.com/stella/stella/commit/93a6811e9de25b5563ac3bd5aabc66b5cac4d45d), [`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f), [`0065988`](https://github.com/stella/stella/commit/0065988b33a4384cf912b53e2333dcdb38a82649), [`b5b7f12`](https://github.com/stella/stella/commit/b5b7f122ecb5c543a8dfc2083df941d74d81a6e8), [`4f94d8f`](https://github.com/stella/stella/commit/4f94d8f70dd541f4867bc981452aa8db0be3efa6), [`2ea9c7c`](https://github.com/stella/stella/commit/2ea9c7cdaefc5efd4e938ff4ab8f5dd994404c63), [`8c98d78`](https://github.com/stella/stella/commit/8c98d782ec2aeb6aae0a532ecfe7a17ceba90eae)]:
+  - @stll/ui@0.134.0
+  - @stll/money@0.6.0
+  - @stll/calculations@0.1.9
+
+## 0.28.1
+
+### Patch Changes
+
+- Updated dependencies [[`b728cda`](https://github.com/stella/stella/commit/b728cda9eca159faac531da7bacf432f875b551e), [`b70ab46`](https://github.com/stella/stella/commit/b70ab461a098e8cdca6ef85093c6485b7e826243), [`c788f1b`](https://github.com/stella/stella/commit/c788f1bba538c53128be78cff46f1e7b3728ce57), [`6daf8e9`](https://github.com/stella/stella/commit/6daf8e9fb8d14a52c57557a892f52333c139958e), [`99f78e6`](https://github.com/stella/stella/commit/99f78e6ae8044ab9aee9e268e63524c18a2a75bd), [`35da9a2`](https://github.com/stella/stella/commit/35da9a27d673f0ba0778ca38b96bc224222f4ff8), [`d8410d6`](https://github.com/stella/stella/commit/d8410d6416de2ddf3c4f34fc4f701c294fc43550), [`568aa35`](https://github.com/stella/stella/commit/568aa350fbc1d762699d53407a1fc5ed21fbbe91)]:
+  - @stll/ui@0.133.0
+
+## 0.28.0
+
+### Minor Changes
+
+- [#12422](https://github.com/stella/stella/pull/12422) [`eeff341`](https://github.com/stella/stella/commit/eeff341ad807b3d07c78bbba4c6ffedbfd71f042) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ConditionBuilderLabels` requires `operatorName`, the accessible name of the operator select; the field and value selects are named by their placeholders.
+
+### Patch Changes
+
+- Updated dependencies [[`2f7b89c`](https://github.com/stella/stella/commit/2f7b89cc459f3e614556f7d6c3d364a441c46b11), [`8ca627f`](https://github.com/stella/stella/commit/8ca627fcace54af72830584b4d3bf7ae8fb13ef5), [`eeff341`](https://github.com/stella/stella/commit/eeff341ad807b3d07c78bbba4c6ffedbfd71f042), [`b645657`](https://github.com/stella/stella/commit/b645657d7b084771530f1a94c82e2200b311305f), [`8d115af`](https://github.com/stella/stella/commit/8d115af0b106fa37929a527bbda04fff3019af79), [`7a416de`](https://github.com/stella/stella/commit/7a416debc675bc74f867596c6f48d0a11d3b3a7f)]:
+  - @stll/ui@0.132.0
+
 ## 0.27.30
 
 ### Patch Changes

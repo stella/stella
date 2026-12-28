@@ -3,12 +3,20 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
+import type { TimeApprovalRefusal } from "@stll/api-contract/time-entries";
+
+import { quickEntryRefusalKey } from "@/components/quick-entry.logic";
 import { getCoreTranslator } from "@/i18n/translator";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { isUnconfirmedWriteError } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import {
+  isRecordChanged,
+  isUnconfirmedWriteError,
+  isVersionConflict,
+} from "@/lib/errors/api";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import type { NonEmptyPatch } from "@/lib/mutation-command";
@@ -17,6 +25,7 @@ import {
   useResourceMutation,
 } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
+import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeApprovalsKeys } from "@/lib/workspaces/queries/time-approvals";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import {
@@ -25,16 +34,27 @@ import {
   decideTimeSuggestion,
   deleteTimeEntry,
   returnTimeEntries,
+  type SeenTimeEntry,
   updateTimeEntry,
 } from "@/lib/workspaces/time-entries-api";
 import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 
 /** The selection determines both the write and the readers affected by it. */
-export type TimeEntryReviewTarget = { id: string; workspaceId: string | null };
+export type TimeEntryReviewTarget = SeenTimeEntry & {
+  workspaceId: string | null;
+};
 type ReviewSelection = { targets: readonly TimeEntryReviewTarget[] };
 type ReviewBatch = Awaited<
   ReturnType<typeof approveTimeEntries | typeof returnTimeEntries>
 >;
+
+/** Refusals that say the row on screen is not what is stored any more. */
+const STALE_ROW_REFUSALS: ReadonlySet<TimeApprovalRefusal> = new Set([
+  "not_found",
+  "not_submitted",
+  "wrong_status",
+  "version_conflict",
+]);
 
 const refreshReviewedTime =
   (queryClient: QueryClient) =>
@@ -44,11 +64,16 @@ const refreshReviewedTime =
     { targets }: ReviewSelection,
   ) => {
     // A lost response leaves the whole selection uncertain. A complete refusal
-    // changes neither the queue nor the matters' invoiceable time.
+    // changes neither the queue nor the matters' invoiceable time, unless it
+    // says that what the person saw is out of date.
     if (
       batch === undefined
         ? !isUnconfirmedWriteError(error)
-        : batch.results.every(({ status }) => status === "refused")
+        : batch.results.every(
+            (result) =>
+              result.status === "refused" &&
+              !STALE_ROW_REFUSALS.has(result.reason),
+          )
     ) {
       return;
     }
@@ -87,7 +112,7 @@ export const useApproveTimeEntries = () => {
     queryClient,
     scope: { type: "organization" },
     mutationFn: async ({ targets }: ReviewSelection) =>
-      await approveTimeEntries(targets.map(({ id }) => id)),
+      await approveTimeEntries(targets),
   });
   return useMutation({
     mutationFn: async (selection: ReviewSelection) => await approve(selection),
@@ -117,7 +142,7 @@ export const useReturnTimeEntries = () => {
       targets,
       comment,
     }: ReviewSelection & { comment: string }) =>
-      await returnTimeEntries({ ids: targets.map(({ id }) => id), comment }),
+      await returnTimeEntries({ entries: targets, comment }),
   });
   return useMutation({
     mutationFn: async (selection: ReviewSelection & { comment: string }) =>
@@ -133,19 +158,47 @@ export const useReturnTimeEntries = () => {
   });
 };
 
+const refreshTimeEntryLists = async (
+  queryClient: QueryClient,
+  workspaceId: string,
+) => {
+  await Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: timeEntriesKeys.all(workspaceId),
+    }),
+    queryClient.invalidateQueries({ queryKey: myTimeEntriesKeys.root() }),
+    queryClient.invalidateQueries({ queryKey: timeApprovalsKeys.root }),
+  ]);
+};
+
 /**
- * How a write that prices time reports its failure. A missing rate is left to
- * the caller, whose form or row says what this person can do about it.
+ * The one report of a failed time write, in the words of its refusal; a caller
+ * adds no notice of its own. Only a missing rate is left to the caller, whose
+ * form or row says what this person can do about it.
  */
-const usePricedTimeFailure = (fingerprintKey: ExceptionFingerprintKey) => {
+const useTimeWriteFailure = (
+  fingerprintKey: ExceptionFingerprintKey,
+  isChanged = isVersionConflict,
+) => {
+  const t = useTranslations();
   const analytics = useAnalytics();
-  return (error: unknown) => {
+  const queryClient = useQueryClient();
+  return async (
+    error: unknown,
+    { workspaceId }: { workspaceId: string },
+  ): Promise<void> => {
+    if (isChanged(error)) {
+      notifyUserProblem("expected", t("billing.quickEntry.changed"));
+      // The caller stays pending until the entry is read again.
+      await refreshTimeEntryLists(queryClient, workspaceId);
+      return;
+    }
     analytics.captureError(error, {
       fingerprintKey,
       scope: { type: "handler", handlerId: fingerprintKey },
     });
     if (!isTimeEntryRateRequired(error)) {
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(error, t(quickEntryRefusalKey(error)));
     }
   };
 };
@@ -165,7 +218,7 @@ type CreateTimeEntryVars = {
 
 export const useCreateTimeEntry = () => {
   const queryClient = useQueryClient();
-  const reportFailure = usePricedTimeFailure("useCreateTimeEntry:failure");
+  const reportFailure = useTimeWriteFailure("useCreateTimeEntry:failure");
 
   const create = resourceMutation({
     mutation: "createTimeEntry",
@@ -190,7 +243,8 @@ export const useCreateTimeEntry = () => {
 
 type UpdateTimeEntryVars = {
   workspaceId: string;
-  id: string;
+  /** The entry as the person saw it when they started to change it. */
+  seen: SeenTimeEntry;
   /** Another matter a draft moves to; the API re-prices it there. */
   moveTo?: string;
 } & NonEmptyPatch<{
@@ -212,16 +266,20 @@ type UpdateTimeEntryVars = {
  * null while no entry is open, when nothing can be saved.
  */
 export const useUpdateTimeEntry = (editedId: string | null) => {
-  const reportFailure = usePricedTimeFailure("useUpdateTimeEntry:failure");
+  const reportFailure = useTimeWriteFailure(
+    "useUpdateTimeEntry:failure",
+    isRecordChanged,
+  );
 
   return useResourceMutation({
     resource: { mutation: "updateTimeEntry" },
     scope: { id: `time-entry:${editedId ?? "none"}` },
     mutationFn: async ({ workspaceId, ...body }: UpdateTimeEntryVars) => {
-      const { id, workItemId, moveTo, ...restBody } = body;
+      const { seen, workItemId, moveTo, ...restBody } = body;
       await updateTimeEntry(workspaceId, {
         ...restBody,
-        id,
+        id: seen.id,
+        expectedUpdatedAt: seen.updatedAt,
         ...(workItemId !== undefined && { workItemId }),
         ...(moveTo !== undefined && { moveToWorkspaceId: moveTo }),
       });
@@ -250,7 +308,7 @@ type DecideTimeSuggestionVars = {
 
 export const useDecideTimeSuggestion = () => {
   const queryClient = useQueryClient();
-  const reportFailure = usePricedTimeFailure("useDecideTimeSuggestion:failure");
+  const reportFailure = useTimeWriteFailure("useDecideTimeSuggestion:failure");
 
   const decide = resourceMutation({
     mutation: "decideTimeSuggestion",
@@ -271,23 +329,17 @@ export const useDecideTimeSuggestion = () => {
 
 type DeleteTimeEntryVars = {
   workspaceId: string;
-  id: string;
+  seen: SeenTimeEntry;
 };
 
 export const useDeleteTimeEntry = () => {
-  const analytics = useAnalytics();
+  const reportFailure = useTimeWriteFailure("useDeleteTimeEntry:failure");
 
   return useResourceMutation({
     resource: { mutation: "deleteTimeEntry" },
-    mutationFn: async ({ workspaceId, id }: DeleteTimeEntryVars) => {
-      await deleteTimeEntry(workspaceId, id);
+    mutationFn: async ({ workspaceId, seen }: DeleteTimeEntryVars) => {
+      await deleteTimeEntry(workspaceId, seen);
     },
-    onError: (error) => {
-      analytics.captureError(error, {
-        fingerprintKey: "useDeleteTimeEntry:failure",
-        scope: { type: "handler", handlerId: "useDeleteTimeEntry:failure" },
-      });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
-    },
+    onError: reportFailure,
   });
 };

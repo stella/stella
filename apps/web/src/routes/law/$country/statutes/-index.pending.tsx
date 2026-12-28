@@ -62,9 +62,10 @@ export const StatuteListLayout = ({
   title: ReactNode;
   toolbar: ReactNode;
 }) => (
-  <main
+  <div
+    data-law-list=""
     aria-busy={pending || undefined}
-    className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
+    className="group/results flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-4"
   >
     {feedback}
     <StatutesIndexTitle>{title}</StatutesIndexTitle>
@@ -75,7 +76,7 @@ export const StatuteListLayout = ({
       {results}
       {pager}
     </div>
-  </main>
+  </div>
 );
 
 export const StatuteFullTextLayout = ({
@@ -95,17 +96,20 @@ export const StatuteFullTextLayout = ({
   search: ReactNode;
   title: ReactNode;
 }) => (
-  <main
+  <div
     aria-busy={pending || undefined}
-    className="flex min-h-0 flex-1 flex-col gap-4 p-4"
+    data-law-list=""
+    className="group/results flex min-h-0 flex-1 flex-col gap-4 p-4"
   >
     {feedback}
     <StatutesIndexTitle>{title}</StatutesIndexTitle>
-    {search}
-    {filters}
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-0 flex-1 basis-full sm:basis-0">{search}</div>
+      {filters}
+    </div>
     {chips}
     <ScrollArea className="min-h-0 flex-1">{results}</ScrollArea>
-  </main>
+  </div>
 );
 
 /** The URL identifies whether to reserve the statute list or the search hits. */

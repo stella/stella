@@ -40,7 +40,10 @@ export const SidebarPreviewFrame = ({
   searchHint,
   wordmark,
 }: SidebarPreviewFrameProps) => (
-  <div className="bg-background w-85 overflow-hidden rounded-xl shadow-lg">
+  <div
+    className="bg-background w-85 max-w-full overflow-hidden rounded-xl shadow-lg"
+    data-slot="sidebar-preview"
+  >
     <div className="border-b px-4 py-3">
       {wordmark ?? <StellaWordmarkLatin className="h-4 w-auto" />}
     </div>
@@ -63,7 +66,7 @@ export const SidebarPreviewFrame = ({
       ))}
     </div>
     <div className="px-3 py-2">
-      <div className="text-muted-foreground text-2xs px-2 pb-1.5 font-medium tracking-wide uppercase">
+      <div className="text-muted-foreground text-2xs px-2 pb-1.5 font-medium">
         {mattersHeading}
       </div>
       {matters ?? (

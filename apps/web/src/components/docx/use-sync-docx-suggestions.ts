@@ -14,16 +14,21 @@ import type { RefObject } from "react";
 import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
+import { panic } from "better-result";
 
 import type { DocxEditorRef } from "@stll/folio-react";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
-import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import type {
+  ReviewSuggestion,
+  ReviewSuggestionStatus,
+} from "@/components/ai-suggestions/review-store";
 import {
   buildPreview,
   folioOperationBlockId,
   folioOperationComment,
+  previewFromOperation,
   summarizeOperation,
 } from "@/components/ai-suggestions/review-suggestion-builder";
 import type { SnapshotBlock } from "@/components/ai-suggestions/review-suggestion-builder";
@@ -35,10 +40,44 @@ import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { queryView } from "@/lib/query-view.logic";
 import { docxSuggestionsOptions } from "@/lib/workspaces/queries/docx-suggestions";
 
+import { readOpenDraft } from "./docx-draft-suggestions";
+
 type UseSyncDocxSuggestionsInput = {
   workspaceId: string;
   entityId: string;
-  editorRef: RefObject<DocxEditorRef | null>;
+  editorRef: RefObject<Pick<DocxEditorRef, "createAIEditSnapshot"> | null>;
+};
+
+type ListedSuggestion = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof docxSuggestionsOptions>["queryFn"]>>
+>["items"][number];
+
+/**
+ * A pending row already accepted in an unfinished draft is not open. While the
+ * draft is open in this tab, the tab knows better than its last save.
+ */
+const readRowStatus = (
+  {
+    id,
+    status,
+    draftHolder,
+  }: Pick<ListedSuggestion, "id" | "status" | "draftHolder">,
+  openDraft: ReadonlySet<string> | null,
+): ReviewSuggestionStatus => {
+  if (openDraft !== null && draftHolder !== "other") {
+    return openDraft.has(id) ? "accepted" : status;
+  }
+  switch (draftHolder) {
+    case "self":
+      return "accepted";
+    case "other":
+      return "accepted-by-other";
+    case null:
+      return status;
+    default:
+      draftHolder satisfies never;
+      return panic(`Unhandled draft holder: ${String(draftHolder)}`);
+  }
 };
 
 // Editor-readiness poll cadence and bound: the list query can resolve before
@@ -54,7 +93,8 @@ export const useSyncDocxSuggestions = ({
 }: UseSyncDocxSuggestionsInput) => {
   const view = queryView(
     useQuery(docxSuggestionsOptions({ workspaceId, entityId })),
-    { isEmpty: ({ items }) => items.length === 0 },
+    // An empty list is an answer too: the last open suggestion was decided.
+    { isEmpty: () => false },
   );
   const data = view.type === "items" ? view.items : undefined;
 
@@ -108,6 +148,7 @@ export const useSyncDocxSuggestions = ({
       snapshotBlocks.map((block) => [block.id, block]),
     );
 
+    const openDraft = readOpenDraft(entityId);
     const items = data.items.flatMap((row): ReviewSuggestion[] => {
       // `opPayload` is intentionally opaque in the persistence schema. Parse
       // it again at this hydration boundary: rows can predate the server
@@ -130,13 +171,18 @@ export const useSyncDocxSuggestions = ({
         );
         return [];
       }
+      const status = readRowStatus(row, openDraft);
       const base = {
         id: row.id,
         origin: row.origin,
         proposalBatchId: row.createdAt.toISOString(),
         severity: row.severity,
         area: row.area,
-        status: row.status,
+        status,
+        // Only pending rows are listed, so an accepted one is in a draft.
+        ...(status === "accepted" && {
+          resumedFromDraft: true as const,
+        }),
         applyMode: row.appliedMode,
         revisionIds: null,
         undoHandle: null,
@@ -165,10 +211,14 @@ export const useSyncDocxSuggestions = ({
       if (op === undefined) {
         return [];
       }
-      const preview =
+      const verified =
         edit.pendingOperation === null
           ? edit.reviewPreviews.at(0)
           : buildPreview(op, blocksById);
+      // The document of a draft can hold the change already, so what it targets
+      // may be gone. An open one without its target cannot be applied.
+      const preview =
+        verified ?? (status === "pending" ? null : previewFromOperation(op));
       if (!preview) {
         return [];
       }

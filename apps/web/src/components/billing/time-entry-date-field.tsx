@@ -43,21 +43,23 @@ export const TimeEntryDateField = ({
       {locked ? (
         <output
           aria-labelledby={`${id}-label`}
-          className="bg-muted flex min-h-11 items-center rounded-md border px-3 text-sm"
+          className="bg-muted flex min-h-9 items-center rounded-lg border px-3 text-base sm:min-h-8 sm:text-sm"
           id={id}
         >
           {format.dateTime(plainDateEpoch(value), MEDIUM_DATE)}
         </output>
       ) : (
         <DatePickerPopover
+          day={dates.day}
           {...picker}
-          getToday={() => dates.today}
           id={id}
           labelledBy={`${id}-label`}
-          maxDate={dates.today}
+          maxDate={dates.day.today}
           minDate={dates.earliestDate}
           onChange={(date) => onChange(date ?? "")}
           value={value}
+          yearlessDate="latest"
+          variant="field"
         />
       )}
       {refusal !== null && (

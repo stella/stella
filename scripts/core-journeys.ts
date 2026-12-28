@@ -1,17 +1,18 @@
 // bun scripts/core-journeys.ts --verdict <file> --parts <file>
-//   --local-runs <file> --commit <sha> --ref <ref> --today <YYYY-MM-DD>
-//   [--second-run <file>]
+//   --local-runs <file> --today <YYYY-MM-DD> [--second-run <file>]
 //
 // The one verdict of a core journeys run, from the merged first run of every
 // part. The second run of a failed journey only names it flaky: it never turns
-// a failure into a pass. A missing or incomplete verdict fails. Suites with a
-// workflow of their own count with their result for the same commit.
+// a failure into a pass. A missing or incomplete verdict fails. The chats on
+// the member's own computer count with the reports of the same run.
 
 import { panic, Result } from "better-result";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
+
+import { pushEach } from "@stll/collections";
 
 import { isBrowserWrite, writeDomain } from "../apps/web/e2e/core/evidence";
 import {
@@ -23,12 +24,11 @@ import {
 import { openGaps } from "../apps/web/e2e/local-run/scenarios";
 import { writeCapabilities } from "./capability-document";
 import {
-  LOCAL_RUN_SUITE,
   localRunGapResult,
-  type OwnSuiteResult,
-  ownSuiteResult,
-} from "./core-journeys-own-suites";
-import { type JourneyPart, partsSchema } from "./core-journeys-parts";
+  type LocalRunResult,
+  localRunSuiteResult,
+} from "./core-journeys-local-runs";
+import { partsSchema, type ReportPart } from "./core-journeys-parts";
 
 /** The alert finds the journey names by this annotation title. */
 export const ANNOTATION_TITLE = "Core journeys";
@@ -155,9 +155,9 @@ export const uncoveredDomains = (
 
 type JourneyReportOptions = {
   firstRun: FirstRun | undefined;
-  parts: readonly JourneyPart[] | undefined;
+  parts: readonly ReportPart[] | undefined;
   secondRun: SecondRun;
-  ownSuites: readonly OwnSuiteResult[];
+  localRuns: readonly LocalRunResult[];
   writes: readonly string[];
 };
 
@@ -165,15 +165,33 @@ export const journeyReport = ({
   firstRun,
   parts,
   secondRun,
-  ownSuites,
+  localRuns,
   writes,
 }: JourneyReportOptions) => {
-  if (!firstRun || !parts) {
-    const headline = "No complete result: no journey is proven";
+  const localRunProblems = localRuns.flatMap(
+    ({ name, passed, detail, lines }) =>
+      passed ? [] : [`${name}: ${[detail, ...lines].join("; ")}`],
+  );
+  const localRunSection = [
+    "### Chats on the member's computer",
+    "",
+    ...localRuns.flatMap(({ name, detail, lines }) => [
+      `- ${name}: ${detail}`,
+      ...lines.map((line) => `  - ${line}`),
+    ]),
+    "",
+  ];
+  if (!firstRun || !parts || parts.length === 0) {
+    const headline = [
+      "No complete result: no journey is proven",
+      ...localRunProblems,
+    ].join(". ");
     return {
       passed: false,
       headline,
-      summary: `## Core journeys\n\n${headline}\n`,
+      summary: ["## Core journeys", "", headline, "", ...localRunSection].join(
+        "\n",
+      ),
     };
   }
   const rows = firstRun.verdicts.map(({ tag, outcome, failures }) => ({
@@ -210,11 +228,7 @@ export const journeyReport = ({
   if (problems.length === 0 && firstRun.status !== "passed") {
     problems.push(`The run ended as ${firstRun.status}`);
   }
-  for (const { name, passed, detail } of ownSuites) {
-    if (!passed) {
-      problems.push(`${name}: ${detail}`);
-    }
-  }
+  pushEach(problems, localRunProblems);
   const passed = rows.flatMap((row) =>
     row.result === WORKFLOW_OUTCOME.passed ? [row.tag] : [],
   );
@@ -247,12 +261,7 @@ export const journeyReport = ({
         `| ${journeyName(tag)} | ${result} | ${failures.join("; ")} |`,
     ),
     "",
-    "### Suites with their own workflow",
-    "",
-    ...(ownSuites.length === 0
-      ? ["NOT COUNTED: they run for commits on main only"]
-      : ownSuites.map(({ name, detail }) => `- ${name}: ${detail}`)),
-    "",
+    ...localRunSection,
     `### NOT COVERED (${String(uncovered.length)})`,
     "",
     "Capability domains with saved changes that no passed journey saves in:",
@@ -266,9 +275,9 @@ export const journeyReport = ({
 const valueOf = (file: JsonFile) =>
   file.status === "read" ? file.value : undefined;
 
-export const parseParts = (value: unknown) => {
+const parseParts = (value: unknown) => {
   const parsed = v.safeParse(partsSchema, value);
-  return parsed.success && parsed.output.length > 0 ? parsed.output : undefined;
+  return parsed.success ? parsed.output : undefined;
 };
 
 if (import.meta.main) {
@@ -277,46 +286,39 @@ if (import.meta.main) {
       verdict: { type: "string" },
       parts: { type: "string" },
       "local-runs": { type: "string" },
-      commit: { type: "string" },
-      ref: { type: "string" },
       today: { type: "string" },
       "second-run": { type: "string" },
     },
   });
   const second = values["second-run"];
+  const parts = parseParts(
+    valueOf(readJson(values.parts ?? panic("--parts <file> is required"))),
+  );
   const report = journeyReport({
     firstRun: parseFirstRun(
       valueOf(
         readJson(values.verdict ?? panic("--verdict <file> is required")),
       ),
     ),
-    parts: parseParts(
-      valueOf(readJson(values.parts ?? panic("--parts <file> is required"))),
-    ),
+    parts: parts?.journeys,
     secondRun:
       second === undefined
         ? { status: "none" }
         : parseSecondRun(readJson(second)),
-    // Only main's commits have runs of these suites.
-    ownSuites:
-      (values.ref ?? panic("--ref <ref> is required")) === "refs/heads/main"
-        ? [
-            ownSuiteResult({
-              name: LOCAL_RUN_SUITE,
-              runs: valueOf(
-                readJson(
-                  values["local-runs"] ??
-                    panic("--local-runs <file> is required"),
-                ),
-              ),
-              commit: values.commit ?? panic("--commit <sha> is required"),
-            }),
-            localRunGapResult(
-              openGaps(),
-              values.today ?? panic("--today <YYYY-MM-DD> is required"),
-            ),
-          ]
-        : [],
+    localRuns: [
+      localRunSuiteResult({
+        report: valueOf(
+          readJson(
+            values["local-runs"] ?? panic("--local-runs <file> is required"),
+          ),
+        ),
+        parts: parts?.localRuns,
+      }),
+      localRunGapResult(
+        openGaps(),
+        values.today ?? panic("--today <YYYY-MM-DD> is required"),
+      ),
+    ],
     writes: writeCapabilities(
       readFileSync(nodePath.join(root, "docs/capability-coverage.md"), "utf-8"),
     ),

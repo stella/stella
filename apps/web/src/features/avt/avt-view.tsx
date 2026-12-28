@@ -29,7 +29,6 @@ import { VerificationGraph } from "@/features/avt/graph/verification-graph";
 import { LoadSampleCaseButton } from "@/features/avt/load-sample-case-button";
 import { VerificationDetail } from "@/features/avt/verification-detail";
 import { usePermissions } from "@/hooks/use-permissions";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
 import { legalListsOptions } from "@/lib/workspaces/queries/legal-lists";
@@ -195,17 +194,10 @@ const EvidenceListPicker = ({
   } = useSuspenseQuery(legalListsOptions(workspaceId));
 
   const pick = (listId: string) => {
-    updateView.mutate(
-      {
-        viewId: view.id,
-        layout: { type: "avt", listId: toSafeId<"legalList">(listId) },
-      },
-      {
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
-      },
-    );
+    updateView.mutate({
+      viewId: view.id,
+      layout: { type: "avt", listId: toSafeId<"legalList">(listId) },
+    });
   };
 
   return (

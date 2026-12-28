@@ -187,7 +187,7 @@ export const decisionEditions = (ast: DocumentAst) => {
   const parts = [
     { blocks: primary, text: primaryText, start: 0, sourceRowId: null },
     ...editions.map(({ blocks, sourceRowId }) => {
-      text += "\n\n[Other edition]\n\n";
+      text += "\n\n[Further text of this decision from the source]\n\n";
       const part = {
         blocks,
         sourceRowId,

@@ -17,6 +17,7 @@ import {
   ONBOARDING_SCREENS,
   openOnboardingWindow,
 } from "./desktop-window-harness";
+import { expectAskedAfterLoad, keepRequestTimes } from "./page-load-timing";
 import { emitTauriEvent, installTauriIpc, tauriInvocations } from "./tauri-ipc";
 
 const FIRST_SCREEN =
@@ -173,34 +174,16 @@ test("a language chosen later is drawn in its typefaces from its first frame", a
   expect((await textFrames(page)).undrawn).toEqual([]);
 });
 
-// The native side shows a window once its page has loaded.
 test("a window's typefaces are no part of loading its page", async ({
   page,
 }) => {
-  // The page of the test server is hundreds of files, more than are kept.
-  await page.addInitScript(() => {
-    performance.setResourceTimingBufferSize(10_000);
-  });
+  await keepRequestTimes(page);
   await openOnboardingWindow(page, FIRST_SCREEN, {
     language: "cs",
     platform: "mac",
     scheme: "light",
   });
-  const { asked, loaded } = await page.evaluate(() => ({
-    asked: performance
-      .getEntriesByType("resource")
-      .filter(({ name }) => new URL(name).pathname.endsWith(".woff2"))
-      .map(({ startTime }) => startTime),
-    loaded: performance
-      .getEntriesByType("navigation")
-      .map((entry) =>
-        entry instanceof PerformanceNavigationTiming ? entry.loadEventEnd : 0,
-      ),
-  }));
-  expect(loaded).toEqual([expect.any(Number)]);
-  expect(Math.max(...loaded)).toBeGreaterThan(0);
-  expect(asked).not.toEqual([]);
-  expect(Math.min(...asked)).toBeGreaterThanOrEqual(Math.max(...loaded));
+  await expectAskedAfterLoad(page, ".woff2");
 });
 
 // The text matters more than its typeface: it shows, and the fault is told.

@@ -1,6 +1,6 @@
 import type * as v from "valibot";
 
-import { legalResolveResponseSchema } from "@stll/api-contract/legal-resolve";
+import { decisionResolveResponseSchema } from "@stll/api-contract/legal-resolve";
 import { MCP_APPS } from "@stll/mcp-apps/manifest";
 import type { PresentationApp } from "@stll/mcp-apps/manifest";
 
@@ -81,7 +81,7 @@ export const MCP_APP_OUTPUT_CONTRACTS = {
   },
   resolve_case_law_decision: {
     access: "read",
-    outputSchemaSource: legalResolveResponseSchema,
+    outputSchemaSource: decisionResolveResponseSchema,
   },
   read_case_law_citations: {
     access: "read",

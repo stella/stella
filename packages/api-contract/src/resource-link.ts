@@ -31,6 +31,13 @@ export const CHAT_DECISION_HREF_TEMPLATE = `${CHAT_RESOURCE_HREF_PREFIX.case_law
  */
 export const CHAT_USER_HREF_TEMPLATE = `${CHAT_RESOURCE_HREF_PREFIX.user}<userId>`;
 
+/**
+ * The document and matter links as a prompt shows them to an agent whose
+ * tools return ids: the placeholders stand where it puts those ids.
+ */
+export const CHAT_ENTITY_HREF_TEMPLATE = `${CHAT_RESOURCE_HREF_PREFIX.entity}<matter id>:<document id>`;
+export const CHAT_WORKSPACE_HREF_TEMPLATE = `${CHAT_RESOURCE_HREF_PREFIX.workspace}<matter id>`;
+
 type ChatResourceLinkDisposition =
   | {
       type: "supported";
@@ -65,6 +72,7 @@ export const CHAT_RESOURCE_LINK_DISPOSITION = {
   [RESOURCE_TYPE.CLAUSE_VARIANT]: { type: "unsupported" },
   [RESOURCE_TYPE.CLAUSE_VERSION]: { type: "unsupported" },
   [RESOURCE_TYPE.CONTACT]: { type: "unsupported" },
+  [RESOURCE_TYPE.CORRESPONDENCE]: { type: "unsupported" },
   [RESOURCE_TYPE.DOCUMENT_TYPE]: { type: "unsupported" },
   [RESOURCE_TYPE.ENTITY]: {
     type: "supported",
@@ -79,6 +87,7 @@ export const CHAT_RESOURCE_LINK_DISPOSITION = {
   [RESOURCE_TYPE.INVOICE]: { type: "unsupported" },
   [RESOURCE_TYPE.LEGAL_LIST]: { type: "unsupported" },
   [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION]: { type: "unsupported" },
+  [RESOURCE_TYPE.LEGAL_READER_ANNOTATION]: { type: "unsupported" },
   [RESOURCE_TYPE.LEGISLATION_DOCUMENT]: { type: "unsupported" },
   [RESOURCE_TYPE.LEGISLATION_SOURCE]: { type: "unsupported" },
   [RESOURCE_TYPE.MCP_CONNECTOR]: { type: "unsupported" },
@@ -94,6 +103,7 @@ export const CHAT_RESOURCE_LINK_DISPOSITION = {
   [RESOURCE_TYPE.SAVED_TIME_NARRATIVE]: { type: "unsupported" },
   [RESOURCE_TYPE.NUMBER_SERIES]: { type: "unsupported" },
   [RESOURCE_TYPE.VAT_RATE]: { type: "unsupported" },
+  [RESOURCE_TYPE.SIGNAL]: { type: "unsupported" },
   [RESOURCE_TYPE.STYLE_SET]: { type: "unsupported" },
   [RESOURCE_TYPE.TEMPLATE]: { type: "unsupported" },
   [RESOURCE_TYPE.TEMPLATE_CATEGORY]: { type: "unsupported" },

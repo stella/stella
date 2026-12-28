@@ -1,0 +1,18 @@
+import type { OnlineMigrationEntry } from "../online-migration-entry";
+
+export default {
+  id: "constraints-docx-suggestion-drafts",
+  introducedBy: "20261224225452_docx_suggestion_drafts",
+  lifecycle: "pending",
+  type: "constraints",
+  values: [
+    {
+      tableName: "docx_suggestions",
+      constraintName: "docx_suggestions_edit_session_fk",
+    },
+    {
+      tableName: "docx_suggestions",
+      constraintName: "docx_suggestions_state_fields_check",
+    },
+  ],
+} satisfies OnlineMigrationEntry;

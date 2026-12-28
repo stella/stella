@@ -1,32 +1,31 @@
-import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { Result } from "better-result";
 
-import {
-  BackfillHeldError,
-  createScriptBackfillRuntime,
-} from "@/api/db/backfill-runtime";
+import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { schedulerJobs } from "@/api/db/schema";
 import { settleAbsorptionHold } from "@/api/handlers/case-law/ingestion/supplement-absorption-retry";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
-import { selectDueAbsorptionHolds } from "@/api/lib/legal-search/withdrawal-hold-store";
+import { errorTag } from "@/api/lib/errors/error-tag";
+import {
+  deferWithdrawalHoldTx,
+  selectDueAbsorptionHolds,
+} from "@/api/lib/legal-search/withdrawal-hold-store";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { brandPersistedCaseLawWithdrawalHoldId } from "@/api/lib/safe-id-boundaries";
 import {
   SCHEDULER_BACKFILL_IDS,
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
-import {
-  readStoredCursor,
-  rowIdCursor,
-} from "@/api/lib/scheduler/due-row-walk";
-import {
-  schedulerFailureCause,
-  type SchedulerTask,
-  SchedulerTaskFailure,
-} from "@/api/lib/scheduler/types";
+import { workGovernedDueRow } from "@/api/lib/scheduler/governed-due-row";
+import type { SchedulerTask } from "@/api/lib/scheduler/types";
 
 export const RECONCILE_ABSORPTION_HOLDS_TASK =
   "caseLaw.reconcileAbsorptionHolds" as const;
+
+const holdDeferralFailed = failureSink({
+  event: "case_law.absorption_hold_deferral_failed",
+  expected: [],
+});
 
 type AbsorptionHoldTaskOptions = {
   createRuntime?: typeof createScriptBackfillRuntime;
@@ -45,76 +44,53 @@ export const createReconcileAbsorptionHoldsTask =
     scopedDb: database,
     settle = settleAbsorptionHold,
   }: AbsorptionHoldTaskOptions = {}): SchedulerTask =>
-  async ({ db, job, logger, payload, signal, scheduleContinuation, dueAt }) => {
-    const cursor = readStoredCursor(
-      { job, logger },
-      {
-        stored: payload?.["cursor"],
-        decode: rowIdCursor(brandPersistedCaseLawWithdrawalHoldId),
-      },
-    );
-    const runtime = createRuntime({
-      slotPriority: { kind: "backfill" },
-      db,
-      name: SCHEDULER_BACKFILL_IDS.absorptionHolds,
-      tableName: "case_law_withdrawal_holds",
-      initialSize: 1,
-      config: { ...schedulerBackfillConfig(), minSize: 1, maxSize: 1 },
-    });
-    const settled = await Result.tryPromise({
-      try: async () => {
-        try {
-          return await runtime.step<boolean>(async ({ tx, size }) => {
-            signal.throwIfAborted();
-            const scopedDb = database ?? getCaseLawIngestionDb();
-            const now = dueAt.claimedAtDate();
-            const holds = await selectDueAbsorptionHolds({
-              scopedDb,
-              now,
-              after: cursor,
-              limit: size,
-            });
-            const hold = holds.at(0);
-            if (hold !== undefined) {
-              await settle({ scopedDb, hold, now });
-            }
-            // audit: skip - lease-fenced scheduler progress; each hold records its own retry.
-            await tx
-              .update(schedulerJobs)
-              .set({ payload: { cursor: hold?.id ?? null } })
-              .where(
-                and(
-                  eq(schedulerJobs.id, job.id),
-                  eq(
-                    schedulerJobs.lockedBy,
-                    job.lockedBy ??
-                      panic("Absorption hold pass requires a scheduler lease"),
-                  ),
-                ),
-              );
-            return { cursor: null, done: true, value: hold !== undefined };
-          });
-        } finally {
-          await runtime.close();
+  async (context) => {
+    const scopedDb = database ?? getCaseLawIngestionDb();
+    const now = context.dueAt.claimedAtDate();
+    return await workGovernedDueRow({
+      context,
+      runtime: createRuntime({
+        slotPriority: { kind: "backfill" },
+        db: context.db,
+        name: SCHEDULER_BACKFILL_IDS.absorptionHolds,
+        tableName: "case_law_withdrawal_holds",
+        initialSize: 1,
+        config: { ...schedulerBackfillConfig(), minSize: 1, maxSize: 1 },
+      }),
+      brandId: brandPersistedCaseLawWithdrawalHoldId,
+      readDue: async ({ after, limit }) =>
+        await selectDueAbsorptionHolds({ scopedDb, now, after, limit }),
+      attempt: async (hold) => {
+        const settled = await Result.tryPromise({
+          try: async () => await settle({ scopedDb, hold, now }),
+          catch: (cause) => cause,
+        });
+        if (Result.isOk(settled)) {
+          return settled.value.type === "deferred"
+            ? { type: "moved-back" }
+            : { type: "worked", nextDueAt: null };
         }
+        const deferred = await Result.tryPromise({
+          try: async () =>
+            await scopedDb(
+              async (tx) =>
+                await deferWithdrawalHoldTx(tx, hold, {
+                  now,
+                  error: errorTag(settled.error),
+                }),
+            ),
+          catch: (cause) => cause,
+        });
+        if (Result.isError(deferred)) {
+          observeFailure(deferred.error, {
+            sink: holdDeferralFailed,
+            ctx: { decisionId: hold.decisionId },
+          });
+        }
+        return { type: "failed", error: settled.error };
       },
-      catch: (cause) => cause,
+      failureMessage: "Absorption hold retry did not complete",
     });
-    if (settled.isErr()) {
-      if (settled.error instanceof BackfillHeldError) {
-        return Result.ok();
-      }
-      return Result.err(
-        new SchedulerTaskFailure({
-          message: "Absorption hold retry pass failed",
-          cause: schedulerFailureCause(settled.error),
-        }),
-      );
-    }
-    if (settled.value.value) {
-      scheduleContinuation(new Date(dueAt.claimedAtDate().getTime() + 1000));
-    }
-    return Result.ok();
   };
 
 export const reconcileAbsorptionHoldsTask =

@@ -35,30 +35,41 @@ const emailContext = (snapshot: MailSnapshot) => {
 export const buildAIAskRequest = ({
   language,
   question,
+  skill,
   snapshot,
   workspaceId,
 }: {
   language?: string | undefined;
   question: string;
+  /** The selection id of the skill the answer follows. */
+  skill: string | null;
   snapshot: MailSnapshot;
   workspaceId: string | null;
 }) => ({
   question: question.slice(0, OUTLOOK_AI_INTENT_MAX_CHARS),
   ...emailContext(snapshot),
+  ...(skill === null ? {} : { skill }),
   ...(workspaceId ? { workspaceId } : {}),
   ...(language ? { language } : {}),
 });
 
+/** A reply or a new email. The matter goes along only with a skill, which may
+ *  belong to it: a draft draws on no documents. */
 export const buildAIDraftRequest = ({
   intent,
   language,
+  skill,
   snapshot,
+  workspaceId,
 }: {
   intent: string;
   language?: string | undefined;
+  skill: string | null;
   snapshot: MailSnapshot;
+  workspaceId: string | null;
 }) => ({
   intent,
   ...emailContext(snapshot),
+  ...(skill === null ? {} : { skill, ...(workspaceId ? { workspaceId } : {}) }),
   ...(language ? { language } : {}),
 });

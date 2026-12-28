@@ -13,6 +13,7 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
+import { toolAnswer } from "@/api/tests/read-scaling/tool-answer";
 
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 
@@ -79,12 +80,9 @@ export const measureCourtCatalogTool = async (fixture: ReadFixture) => {
     // running server holds in its cache; the measured read is a warm one.
     await readPage();
     return await runWithMeasuredQueryCounter(async (counter) => {
-      const response: unknown = await readPage();
-      const payload: unknown =
-        isRecord(response) && response["status"] === "success"
-          ? response["data"]
-          : undefined;
-      if (!isRecord(payload) || !isUnknownArray(payload["courts"])) {
+      const response = await readPage();
+      const payload = toolAnswer(response, "list_case_law_courts");
+      if (!isUnknownArray(payload["courts"])) {
         return panic(
           `list_case_law_courts scaling requires a successful page; got ${JSON.stringify(response).slice(0, 1000)}`,
         );

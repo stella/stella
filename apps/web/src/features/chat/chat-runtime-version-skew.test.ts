@@ -6,6 +6,7 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import {
   createChatRuntime,
   resetChatRequestStateForTests,
@@ -166,7 +167,7 @@ const readTurn = async (events: readonly StreamEvent[]): Promise<Turn> => {
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages: [],
     key: { scope: "global", threadId: THREAD_ID },
     onError: (error) => {

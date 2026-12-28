@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { desc, eq } from "drizzle-orm";
 
-import { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } from "@stll/api-contract";
+import {
+  RESOURCE_TYPE,
+  SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
+} from "@stll/api-contract";
 
 import {
   agentSkillProposals,
@@ -27,11 +30,16 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { handlerFailure } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  answeredInCloud,
+  takeLawSuggestions,
+} from "@/api/tests/helpers/law-suggestions";
+import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
 import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { seedSkillMonitorScaling } from "@/api/tests/read-scaling/skill-monitor";
 
-import { runSkillLawProposal } from "./law-proposals";
+import { runDueSkillLawPublication, runSkillLawDraft } from "./law-proposals";
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "skill law publication",
@@ -46,6 +54,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             const owner = await seedSkillMonitorScaling(db, 1);
             const history = await seedSkillLawHistory(db);
             const { organizationId, skillId, userId } = owner;
+            await takeLawSuggestions(db, organizationId);
             const legislationDb = transactionScopedDb(db);
             try {
               const body =
@@ -98,19 +107,32 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                   review: null,
                 },
               ]);
-              const run = async (instant: string) =>
-                await runSkillLawProposal({
+              const publish = async (instant: string) =>
+                await runDueSkillLawPublication({
                   db,
                   legislationDb,
                   signalId,
                   now: new Date(instant),
-                  generate: async () =>
-                    await Promise.resolve({
-                      replacements: [replacement],
-                      summary: "Lhůta",
-                    }),
                 });
-              expect(await run("2098-02-01T10:00:00Z")).toBe("drafted");
+              const draft = async (instant: string) =>
+                await runSkillLawDraft({
+                  db,
+                  legislationDb,
+                  signalId,
+                  now: () => new Date(instant),
+                  generate: async () =>
+                    await Promise.resolve(
+                      answeredInCloud({
+                        replacements: [replacement],
+                        summary: "Lhůta",
+                      }),
+                    ),
+                });
+              using tab = openOrganizationTab({ organizationId, userId });
+              const drafted = await draft("2098-02-01T10:00:00Z");
+              const announced = await tab.announcementsOf(RESOURCE_TYPE.SIGNAL);
+              expect(drafted).toBe("drafted");
+              expect(announced).toBe(1);
               const read = async () =>
                 await db
                   .select()
@@ -215,7 +237,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               if (expected === "stale") {
                 await edit();
               }
-              expect(await run("2098-12-31T22:59:59.999Z")).toBe("idle");
+              expect(await publish("2098-12-31T22:59:59.999Z")).toBe("idle");
               const currentBody = async () =>
                 (
                   await db
@@ -226,8 +248,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               expect(await currentBody()).toBe(
                 expected === "stale" ? "Edited" : body,
               );
-              expect(await run("2098-12-31T23:00:00Z")).toBe(expected);
-              expect(await run("2099-01-01T00:00:00Z")).toBe("idle");
+              expect(await publish("2098-12-31T23:00:00Z")).toBe(expected);
+              expect(await publish("2099-01-01T00:00:00Z")).toBe("idle");
               expect(await currentBody()).toBe(
                 expected === "stale" ? "Edited" : proposal.body,
               );

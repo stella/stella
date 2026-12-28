@@ -1,19 +1,18 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { memberAIAccessError } from "@/api/lib/ai-config-response";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { LIMITS } from "@/api/lib/limits";
-import {
-  isDeferredServiceTierAvailableForTask,
-  requireTanStackAIAvailableForTask,
-} from "@/api/lib/tanstack-ai-models";
 import { startWorkflow } from "@/api/lib/workflow-queue";
-import { isReportedWorkflowStartStatus } from "@/api/lib/workflow/workflow-start-disposition";
+import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
+import {
+  isReportedWorkflowStartStatus,
+  waitingListFullError,
+} from "@/api/lib/workflow/workflow-start-disposition";
 
 const config = {
   effect: "write",
@@ -56,10 +55,12 @@ const config = {
 } satisfies WorkspaceHandlerConfig;
 
 export type WorkflowStartDependencies = {
+  authorizeExtractionStart: typeof authorizeExtractionStart;
   startWorkflow: typeof startWorkflow;
 };
 
 const defaultWorkflowStartDependencies = {
+  authorizeExtractionStart,
   startWorkflow,
 } satisfies WorkflowStartDependencies;
 
@@ -75,48 +76,33 @@ export const createWorkflowStart = (
       scopedDb,
       body,
       getOrgAISettings,
+      recordAuditEvent,
     }) {
-      const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
-      const accessError = memberAIAccessError(orgAIConfigStatus);
-      if (accessError) {
-        return Result.err(accessError);
-      }
-      // Every extraction a run makes is a request on the PDF task, which an
-      // organization may leave without a model: refuse before any item runs.
-      yield* requireTanStackAIAvailableForTask({
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "pdf",
-        dataClass: "customer",
+      const authorized = await dependencies.authorizeExtractionStart({
+        db: scopedDb,
+        getOrgAISettings,
+        organizationId: session.activeOrganizationId,
+        serviceTier: body.serviceTier ?? "standard",
+        userId: user.id,
+        workspaceId,
       });
-      if (
-        body.serviceTier === "flex" &&
-        !isDeferredServiceTierAvailableForTask("pdf", orgAIConfig)
-      ) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message:
-              "Reduced-credit workflow extraction is not available for the configured AI provider.",
-          }),
-        );
+      if (Result.isError(authorized)) {
+        return Result.err(authorized.error.answer);
       }
 
       const { status } = yield* Result.await(
         Result.tryPromise({
           try: async () =>
             await dependencies.startWorkflow({
-              workspaceId,
-              organizationId: session.activeOrganizationId,
-              userId: user.id,
+              authority: authorized.value,
               scopedDb,
               ...(body.entityIds && { entityIds: body.entityIds }),
               ...(body.entityIdsOrder && {
                 entityIdsOrder: body.entityIdsOrder,
               }),
               ...(body.propertyIds && { propertyIds: body.propertyIds }),
-              ...(body.serviceTier && { serviceTier: body.serviceTier }),
               extractionRunStore: requestExtractionRunStore,
+              recordAuditEvent,
             }),
           catch: (cause) =>
             new HandlerError({
@@ -126,6 +112,10 @@ export const createWorkflowStart = (
             }),
         }),
       );
+
+      if (status === "waiting-list-full") {
+        return Result.err(waitingListFullError());
+      }
 
       // The queue answers a failed enqueue as a status, so returning it verbatim
       // would report a workflow that will never run as a 200.

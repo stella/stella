@@ -136,9 +136,15 @@ for (const { locale, label } of [
           right,
         }));
       });
-      expect(lines.length).toBeGreaterThan(
-        width === 390 && locale === "en" ? 1 : 0,
-      );
+      expect(lines.length).toBeGreaterThan(0);
+      if (width === 390) {
+        // The source spans both numeric columns. Short status labels fit on one line.
+        const row = await source.locator("..").boundingBox();
+        expect(row).not.toBeNull();
+        if (row !== null) {
+          expect(bounds.right - bounds.left).toBeCloseTo(row.width, 0);
+        }
+      }
       const dotBounds = await dot.boundingBox();
       expect(dotBounds).not.toBeNull();
       if (dotBounds !== null) {
@@ -178,16 +184,34 @@ for (const locale of ["en", "ar"]) {
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(table).toBeVisible();
     const completenessLabel = locale === "en" ? "Completeness" : "الاكتمال";
-    const help = country
-      .getByRole("columnheader", { name: completenessLabel, exact: true })
-      .getByRole("button", { name: completenessLabel, exact: true });
+    // The open card reads as part of the header, which changes the header's
+    // name, so the button is found without it from here on.
+    await expect(
+      country
+        .getByRole("columnheader", { name: completenessLabel, exact: true })
+        .getByRole("button", { name: completenessLabel, exact: true }),
+    ).toBeVisible();
+    const help = country.getByRole("button", {
+      name: completenessLabel,
+      exact: true,
+    });
     await help.focus();
-    await expect(page.locator('[data-slot="tooltip-popup"]')).toBeVisible();
-    await expect(page.locator('[data-slot="tooltip-popup"]')).toContainText(
-      locale === "en" ? "publisher’s own count" : "الجهة الناشرة",
-    );
-    await page.keyboard.press("Escape");
-    await expect(page.locator('[data-slot="tooltip-popup"]')).toBeHidden();
+    await expect(help).toHaveAttribute("aria-expanded", "false");
+    const explanation = page.getByRole("dialog", {
+      name: completenessLabel,
+      exact: true,
+    });
+    for (const key of ["Enter", "Space"]) {
+      await page.keyboard.press(key);
+      await expect(help).toHaveAttribute("aria-expanded", "true");
+      await expect(explanation).toBeVisible();
+      await expect(explanation).toHaveAccessibleDescription(
+        locale === "en" ? /publisher’s own count/u : /الجهة الناشرة/u,
+      );
+      await page.keyboard.press("Escape");
+      await expect(explanation).toBeHidden();
+      await expect(help).toBeFocused();
+    }
     await expect(page.locator("html")).toHaveAttribute(
       "dir",
       locale === "ar" ? "rtl" : "ltr",

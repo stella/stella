@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
@@ -37,6 +37,7 @@ const testState = createTestState({ file: import.meta.path, config: env });
 const requestContext = () => ({
   request: new Request("http://localhost/v1/chat/threads"),
   route: "/v1/chat/threads",
+  routeEntry: undefined,
   server: null,
   set: { headers: {} },
   params: {},
@@ -88,7 +89,8 @@ if (!databaseUrl || !enabled) {
           token: `token-${userId}`,
           userId,
           activeOrganizationId: organizationId,
-          expiresAt: new Date(clock.now() + 60 * 60 * 1000),
+          // The member lookup compares it with the current time.
+          expiresAt: sql`now() + interval '1 hour'`,
           updatedAt: new Date(clock.now()),
         });
         const [storedSession] = await db
@@ -130,7 +132,7 @@ if (!databaseUrl || !enabled) {
               expect(first.orgAIConfigStatus).toBe(ORG_AI_CONFIG_STATUS.ok);
             }
             const settingsReads = [...counter.fingerprints.keys()].filter(
-              (sql) => sql.includes("ai_config_encrypted"),
+              (statement) => statement.includes("ai_config_encrypted"),
             );
             expect(settingsReads).toHaveLength(mode === "non-ai" ? 0 : 1);
             return { caller, statements: counter.count };

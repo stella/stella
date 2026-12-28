@@ -154,7 +154,7 @@ test("add completion after its hook unmounts still refreshes membership readers 
       {
         method: "PUT",
         path: `/v1/workspaces/${workspaceId}/members`,
-        replayKey: null,
+        replayKey: expect.any(String),
       },
     ]);
     expectRefreshed(state);
@@ -207,6 +207,41 @@ test("remove completion after its row unmounts still refreshes membership reader
       },
     ]);
     expectRefreshed(state);
+  } finally {
+    state.client.clear();
+  }
+});
+
+test("an add sent again after a lost reply keeps its key, the next add gets its own", async () => {
+  const state = await prepare();
+  try {
+    const hook = renderHook(useAddWorkspaceMember, { wrapper: state.wrapper });
+    const lost = rejectionOf(
+      hook.result.current.mutateAsync({ workspaceId, userId }),
+    );
+    await waitFor(() => expect(writes).toHaveLength(1));
+    answer.reject(new TypeError("Failed to fetch"));
+    await act(async () => {
+      expect(await lost).toBeInstanceOf(Error);
+    });
+    answer = Promise.withResolvers<Response>();
+    answer.resolve(Response.json({ id: "membership-added" }));
+    await act(async () => {
+      await hook.result.current.mutateAsync({ workspaceId, userId });
+    });
+    answer = Promise.withResolvers<Response>();
+    answer.resolve(Response.json({ id: "other-membership-added" }));
+    await act(async () => {
+      await hook.result.current.mutateAsync({
+        workspaceId,
+        userId: otherUserId,
+      });
+    });
+    const [first, again, next] = writes.map(({ replayKey }) => replayKey);
+    expect(first).toEqual(expect.any(String));
+    expect(again).toBe(first);
+    expect(next).toEqual(expect.any(String));
+    expect(next).not.toBe(first);
   } finally {
     state.client.clear();
   }

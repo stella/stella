@@ -12,7 +12,10 @@ import { assertProperty } from "@stll/property-testing";
 import type { ChatMention, ChatMessage } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
-import { expandThreadDataScope } from "@/api/lib/chat/data-scope";
+import {
+  expandThreadDataScope,
+  reviseThreadDataScope,
+} from "@/api/lib/chat/data-scope";
 import { CHAT_REF_ENCODING } from "@/api/lib/chat/ref-token";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -23,6 +26,7 @@ import {
   extractMentionWorkspaceIds,
   extractMessageWorkspaceIds,
   extractThreadDataWorkspaceIds,
+  threadDataScopeRevisionOf,
 } from "./data-scope";
 
 const wsA = toSafeId<"workspace">("00000000-0000-0000-0000-00000000000a");
@@ -585,6 +589,153 @@ describe("extractThreadDataWorkspaceIds", () => {
     ] satisfies ChatMessage[];
 
     expect(extractThreadDataWorkspaceIds(messages)).toEqual([wsB]);
+  });
+});
+
+describe("the matters of a thread whose history is rewritten", () => {
+  const wsD = toSafeId<"workspace">("00000000-0000-0000-0000-00000000000d");
+  const matters = [wsA, wsB, wsC, wsD];
+
+  /** One message, by the matters it names and where it names them. */
+  const written = fc.record({
+    carrier: fc.constantFrom("answer-scope", "text", "tool-output"),
+    names: fc.subarray(matters),
+  });
+  type Written = {
+    carrier: "answer-scope" | "text" | "tool-output";
+    names: SafeId<"workspace">[];
+  };
+
+  const messageOf = (
+    { carrier, names }: Written,
+    index: number,
+  ): ChatMessage => {
+    const message = { id: `message-${index}`, role: "assistant" } as const;
+    switch (carrier) {
+      case "answer-scope":
+        return {
+          ...message,
+          metadata: {
+            refContext: {
+              version: 2,
+              entities: [],
+              refs: [],
+              unresolvedInputs: [],
+              workspaceScope: names.map((id) =>
+                resourceRef({ type: RESOURCE_TYPE.WORKSPACE, id }),
+              ),
+            },
+          },
+          parts: [{ type: "text", content: "Eleven documents." }],
+        };
+      case "text":
+        return {
+          ...message,
+          parts: [
+            {
+              type: "text",
+              content: names
+                .map((id) => `[Matter](#stella-workspace=${id})`)
+                .join(" and "),
+            },
+          ],
+        };
+      case "tool-output":
+        return {
+          ...message,
+          parts: [
+            {
+              type: "tool-call",
+              id: `call-${index}`,
+              name: "mcp__test__listMatters",
+              arguments: "{}",
+              input: {},
+              output: { items: names.map((id) => ({ matterRef: id })) },
+              state: "complete",
+            },
+          ],
+        };
+      default:
+        carrier satisfies never;
+        return expect.unreachable("Unhandled carrier");
+    }
+  };
+
+  /**
+   * A thread's messages, and a rewrite that replaces one of them and removes
+   * every later one. What put a matter on the list is not always a message.
+   */
+  const rewrite = fc.record({
+    earlier: fc.array(written, { maxLength: 4 }),
+    held: fc.subarray(matters),
+    later: fc.array(written, { maxLength: 4 }),
+    own: fc.option(fc.constantFrom(...matters)),
+    replaced: written,
+    replacement: written,
+    usable: fc.subarray(matters),
+  });
+
+  const namedIn = (messages: readonly Written[]) =>
+    new Set(messages.flatMap(({ names }) => names));
+
+  test("a matter no removed message named stays on the thread's list", () => {
+    assertProperty(
+      "a matter no removed message named stays on the thread's list",
+      fc.property(
+        rewrite,
+        ({ earlier, held, later, own, replaced, replacement, usable }) => {
+          const list = reviseThreadDataScope(
+            held,
+            threadDataScopeRevisionOf({
+              after: [...earlier, replacement].map(messageOf),
+              before: [...earlier, replaced, ...later].map(messageOf),
+              threadWorkspaceId: own,
+              usableWorkspaceIds: new Set(usable),
+            }),
+          );
+
+          const kept = namedIn([...earlier, replacement]);
+          const removed = namedIn([replaced, ...later]);
+          for (const matter of held) {
+            if (!removed.has(matter) || kept.has(matter) || matter === own) {
+              expect(list).toContain(matter);
+            }
+          }
+          // Only a matter the member can use is added, and each once.
+          const added = list.filter((matter) => !held.includes(matter));
+          expect(usable).toEqual(expect.arrayContaining(added));
+          expect(new Set(list).size).toBe(list.length);
+        },
+      ),
+    );
+  });
+
+  test("an edit removes only matters its removed messages named", () => {
+    assertProperty(
+      "an edit removes only matters its removed messages named",
+      fc.property(
+        rewrite,
+        ({ earlier, later, own, replaced, replacement, usable }) => {
+          // A thread whose list holds just what its messages name.
+          const before = [...earlier, replaced, ...later];
+          const held = [...namedIn(before)];
+          const list = reviseThreadDataScope(
+            held,
+            threadDataScopeRevisionOf({
+              after: [...earlier, replacement].map(messageOf),
+              before: before.map(messageOf),
+              threadWorkspaceId: own,
+              usableWorkspaceIds: new Set(usable),
+            }),
+          );
+
+          const kept = namedIn([...earlier, replacement]);
+          expect(list.filter((matter) => held.includes(matter))).toEqual(
+            held.filter((matter) => kept.has(matter) || matter === own),
+          );
+        },
+      ),
+    );
   });
 });
 

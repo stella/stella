@@ -347,7 +347,7 @@ export const CitedDecisionCard = ({
       </div>
       {headnote !== null && (
         <div className="space-y-1">
-          <div className="text-muted-foreground flex items-center justify-between text-xs font-semibold tracking-wide uppercase">
+          <div className="text-muted-foreground flex items-center justify-between text-xs font-semibold">
             <span>{t("caseLaw.viewer.legalSentence")}</span>
             {decision.courtAbbreviation === null ? (
               <span className="align-middle">{t("common.court")}</span>

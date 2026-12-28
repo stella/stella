@@ -287,10 +287,26 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       excluded: true,
       scope: "chat",
     },
+    // The command line reads the library through its `library` capabilities.
+    search_library: {
+      command: ["library", "search"],
+      excluded: true,
+      scope: "read",
+    },
+    read_library_section: {
+      command: ["library", "section"],
+      excluded: true,
+      scope: "read",
+    },
     remember: {
       command: ["memory", "remember"],
       excluded: true,
       scope: "memory_write",
+    },
+    suggest_changes: {
+      command: ["document", "suggest-changes"],
+      excluded: true,
+      scope: "documents_write",
     },
 
     search_across_matters: {

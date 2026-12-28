@@ -26,6 +26,7 @@ import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import {
   BILLING_STATUS,
   caseLawIngestionFailureEvidence,
@@ -2263,7 +2264,6 @@ type ClaimInvoiceTimeEntriesOptions = {
   currency: string;
   invoiceAttachment:
     typeof INVOICE_ATTACHMENT.CHARGED | typeof INVOICE_ATTACHMENT.COVERED;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -2275,7 +2275,6 @@ export const claimInvoiceTimeEntries = async ({
   timeEntryIds,
   currency,
   invoiceAttachment,
-  now,
   recordAuditEvent,
 }: ClaimInvoiceTimeEntriesOptions) => {
   const updated = await tx
@@ -2284,14 +2283,13 @@ export const claimInvoiceTimeEntries = async ({
       invoiceId,
       invoiceAttachment,
       status: BILLING_STATUS.BILLED,
-      updatedAt: now,
     })
     .where(
       and(
         eq(timeEntries.workspaceId, workspaceId),
         eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.CLIENT),
         inArray(timeEntries.id, timeEntryIds),
-        eq(timeEntries.status, BILLING_STATUS.APPROVED),
+        lifecycleIs(timeEntries.status, BILLING_STATUS.APPROVED),
         invoiceAttachment === INVOICE_ATTACHMENT.CHARGED
           ? eq(timeEntries.billable, true)
           : undefined,
@@ -2332,7 +2330,6 @@ type ClaimInvoiceExpensesOptions = {
   invoiceId: SafeId<"invoice">;
   expenseIds: readonly SafeId<"expense">[];
   currency: string;
-  now: Date;
 };
 
 /**
@@ -2343,18 +2340,12 @@ type ClaimInvoiceExpensesOptions = {
  */
 export const claimInvoiceExpenses = async (
   tx: Transaction,
-  {
-    workspaceId,
-    invoiceId,
-    expenseIds,
-    currency,
-    now,
-  }: ClaimInvoiceExpensesOptions,
+  { workspaceId, invoiceId, expenseIds, currency }: ClaimInvoiceExpensesOptions,
 ) =>
   // audit: skip - callers record each claimed expense in the same transaction
   await tx
     .update(expenses)
-    .set({ invoiceId, status: BILLING_STATUS.BILLED, updatedAt: now })
+    .set({ invoiceId, status: BILLING_STATUS.BILLED })
     .where(
       and(
         eq(expenses.workspaceId, workspaceId),
@@ -2390,19 +2381,13 @@ type ReleasedTimeEntries =
 type ReleaseInvoiceTimeEntriesOptions = {
   matterLocks: AcquiredInvoiceMatterLocks;
   entries: ReleasedTimeEntries;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 
 /** The caller retains the successful guard's timer-owner, matter and source-row locks. */
 export const releaseInvoiceTimeEntries = async (
   tx: Transaction,
-  {
-    matterLocks,
-    entries,
-    now,
-    recordAuditEvent,
-  }: ReleaseInvoiceTimeEntriesOptions,
+  { matterLocks, entries, recordAuditEvent }: ReleaseInvoiceTimeEntriesOptions,
 ) => {
   const [invoiceId, selected] = (() => {
     switch (entries.type) {
@@ -2424,7 +2409,6 @@ export const releaseInvoiceTimeEntries = async (
       status: BILLING_STATUS.APPROVED,
       invoiceId: null,
       invoiceAttachment: INVOICE_ATTACHMENT.CHARGED,
-      updatedAt: now,
     })
     .where(and(eq(timeEntries.invoiceId, invoiceId), selected))
     .returning({ id: timeEntries.id });
@@ -2460,12 +2444,10 @@ export const releaseInvoiceExpenses = async (
   {
     invoiceId,
     selection,
-    now,
     recordAuditEvent,
   }: {
     invoiceId: SafeId<"invoice">;
     selection: ReleasedExpenses;
-    now: Date;
     recordAuditEvent: AuditRecorder;
   },
 ) => {
@@ -2485,7 +2467,6 @@ export const releaseInvoiceExpenses = async (
     .set({
       status: BILLING_STATUS.APPROVED,
       invoiceId: null,
-      updatedAt: now,
     })
     .where(and(eq(expenses.invoiceId, invoiceId), selected))
     .returning({ id: expenses.id });

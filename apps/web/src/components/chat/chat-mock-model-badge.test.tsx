@@ -43,7 +43,10 @@ const renderDock = async ({
   const { aiConfigKeys } = await import("@/lib/organization/ai-config-queries");
   const queryClient = new QueryClient();
   queryClient.setQueryData(
-    aiConfigKeys.availability({ organizationId: ORGANIZATION_ID }),
+    aiConfigKeys.availability({
+      organizationId: ORGANIZATION_ID,
+      userId: USER.id,
+    }),
     {
       available: true,
       deferredServiceTierAvailable: false,

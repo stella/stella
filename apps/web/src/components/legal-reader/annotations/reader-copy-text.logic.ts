@@ -17,6 +17,7 @@ import {
   selectionCopyText,
 } from "@stll/citations/quoted-copy";
 import type { SelectionCopyText } from "@stll/citations/quoted-copy";
+import { GAP_ELLIPSIS } from "@stll/legal-ast/text-gap";
 
 import { readerSpansParagraphs } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
@@ -24,6 +25,7 @@ import { parseDecisionDate } from "@/lib/decision-date";
 
 /** Chrome that must never leak into a quotation. */
 const QUOTE_CHROME_SELECTOR = "[data-reader-chrome], .reader-note-ref";
+const TEXT_GAP_SELECTOR = "[data-reader-gap]";
 
 const BLOCK_BOUNDARY_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, blockquote";
 
@@ -34,6 +36,23 @@ export const cleanSelectionText = (range: Range): string => {
     return "";
   }
   holder.append(range.cloneContents());
+  // A gap first: a selection may hold only the notice drawn in it, which is chrome.
+  const ancestor = range.commonAncestorContainer;
+  const element =
+    ancestor instanceof Element ? ancestor : ancestor.parentElement;
+  const insideGap =
+    element !== null && element.closest(TEXT_GAP_SELECTOR) !== null;
+  if (insideGap) {
+    if (holder.textContent.length > 0) {
+      holder.textContent = GAP_ELLIPSIS;
+    }
+  } else {
+    for (const gap of holder.querySelectorAll(TEXT_GAP_SELECTOR)) {
+      if (gap.textContent.length > 0) {
+        gap.textContent = GAP_ELLIPSIS;
+      }
+    }
+  }
   for (const el of holder.querySelectorAll(QUOTE_CHROME_SELECTOR)) {
     el.remove();
   }

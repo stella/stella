@@ -4,6 +4,7 @@ import { and, asc, eq, gt, gte, inArray, lte, not, or, sql } from "drizzle-orm";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import type { TimeSubmitRefusal } from "@stll/api-contract/time-entries";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { BILLING_STATUS, timeEntries, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -17,6 +18,7 @@ import { TIME_ENTRY_REVIEW_TRANSITIONS } from "@/api/lib/billing/time-entry-appr
 import {
   canApproveAssignedTimeEntry,
   canApproveTimeEntries,
+  namedApproverDecides,
 } from "@/api/lib/billing/time-entry-authorization";
 import {
   guardRunningTimeEntries,
@@ -128,7 +130,14 @@ const readOwnDrafts = async (
 ) =>
   await readBounded(
     tx
-      .select({ ...submissionEntryProjection, running: timeEntryIsRunning() })
+      .select({
+        ...submissionEntryProjection,
+        running: timeEntryIsRunning(),
+        approverDecides: namedApproverDecides({
+          organizationId,
+          approvers: { type: "person", userId },
+        }),
+      })
       .from(timeEntries)
       .leftJoin(
         workspaces,
@@ -141,7 +150,7 @@ const readOwnDrafts = async (
         and(
           eq(timeEntries.organizationId, organizationId),
           eq(timeEntries.userId, userId),
-          eq(timeEntries.status, BILLING_STATUS.DRAFT),
+          lifecycleIs(timeEntries.status, BILLING_STATUS.DRAFT),
           gte(timeEntries.dateWorked, startDate),
           lte(timeEntries.dateWorked, endDate),
           or(
@@ -186,6 +195,7 @@ const recordStatusMoves =
   };
 
 type SubmitScope = {
+  organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   memberRole: AuthorizedMemberRole;
   startDate: string;
@@ -236,8 +246,14 @@ const submitGuard = ({
 const approveGuard = (scope: SubmitScope) =>
   canApproveTimeEntries(scope.memberRole)
     ? submitGuard(scope)
-    : (and(submitGuard(scope), eq(timeEntries.approverUserId, scope.userId)) ??
-      panic("The approve guard is never empty"));
+    : (and(
+        submitGuard(scope),
+        eq(timeEntries.approverUserId, scope.userId),
+        namedApproverDecides({
+          organizationId: scope.organizationId,
+          approvers: { type: "person", userId: scope.userId },
+        }),
+      ) ?? panic("The approve guard is never empty"));
 
 // Moves the drafts in two guarded batches; returns the ids that moved.
 const writeMoves = async (
@@ -270,7 +286,6 @@ const writeMoves = async (
             from: [BILLING_STATUS.DRAFT],
             to: TIME_ENTRY_REVIEW_TRANSITIONS.submit.to,
             guard: submitGuard(scope),
-            set: { updatedAt: now },
           },
           recordTransitionAuditEvent: recordStatusMoves(
             toSubmit,
@@ -294,7 +309,6 @@ const writeMoves = async (
               returnedAt: null,
               returnedByUserId: null,
               returnComment: null,
-              updatedAt: now,
             },
           },
           recordTransitionAuditEvent: recordStatusMoves(
@@ -416,6 +430,7 @@ export const submitTimeEntries = async ({
           memberRole,
           currentUserId: userId,
           approverUserId: entry.approverUserId,
+          approverDecides: entry.approverDecides,
         })
           ? "approved"
           : "submitted";
@@ -443,7 +458,15 @@ export const submitTimeEntries = async ({
       }
     }
     const moved = await writeMoves(tx, {
-      scope: { userId, memberRole, startDate, endDate, policy, now },
+      scope: {
+        organizationId,
+        userId,
+        memberRole,
+        startDate,
+        endDate,
+        policy,
+        now,
+      },
       moves,
       recordAuditEvent,
     });

@@ -11,6 +11,7 @@ import type { ValkeyIdentity } from "@stll/redis-config/valkey-identity";
 export const IDENTITY_ENTRYPOINTS = {
   api: [
     "apps/api/src/server.ts",
+    "apps/api/scripts/backfill-document-citations.ts",
     "apps/api/scripts/classify-citations.ts",
     "apps/api/src/scripts/eu-completion-tick.ts",
     "apps/api/src/scripts/file-derivative-worker.ts",

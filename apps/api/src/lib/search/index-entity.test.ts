@@ -130,6 +130,7 @@ const transactionMock = mock(
 
 const database = asTestRaw<NonNullable<IndexEntityDependencies["database"]>>({
   query: {
+    organizationSettings: { findFirst: async () => undefined },
     entities: {
       findFirst: async () => {
         selectedEntityRow = await findFirstMock();

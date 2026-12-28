@@ -166,6 +166,8 @@ describe("handler contexts require explicit collaborators", () => {
       orgAIConfigStatus: "ok",
       promptCachingEnabled: false,
       managedAIResidency: "eu",
+      desktopAIActions: "preferred",
+      lawSuggestions: "off",
     });
     expect(await configured.getOrgAISettings()).toMatchObject({
       managedAIResidency: "us",
@@ -184,6 +186,8 @@ describe("handler contexts require explicit collaborators", () => {
       orgAIConfigStatus: "unreadable",
       promptCachingEnabled: null,
       managedAIResidency: null,
+      desktopAIActions: null,
+      lawSuggestions: null,
     });
   });
 

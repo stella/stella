@@ -8,7 +8,7 @@ import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request
 import { organizationCreateOutputSchema } from "@stll/api-contract/organization-create";
 
 import { E2E_API_ORIGIN } from "./api";
-import { deleteTestOrganization } from "./organization";
+import { deleteTestOrganization, readOrganizations } from "./organization";
 import { signInWithEmailOtp } from "./sign-in";
 import { expect } from "./test";
 
@@ -57,13 +57,14 @@ const invitationSchema = v.object({ id: v.string() });
 
 type CreateTemporaryOrganizationOptions = { label: string; webUrl: string };
 
-type InvitedRole = "admin" | "member";
+type InvitedRole = "admin" | "intern" | "member";
 
 export type TemporaryOrganization = {
   /** The owner's session, with the organization active. */
   api: APIRequestContext;
   email: string;
   organizationId: string;
+  organizationName: string;
   /** A new user who accepted an invitation, with the organization active. */
   addMember: (label: string, role?: InvitedRole) => Promise<APIRequestContext>;
   /** Deletes the account of somebody `addMember` returned, before the cleanup. */
@@ -146,8 +147,9 @@ export const createTemporaryOrganization = async ({
   };
   try {
     const { api, email } = await signUp(label);
+    const organizationName = `Profile test ${token}`;
     const organization = await api.post(`${E2E_API_ORIGIN}/v1/organizations`, {
-      data: { name: `Profile test ${token}`, slug },
+      data: { name: organizationName, slug },
       headers: {
         "Idempotency-Key": slug,
         [CAPABILITY_REQUEST_HEADER]: "organizations.create",
@@ -165,6 +167,7 @@ export const createTemporaryOrganization = async ({
       api,
       email,
       organizationId: created,
+      organizationName,
       addMember: async (memberLabel, role = "member") => {
         const member = await signUp(memberLabel);
         const invited = await api.post(
@@ -193,8 +196,12 @@ export const createTemporaryOrganization = async ({
       },
       cleanup: async () => {
         try {
-          // First, since its only owner cannot be deleted while it exists.
-          await deleteTestOrganization(api, created);
+          // First, since its only owner cannot be deleted while it exists. A
+          // test may have deleted it as its own step.
+          const remaining = await readOrganizations(api);
+          if (remaining.some(({ id }) => id === created)) {
+            await deleteTestOrganization(api, created);
+          }
           await deleteUsers();
         } catch (error) {
           // Said apart from the test: a refused cleanup, such as a rate limit,

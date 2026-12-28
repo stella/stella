@@ -1,17 +1,28 @@
 /**
  * Request the description of processed files for a member: one `description`
  * processing run per file and description version. A run still queued,
- * running or due for a scheduled retry is waited on as it is. A run that
+ * running or due for a scheduled retry is waited on as it is, except that a
+ * queued one no member asked for yet is now asked for by this one. A run that
  * ended is queued again for the member who asks now, except one whose
  * retries ran out less than `DESCRIPTION_FAILURE_HOLD_MS` ago: asking again
  * then waits for nothing, so a failing file is not retried on every request.
  */
 import { panic } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { documentProcessingRuns } from "@/api/db/schema";
 import type { DocumentProcessingStatus } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
+import type { RootDatabase, Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { transition } from "@/api/lib/db/transitions";
@@ -112,26 +123,32 @@ export const requestDocumentDescriptionRuns = async ({
   if (requests.length === 0) {
     return { runIds: [], queuedRunIds: [] };
   }
-  // audit: skip - worker bookkeeping; the member's own request is audited by its caller
-  const inserted = await tx
-    .insert(documentProcessingRuns)
-    .values(
-      requests.map((request) => ({
-        ...request,
-        id: createSafeId<"documentProcessingRun">(),
-        kind: "description" as const,
-        // Scheduled now: if handing the run to its queue fails after this
-        // commits, the delivery phase hands it over again.
-        nextAttemptAt: now,
-        processorVersion: DOCUMENT_DESCRIPTION_VERSION,
-        requestSource: "manual" as const,
-      })),
-    )
-    .onConflictDoNothing({ target: DESCRIPTION_SOURCE_TARGET })
-    .returning({ id: documentProcessingRuns.id });
   const requested = new Map(
     requests.map((request) => [sourceKey(request), request]),
   );
+  const newRuns = [...requested.values()].map((request) => ({
+    ...request,
+    id: createSafeId<"documentProcessingRun">(),
+    kind: "description" as const,
+    // Scheduled now: if handing the run to its queue fails after this
+    // commits, the delivery phase hands it over again.
+    nextAttemptAt: now,
+    processorVersion: DOCUMENT_DESCRIPTION_VERSION,
+    requestSource: "manual" as const,
+  }));
+  // audit: skip - worker bookkeeping; the member's own request is audited by its caller
+  const written = await tx
+    .insert(documentProcessingRuns)
+    .values(newRuns)
+    // A queued run no member asked for yet becomes this member's.
+    .onConflictDoUpdate({
+      target: DESCRIPTION_SOURCE_TARGET,
+      set: { requestedBy: sql`excluded.requested_by`, updatedAt: now },
+      setWhere: sql`${documentProcessingRuns.status} = 'queued'
+        and ${documentProcessingRuns.requestedBy} is null
+        and excluded.requested_by is not null`,
+    })
+    .returning({ id: documentProcessingRuns.id });
   const existing = (
     await tx
       .select({
@@ -162,7 +179,10 @@ export const requestDocumentDescriptionRuns = async ({
         ),
       )
   ).filter((run) => requested.has(sourceKey(run)));
-  const insertedIds = new Set(inserted.map(({ id }) => id));
+  const writtenIds = new Set(written.map(({ id }) => id));
+  const insertedIds = newRuns
+    .map(({ id }) => id)
+    .filter((id) => writtenIds.has(id));
   const runIds: SafeId<"documentProcessingRun">[] = [];
   const requeued: SafeId<"documentProcessingRun">[] = [];
   for (const run of existing) {
@@ -211,4 +231,104 @@ export const requestDocumentDescriptionRuns = async ({
     runIds,
     queuedRunIds: [...insertedIds, ...requeued],
   };
+};
+
+type DescriptionRunsUnderWayOptions = {
+  runIds: readonly SafeId<"documentProcessingRun">[];
+  tx: Pick<Transaction, "select">;
+  workspaceId: SafeId<"workspace">;
+  now: Date;
+  /** How long the caller still waits. */
+  withinMs: number;
+};
+
+/**
+ * Whether any of these runs may still describe its file while the caller
+ * waits: one that runs, or whose next attempt is due by then. A run that
+ * settled in any way, or that waits for something later, is not under way.
+ */
+export const descriptionRunsUnderWay = async ({
+  runIds,
+  tx,
+  workspaceId,
+  now,
+  withinMs,
+}: DescriptionRunsUnderWayOptions): Promise<boolean> => {
+  const until = new Date(now.getTime() + withinMs);
+  const rows = await tx
+    .select({ id: documentProcessingRuns.id })
+    .from(documentProcessingRuns)
+    .where(
+      and(
+        eq(documentProcessingRuns.workspaceId, workspaceId),
+        inArray(documentProcessingRuns.id, [...runIds]),
+        or(
+          eq(documentProcessingRuns.status, "running"),
+          and(
+            eq(documentProcessingRuns.status, "queued"),
+            isNull(documentProcessingRuns.nextAttemptAt),
+          ),
+          and(
+            inArray(documentProcessingRuns.status, ["queued", "failed"]),
+            isNotNull(documentProcessingRuns.nextAttemptAt),
+            sql`${documentProcessingRuns.nextAttemptAt} <= ${until}::timestamptz`,
+          ),
+        ),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+};
+
+/** What a run keeps while it waits for a place on the member's computer. */
+export const COMPUTER_BUSY_CODE = "computer_busy";
+
+type ReleaseNextDescriptionRunOptions = {
+  database: Pick<RootDatabase, "select" | "update">;
+  now: Date;
+  organizationId: SafeId<"organization">;
+  requestedBy: string | null;
+};
+
+/**
+ * Make the member's newest waiting description due now that a place on their
+ * computer is free, and return it to be handed to the queue; null when none
+ * waits. The newest first, because someone waits for its answer; an older one
+ * still comes due at its own time.
+ */
+export const releaseNextDescriptionRun = async ({
+  database,
+  now,
+  organizationId,
+  requestedBy,
+}: ReleaseNextDescriptionRunOptions): Promise<SafeId<"documentProcessingRun"> | null> => {
+  if (requestedBy === null) {
+    return null;
+  }
+  const waiting = and(
+    eq(documentProcessingRuns.organizationId, organizationId),
+    eq(documentProcessingRuns.requestedBy, requestedBy),
+    eq(documentProcessingRuns.kind, "description"),
+    eq(documentProcessingRuns.status, "queued"),
+    eq(documentProcessingRuns.errorCode, COMPUTER_BUSY_CODE),
+    sql`${documentProcessingRuns.nextAttemptAt} > ${now}::timestamptz`,
+  );
+  const next = database
+    .select({ id: documentProcessingRuns.id })
+    .from(documentProcessingRuns)
+    .where(waiting)
+    .orderBy(
+      desc(documentProcessingRuns.createdAt),
+      asc(documentProcessingRuns.id),
+    )
+    .limit(1);
+  // Two releases at the same moment may pick the same run: one of them then
+  // writes nothing, and the run it would have taken comes due by itself.
+  // audit: skip - worker bookkeeping; the member's own request is audited by its caller
+  const [released] = await database
+    .update(documentProcessingRuns)
+    .set({ nextAttemptAt: now, nextDeliveryAt: null, updatedAt: now })
+    .where(and(eq(documentProcessingRuns.id, next), waiting))
+    .returning({ id: documentProcessingRuns.id });
+  return released?.id ?? null;
 };

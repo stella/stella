@@ -5,6 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 
@@ -69,6 +70,7 @@ import {
 import { EMPTY_SUMMARY } from "@/api/tests/helpers/chat-compaction-checkpoint";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { wholeChatPrompt } from "@/api/tests/helpers/whole-prompt";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -975,14 +977,17 @@ if (!databaseUrl || !runPostgres) {
               messages,
               requestedSkillNames: new Set(),
               threadId: fixture.threadId,
-              toolAvailability: {
-                docxEditMode: null,
-                templateAuthoring: false,
-                documentReview: false,
-                webResearch: false,
-                folioAgentDocTools: false,
-                library: false,
-                subagents: false,
+              promptTarget: {
+                type: "cloud",
+                tools: {
+                  docxEditMode: null,
+                  templateAuthoring: false,
+                  documentReview: false,
+                  webResearch: "none",
+                  folioAgentDocTools: false,
+                  library: false,
+                  subagents: false,
+                },
               },
               userContext: undefined,
               workspaceId: null,
@@ -990,7 +995,7 @@ if (!databaseUrl || !runPostgres) {
           ).unwrap();
           const changes = note.unwrap();
           const section = buildChatRevisionNoteSection(changes);
-          const providerInput = { system: prompt.fullPrompt, messages };
+          const providerInput = { system: wholeChatPrompt(prompt), messages };
           expect(providerInput.messages.at(0)?.parts).toEqual(
             normalizePersistedChatMessageContent(edited).parts,
           );
@@ -1439,7 +1444,7 @@ if (!databaseUrl || !runPostgres) {
           arguments: '{"query":"answer"}',
           state: "approval-responded",
           approval: {
-            id: "denied-approval",
+            id: engineApprovalId("denied-call"),
             needsApproval: true,
             approved: false,
           },

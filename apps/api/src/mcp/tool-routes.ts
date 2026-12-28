@@ -19,6 +19,7 @@ const ROUTE_VERBS = [
   "create",
   "delete",
   "describe",
+  "edit",
   "fetch",
   "fill",
   "get",
@@ -74,6 +75,8 @@ const ROUTE_ENTITIES = [
   "invoice",
   "legal corpus",
   "legislation",
+  "library book",
+  "library section",
   "matter",
   "matter contact",
   "matter member",
@@ -580,6 +583,13 @@ export const TOOL_ROUTES = {
       loser: "search_guidance",
     },
   ],
+  read_library_section: [
+    {
+      intent: { verb: "read", entity: "library section", selector: "id" },
+      request: "Read the chapter on penalties you found in our commentary.",
+      loser: "read_document",
+    },
+  ],
   read_provision_history: [
     {
       intent: { verb: "read", entity: "provision history", selector: "anchor" },
@@ -788,10 +798,24 @@ export const TOOL_ROUTES = {
       loser: "search_memory",
     },
   ],
+  suggest_changes: [
+    {
+      intent: { verb: "edit", entity: "document", selector: "none" },
+      request: "Change the notice period in the contract I have open.",
+      loser: "save_document",
+    },
+  ],
   search_memory: [
     {
       intent: { verb: "search", entity: "memory", selector: "query" },
       request: "What do you remember about how I like memos formatted?",
+      loser: "search_across_matters",
+    },
+  ],
+  search_library: [
+    {
+      intent: { verb: "search", entity: "library book", selector: "query" },
+      request: "What do the commentaries in our library say about penalties?",
       loser: "search_across_matters",
     },
   ],

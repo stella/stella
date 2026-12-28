@@ -102,7 +102,5 @@ type LandingEmptyProps = {
 };
 
 export const LandingEmpty = ({ children }: LandingEmptyProps) => (
-  <div className="border-border text-muted-foreground rounded-md border border-dashed px-3 py-3 text-sm">
-    {children}
-  </div>
+  <div className="text-muted-foreground px-2 py-1.5 text-sm">{children}</div>
 );

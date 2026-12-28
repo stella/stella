@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -14,7 +14,10 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockDesktopEditSession } from "@/api/lib/db/aggregate-lock";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
-import { BROWSER_EDIT_LEASE_MS } from "@/api/lib/desktop-edit-sessions";
+import {
+  BROWSER_EDIT_LEASE_MS,
+  canMemberStillEdit,
+} from "@/api/lib/desktop-edit-sessions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { broadcastSessionEvent } from "@/api/lib/sse";
@@ -55,6 +58,16 @@ export default createSafeHandler(
         if (!editSession) {
           return { status: "no_session" as const };
         }
+        // Access may have ended while this request waited for the lock.
+        if (
+          !(await canMemberStillEdit(tx, {
+            organizationId: authSession.activeOrganizationId,
+            userId: currentUser.id,
+            workspaceId,
+          }))
+        ) {
+          return { status: "forbidden" as const };
+        }
 
         if (
           editSession.createdBy === currentUser.id &&
@@ -71,10 +84,14 @@ export default createSafeHandler(
           editSession.tokenExpiresAt.getTime() <=
             now.getTime() + BROWSER_EDIT_LEASE_MS / 2
         ) {
-          await tx
+          const released = await tx
             .update(desktopEditSessions)
             .set({ tokenExpiresAt: now })
-            .where(eq(desktopEditSessions.id, editSession.id));
+            .where(eq(desktopEditSessions.id, editSession.id))
+            .returning({ id: desktopEditSessions.id });
+          if (released.length === 0) {
+            return panic("A locked edit session was not released");
+          }
           await recordAuditEvent(tx, {
             action: AUDIT_ACTION.UPDATE,
             resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
@@ -90,13 +107,17 @@ export default createSafeHandler(
           return { status: "released" as const, sessionId: editSession.id };
         }
 
-        await tx
+        const requested = await tx
           .update(desktopEditSessions)
           .set({
             takeoverRequestedBy: currentUser.id,
             takeoverRequestedAt: now,
           })
-          .where(eq(desktopEditSessions.id, editSession.id));
+          .where(eq(desktopEditSessions.id, editSession.id))
+          .returning({ id: desktopEditSessions.id });
+        if (requested.length === 0) {
+          return panic("A locked edit session did not take the request");
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
@@ -141,6 +162,16 @@ export default createSafeHandler(
         new HandlerError({
           status: 404,
           message: "No active desktop edit session found.",
+        }),
+      );
+    }
+
+    if (result.status === "forbidden") {
+      return Result.err(
+        new HandlerError({
+          status: 403,
+          code: "forbidden",
+          message: "Desktop edit permission was revoked.",
         }),
       );
     }

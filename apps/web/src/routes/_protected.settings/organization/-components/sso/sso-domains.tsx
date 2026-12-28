@@ -35,12 +35,14 @@ import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
-import { CopyValueField } from "./sso-shared";
+import { CopyValueField, SsoListTruncated } from "./sso-shared";
 
 const DNS_RECORD_TYPE = "TXT";
 
 type SsoDomainsProps = {
   domains: readonly OrganizationSsoDomainSummary[];
+  /** The organization has more domains than `domains` holds. */
+  domainsTruncated: boolean;
   onChanged: () => Promise<void>;
   /** A titled list on its own; none inside the setup checklist's step. */
   header?: { title: string; description: string } | undefined;
@@ -50,7 +52,12 @@ type SsoDomainsProps = {
  * The organization's email domains: the table with each domain's status,
  * the DNS record a pending domain still needs, and adding or removing one.
  */
-export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
+export const SsoDomains = ({
+  domains,
+  domainsTruncated,
+  header,
+  onChanged,
+}: SsoDomainsProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const [pendingDelete, setPendingDelete] =
@@ -134,6 +141,7 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
           )}
         </ListGroup>
       )}
+      {domainsTruncated && <SsoListTruncated shown={domains.length} />}
 
       {pendingDomains.map((domain) => (
         <DnsRecordInstructions

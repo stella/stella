@@ -19,6 +19,7 @@ import {
   planModelCompaction,
 } from "@/api/handlers/chat/compaction";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
 import { compactionGenerationRequest } from "@/api/lib/chat/compaction-tokens";
@@ -39,6 +40,7 @@ import type {
   TextGenerationOutcome,
 } from "@/api/tests/helpers/ai-text-replay";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import type { ProviderWireCassette } from "@/api/tests/helpers/provider-wire-cassette";
 import { wireOrgAIConfig } from "@/api/tests/helpers/provider-wire-contract";
@@ -73,6 +75,7 @@ const seamDriver = (
       const settled = await Result.tryPromise({
         try: async () =>
           await generateTanStackTextForTask({
+            analytics: testModelAnalytics(),
             admission: testModelAdmission(organizationId),
             caching: { enabled: false, reason: "org-disabled" },
             dataClass: "customer",
@@ -293,6 +296,7 @@ const chatCompactionDriver = textCallSiteDriver({
     // Chat compaction always settles: a failure trims the history instead.
     const result = Result.ok(
       await compactChatMessagesForModel({
+        aiAnalytics: testModelAnalytics(),
         ...compactionOptions(cassette),
         boundary: { type: "raw" },
         messages: chatThread,
@@ -328,6 +332,7 @@ const modelCompactionDriver = textCallSiteDriver({
   run: async (cassette) => {
     const summaryErrors: HandlerError[] = [];
     const result = await compactModelMessagesForModel({
+      aiAnalytics: testModelAnalytics(),
       ...compactionOptions(cassette),
       messages: modelThread,
       onSummaryError: (error) => {
@@ -385,15 +390,18 @@ const emailSummaryDriver = textCallSiteDriver({
       organizationId,
       userId: toSafeId<"user">("user_ai_text_replay"),
       orgAIConfig: replayOrgAIConfig(cassette),
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       managedAIResidency: "eu",
       caching: { enabled: false, reason: "org-disabled" },
       analytics: createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_member",
         dataClass: "customer",
         feature: "email.summarize",
         modelTier: admission.modelTier,
         traceId: "ai-text-replay",
       }),
       abortSignal: new AbortController().signal,
+      deadlineMs: 55_000,
       completion: cloudOnlyCompletionDeps(),
     });
     if (Result.isError(result)) {
@@ -469,10 +477,9 @@ export const PENDING_TEXT_CALL_SITES: Readonly<Record<string, number>> = {
   "handlers/time-entries/polish-narrative.ts": 1,
   "lib/chat/thread-compaction.ts": 1,
   "lib/docx/ai-field-generator.ts": 2,
-  "lib/flows/flow-executor.ts": 1,
   "lib/properties/column-prompt-suggestion.ts": 1,
 };
 
 /** The ledger's total. Lower it with every reference driven; never raise
  *  it. */
-export const PENDING_TEXT_REFERENCES = 17;
+export const PENDING_TEXT_REFERENCES = 16;

@@ -17,7 +17,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
-import { groupedChatThreadsOptions } from "@/features/chat/queries";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
@@ -110,6 +110,7 @@ const useReadStateMutation = (onError: (error: Error) => void) => {
   const listsKey = chatKeys.groupedThreadLists(activeOrganizationId, userId);
   return useMutation({
     mutationFn: patchReadState,
+    meta: { showsAhead: [{ queryKey: listsKey }] },
     onMutate: async ({ readState, threadRef }) => {
       await queryClient.cancelQueries({ queryKey: listsKey });
       writeCachedReadState({

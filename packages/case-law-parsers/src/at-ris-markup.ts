@@ -1,3 +1,4 @@
+// parser-output-unchanged: [at-findok] The fiscal reader uses only the layout and comparison functions, which stay as they are.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 /**
@@ -20,7 +21,7 @@ import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 import type { Inline } from "@stll/legal-ast/document-ast";
 import { hasInlineChildren } from "@stll/legal-ast/document-ast";
-import { flattenInlineText } from "@stll/legal-ast/inline";
+import { flattenInlineText, IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 
 type RisElementSpec =
   /** Wraps block elements; read child by child. */
@@ -43,6 +44,12 @@ type RisElementSpec =
   /** An empty element the schema prints as a character. */
   | { type: "character"; text: string }
   | { type: "line-break" }
+  /**
+   * A picture or another embedded file. Its `src` child is the address of the
+   * file, which the decision does not print; the text keeps a marker where
+   * the file stands, then whatever else the element holds.
+   */
+  | { type: "embedded-file" }
   /** An empty marker (a section change, a docket-sheet placeholder). */
   | { type: "empty" };
 
@@ -50,6 +57,8 @@ export const RIS_ELEMENTS = {
   abschnitt: { type: "container" },
   liste: { type: "container" },
   ziffernliste: { type: "container" },
+  literaliste: { type: "container" },
+  aufzaehlung: { type: "container" },
   strichliste: { type: "container" },
   kzinhalt: { type: "furniture" },
   fzinhalt: { type: "furniture" },
@@ -69,13 +78,19 @@ export const RIS_ELEMENTS = {
   span: { type: "transparent" },
   feld: { type: "transparent" },
   gs: { type: "transparent" },
+  n: { type: "transparent" },
+  gldsym: { type: "transparent" },
   gdash: { type: "character", text: "-" },
   amp: { type: "character", text: "&" },
   lt: { type: "character", text: "<" },
   gt: { type: "character", text: ">" },
   tab: { type: "character", text: " " },
+  nbsp: { type: "character", text: " " },
   br: { type: "line-break" },
+  binary: { type: "embedded-file" },
   aw: { type: "empty" },
+  // Where a word may be broken at a line end: prints nothing within a line.
+  bdash: { type: "empty" },
   wechsel: { type: "empty" },
 } as const;
 
@@ -101,8 +116,13 @@ export type RisItem =
     }
   | { type: "break" };
 
+/** An embedded file by the address the document prints for it, if any. */
+export type RisEmbeddedFile = { src: string | undefined };
+
 export type RisReading = {
   items: RisItem[];
+  /** One entry for each marker in the text, in document order. */
+  embeddedFiles: RisEmbeddedFile[];
   /** Element names outside {@link RIS_ELEMENTS}, in first-seen order. */
   unknownElements: string[];
 };
@@ -112,12 +132,42 @@ const attr = (element: Element, name: string): string | undefined => {
   return value === undefined || value === "" ? undefined : value;
 };
 
-type Reader = { unknown: Set<string> };
+type Reader = { unknown: Set<string>; embeddedFiles: RisEmbeddedFile[] };
+
+/**
+ * An embedded file's address and its other children. The address is the first
+ * `src` that holds text alone; anything else is read as content, so nothing
+ * the element prints is taken for an address. Blank layout alone is no
+ * content.
+ */
+const readEmbeddedFile = (element: Element) => {
+  const address = element.children.find(
+    (child) =>
+      isTag(child) && child.name === "src" && child.children.every(isText),
+  );
+  const src =
+    address !== undefined && isTag(address)
+      ? address.children
+          .map((child) => (isText(child) ? child.data : ""))
+          .join("")
+          .trim()
+      : "";
+  const others = element.children.filter((child) => child !== address);
+  return {
+    src: src === "" ? undefined : src,
+    content: others.every((child) => isText(child) && child.data.trim() === "")
+      ? []
+      : others,
+  };
+};
 
 const wrap = (
   mark: Extract<RisElementSpec, { type: "mark" }>["mark"],
   children: Inline[],
 ): Inline => ({ type: mark, children });
+
+/** Sets a block read within a line apart from what stands beside it. */
+const BLOCK_GAP: Inline = { type: "text", text: " " };
 
 const readInlineNodes = (nodes: readonly AnyNode[], reader: Reader): Inline[] =>
   nodes.flatMap((node): Inline[] => {
@@ -134,15 +184,28 @@ const readInlineNodes = (nodes: readonly AnyNode[], reader: Reader): Inline[] =>
     }
     switch (spec.type) {
       case "furniture":
-      case "empty":
-      case "break": {
+      case "empty": {
         return [];
+      }
+      case "break": {
+        return [BLOCK_GAP];
       }
       case "character": {
         return [{ type: "text", text: spec.text }];
       }
       case "line-break": {
         return [{ type: "line-break" }];
+      }
+      case "embedded-file": {
+        const { src, content } = readEmbeddedFile(node);
+        reader.embeddedFiles.push({ src });
+        return content.length === 0
+          ? [IMAGE_PLACEHOLDER]
+          : [
+              IMAGE_PLACEHOLDER,
+              { type: "text", text: " " },
+              ...readInlineNodes(content, reader),
+            ];
       }
       case "label": {
         return [
@@ -162,7 +225,13 @@ const readInlineNodes = (nodes: readonly AnyNode[], reader: Reader): Inline[] =>
       }
       case "container":
       case "heading":
-      case "paragraph":
+      case "paragraph": {
+        return [
+          BLOCK_GAP,
+          ...readInlineNodes(node.children, reader),
+          BLOCK_GAP,
+        ];
+      }
       case "transparent": {
         return readInlineNodes(node.children, reader);
       }
@@ -361,6 +430,7 @@ const readRisBlocks = (
       case "transparent":
       case "character":
       case "line-break":
+      case "embedded-file":
       case undefined: {
         run.push(node);
         break;
@@ -376,10 +446,14 @@ const readRisBlocks = (
 
 /** Read the children of a `nutzdaten` element as printed units. */
 export const readRisContent = (content: Element): RisReading => {
-  const reader: Reader = { unknown: new Set() };
+  const reader: Reader = { unknown: new Set(), embeddedFiles: [] };
   const items: RisItem[] = [];
   readRisBlocks(content.children, reader, items);
-  return { items, unknownElements: [...reader.unknown] };
+  return {
+    items,
+    embeddedFiles: reader.embeddedFiles,
+    unknownElements: [...reader.unknown],
+  };
 };
 
 const SPACE = /[\s\u00a0]/gu;
@@ -397,11 +471,17 @@ const sourceNonSpace = (node: AnyNode): string => {
   if (spec?.type === "furniture") {
     return "";
   }
-  if (spec?.type === "character") {
-    return nonSpaceChars(spec.text);
-  }
   let printed = "";
-  for (const child of node.children) {
+  let children = node.children;
+  if (spec?.type === "character") {
+    // Its text, should it ever hold any, is read by nobody: a finding.
+    printed = nonSpaceChars(spec.text);
+  }
+  if (spec?.type === "embedded-file") {
+    printed = IMAGE_PLACEHOLDER.text;
+    children = readEmbeddedFile(node).content;
+  }
+  for (const child of children) {
     printed += sourceNonSpace(child);
   }
   return printed;

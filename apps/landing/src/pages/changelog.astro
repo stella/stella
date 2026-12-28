@@ -67,7 +67,7 @@ const formatReleaseDate = (publishedAt: string) =>
           <h1>
             <a
               href="/changelog/"
-              class="font-display text-5xl font-medium leading-[1.05] transition-opacity hover:opacity-80 sm:text-6xl lg:text-7xl"
+              class="text-5xl font-light tracking-tight leading-[1.05] transition-opacity hover:opacity-80 sm:text-6xl lg:text-7xl"
             >
               Changelog
             </a>
@@ -95,7 +95,7 @@ const formatReleaseDate = (publishedAt: string) =>
                           )}
                         </span>
                         <h2
-                          class="min-w-0 flex-1 truncate font-display text-base font-medium sm:text-lg"
+                          class="min-w-0 flex-1 truncate text-base font-medium sm:text-lg"
                           style="color: var(--foreground)"
                         >
                           {getMaintenanceReleaseTitle(entry.releases.length)}
@@ -185,7 +185,7 @@ const formatReleaseDate = (publishedAt: string) =>
                           {release.tagName}
                         </span>
                         <h2
-                          class="min-w-0 flex-1 truncate font-display text-base font-medium sm:text-lg"
+                          class="min-w-0 flex-1 truncate text-base font-medium sm:text-lg"
                           style="color: var(--foreground)"
                         >
                           {release.heading ?? release.displayName}
@@ -243,7 +243,7 @@ const formatReleaseDate = (publishedAt: string) =>
                         <a
                           href={`/changelog/${release.slug}/`}
                           data-release-anchor={release.slug}
-                          class="font-display text-3xl font-medium transition-opacity hover:opacity-70 sm:text-4xl"
+                          class="text-3xl font-light tracking-tight transition-opacity hover:opacity-70 sm:text-4xl"
                           style="color: var(--foreground)"
                         >
                           {release.tagName}
@@ -409,7 +409,6 @@ const formatReleaseDate = (publishedAt: string) =>
     :global(.changelog-body h2),
     :global(.changelog-body h3) {
       color: var(--foreground);
-      font-family: "Cabinet Grotesk", system-ui, sans-serif;
       font-weight: 500;
       margin-top: 1.5rem;
     }
@@ -421,6 +420,7 @@ const formatReleaseDate = (publishedAt: string) =>
 
     :global(.changelog-body h2) {
       font-size: 1.75rem;
+      font-weight: 300;
       line-height: 1.15;
     }
 
@@ -709,7 +709,7 @@ const formatReleaseDate = (publishedAt: string) =>
       titleLink.href = `/changelog/${release.slug}/`;
       titleLink.dataset["releaseAnchor"] = release.slug;
       titleLink.className =
-        "font-display text-3xl font-medium transition-opacity hover:opacity-70 sm:text-4xl";
+        "text-3xl font-light tracking-tight transition-opacity hover:opacity-70 sm:text-4xl";
       titleLink.style.color = "var(--foreground)";
       titleLink.textContent = release.tagName;
       bindAnchorClick(titleLink, release.slug);
@@ -751,7 +751,7 @@ const formatReleaseDate = (publishedAt: string) =>
 
       const title = document.createElement("h2");
       title.className =
-        "min-w-0 flex-1 truncate font-display text-base font-medium sm:text-lg";
+        "min-w-0 flex-1 truncate  text-base font-medium sm:text-lg";
       title.style.color = "var(--foreground)";
       title.textContent = release.heading ?? release.displayName;
 
@@ -849,7 +849,7 @@ const formatReleaseDate = (publishedAt: string) =>
 
       const title = document.createElement("h2");
       title.className =
-        "min-w-0 flex-1 truncate font-display text-base font-medium sm:text-lg";
+        "min-w-0 flex-1 truncate  text-base font-medium sm:text-lg";
       title.style.color = "var(--foreground)";
       title.textContent = getMaintenanceReleaseTitle(releases.length);
       summary.append(version, title);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -19,36 +19,12 @@ import { CHAT_FAILURE_KEYS } from "@/state/chat-failure";
 
 import { CATALOGS } from "./catalogs";
 import type { MobileMessages } from "./catalogs";
-
-const REPO_ROOT = path.resolve(import.meta.dir, "../../../..");
-
-/** The web's catalogue for a locale, read as the web ships it. */
-const webCatalog = (locale: string): unknown => {
-  const dir = path.join(REPO_ROOT, "apps/web/src/i18n/namespaces", locale);
-  const entries: [string, unknown][] = [];
-  for (const file of readdirSync(dir)
-    .filter((name) => name.endsWith(".json"))
-    .toSorted()) {
-    const parsed = v.parse(
-      nodeSchema,
-      JSON.parse(readFileSync(path.join(dir, file), "utf-8")),
-    );
-    entries.push(...Object.entries(parsed));
-  }
-  return Object.fromEntries(entries);
-};
-
-const nodeSchema = v.record(v.string(), v.unknown());
-
-/** The message at `keys` in a catalogue, or undefined. */
-const at = (catalog: unknown, keys: readonly string[]): unknown => {
-  let node = catalog;
-  for (const key of keys) {
-    const parsed = v.safeParse(nodeSchema, node);
-    node = parsed.success ? parsed.output[key] : undefined;
-  }
-  return node;
-};
+import {
+  at,
+  nodeSchema,
+  REPO_ROOT,
+  webCatalog,
+} from "./test-support/web-catalog";
 
 /** Titles the web keeps outside `chat.tool` (`getChatToolTitleKey`). */
 const WEB_TITLE_KEYS: Readonly<Record<string, readonly string[]>> = {
@@ -153,6 +129,7 @@ const WEB_LOCAL_RUN_KEYS = {
     retrying: ["chat", "localRun", "notices", "retrying"],
     retryingAttempt: ["chat", "localRun", "notices", "retryingAttempt"],
     signInEnding: ["chat", "localRun", "notices", "signInEnding"],
+    silent: ["chat", "localRun", "notices", "silent"],
     skillsUnavailable: ["chat", "localRun", "notices", "skillsUnavailable"],
   },
   steered: ["chat", "tool", "user_message"],
@@ -193,7 +170,24 @@ const WEB_LOCAL_RUN_KEYS = {
   limitResumeContinue: ["chat", "localRun", "limitResumeContinue"],
   limitResumeScheduled: ["chat", "localRun", "limitResumeScheduled"],
   limitReminderCancel: ["common", "cancel"],
+  stateLimitUntil: ["chat", "localRun", "stateLimitUntil"],
+  stateNeedsLogin: ["chat", "localRun", "stateNeedsLogin"],
+  stateNotInstalled: ["chat", "localRun", "stateNotInstalled"],
+  stateOffline: ["chat", "localRun", "stateOffline"],
+  stateOrganizationOff: ["chat", "localRun", "stateOrganizationOff"],
+  stateUnavailable: ["chat", "localRun", "stateUnavailable"],
+  stateUnsupported: ["chat", "localRun", "stateUnsupported"],
 } as const satisfies WebKeysOf<MobileMessages["chat"]["localRun"]>;
+
+/** Where the web keeps what names the place a chat runs in. */
+const WEB_RUN_ON_KEYS = {
+  chipLabel: ["chat", "runOn", "chipLabel"],
+  checkFailed: ["chat", "runOn", "checkFailed"],
+  cloud: ["chat", "runOn", "cloud"],
+  localPlace: ["chat", "runOn", "localPlace"],
+  startedInCloud: ["chat", "runOn", "startedInCloud"],
+  startedInCloudCheckFailed: ["chat", "runOn", "startedInCloudCheckFailed"],
+} as const satisfies WebKeysOf<MobileMessages["chat"]["runOn"]>;
 
 /** Where the web keeps the reason each failed turn gives (`AI_FAILURE_ERROR_KEYS`). */
 const WEB_FAILURE_KEYS = {
@@ -217,7 +211,10 @@ const WEB_FAILURE_KEYS = {
   errorRelinked: ["chat", "localRun", "errorRelinked"],
   errorRestoring: ["chat", "localRun", "errorRestoring"],
   errorToolsUnavailable: ["chat", "localRun", "errorToolsUnavailable"],
+  errorTurnedOff: ["chat", "localRun", "errorTurnedOff"],
   errorUnavailable: ["chat", "localRun", "errorUnavailable"],
+  errorUnlinked: ["chat", "localRun", "errorUnlinked"],
+  errorAccessEnded: ["chat", "localRun", "errorAccessEnded"],
   refusalFolderNotApproved: ["chat", "localRun", "refusalFolderNotApproved"],
   refusalHarnessUnavailable: ["chat", "localRun", "refusalHarnessUnavailable"],
   refusalModelUnavailable: ["chat", "localRun", "refusalModelUnavailable"],
@@ -303,6 +300,7 @@ describe("an answer's steps", () => {
     expect(at(web, ["chat", "reasoning"])).toBe(chat.reasoning);
     expect(at(web, ["chat", "historyTrimmed"])).toBe(chat.historyTrimmed);
     expect(webMessages(web, WEB_LOCAL_RUN_KEYS)).toEqual(chat.localRun);
+    expect(webMessages(web, WEB_RUN_ON_KEYS)).toEqual(chat.runOn);
   });
 });
 
@@ -325,6 +323,7 @@ describe("a failed answer", () => {
   });
 
   test("gives each failure kind the text the web gives it", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the app cannot import the web app, so each holds its own copy
     const webSource = readFileSync(
       path.join(REPO_ROOT, "apps/web/src/lib/errors/ai-failure.ts"),
       "utf-8",
@@ -355,12 +354,14 @@ const WEB_QUEUE_KEYS = {
   attachments: ["chat", "queuedAttachmentCount"],
   actions: ["chat", "queue", "actions"],
   notSent: ["chat", "queue", "notSent"],
+  notSentComputerAway: ["chat", "queue", "notSentComputerAway"],
   pause: ["chat", "queue", "pause"],
   resume: ["chat", "queue", "resume"],
   replaceTitle: ["chat", "queue", "replaceTitle"],
   replaceDescription: ["chat", "queue", "replaceDescription"],
   noLongerQueued: ["chat", "queue", "noLongerQueued"],
   held: {
+    computer_away_expired: ["chat", "queue", "heldComputerAwayExpired"],
     "turn-failed": ["chat", "queue", "heldTurnFailed"],
     "turn-interrupted": ["chat", "queue", "heldTurnInterrupted"],
     member: ["chat", "queue", "heldByMember"],

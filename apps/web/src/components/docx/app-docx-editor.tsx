@@ -1,12 +1,12 @@
 import type { Ref } from "react";
 
+import { documentAuthorName } from "@stll/api-contract/document-comment";
 import { DocxEditor as FolioDocxEditor } from "@stll/folio-react";
 import type {
   DocxEditorProps as FolioDocxEditorProps,
   DocxEditorRef,
 } from "@stll/folio-react";
 
-import { getWordEditAuthorName } from "@/features/chat/hooks/use-chat-user-context";
 import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isCancellation } from "@/lib/errors/api";
@@ -39,7 +39,7 @@ export const DocxEditor = (
 ) => {
   const { depth, setDepth } = useDocxOutlineDepth();
   const user = useMaybeAuthenticatedUser();
-  const author = props.author ?? (user ? getWordEditAuthorName(user) : "");
+  const author = props.author ?? (user ? documentAuthorName(user) : "");
   return (
     <FolioDocxEditor
       {...props}

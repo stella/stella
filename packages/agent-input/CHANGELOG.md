@@ -1,5 +1,21 @@
 # @stll/agent-input
 
+## 0.8.1
+
+### Patch Changes
+
+- [#12750](https://github.com/stella/stella/pull/12750) [`624d8ec`](https://github.com/stella/stella/commit/624d8ec97a96b2523273c578ca0522a7741de4d0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the fuzzy matching, time and identifier validation dependencies.
+
+## 0.8.0
+
+### Minor Changes
+
+- [#12651](https://github.com/stella/stella/pull/12651) [`8ec8b7f`](https://github.com/stella/stella/commit/8ec8b7f690746ec373417b7343ab5b60201afcbc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `wordSchemaRefusal`, `formatRefusalMessage` and `capHintParts`, which word a refused tool argument from the tool's own JSON Schema: which argument was refused, why, and what it accepts.
+
+### Patch Changes
+
+- [#12720](https://github.com/stella/stella/pull/12720) [`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh icon, chat link parsing and fuzzy matching dependencies.
+
 ## 0.7.4
 
 ### Patch Changes

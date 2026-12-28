@@ -20,9 +20,11 @@ import {
 
 import { AIConfigModelRow } from "@/components/ai-config-model-row";
 import {
+  canKeepSavedDecisionKey,
   createDecisionModelState,
   DECISION_PROVIDER_KEYS,
   decisionModelDraft,
+  needsDecisionKeyRetyped,
 } from "@/components/ai-config-role-models.logic";
 import type {
   DecisionModelState,
@@ -87,6 +89,8 @@ export const AIConfigDecisionModel = ({
             modelId,
             region: changes.region ?? draft.region,
             keyMode: changes.keyMode ?? draft.keyMode,
+            // Typing a key or choosing whose key to use answers the request.
+            keyEntry: changes.apiKey === undefined ? draft.keyEntry : undefined,
           }
         : { kind: "set", provider: "typesafe", apiKey, modelId },
     );
@@ -194,6 +198,7 @@ export const AIConfigDecisionModel = ({
         (draft.provider !== "openai" || draft.keyMode === "override") && (
           <Field className="min-w-0 sm:col-span-2 sm:col-start-2">
             <SecretInput
+              aria-invalid={needsDecisionKeyRetyped(draft)}
               aria-label={t("aiConfig.apiKey")}
               autoComplete="off"
               disabled={disabled}
@@ -208,6 +213,19 @@ export const AIConfigDecisionModel = ({
               }
               value={draft.apiKey}
             />
+            {canKeepSavedDecisionKey({ state, stored }) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="self-start"
+                disabled={disabled}
+                disabledReason={common("saving")}
+                onClick={() => editDecision({ apiKey: "" })}
+              >
+                {common("cancel")}
+              </Button>
+            )}
           </Field>
         )}
       {draft?.provider === "openai" && (

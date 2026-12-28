@@ -1,25 +1,22 @@
-import type { GazetteerEntry } from "@stll/anonymize";
 import {
-  findFileAnonymizationMatches,
-  prepareFileAnonymizationText,
-} from "@stll/anonymize-chat/normalization";
+  createNativePipelineFromConfig,
+  createPipelineContext,
+  loadNativeAnonymizeBinding,
+} from "@stll/anonymize";
+import {
+  createListedTermFinder,
+  listedTermSurfaces,
+} from "@stll/anonymize-chat/listed-terms";
+import type { ListedTerm } from "@stll/anonymize-chat/listed-terms";
+
+const findPassages = createListedTermFinder({
+  getBinding: loadNativeAnonymizeBinding,
+  createNativePipelineFromConfig,
+  createPipelineContext,
+});
 
 /** Only matched document text crosses the boundary, never the catalog spelling or its other aliases. */
-export const documentMaskMatches = (
+export const documentMaskMatches = async (
   text: string,
-  terms: readonly Pick<GazetteerEntry, "canonical" | "variants" | "label">[],
-) => {
-  const prepared = prepareFileAnonymizationText(text);
-  const matches = new Map<string, string>();
-  for (const { canonical, variants, label } of terms) {
-    for (const spelling of [canonical, ...variants]) {
-      for (const { start, end } of findFileAnonymizationMatches(
-        prepared,
-        spelling,
-      )) {
-        matches.set(text.slice(start, end), label);
-      }
-    }
-  }
-  return Array.from(matches, ([surface, label]) => ({ surface, label }));
-};
+  terms: readonly ListedTerm[],
+) => listedTermSurfaces(text, await findPassages({ terms, text }));

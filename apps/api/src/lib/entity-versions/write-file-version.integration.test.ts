@@ -116,7 +116,7 @@ const createEmptyEntity = async (kind: "document" | "folder") => {
       workspaceId: ids.wsA1,
       userId: ids.userA1,
       recordAuditEvent,
-      body: { kind, name: `MCP ${kind}` },
+      body: { kind, name: kind === "document" ? "smlouva.docx" : "MCP folder" },
     }),
   );
   if (Result.isError(created)) {
@@ -169,6 +169,7 @@ const writeTestFile = async (
         source: null,
         scanWarnings: options.scanWarnings,
         versionMetadata: options.versionMetadata,
+        savedRooms: [],
         writePolicy: options.writePolicy ?? { type: "replace-current-file" },
       }),
   );
@@ -263,6 +264,23 @@ describe("matter status", () => {
 });
 
 describe("first file version persistence", () => {
+  test("a version bound to one file column cannot replace another", async () => {
+    const entityId = await createEmptyEntity("document");
+    const first = (await writeTestFile(entityId)).unwrap();
+    expect(first.status).toBe("ok");
+    const write = async (expectedPropertyId: SafeId<"property">) =>
+      (
+        await writeTestFile(entityId, {
+          writePolicy: { type: "replace-current-file", expectedPropertyId },
+        })
+      ).unwrap();
+    expect((await write(createSafeId<"property">())).status).toBe(
+      "target-file-not-found",
+    );
+    const saved = await write(filePropertyId);
+    expect(saved).toMatchObject({ status: "ok", versionNumber: 3 });
+  });
+
   test("accepts the empty document state produced by save_document", async () => {
     const entityId = await createEmptyEntity("document");
     const before = await testDb.query.entities.findFirst({
@@ -857,6 +875,12 @@ describe("first file version persistence", () => {
       version?.fields.find((field) => field.propertyId === filePropertyId)
         ?.aiSettlement,
     ).toBeNull();
+    // The document keeps its name; "smlouva v2.docx" was only the upload's.
+    expect(next.value.fileName).toBe("smlouva.docx");
+    expect(
+      version?.fields.find((field) => field.propertyId === filePropertyId)
+        ?.content,
+    ).toMatchObject({ fileName: "smlouva.docx" });
   });
 
   test("publishes collaboration metadata through the targeted canonical writer", async () => {

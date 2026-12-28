@@ -2,7 +2,10 @@ import { Temporal } from "@stll/time";
 
 import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { createBullMqDispatchTask } from "@/api/lib/scheduler/bullmq";
-import { FLOW_RUN_TASK } from "@/api/lib/scheduler/flow-schedule-identity";
+import {
+  FINISH_ACCOUNT_DELETIONS_TASK,
+  finishAccountDeletions,
+} from "@/api/lib/scheduler/tasks/account-deletion-finish";
 import {
   SWEEP_ACTION_COSTS_TASK,
   sweepActionCostRecords,
@@ -203,11 +206,10 @@ import {
   REPAIR_FILE_DERIVATIVES_TASK,
   repairFileDerivatives,
 } from "@/api/lib/scheduler/tasks/file-derivative-repair";
-import { runScheduledFlow } from "@/api/lib/scheduler/tasks/flow-run";
 import {
-  RECONCILE_FLOW_RUN_ORPHANS_TASK,
-  reconcileFlowRunOrphans,
-} from "@/api/lib/scheduler/tasks/flow-run-orphan-reconcile";
+  BACKFILL_HELD_UPLOADS_TASK,
+  createHeldUploadBackfill,
+} from "@/api/lib/scheduler/tasks/held-upload-backfill";
 import {
   ERASE_HOSTED_CUSTOMERS_TASK,
   eraseHostedCustomers,
@@ -266,6 +268,10 @@ import {
   reconcileOrganizationFileReservations,
 } from "@/api/lib/scheduler/tasks/organization-file-reservation-reconcile";
 import {
+  RUN_OWED_WORK_TASK,
+  runOwedWorkTask,
+} from "@/api/lib/scheduler/tasks/owed-work";
+import {
   REFRESH_REFERENCE_RATES_TASK,
   refreshReferenceRatesTask,
 } from "@/api/lib/scheduler/tasks/reference-rates-refresh";
@@ -318,6 +324,10 @@ import {
   pollSharepointLinks,
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import {
+  RECONCILE_SHAREPOINT_WRITE_RUNS_TASK,
+  reconcileSharepointWriteRuns,
+} from "@/api/lib/scheduler/tasks/sharepoint-write-run-reconcile";
 import {
   RECONCILE_SKILL_BLIND_TESTS_TASK,
   reconcileSkillBlindTests,
@@ -375,6 +385,7 @@ const SCHEDULER_TASKS = {
   [DELETE_KEPT_TRANSCRIPTS_TASK]: deleteKeptTranscripts,
   [RECOUNT_LIBRARY_USAGE_TASK]: recountLibraryUsage,
   [FINISH_MATTER_DELETIONS_TASK]: finishMatterDeletions,
+  [FINISH_ACCOUNT_DELETIONS_TASK]: finishAccountDeletions,
   [RECONCILE_ABSORPTION_HOLDS_TASK]: reconcileAbsorptionHoldsTask,
   [AUDIT_SCHEDULER_PAUSES_TASK]: auditSchedulerPauses,
   [REDACT_HOSTED_USAGE_WEBHOOK_EVENTS_TASK]: redactHostedUsageWebhookEvents,
@@ -394,7 +405,6 @@ const SCHEDULER_TASKS = {
   [EXPIRE_DESKTOP_EDIT_SESSIONS_TASK]: expireDesktopEditSessionsTask,
   [DISPATCH_DOCUMENT_OCR_TASK]: dispatchDocumentOcr,
   [DISPATCH_NATIVE_EXTRACTION_TASK]: dispatchNativeExtraction,
-  [FLOW_RUN_TASK]: runScheduledFlow,
   [BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK]:
     backfillCaseLawRedactionTombstones,
   [BACKFILL_CASE_LAW_PROVISION_STATE_TASK]: backfillCaseLawProvisionState,
@@ -441,6 +451,9 @@ const SCHEDULER_TASKS = {
   [SWEEP_REGISTRATIONS_TASK]: sweepRegistrationRecords,
   [PURGE_SYSTEM_AUDIT_RUNS_TASK]: purgeSystemAuditRunsTask,
   [BACKFILL_WORK_OBLIGATIONS_TASK]: backfillWorkObligations,
+  [BACKFILL_HELD_UPLOADS_TASK]: createHeldUploadBackfill({
+    clock: () => Temporal.Now.instant().epochMilliseconds,
+  }),
   [BACKFILL_CASE_LAW_LISTING_ONLY_TASK]: createCaseLawListingOnlyBackfill({
     clock: () => Temporal.Now.instant().epochMilliseconds,
   }),
@@ -455,6 +468,7 @@ const SCHEDULER_TASKS = {
   [MEMORY_CURATOR_TASK]: curateAiMemories,
   [MEMORY_EXTRACTOR_TASK]: extractMemoriesFromCompactions,
   [SHAREPOINT_SYNC_POLL_TASK]: pollSharepointLinks,
+  [RECONCILE_SHAREPOINT_WRITE_RUNS_TASK]: reconcileSharepointWriteRuns,
   [RECORD_MISSING_ORGANIZATION_ACCESS_STATES_TASK]:
     recordMissingOrganizationAccessStatesTask,
   [RECONCILE_ORGANIZATION_FILE_RESERVATIONS_TASK]:
@@ -464,7 +478,7 @@ const SCHEDULER_TASKS = {
   [CLEAN_TEMPLATE_DELETION_OBJECTS_TASK]: cleanTemplateDeletionObjects,
   [CLEAN_AGENT_SKILL_ORIGINAL_OBJECTS_TASK]: cleanAgentSkillOriginalObjects,
   [REPAIR_FILE_DERIVATIVES_TASK]: repairFileDerivatives,
-  [RECONCILE_FLOW_RUN_ORPHANS_TASK]: reconcileFlowRunOrphans,
+  [RUN_OWED_WORK_TASK]: runOwedWorkTask,
   [RECONCILE_SKILL_BLIND_TESTS_TASK]: reconcileSkillBlindTests,
   [SWEEP_SKILL_BLIND_TESTS_TASK]: sweepSkillBlindTests,
   [RECONCILE_DOCUMENT_REVIEW_RUNS_TASK]: reconcileDocumentReviewRuns,

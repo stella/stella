@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
 import * as v from "valibot";
 
@@ -66,10 +66,7 @@ import {
   playbookRunUse,
 } from "@/api/lib/document-review/open-playbook-run";
 import { playbookRunFailureDetails } from "@/api/lib/document-review/playbook-run-refusal";
-import {
-  PLAYBOOK_RUN_START_OUTCOME,
-  playbookRunStartOutcome,
-} from "@/api/lib/document-review/playbook-run-start";
+import { playbookRunStartError } from "@/api/lib/document-review/playbook-run-start";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { withoutLibraryEditor } from "@/api/lib/library/last-editor";
@@ -86,6 +83,7 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import { startWorkflow } from "@/api/lib/workflow-queue";
+import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import {
   positionSourceEntityIds,
   positionSources,
@@ -300,7 +298,9 @@ const readClauseDetail = async ({
       return { ok: false, refusal: unrecognizedClauseBody() };
     }
     variants.push({
-      ...rawVariant,
+      id: rawVariant.id,
+      label: rawVariant.label,
+      sortOrder: rawVariant.sortOrder,
       body: rawVariant.body,
       createdAt: rawVariant.createdAt.toISOString(),
     });
@@ -447,7 +447,12 @@ const handleListClausesTool: TypedMcpToolHandler<
     );
   }
   let clauses: ListedClause[] = listed.value.items.map((item) => {
-    const { createdAt, updatedAt, ...clause } = withoutLibraryEditor(item);
+    const {
+      createdAt,
+      updatedAt,
+      preview: _preview,
+      ...clause
+    } = withoutLibraryEditor(item);
     return {
       ...clause,
       createdAt: createdAt.toISOString(),
@@ -460,7 +465,15 @@ const handleListClausesTool: TypedMcpToolHandler<
     if (found === undefined) {
       return notFoundResult("Clause not found");
     }
-    clauses = [{ ...found[0], ...full.value }];
+    // The full body and its token must come from the same read. A listing
+    // requested afterwards can already describe a more recent edit.
+    clauses = [
+      {
+        ...found[0],
+        ...full.value,
+        updatedAt: full.value.detail?.updatedAt ?? found[0].updatedAt,
+      },
+    ];
   }
 
   // Sequential await, not Promise.all: a single safeDb client cannot multiplex
@@ -649,6 +662,14 @@ const saveClauseArgsSchema = nullAsAbsent(
         ),
       ),
       body: v.optional(clauseBodyArgSchema),
+      expected_updated_at: v.optional(
+        v.pipe(
+          v.string(),
+          v.description(
+            "On update copy updatedAt from list_clauses with full detail",
+          ),
+        ),
+      ),
       expected_body: v.optional(
         v.pipe(
           nonEmptyArraySchema(
@@ -662,9 +683,7 @@ const saveClauseArgsSchema = nullAsAbsent(
               v.unknown(),
             ),
           ),
-          v.description(
-            "Body from your last read; update only if the current body still matches. On conflict, read the clause again before saving.",
-          ),
+          v.description("Require this exact body. Reread on conflict."),
         ),
       ),
       category_id: v.optional(
@@ -730,6 +749,15 @@ const saveClauseArgsSchema = nullAsAbsent(
         "body is required to create a clause",
       ),
       ["body"],
+    ),
+    v.forward(
+      v.partialCheck(
+        [["clause_id"], ["expected_updated_at"]],
+        ({ clause_id, expected_updated_at }) =>
+          clause_id === undefined || expected_updated_at !== undefined,
+        "expected_updated_at is required to update a clause",
+      ),
+      ["expected_updated_at"],
     ),
     // A version snapshot only makes sense for an existing clause.
     v.forward(
@@ -878,6 +906,9 @@ const handleSaveClauseTool: TypedMcpToolHandler<
       editorId: context.userId,
       recordAuditEvent: context.recordAuditEvent,
       body: {
+        expectedUpdatedAt:
+          input.expected_updated_at ??
+          panic("A library update requires its version"),
         ...(input.title === undefined ? {} : { title: input.title }),
         ...(clauseBody === undefined ? {} : { body: clauseBody }),
         ...(input.expected_body === undefined
@@ -1715,9 +1746,9 @@ const handleSavePlaybookTool: TypedMcpToolHandler<
         ...(description === null ? {} : { description }),
         ...(scope === null ? {} : { scope }),
         positions: { version: 3, items: merged.items },
-        ...(input.expected_updated_at === undefined
-          ? {}
-          : { expectedUpdatedAt: input.expected_updated_at }),
+        expectedUpdatedAt:
+          input.expected_updated_at ??
+          panic("A library update requires its version"),
       },
     }),
   );
@@ -1788,6 +1819,26 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
     parsed.output.playbook_id,
   );
   const recordAuditEvent = bindWorkspaceRecorder(context, workspaceId);
+
+  // The columns are filled by an extraction, so the right to start one comes
+  // before the first column.
+  const authorized = await (
+    context.testDependencies?.authorizeExtractionStart ??
+    authorizeExtractionStart
+  )({
+    db: context.scopedDb,
+    getOrgAISettings: async () => await loadOrgSettings(context),
+    organizationId,
+    serviceTier: "standard",
+    userId: context.userId,
+    workspaceId,
+  });
+  if (Result.isError(authorized)) {
+    return internalFailureResult(
+      authorized.error.answer,
+      "mcp.handleRunPlaybookTool.start_not_allowed",
+    );
+  }
 
   // Mirror the HTTP run handler by calling exactly what it calls: pin the
   // playbook's approved snapshot, materialize its columns, and open one
@@ -1865,12 +1916,11 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
   const started = await Result.tryPromise({
     try: async () =>
       await (context.testDependencies?.startWorkflow ?? startWorkflow)({
-        workspaceId,
-        organizationId,
-        userId: context.userId,
+        authority: authorized.value,
         scopedDb: context.scopedDb,
         propertyIds: outcome.materializedPropertyIds,
         extractionRunStore: requestExtractionRunStore,
+        recordAuditEvent,
       }),
     catch: (cause) => cause,
   });
@@ -1886,11 +1936,14 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
   // The queue reports an enqueue failure in band (having already captured the
   // cause), so a success envelope here would promise an agent a review nothing
   // drives.
-  if (
-    playbookRunStartOutcome(started.value.status) ===
-    PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED
-  ) {
-    return workflowStartFailureResult();
+  const startError = playbookRunStartError(started.value.status);
+  if (startError !== null) {
+    return startError.status === 409
+      ? internalFailureResult(
+          startError,
+          "mcp.handleRunPlaybookTool.start_refused",
+        )
+      : workflowStartFailureResult();
   }
 
   // Counted once the review is started, as the HTTP route counts it.
@@ -1939,12 +1992,7 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Create or update a library clause. Omit clause_id to create (title and " +
-      "body required); include it to update. body contains ordered paragraphs. " +
-      "Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) " +
-      "in the template body. Clear category_id, language, description, usage_notes " +
-      "or metadata with null. Set snapshot_version true to append a body version " +
-      "on update. Returns the clause id.",
+      "Create with title and ordered body paragraphs. Update with clause_id and expected_updated_at. Balance {% ... %} tags. Reserve num(), ref(), clause() and ai(adapt=true) for templates. Null clears optional metadata. snapshot_version appends a version.",
     inputSchema: saveClauseArgsSchema,
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],

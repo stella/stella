@@ -70,6 +70,9 @@ export const executeIngestionCycle = async ({
     ...(result.escalatedListingStopKind === undefined
       ? {}
       : { escalatedListingStopKind: result.escalatedListingStopKind }),
+    ...(result.restartedWalk === undefined
+      ? {}
+      : { restartedWalk: result.restartedWalk }),
     cursorAdvanced: progressCursor !== cursorBefore,
   };
   switch (result.outcome) {

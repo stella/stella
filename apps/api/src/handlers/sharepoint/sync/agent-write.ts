@@ -30,10 +30,12 @@ import { readDocumentLink } from "@/api/handlers/sharepoint/file-links";
 import {
   DRIVE_ITEM_READ,
   getSharepointDriveItemIfChanged,
+  type GraphAccess,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import {
+  ACCESS_REFUSED,
   type SharepointWriteRefusal,
   UPLOAD_FAILURE,
   uploadDriveItemContent,
@@ -78,10 +80,10 @@ import {
 } from "@/api/lib/entity-versions/linked-write";
 import { hasOpenDocxEditSession } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { readFolioCollabRoomsOnReplace } from "@/api/lib/folio-collab-rooms";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import type { AccessToken } from "@/api/lib/secret-brands";
 
 const refuse = (code: AgentWriteRefusalCode): LinkedWriteRefusedError => {
   const { message, hint } = AGENT_WRITE_REFUSALS[code];
@@ -98,6 +100,8 @@ const DOCUMENT_REFUSALS = {
   "edit-session-open":
     "The document is open for editing. Nothing was written; close it before automatic edits.",
   "entity-read-only": "The document is read-only. Nothing was written.",
+  "unsaved-shared-edit":
+    "The shared edit of the document has unsaved changes. Nothing was written; save it as a version before automatic edits.",
   "workspace-not-active":
     "The matter does not accept changes. Nothing was written.",
 } as const satisfies Record<
@@ -330,7 +334,7 @@ const linkStatusRefusal = (
 };
 
 type PullNowOptions = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   writer: AgentWriter;
   entityId: SafeId<"entity">;
   now: Date;
@@ -348,7 +352,7 @@ const agentEditPullFailed = failureSink({
 });
 
 const pullNow = async ({
-  accessToken,
+  graphAccess,
   writer,
   entityId,
   now,
@@ -371,7 +375,7 @@ const pullNow = async ({
     return;
   }
   const pulled = await pullLink({
-    accessToken,
+    graphAccess,
     link: link.value,
     writer,
     // The refused edit wrote no version, so nothing waits under the file:
@@ -523,9 +527,31 @@ export const clearLinkedAgentWrite = async ({
   if (bytes.byteLength > FILE_SIZE_LIMIT_BYTES.document) {
     return Result.err(refuseDocument("document-too-large"));
   }
+  const rooms = await readFolioCollabRoomsOnReplace({
+    safeDb: writer.safeDb,
+    organizationId: writer.organizationId,
+    workspaceId,
+    entityId,
+    currentVersionId: expectedCurrentVersionId,
+    signal: writer.signal,
+  });
+  if (Result.isError(rooms)) {
+    return Result.err(rooms.error);
+  }
+  switch (rooms.value.type) {
+    case "editing":
+      return Result.err(refuseDocument("edit-session-open"));
+    case "unsaved":
+      return Result.err(refuseDocument("unsaved-shared-edit"));
+    case "replaceable":
+      break;
+    default:
+      rooms.value satisfies never;
+      return panic("Unhandled shared edit state");
+  }
 
   // Set when the edit may be in SharePoint. The call still fails with the
-  // refusal itself, so a revoked grant marks the connection for reconnect.
+  // refusal itself.
   const upload: { unconfirmed: SharepointWriteRefusal | null } = {
     unconfirmed: null,
   };
@@ -537,7 +563,7 @@ export const clearLinkedAgentWrite = async ({
     recordAuditEvent: writer.recordAuditEvent,
     signal: writer.signal,
     call: async (
-      accessToken,
+      graphAccess,
     ): Promise<Result<Grant, SharepointGraphError | SafeDbError>> => {
       const claimed = await claimLink(writer, link);
       if (Result.isError(claimed)) {
@@ -547,11 +573,14 @@ export const clearLinkedAgentWrite = async ({
         return Result.err(linkChangedError());
       }
       const written = await uploadDriveItemContent({
-        accessToken,
+        graphAccess,
         driveId: link.driveId,
         itemId: link.itemId,
         bytes,
         ifMatch: link.remoteEtag,
+        // The version is stored only after the upload: a caller that leaves
+        // must not cut the two apart.
+        signal: null,
       });
       if (Result.isError(written)) {
         const failure = written.error;
@@ -563,7 +592,7 @@ export const clearLinkedAgentWrite = async ({
         switch (refusal.kind) {
           case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
             if (failure.type === UPLOAD_FAILURE.refused) {
-              await pullNow({ accessToken, writer, entityId, now });
+              await pullNow({ graphAccess, writer, entityId, now });
             }
             break;
           case SHAREPOINT_WRITE_REFUSAL.upstream:
@@ -571,15 +600,13 @@ export const clearLinkedAgentWrite = async ({
           case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
           case SHAREPOINT_WRITE_REFUSAL.accessDenied:
           case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
-          case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+          case ACCESS_REFUSED:
           case SHAREPOINT_WRITE_REFUSAL.throttled:
             break;
           default:
             refusal satisfies never;
             return panic("Unhandled SharePoint write refusal");
         }
-        // A refusal fails the call, so a revoked grant marks the connection
-        // for reconnect.
         return Result.err(writeRefusalError(refusal));
       }
       return Result.ok({
@@ -657,10 +684,10 @@ export const refreshLinkedDocumentBeforeAgentEdit = async ({
     safeDb: writer.safeDb,
     recordAuditEvent: writer.recordAuditEvent,
     signal: writer.signal,
-    call: async (accessToken) => {
+    call: async (graphAccess) => {
       if (link.status === SHAREPOINT_FILE_LINK_STATUS.inSync) {
         const read = await getSharepointDriveItemIfChanged({
-          accessToken,
+          graphAccess,
           driveId: link.driveId,
           itemId: link.itemId,
           ifNoneMatch: link.remoteEtag,
@@ -672,7 +699,7 @@ export const refreshLinkedDocumentBeforeAgentEdit = async ({
           return Result.ok(AGENT_EDIT_REFRESH.current);
         }
       }
-      await pullNow({ accessToken, writer, entityId, now });
+      await pullNow({ graphAccess, writer, entityId, now });
       return Result.ok(AGENT_EDIT_REFRESH.refreshed);
     },
   });

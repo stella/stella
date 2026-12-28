@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
@@ -19,6 +19,7 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { decisionDateBandOrderBySql } from "@/api/lib/case-law/decision-date-order";
 import {
   isCaseLawPopulationBuilding,
   populationCountsFreshness,
@@ -26,6 +27,7 @@ import {
 } from "@/api/lib/case-law/population-count-freshness";
 import { caseLawPopulationRows } from "@/api/lib/case-law/population-counts";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
+import type { DecisionSourceRedistribution } from "@/api/lib/case-law/redistribution-sql";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -108,6 +110,18 @@ const caseLawFilterPopulationQuery = ({
   );
 };
 
+const redistributableCaseLawSourceIds = (tx: CaseLawPublicReadTransaction) =>
+  tx
+    .select({ id: caseLawSources.id })
+    .from(caseLawSources)
+    .where(redistributableCaseLawSource);
+
+/**
+ * The mark a listed decision carries. Written into the statement, never bound:
+ * a reused plan proves a listing index's predicate from constants alone.
+ */
+const LISTED_MARK = "allowed" satisfies DecisionSourceRedistribution;
+
 type CaseLawLanguageMembershipQueryOptions = {
   tx: CaseLawPublicReadTransaction;
   language: string;
@@ -115,15 +129,47 @@ type CaseLawLanguageMembershipQueryOptions = {
 };
 
 /**
- * The one membership no population bucket holds: a point probe of the
- * requested country's language index, never of another country.
+ * The one membership no population bucket holds: whether the requested
+ * country, never another one, lists a decision in the language.
+ *
+ * Reads one entry of the country's language ranges: the newest listed
+ * decision of the last language at or before the requested one, which is the
+ * requested one exactly when the country lists it. The order starts at the
+ * language, so only an index on country and language keeps it, and a language
+ * the country lacks costs the same entry as one it holds. Asked for an equal language
+ * instead, the planner expects a language common elsewhere to turn up soon,
+ * and may look for it through the whole country or source by source. The
+ * source policy is read once beside the ranges rather than joined to them,
+ * so it cannot start the read.
  */
 export const caseLawLanguageMembershipQuery = ({
   tx,
   language,
   country,
-}: CaseLawLanguageMembershipQueryOptions) =>
-  tx
+}: CaseLawLanguageMembershipQueryOptions) => {
+  const nearest = tx
+    .select({ language: publishedCaseLawDecisions.language })
+    .from(publishedCaseLawDecisions)
+    .where(
+      and(
+        eq(publishedCaseLawDecisions.country, country),
+        lte(publishedCaseLawDecisions.language, language),
+        // As in the listing: the mirror narrows the read to the listing
+        // index, and the source's own policy decides beside it.
+        sql`${publishedCaseLawDecisions.sourceRedistribution} = ${sql.raw(`'${LISTED_MARK}'`)}`,
+        sql`${publishedCaseLawDecisions.sourceId} = ANY(ARRAY(${redistributableCaseLawSourceIds(tx)}))`,
+      ),
+    )
+    .orderBy(() => [
+      desc(publishedCaseLawDecisions.language),
+      ...decisionDateBandOrderBySql("newest", {
+        decisionDate: publishedCaseLawDecisions.decisionDate,
+        id: publishedCaseLawDecisions.id,
+      }),
+    ])
+    .limit(1)
+    .as("nearest_language");
+  return tx
     .select({
       field: sql<MembershipField>`${"lang" satisfies MembershipField}::text`.as(
         "facet_key",
@@ -131,19 +177,9 @@ export const caseLawLanguageMembershipQuery = ({
       value: sql<string>`${language}::text`.as("value"),
       country: sql<string>`${country}::text`.as("country"),
     })
-    .from(publishedCaseLawDecisions)
-    .innerJoin(
-      caseLawSources,
-      eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
-    )
-    .where(
-      and(
-        eq(publishedCaseLawDecisions.country, country),
-        eq(publishedCaseLawDecisions.language, language),
-        redistributableCaseLawSource,
-      ),
-    )
-    .limit(1);
+    .from(nearest)
+    .where(eq(nearest.language, language));
+};
 
 type CaseLawFilterScope = ReturnType<typeof normalizeCaseLawCountryFilters>;
 

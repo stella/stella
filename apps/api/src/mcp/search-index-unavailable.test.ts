@@ -67,6 +67,7 @@ import {
   internalFailureResult,
   MCP_INTERNAL_ERROR_HINT,
   serializeToolResult,
+  wordToolResponse,
 } from "@/api/mcp/tool-utils";
 import {
   handleMcpToolCall,
@@ -233,10 +234,11 @@ const payloadOf = (result: { content: readonly unknown[] }): unknown => {
 };
 
 const serialized = (response: McpToolResponse) => {
-  if (isMcpEgressPlan(response)) {
+  const worded = wordToolResponse(response, {});
+  if (isMcpEgressPlan(worded)) {
     throw new Error("expected a CallToolResult, got an egress plan");
   }
-  return serializeToolResult(response);
+  return serializeToolResult(worded);
 };
 
 /**
@@ -999,15 +1001,11 @@ describe("public corpus statement budgets", () => {
   });
 
   test.each([
-    { spentMs: 0, budgetMs: 2000, waitMs: 1000 },
-    { spentMs: 400, budgetMs: 2000, waitMs: 600 },
-    { spentMs: 1200, budgetMs: 2000, waitMs: 0 },
-    // A longer budget waits up to half of what is left.
-    { spentMs: 400, budgetMs: 8000, waitMs: 3800 },
-    { spentMs: 4000, budgetMs: 8000, waitMs: 2000 },
-    { spentMs: 0, budgetMs: 20_000, waitMs: 10_000 },
+    { spentMs: 0, budgetMs: 2000, waitMs: 10_000 },
+    { spentMs: 1200, budgetMs: 2000, waitMs: 10_000 },
+    { spentMs: 2000, budgetMs: 2000, waitMs: 0 },
   ])(
-    "a wait comes out of the call's own budget: $spentMs of $budgetMs ms spent leaves $waitMs",
+    "a lookup has a separate wait until its work budget is spent ($spentMs ms)",
     async ({ spentMs, budgetMs, waitMs }) => {
       const now = spyOn(performance, "now").mockReturnValue(10_000);
       const clock = createManualTiming();
@@ -1068,7 +1066,7 @@ describe("public corpus statement budgets", () => {
     },
   );
 
-  test("a combined search waits for its caller slot up to half its time left, then answers busy", async () => {
+  test("a combined search waits for its caller slot inside the client timeout, then answers busy", async () => {
     const logs = installRecordingLogger();
     const now = spyOn(performance, "now").mockReturnValue(10_000);
     const clock = createManualTiming();
@@ -1092,7 +1090,7 @@ describe("public corpus statement budgets", () => {
       await clock.advance(0);
       let answered = false;
       const call = runWithinRequestLatencyBudget(
-        { label: "search", budgetMs: 30_000, startedAtMs: 10_000 },
+        { label: "search", budgetMs: 25_000, startedAtMs: 10_000 },
         async () =>
           await handleMcpToolCall({
             toolName: "search",
@@ -1117,7 +1115,7 @@ describe("public corpus statement budgets", () => {
         answered = true;
         return result;
       });
-      await clock.advance(15_000 - 1);
+      await clock.advance(10_000 - 1);
       expect(answered).toBe(false);
       await clock.advance(1);
       expect(answered).toBe(true);
@@ -1129,7 +1127,7 @@ describe("public corpus statement budgets", () => {
         logs.records
           .filter(({ message }) => message === "mcp.tool_call.completed")
           .map(({ attributes }) => attributes?.["slot_wait_ms"]),
-      ).toEqual([15_000]);
+      ).toEqual([10_000]);
     } finally {
       finish.resolve(undefined);
       await holder;

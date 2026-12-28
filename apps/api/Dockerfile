@@ -71,6 +71,7 @@ RUN bun apps/api/scripts/generate-mcp-app-contracts.ts && bun packages/mcp-apps/
 # embeds the MCP App bundles built above and validates the API environment
 # when it loads. The committed example environment supplies static
 # validation defaults; no runtime configuration enters the derived catalog.
+# hadolint ignore=SC2209
 RUN NODE_ENV=test bun --env-file=apps/api/.env.example apps/api/scripts/generate-capability-runtime.ts
 # Compile on the runner architecture. Both services use the image's pinned Bun runtime.
 # The API loads the separately bundled sanctions and recording workers from disk.
@@ -109,6 +110,11 @@ RUN bun build --compile --aot --no-compile-runtime \
 # - backfill-case-law-slugs.js: assigns public slugs to legacy case-law rows
 #   that predate slug-at-ingest.
 #     ["bun", "/app/backfill-case-law-slugs.js"]
+# - backfill-document-citations.js: looks up the citations of stored documents
+#   that still wait for them; reports without writing until `--write`. A run
+#   that was held or stopped goes on with `--after` and its last cursor.
+#     ["bun", "/app/backfill-document-citations.js", "--write"]
+#     ["bun", "/app/backfill-document-citations.js", "--write", "--after", "<entity-id>"]
 # - seed-usage-policies.js: deployment-owned usage policy configuration; run
 #   explicitly after migrations.
 #     ["bun", "/app/seed-usage-policies.js"]
@@ -250,6 +256,7 @@ RUN bun build \
     --entry-naming "[name].js" \
     --chunk-naming "chunk-[hash].js" \
     apps/api/src/scripts/backfill-case-law-slugs.ts \
+    apps/api/scripts/backfill-document-citations.ts \
     apps/api/scripts/seed-usage-policies.ts \
     apps/api/scripts/replay-provider-events.ts \
     apps/api/src/scripts/better-auth-migration-audit.ts \
@@ -340,6 +347,15 @@ RUN mkdir -p /app/bundles/runtime/workers && \
       --target bun \
       --outdir /app/bundles/runtime/workers \
       --public-path /app/runtime/workers/ \
+      --entry-naming chat-script-worker.js \
+      apps/api/src/handlers/chat/tools/execute/sandbox/script-worker.ts && \
+    bun build \
+      --define __STELLA_RELEASE__=true \
+      --minify \
+      --keep-names \
+      --target bun \
+      --outdir /app/bundles/runtime/workers \
+      --public-path /app/runtime/workers/ \
       --entry-naming sanctions-matcher-worker.js \
       apps/api/src/lib/lists/sanctions/sanctions-matcher-worker.ts && \
     bun build \
@@ -360,6 +376,15 @@ RUN mkdir -p /app/bundles/runtime/workers && \
       --public-path /app/runtime/workers/ \
       --entry-naming pdf-worker.js \
       apps/api/src/lib/files/pdf-worker.ts && \
+    bun build \
+      --define __STELLA_RELEASE__=true \
+      --minify \
+      --keep-names \
+      --target bun \
+      --outdir /app/bundles/runtime/workers \
+      --public-path /app/runtime/workers/ \
+      --entry-naming document-mask-worker.js \
+      apps/api/src/lib/files/document-mask-worker.ts && \
     bun build \
       --define __STELLA_RELEASE__=true \
       --minify \
@@ -425,6 +450,7 @@ RUN mkdir -p /app/bundles/runtime/workers && \
 # directory adds more than 200 MB of unreachable files. The materializer
 # imports the same lookup manifest as the runtime image-layout test, so the
 # worker and container cannot drift onto different package paths.
+# hadolint ignore=DL3003
 RUN cd apps/api && \
     bun src/scripts/materialize-runtime-worker-native-assets.ts \
       "$TARGETARCH" /app/runtime-onnx
@@ -439,6 +465,7 @@ RUN DATABASE_URL=postgres://smoke:smoke@localhost:5432/smoke \
 # replace this stage with the same files from a private registry copy
 # (scripts/ci-service-images.ts); every other build downloads them here.
 FROM builder AS ocr-models-fetch
+# hadolint ignore=DL3003
 RUN cd apps/api && bun src/scripts/fetch-ocr-models.ts /ocr-models
 
 FROM scratch AS ocr-models
@@ -452,6 +479,7 @@ ADD --checksum=sha256:55ac23cd434accd27cfbbb78e44f45a87eecf9ab10c6d737fa08b640c1
 RUN tar -xzf "/darkline-${TARGETARCH}.tar.gz" -C /usr/local/bin darkline && /usr/local/bin/darkline --version
 
 FROM base AS document-worker-build
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libseccomp-dev
 COPY apps/api/docker/document-worker.c /tmp/document-worker.c
 RUN gcc -O2 -Wall -Werror -o /document-worker /tmp/document-worker.c -Wl,-Bstatic -lseccomp -Wl,-Bdynamic
@@ -514,6 +542,7 @@ CMD ["bun", "--aot-program-file", "/app/server.aot"]
 # below re-selects the runner and forces this stage into the build by copying
 # its marker.
 FROM builder AS runtime-asset-fixtures
+# hadolint ignore=DL3003
 RUN cd apps/api && bun src/tests/fixtures/write-image-smoke-zfo.ts /tmp/image-smoke.zfo
 
 FROM runner AS runtime-asset-smoke

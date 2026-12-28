@@ -45,10 +45,8 @@ import { FileTreeNameCell } from "@/components/file-tree/file-tree";
 import { FileTreeRootDrop } from "@/components/file-tree/file-tree-root-drop";
 import { useFileTreeDrag } from "@/components/file-tree/use-file-tree-drag";
 import { useFileTreeSelection } from "@/components/file-tree/use-file-tree-selection";
-import { InlineEdit } from "@/components/inline-edit";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
 import { isPageEscape } from "@/components/page-escape";
-import { ActiveEditBadge } from "@/components/workspaces/active-edit-badge";
 import { resolveAncestorIds } from "@/components/workspaces/copy-to-matter-dialog.logic";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import {
@@ -59,12 +57,9 @@ import {
   getFirstFile,
   getInternalPropertyId,
 } from "@/components/workspaces/entity-utils";
-import { flashElement } from "@/components/workspaces/hooks/use-inspector-flash";
-import { RowActions } from "@/components/workspaces/row-actions";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { UTC_CALENDAR_DATE_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceEntity, WorkspaceView } from "@/lib/types";
@@ -81,7 +76,9 @@ import {
 } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
+import { ActiveEditBadge } from "@/routes/_protected.workspaces/$workspaceId/-components/active-edit-badge";
 import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu";
+import { EntryNameEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
 import { EntryName } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/entry-name";
 import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
@@ -119,11 +116,13 @@ import {
   flattenFilesystemRows,
   planFilesystemReveal,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-virtualization";
+import { flashElement } from "@/routes/_protected.workspaces/$workspaceId/-components/hooks/use-inspector-flash";
 import {
   AuthorCell,
   LastUpdatedCell,
   VersionCell,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/metadata-cells";
+import { RowActions } from "@/routes/_protected.workspaces/$workspaceId/-components/row-actions";
 import { UploadDocumentsFirstUseScreen } from "@/routes/_protected.workspaces/$workspaceId/-components/upload-documents-screen";
 import { VersionOrNewFileDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/version-or-new-file-dialog";
 import { useVersionOrNewFileDrop } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-version-or-new-file-drop";
@@ -164,7 +163,6 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   const queryClient = useQueryClient();
   const updateView = useUpdateView(workspaceId);
   const [editingEntityId, setEditingEntityId] = useState<string | null>(null);
-  const [breadcrumbEditValue, setBreadcrumbEditValue] = useState("");
   const setFilesystemSelectedIds = useWorkspaceStore(
     (s) => s.setFilesystemSelectedIds,
   );
@@ -560,14 +558,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
 
   const handleMoveEntitiesToRoot = useLatestCallback((entityIds: string[]) => {
     for (const entityId of entityIds) {
-      moveEntity.mutate(
-        { workspaceId, entityId, parentId: null },
-        {
-          onError: (error) => {
-            notifyUserError(error, t("errors.actionFailed"));
-          },
-        },
-      );
+      moveEntity.mutate({ workspaceId, entityId, parentId: null });
     }
   });
 
@@ -645,22 +636,16 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                           {(() => {
                             if (isEditingCrumb) {
                               return (
-                                <InlineEdit
-                                  inputAriaLabel={t("common.name")}
-                                  onCancel={() => setEditingEntityId(null)}
-                                  onChange={setBreadcrumbEditValue}
-                                  onCommit={() => {
-                                    const trimmed = breadcrumbEditValue.trim();
-                                    setEditingEntityId(null);
-                                    if (trimmed && trimmed !== crumb.name) {
-                                      renameEntity.mutate({
-                                        workspaceId,
-                                        entityId: crumb.id,
-                                        name: trimmed,
-                                      });
-                                    }
-                                  }}
-                                  value={breadcrumbEditValue}
+                                <EntryNameEditor
+                                  name={crumb.name}
+                                  onClose={() => setEditingEntityId(null)}
+                                  onRename={(typed) =>
+                                    renameEntity.mutate({
+                                      workspaceId,
+                                      entityId: crumb.id,
+                                      name: typed,
+                                    })
+                                  }
                                 />
                               );
                             }
@@ -675,7 +660,6 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                                   }}
                                   onDoubleClick={(e) => {
                                     e.stopPropagation();
-                                    setBreadcrumbEditValue(crumb.name);
                                     setEditingEntityId(crumb.id);
                                   }}
                                   size="inline"
@@ -1046,7 +1030,6 @@ export const FilesystemRow = ({
   const isContextOpen = menuState.type !== "closed";
   const contextAnchor =
     menuState.type === "context" ? menuState.anchor : undefined;
-  const [editValue, setEditValue] = useState("");
   const [optimisticRename, setOptimisticRename] = useState<{
     previousName: string;
     name: string;
@@ -1083,31 +1066,21 @@ export const FilesystemRow = ({
     if (optimisticRename !== null) {
       return;
     }
-    setEditValue(baseName);
     onStartEditing(node.entityId);
   };
 
-  const commitRename = () => {
-    onStartEditing(null);
-    const trimmed = editValue.trim();
-    const fullName = ext ? `${trimmed}${ext}` : trimmed;
-    if (trimmed && fullName !== name) {
-      const pendingRename = { previousName: name, name: fullName };
-      setOptimisticRename(pendingRename);
-      const clearPendingRename = () => {
-        setOptimisticRename((current) =>
-          current === pendingRename ? null : current,
-        );
-      };
-      onRename(node.entityId, fullName, {
-        onError: clearPendingRename,
-        onSuccess: clearPendingRename,
-      });
-    }
-  };
-
-  const cancelEditing = () => {
-    onStartEditing(null);
+  const commitRename = (typed: string) => {
+    const pendingRename = { previousName: name, name: `${typed}${ext}` };
+    setOptimisticRename(pendingRename);
+    const clearPendingRename = () => {
+      setOptimisticRename((current) =>
+        current === pendingRename ? null : current,
+      );
+    };
+    onRename(node.entityId, pendingRename.name, {
+      onError: clearPendingRename,
+      onSuccess: clearPendingRename,
+    });
   };
 
   const isBulkSelected = selectedIds.size > 1 && isSelected;
@@ -1176,14 +1149,7 @@ export const FilesystemRow = ({
         if (ancestorIds.has(entityId) || entityId === node.entityId) {
           continue;
         }
-        moveEntity.mutate(
-          { workspaceId, entityId, parentId: node.entityId },
-          {
-            onError: (error) => {
-              notifyUserError(error, t("errors.actionFailed"));
-            },
-          },
-        );
+        moveEntity.mutate({ workspaceId, entityId, parentId: node.entityId });
       }
     },
   });
@@ -1224,18 +1190,16 @@ export const FilesystemRow = ({
       isFolder={isFolder}
     >
       {isEditing ? (
-        <InlineEdit
-          inputAriaLabel={t("common.name")}
+        <EntryNameEditor
           className="max-w-full min-w-0"
-          onCancel={cancelEditing}
-          onChange={setEditValue}
-          onCommit={commitRename}
+          name={baseName}
+          onClose={() => onStartEditing(null)}
+          onRename={commitRename}
           suffix={
             ext ? (
               <span className="text-muted-foreground text-sm">{ext}</span>
             ) : undefined
           }
-          value={editValue}
         />
       ) : (
         <span className="flex min-w-0 items-center gap-1.5">

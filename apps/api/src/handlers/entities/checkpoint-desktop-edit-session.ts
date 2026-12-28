@@ -7,6 +7,7 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -39,16 +40,34 @@ import {
   matchCheckpointToken,
   nextDesktopEditSessionToken,
 } from "@/api/lib/desktop-edit-sessions";
+import {
+  DRAFT_SUGGESTIONS_MAX_LENGTH,
+  parseDraftSuggestions,
+  readDraftSuggestionsAnswer,
+  recordDraftSuggestions,
+} from "@/api/lib/docx/suggestion-draft";
+import type { DraftSuggestions } from "@/api/lib/docx/suggestion-draft";
+import {
+  endUnsavedCopy,
+  readOwnUnsavedCopy,
+} from "@/api/lib/entities/unsaved-document-copies";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import {
+  lockLegalHoldOrganization,
+  requireNoHold,
+} from "@/api/lib/workspaces/legal-holds/holds";
+
+import { heldUnsavedCopyFields } from "./unsaved-copies/schema";
 
 const CHECKPOINT_WRITE_FAILED = failureSink({
   event: "desktop_edit.checkpoint_write_failed",
@@ -65,6 +84,14 @@ export const checkpointDesktopEditSessionParamsSchema = v.object({
 export const checkpointDesktopEditSessionBodySchema = v.object({
   file: fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument }),
   sessionToken: v.pipe(v.string(), v.minLength(64), v.maxLength(64)),
+  // Every AI suggestion the file contains, as JSON. Checked apart from the
+  // file, so a list that cannot be read never costs the text.
+  suggestions: v.optional(
+    v.pipe(v.string(), v.maxLength(DRAFT_SUGGESTIONS_MAX_LENGTH)),
+  ),
+  // The kept text of this same editor that the file contains, and up to which
+  // state: storing the file ends that copy, and no other.
+  ...heldUnsavedCopyFields,
 });
 
 type CheckpointDesktopEditSessionHandlerProps = {
@@ -174,7 +201,7 @@ type ReadCheckpointOptions = Pick<
 
 /** Accept the session, then read, hash and inspect the bytes it sent. */
 const readCheckpoint = async ({
-  body: { file, sessionToken },
+  body: { file, sessionToken, suggestions },
   sessionId,
 }: ReadCheckpointOptions) => {
   const currentAuthority = await authorizeDesktopEditSession({
@@ -196,6 +223,7 @@ const readCheckpoint = async ({
           sessionId,
           sessionToken,
           contentSha256Hex: sha256Hex,
+          suggestions,
         })
       : currentAuthority;
   if (authorizedSession.status !== "authorized") {
@@ -240,6 +268,9 @@ type AcceptedCheckpoint = Exclude<
 > &
   Pick<CheckpointDesktopEditSessionHandlerProps, "sessionId"> & {
     sessionToken: string;
+    /** As sent: part of what makes a repeated request the same one. */
+    suggestions: string | undefined;
+    draftSuggestions: DraftSuggestions;
   };
 
 /** Lock the session and settle what the token still allows. */
@@ -251,6 +282,7 @@ const lockCheckpointSession = async (
     sessionId,
     sessionToken,
     sha256Hex,
+    suggestions,
   }: AcceptedCheckpoint,
 ) => {
   await lockWorkspaceLifecycle(tx, authorizedSession.value.workspaceId);
@@ -286,6 +318,7 @@ const lockCheckpointSession = async (
   const presented = matchCheckpointToken(existingSession, {
     sessionToken,
     contentSha256Hex: sha256Hex,
+    suggestions,
   });
   // Bytes that skipped inspection may only be answered, never stored.
   if (
@@ -392,13 +425,21 @@ const storeCheckpoint = async ({
   existingSession,
   recordAuditEvent,
 }: StoreCheckpointOptions) => {
-  const { buffer, inspected, authorizedSession, sessionToken, sha256Hex } =
-    checkpoint;
+  const {
+    buffer,
+    inspected,
+    authorizedSession,
+    sessionToken,
+    sha256Hex,
+    suggestions,
+    draftSuggestions,
+  } = checkpoint;
   const nextSessionToken = nextDesktopEditSessionToken({
     sessionId: existingSession.id,
     userId: existingSession.createdBy,
     sessionToken,
     contentSha256Hex: sha256Hex,
+    suggestions,
   });
   const nextSessionTokenHash = hashDesktopEditSessionToken(nextSessionToken);
 
@@ -422,6 +463,18 @@ const storeCheckpoint = async ({
         Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
       noop: true,
       rotatedSessionToken: nextSessionToken,
+      // The same bytes still contain what they did when a client that names
+      // nothing sends them again.
+      suggestions:
+        draftSuggestions.type === "absent"
+          ? draftSuggestions
+          : await recordDraftSuggestions({
+              tx,
+              session: existingSession,
+              draft: draftSuggestions,
+              now: new Date(),
+              recordAuditEvent,
+            }),
     };
   }
 
@@ -450,7 +503,7 @@ const storeCheckpoint = async ({
     .where(
       and(
         eq(desktopEditSessions.id, existingSession.id),
-        eq(desktopEditSessions.status, "open"),
+        lifecycleIs(desktopEditSessions.status, "open"),
         eq(
           desktopEditSessions.sessionTokenHash,
           existingSession.sessionTokenHash,
@@ -490,6 +543,14 @@ const storeCheckpoint = async ({
     });
   }
 
+  const recordedSuggestions = await recordDraftSuggestions({
+    tx,
+    session: existingSession,
+    draft: draftSuggestions,
+    now: checkpointedAt,
+    recordAuditEvent,
+  });
+
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
@@ -516,7 +577,67 @@ const storeCheckpoint = async ({
     checkpointedAt: checkpointedAt.toISOString(),
     noop: false,
     rotatedSessionToken: nextSessionToken,
+    suggestions: recordedSuggestions,
   };
+};
+
+const COPY_CLEANUP_FAILED = failureSink({
+  event: "desktop_edit.copy_cleanup_failed",
+  expected: [],
+});
+
+const settleCheckpointCopy = async (
+  { authorizedSession, sessionId }: AcceptedCheckpoint,
+  recordAuditEvent: AuditRecorder,
+  {
+    copyId,
+    ...state
+  }: {
+    copyId: SafeId<"unsavedDocumentCopy">;
+    revision: number;
+    propertyId: SafeId<"property">;
+    noop: boolean;
+  },
+) => {
+  const { entityId, organizationId, userId, workspaceId, scopedDb } =
+    authorizedSession.value;
+  const scope = {
+    copyId,
+    entityId,
+    organizationId,
+    userId: brandPersistedUserId(userId),
+    workspaceId,
+  };
+  const settled = await Result.tryPromise({
+    try: async () =>
+      await scopedDb(async (tx) => {
+        await lockLegalHoldOrganization({ tx, organizationId, mode: "share" });
+        const hold = await requireNoHold({
+          tx,
+          organizationId,
+          target: { type: "entity", entityId },
+        });
+        if (Result.isError(hold)) {
+          return;
+        }
+        const current = await readOwnUnsavedCopy(tx, scope);
+        if (current) {
+          await endUnsavedCopy(tx, {
+            ...scope,
+            recordAuditEvent,
+            current,
+            decision: { reason: "checkpointed", sessionId, ...state },
+          });
+        }
+      }),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(settled)) {
+    observeFailure(settled.error, {
+      sink: COPY_CLEANUP_FAILED,
+      ctx: { entityId },
+    });
+  }
 };
 
 export const checkpointDesktopEditSessionHandler = async ({
@@ -534,6 +655,8 @@ export const checkpointDesktopEditSessionHandler = async ({
     ...accepted,
     sessionId,
     sessionToken: body.sessionToken,
+    suggestions: body.suggestions,
+    draftSuggestions: parseDraftSuggestions(body.suggestions),
   };
   const recordAuditEvent = createAuditRecorder({
     organizationId: authorizedSession.value.organizationId,
@@ -543,30 +666,55 @@ export const checkpointDesktopEditSessionHandler = async ({
     server,
   });
 
+  let propertyId: SafeId<"property"> | undefined;
   const result = await authorizedSession.value.scopedDb(async (tx) => {
     const locked = await lockCheckpointSession(tx, checkpoint);
     if (isHttpStatusResponse(locked)) {
       return locked;
     }
     const { existingSession, presented } = locked;
-    if (presented.type === "replay") {
-      return {
-        checkpointedAt: (
-          existingSession.checkpointUpdatedAt ??
-          panic("A stored checkpoint has no time")
-        ).toISOString(),
-        noop: true,
-        rotatedSessionToken: presented.rotatedSessionToken,
-      };
-    }
-
-    return await storeCheckpoint({
-      tx,
-      checkpoint,
-      existingSession,
-      recordAuditEvent,
-    });
+    propertyId = existingSession.propertyId;
+    const stored =
+      presented.type === "replay"
+        ? {
+            checkpointedAt: (
+              existingSession.checkpointUpdatedAt ??
+              panic("A stored checkpoint has no time")
+            ).toISOString(),
+            noop: true,
+            rotatedSessionToken: presented.rotatedSessionToken,
+            suggestions: await readDraftSuggestionsAnswer(
+              tx,
+              existingSession,
+              checkpoint.draftSuggestions,
+            ),
+          }
+        : await storeCheckpoint({
+            tx,
+            checkpoint,
+            existingSession,
+            recordAuditEvent,
+          });
+    return stored;
   });
+
+  // Cleanup has a separate commit. Its failure leaves an extra copy and
+  // cannot roll back the metadata of an already written draft.
+  const { unsavedCopyId, unsavedCopyRevision } = body;
+  if (
+    "noop" in result &&
+    !result.noop &&
+    propertyId &&
+    unsavedCopyId &&
+    unsavedCopyRevision !== undefined
+  ) {
+    await settleCheckpointCopy(checkpoint, recordAuditEvent, {
+      copyId: unsavedCopyId,
+      revision: unsavedCopyRevision,
+      propertyId,
+      noop: result.noop,
+    });
+  }
 
   // Only broadcast when a real checkpoint was saved (not on noop/replay/error)
   if ("noop" in result && !result.noop) {

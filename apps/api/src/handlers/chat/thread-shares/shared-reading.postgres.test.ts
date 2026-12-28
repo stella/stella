@@ -407,7 +407,9 @@ const stepContent = async (fixture: Fixture, person: Person, thread: Thread) =>
     ),
   );
 
-const forkThread = createForkThread({ indexChatThread: async () => {} });
+const forkThread = createForkThread({
+  flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
+});
 
 const copyThread = async (
   fixture: Fixture,

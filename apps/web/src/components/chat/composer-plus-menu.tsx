@@ -15,6 +15,7 @@ import { COMPOSER_CONTROL_BUTTON_SIZE } from "@stll/ui/composer";
 import { useDebouncedValue, useExternalSyncEffect } from "@stll/ui/effects";
 import {
   AtSignIcon,
+  CommandIcon,
   CpuIcon,
   NewChatIcon,
   PaperclipIcon,
@@ -38,6 +39,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@stll/ui/menu";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { typedCharacter } from "@stll/ui/typed-character";
@@ -102,6 +104,7 @@ import {
 } from "@/components/chat/composer-submenu-search";
 import { slashItemChipAttrs } from "@/components/chat/prompt-slash-extension";
 import type { SlashItem } from "@/components/chat/prompt-slash-extension";
+import { slashItemIcon } from "@/components/chat/slash-item-icon";
 import { useMatterSkillPins } from "@/components/chat/use-matter-skill-pins";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useBrowserExtensionStoreUrl } from "@/features/chat/browser-control/use-browser-extension-store-url";
@@ -313,7 +316,7 @@ export const ComposerPlusMenu = ({
         <MenuPopup align="start" side="top">
           {onNewThread && (
             <>
-              <CapabilityAction action={{ capability: "ai" }} surface="menu">
+              <CapabilityAction action={{ capability: "chat" }} surface="menu">
                 {(capabilityProps) => (
                   <MenuItem onClick={onNewThread} {...capabilityProps}>
                     <NewChatIcon />
@@ -342,6 +345,7 @@ export const ComposerPlusMenu = ({
             <ComposerEditModeSubmenu
               onChange={editMode.onChange}
               optionId={editMode.optionId}
+              options={editMode.options}
             />
           )}
           {skills && (
@@ -493,7 +497,7 @@ const ComposerModelsSubmenu = ({
       <MenuSubTrigger
         {...guideAnchor(GUIDE_ANCHORS.chatMenuModels, guideAnchorsEnabled)}
         // Until the stored choice is known, nothing can be picked on it.
-        disabled={models.state === "loading"}
+        disabled={models.state.type !== "ready"}
       >
         <CpuIcon />
         {t("chat.composerMenu.models")}
@@ -553,9 +557,15 @@ const ComposerSkillItemBody = ({
   secondary: string;
 }) => (
   <>
-    <SkillIcon
-      className={cn("mt-0.5 self-start", blocked && "text-muted-foreground")}
-    />
+    {item.kind === "command" ? (
+      <CommandIcon aria-hidden="true" className="mt-0.5 self-start" />
+    ) : (
+      <SkillMark
+        className="mt-0.5 self-start"
+        icon={slashItemIcon(item)}
+        size={20}
+      />
+    )}
     <span className="min-w-0 flex-1">
       <TruncatedText
         className={cn("text-sm", blocked && "text-muted-foreground")}
@@ -1345,7 +1355,7 @@ const ComposerMentionItem = ({
   editor: Editor | null;
   option: ChatMentionOption;
 }) => (
-  <CapabilityAction action={{ capability: "ai" }} surface="menu">
+  <CapabilityAction action={{ capability: "chat" }} surface="menu">
     {(capabilityProps) => (
       <MenuItem
         onClick={() => {
@@ -1494,7 +1504,7 @@ const ComposerContextMatterSub = ({
         viewportClassName={COMPOSER_LIST_VIEWPORT_CLASS_NAME}
       >
         {matterMentionOption && (
-          <CapabilityAction action={{ capability: "ai" }} surface="menu">
+          <CapabilityAction action={{ capability: "chat" }} surface="menu">
             {(capabilityProps) => (
               <MenuItem
                 onClick={() => {

@@ -115,6 +115,9 @@ type InspectorTabHeaderProps = {
    * name needs the whole row to stay readable.
    */
   actions?: readonly HeaderAction[];
+  /** How the saving of what the tab shows stands, before the actions. It
+   *  stays while the name is edited: a failed save must not hide. */
+  status?: ReactNode;
   onClose: () => void;
 };
 
@@ -125,6 +128,7 @@ export const InspectorTabHeader = ({
   rename,
   matter,
   actions = NO_HEADER_ACTIONS,
+  status,
   onClose,
 }: InspectorTabHeaderProps) => {
   const tCommon = useTranslations("common");
@@ -184,8 +188,10 @@ export const InspectorTabHeader = ({
                   </span>
                   {/* On one line the matter keeps its own width (up to half
                       the row) and the name gives way, so a long file name
-                      never squeezes the matter down to its first letter. */}
-                  <span className="flex max-w-full min-w-0 md:max-w-1/2 md:shrink-0">
+                      never squeezes the matter down to its first letter.
+                      Under the name, its text starts where the name does: the
+                      press area's padding hangs outside. */}
+                  <span className="-ms-1.5 flex max-w-full min-w-0 md:ms-0 md:max-w-1/2 md:shrink-0">
                     {matter}
                   </span>
                 </>
@@ -195,22 +201,25 @@ export const InspectorTabHeader = ({
         </>
       }
       trailing={
-        renaming ? null : (
-          <>
-            {visibleActions.map((action) => (
-              <Fragment key={action.id}>{action.render()}</Fragment>
-            ))}
-            <Button
-              aria-label={tCommon("close")}
-              onClick={onClose}
-              size="icon-xs"
-              title={tCommon("close")}
-              variant="ghost"
-            >
-              <XIcon className="size-3.5" />
-            </Button>
-          </>
-        )
+        <>
+          {status}
+          {renaming ? null : (
+            <>
+              {visibleActions.map((action) => (
+                <Fragment key={action.id}>{action.render()}</Fragment>
+              ))}
+              <Button
+                aria-label={tCommon("close")}
+                onClick={onClose}
+                size="icon-xs"
+                title={tCommon("close")}
+                variant="ghost"
+              >
+                <XIcon className="size-3.5" />
+              </Button>
+            </>
+          )}
+        </>
       }
     />
   );

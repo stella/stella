@@ -12,6 +12,10 @@ import {
   test,
 } from "bun:test";
 
+import {
+  RESOURCE_TYPE,
+  resourceSetUpdatedRealtimeEvent,
+} from "@stll/api-contract";
 import { LEGAL_LIST_SOURCE_QUOTE_MAX_LENGTH } from "@stll/api-contract/limits";
 import type { OrganizationRoleName } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -46,6 +50,10 @@ const { workspaceFilesOptions } =
   await import("@/lib/workspaces/queries/entities");
 const { legalListKeys, legalListSourcesOptions } =
   await import("@/lib/workspaces/queries/legal-lists");
+const { getWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-realtime");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
 const { ListSourceAction } = await import("./list-source-action");
 const { ListItemSources } =
   await import("@/components/workspaces/list-item-sources");
@@ -469,6 +477,31 @@ test("zero sources show an explicit empty message after a successful query", asy
   ).toBe("success");
   expect(mounted.view.getByText(english.common.empty)).toBeTruthy();
   expect(mounted.view.queryByRole("article")).toBeNull();
+});
+test("an open sources list drops a document deleted elsewhere in the matter", async () => {
+  answer();
+  const mounted = await mountAction({ showSources: true });
+  await openForm(mounted);
+  await pickDocument(mounted, "Signed", "Signed agreement");
+  await save(mounted);
+  expect(await mounted.view.findByRole("article")).toBeTruthy();
+
+  // Deleting the document removes the sources that point at it.
+  answer();
+  await act(async () => {
+    for (const resource of [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER_FILE]) {
+      applyWorkspaceRealtimeQueryActions(
+        mounted.client,
+        getWorkspaceRealtimeQueryActions(
+          resourceSetUpdatedRealtimeEvent(resource),
+          { workspaceId, queryClient: mounted.client },
+        ),
+      );
+    }
+  });
+  await waitFor(() =>
+    expect(mounted.view.queryByRole("article") === null).toBe(true),
+  );
 });
 test("zero matter files keep the document picker and no-results message visible", async () => {
   answer();

@@ -17,7 +17,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useDebouncedCallback } from "@stll/ui/effects";
-import { Columns3Icon, SearchIcon, XIcon } from "@stll/ui/icons";
+import { Columns3Icon, FindInTableIcon, XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -55,6 +55,8 @@ type TableFindBarProps = {
   /** The picker's rows, in grid order: what a find can reach and what it cannot. */
   columns: readonly TableFindColumnRow[];
   find: TableFindPersistence;
+  /** The trigger's glyph; left out, the find-in-table one. */
+  glyph?: ReactNode;
   /** The pane, toolbar and grid: what a key press inside belongs to. */
   paneRef: RefObject<HTMLElement | null>;
   /** The picker's selection, with columns that left the grid dropped. */
@@ -65,6 +67,7 @@ export const TableFindBar = ({
   appliedTerm,
   columns,
   find,
+  glyph,
   paneRef,
   selection,
 }: TableFindBarProps) => {
@@ -175,7 +178,7 @@ export const TableFindBar = ({
             />
           }
         >
-          <SearchIcon className="size-3.5" />
+          {glyph ?? <FindInTableIcon className="size-3.5" />}
           {appliedTerm !== null && (
             <FindChipLabel
               columns={columns}

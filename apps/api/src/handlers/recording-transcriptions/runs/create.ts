@@ -132,6 +132,8 @@ const createRecordingTranscriptionRun = createSafeHandler(
       );
     }
     afterCommit(() => {
+      // loss-ok: every five minutes the transcription worker queues each run
+      // still marked as queued
       detached(
         async () =>
           await handoffCommittedRecordingTranscriptionRun({

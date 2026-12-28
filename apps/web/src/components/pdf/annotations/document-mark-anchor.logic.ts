@@ -1,16 +1,16 @@
 /**
  * Between a selection in the PDF viewer and a mark's anchor.
  *
- * An anchor is a page and UTF-16 offsets into that page's text as LibPDF
- * extracts it; where an anchor is drawn is `placeMark` in
+ * An anchor is a page and UTF-16 offsets into that page's extracted text;
+ * where an anchor is drawn is `placeMark` in
  * `@stll/api-contract/pdf-mark-placement`, shared with the API that writes
  * marks into a downloaded copy.
  *
- * A selection in Darkline’s text layer becomes an anchor by finding the
- * selected words in LibPDF's page text: the two extractors agree on the
- * characters but not always on the whitespace between them, so the words are
- * matched with whitespace ignored, nearest the place on the page where the
- * selection began.
+ * A selection in the viewer's text layer becomes an anchor by finding the
+ * selected words in the page's text: the two agree on the characters but not
+ * always on the whitespace between them, so the words are matched with
+ * whitespace ignored, nearest the place on the page where the selection
+ * began.
  */
 
 import { READER_ANNOTATION_QUOTE_MAX_LENGTH } from "@stll/api-contract/legal-reader-annotations";
@@ -141,8 +141,8 @@ export const MARK_STYLE_VARIANT = {
 
 export const MARK_COLOR_TONE = {
   yellow: "option-yellow",
-  green: "option-green",
+  green: "option-teal",
   sky: "option-sky",
   violet: "option-violet",
-  red: "option-red",
+  red: "option-fuchsia",
 } as const satisfies Record<ReaderAnnotationColor, TextMarkTone>;

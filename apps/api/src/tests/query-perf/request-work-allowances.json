@@ -1,21 +1,5 @@
 [
   {
-    "id": "mcp:search_case_law language elsewhere",
-    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts.",
-    "ceiling": {
-      "pagesAtN": 3027,
-      "pagesAt2N": 1931
-    }
-  },
-  {
-    "id": "mcp:search_case_law language absent",
-    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts.",
-    "ceiling": {
-      "pagesAtN": 2,
-      "pagesAt2N": 1931
-    }
-  },
-  {
     "id": "GET /v1/case/decisions decisionType elsewhere",
     "reason": "A decision type the band's next rows rarely hold, or not at all, is read by the capped walk plus per-key ranges: the listing walk up to its cap of four pages' worth of rows, then one ordered range of the type index per key the type admits. It grows by index depth and by rows per page within the cap: the ranges make the same index descents at N and 2N, each one index level deeper, and the capped walk reads a fixed number of rows. The ceiling holds it at its measured pages.",
     "ceiling": {
@@ -29,38 +13,6 @@
     "ceiling": {
       "pagesAtN": 78,
       "pagesAt2N": 102
-    }
-  },
-  {
-    "id": "GET /v1/case/decisions language elsewhere",
-    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts.",
-    "ceiling": {
-      "pagesAtN": 3027,
-      "pagesAt2N": 1931
-    }
-  },
-  {
-    "id": "GET /v1/case/decisions language absent",
-    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts.",
-    "ceiling": {
-      "pagesAtN": 2,
-      "pagesAt2N": 1931
-    }
-  },
-  {
-    "id": "POST /v1/case/decisions/search language elsewhere",
-    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts.",
-    "ceiling": {
-      "pagesAtN": 3027,
-      "pagesAt2N": 1931
-    }
-  },
-  {
-    "id": "POST /v1/case/decisions/search language absent",
-    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts.",
-    "ceiling": {
-      "pagesAtN": 2,
-      "pagesAt2N": 1931
     }
   },
   {

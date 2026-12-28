@@ -15,6 +15,8 @@ import {
   decodeCompactUuid,
   decodeUuidSuffix,
   encodeCompactUuid,
+  isUuid,
+  uuidV8FromSha256Hex,
 } from "./index";
 
 setDefaultTimeout(propertyTestTimeout(20_000));
@@ -148,4 +150,22 @@ describe("compact uuid properties", () => {
       { numRuns: 500 },
     );
   });
+});
+
+test("every digest gives a version 8 uuid that keeps its other digits", () => {
+  assertProperty(
+    "every digest gives a version 8 uuid that keeps its other digits",
+    fc.property(fc.uint8Array({ minLength: 32, maxLength: 32 }), (bytes) => {
+      const digest = Array.from(bytes, hex).join("");
+      const uuid = uuidV8FromSha256Hex(digest);
+      expect(isUuid(uuid)).toBe(true);
+      const digits = uuid.replaceAll("-", "");
+      expect(digits.charAt(12)).toBe("8");
+      expect("89ab").toContain(digits.charAt(16));
+      const kept = (value: string) =>
+        value.slice(0, 12) + value.slice(13, 16) + value.slice(17, 32);
+      expect(kept(digits)).toBe(kept(digest));
+    }),
+    { numRuns: 300 },
+  );
 });

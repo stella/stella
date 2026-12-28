@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
+
+import {
+  LINK_DELIVERY,
+  storageLinkSchema,
+} from "@stll/api-contract/storage-link";
+import type { LinkDelivery } from "@stll/api-contract/storage-link";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -57,6 +64,7 @@ describe("OCR text export", () => {
           : await run(transactionDouble({}));
       };
       const response = await readOcrExport({
+        delivery: LINK_DELIVERY.redirect,
         source: { kind: "request", sessionId: "fixture-session" },
         readSessionAuthority: async () => null,
         fieldId,
@@ -80,6 +88,7 @@ describe("OCR text export", () => {
     const scopedDb = scopedDbDouble(async () => null);
 
     const response = await readOcrExport({
+      delivery: LINK_DELIVERY.redirect,
       source: { kind: "request", sessionId: "fixture-session" },
       readSessionAuthority: async () => null,
       fieldId,
@@ -154,17 +163,20 @@ describe("OCR text export matter access", () => {
   const read = async ({
     memberId,
     workspaceIds,
+    delivery = LINK_DELIVERY.redirect,
     format = "text",
     scopedDb = memberScopedDb({ memberId, workspaceIds }),
     recordAuditEvent = async () => undefined,
   }: {
     memberId: typeof ids.userA1;
     workspaceIds: (typeof ids.wsA1)[];
+    delivery?: LinkDelivery;
     format?: "searchable-pdf" | "text";
     scopedDb?: ScopedDb;
     recordAuditEvent?: AuditRecorder;
   }) =>
     await readOcrExport({
+      delivery,
       source: { kind: "request", sessionId: "fixture-session" },
       readSessionAuthority: async () => null,
       fieldId: ids.fileFieldA1,
@@ -211,6 +223,20 @@ describe("OCR text export matter access", () => {
       const expiresIn = Number(location.searchParams.get("X-Amz-Expires"));
       expect(expiresIn).toBeGreaterThan(0);
       expect(expiresIn).toBeLessThanOrEqual(60);
+    });
+  });
+
+  test("a searchable PDF is answered as its link to a client that asks for it", async () => {
+    await withStoredSearchablePdf(async () => {
+      const response = await read({
+        delivery: LINK_DELIVERY.link,
+        format: "searchable-pdf",
+        memberId: ids.userA1,
+        workspaceIds: [ids.wsA1],
+      });
+      const { url } = v.parse(storageLinkSchema, response);
+      const file = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      expect(await file.text()).toBe("%PDF-1.7");
     });
   });
 

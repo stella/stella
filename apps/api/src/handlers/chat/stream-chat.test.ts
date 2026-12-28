@@ -51,6 +51,7 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import {
   VISUAL_PREVIEW_TOOL_NAME,
   type VisualPreviewOutput,
@@ -151,7 +152,7 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { richChatParts } from "./__fixtures__/rich-chat-parts";
 import { buildGlobalPromptParts } from "./chat-prompt";
-import type { GuardedChatSurfaces, StreamChatFinishEvent } from "./stream-chat";
+import type { GuardedChatSurfaces, StreamedTurnEnd } from "./stream-chat";
 import {
   chatMessageUsageFromTokenUsage,
   chatTurnRejectsStreamingTools,
@@ -160,7 +161,6 @@ import {
   hydrateMessages,
   prepareResumeForThirdParty,
   processServerChatStream,
-  pruneOrphanedToolParts,
   recordChatAttemptFinish,
   resolveAgentRunBoundaryError,
   shouldAttemptChatFallback,
@@ -224,31 +224,6 @@ const stripTimestamps = (chunks: readonly StreamChunk[]) =>
     const { timestamp, ...rest } = chunk;
     return rest;
   });
-
-describe("tool-call history pruning", () => {
-  test("drops partial calls while retaining resumable and terminal calls", () => {
-    const states = ["input-streaming", "input-complete", "error"] as const;
-    const message = {
-      id: "assistant-1",
-      parts: states.map((state) => ({
-        arguments: "{}",
-        id: `tool-${state}`,
-        name: "web_search",
-        state,
-        type: "tool-call" as const,
-      })),
-      role: "assistant" as const,
-    } satisfies ChatMessage;
-
-    const prunedMessage = pruneOrphanedToolParts([message]).at(0);
-
-    expect(
-      prunedMessage?.parts.flatMap((part) =>
-        part.type === "tool-call" ? [part.state] : [],
-      ),
-    ).toEqual(["input-complete", "error"]);
-  });
-});
 
 describe("streaming tool-use capability gate", () => {
   test("allows a tool-carrying turn on a model that streams tools", () => {
@@ -674,7 +649,10 @@ describe("snapshot tool-result reconciliation", () => {
           arguments: "{}",
           input: {},
           state: "approval-requested",
-          approval: { id: "approval_snapshot-call", needsApproval: true },
+          approval: {
+            id: engineApprovalId("snapshot-call"),
+            needsApproval: true,
+          },
         } as const satisfies ToolCallPart;
         const result = {
           type: "tool-result",
@@ -1711,7 +1689,10 @@ test("whitespace rejected as an empty completion remains in the raw live process
   }
   expect(
     live.getMessages().findLast(({ role }) => role === "assistant")?.parts,
-  ).toContainEqual({ type: "text", content: whitespace });
+  ).toContainEqual({
+    type: "text",
+    content: whitespace,
+  });
 });
 
 /**
@@ -2307,7 +2288,10 @@ describe("admission lost before continuation production retains the original che
             name: "web_search",
             arguments: "{}",
             state: "approval-requested",
-            approval: { id: "original_approval", needsApproval: true },
+            approval: {
+              id: engineApprovalId("original_call"),
+              needsApproval: true,
+            },
           },
         ],
       });
@@ -2800,7 +2784,7 @@ describe("native continuation persistence", () => {
       {
         approval: {
           approved: true,
-          id: `approval_${toolCallId}`,
+          id: engineApprovalId(toolCallId),
           needsApproval: true,
         },
         arguments: '{"name":"Repro","source":"@title Repro"}',
@@ -3075,7 +3059,11 @@ describe("approved client tool with an output schema", () => {
     CHAT_TOOL_POLICY_KIND.external,
   );
   const approvedCall = {
-    approval: { approved: true, id: `approval_${callId}`, needsApproval: true },
+    approval: {
+      approved: true,
+      id: engineApprovalId(callId),
+      needsApproval: true,
+    },
     arguments: browserArguments,
     id: callId,
     input: { action: "open", url: "https://example.com/" },
@@ -5467,7 +5455,7 @@ describe("chat stream client-disconnect persistence", () => {
           },
         },
       });
-      let finished: StreamChatFinishEvent | undefined;
+      let finished: StreamedTurnEnd | undefined;
       const source = async function* (): AsyncIterable<PublicStreamChunk> {
         yield* streamChunks([
           { type: EventType.RUN_STARTED, runId: "run-1", threadId: "thread-1" },
@@ -6000,6 +5988,8 @@ describe("native continuation third-party boundary", () => {
     };
 
     const prepared = await prepareResumeForThirdParty({
+      messages: [],
+      tools: {},
       boundary,
       resume: [
         {
@@ -6148,7 +6138,7 @@ describe("chat stream refs", () => {
           {
             approval: {
               approved: false,
-              id: "approval-1",
+              id: engineApprovalId("call-1"),
               needsApproval: true,
             },
             arguments: JSON.stringify({ name: `[NDA](${ref})` }),
@@ -6740,7 +6730,7 @@ describe("chat message hydration", () => {
       });
 
       const result = await hydrateMessages({
-        copiesFilesToComputer: false,
+        filesPlace: { type: "in_messages" },
         messages: [
           {
             id: "msg_1",
@@ -6795,7 +6785,17 @@ describe("chat message hydration", () => {
     });
 
     const result = await hydrateMessages({
-      copiesFilesToComputer: true,
+      filesPlace: {
+        type: "in_run_folder",
+        copied: [
+          {
+            path: `attachments/${userFileId}/draft.pdf`,
+            fileId: userFileId,
+            fileName: "draft.pdf",
+            s3Key: "user/file",
+          },
+        ],
+      },
       messages: [
         {
           id: "msg_1",

@@ -5,6 +5,7 @@
 // parser-output-unchanged: [pl-kis] canonical line text is unchanged because this reader constructs no numeric superscript inlines.
 // parser-output-unchanged: [pl-uokik] canonical line text is unchanged because this reader constructs no numeric superscript inlines.
 // parser-output-unchanged: read only under the opt-in common-court markup, which the SAOS and portal adapters pass with their version bumps.
+// parser-output-unchanged: passes on the statute text gap, an inline no decision parser writes; every other inline is read as before.
 /**
  * The text of a Polish common court's document, as its editor meant it.
  *
@@ -185,6 +186,11 @@ const softenLineWraps = (inlines: readonly Inline[]): Inline[] => {
         }
         case "page-anchor": {
           out.push(inline);
+          break;
+        }
+        case "gap": {
+          out.push(inline);
+          endsWithSpace = false;
           break;
         }
         case "bold":

@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { ENTITY_NAME_MAX_LENGTH } from "@stll/api-contract";
@@ -17,21 +19,29 @@ type TaskNameFieldProps = {
   /** A new task opens with its name ready to type. */
   autoEdit: boolean;
   name: string;
-  onRename: (name: string, showError: (message: string) => void) => void;
+  updatedAt: string;
+  onRename: (
+    name: string,
+    showError: (message: string) => boolean,
+    expectedUpdatedAt: string,
+  ) => void;
 };
 
 export const TaskNameField = ({
   autoEdit,
+  updatedAt,
   name,
   onRename,
 }: TaskNameFieldProps) => {
   const t = useTranslations();
+  const opened = useRef(updatedAt);
   const placeholder = useTaskDisplayName("").label;
   const format = useFormatter();
   const rename = useInlineRename({
     initial: name,
     validate: () => null,
-    onCommit: (nextName, { setError }) => onRename(nextName, setError),
+    onCommit: (nextName, { setError }) =>
+      onRename(nextName, setError, opened.current),
   });
   useMountEffect(() => {
     if (autoEdit) {
@@ -43,7 +53,10 @@ export const TaskNameField = ({
     return (
       <InspectorTitle
         isEmpty={name === ""}
-        onEdit={() => rename.startEditing()}
+        onEdit={() => {
+          opened.current = updatedAt;
+          rename.startEditing();
+        }}
       >
         <TaskName name={name} />
       </InspectorTitle>

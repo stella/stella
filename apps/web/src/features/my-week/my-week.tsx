@@ -1,21 +1,36 @@
 import { useId, useState } from "react";
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { panic, Result } from "better-result";
+import { isPanic, panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { TimeSubmitRefusal } from "@stll/api-contract/time-entries";
 import { Button } from "@stll/ui/button";
+import { FaceLabelPending } from "@stll/ui/control-face";
 import { Dialog, DialogPanel, DialogPopup, DialogTitle } from "@stll/ui/dialog";
+import { PlusIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
+import { plainDateEpoch } from "@/components/billing/format-plain-date";
 import {
   ManualTimeEntryForm,
   type ManualTimeEntryValues,
 } from "@/components/billing/manual-time-entry-form";
-import { emptyTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
+import {
+  changedTimeEntryValues,
+  emptyTimeEntryValues,
+} from "@/components/billing/manual-time-entry.logic";
+import {
+  ENDED_EDIT_KEYS,
+  type EndedEdit,
+  useReadAgain,
+} from "@/components/billing/use-read-again";
 import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import { weekOf } from "@/components/billing/work-week.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -25,7 +40,11 @@ import {
 } from "@/components/workspaces/matter-combobox";
 import { MoveEntryField } from "@/features/my-week/move-entry-field";
 import { type MyTimeEntry, MyWeekDay } from "@/features/my-week/my-week-day";
-import { MyWeekDaySkeleton } from "@/features/my-week/my-week-day.pending";
+import {
+  MY_WEEK_LONG_DAY,
+  MyWeekDayShell,
+  MyWeekEntriesSkeleton,
+} from "@/features/my-week/my-week-day.pending";
 import { MyWeekHeader } from "@/features/my-week/my-week-header";
 import {
   pendingCountByDay,
@@ -43,11 +62,16 @@ import {
 import { WeekStrip } from "@/features/my-week/week-strip";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { useFormatter } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
+import { isRecordChanged } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
+import { formatMinutes } from "@/lib/workspaces/format-duration";
 import { myTimeEntriesInfiniteOptions } from "@/lib/workspaces/queries/my-time-entries";
 import { myTimeSuggestionsOptions } from "@/lib/workspaces/queries/my-time-suggestions";
+import { timeEntryOptions } from "@/lib/workspaces/queries/time-entries";
 import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 
 type MyWeekProps = {
@@ -66,6 +90,14 @@ type WeekDialog =
   | {
       type: "edit";
       entry: MyTimeEntry;
+      /** What the person had changed when the entry was read again. */
+      kept?: Partial<ManualTimeEntryValues>;
+      /** What someone else has changed since the form first opened. */
+      stored?: Partial<ManualTimeEntryValues>;
+      /** Where someone else moved the entry while it was moved here. */
+      movedTo?: MatterOption | undefined;
+      /** Handed in or gone meanwhile: only what was typed is left. */
+      ended?: EndedEdit;
       /** Where a draft goes on save; null when the entry cannot move. */
       matter: MatterOption | null;
     }
@@ -110,6 +142,44 @@ const movableMatterOf = (entry: MyTimeEntry): MatterOption | null =>
       }
     : null;
 
+type EditDialog = Extract<WeekDialog, { type: "edit" }>;
+
+/** The edit of an entry as stored now, with what was typed over it. */
+const reopenedEdit = (
+  edit: EditDialog,
+  current: MyTimeEntry,
+  values: ManualTimeEntryValues,
+): EditDialog => {
+  const movedHere = edit.matter?.id !== edit.entry.workspaceId;
+  const movedThere = current.workspaceId !== edit.entry.workspaceId;
+  return {
+    type: "edit",
+    entry: current,
+    kept: changedTimeEntryValues(edit.entry, values),
+    stored: { ...edit.stored, ...changedTimeEntryValues(edit.entry, current) },
+    matter: movedHere ? edit.matter : movableMatterOf(current),
+    movedTo:
+      movedHere && movedThere
+        ? (movableMatterOf(current) ?? undefined)
+        : edit.movedTo,
+  };
+};
+
+/** What the form needs to know about an entry already recorded. */
+const editFormProps = (dialog: WeekDialog) =>
+  dialog.type === "edit"
+    ? {
+        recordedDay: dialog.entry,
+        editedValues: dialog.kept,
+        storedValues: dialog.stored,
+        activityCode: dialog.entry.activityCode,
+      }
+    : { recordedDay: null, activityCode: null };
+
+/** The matter whose rates price the entry once it is saved. */
+const targetMatterId = (dialog: WeekDialog, matterId: string) =>
+  dialog.type === "edit" ? (dialog.matter?.id ?? matterId) : matterId;
+
 const dialogMatterId = (dialog: WeekDialog) => {
   switch (dialog.type) {
     case "create":
@@ -134,9 +204,13 @@ const useWeekData = ({
 }: Omit<MyWeekProps, "onSelectDate" | "onToday">) => {
   const week = weekOf(date);
   const range = { startDate: week.start, endDate: week.end };
-  const entriesQuery = useInfiniteQuery(
-    myTimeEntriesInfiniteOptions(organizationId, userId, range),
+  const queryClient = useQueryClient();
+  const entriesOptions = myTimeEntriesInfiniteOptions(
+    organizationId,
+    userId,
+    range,
   );
+  const entriesQuery = useInfiniteQuery(entriesOptions);
   const entriesView = queryView(entriesQuery);
   const suggestionsQuery = useQuery(
     myTimeSuggestionsOptions(organizationId, userId, {
@@ -199,30 +273,44 @@ const useWeekData = ({
       suggestionRange === undefined
         ? undefined
         : pendingCountByDay(suggestionRange.days),
+    /** The entry as stored now, for a write refused because it changed. */
+    readEntry: async (seen: MyTimeEntry) => {
+      // The person's own week follows an entry into another matter.
+      const { pages: read } = await queryClient.infiniteQuery({
+        ...entriesOptions,
+        staleTime: 0,
+      });
+      const listed = read
+        .flatMap(({ items }) => items)
+        .find((entry) => entry.id === seen.id);
+      if (listed !== undefined || seen.workspaceId === null) {
+        return listed;
+      }
+      // It left the week shown here; its matter still knows it.
+      const entry = await queryClient.query({
+        ...timeEntryOptions(seen.workspaceId, seen.id),
+        staleTime: 0,
+      });
+      return entry === null
+        ? undefined
+        : {
+            ...seen,
+            activityCode: entry.activityCode,
+            billable: entry.billable,
+            dateWorked: entry.dateWorked,
+            durationMinutes: entry.durationMinutes,
+            narrative: entry.narrative,
+            narrativeLanguage: entry.narrativeLanguage,
+            status: entry.status,
+            timezoneId: entry.timezoneId,
+            updatedAt: entry.updatedAt,
+          };
+    },
     ready,
     suggestions,
     totals,
     week,
   };
-};
-
-type WeekSubmitDisabledReasonOptions = {
-  ready: boolean;
-  failed: boolean;
-  t: (key: "timesheets.week.noDraftEntries") => string;
-  tCommon: (key: "loadFailed" | "loading") => string;
-};
-
-const weekSubmitDisabledReason = ({
-  ready,
-  failed,
-  t,
-  tCommon,
-}: WeekSubmitDisabledReasonOptions) => {
-  if (ready) {
-    return t("timesheets.week.noDraftEntries");
-  }
-  return failed ? tCommon("loadFailed") : tCommon("loading");
 };
 
 const TeamTimeReportLink = () => {
@@ -250,10 +338,87 @@ const LogTimeButton = ({ refusal, onClick }: LogTimeButtonProps) => {
       onClick={onClick}
       size="sm"
     >
+      <PlusIcon />
       {tCommon("logTime")}
     </Button>
   );
 };
+
+type LoadMoreEntriesProps = {
+  entriesQuery: ReturnType<typeof useWeekData>["entriesQuery"];
+};
+
+const LoadMoreEntries = ({ entriesQuery }: LoadMoreEntriesProps) => {
+  const t = useTranslations();
+  const loadMore = async () => {
+    const page = await entriesQuery.fetchNextPage();
+    // Loaded entries stay; the failure is said, and the button stays to
+    // retry.
+    if (page.isFetchNextPageError) {
+      notifyUserError(page.error, t("errors.actionFailed"));
+    }
+  };
+  return (
+    <div className="flex justify-center pb-4">
+      <Button
+        disabled={entriesQuery.isFetchingNextPage}
+        disabledReason={t("common.loading")}
+        onClick={() => detached(loadMore(), "my-week.next-page")}
+        size="sm"
+        variant="outline"
+      >
+        {t("common.loadMore")}
+      </Button>
+    </div>
+  );
+};
+
+type NewEntryMatterProps = {
+  disabled: boolean;
+  matter: MatterOption | null;
+  onCancel: () => void;
+  onChange: (matter: MatterOption | null) => void;
+  organizationId: string;
+  userId: string;
+};
+
+/** Which matter new time goes to; the form below it waits for one. */
+const NewEntryMatter = ({
+  disabled,
+  matter,
+  onCancel,
+  onChange,
+  organizationId,
+  userId,
+}: NewEntryMatterProps) => {
+  const fieldId = useId();
+  const t = useTranslations("common");
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-1.5" disabled={disabled}>
+      <Label htmlFor={fieldId}>{t("matter")}</Label>
+      <MatterCombobox
+        activeOrganizationId={organizationId}
+        id={fieldId}
+        onChange={onChange}
+        userId={userId}
+        value={matter}
+      />
+      {matter === null && (
+        <Button className="w-full" onClick={onCancel} variant="ghost">
+          {t("cancel")}
+        </Button>
+      )}
+    </fieldset>
+  );
+};
+
+const DIALOG_TITLE_KEYS = {
+  create: "common.logTime",
+  // The popup keeps a title while it closes.
+  closed: "common.logTime",
+  edit: "billing.editEntry",
+  accept: "billing.suggestions.title",
+} as const satisfies Record<WeekDialog["type"], TranslationKey>;
 
 export const MyWeek = ({
   organizationId,
@@ -263,11 +428,8 @@ export const MyWeek = ({
   onSelectDate,
   onToday,
 }: MyWeekProps) => {
-  const matterFieldId = useId();
   const t = useTranslations();
-  const tCommon = useTranslations("common");
-  const tBilling = useTranslations("billing");
-  const tErrors = useTranslations("errors");
+  const format = useFormatter();
   const {
     canSubmitWeek,
     entries,
@@ -277,6 +439,7 @@ export const MyWeek = ({
     feedback,
     loggedMinutes,
     pendingByDay,
+    readEntry,
     ready,
     suggestions,
     totals,
@@ -290,7 +453,10 @@ export const MyWeek = ({
     recordedDay: null,
   }).refusalOf(date);
   const submitGuard = useSingleFlight();
+  const readAgain = useReadAgain();
   const [dialog, setDialog] = useState<WeekDialog>({ type: "closed" });
+  // Counts the entries read again under an open form, which starts afresh.
+  const [revision, setRevision] = useState(0);
   const actions = useMyWeekActions({
     organizationId,
     timezoneId,
@@ -300,18 +466,41 @@ export const MyWeek = ({
     ReadonlyMap<string, TimeSubmitRefusal>
   >(() => new Map());
 
+  /** First day of the week whose submission was started here. */
+  const [submittedWeek, setSubmittedWeek] = useState<string | null>(null);
+
   const matterId = dialogMatterId(dialog);
-  const submitDisabledReason = weekSubmitDisabledReason({
-    ready,
-    failed,
-    t,
-    tCommon,
-  });
   const refusalNotes = new Map(
     [...refusals].map(([id, reason]) => [id, t(SUBMIT_REFUSAL_KEYS[reason])]),
   );
 
   const openCreate = () => setDialog({ type: "create", date, matter: null });
+
+  /** The entry changed under the form: its new values, and what was typed. */
+  const reopenEdit = async (
+    edit: EditDialog,
+    values: ManualTimeEntryValues,
+  ) => {
+    const again = await readAgain({
+      refused: edit.entry.updatedAt,
+      read: async () => await readEntry(edit.entry),
+      missing: "gone",
+    });
+    switch (again.type) {
+      case "unread":
+        return;
+      case "ended":
+        setDialog({ ...edit, ended: again.reason });
+        return;
+      case "draft":
+        setDialog(reopenedEdit(edit, again.stored, values));
+        setRevision((count) => count + 1);
+        return;
+      default:
+        again satisfies never;
+        panic("Unhandled answer for a changed entry");
+    }
+  };
 
   const submitDialog = async (values: ManualTimeEntryValues) =>
     await submitGuard.run(async () => {
@@ -344,43 +533,61 @@ export const MyWeek = ({
         if (isTimeEntryRateRequired(saved.error)) {
           return Result.err(saved.error);
         }
-        // The create mutation reports its own failures.
-        if (dialog.type !== "create") {
-          actions.reportFailure(saved.error);
+        if (isPanic(saved.error)) {
+          return panic("The week dialog could not submit", saved.error);
         }
+        if (dialog.type === "edit" && isRecordChanged(saved.error)) {
+          await reopenEdit(dialog, values);
+        }
+        // Every time write reports its own failure.
         return Result.ok(undefined);
       }
       setDialog({ type: "closed" });
       return Result.ok(undefined);
     });
 
+  const logTime = canDecide && (
+    <LogTimeButton onClick={openCreate} refusal={logTimeRefusal} />
+  );
+
+  const loadedDuration =
+    loggedMinutes === 0 ? null : formatMinutes(loggedMinutes);
+  const dayDuration = ready
+    ? loadedDuration
+    : !failed && <FaceLabelPending className="w-10" />;
+
   return (
     <>
       <MyWeekHeader
         actions={
           <>
-            {canDecide && (
-              <LogTimeButton onClick={openCreate} refusal={logTimeRefusal} />
-            )}
-            <TeamTimeReportLink />
             {/* Members approve what is assigned to them, so the link follows
                 the queue, not the role; it shows nothing while none waits. */}
             <PendingApprovalsLink
               organizationId={organizationId}
               userId={userId}
             />
-            <SubmitWeekActions
-              canApproveOwn={canApprove}
-              canSubmit={ready && canSubmitWeek}
-              disabledReason={submitDisabledReason}
-              onRefusals={setRefusals}
-              submit={actions.submitWeek}
-              submitting={actions.submitting}
-              week={week}
-            />
+            {/* A week without a draft offers nothing to submit; one just
+                submitted keeps the button, and the focus on it. */}
+            {ready && (canSubmitWeek || submittedWeek === week.start) && (
+              <SubmitWeekActions
+                canApproveOwn={canApprove}
+                canSubmit={canSubmitWeek}
+                disabledReason={t("timesheets.week.noDraftEntries")}
+                onRefusals={setRefusals}
+                submit={async (request) => {
+                  setSubmittedWeek(week.start);
+                  return await actions.submitWeek(request);
+                }}
+                submitting={actions.submitting}
+                week={week}
+              />
+            )}
           </>
         }
         date={date}
+        timezoneId={timezoneId}
+        link={<TeamTimeReportLink />}
         onSelectDate={onSelectDate}
         onToday={onToday}
         totals={totals}
@@ -394,81 +601,71 @@ export const MyWeek = ({
       />
       <ScrollArea className="min-h-0 flex-1">
         {feedback !== null && (
-          <div className="mx-auto w-full max-w-4xl p-4">{feedback}</div>
+          <div className="mx-auto flex w-full max-w-4xl flex-col items-start gap-3 p-4">
+            {feedback}
+          </div>
         )}
-        {ready ? (
-          <MyWeekDay
-            busyFingerprints={actions.busyFingerprints}
-            canDecide={canDecide}
-            canEdit={canEdit}
-            notes={refusalNotes}
-            date={date}
-            entries={entries}
-            entriesComplete={entriesComplete}
-            loggedMinutes={loggedMinutes}
-            logTimeRefusal={logTimeRefusal}
-            onAccept={(matter, suggestion, narrative) =>
-              detached(
-                actions.fromRow(
-                  actions.accept(
-                    { matter, date, suggestion },
-                    {
-                      durationMinutes: suggestion.durationMinutes,
-                      narrative,
-                      narrativeLanguage: null,
-                      billable: suggestion.billableByDefault,
-                    },
-                  ),
-                ),
-                "my-week.accept-suggestion",
-              )
-            }
-            onDismiss={(matter, suggestion) =>
-              detached(
-                actions.fromRow(actions.dismiss({ matter, date, suggestion })),
-                "my-week.dismiss-suggestion",
-              )
-            }
-            onEdit={(matter, suggestion, narrative) =>
-              setDialog({
-                type: "accept",
-                target: { matter, date, suggestion },
-                narrative,
-              })
-            }
-            onCreate={openCreate}
-            onEditEntry={(entry) =>
-              setDialog({ type: "edit", entry, matter: movableMatterOf(entry) })
-            }
-            suggestions={suggestions}
-          />
-        ) : (
-          !failed && <MyWeekDaySkeleton date={date} />
-        )}
-        {entriesQuery.hasNextPage && (
-          <div className="flex justify-center pb-4">
-            <Button
-              disabled={entriesQuery.isFetchingNextPage}
-              disabledReason={t("common.loading")}
-              onClick={() =>
+        {/* The day's title row is one element while its entries load and
+            after, so a press on its action is never lost to a swap. */}
+        <MyWeekDayShell
+          action={logTime}
+          dateLabel={format.dateTime(plainDateEpoch(date), MY_WEEK_LONG_DAY)}
+          duration={dayDuration}
+        >
+          {ready && (
+            <MyWeekDay
+              busyFingerprints={actions.busyFingerprints}
+              canDecide={canDecide}
+              canEdit={canEdit}
+              notes={refusalNotes}
+              entries={entries}
+              entriesComplete={entriesComplete}
+              logTimeRefusal={logTimeRefusal}
+              onAccept={(matter, suggestion, narrative) =>
                 detached(
-                  (async () => {
-                    const page = await entriesQuery.fetchNextPage();
-                    // Loaded entries stay; the failure is said, and the
-                    // button stays to retry.
-                    if (page.isFetchNextPageError) {
-                      notifyUserError(page.error, tErrors("actionFailed"));
-                    }
-                  })(),
-                  "my-week.next-page",
+                  actions.fromRow(
+                    actions.accept(
+                      { matter, date, suggestion },
+                      {
+                        durationMinutes: suggestion.durationMinutes,
+                        narrative,
+                        narrativeLanguage: null,
+                        billable: suggestion.billableByDefault,
+                      },
+                    ),
+                  ),
+                  "my-week.accept-suggestion",
                 )
               }
-              size="sm"
-              variant="outline"
-            >
-              {tCommon("loadMore")}
-            </Button>
-          </div>
+              onDismiss={(matter, suggestion) =>
+                detached(
+                  actions.fromRow(
+                    actions.dismiss({ matter, date, suggestion }),
+                  ),
+                  "my-week.dismiss-suggestion",
+                )
+              }
+              onEdit={(matter, suggestion, narrative) =>
+                setDialog({
+                  type: "accept",
+                  target: { matter, date, suggestion },
+                  narrative,
+                })
+              }
+              onEditEntry={(entry) =>
+                setDialog({
+                  type: "edit",
+                  entry,
+                  matter: movableMatterOf(entry),
+                })
+              }
+              suggestions={suggestions}
+            />
+          )}
+          {!ready && !failed && <MyWeekEntriesSkeleton />}
+        </MyWeekDayShell>
+        {entriesQuery.hasNextPage && (
+          <LoadMoreEntries entriesQuery={entriesQuery} />
         )}
       </ScrollArea>
       <Dialog
@@ -481,61 +678,37 @@ export const MyWeek = ({
       >
         <DialogPopup className="max-w-lg">
           <DialogPanel className="flex flex-col gap-4">
-            <DialogTitle>
-              {(() => {
-                switch (dialog.type) {
-                  case "create":
-                  case "closed":
-                    return tCommon("logTime");
-                  case "edit":
-                    return tBilling("editEntry");
-                  case "accept":
-                    return tBilling("suggestions.title");
-                  default:
-                    dialog satisfies never;
-                    return panic("Unhandled week dialog state");
-                }
-              })()}
-            </DialogTitle>
+            <DialogTitle>{t(DIALOG_TITLE_KEYS[dialog.type])}</DialogTitle>
             {dialog.type === "create" && (
-              <fieldset
+              <NewEntryMatter
                 disabled={actions.pending || submitGuard.pending}
-                className="flex min-w-0 flex-col gap-1.5"
-              >
-                <Label htmlFor={matterFieldId}>{tCommon("matter")}</Label>
-                <MatterCombobox
-                  activeOrganizationId={organizationId}
-                  userId={userId}
-                  id={matterFieldId}
-                  value={dialog.matter}
-                  onChange={(matter) =>
-                    setDialog({ type: "create", date: dialog.date, matter })
-                  }
-                />
-                {dialog.matter === null && (
-                  <Button
-                    className="w-full"
-                    onClick={() => setDialog({ type: "closed" })}
-                    variant="ghost"
-                  >
-                    {tCommon("cancel")}
-                  </Button>
-                )}
-              </fieldset>
+                matter={dialog.matter}
+                onCancel={() => setDialog({ type: "closed" })}
+                onChange={(matter) =>
+                  setDialog({ type: "create", date: dialog.date, matter })
+                }
+                organizationId={organizationId}
+                userId={userId}
+              />
             )}
             {matterId !== null && (
               <ManualTimeEntryForm
-                recordedDay={dialog.type === "edit" ? dialog.entry : null}
+                {...editFormProps(dialog)}
                 timezoneId={timezoneId}
                 dateLocked={dialog.type === "accept"}
                 defaultValues={dialogDefaults(dialog)}
+                refusal={
+                  dialog.type === "edit" && dialog.ended
+                    ? t(ENDED_EDIT_KEYS[dialog.ended])
+                    : undefined
+                }
+                key={revision}
                 leading={
                   dialog.type === "edit" && dialog.matter !== null ? (
                     <MoveEntryField
                       currentMatterId={matterId}
-                      onChange={(matter) =>
-                        setDialog({ type: "edit", entry: dialog.entry, matter })
-                      }
+                      movedTo={dialog.movedTo}
+                      onChange={(matter) => setDialog({ ...dialog, matter })}
                       organizationId={organizationId}
                       userId={userId}
                       value={dialog.matter}
@@ -545,15 +718,8 @@ export const MyWeek = ({
                 onCancel={() => setDialog({ type: "closed" })}
                 onSubmit={submitDialog}
                 pending={actions.pending || submitGuard.pending}
-                activityCode={
-                  dialog.type === "edit" ? dialog.entry.activityCode : null
-                }
                 userId={userId}
-                workspaceId={
-                  dialog.type === "edit"
-                    ? (dialog.matter?.id ?? matterId)
-                    : matterId
-                }
+                workspaceId={targetMatterId(dialog, matterId)}
               />
             )}
           </DialogPanel>

@@ -2,15 +2,17 @@ import { expect, test } from "bun:test";
 
 import {
   routePresentation,
+  routePresentationWithSearchOrigin,
   routePresentationWithSearchView,
 } from "@/routes/-route-presentation";
+import { settingsPresentation } from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 
 import {
   declaredBreadcrumbs,
   trailEndsAtMatter,
 } from "./app-breadcrumbs.logic";
 
-test("breadcrumbs follow route metadata, including the beta settings page", () => {
+test("a settings page follows Settings in the trail, a page behind a group its group", () => {
   const breadcrumbs = declaredBreadcrumbs([
     {
       routeId: "/settings",
@@ -23,13 +25,13 @@ test("breadcrumbs follow route metadata, including the beta settings page", () =
       },
     },
     {
-      routeId: "/settings/account/beta",
+      routeId: "/settings/organization",
+      staticData: { presentation: routePresentation({ type: "inherit" }) },
+    },
+    {
+      routeId: "/settings/organization/two-factor",
       staticData: {
-        presentation: routePresentation({
-          type: "label",
-          labelKey: "settings.account.beta",
-          to: "/settings/account/beta",
-        }),
+        presentation: settingsPresentation("/settings/organization/two-factor"),
       },
     },
   ]);
@@ -38,8 +40,13 @@ test("breadcrumbs follow route metadata, including the beta settings page", () =
     { type: "label", labelKey: "common.settings", to: "/settings" },
     {
       type: "label",
-      labelKey: "settings.account.beta",
-      to: "/settings/account/beta",
+      labelKey: "settings.account.security.title",
+      to: "/settings/organization/security",
+    },
+    {
+      type: "label",
+      labelKey: "settings.organization.twoFactor.title",
+      to: "/settings/organization/two-factor",
     },
   ]);
 });
@@ -101,6 +108,42 @@ test("detail routes can restore the crumb for an escaped layout", () => {
   ]);
 });
 
+test("a page opened from a record elsewhere stands under that record", () => {
+  const trail = (search: unknown) =>
+    declaredBreadcrumbs([
+      {
+        routeId: "/knowledge",
+        staticData: {
+          presentation: routePresentation({
+            type: "label",
+            labelKey: "navigation.knowledge",
+            to: "/knowledge",
+          }),
+        },
+      },
+      {
+        routeId: "/knowledge/company-formats/$registry/$companyId",
+        search,
+        staticData: {
+          presentation: routePresentationWithSearchOrigin(
+            { type: "knowledge-detail", detail: "company" },
+            { origin: "contact", param: "contact" },
+          ),
+        },
+      },
+    ]).map(({ decision }) => decision);
+
+  expect(trail({})).toEqual([
+    { type: "label", labelKey: "navigation.knowledge", to: "/knowledge" },
+    { type: "knowledge-detail", detail: "company" },
+  ]);
+  expect(trail({ contact: "11111111-1111-4111-8111-111111111111" })).toEqual([
+    { type: "label", labelKey: "navigation.contacts", to: "/contacts" },
+    { type: "search-origin", origin: "contact" },
+    { type: "knowledge-detail", detail: "company" },
+  ]);
+});
+
 const matterMatch = {
   routeId: "/_protected/workspaces/$workspaceId",
   staticData: {
@@ -120,7 +163,20 @@ test("the header stands for the matter on its own pages, not under a document", 
     },
   };
 
+  const timesheets = {
+    routeId: "/_protected/workspaces/$workspaceId/timesheets",
+    staticData: {
+      presentation: routePresentation({
+        type: "label",
+        labelKey: "billing.timeAndExpenses",
+        to: "/workspaces/$workspaceId/timesheets",
+      }),
+    },
+  };
+
   expect(trailEndsAtMatter([matterMatch, matterIndex])).toBe(true);
+  expect(trailEndsAtMatter([matterMatch, timesheets])).toBe(true);
+  expect(trailEndsAtMatter([timesheets])).toBe(false);
   expect(trailEndsAtMatter([matterMatch, document])).toBe(false);
   expect(trailEndsAtMatter([])).toBe(false);
 });
@@ -131,11 +187,7 @@ test("a view the route's search opens is the last crumb only while it is open", 
     search,
     staticData: {
       presentation: routePresentationWithSearchView(
-        {
-          type: "label",
-          labelKey: "settings.organization.sso.title",
-          to: "/settings/organization/sso",
-        },
+        settingsPresentation("/settings/organization/sso"),
         { view: "sso-setup", param: "setup" },
       ),
     },
@@ -145,13 +197,13 @@ test("a view the route's search opens is the last crumb only while it is open", 
     declaredBreadcrumbs([ssoMatch({ setup: "entra" })]).map(
       ({ decision }) => decision.type,
     ),
-  ).toEqual(["label", "search-view"]);
+  ).toEqual(["label", "label", "search-view"]);
   expect(
     declaredBreadcrumbs([ssoMatch({ setup: undefined })]).map(
       ({ decision }) => decision.type,
     ),
-  ).toEqual(["label"]);
+  ).toEqual(["label", "label"]);
   expect(
     declaredBreadcrumbs([ssoMatch({})]).map(({ decision }) => decision.type),
-  ).toEqual(["label"]);
+  ).toEqual(["label", "label"]);
 });

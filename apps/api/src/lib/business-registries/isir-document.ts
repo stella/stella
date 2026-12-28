@@ -23,6 +23,7 @@ import {
   readUntrustedFile,
   type UntrustedFileRead,
 } from "@/api/lib/files/read-untrusted-file";
+import { readShownPdfText } from "@/api/lib/files/visible-pdf";
 import { LIMITS } from "@/api/lib/limits";
 import { encodePaginationCursor } from "@/api/lib/pagination";
 
@@ -200,12 +201,34 @@ const readPdf: ReadPdf = async (bytes) =>
     mimeType: PDF_MIME_TYPE,
     fileName: "document.pdf",
     kind: "insolvency-document-text",
-    read: async (file, worker) =>
-      await readPdfPages(
-        new Uint8Array(file.bytes),
+    read: async (file, worker) => {
+      const source = new Uint8Array(file.bytes);
+      // Parties file these: what a page does not show is not its text.
+      const checked = await readShownPdfText(
+        source,
         LIMITS.extractionTimeoutMs,
         worker,
-      ),
+      );
+      if (checked.isErr()) {
+        return Result.err(checked.error);
+      }
+      const { shown, remainingMs } = checked.value;
+      const read = await readPdfPages(source, remainingMs, worker);
+      return shown === null
+        ? read
+        : read.map((pages) =>
+            pages.map((page, index) =>
+              shown.hidingPages.includes(index + 1)
+                ? {
+                    ...page,
+                    lines: (shown.pages[index] ?? "")
+                      .split("\n")
+                      .filter((line) => line !== ""),
+                  }
+                : page,
+            ),
+          );
+    },
   });
 
 /** Runs what it is given one after another: the server has one such slot. */

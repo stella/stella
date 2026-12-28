@@ -133,6 +133,17 @@ export const knowledgeFixtureResponse = (
       configured:false,designs:[],letterheads:[],
     } satisfies NonNullable<Awaited<ReturnType<(typeof api)["organization-settings"]["document-designs"]["get"]>>["data"]>);
   }
+  // The page shows every internal member the organization's letterhead.
+  if (pathname === "/v1/organization-settings/letterhead") {
+    return Response.json({
+      configured: false,
+      revision: "none",
+    } satisfies NonNullable<
+      Awaited<
+        ReturnType<(typeof api)["organization-settings"]["letterhead"]["get"]>
+      >["data"]
+    >);
+  }
   if (pathname === "/v1/style-sets") {
     return Response.json({
       items: [],
@@ -148,13 +159,6 @@ export const knowledgeFixtureResponse = (
     } satisfies NonNullable<
       Awaited<ReturnType<(typeof api)["style-sets"]["get"]>>["data"]
     >);
-  }
-  if (pathname === "/v1/flows") {
-    return Response.json({
-      items: [],
-      nextCursor: null,
-      limit: 25,
-    } satisfies NonNullable<Awaited<ReturnType<typeof api.flows.get>>["data"]>);
   }
   if (pathname === "/v1/clause-categories") {
     return Response.json({ categories: [] } satisfies NonNullable<
@@ -320,7 +324,7 @@ export const knowledgeFixtureReadyText = (
   if (routeId === "/knowledge/company-formats/$registry/$companyId") {
     return companyName;
   }
-  if (routeId === "/knowledge/tools_/$entry" || routeId === "/tools/$slug") {
+  if (routeId === "/knowledge/tools_/$entry") {
     return toolDetail.displayName;
   }
   if (
@@ -333,7 +337,7 @@ export const knowledgeFixtureReadyText = (
 };
 
 export const knowledgeFixtureLoaderData = (routeId: string) => {
-  if (routeId === "/knowledge/tools_/$entry" || routeId === "/tools/$slug") {
+  if (routeId === "/knowledge/tools_/$entry") {
     return toolDetail;
   }
   if (routeId === "/knowledge/templates_/catalogue/$packId/$templateId") {

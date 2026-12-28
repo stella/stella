@@ -1,0 +1,6 @@
+{
+  "create-table-references": "Creates two new empty tables (case_law_reread_runs referencing case_law_sources, and case_law_reread_items referencing case_law_reread_runs). Acquires only a brief SHARE ROW EXCLUSIVE lock on small case_law_sources bounded by 1s lock_timeout and 5s statement_timeout.",
+  "row-level-security": "Enables and forces RLS on the newly created empty tables case_law_reread_runs and case_law_reread_items only.",
+  "create-policy": "Creates owner and ingestion-only RLS policies on the newly created empty tables case_law_reread_runs and case_law_reread_items only.",
+  "create-trigger": "Installs seal-guard triggers on the newly created empty tables and two AFTER UPDATE/DELETE triggers on case_law_decisions. CREATE TRIGGER takes a metadata-only SHARE ROW EXCLUSIVE lock on case_law_decisions for milliseconds once acquired, bounded by SET LOCAL lock_timeout = '1s' and statement_timeout = '5s'; if lock_timeout expires the migration transaction rolls back cleanly with no partial state and db:migrate retries on the next deploy attempt. Harmless beside the previous release because the new tables are empty and the UPDATE trigger WHEN clause never fires on normal writes."
+}

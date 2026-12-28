@@ -19,11 +19,19 @@
  *   a queue that lost its jobs, leaves a run nothing would pick up);
  *   `reconcileStuck` fails rows a dead worker or a lost job left behind (a
  *   `kill -9` emits no `failed` event, and the claim guard turns BullMQ's
- *   stalled re-delivery into a no-op).
+ *   stalled re-delivery into a no-op). It also closes a `queued` run whose
+ *   member is gone, which no job can carry.
+ * - Heartbeat, for a feature whose row has one: the worker renews it while the
+ *   run goes on, so a lost worker shows within minutes, and a run that was
+ *   ended meanwhile is told to stop.
+ * - Retention, for a feature that names one: the sweep deletes ended rows.
+ *
+ * `claim` is also where a feature reads the member's rights again: they may
+ * have changed since the run was queued.
  *
  * A feature supplies only what is its own: its table's reads and transitions
- * (`claim`, `fail`, `readQueuedPage`, `admitQueued`, `failStuck`) and its
- * `execute`. `scripts/queue-authority.ts` reads a feature's
+ * (`claim`, `fail`, `heartbeat`, `readQueuedPage`, `admitQueued`, `failStuck`,
+ * `retention`) and its `execute`. `scripts/queue-authority.ts` reads a feature's
  * `createDocumentRunQueue` call as that module's Worker, and the
  * `no-hand-built-document-run-queue` lint rule keeps a document run table from
  * getting a queue built by hand.
@@ -39,6 +47,7 @@ import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import { BullMqWorker, createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
 import type { BullMqQueueName } from "@/api/lib/bullmq-queue";
 import type { RequeueableQueue } from "@/api/lib/bullmq-requeue";
+import { startNonOverlappingInterval } from "@/api/lib/non-overlapping-interval";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -49,11 +58,18 @@ import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch
 import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
+import { withTimeout } from "@/api/lib/with-timeout";
 
 const WORKER_CONCURRENCY = 2;
 // One attempt: a retry would re-run metered model calls. Failures are
 // persisted on the row instead.
 const JOB_ATTEMPTS = 1;
+/** How long a request waits for the queue to take a committed run. */
+const HANDOFF_TIMEOUT_MS = 2000;
+/** How often a worker renews the heartbeat of a run it carries out. */
+const HEARTBEAT_INTERVAL_MS = 30_000;
+/** Several renewals missed: the worker is gone. */
+const HEARTBEAT_SILENT_MS = 3 * 60_000;
 
 const RUN_FAILED_SINK = failureSink({
   event: "document_run.failed",
@@ -61,6 +77,14 @@ const RUN_FAILED_SINK = failureSink({
 });
 const MARK_FAILED_SINK = failureSink({
   event: "document_run.mark_failed_failed",
+  expected: [],
+});
+const HANDOFF_FAILED_SINK = failureSink({
+  event: "document_run.handoff_failed",
+  expected: [],
+});
+const HEARTBEAT_FAILED_SINK = failureSink({
+  event: "document_run.heartbeat_failed",
   expected: [],
 });
 const RECONCILE_FAILED_SINK = failureSink({
@@ -96,6 +120,8 @@ export const STANDARD_DOCUMENT_RUN_LIMITS = {
 export type StuckRunAges = {
   /** A `running` row claimed longer ago than this is stuck. */
   readonly runningMs: number;
+  /** So is one whose heartbeat is older than this, if its row has one. */
+  readonly silentMs: number;
   /** A `queued` row created longer ago than this is stuck. */
   readonly queuedMs: number;
 };
@@ -134,7 +160,8 @@ type DocumentRunExecuteArgs<Kind extends SafeIdType, Claimed, Context> = {
   run: Claimed;
   context: Context;
   /** Starts the run's time budget. Call it once, where the run's own work
-   *  begins, and hand the signal to every model call. */
+   *  begins, and hand the signal to every model call. It also aborts when the
+   *  job loses its background slot or the run was ended meanwhile. */
   deadline: () => AbortSignal;
 };
 
@@ -188,6 +215,20 @@ type DocumentRunQueueSpec<
     errorCode: ErrorCode | typeof DOCUMENT_RUN_INTERNAL_ERROR;
     context: Context;
   }) => Promise<void>;
+  /** For a row that records its worker's heartbeat. */
+  heartbeat?: {
+    /** Renews the `running` row's heartbeat; false once the run has ended. */
+    renew: (actor: Actor<Kind>) => Promise<boolean>;
+  };
+  /** Deletes ended rows; without it they are kept with their document. */
+  retention?: {
+    endedMs: number;
+    /** Deletes a bounded number of rows that ended longer ago than `endedMs`;
+     *  returns how many. */
+    deleteEnded: (args: { db: Db; endedMs: number }) => Promise<number>;
+  };
+  /** Runs one process carries out at once; 2 by default. */
+  concurrency?: number;
   /** The code a thrown execution fails the run with; `internal` by default. */
   thrownErrorCode?: (
     error: unknown,
@@ -201,7 +242,8 @@ type DocumentRunQueueSpec<
     run: Row;
     context: Context;
   }) => Promise<boolean>;
-  /** Fail the feature's rows older than the stuck ages; returns how many. */
+  /** Fail the feature's rows older than the stuck ages, and its `queued` rows
+   *  without a member; returns how many. */
   failStuck: (args: {
     db: Db;
     stuck: StuckRunAges;
@@ -225,8 +267,25 @@ type ProcessArgs<
   actor: Actor<Kind>;
   admission: ModelDispatchAdmission;
   context?: Context;
+  /** Aborts when the job loses its background slot. */
+  signal?: AbortSignal;
   /** Replaces the feature's execution, for a test that drives the skeleton. */
   execute?: DocumentRunExecute<Kind, Claimed, ErrorCode, Context>;
+  heartbeatIntervalMs?: number;
+};
+
+type ExecuteClaimedArgs<
+  Kind extends SafeIdType,
+  Claimed,
+  ErrorCode extends string,
+  Context,
+> = {
+  actor: Actor<Kind>;
+  admission: ModelDispatchAdmission;
+  claimed: Claimed;
+  context: Context;
+  execute: DocumentRunExecute<Kind, Claimed, ErrorCode, Context>;
+  signal: AbortSignal;
 };
 
 type ReconcileQueuedArgs<Db, Context> = {
@@ -286,14 +345,42 @@ export const createDocumentRunJobs = <
     opts: { jobId: createBullMqJobId(workspaceId, runId) },
   });
 
+  const enqueue = async (args: EnqueueDocumentRunArgs<Kind>): Promise<void> => {
+    const job = runJob(args);
+    await getQueue().add(job.name, job.data, job.opts);
+  };
+
   return {
     name,
     contractVersion,
     getQueue,
     runJob,
-    enqueue: async (args: EnqueueDocumentRunArgs<Kind>): Promise<void> => {
-      const job = runJob(args);
-      await getQueue().add(job.name, job.data, job.opts);
+    enqueue,
+    /** Queues a run whose row has committed, without failing the request that
+     *  started it: a run the queue did not take stays `queued`, and the
+     *  reconcile sweep hands it over again. */
+    handoffCommitted: async (
+      args: EnqueueDocumentRunArgs<Kind>,
+      enqueueRun: typeof enqueue = enqueue,
+    ): Promise<void> => {
+      const handedOff = await Result.tryPromise({
+        try: async () =>
+          await withTimeout(async () => await enqueueRun(args), {
+            label: "document-run.handoff",
+            timeoutMs: HANDOFF_TIMEOUT_MS,
+          }),
+        catch: (cause) => cause,
+      });
+      if (Result.isError(handedOff)) {
+        observeFailure(handedOff.error, {
+          sink: HANDOFF_FAILED_SINK,
+          ctx: {
+            queue: name,
+            runId: args.runId,
+            workspaceId: args.workspaceId,
+          },
+        });
+      }
     },
     /** Many runs in one round trip: the same jobs, under the same ids. */
     enqueueMany: async (
@@ -312,6 +399,8 @@ type DocumentRunJobs<
   Kind extends SafeIdType,
 > = ReturnType<typeof createDocumentRunJobs<Name, Kind>>;
 
+type BackgroundJobArgs = Parameters<typeof runBackgroundJob>[0];
+
 type DocumentRunWorkerArgs<
   Name extends BullMqQueueName,
   Kind extends SafeIdType,
@@ -323,13 +412,57 @@ type DocumentRunWorkerArgs<
   processRun: (args: {
     actor: Actor<Kind>;
     admission: ModelDispatchAdmission;
+    signal: AbortSignal;
   }) => Promise<void>;
   /** The last-resort `failed` write for a job BullMQ itself failed. */
   markFailed: (actor: Actor<Kind>) => Promise<void>;
+  concurrency: number;
 };
 
-/** Starts the queue's worker: concurrency 2, a background slot per job, and a
- *  last-resort failure write when the job fails outside the run. */
+type ProcessDocumentRunJobArgs<
+  Name extends BullMqQueueName,
+  Kind extends SafeIdType,
+> = Omit<DocumentRunWorkerArgs<Name, Kind>, "concurrency" | "markFailed"> & {
+  job: BackgroundJobArgs["job"] & { data: DocumentRunJobData };
+  /** Replaces the slot admission, for a test. */
+  slot?: BackgroundJobArgs["admission"];
+};
+
+/** One delivery: the run in one of its organization's background slots. While
+ *  none is free the job waits and its run stays `queued`. */
+const processDocumentRunJob = async <
+  Name extends BullMqQueueName,
+  Kind extends SafeIdType,
+>({
+  name,
+  contractVersion,
+  actionKind,
+  actor: actorFor,
+  processRun,
+  job,
+  slot,
+}: ProcessDocumentRunJobArgs<Name, Kind>): Promise<void> => {
+  if (job.data.contractVersion !== contractVersion) {
+    panic(`${name} received a job of another contract version`);
+  }
+  const actor = actorFor(job.data);
+  // The run's period action was drawn when it was queued; the job takes
+  // a background slot. The run bounds its own time.
+  await runBackgroundJob({
+    actionKind,
+    organizationId: actor.organizationId,
+    userId: actor.userId,
+    organizationStateDb: actor.writeDb,
+    job,
+    signal: new AbortController().signal,
+    run: async (signal, admission) =>
+      await processRun({ actor, admission, signal }),
+    ...(slot === undefined ? {} : { admission: slot }),
+  });
+};
+
+/** Starts the queue's worker: a background slot per job, and a last-resort
+ *  failure write when the job fails outside the run. */
 const startDocumentRunWorker = <
   Name extends BullMqQueueName,
   Kind extends SafeIdType,
@@ -340,25 +473,18 @@ const startDocumentRunWorker = <
   actor: actorFor,
   processRun,
   markFailed,
+  concurrency,
 }: DocumentRunWorkerArgs<Name, Kind>) => {
   const worker = new BullMqWorker<DocumentRunJobData>(
     name,
     async (job) => {
-      if (job.data.contractVersion !== contractVersion) {
-        panic(`${name} received a job of another contract version`);
-      }
-      const actor = actorFor(job.data);
-      // The run's period action was drawn when it was queued; the job takes
-      // a background slot. The run bounds its own time.
-      await runBackgroundJob({
+      await processDocumentRunJob({
+        name,
+        contractVersion,
         actionKind,
-        organizationId: actor.organizationId,
-        userId: actor.userId,
-        organizationStateDb: actor.writeDb,
+        actor: actorFor,
+        processRun,
         job,
-        signal: new AbortController().signal,
-        run: async (_signal, admission) =>
-          await processRun({ actor, admission }),
       });
     },
     {
@@ -366,7 +492,7 @@ const startDocumentRunWorker = <
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
-      concurrency: WORKER_CONCURRENCY,
+      concurrency,
     },
   );
 
@@ -402,7 +528,7 @@ const startDocumentRunWorker = <
 
   logger.info("document_run.worker_started", {
     queue: name,
-    concurrency: String(WORKER_CONCURRENCY),
+    concurrency: String(concurrency),
   });
 
   return {
@@ -411,6 +537,43 @@ const startDocumentRunWorker = <
       await worker.close();
     },
   };
+};
+
+type WithHeartbeatArgs = {
+  /** False once the run has ended. */
+  renew: () => Promise<boolean>;
+  intervalMs: number;
+  signal: AbortSignal;
+  ctx: { queue: string; runId: string; workspaceId: string };
+  /** Its signal also aborts once the run has ended. */
+  work: (signal: AbortSignal) => Promise<void>;
+};
+
+const withHeartbeat = async ({
+  renew,
+  intervalMs,
+  signal,
+  ctx,
+  work,
+}: WithHeartbeatArgs): Promise<void> => {
+  const ended = new AbortController();
+  const stop = startNonOverlappingInterval({
+    initialDelayMs: intervalMs,
+    intervalMs,
+    run: async () => {
+      if (!(await renew())) {
+        ended.abort();
+      }
+    },
+    // The next renewal may still land before the row counts as silent.
+    onError: (error) =>
+      observeFailure(error, { sink: HEARTBEAT_FAILED_SINK, ctx }),
+  });
+  try {
+    await work(AbortSignal.any([signal, ended.signal]));
+  } finally {
+    await stop();
+  }
 };
 
 export const createDocumentRunQueue = <
@@ -435,21 +598,15 @@ export const createDocumentRunQueue = <
   const thrownErrorCode =
     spec.thrownErrorCode ?? (() => DOCUMENT_RUN_INTERNAL_ERROR);
 
-  /**
-   * Claim the run, execute it, and own its failure write, so the failure path
-   * is the same whether the execution returned a code or threw. A success is
-   * the execution's own terminal write.
-   */
-  const processRun = async ({
+  /** Execute a claimed run and own its failure write. */
+  const executeClaimed = async ({
     actor,
     admission,
-    context = workerContext,
-    execute = spec.execute,
-  }: ProcessArgs<Kind, Claimed, ErrorCode, Context>): Promise<void> => {
-    const claimed = await spec.claim({ actor, context });
-    if (claimed === null) {
-      return;
-    }
+    claimed,
+    context,
+    execute,
+    signal,
+  }: ExecuteClaimedArgs<Kind, Claimed, ErrorCode, Context>): Promise<void> => {
     const outcome = await Result.tryPromise({
       try: async () =>
         await execute({
@@ -457,7 +614,8 @@ export const createDocumentRunQueue = <
           admission,
           run: claimed,
           context,
-          deadline: () => AbortSignal.timeout(limits.runTimeoutMs),
+          deadline: () =>
+            AbortSignal.any([signal, AbortSignal.timeout(limits.runTimeoutMs)]),
         }),
       catch: (cause) => cause,
     });
@@ -480,6 +638,39 @@ export const createDocumentRunQueue = <
     if (outcome.value !== null) {
       await spec.fail({ actor, errorCode: outcome.value, context });
     }
+  };
+
+  /**
+   * Claim the run, execute it, and own its failure write, so the failure path
+   * is the same whether the execution returned a code or threw. A success is
+   * the execution's own terminal write.
+   */
+  const processRun = async ({
+    actor,
+    admission,
+    context = workerContext,
+    execute = spec.execute,
+    signal = new AbortController().signal,
+    heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS,
+  }: ProcessArgs<Kind, Claimed, ErrorCode, Context>): Promise<void> => {
+    const claimed = await spec.claim({ actor, context });
+    if (claimed === null) {
+      return;
+    }
+    const run = { actor, admission, claimed, context, execute };
+    const { heartbeat } = spec;
+    if (heartbeat === undefined) {
+      await executeClaimed({ ...run, signal });
+      return;
+    }
+    await withHeartbeat({
+      renew: async () => await heartbeat.renew(actor),
+      intervalMs: heartbeatIntervalMs,
+      signal,
+      ctx: { queue: name, runId: actor.runId, workspaceId: actor.workspaceId },
+      work: async (runSignal) =>
+        await executeClaimed({ ...run, signal: runSignal }),
+    });
   };
 
   const reconcileQueued = async ({
@@ -526,31 +717,57 @@ export const createDocumentRunQueue = <
       context,
       stuck: {
         runningMs: limits.stuckRunningMs,
+        silentMs: HEARTBEAT_SILENT_MS,
         queuedMs: limits.stuckQueuedMs,
       },
     });
 
+  const { retention } = spec;
+  /** Deletes the rows past the feature's retention; null when it has none. */
+  const deleteEnded =
+    retention === undefined
+      ? null
+      : async ({ db }: { db: Db }): Promise<number> =>
+          await retention.deleteEnded({ db, endedMs: retention.endedMs });
+
+  const delivery = {
+    name,
+    contractVersion,
+    actionKind: spec.actionKind,
+    actor: spec.actor,
+    processRun,
+  };
+
   const initWorker = () =>
     startDocumentRunWorker({
-      name,
-      contractVersion,
-      actionKind: spec.actionKind,
-      actor: spec.actor,
-      processRun,
-      markFailed: async (actor) =>
+      ...delivery,
+      concurrency: spec.concurrency ?? WORKER_CONCURRENCY,
+      markFailed: async (actor) => {
+        // BullMQ also fails a job whose lock lapsed while its worker goes on.
+        // A heartbeat tells that apart from a lost worker, so the sweep
+        // closes such a run.
+        if (spec.heartbeat !== undefined) {
+          return;
+        }
         await spec.fail({
           actor,
           errorCode: DOCUMENT_RUN_INTERNAL_ERROR,
           context: workerContext,
-        }),
+        });
+      },
     });
 
   return {
     name,
     limits,
     processRun,
+    /** One delivery as the worker takes it, for a test that drives it. */
+    processJob: async (
+      args: Pick<ProcessDocumentRunJobArgs<Name, Kind>, "job" | "slot">,
+    ): Promise<void> => await processDocumentRunJob({ ...delivery, ...args }),
     reconcileQueued,
     reconcileStuck,
+    deleteEnded,
     initWorker,
   };
 };

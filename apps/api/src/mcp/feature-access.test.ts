@@ -565,6 +565,7 @@ describe("mixed native task inputs", () => {
         { list_id: "list" },
         { description: "Description" },
         { description: null },
+        { occurred_on: { date: "2025-01-01", precision: "day" } },
       ]) {
         expect(isMcpFeatureInputEnabled({ context, definition, args })).toBe(
           featureIds.includes(LEGAL_LISTS_FEATURE_ID),

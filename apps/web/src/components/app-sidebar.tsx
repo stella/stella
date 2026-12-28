@@ -46,6 +46,7 @@ import {
   Clock3Icon,
   EllipsisVerticalIcon,
   FileTextIcon,
+  ListChecksIcon,
   MessageSquareIcon,
   NewChatIcon,
   PinIcon,
@@ -56,6 +57,7 @@ import {
 } from "@stll/ui/icons";
 import { IdentityText } from "@stll/ui/identity-text";
 import { InlineRenameInput } from "@stll/ui/inline-rename";
+import { Kbd } from "@stll/ui/kbd";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Menu, MenuPopup, MenuSeparator, MenuTrigger } from "@stll/ui/menu";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -63,15 +65,16 @@ import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { AppSidebarHeader } from "@/components/app-sidebar-header";
 import { appSidebarSurfaceProps } from "@/components/app-sidebar-surface";
 import type { AppSidebarSurface } from "@/components/app-sidebar-surface";
 import {
   chatActivityByWorkspace,
-  getMatterBillingLinks,
-  MATTER_BILLING_LINK_KINDS,
+  getMatterPageLinks,
+  MATTER_PAGE_LINK_KINDS,
   matterActivityIsKnownEmpty,
   matterActivityItemVisible,
-  type MatterBillingLink,
+  type MatterPageLink,
   resolveAutomaticExpandedMatterId,
   resolveEntityActivityDestination,
   resolveMatterNavigationTarget,
@@ -90,7 +93,6 @@ import {
   MatterRunMarks,
   useRunCounts,
 } from "@/components/matter-run-marks";
-import { MemberSidebarHeader } from "@/components/member-sidebar-header";
 import { NotificationBell } from "@/components/notification-bell";
 import { PendingApprovalsNavBadge } from "@/components/pending-approvals-nav-badge";
 import {
@@ -118,7 +120,8 @@ import { SidebarUserMenu } from "@/components/sidebar-user-menu";
 import Tooltip from "@/components/tooltip";
 import {
   getWorkspacePrimaryNavItems,
-  layoutMemberSidebar,
+  primaryNavLayout,
+  SIDEBAR_GROUPS_CLASS,
   type WorkspacePrimaryNavId,
 } from "@/components/workspace-primary-nav";
 import { CopyToMatterDialog } from "@/components/workspaces/copy-to-matter-dialog";
@@ -134,10 +137,8 @@ import { isTaskStatus } from "@/components/workspaces/tasks/task-detail-constant
 import { activeChatRunsOptions } from "@/features/chat/active-runs";
 import { matterRunsByWorkspace } from "@/features/chat/active-runs.logic";
 import type { MatterRuns } from "@/features/chat/active-runs.logic";
-import {
-  groupedChatThreadsOptions,
-  mergeGroupedChatThreadPages,
-} from "@/features/chat/queries";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
+import { mergeGroupedChatThreadPages } from "@/features/chat/queries";
 import {
   GUIDE_DRAWER_STATES,
   useGuideDrawerStore,
@@ -150,7 +151,6 @@ import { useInlineRename } from "@/hooks/use-inline-rename";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingChromeEnabled } from "@/hooks/use-time-billing-preview";
 import { useTimeChromeVisible } from "@/hooks/use-time-chrome-visible";
-import { useWorkflowsPreviewEnabled } from "@/hooks/use-workflows-preview";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
@@ -159,15 +159,15 @@ import {
   draggable,
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { useFindModalBoundary } from "@/lib/find-owner";
 import { NAV_KEY } from "@/lib/hotkeys";
 import { inboxCountOptions } from "@/lib/inbox/queries";
 import { knowledgeSections } from "@/lib/knowledge/navigation";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
-import { publicToolsCataloguePath } from "@/lib/knowledge/public-tools-path";
 import { localISODate } from "@/lib/local-iso-date";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
+import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
+import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
 import { usePinnedStore } from "@/lib/pinned-store";
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
@@ -269,23 +269,21 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     }),
   );
   const publicLawEnabled = isPublicLawEnabled();
-  const workflowsPreviewEnabled = useWorkflowsPreviewEnabled();
   const inboxPreviewEnabled = useInboxPreviewEnabled();
   const timeBillingPreviewEnabled = useTimeBillingChromeEnabled();
   const timeChromeVisible = useTimeChromeVisible();
   const canReadTimeEntries = usePermissions({ timeEntry: ["read"] });
   const canReadInvoices = usePermissions({ billing: ["read"] });
-  const matterBillingLinks = getMatterBillingLinks({
+  const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
+  const matterPageLinks = getMatterPageLinks({
     canReadInvoices,
     canReadTimeEntries,
+    legalListsEnabled,
     timeBillingPreviewEnabled,
   });
   const primaryNavItems = getWorkspacePrimaryNavItems({
     includeInbox: inboxPreviewEnabled,
     includePublicLaw: publicLawEnabled,
-    // The public /tools catalogue stays out of the authenticated app
-    // nav; signed-in users manage tools via /knowledge/tools instead.
-    includePublicTools: false,
     includeTimesheets: timeChromeVisible,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
@@ -330,7 +328,8 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   });
   const inboxView = queryView(inboxQuery);
   // This badge decorates an always-available inbox link; hide it when the count cannot be read.
-  const openInboxCount = inboxView.type === "items" ? inboxView.items.count : 0;
+  const openInboxCount =
+    inboxView.type === "items" ? inboxView.items.needsYou : 0;
   const mounted = useHasMounted();
   const groupedThreadsQuery = useInfiniteQuery({
     ...groupedChatThreadsOptions({
@@ -377,6 +376,10 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     return { status: "ready" };
   })();
 
+  const guidanceMatch = useMatch({
+    from: "/_protected/guidance/$guidanceId",
+    shouldThrow: false,
+  });
   const workspaceMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId",
     shouldThrow: false,
@@ -547,9 +550,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     if (s.key === "styles" && !canUseStyleSets) {
       continue;
     }
-    if (s.key === "workflows" && !workflowsPreviewEnabled) {
-      continue;
-    }
     const Icon = s.icon;
     knowledgeRecents.push({
       id: s.key,
@@ -619,15 +619,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
       },
       contextMenu: {},
     },
-    tools: {
-      action: () => {
-        detached(
-          navigate({ to: publicToolsCataloguePath() }),
-          "app-sidebar.navigate",
-        );
-      },
-      contextMenu: {},
-    },
     knowledge: {
       action: () => {
         detached(navigate({ to: "/knowledge" }), "app-sidebar.navigate");
@@ -653,10 +644,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     },
   } satisfies Record<WorkspacePrimaryNavId, FixedNavTarget>;
 
-  const { headerSearch, rows } = layoutMemberSidebar(
-    primaryNavItems,
-    isCollapsed,
-  );
+  const { groups, hasBell } = primaryNavLayout(primaryNavItems);
   const searchTooltip = (
     <>
       {t("navigation.search")} <kbd>{formatHotkey(searchHotkey)}</kbd>
@@ -717,115 +705,108 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
 
   return (
     <Sidebar {...appSidebarSurfaceProps(surface)} collapsible="icon">
-      <MemberSidebarHeader
-        bell={inboxPreviewEnabled ? <NotificationBell /> : null}
-        isCollapsed={isCollapsed}
-      >
-        {headerSearch && (
-          <SidebarMenu className="w-auto">
-            <NavContextMenu
-              config={fixedNavTargetsById[headerSearch.id].contextMenu}
-            >
-              <Button
-                aria-label={t(headerSearch.labelKey)}
-                onClick={fixedNavTargetsById[headerSearch.id].action}
-                size="icon"
-                tooltip={searchTooltip}
-                variant="ghost"
-              >
-                <headerSearch.icon className="size-4" />
-              </Button>
-              {showNavBadges && (
-                <NavBadge className="top-1.5" digit={headerSearch.digit} />
-              )}
-            </NavContextMenu>
-          </SidebarMenu>
-        )}
-      </MemberSidebarHeader>
+      <AppSidebarHeader />
 
       <SidebarContent>
         {/* Top navigation */}
-        <SidebarGroup>
-          <SidebarMenu>
-            {isCollapsed && inboxPreviewEnabled && (
-              <SidebarMenuItem className="grid size-8 place-items-center">
-                <NotificationBell />
-              </SidebarMenuItem>
-            )}
-            {rows.map((item) => {
-              const Icon = item.icon;
-              const label = t(item.labelKey);
-              const navTarget = fixedNavTargetsById[item.id];
-              const control = () => {
-                if (item.kind === "action") {
+        <SidebarGroup className={SIDEBAR_GROUPS_CLASS}>
+          {groups.map(({ id, rows }) => (
+            <SidebarMenu key={id}>
+              {rows.map((item) => {
+                const Icon = item.icon;
+                const label = t(item.labelKey);
+                const navTarget = fixedNavTargetsById[item.id];
+                const control = () => {
+                  if (item.kind === "action") {
+                    return (
+                      <SidebarMenuButton
+                        aria-label={label}
+                        onClick={navTarget.action}
+                        tooltip={{ children: searchTooltip }}
+                      >
+                        <Icon />
+                        <span>{label}</span>
+                      </SidebarMenuButton>
+                    );
+                  }
+                  if (item.id === "chat") {
+                    return (
+                      <SidebarMenuButton
+                        asChild
+                        tooltip={label}
+                        variant="outline"
+                      >
+                        <Link activeOptions={{ exact: true }} to={item.to}>
+                          <Icon />
+                          <span>{label}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    );
+                  }
                   return (
-                    <SidebarMenuButton
-                      aria-label={label}
-                      onClick={navTarget.action}
-                      tooltip={{ children: searchTooltip }}
-                    >
-                      <Icon />
-                      <span>{label}</span>
+                    <SidebarMenuButton asChild tooltip={label}>
+                      <Link
+                        data-active={
+                          item.id === "caseLaw" && guidanceMatch !== undefined
+                            ? true
+                            : undefined
+                        }
+                        activeOptions={
+                          item.id === "matters"
+                            ? { exact: false, includeSearch: false }
+                            : {}
+                        }
+                        activeProps={{ "data-active": true }}
+                        to={item.to}
+                      >
+                        <Icon />
+                        <span>{label}</span>
+                      </Link>
                     </SidebarMenuButton>
                   );
-                }
-                if (item.id === "chat") {
-                  return (
-                    <Button
-                      aria-label={label}
-                      render={
-                        <Link activeOptions={{ exact: true }} to={item.to} />
-                      }
-                      size={item.button.size}
-                      tooltip={isCollapsed ? label : undefined}
-                      variant={item.button.variant}
-                    >
-                      <Icon className="size-4" />
-                      {!isCollapsed && <span>{label}</span>}
-                    </Button>
-                  );
-                }
+                };
                 return (
-                  <SidebarMenuButton asChild tooltip={label}>
-                    <Link activeProps={{ "data-active": true }} to={item.to}>
-                      <Icon />
-                      <span>{label}</span>
-                    </Link>
-                  </SidebarMenuButton>
+                  <NavContextMenu key={item.id} config={navTarget.contextMenu}>
+                    {control()}
+                    {(() => {
+                      if (showNavBadges) {
+                        return (
+                          <NavBadge className="top-1.5" digit={item.digit} />
+                        );
+                      }
+                      if (item.kind === "action") {
+                        return (
+                          <SidebarMenuBadge>
+                            <Kbd variant="plain">
+                              {formatHotkey(searchHotkey)}
+                            </Kbd>
+                          </SidebarMenuBadge>
+                        );
+                      }
+                      if (item.id === "timesheets") {
+                        return (
+                          <PendingApprovalsNavBadge
+                            organizationId={user.activeOrganizationId}
+                            userId={user.id}
+                          />
+                        );
+                      }
+                      if (item.id === "inbox" && openInboxCount > 0) {
+                        return (
+                          <SidebarMenuBadge>
+                            <span className="text-muted-foreground text-3xs tabular-nums">
+                              {format.number(openInboxCount)}
+                            </span>
+                          </SidebarMenuBadge>
+                        );
+                      }
+                      return null;
+                    })()}
+                  </NavContextMenu>
                 );
-              };
-              return (
-                <NavContextMenu key={item.id} config={navTarget.contextMenu}>
-                  {control()}
-                  {(() => {
-                    if (showNavBadges) {
-                      return (
-                        <NavBadge className="top-1.5" digit={item.digit} />
-                      );
-                    }
-                    if (item.id === "timesheets") {
-                      return (
-                        <PendingApprovalsNavBadge
-                          organizationId={user.activeOrganizationId}
-                          userId={user.id}
-                        />
-                      );
-                    }
-                    if (item.id === "inbox" && openInboxCount > 0) {
-                      return (
-                        <SidebarMenuBadge>
-                          <span className="text-muted-foreground text-3xs tabular-nums">
-                            {format.number(openInboxCount)}
-                          </span>
-                        </SidebarMenuBadge>
-                      );
-                    }
-                    return null;
-                  })()}
-                </NavContextMenu>
-              );
-            })}
-          </SidebarMenu>
+              })}
+            </SidebarMenu>
+          ))}
         </SidebarGroup>
 
         <SidebarSeparator />
@@ -854,7 +835,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 onEntityDrop={handleEntityDropOnMatter}
                 onExpandedChange={() => toggleMatterExpansion(ws.id)}
                 onReorder={reorderPinned}
-                billingLinks={matterBillingLinks}
+                pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
                 runs={runsByWorkspaceId.get(ws.id)}
                 workspace={ws}
@@ -871,7 +852,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 onDeleted={handleMatterDeleted}
                 onEntityDrop={handleEntityDropOnMatter}
                 onExpandedChange={() => toggleMatterExpansion(ws.id)}
-                billingLinks={matterBillingLinks}
+                pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
                 runs={runsByWorkspaceId.get(ws.id)}
                 workspace={ws}
@@ -884,6 +865,12 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
       {/* User avatar at bottom */}
       <SidebarFooter>
         <SidebarMenu>
+          {/* On compact layouts the page's own bar carries the bell. */}
+          {hasBell && !isMobile && (
+            <SidebarMenuItem>
+              <NotificationBell placement="sidebar" />
+            </SidebarMenuItem>
+          )}
           <SidebarMenuItem>
             <SidebarMenuButton
               aria-expanded={guideDrawerState === GUIDE_DRAWER_STATES.open}
@@ -1064,7 +1051,7 @@ type MatterItemProps = {
   isActive: boolean;
   isPinned?: boolean;
   isExpanded: boolean;
-  billingLinks: MatterBillingLink[];
+  pageLinks: MatterPageLink[];
   onExpandedChange: () => void;
   onTogglePin: (id: string) => void;
   /** Navigate-away (or other cleanup) after the matter is deleted; the
@@ -1083,6 +1070,12 @@ type MatterItemProps = {
 };
 
 const MATTER_DRAG_TYPE = "stella/pinned-matter-id";
+/**
+ * What stands at a row's end starts out over the row's icon while the sidebar
+ * is still narrow, so it waits as long as the names do.
+ */
+const ROW_END_ARRIVAL_CLASS =
+  "animate-in fade-in-0 fill-mode-backwards animation-delay-75 animation-duration-150 motion-reduce:animate-none";
 
 // The entity drag payload shape produced by row-cells.tsx `getInitialData`.
 // Matched structurally off the untrusted drop data before mapping into the
@@ -1138,12 +1131,34 @@ const toCopyToMatterEntities = (raw: unknown): CopyToMatterEntity[] => {
   return result;
 };
 
+/**
+ * The room a matter's row keeps at its end. The pin and menu buttons show on
+ * hover, on focus and under a finger, so only then does the name give way to
+ * them; the chevron is always there.
+ */
+const matterRowInsetClass = ({
+  actionsStayVisible,
+  hasExpandableContent,
+}: {
+  actionsStayVisible: boolean;
+  hasExpandableContent: boolean;
+}) => {
+  if (hasExpandableContent) {
+    return actionsStayVisible
+      ? "pe-20"
+      : "pe-7 group-focus-within/menu-item:pe-20 group-hover/menu-item:pe-20 pointer-coarse:pe-20";
+  }
+  return actionsStayVisible
+    ? "pe-12"
+    : "pe-2 group-focus-within/menu-item:pe-12 group-hover/menu-item:pe-12 pointer-coarse:pe-12";
+};
+
 export const MatterItem = ({
   activeOrganizationId,
   workspace: ws,
   isActive,
   isExpanded,
-  billingLinks,
+  pageLinks,
   isPinned: _isPinnedProp,
   onTogglePin,
   onDeleted,
@@ -1154,6 +1169,12 @@ export const MatterItem = ({
   runs,
   userId,
 }: MatterItemProps) => {
+  // The matter's expenses are a tab of its timesheets, at their own address.
+  const showsExpenses = useMatch({
+    from: "/_protected/workspaces/$workspaceId/expenses",
+    select: ({ params }) => params.workspaceId === ws.id,
+    shouldThrow: false,
+  });
   // Read pin state directly from the store so the menu label
   // updates immediately after toggling (the prop may be stale
   // while the popover is open).
@@ -1184,17 +1205,10 @@ export const MatterItem = ({
         setError(t("errors.actionFailed"));
         return;
       }
-      updateWorkspace.mutate(
-        {
-          workspaceId: ws.id,
-          update: { type: "name", value },
-        },
-        {
-          onError: (error) => {
-            notifyUserError(error, t("errors.actionFailed"));
-          },
-        },
-      );
+      updateWorkspace.mutate({
+        workspaceId: ws.id,
+        update: { type: "name", value },
+      });
     },
   });
 
@@ -1236,7 +1250,7 @@ export const MatterItem = ({
     })),
     status: activityStatus,
   });
-  const hasExpandableContent = !activityIsKnownEmpty || billingLinks.length > 0;
+  const hasExpandableContent = !activityIsKnownEmpty || pageLinks.length > 0;
 
   const canDrag = isPinned && !!onReorder;
   const isCollapsed = state === "collapsed" && !isMobile;
@@ -1454,6 +1468,7 @@ export const MatterItem = ({
               className={cn(
                 "size-3.5 transition-transform duration-150",
                 isExpanded && "rotate-90",
+                ROW_END_ARRIVAL_CLASS,
               )}
               flip={!isExpanded}
               icon={ChevronRightIcon}
@@ -1472,8 +1487,11 @@ export const MatterItem = ({
         <SidebarMenuButton
           asChild
           className={cn(
-            "relative py-0 ps-8 group-data-[collapsible=icon]:justify-center",
-            hasExpandableContent ? "pe-20" : "pe-12",
+            "relative py-0 ps-8",
+            matterRowInsetClass({
+              actionsStayVisible: isPinned || navBadge !== undefined,
+              hasExpandableContent,
+            }),
           )}
           tooltip={[
             ws.name,
@@ -1497,17 +1515,20 @@ export const MatterItem = ({
             )}
             {/* Collapsed rail: the icon is the whole item, so it stays
                 inside the link (left click navigates) and only right
-                click opens the colour picker. */}
+                click opens the colour picker. It stands where the open
+                row's icon does. */}
             {isCollapsed && (
               <MatterColorContextPicker
-                className="relative size-5"
+                className="absolute start-2 top-2 size-4"
                 matter={ws}
                 trigger="contextmenu"
               >
-                <MatterIcon className="size-5 shrink-0" matter={ws} />
+                <MatterIcon className="size-4 shrink-0" matter={ws} />
               </MatterColorContextPicker>
             )}
-            <span className="relative flex min-w-0 flex-col group-data-[collapsible=icon]:sr-only">
+            {/* In the rail the faded name lies over the icon and must not take
+                its clicks. */}
+            <span className="relative flex min-w-0 flex-col group-data-[collapsible=icon]:pointer-events-none">
               <IdentityText className="whitespace-pre">{ws.name}</IdentityText>
               <span className="flex min-w-0 items-center gap-1.5">
                 <Tooltip
@@ -1545,6 +1566,7 @@ export const MatterItem = ({
             className={cn(
               "absolute top-1.5 flex items-center gap-0.5 opacity-0 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 group-data-[collapsible=icon]:hidden data-[pinned]:opacity-100 pointer-coarse:opacity-100",
               hasExpandableContent ? "end-7" : "end-1",
+              ROW_END_ARRIVAL_CLASS,
             )}
             data-pinned={isPinned || undefined}
           >
@@ -1602,28 +1624,46 @@ export const MatterItem = ({
         )}
         {isExpanded ? (
           <div id={`matter-activity-${ws.id}`}>
-            {billingLinks.length > 0 && (
+            {pageLinks.length > 0 && (
               <SidebarMenuSub>
-                {billingLinks.map(({ kind }) => {
+                {pageLinks.map(({ kind }) => {
                   switch (kind) {
-                    case MATTER_BILLING_LINK_KINDS.timesheets:
+                    case MATTER_PAGE_LINK_KINDS.lists:
                       return (
                         <SidebarMenuSubItem key={kind}>
                           <MatterActivityRow>
                             <Link
                               activeProps={{ "data-active": true }}
                               params={{ workspaceId: ws.id }}
-                              to="/workspaces/$workspaceId/timesheets"
+                              to="/workspaces/$workspaceId/lists"
                             >
-                              <Clock3Icon className="text-muted-foreground size-3.5 shrink-0" />
+                              <ListChecksIcon className="text-muted-foreground size-3.5 shrink-0" />
                               <TruncatedText>
-                                {t("billing.timesheets")}
+                                {t("folio.listsGroup")}
                               </TruncatedText>
                             </Link>
                           </MatterActivityRow>
                         </SidebarMenuSubItem>
                       );
-                    case MATTER_BILLING_LINK_KINDS.invoices:
+                    case MATTER_PAGE_LINK_KINDS.timesheets:
+                      return (
+                        <SidebarMenuSubItem key={kind}>
+                          <MatterActivityRow>
+                            <Link
+                              activeProps={{ "data-active": true }}
+                              data-active={showsExpenses || undefined}
+                              params={{ workspaceId: ws.id }}
+                              to="/workspaces/$workspaceId/timesheets"
+                            >
+                              <Clock3Icon className="text-muted-foreground size-3.5 shrink-0" />
+                              <TruncatedText>
+                                {t("billing.timeAndExpenses")}
+                              </TruncatedText>
+                            </Link>
+                          </MatterActivityRow>
+                        </SidebarMenuSubItem>
+                      );
+                    case MATTER_PAGE_LINK_KINDS.invoices:
                       return (
                         <SidebarMenuSubItem key={kind}>
                           <MatterActivityRow>
@@ -1642,7 +1682,7 @@ export const MatterItem = ({
                       );
                     default:
                       kind satisfies never;
-                      return panic("Unsupported matter billing link kind");
+                      return panic("Unsupported matter page link kind");
                   }
                 })}
               </SidebarMenuSub>
@@ -1852,6 +1892,7 @@ export const MatterActivityList = ({
           if (item.type === "entity") {
             return (
               <SidebarEntityRow
+                updatedAt={item.activityAt}
                 entityId={item.id}
                 entityKind={item.entityKind}
                 onDelete={(opener) => {

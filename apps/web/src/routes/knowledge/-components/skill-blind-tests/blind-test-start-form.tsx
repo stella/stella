@@ -271,7 +271,7 @@ export const BlindTestStartForm = ({
         <Prose size="sm" tone="muted">
           {tTests("startNote", { days: SKILL_BLIND_TEST_RETENTION_DAYS })}
         </Prose>
-        <BlindTestPlaceNote organizationId={organizationId} />
+        <BlindTestPlaceNote organizationId={organizationId} userId={userId} />
         <div className="flex gap-2">
           <Button
             disabled={!ready}

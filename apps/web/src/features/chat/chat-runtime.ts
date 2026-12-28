@@ -13,7 +13,6 @@ import * as v from "valibot";
 
 import { CHAT_SEND_MODE, isChatSendMode } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
-import { CHAT_TRANSPORT_ERROR_CODES } from "@stll/anonymize-chat/transport-error";
 import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
@@ -22,6 +21,9 @@ import type { ChatSendRequest } from "@stll/api-contract";
 import { askUserOutputSchema } from "@stll/api-contract/chat-ask-user";
 import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
 import { CHAT_COMMAND_MAX_RETRIES } from "@stll/api-contract/chat-command";
+import type { ChatUndelivered } from "@stll/api-contract/chat-command";
+import { shownInChatThread } from "@stll/api-contract/chat-command-ledger";
+import { CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT } from "@stll/api-contract/chat-local-run-document-call";
 import {
   isSameLocalRunQuestionPause,
   type LocalRunQuestionPause,
@@ -35,7 +37,10 @@ import {
   pendingLocalRunApprovalOf,
   pendingLocalRunQuestionOf,
 } from "@stll/api-contract/chat-local-run-request";
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import {
+  CHAT_RESPONSE_HEADER,
+  parseTurnLevelHeader,
+} from "@stll/api-contract/chat-response-headers";
 import {
   answerRunTarget,
   approvalModeWithin,
@@ -55,7 +60,7 @@ import {
   type ChatLocalRunSteerSource,
   type ChatRunTarget,
   chatRunTargetSchema,
-  consultRunTarget,
+  cloudRunTargetWithinThread,
   threadRunTargetToStore,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -72,7 +77,6 @@ import {
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
-import { mayHaveReachedServer } from "@stll/api-contract/request-delivery";
 import {
   ChatReconnectError,
   createDurableChatTransport,
@@ -85,7 +89,6 @@ import {
 import { pushEach } from "@stll/collections";
 import { sleep } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
-import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyJsonWithIdleDeadline } from "@stll/fetch/body-reader";
 
 import { withSubagentRunParts } from "@/components/chat/chat-subagent-parts.logic";
@@ -100,8 +103,10 @@ import {
   hasRunningToolCallInLatestAssistantMessage,
   isApprovalPart,
   isChatClientRequestActive,
+  isTurnParkedForMember,
   openMemberWaitKeys,
 } from "@/components/chat/chat-ui-tools";
+import { withoutLocalRunSilence } from "@/components/chat/local-run-notices.logic";
 import {
   browserTurnLevel,
   forgetBrowserTurnLevels,
@@ -130,6 +135,7 @@ import {
   type UntakenAnswerDelivery,
 } from "@/features/chat/chat-question-answers";
 import { keepShownRejoinMessages } from "@/features/chat/chat-rejoin-messages";
+import { createRunFailures } from "@/features/chat/chat-run-failure";
 import { createChatSendTiming } from "@/features/chat/chat-send-timing";
 import { keepPostedMessagesInSnapshots } from "@/features/chat/chat-snapshot-history";
 import { getDesktopLaunch } from "@/features/chat/desktop-launch";
@@ -138,6 +144,7 @@ import {
   heldForDesktop,
   OPENING_DESKTOP_WAIT,
 } from "@/features/chat/desktop-launch.logic";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatTimingSurface } from "@/lib/analytics/types";
 import { api } from "@/lib/api";
@@ -163,13 +170,21 @@ import {
 import { readQueryResult } from "@/lib/errors/query-result";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
+import { createUuid } from "@/lib/uuid";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 
+import { chatCommandOf } from "./chat-command-content";
 import {
-  chatCommandFetchClient,
-  ChatCommandReplayedError,
-  chatFetchClient,
   chatResponseError,
+  getChatCommandClient,
+  postChatRequest,
+  resetChatCommandsForTests,
+  toError,
+} from "./chat-fetch";
+import type {
+  ChatCommand,
+  ChatCommandClient,
+  ChatPostAnswer,
 } from "./chat-fetch";
 import {
   localRunLimitResetsAtFromThrown,
@@ -182,6 +197,7 @@ import {
 import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "./chat-query-contract";
 import type {
   ActiveFileContext,
+  ChatSurfaceContext,
   ChatThreadKey,
   ChatThreadOptionsContext,
 } from "./chat-query-contract";
@@ -190,6 +206,7 @@ import {
   findChatRequestError,
   normalizeChatStreamError,
 } from "./chat-request-error";
+import { announceRunDocumentCall } from "./local-run-document-calls";
 
 type ChatToolScope = typeof SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE;
 
@@ -217,6 +234,8 @@ export type ChatSendMessageOptions = {
 export type ChatRouteHandoff = {
   /** Whether the server took the message's turn, once it answered. */
   accepted: Promise<ChatSendAcceptance>;
+  /** The matters the message was sent with, where the surface has a choice. */
+  contextMatterIds: readonly string[] | undefined;
   message: ChatRouteHandoffMessage;
 };
 
@@ -425,6 +444,11 @@ export type ChatRuntime = ChatActivitySession & {
     options?: ChatSendMessageOptions,
   ) => Promise<ChatAnswerDelivery>;
   /**
+   * Why a new answer to an answered question would be held at `runTarget`, or
+   * null when it may go. Asked before the page rewinds.
+   */
+  answerAgainHold: (runTarget: ChatRunTarget) => ChatRequestError | null;
+  /**
    * Answer the question a local run waits on, or, with `null`, dismiss it:
    * the server then stops the run's turn. A question is answered once.
    */
@@ -528,9 +552,16 @@ export const chatRuntimeMessageWriter = (
  * accepted the turn (whose answer then streams on), or the request failed
  * before it did, with the failure it reported.
  */
+/** A send that failed, and whether the server may have the message all the
+ *  same. */
+export type ChatSendFailure = { error: Error; undelivered: ChatUndelivered };
+
 export type ChatSendAcceptance =
   | { status: "accepted" }
-  | { status: "failed"; error: Error }
+  /** The server stored the message in the thread's queue (for example,
+   *  waiting for an offline computer) and started no turn yet. */
+  | { status: "queued" }
+  | ({ status: "failed" } & ChatSendFailure)
   /** The page's client was still busy with another request: nothing was shown
    *  or posted, and the message can wait for its turn in the queue. */
   | { status: "not_started"; error: ChatMessageStartError };
@@ -610,6 +641,13 @@ const scheduleStreamEmit: ChatEmitScheduler = (callback) => {
   };
 };
 
+/**
+ * What a request built now is: the first of a `new-turn`, one that goes on
+ * with the turn in flight or waiting (`continuation`), or a message `queued`
+ * for a later turn.
+ */
+export type ChatContextUse = "continuation" | "new-turn" | "queued";
+
 type CreateChatRuntimeProps = {
   /** The thread's turn not yet settled when the page loaded, which Stop
    *  cancels until a request names a newer one. */
@@ -617,11 +655,12 @@ type CreateChatRuntimeProps = {
   /** Whether that turn takes a message mid-turn; absent where the thread's
    *  turns run on stella and take none. */
   activeTurnSteering?: ChatTurnSteering | undefined;
+  /** The level that turn runs at, as the server placed it. */
+  activeTurnApprovals?: DesktopRunnerApprovalMode | null | undefined;
+  /** What the member said on this page; one over all runtimes of the page. */
+  commands?: ChatCommandClient;
   /** A registry-owned runtime reads the attached surface at send time. */
-  context:
-    | ChatThreadOptionsContext
-    | undefined
-    | (() => ChatThreadOptionsContext | undefined);
+  context: ChatSurfaceContext | ((use: ChatContextUse) => ChatSurfaceContext);
   initialMessages: PersistedChatMessage[];
   key: ChatThreadKey;
   /** Hears each error the page shows; the runtime then reloads the thread. */
@@ -640,6 +679,8 @@ type CreateChatRuntimeProps = {
   /** The turns the page started on the thread in the runtimes this one
    *  replaces: replacing a runtime is not a turn, so the count goes on. */
   turnsStarted?: number | undefined;
+  /** Whether people co-work in the thread, as far as the page has read. */
+  isCoworked?: (() => boolean) | undefined;
   /** Defaults to stella's models at the default level. */
   threadRunTarget?: ThreadRunTargetHolder | undefined;
   approvalCeiling: ApprovalCeilingSource;
@@ -650,7 +691,7 @@ type ActiveToolResultOperation = {
    *  have them, told once the messages shown are back as they were. */
   unaccepted: {
     answers: readonly HeldAnswer[];
-    delivery: "not_sent" | "unknown";
+    delivery: ChatUndelivered;
   };
   rejection: Error | undefined;
 };
@@ -742,14 +783,14 @@ type ApprovalAnswerOutcome = {
 type LocalRunRequestAnswerDelivery =
   ChatLocalRunRequestAnswerOutcome | { type: "not_sent" } | { type: "unknown" };
 
+/** A request the server did not take, and whether it may have it. */
+type FailedChatPost = Extract<ChatPostAnswer, { type: "failed" }>;
+
 /** For a result nothing on the page waits to hear about. */
 const UNHEARD_CARRIER: ToolResultCarrier = {
   progress: () => undefined,
   settle: () => undefined,
 };
-
-const toError = (error: unknown): Error =>
-  error instanceof Error ? error : new Error(String(error));
 
 /** The run id a queued send is built under; the queue never sends it. */
 const QUEUED_SEND_RUN_ID = "queued";
@@ -770,27 +811,8 @@ export const hasChatErrorCode = (error: unknown, code: string): boolean => {
   return false;
 };
 
-/** Whether the server may have what a failed request carried. */
-const undeliveredBy = (error: unknown): "not_sent" | "unknown" => {
-  const visited = new Set<Error>();
-  let current = error;
-  while (current instanceof Error && !visited.has(current)) {
-    if (APIError.is(current)) {
-      return mayHaveReachedServer(current.status) ? "unknown" : "not_sent";
-    }
-    visited.add(current);
-    current = current.cause;
-  }
-  return "unknown";
-};
-
 const isRejectedChatContinuation = (error: unknown): boolean =>
   hasChatErrorCode(error, CHAT_CONTINUATION_REJECTED_ERROR_CODE);
-
-/** The server refused to go on at the anonymized boundary, which it checks
- *  once the answers a continuation carries are stored. */
-const isRefusedAfterAnswersStored = (error: unknown): boolean =>
-  CHAT_TRANSPORT_ERROR_CODES.some((code) => hasChatErrorCode(error, code));
 
 /** The server refused a request for a turn it already settled (failed,
  *  completed or superseded): its stored outcome is the answer. */
@@ -851,7 +873,7 @@ const requestChatTurnStop = async ({
         .threads({ threadId: toSafeId<"chatThread">(threadId) })
         .turns({ turnId })
         .cancel.post(undefined, {
-          fetch: { signal: AbortSignal.timeout(STOP_REQUEST_TIMEOUT_MS) },
+          fetch: { timeoutMs: STOP_REQUEST_TIMEOUT_MS },
         });
       if (error) {
         return Result.err(toAPIError(error));
@@ -917,14 +939,71 @@ const hasUserMessage = (
     (message) => message.role === "user" && message.id === messageId,
   );
 
+/**
+ * Why a turn that starts from an answer is held at `runTarget`, or null when
+ * it may go: a computer's run starts from a message of the member's. Its
+ * owner and its co-workers read of a co-worked chat that it runs on none, as
+ * the server says for a new message.
+ */
+const answerAgainHoldAt = (
+  runTarget: ChatRunTarget | undefined,
+  coworked: boolean,
+): ChatRequestError | null => {
+  if (runTarget?.kind !== CHAT_RUN_TARGET_KIND.local) {
+    return null;
+  }
+  return new ChatRequestError({
+    kind: coworked ? "shared_chat_on_computer" : "computer_cannot_take",
+    message: "A run on a computer cannot start from an answer",
+  });
+};
+
 /** Whether a send answers a question of the thread again, which starts a turn;
  *  a first answer continues the turn that asked. */
 const answersAgain = (options: ChatSendMessageOptions | undefined): boolean =>
   options?.body?.answerAgain !== undefined;
 
+/**
+ * The level of a turn no one told this page: its thread's, and Ask at most. A
+ * queued message can run below the level its thread has by then.
+ */
+const unknownTurnLevel = (thread: ChatRunTarget): DesktopRunnerApprovalMode =>
+  approvalModeWithin({
+    mode: cloudRunTargetWithinThread(thread).approvals,
+    ceiling: CHAT_LOWEST_APPROVAL_CEILING,
+  });
+
+/**
+ * The target a loaded page's answers go by. For a turn that runs, it is the
+ * level the server placed it at, else the one this tab sent it with.
+ */
+const loadedTurnTargetOf = ({
+  activeTurnApprovals,
+  activeTurnId,
+  messageId,
+  thread,
+  threadId,
+}: {
+  activeTurnApprovals: DesktopRunnerApprovalMode | null;
+  activeTurnId: SafeId<"chatTurn"> | null;
+  messageId: string | null;
+  thread: ChatRunTarget;
+  threadId: string;
+}): ChatRunTarget => {
+  if (activeTurnId === null) {
+    return thread;
+  }
+  const known =
+    activeTurnApprovals ??
+    (messageId === null ? null : browserTurnLevel(threadId, messageId));
+  return chatCloudRunTarget(known ?? unknownTurnLevel(thread));
+};
+
 export const createChatRuntime = ({
   activeTurnId,
   activeTurnSteering = CHAT_TURN_STEERING.notSteerable,
+  activeTurnApprovals = null,
+  commands = getChatCommandClient(),
   context,
   initialMessages,
   key,
@@ -934,6 +1013,7 @@ export const createChatRuntime = ({
   onMemberWait,
   reloadThread,
   scheduleEmit = scheduleStreamEmit,
+  isCoworked = () => false,
   threadRunTarget = heldRunTarget(CHAT_CLOUD_RUN_TARGET),
   approvalCeiling,
   turnsStarted = 0,
@@ -977,18 +1057,36 @@ export const createChatRuntime = ({
     turnSentAt: null,
     turnsStarted,
   };
-  // What a turn not sent from this page ran at, which a later pick leaves.
+  // Where the thread ran as the page loaded, which a later pick leaves.
   const loadedRunTarget = threadRunTarget.read();
+  const loadedTurnTarget = loadedTurnTargetOf({
+    activeTurnId,
+    activeTurnApprovals,
+    messageId: browserTurnId(shownInitialMessages),
+    thread: loadedRunTarget,
+    threadId: key.threadId,
+  });
+  /** The turn that ran as the page loaded, until a message of the member's
+   *  own starts the next one. */
+  let loadedTurn =
+    activeTurnId === null
+      ? null
+      : {
+          messageId: browserTurnId(shownInitialMessages),
+          approvals: loadedTurnTarget.approvals,
+        };
   const browserGate: ChatBrowserGate = {
     threadId: key.threadId,
     levelFor: (toolCallId) => {
       const turn = browserTurnId(snapshot.messages, toolCallId);
-      const mode =
-        (turn === null ? null : browserTurnLevel(key.threadId, turn)) ??
-        // Not sent from this tab.
-        consultRunTarget(loadedRunTarget).approvals;
+      const sent = turn === null ? null : browserTurnLevel(key.threadId, turn);
+      const placed =
+        loadedTurn !== null && loadedTurn.messageId === turn
+          ? loadedTurn.approvals
+          : null;
+      const level = sent ?? placed ?? unknownTurnLevel(loadedRunTarget);
       return approvalModeWithin({
-        mode,
+        mode: approvalModeWithin({ mode: level, ceiling: placed ?? level }),
         ceiling: approvalCeiling.read() ?? CHAT_LOWEST_APPROVAL_CEILING,
       });
     },
@@ -999,12 +1097,18 @@ export const createChatRuntime = ({
   let turnId = activeTurnId;
   /** Where the turn the page last sent, or loaded, was sent to, which its
    *  answers go by (`answerRunTarget`). */
-  let turnRunTarget = loadedRunTarget;
+  let turnRunTarget = loadedTurnTarget;
   /** The latest request's target: the one it names, and where its turn runs. */
   let postedRun: {
     requested: ChatRunTarget | undefined;
     runTarget: ChatRunTarget;
-  } = { requested: undefined, runTarget: loadedRunTarget };
+    /** The member's message of its turn; undefined before one is sent. */
+    turnMessageId: string | undefined;
+  } = {
+    requested: undefined,
+    runTarget: loadedRunTarget,
+    turnMessageId: undefined,
+  };
   /** The turn the user last stopped. Its continuations never leave the page:
    *  the server settles it, and a result for it would only be refused. */
   let stoppedTurnId: SafeId<"chatTurn"> | null = null;
@@ -1047,10 +1151,10 @@ export const createChatRuntime = ({
    *  request the send posts answers it (see `turnObservingFetchClient`). */
   let awaitedSendAcceptance:
     PromiseWithResolvers<ChatSendAcceptance> | undefined;
-  /** The run of the member's command (a send, an answer) the next request
-   *  posts, sent under a command id and again when its response is lost;
-   *  an edit or a regeneration is no command. */
-  let postedCommandRunId: string | undefined;
+  /** The member's command (a send, an answer) the next request posts, and the
+   *  run it goes out in; an edit or a regeneration is no command. */
+  let postedCommand: (ChatCommand & { runId: string }) | undefined;
+  commands.stored(shownInChatThread(initialMessages));
   /** TanStack's delivery of the page's latest send, until it has finished. */
   let clientDelivery: Promise<void> | undefined;
   /** While `postAnswerAgain` takes the card out of the client's list to
@@ -1100,14 +1204,21 @@ export const createChatRuntime = ({
     });
   };
 
+  /** Nothing is heard of the run while the page reconnects or stops it. */
+  const withRunHeard = (next: ChatRuntimeSnapshot): ChatRuntimeSnapshot =>
+    next.reconnecting || next.stop.status === "pending"
+      ? { ...next, messages: withoutLocalRunSilence(next.messages) }
+      : next;
+
   const setSnapshot = (patch: Partial<ChatRuntimeSnapshot>) => {
-    snapshot = { ...snapshot, ...patch };
+    snapshot = withRunHeard({ ...snapshot, ...patch });
     if (patch.messages !== undefined) {
       observeTurnTimings(snapshot.messages, performance.now());
     }
     emit();
   };
 
+  const runFailures = createRunFailures(() => currentRun);
   let providerDiagnostic: ProviderDiagnostic | undefined;
   /** When the usage limit of the harness that ran the turn resets. */
   let localRunLimitResetsAt: string | null = null;
@@ -1225,7 +1336,11 @@ export const createChatRuntime = ({
     reject: (error: Error) => void;
     resolve: () => void;
   };
+  type InterruptErrors = ChatInterruptState<ChatClientTools>["interruptErrors"];
   type InterruptSubmissionWaiter = {
+    /** The errors of earlier submissions, which TanStack goes on listing
+     *  after the member answers again. */
+    earlierErrors: ReadonlySet<InterruptErrors[number]>;
     resolutions: PendingInterruptResolution[];
     sawResuming: boolean;
   };
@@ -1266,7 +1381,9 @@ export const createChatRuntime = ({
       return;
     }
     const errors = [
-      ...state.interruptErrors,
+      ...state.interruptErrors.filter(
+        (error) => !waiter.earlierErrors.has(error),
+      ),
       ...state.interrupts.flatMap((interrupt) => interrupt.errors),
     ];
     const firstError = errors.at(0);
@@ -1294,11 +1411,11 @@ export const createChatRuntime = ({
 
   /**
    * The held answers a request takes to the server. `settle` tells them what
-   * became of it: the error it failed with, or `null` once it was accepted.
+   * became of it: how it failed, or `null` once it was accepted.
    */
   const takeHeldAnswers = (
     method: string | undefined,
-  ): { settle: (failure: Error | null) => void } => {
+  ): { settle: (failure: FailedChatPost | null) => void } => {
     if (method === "GET") {
       return { settle: () => undefined };
     }
@@ -1313,16 +1430,22 @@ export const createChatRuntime = ({
           if (failure === null) {
             // The member's own message starts a turn where it was sent to.
             turnRunTarget = postedRun.runTarget;
+            loadedTurn = null;
             const kept = threadRunTargetToStore({
-              ...postedRun,
+              requested: postedRun.requested,
               resumed: false,
               thread: threadRunTarget.read(),
             });
             if (kept !== null) {
               threadRunTarget.keep(kept);
             }
-            settleHeldAnswers(superseded, "closed");
           }
+          // The client withdrew their questions for the message, so nothing
+          // sends them any more, whether it was accepted or not.
+          settleHeldAnswers(
+            superseded,
+            failure === null ? "closed" : "not_sent",
+          );
         },
       };
     }
@@ -1341,7 +1464,10 @@ export const createChatRuntime = ({
         const turnMessageId = browserTurnId(snapshot.messages);
         if (
           turnMessageId !== null &&
-          hasChatErrorCode(failure, CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit)
+          hasChatErrorCode(
+            failure?.error,
+            CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
+          )
         ) {
           recordBrowserTurnLevel(
             key.threadId,
@@ -1353,17 +1479,16 @@ export const createChatRuntime = ({
             }).approvals,
           );
         }
-        // A refusal that kept the answers comes back as a response
-        // (`refusedChatResponse`) or names the boundary; every other one put
-        // them back.
-        if (failure === null || isRefusedAfterAnswersStored(failure)) {
+        // Answers the server keeps come back as a response, also of a turn
+        // that failed with them (`chat-fetch.ts`); every failure put them back.
+        if (failure === null) {
           for (const answer of carried) {
             heldAnswers.delete(answer);
             answer.settle("sent");
           }
           return;
         }
-        const delivery = undeliveredBy(failure);
+        const { delivery } = failure;
         if (activeToolResultOperation === undefined) {
           settleHeldAnswers(carried, delivery);
           return;
@@ -1376,6 +1501,32 @@ export const createChatRuntime = ({
     };
   };
 
+  /**
+   * The level `response` says the server runs the turn of `posted` at bounds
+   * the turn's browser steps, which this page alone decides: another page may
+   * have lowered the chat since. It never raises the level it was sent with.
+   */
+  const keepToServedLevel = (
+    { runTarget, turnMessageId }: typeof postedRun,
+    response: Response,
+  ) => {
+    const served = parseTurnLevelHeader(
+      response.headers.get(CHAT_RESPONSE_HEADER.turnLevel),
+    );
+    if (served === null || turnMessageId === undefined) {
+      return;
+    }
+    recordBrowserTurnLevel(
+      key.threadId,
+      turnMessageId,
+      approvalModeWithin({
+        mode:
+          browserTurnLevel(key.threadId, turnMessageId) ?? runTarget.approvals,
+        ceiling: served,
+      }),
+    );
+  };
+
   const turnObservingFetchClient = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       // A send waiting to hear whether its turn was accepted hears it from
@@ -1385,48 +1536,50 @@ export const createChatRuntime = ({
       if (acceptance !== undefined) {
         awaitedSendAcceptance = undefined;
       }
-      const commandRunId =
-        init?.method === "GET" ? undefined : postedCommandRunId;
-      postedCommandRunId = undefined;
+      const command = init?.method === "GET" ? undefined : postedCommand;
+      postedCommand = undefined;
+      const posted = init?.method === "GET" ? undefined : postedRun;
       const heldByRequest = takeHeldAnswers(init?.method);
-      const received = await Result.tryPromise({
-        try: async () =>
-          commandRunId === undefined
-            ? await chatFetchClient(input, init)
-            : await chatCommandFetchClient(input, init),
-        catch: toError,
-      });
+      const answer =
+        command === undefined
+          ? await postChatRequest(input, init)
+          : await commands.post(command, input, init);
       requestAnswered.resolve(undefined);
-      const replayed =
-        Result.isError(received) &&
-        ChatCommandReplayedError.is(received.error) &&
-        commandRunId !== undefined
-          ? { runId: commandRunId, turnId: received.error.turnId }
-          : undefined;
-      heldByRequest.settle(
-        Result.isError(received) && replayed === undefined
-          ? received.error
-          : null,
-      );
-      if (Result.isError(received) && replayed === undefined) {
-        acceptance?.resolve({ status: "failed", error: received.error });
-        return readQueryResult(received);
+      heldByRequest.settle(answer.type === "failed" ? answer : null);
+      if (answer.type === "failed") {
+        acceptance?.resolve({
+          status: "failed",
+          error: answer.error,
+          undelivered: answer.delivery,
+        });
+        return readQueryResult(Result.err(answer.error));
+      }
+      if (answer.type !== "replayed" && answer.response.status === 202) {
+        acceptance?.resolve({ status: "queued" });
+        return finishedChatRunResponse(command?.runId ?? createUuid());
       }
       acceptance?.resolve({ status: "accepted" });
-      // An earlier attempt of this command was accepted and its response
-      // lost: its turn is this request's. The page follows it in the thread
-      // as stored, which rejoins the turn while it runs, as after a stream
-      // whose run log is gone.
-      const response =
-        replayed === undefined
-          ? readQueryResult(received)
-          : finishedChatRunResponse(replayed.runId);
-      if (replayed !== undefined) {
+      let response: Response;
+      if (answer.type === "replayed") {
+        // An earlier attempt of this command was accepted and its response
+        // lost: its turn is this request's. The page follows it in the thread
+        // as stored, which rejoins the turn while it runs, as after a stream
+        // whose run log is gone.
+        response = finishedChatRunResponse(
+          command?.runId ?? panic("Only a command is replayed"),
+        );
         setSnapshot({ turnAbandoned: true });
         reloadThread();
+      } else {
+        ({ response } = answer);
+        if (posted !== undefined) {
+          keepToServedLevel(posted, response);
+        }
       }
       const servedTurnId =
-        replayed?.turnId ?? response.headers.get(CHAT_RESPONSE_HEADER.turnId);
+        answer.type === "replayed"
+          ? answer.turnId
+          : response.headers.get(CHAT_RESPONSE_HEADER.turnId);
       if (servedTurnId !== null) {
         turnId = toSafeId<"chatTurn">(servedTurnId);
         if (stopBeforeHeaders === "requested") {
@@ -1470,8 +1623,7 @@ export const createChatRuntime = ({
               // A turn parked by a release without native resume state is
               // already whole on the loaded page; reloading cannot change it.
               type:
-                activeTurnId === null ||
-                getAwaitedAssistantMessageId(initialMessages) !== null
+                activeTurnId === null || isTurnParkedForMember(initialMessages)
                   ? "settled"
                   : "active",
             },
@@ -1513,8 +1665,7 @@ export const createChatRuntime = ({
             resumeSnapshot: parsed.output,
           };
         }
-        const response = await fetchWithTimeout(turnUrl("resume"), {
-          credentials: "include",
+        const response = await sessionFetch(turnUrl("resume"), {
           ...(signal === undefined || signal === null ? {} : { signal }),
           timeout: { type: "headers", ms: CHAT_RESUME_PROBE_TIMEOUT_MS },
         });
@@ -1557,12 +1708,18 @@ export const createChatRuntime = ({
     joinRun: (runId, signal) =>
       keepPostedMessagesInSnapshots(
         snapshot.messages,
-        upstreamConnection.joinRun(runId, signal),
+        runFailures.observe(
+          upstreamConnection.joinRun(runId, signal),
+          currentRun,
+        ),
       ),
     connect: (messages, data, abortSignal, runContext) => {
       if (!messages.every(isChatUiMessage)) {
         return panic("Stella chat connection received model messages");
       }
+      // The run begins before it connects (`onLoadingChange`), and a message
+      // held for the desktop connects later.
+      const run = currentRun;
       providerDiagnostic = undefined;
       localRunLimitResetsAt = null;
       // The page's own request extends what it shows; only a rejoin replays
@@ -1587,14 +1744,24 @@ export const createChatRuntime = ({
       const turnMessageId = messages.findLast(
         ({ role }) => role === "user",
       )?.id;
+      const shownMessages = toPersistedChatMessages(messages);
       const prepared = Result.try({
-        try: () =>
-          buildSendRequestBody({
-            context: readContext(),
+        try: () => {
+          const continuation = normalizeChatContinuationRequestBody(data);
+          return buildSendRequestBody({
+            context: readContext(
+              sentTurnKindOf({
+                message: shownMessages.at(-1) ?? panic("Missing chat message"),
+                requestBody: continuation,
+                run: runContext,
+              }) === "resumed"
+                ? "continuation"
+                : "new-turn",
+            ),
             key,
-            messages: toPersistedChatMessages(messages),
+            messages: shownMessages,
             run: runContext,
-            requestBody: normalizeChatContinuationRequestBody(data),
+            requestBody: continuation,
             answers: {
               turn: turnRunTarget,
               lastSent:
@@ -1604,33 +1771,40 @@ export const createChatRuntime = ({
                     undefined),
               ceiling: approvalCeiling.read(),
             },
-          }),
+          });
+        },
         catch: (cause) =>
           new ChatRequestError({
             kind: "preparation_failed",
             message: "Chat request could not be prepared",
             cause,
           }),
+      }).andThen((request): Result<ChatSendRequest, ChatRequestError> => {
+        // Asked before the page rewound (`answerAgainHold`), and again for
+        // the place the request was built with.
+        const hold =
+          request.answerAgain === undefined
+            ? null
+            : answerAgainHoldAt(request.runTarget, isCoworked());
+        return hold === null ? Result.ok(request) : Result.err(hold);
       });
       const requestBody = readQueryResult(prepared);
       // The turn's browser steps run at the level it was last sent with: the
-      // member's message sets it, an answer only lowers it. A send that names
-      // no target runs where the thread runs. A consult that names none counts
-      // as Ask at most: the page may not have read the thread's latest level,
-      // and asking once more than the server's rule needs is safe.
-      const threadRunsOn = threadRunTarget.read();
+      // member's message sets it, an answer only lowers it. Only a consult
+      // names no target. It counts as Ask at most: the page may not have read
+      // the thread's latest level, and asking once more than the server's rule
+      // needs is safe.
       postedRun = {
         requested: requestBody.runTarget,
         runTarget:
           requestBody.runTarget ??
-          (requestBody.consult === undefined
-            ? threadRunsOn
-            : chatCloudRunTarget(
-                approvalModeWithin({
-                  mode: threadRunsOn.approvals,
-                  ceiling: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
-                }),
-              )),
+          chatCloudRunTarget(
+            approvalModeWithin({
+              mode: threadRunTarget.read().approvals,
+              ceiling: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+            }),
+          ),
+        turnMessageId,
       };
       if (turnMessageId !== undefined) {
         recordBrowserTurnLevel(
@@ -1640,34 +1814,45 @@ export const createChatRuntime = ({
         );
       }
       const send = () => {
-        postedCommandRunId =
-          requestBody.turnIntent === undefined ? runContext.runId : undefined;
+        postedCommand =
+          requestBody.turnIntent === undefined
+            ? {
+                ...chatCommandOf(
+                  shownMessages.at(-1) ?? panic("Missing chat message"),
+                  requestBody,
+                ),
+                runId: runContext.runId,
+              }
+            : undefined;
         return observeChatProviderDiagnostic(
           keepPostedMessagesInSnapshots(
             messages,
-            upstreamConnection.connect(
-              // The envelope names only the message this request posts: the
-              // server reads the thread's history from its own store and
-              // checks just that the envelope carries the posted message, so
-              // a long thread is never uploaded again with every send
-              // (`chat-runtime-send-budget.test.ts`).
-              messages.slice(-1),
-              requestBody,
-              abortSignal,
-              {
-                ...runContext,
-                // The API owns tool schemas and derives browser availability
-                // from browserExtension. Keep local executors registered
-                // without uploading their schemas on every send and
-                // continuation.
-                clientTools: [],
-              },
+            runFailures.observe(
+              upstreamConnection.connect(
+                // The envelope names only the message this request posts: the
+                // server reads the thread's history from its own store and
+                // checks just that the envelope carries the posted message, so
+                // a long thread is never uploaded again with every send
+                // (`chat-runtime-send-budget.test.ts`).
+                messages.slice(-1),
+                requestBody,
+                abortSignal,
+                {
+                  ...runContext,
+                  // The API owns tool schemas and derives browser availability
+                  // from browserExtension. Keep local executors registered
+                  // without uploading their schemas on every send and
+                  // continuation.
+                  clientTools: [],
+                },
+              ),
+              run,
             ),
           ),
           {
             scope: {
               type: "handler",
-              handlerId: `chat-provider-diagnostic.${key.scope}.${getChatRuntimeContextKind(readContext())}`,
+              handlerId: `chat-provider-diagnostic.${key.scope}.${getChatRuntimeContextKind(readContext("continuation"))}`,
             },
             onDiagnostic: (diagnostic) => {
               providerDiagnostic = diagnostic;
@@ -1873,6 +2058,10 @@ export const createChatRuntime = ({
         }
         return;
       }
+      if (name === CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT) {
+        announceRunDocumentCall(key.threadId, value);
+        return;
+      }
       if (name !== CHAT_LOCAL_RUN_COMPUTER_EVENT) {
         return;
       }
@@ -1904,7 +2093,15 @@ export const createChatRuntime = ({
         requestAnswered = Promise.withResolvers<undefined>();
         onTurnActivity?.();
       } else {
-        if (snapshot.isLoading && openMemberWaitKeys(snapshot).length > 0) {
+        // The server closes the open calls of a failed run. The read the
+        // failure began shows them closed, so no wait here outranks it. How
+        // a stopped turn ends is the server's to say.
+        const readDecides = runFailures.currentRunFailed() && !isStoppedTurn();
+        if (
+          snapshot.isLoading &&
+          !readDecides &&
+          openMemberWaitKeys(snapshot).length > 0
+        ) {
           onMemberWait?.();
         }
         requestAnswered.resolve(undefined);
@@ -1940,7 +2137,7 @@ export const createChatRuntime = ({
         shown.at(-1)?.metadata,
       );
       heldMessages = shown;
-      snapshot = {
+      snapshot = withRunHeard({
         ...snapshot,
         messages: shown,
         ...(isSameLocalRunQuestionPause(
@@ -1949,7 +2146,7 @@ export const createChatRuntime = ({
         )
           ? {}
           : { localRunQuestion }),
-      };
+      });
       observeTurnTimings(snapshot.messages, performance.now());
       sendTiming.messagesChanged(snapshot.messages);
       emitMessagesChange();
@@ -2041,6 +2238,7 @@ export const createChatRuntime = ({
 
     if (waiter === undefined) {
       waiter = {
+        earlierErrors: new Set(client.getInterruptState().interruptErrors),
         resolutions: [],
         sawResuming: false,
       };
@@ -2071,6 +2269,7 @@ export const createChatRuntime = ({
   const awaitInterruptSubmission = async (): Promise<void> =>
     await new Promise((resolve, reject) => {
       const waiter = interruptSubmissionWaiter ?? {
+        earlierErrors: new Set(client.getInterruptState().interruptErrors),
         resolutions: [],
         sawResuming: true,
       };
@@ -2269,14 +2468,17 @@ export const createChatRuntime = ({
       try: async () => await delivery,
       catch: toError,
     }).then((outcome): ChatSendAcceptance => {
+      // Its request takes the acceptance as it goes out.
+      const undelivered =
+        awaitedSendAcceptance === acceptance ? "not_sent" : "unknown";
       if (Result.isError(outcome)) {
-        return { status: "failed", error: outcome.error };
+        return { status: "failed", error: outcome.error, undelivered };
       }
       if (Result.isError(outcome.value)) {
         return { status: "not_started", error: outcome.value.error };
       }
       return snapshot.error !== undefined && snapshot.error !== errorBeforeSend
-        ? { status: "failed", error: snapshot.error }
+        ? { status: "failed", error: snapshot.error, undelivered }
         : { status: "accepted" };
     });
     const answer = await Promise.race([acceptance.promise, delivered]);
@@ -2301,6 +2503,7 @@ export const createChatRuntime = ({
   };
 
   const showStoredMessages = (messages: PersistedChatMessage[]): void => {
+    commands.stored(shownInChatThread(messages));
     showMessages(messages);
     if (snapshot.error !== undefined) {
       setSnapshot({ error: undefined });
@@ -2372,7 +2575,9 @@ export const createChatRuntime = ({
             scope: { type: "handler", handlerId: "chatRuntime:localRunAnswer" },
           });
         }
-        return { type: undeliveredBy(cause) };
+        // Only the outcome the server names says that it does not have the
+        // answer: an earlier try of the same may have been taken.
+        return { type: "unknown" };
       };
       if (Result.isError(sent)) {
         return failed(sent.error.cause);
@@ -3094,6 +3299,7 @@ export const createChatRuntime = ({
     addToolResult: async (result, options) => {
       readQueryResult(await deliverToolResult(result, options));
     },
+    answerAgainHold: (runTarget) => answerAgainHoldAt(runTarget, isCoworked()),
     answerAskUser: async ({ output, toolCallId }, options) => {
       const startsTurn = answersAgain(options);
       return await questionAnswers.send({
@@ -3146,6 +3352,8 @@ export const createChatRuntime = ({
       });
     },
     startRouteHandoffMessage: async (message, options) => {
+      // Only read: a start refused below leaves the running turn as it is.
+      const contextMatterIds = readContext("queued").getContextMatterIds?.();
       const { acceptance, answer } = listenForSendAcceptance();
       const started = startClientSend({ acceptance, message, options });
       if (started.status === "not_started") {
@@ -3156,7 +3364,7 @@ export const createChatRuntime = ({
         started.stream.catch(captureRuntimeError),
         "chat-queries.stream",
       );
-      routeHandoff = { accepted, message };
+      routeHandoff = { accepted, contextMatterIds, message };
       return Result.ok(started);
     },
     takeRouteHandoff: () => {
@@ -3253,7 +3461,7 @@ export const createChatRuntime = ({
       turnIntent: _turnIntent,
       ...send
     } = buildSendRequestBody({
-      context: readContext(),
+      context: readContext("queued"),
       key,
       messages: toPersistedChatMessages([
         {
@@ -3340,7 +3548,7 @@ export const buildSendRequestBody = ({
   requestBody,
   answers,
 }: {
-  context: ChatThreadOptionsContext | undefined;
+  context: ChatSurfaceContext;
   key: ChatThreadKey;
   messages: PersistedChatMessage[];
   purpose?: ChatSendBodyPurpose | undefined;
@@ -3406,28 +3614,43 @@ export const buildSendRequestBody = ({
     body.workspaceId = toSafeId<"workspace">(key.workspaceId);
   }
 
-  const userContext = context?.getUserContext?.();
+  const userContext = context.getUserContext?.();
   if (userContext) {
     body.userContext = userContext;
   }
 
   applyChatContext({ body, context });
 
-  applyConsultAndRunTarget({
-    body,
-    context,
-    key,
-    messageRole: message.role,
-    requestedTarget:
-      message.role === "assistant"
-        ? answerRunTarget({
-            turn: undefined,
-            ...answers,
-            picked: context?.getRunTarget?.(),
-          })
-        : requestBody?.runTarget,
-    resumesRun: run.resume !== undefined,
-  });
+  const turnKind = sentTurnKindOf({ message, requestBody, run });
+  switch (turnKind) {
+    case "new":
+      applyConsultAndRunTarget({
+        body,
+        context,
+        key,
+        messageRole: message.role,
+        requestedTarget: requestBody?.runTarget,
+      });
+      break;
+    case "answered-again": {
+      const shown = requestBody?.runTarget ?? context.getRunTarget();
+      body.runTarget =
+        shown.kind === CHAT_RUN_TARGET_KIND.local
+          ? shown
+          : answerRunTarget({ turn: undefined, ...answers, picked: shown });
+      break;
+    }
+    case "resumed":
+      body.runTarget = answerRunTarget({
+        turn: undefined,
+        ...answers,
+        picked: context.getRunTarget(),
+      });
+      break;
+    default:
+      turnKind satisfies never;
+      return panic("Unhandled chat turn kind");
+  }
 
   const { editApplyMode, docxEditRepresentation } =
     resolveChatRequestDocxEditPreferences({
@@ -3517,44 +3740,66 @@ export const ACTIVE_DOCUMENT_SEND_FIELD = {
   keyof ChatSendRequestDraft
 >;
 
+/**
+ * `new`: the request starts a turn, in the place the composer shows.
+ * `answered-again`: it starts one in that place too, on stella at no higher
+ * level than the turn that asked (`answerRunTarget`).
+ * `resumed`: it answers a turn that waits, which goes on where it paused
+ * (`answerRunTarget`).
+ */
+type SentTurnKind = "new" | "answered-again" | "resumed";
+
+/** An answer given again posts an assistant message as an answer to a waiting
+ *  turn does, but starts a turn of its own. */
+const sentTurnKindOf = ({
+  message,
+  requestBody,
+  run,
+}: {
+  message: Pick<PersistedChatMessage, "role">;
+  requestBody: ChatContinuationRequestBody | undefined;
+  run: Pick<RunAgentInputContext, "resume">;
+}): SentTurnKind => {
+  if (run.resume !== undefined) {
+    return "resumed";
+  }
+  if (requestBody?.answerAgain !== undefined) {
+    return "answered-again";
+  }
+  // A turn read back without its interrupts is answered with no resume.
+  return message.role === "assistant" ? "resumed" : "new";
+};
+
 const applyConsultAndRunTarget = ({
   body,
   context,
   key,
   messageRole,
   requestedTarget,
-  resumesRun,
 }: {
   body: ChatSendRequestDraft;
-  context: ChatThreadOptionsContext | undefined;
+  context: ChatSurfaceContext;
   key: ChatThreadKey;
   messageRole: "assistant" | "system" | "user";
   requestedTarget: ChatRunTarget | undefined;
-  resumesRun: boolean;
 }): void => {
   const pendingConsult =
-    messageRole === "user" &&
-    !resumesRun &&
-    body.sendMode !== CHAT_SEND_MODE.anonymized
+    messageRole === "user" && body.sendMode !== CHAT_SEND_MODE.anonymized
       ? takeChatConsult(key)
       : null;
 
-  const runTarget = requestedTarget ?? context?.getRunTarget?.();
+  const runTarget = requestedTarget ?? context.getRunTarget();
   if (pendingConsult !== null) {
     body.consult = pendingConsult;
     // A consult names its own participants, so it names no computer to run on.
     // Without a level picked for stella's models it names no target at all: the
-    // server then runs it within the thread's level (`consultRunTarget`).
-    if (runTarget?.kind === CHAT_RUN_TARGET_KIND.cloud) {
+    // server then runs it within the thread's level (`cloudRunTargetWithinThread`).
+    if (runTarget.kind === CHAT_RUN_TARGET_KIND.cloud) {
       body.runTarget = runTarget;
     }
     return;
   }
-  if (runTarget !== undefined) {
-    // A surface with a Run on choice names it, cloud included; the server runs
-    // a send that names none where its thread runs.
-    body.runTarget = runTarget;
-  }
+  body.runTarget = runTarget;
 };
 
 const applyChatContext = ({
@@ -3562,9 +3807,9 @@ const applyChatContext = ({
   context,
 }: {
   body: ChatSendRequestDraft;
-  context: ChatThreadOptionsContext | undefined;
+  context: ChatSurfaceContext;
 }) => {
-  const activeFile = context?.getActiveFile?.();
+  const activeFile = context.getActiveFile?.();
   if (activeFile) {
     body.activeFile = {
       entityId: toSafeId<"entity">(activeFile.entityId),
@@ -3585,7 +3830,7 @@ const applyChatContext = ({
     };
   }
 
-  const activeDraft = context?.getActiveDraft?.();
+  const activeDraft = context.getActiveDraft?.();
   if (activeDraft) {
     body.activeDraft = {
       fileName: activeDraft.fileName,
@@ -3602,14 +3847,14 @@ const applyChatContext = ({
     };
   }
 
-  const activeDecision = context?.getActiveDecision?.();
+  const activeDecision = context.getActiveDecision?.();
   if (activeDecision) {
     body.activeDecision = {
       decisionId: toSafeId<"caseLawDecision">(activeDecision.decisionId),
     };
   }
 
-  const activeExternal = context?.getActiveExternal?.();
+  const activeExternal = context.getActiveExternal?.();
   if (activeExternal) {
     body.activeExternal = {
       title: activeExternal.title,
@@ -3632,7 +3877,7 @@ const applyChatContext = ({
     };
   }
 
-  const activeSkill = context?.getActiveSkill?.();
+  const activeSkill = context.getActiveSkill?.();
   if (activeSkill) {
     body.activeSkill = {
       skillName: activeSkill.skillName,
@@ -3643,7 +3888,7 @@ const applyChatContext = ({
     };
   }
 
-  const activeLibraryEdition = context?.getActiveLibraryEdition?.();
+  const activeLibraryEdition = context.getActiveLibraryEdition?.();
   if (activeLibraryEdition) {
     body.activeLibraryEdition = {
       editionId: toSafeId<"libraryEdition">(activeLibraryEdition.editionId),
@@ -3657,14 +3902,14 @@ const applyChatContext = ({
     };
   }
 
-  const activeStatute = context?.getActiveStatute?.();
+  const activeStatute = context.getActiveStatute?.();
   if (activeStatute) {
     body.activeStatute = {
       documentId: toSafeId<"legislationDocument">(activeStatute.documentId),
     };
   }
 
-  const activeTemplate = context?.getActiveTemplate?.();
+  const activeTemplate = context.getActiveTemplate?.();
   if (activeTemplate) {
     body.activeTemplate = {
       fileName: activeTemplate.fileName,
@@ -3679,7 +3924,7 @@ const applyChatContext = ({
     };
   }
 
-  const contextMatterIds = context?.getContextMatterIds?.();
+  const contextMatterIds = context.getContextMatterIds?.();
   if (contextMatterIds !== undefined) {
     body.contextMatterIds = contextMatterIds.map((id) =>
       toSafeId<"workspace">(id),
@@ -3692,7 +3937,7 @@ const getRequestSendMode = (
 ): ChatSendMode | null => requestBody?.sendMode ?? null;
 
 type ResolveChatRequestSendModeProps = {
-  context: ChatThreadOptionsContext | undefined;
+  context: ChatSurfaceContext;
   key: ChatThreadKey;
   messages: readonly PersistedChatMessage[];
   purpose: ChatSendBodyPurpose;
@@ -3715,7 +3960,7 @@ const resolveChatRequestSendMode = ({
     (activeTurn?.userMessageId === userMessageId
       ? activeTurn.sendMode
       : null) ??
-    context?.getSendMode?.() ??
+    context.getSendMode?.() ??
     CHAT_SEND_MODE.rawOverride;
 
   if (userMessageId && purpose === "send") {
@@ -3787,8 +4032,8 @@ const resolveChatRequestDocxEditPreferences = ({
     };
   } else {
     preferences = {
-      editApplyMode: context?.getEditApplyMode?.(),
-      docxEditRepresentation: context?.getDocxEditRepresentation?.(),
+      editApplyMode: context.getEditApplyMode?.(),
+      docxEditRepresentation: context.getDocxEditRepresentation?.(),
     };
   }
 
@@ -3885,4 +4130,5 @@ export const resetChatRequestStateForTests = (): void => {
   activeTurnDocxEditPreferences.clear();
   activeTurnSendModes.clear();
   forgetBrowserTurnLevels();
+  resetChatCommandsForTests();
 };

@@ -38,6 +38,7 @@ import {
   TEXT_CANDIDATE_UNUSABLE,
   type TextBudget,
 } from "./outcome";
+import { WalkRanges } from "./walk-ranges";
 
 export type FormatInput = {
   readonly text: string;
@@ -93,7 +94,7 @@ const pageAnchor = (element: Element): PageAnchor | undefined => {
 const isNoteBacklink = (element: Element): boolean =>
   element.name.toLowerCase() === "a" && hasClass(element, "footnote");
 
-const HARVARD_VOCABULARY: BodyVocabulary = {
+const HARVARD_VOCABULARY: Omit<BodyVocabulary, "backlink"> = {
   paragraphs: {
     p: "body",
     disposition: "body",
@@ -155,7 +156,6 @@ const HARVARD_VOCABULARY: BodyVocabulary = {
           : courtListenerNodeText(backlink).replace(/\s+/gu, " ").trim()),
     };
   },
-  backlink: isNoteBacklink,
   pageAnchor,
   noteCall: (element) => {
     const name = element.name.toLowerCase();
@@ -237,17 +237,52 @@ export const parseHarvardXml = ({
   }
   cdataAsText(root);
 
+  const ranges = budget.recordRanges
+    ? new WalkRanges(body, body, text.length - body.length)
+    : undefined;
   const builder = createUnitBuilder({
+    ranges,
     rootOpinionPolicy: "multiple",
     prefix,
     bodyRole: (domType, position) => unitClass(rowType, domType, position).body,
     blockAllowance: blockAllowance(budget),
     boundaries: "markup",
   });
+  const calls = new Map<string, Element | null>();
+  const cache = new WeakMap<Element, { label: string }>();
+  const vocabulary: BodyVocabulary = {
+    ...HARVARD_VOCABULARY,
+    footnote: (element) => {
+      const note = cache.get(element) ?? HARVARD_VOCABULARY.footnote(element);
+      if (note) {
+        cache.set(element, note);
+      }
+      return note;
+    },
+    recordCall: (call, note) => {
+      const id = attribute(call, "id");
+      if (id) {
+        calls.set(id, calls.has(id) ? null : note);
+      }
+    },
+    backlink: (element) => {
+      const href = attribute(element, "href");
+      const note = element.parent;
+      return (
+        !!note &&
+        isTag(note) &&
+        isNoteBacklink(element) &&
+        !!href?.startsWith("#") &&
+        calls.get(href.slice(1)) === note &&
+        courtListenerNodeText(element).trim() ===
+          vocabulary.footnote(note)?.label
+      );
+    },
+  };
   const { noteCalls, unknownConstructs } = walkBody({
     $,
     root,
-    vocabulary: HARVARD_VOCABULARY,
+    vocabulary,
     builder,
   });
   const { notes, overLimit, pageAnchors, units } = builder.finish();
@@ -262,7 +297,7 @@ export const parseHarvardXml = ({
   }
   // The source text is read by its own walk over the XML tree, with XML's
   // semantics: CDATA is text, and nothing is reparsed as HTML.
-  const source = sourceTextOf(root, HARVARD_VOCABULARY);
+  const source = sourceTextOf(root, vocabulary);
   if (!conservesText(source.paragraphs.join(" "), units)) {
     return {
       status: "unusable",
@@ -272,6 +307,7 @@ export const parseHarvardXml = ({
   return {
     status: "parsed",
     text: {
+      ...(ranges ? { ranges } : {}),
       units,
       counts: {
         noteSpanDefects: 0,
@@ -285,6 +321,7 @@ export const parseHarvardXml = ({
         unknownConstructs,
         noteCalls,
       },
+      printed: source.printed,
       validationParagraphs: validationParagraphs(source.paragraphs),
     },
   };

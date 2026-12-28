@@ -5,6 +5,7 @@ import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_LINK_DESTINATION,
+  SHAREPOINT_LINK_LAST_CHECK,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
   SHAREPOINT_SYNC_CONFLICT_DECISION,
@@ -20,6 +21,8 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
+
+import { sharepointWriteRunServer } from "./sharepoint-write-run.test-support";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
@@ -98,6 +101,7 @@ const mount = ({
   resolveRefusal = null,
   resolveResult = SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved,
   copyRefusal = null,
+  copyUnknown = false,
   writeGrant = true,
   accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
   surface = SURFACE.dialog,
@@ -106,6 +110,8 @@ const mount = ({
   resolveRefusal?: { status: number; code: string } | null;
   resolveResult?: (typeof SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT)[keyof typeof SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT];
   copyRefusal?: { status: number; code: string } | null;
+  /** The copy's write ends without an answer. */
+  copyUnknown?: boolean;
   /** Whether the member's Microsoft grant writes files. */
   writeGrant?: boolean;
   /** Whether the organization asks who will read files from SharePoint. */
@@ -116,10 +122,15 @@ const mount = ({
   // A recorded decision closes the conflict for every later read.
   let settled = false;
   const openChanges: boolean[] = [];
+  const writeRuns = sharepointWriteRunServer();
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
+      const ended = writeRuns.read(pathname);
+      if (ended !== null) {
+        return ended;
+      }
       if (pathname.endsWith("/sharepoint/connection")) {
         return Response.json({
           connection: {
@@ -169,12 +180,16 @@ const mount = ({
               { status: 409 },
             );
           }
+          if (copyUnknown) {
+            return writeRuns.start({ status: "unknown" });
+          }
           return copyRefusal === null
-            ? Response.json({ link: { entityId: KEPT_ID } })
-            : Response.json(
-                { code: copyRefusal.code, message: "Refused" },
-                { status: copyRefusal.status },
-              );
+            ? writeRuns.start({
+                status: "completed",
+                outcome: "created",
+                link: { entityId: KEPT_ID },
+              })
+            : writeRuns.start({ status: "refused", error: copyRefusal });
         }
         if (pathname.endsWith("/compare")) {
           return Response.json({
@@ -332,6 +347,28 @@ test("a copy SharePoint refuses leaves the decision recorded", async () => {
     RESOLVE_PATH,
     COPY_LINK_PATH,
   ]);
+});
+
+test("a copy whose write ended without an answer is reported as not confirmed", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  try {
+    const server = mount({ copyUnknown: true });
+
+    await tickCopyBeside();
+    fireEvent.click(screen.getByRole("button", { name: copy.keepBoth }));
+
+    await waitFor(() => expect(server.openChanges).toEqual([false]));
+    expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
+      { type: "success", title: copy.keptBoth },
+      {
+        type: "warning",
+        title: messages.sharepoint.save.title,
+        description: messages.common.notConfirmed,
+      },
+    ]);
+  } finally {
+    toasts.mockRestore();
+  }
 });
 
 const COPY_BESIDE_BODY = {
@@ -604,6 +641,7 @@ const mountEditorNotice = (status: string) => {
             seenAt: "2026-12-01T09:00:00Z",
             observedAt: "2026-12-07T09:00:00Z",
             failureCode: null,
+            lastCheck: SHAREPOINT_LINK_LAST_CHECK.read,
           },
         });
       }

@@ -1110,54 +1110,94 @@ const collectModuleUses = (
   }
   return uses;
 };
-type ModuleFacts = {
-  boundary: (module: string) => ReadonlyMap<string, Requirement>;
-  uses: (module: string, summary: ModuleSummary) => readonly ModuleUse[];
+type ModuleEdges = {
+  boundary: ReadonlyMap<string, Requirement>;
+  missing: readonly string[];
+  targets: readonly ModuleNode[];
+  uses: readonly ModuleUse[];
 };
+/** A module of the walk, with the last walk that passed it in either mode. */
+type ModuleNode = {
+  readonly module: string;
+  /** Admits the selected descriptor itself, so the walk stops here. */
+  readonly dispatches: boolean;
+  readonly managesInvoices: boolean;
+  /** Read on first use; `undefined` inside means the module has no source. */
+  edges: { value: ModuleEdges | undefined } | undefined;
+  ordinaryWalk: number;
+  managementWalk: number;
+};
+type ModuleNodeOptions = {
+  registry: FeatureRegistry;
+  graph: DeclarationSourceGraph;
+  ownership: ReturnType<typeof validateOwnership>;
+  invoiceManagementFiles: ReadonlySet<string>;
+};
+const NO_EDGES = { missing: [], targets: [], uses: [] };
 /**
- * Per-module facts are independent of the endpoint that reaches the module.
- * Endpoints share most of their graph, so compute each fact once per run.
+ * Everything about a module except the marks is independent of the endpoint
+ * that reaches it. Endpoints share most of their graph, so link it once.
  */
-const moduleFacts = (
-  registry: FeatureRegistry,
-  tables: ReturnType<typeof validateOwnership>["tables"],
-): ModuleFacts => {
-  const boundaries = new Map<string, ReadonlyMap<string, Requirement>>();
-  const uses = new Map<string, readonly ModuleUse[]>();
-  return {
-    boundary: (module) => {
-      const cached = boundaries.get(module);
-      if (cached !== undefined) {
-        return cached;
-      }
-      const boundary = moduleRequirements(registry, module);
-      boundaries.set(module, boundary);
-      return boundary;
-    },
-    uses: (module, summary) => {
-      const cached = uses.get(module);
-      if (cached !== undefined) {
-        return cached;
-      }
-      const moduleUses = collectModuleUses(summary, registry, tables);
-      uses.set(module, moduleUses);
-      return moduleUses;
-    },
-  };
-};
+class ModuleNodes {
+  private readonly nodes = new Map<string, ModuleNode>();
+  private readonly options: ModuleNodeOptions;
+  private walks = 0;
+  constructor(options: ModuleNodeOptions) {
+    this.options = options;
+  }
+  nextWalk() {
+    this.walks += 1;
+    return this.walks;
+  }
+  node(module: string): ModuleNode {
+    const known = this.nodes.get(module);
+    if (known !== undefined) {
+      return known;
+    }
+    const node: ModuleNode = {
+      module,
+      dispatches: this.options.ownership.dispatchModules.has(module),
+      managesInvoices: this.options.invoiceManagementFiles.has(module),
+      edges: undefined,
+      ordinaryWalk: 0,
+      managementWalk: 0,
+    };
+    this.nodes.set(module, node);
+    return node;
+  }
+  edges(node: ModuleNode) {
+    node.edges ??= { value: this.readEdges(node.module) };
+    return node.edges.value;
+  }
+  private readEdges(module: string): ModuleEdges | undefined {
+    const { graph, ownership, registry } = this.options;
+    const summary = graph.summary(module);
+    if (summary === undefined) {
+      return undefined;
+    }
+    const boundary = moduleRequirements(registry, module);
+    // A boundary owns its requirement; nothing behind it is read.
+    if (boundary.size !== 0) {
+      return { boundary, ...NO_EDGES };
+    }
+    const { missing, targets } = graph.dependencies(module, summary);
+    return {
+      boundary,
+      missing,
+      targets: targets.map((target) => this.node(target)),
+      uses: collectModuleUses(summary, registry, ownership.tables),
+    };
+  }
+}
 type EndpointOptions = {
   endpoint: DeclarationOptions["endpoints"][number];
   registry: FeatureRegistry;
-  graph: DeclarationSourceGraph;
-  dispatchModules: ReturnType<typeof validateOwnership>["dispatchModules"];
-  modules: ModuleFacts;
+  modules: ModuleNodes;
   invoiceManagementFiles: ReadonlySet<string>;
 };
 const inspectEndpoint = ({
   endpoint,
   registry,
-  graph,
-  dispatchModules,
   modules,
   invoiceManagementFiles,
 }: EndpointOptions) => {
@@ -1190,51 +1230,54 @@ const inspectEndpoint = ({
       add(id, "required");
     }
   }
-  const visited = new Set<string>();
-  const walked = new Set<string>();
-  const visitModule = (module: string, throughManagement = false) => {
-    const management = throughManagement || invoiceManagementFiles.has(module);
-    const walkKey = `${module}:${management ? "management" : "ordinary"}`;
-    if (walked.has(walkKey)) {
+  const current = modules.nextWalk();
+  const visitModule = (node: ModuleNode, throughManagement: boolean) => {
+    const management = throughManagement || node.managesInvoices;
+    if ((management ? node.managementWalk : node.ordinaryWalk) === current) {
       return;
     }
-    walked.add(walkKey);
-    visited.add(module);
+    if (management) {
+      node.managementWalk = current;
+    } else {
+      node.ordinaryWalk = current;
+    }
     // Descriptor registries do not invoke their handlers. Dispatch owners
     // admit the selected descriptor before invocation, not the whole caller.
-    if (dispatchModules.has(module)) {
+    if (node.dispatches) {
       return;
     }
-    const summary = graph.summary(module);
-    if (summary === undefined) {
-      violations.push({ file, message: `missing source module ${module}` });
+    const edges = modules.edges(node);
+    if (edges === undefined) {
+      violations.push({
+        file,
+        message: `missing source module ${node.module}`,
+      });
       return;
     }
-    const boundary = modules.boundary(module);
-    for (const [id, type] of boundary) {
+    for (const [id, type] of edges.boundary) {
       add(id, type, management);
     }
-    if (boundary.size !== 0) {
-      return;
-    }
-    const dependencies = graph.dependencies(module, summary);
-    for (const message of dependencies.missing) {
+    for (const message of edges.missing) {
       violations.push({ file, message });
     }
-    for (const target of dependencies.targets) {
+    for (const target of edges.targets) {
       visitModule(target, management);
     }
-    for (const [id, type] of modules.uses(module, summary)) {
+    for (const [id, type] of edges.uses) {
       add(id, type, management);
     }
   };
-  visitModule(file);
+  const visited = (module: string) => {
+    const node = modules.node(module);
+    return node.ordinaryWalk === current || node.managementWalk === current;
+  };
+  visitModule(modules.node(file), false);
   for (const [id, types] of required) {
     const conditionalModules = registry[id]?.ownership?.conditionalModules;
     if (
       types.has("conditional") &&
       conditionalModules !== undefined &&
-      !conditionalModules.some((module) => visited.has(module))
+      !conditionalModules.some(visited)
     ) {
       violations.push({
         file,
@@ -1418,7 +1461,12 @@ export const validateFeatureAccessDeclarations = ({
   }
   const ownership = validateOwnership(registry, graph);
   const violations = ownership.violations;
-  const modules = moduleFacts(registry, ownership.tables);
+  const modules = new ModuleNodes({
+    registry,
+    graph,
+    ownership,
+    invoiceManagementFiles,
+  });
   for (const endpoint of [
     ...endpoints,
     ...tasks.values(),
@@ -1429,8 +1477,6 @@ export const validateFeatureAccessDeclarations = ({
       inspectEndpoint({
         endpoint,
         registry,
-        graph,
-        dispatchModules: ownership.dispatchModules,
         modules,
         invoiceManagementFiles,
       }),

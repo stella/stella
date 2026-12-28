@@ -26,7 +26,7 @@ use objc2::MainThreadMarker as TrayMainThread;
 #[cfg(not(target_os = "macos"))]
 struct TrayMainThread;
 
-const QUIT_ACTION: &str = "quit";
+pub(crate) const QUIT_ACTION: &str = "quit";
 const OPEN_PREFERENCES_ACTION: &str = "open-preferences";
 const RECONNECT_ACCOUNT_ACTION: &str = "reconnect-account";
 const OPEN_CLIPBOARD_ACTION: &str = "open-clipboard";

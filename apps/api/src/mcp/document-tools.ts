@@ -23,6 +23,14 @@ import type {
   FieldContent,
   PropertyContentType,
 } from "@/api/db/schema-validators";
+import {
+  readChatFile,
+  saveChatFileToMatter,
+} from "@/api/handlers/chat/file-documents/save-to-matter";
+import {
+  decodeCitationCursor,
+  listEntityCitationsHandler,
+} from "@/api/handlers/entities/citations/list";
 import { createEntitiesHandler } from "@/api/handlers/entities/create";
 import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
 import { readEntityByIdHandler } from "@/api/handlers/entities/get";
@@ -48,6 +56,7 @@ import {
   SET_FIELD_VALUE_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import type { LinkedDocumentCitation } from "@/api/lib/document-citations/read-links";
 import { selectCurrentExtractedContent } from "@/api/lib/document-content-provenance";
 import {
   DOCUMENT_PROCESSING_FAILURE_CODE,
@@ -66,11 +75,13 @@ import {
 } from "@/api/lib/entities/list-cursor";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import type { EntityVersionTargetErrorCode } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   FIELD_VALUE_WRITE_PERMISSIONS,
   writeFieldValue,
 } from "@/api/lib/fields/write-field";
 import type { FieldWriteContent } from "@/api/lib/fields/write-field";
+import { chatFileIdFromAddress } from "@/api/lib/file-delivery/chat-file-address";
 import { fileDeliverySaveInput } from "@/api/lib/file-delivery/delivery";
 import {
   FileDeliverySourceTooLarge,
@@ -98,6 +109,7 @@ import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limit
 import {
   brandPersistedEntityId,
   brandPersistedEntityVersionId,
+  brandPersistedFieldId,
   brandPersistedPropertyId,
 } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
@@ -494,6 +506,10 @@ const readDocumentArgsSchema = nullAsAbsent(
         description:
           "Cursor from a previous call for the next page of version history",
       }),
+      citations_cursor: cursorInput({
+        description:
+          "Cursor from a previous call for the next page of legal citations",
+      }),
     }),
     // A diff needs both endpoints: compare_with_version_id (base) is only
     // meaningful alongside version_id (target).
@@ -606,9 +622,10 @@ const loadVersionHistory = async ({
 /**
  * A field's content as `read_document` returns it. The previews and conversion
  * states of a file serve the web interface and repeat parts of the document,
- * so no caller receives them.
+ * so no caller receives them. What the file was called on upload belongs to the
+ * version history, which lists it.
  */
-const documentFieldContent = (content: FieldContent) => {
+export const documentFieldContent = (content: FieldContent) => {
   if (content.type !== "file") {
     return content;
   }
@@ -617,6 +634,7 @@ const documentFieldContent = (content: FieldContent) => {
     placeholder: _placeholder,
     thumbnailDerivative: _thumbnailDerivative,
     thumbnailFileId: _thumbnailFileId,
+    uploadedFileName: _uploadedFileName,
     ...file
   } = content;
   return file;
@@ -1091,6 +1109,149 @@ const loadDocumentProcessingStates = async ({
   return { contentState, searchIndexState };
 };
 
+const loadPagedDocumentCitations = async ({
+  context,
+  workspaceId,
+  entityId,
+  cursor,
+}: {
+  context: AuthorizedMcpRequestContext;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  cursor: string;
+}) => {
+  if (decodeCitationCursor(cursor) === null) {
+    return invalidCursorResult({ cursor });
+  }
+  const citationsPage = await Result.gen(() =>
+    listEntityCitationsHandler({
+      safeDb: context.safeDb,
+      workspaceId,
+      entityId,
+      cursor,
+    }),
+  );
+  if (Result.isError(citationsPage)) {
+    if (
+      HandlerError.is(citationsPage.error) &&
+      citationsPage.error.code === "invalid_cursor"
+    ) {
+      return invalidCursorResult({ cursor });
+    }
+    return internalFailureResult(
+      citationsPage.error,
+      "mcp.handleReadDocumentTool.citationsPage_error",
+    );
+  }
+  return {
+    items: citationsPage.value.items,
+    hasMore: citationsPage.value.hasMore,
+    nextCursor: citationsPage.value.nextCursor,
+    citationsStatus: citationsPage.value.citationsStatus,
+  };
+};
+
+const projectMcpDocumentCitations = (
+  citations: readonly LinkedDocumentCitation[],
+) =>
+  citations.map(
+    ({
+      kind,
+      rawText,
+      start,
+      end,
+      page,
+      resolution,
+      decisionId,
+      eli,
+      readerPath,
+    }) => ({
+      kind,
+      rawText,
+      start,
+      end,
+      page,
+      resolution,
+      decisionId,
+      eli,
+      readerPath,
+    }),
+  );
+
+type ReadDocumentVersion = v.InferInput<
+  typeof READ_DOCUMENT_VERSION_PROJECTION
+>;
+
+const readSpecificDocumentVersion = async ({
+  context,
+  workspaceId,
+  entityId,
+  ownerName,
+  versionIdInput,
+}: {
+  context: AuthorizedMcpRequestContext;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  ownerName: string;
+  versionIdInput: string;
+}) => {
+  const versionId = brandPersistedEntityVersionId(versionIdInput);
+  // Read the version metadata and its fields in one tombstone-checked query.
+  // Loading the fields separately (keyed only by entityVersionId) after the
+  // version's `deletedAt IS NULL` check left a TOCTOU window: a tombstone
+  // landing between the two reads would still hand a withdrawn version's
+  // field content back through the tool.
+  const versionRow = await context.scopedDb((tx) =>
+    tx.query.entityVersions.findFirst({
+      where: {
+        id: { eq: versionId },
+        entityId: { eq: entityId },
+        workspaceId: { eq: workspaceId },
+        deletedAt: { isNull: true },
+      },
+      columns: {
+        id: true,
+        versionNumber: true,
+        stamp: true,
+        label: true,
+        description: true,
+        createdAt: true,
+      },
+      with: {
+        // SAFETY: one version's fields, bounded by LIMITS.propertiesCount via
+        // the unique (propertyId, entityVersionId) index.
+        fields: { columns: { id: true, propertyId: true, content: true } },
+      },
+    }),
+  );
+  if (!versionRow) {
+    return notFoundResult("Version not found");
+  }
+  const { fields: versionFields, ...versionMeta } = versionRow;
+
+  const payload = projectionPayload(READ_DOCUMENT_VERSION_PROJECTION, {
+    documentId: entityId,
+    name: ownerName,
+    version: {
+      ...versionMeta,
+      createdAt: versionRow.createdAt.toISOString(),
+      fields: versionFields.map((field) => ({
+        ...field,
+        content: documentFieldContent(field.content),
+      })),
+    },
+  });
+  const textFields = runTextFieldSpecs(
+    readDocumentVersionDetailTextFieldSpecs(workspaceId),
+    payload,
+  );
+  return structuredEgressPlan<ReadDocumentVersion, typeof payload>({
+    payload,
+    textFields,
+    redactInAnonymized: () => redactFieldContents(payload.version.fields),
+  });
+};
+
 const handleReadDocumentTool: TypedMcpToolHandler<
   v.InferInput<typeof READ_DOCUMENT_PROJECTION>
 > = async ({ args, context }) => {
@@ -1175,66 +1336,23 @@ const handleReadDocumentTool: TypedMcpToolHandler<
 
   // Specific version metadata + field values.
   if (parsed.output.version_id !== undefined) {
-    const versionId = brandPersistedEntityVersionId(parsed.output.version_id);
-    // Read the version metadata and its fields in one tombstone-checked query.
-    // Loading the fields separately (keyed only by entityVersionId) after the
-    // version's `deletedAt IS NULL` check left a TOCTOU window: a tombstone
-    // landing between the two reads would still hand a withdrawn version's
-    // field content back through the tool.
-    const versionRow = await context.scopedDb((tx) =>
-      tx.query.entityVersions.findFirst({
-        where: {
-          id: { eq: versionId },
-          entityId: { eq: entityId },
-          workspaceId: { eq: workspaceId },
-          deletedAt: { isNull: true },
-        },
-        columns: {
-          id: true,
-          versionNumber: true,
-          stamp: true,
-          label: true,
-          description: true,
-          createdAt: true,
-        },
-        with: {
-          // SAFETY: one version's fields, bounded by LIMITS.propertiesCount via
-          // the unique (propertyId, entityVersionId) index.
-          fields: { columns: { id: true, propertyId: true, content: true } },
-        },
-      }),
-    );
-    if (!versionRow) {
-      return notFoundResult("Version not found");
-    }
-    const { fields: versionFields, ...versionMeta } = versionRow;
-
-    const payload = projectionPayload(READ_DOCUMENT_VERSION_PROJECTION, {
-      documentId: entityId,
-      name: owner.name,
-      version: {
-        ...versionMeta,
-        createdAt: versionRow.createdAt.toISOString(),
-        fields: versionFields.map((field) => ({
-          ...field,
-          content: documentFieldContent(field.content),
-        })),
-      },
-    });
-    const textFields = runTextFieldSpecs(
-      readDocumentVersionDetailTextFieldSpecs(workspaceId),
-      payload,
-    );
-    return structuredEgressPlan({
-      payload,
-      textFields,
-      redactInAnonymized: () => redactFieldContents(payload.version.fields),
+    return await readSpecificDocumentVersion({
+      context,
+      workspaceId,
+      entityId,
+      ownerName: owner.name,
+      versionIdInput: parsed.output.version_id,
     });
   }
 
   // Default: current version metadata + field values.
   const currentResult = await Result.gen(() =>
-    readEntityByIdHandler({ safeDb: context.safeDb, workspaceId, entityId }),
+    readEntityByIdHandler({
+      safeDb: context.safeDb,
+      workspaceId,
+      entityId,
+      includeCitations: parsed.output.citations_cursor === undefined,
+    }),
   );
   if (Result.isError(currentResult)) {
     return internalFailureResult(
@@ -1264,6 +1382,29 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     versionHistory = history;
   }
 
+  const pagedCitations =
+    parsed.output.citations_cursor === undefined
+      ? undefined
+      : await loadPagedDocumentCitations({
+          context,
+          workspaceId,
+          entityId,
+          cursor: parsed.output.citations_cursor,
+        });
+  if (pagedCitations !== undefined && isToolErrorResult(pagedCitations)) {
+    return pagedCitations;
+  }
+
+  const effectiveCitations = pagedCitations?.items ?? current.citations;
+  const effectiveCitationsStatus =
+    pagedCitations !== undefined
+      ? pagedCitations.citationsStatus
+      : current.citationsStatus;
+  const effectiveHasMoreCitations =
+    pagedCitations?.hasMore ?? current.hasMoreCitations;
+  const effectiveNextCitationsCursor =
+    pagedCitations?.nextCursor ?? current.nextCitationsCursor;
+
   const payload = projectionPayload(READ_DOCUMENT_DEFAULT_PROJECTION, {
     documentId: current.entityId,
     kind: current.kind,
@@ -1272,6 +1413,16 @@ const handleReadDocumentTool: TypedMcpToolHandler<
       ...field,
       content: documentFieldContent(field.content),
     })),
+    ...(effectiveCitationsStatus === undefined
+      ? {}
+      : { citationsStatus: effectiveCitationsStatus }),
+    ...(effectiveCitations
+      ? {
+          citations: projectMcpDocumentCitations(effectiveCitations),
+          hasMoreCitations: effectiveHasMoreCitations,
+          nextCitationsCursor: effectiveNextCitationsCursor,
+        }
+      : {}),
     contentState: processingStates.contentState,
     searchIndexState: processingStates.searchIndexState,
     ...(versionHistory
@@ -1529,6 +1680,130 @@ const saveDocumentArgsSchema = nullAsAbsent(
 
 type SaveDocumentInput = v.InferOutput<typeof saveDocumentArgsSchema>;
 
+type DeliverySource =
+  | {
+      status: "ok";
+      bytes: ArrayBuffer | Uint8Array;
+      contentType: string;
+      fileName: string;
+      /** The chat file the bytes are; null for a tool's temporary delivery. */
+      chatFileId: SafeId<"userFile"> | null;
+    }
+  | { status: "error"; response: InternalToolErrorResult };
+
+const deliveryRefusal = (
+  message: string,
+  reason: (typeof AGENT_INPUT_REFUSAL_REASON)[keyof typeof AGENT_INPUT_REFUSAL_REASON],
+): Extract<DeliverySource, { status: "error" }> => ({
+  status: "error",
+  response: structuredErrorResult({
+    code: "validation_error",
+    message,
+    hint: "Request a fresh download from the file tool in this organization, then pass its downloadUrl.",
+    issues: [{ path: "download_url", message, reason }],
+  }),
+});
+
+/**
+ * The chat a call of a run may name files of: the run's own. Every other
+ * caller, and a run whose chat is gone, gets the refusal of an unusable
+ * download.
+ */
+const readCallingRunChat = async (context: AuthorizedMcpRequestContext) => {
+  const scope =
+    context.credential?.type === "agent_run"
+      ? await context.readRunChatScope?.()
+      : undefined;
+  if (scope !== undefined && Result.isError(scope)) {
+    return {
+      status: "error" as const,
+      response: internalFailureResult(
+        scope.error,
+        "mcp.saveDocument.deliveryRead",
+      ),
+    };
+  }
+  return !scope?.value
+    ? deliveryRefusal(
+        "The file is not one this call can save.",
+        AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      )
+    : { status: "ok" as const, chat: scope.value };
+};
+
+const readDeliverySource = async ({
+  context,
+  signal,
+  url,
+}: {
+  context: AuthorizedMcpRequestContext;
+  signal: AbortSignal;
+  url: string;
+}): Promise<DeliverySource> => {
+  const { organizationId, userId } = context;
+  const chatFileId = chatFileIdFromAddress(url);
+  if (chatFileId !== null) {
+    const run = await readCallingRunChat(context);
+    if (run.status === "error") {
+      return run;
+    }
+    const read = await readChatFile({
+      file: {
+        id: chatFileId,
+        threadId: run.chat.threadId,
+        safeDb: run.chat.safeDb,
+      },
+      member: { organizationId, userId },
+      signal,
+    });
+    return Result.isError(read)
+      ? {
+          status: "error",
+          response: internalFailureResult(
+            read.error,
+            "mcp.saveDocument.deliveryRead",
+          ),
+        }
+      : {
+          status: "ok",
+          bytes: read.value.bytes,
+          contentType: read.value.mimeType,
+          fileName: read.value.fileName,
+          chatFileId,
+        };
+  }
+  const source = await readOwnedFileDelivery({
+    url,
+    organizationId,
+    userId,
+    accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
+    safeDb: context.safeDb,
+    signal,
+  });
+  if (Result.isOk(source)) {
+    const { bytes, contentType, fileName } = source.value;
+    return { status: "ok", bytes, contentType, fileName, chatFileId: null };
+  }
+  if (FileDeliverySourceTooLarge.is(source.error)) {
+    return deliveryRefusal(
+      source.error.message,
+      AGENT_INPUT_REFUSAL_REASON.outOfRange,
+    );
+  }
+  return FileDeliverySourceUnavailable.is(source.error)
+    ? deliveryRefusal(
+        source.error.message,
+        AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      )
+    : {
+        status: "error",
+        response: internalFailureResult(
+          source.error,
+          "mcp.saveDocument.deliveryRead",
+        ),
+      };
+};
+
 /**
  * A delivered file the caller was issued, read, scanned and opened, ready to
  * be stored: the same steps whether it becomes a document or a version.
@@ -1549,46 +1824,16 @@ const readDeliveredFile = async ({
       mimeType: string;
       encryption: NonNullable<ReturnType<typeof uploadFileEncryption>>;
       scanWarnings: string[] | undefined;
+      chatFileId: SafeId<"userFile"> | null;
     }
   | { status: "error"; response: InternalToolErrorResult }
 > => {
-  const { organizationId, userId } = context;
   const signal = context.request?.signal ?? AbortSignal.any([]);
-  const source = await readOwnedFileDelivery({
-    url,
-    organizationId,
-    userId,
-    accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
-    safeDb: context.safeDb,
-    signal,
-  });
-  if (Result.isError(source)) {
-    return {
-      status: "error",
-      response:
-        FileDeliverySourceUnavailable.is(source.error) ||
-        FileDeliverySourceTooLarge.is(source.error)
-          ? structuredErrorResult({
-              code: "validation_error",
-              message: source.error.message,
-              hint: "Request a fresh download from the file tool in this organization, then pass its downloadUrl.",
-              issues: [
-                {
-                  path: "download_url",
-                  message: source.error.message,
-                  reason: FileDeliverySourceTooLarge.is(source.error)
-                    ? AGENT_INPUT_REFUSAL_REASON.outOfRange
-                    : AGENT_INPUT_REFUSAL_REASON.notAdmitted,
-                },
-              ],
-            })
-          : internalFailureResult(
-              source.error,
-              "mcp.saveDocument.deliveryRead",
-            ),
-    };
+  const source = await readDeliverySource({ context, signal, url });
+  if (source.status === "error") {
+    return source;
   }
-  const { bytes, contentType, fileName } = source.value;
+  const { bytes, chatFileId, contentType, fileName } = source;
   const safeName = sanitizeFilenamePreservingExtension(name ?? fileName);
   const scanned = await scanUploadForHandler({
     bytes,
@@ -1629,6 +1874,7 @@ const readDeliveredFile = async ({
     mimeType: contentType,
     encryption,
     scanWarnings: scanned.value.scanWarnings ?? undefined,
+    chatFileId,
   };
 };
 
@@ -1710,7 +1956,13 @@ const DELIVERED_VERSION_REFUSALS = {
   "edit-session-open": {
     code: "conflict",
     message: "The document is open for editing.",
-    hint: "Close the edit session, then save the version again.",
+    hint: "Save and close it where it is open, wait two minutes, then save the version again.",
+    retryable: true,
+  },
+  "unsaved-shared-edit": {
+    code: "conflict",
+    message: "The shared edit of the document has unsaved changes.",
+    hint: "Ask the user to open it and save it as a version; save the version again when they ask.",
   },
   "workspace-not-active": {
     code: "validation_error",
@@ -1769,7 +2021,17 @@ const fileDeliveredVersion = async ({
     encryption: delivered.encryption,
     scanWarnings: delivered.scanWarnings,
     source: null,
-    writePolicy: { type: "replace-current-file" },
+    writePolicy: {
+      type: "replace-current-file",
+      // A chat's file keeps its address, so a run can ask for it again.
+      sameBytes: delivered.chatFileId === null ? "new-version" : "keep-current",
+    },
+    // No link to the chat's file: a later version may hold other bytes. While
+    // this one is current, saving the file finds the document by its bytes.
+    provenance:
+      delivered.chatFileId === null
+        ? undefined
+        : { type: "chat_file", sourceFileId: delivered.chatFileId },
   });
   if (Result.isError(written)) {
     return written.error instanceof OrganizationFileUsageError
@@ -1782,6 +2044,73 @@ const fileDeliveredVersion = async ({
       versionNumber: written.value.versionNumber,
     }),
   );
+};
+
+const alreadySavedResult = (entityId: SafeId<"entity">) =>
+  structuredErrorResult({
+    code: "conflict",
+    message: `The file is already saved in this matter as document ${entityId}. The requested name and parent were not applied.`,
+    hint: "Use the existing document or move or rename it explicitly.",
+  });
+
+/** A file of the calling run's chat saved as a new document, once per matter. */
+const fileChatFileAsDocument = async ({
+  chatFileId,
+  context,
+  input,
+  workspaceId,
+}: {
+  chatFileId: SafeId<"userFile">;
+  context: AuthorizedMcpRequestContext;
+  input: SaveDocumentInput;
+  workspaceId: SafeId<"workspace">;
+}): Promise<
+  InternalToolResult<v.InferInput<typeof SAVE_DOCUMENT_PROJECTION>>
+> => {
+  const run = await readCallingRunChat(context);
+  if (run.status === "error") {
+    return run.response;
+  }
+  const status = context.accessibleWorkspaceStatusById.get(workspaceId);
+  const saved = await saveChatFileToMatter({
+    member: {
+      organizationId: context.organizationId,
+      userId: context.userId,
+      role: mcpMemberAuthority(context),
+    },
+    file: {
+      id: chatFileId,
+      threadId: run.chat.threadId,
+      safeDb: run.chat.safeDb,
+    },
+    destination: {
+      workspaceId,
+      workspace: status === undefined ? null : { id: workspaceId, status },
+      parentId:
+        input.parent_id === undefined
+          ? null
+          : brandPersistedEntityId(input.parent_id),
+      name: input.name,
+      scopedDb: context.scopedDb,
+      safeDb: context.safeDb,
+      recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
+    },
+    signal: context.request?.signal ?? AbortSignal.any([]),
+    createEntity: context.testDependencies?.createEntityFromBufferOnce,
+  });
+  if (Result.isError(saved)) {
+    return internalFailureResult(
+      saved.error,
+      "mcp.saveDocument.deliveryCreate",
+    );
+  }
+  return saved.value.outcome === "already-saved"
+    ? alreadySavedResult(saved.value.entityId)
+    : toolDataResult(
+        projectionPayload(SAVE_DOCUMENT_CREATE_PROJECTION, {
+          entityId: saved.value.entityId,
+        }),
+      );
 };
 
 const fileDeliveredDocument = async ({
@@ -1824,11 +2153,7 @@ const fileDeliveredDocument = async ({
   });
   if (Result.isError(created)) {
     return SameBytesFiledError.is(created.error)
-      ? structuredErrorResult({
-          code: "conflict",
-          message: `The file is already saved in this matter as document ${created.error.entityId}. The requested name and parent were not applied.`,
-          hint: "Use the existing document or move or rename it explicitly.",
-        })
+      ? alreadySavedResult(created.error.entityId)
       : internalFailureResult(created.error, "mcp.saveDocument.deliveryCreate");
   }
   return toolDataResult(
@@ -1860,6 +2185,15 @@ const createDocumentEntity = async ({
     return workspaceId;
   }
   if (input.download_url !== undefined) {
+    const chatFileId = chatFileIdFromAddress(input.download_url);
+    if (chatFileId !== null) {
+      return await fileChatFileAsDocument({
+        chatFileId,
+        context,
+        input,
+        workspaceId,
+      });
+    }
     return await fileDeliveredDocument({
       context,
       input,
@@ -2300,6 +2634,7 @@ const handleListPropertiesTool: TypedMcpToolHandler<
     tx
       .select({
         createdAt: propertyPageCursorCodec.cursorValue.as("created_at_cursor"),
+        updatedAt: properties.updatedAt,
         id: properties.id,
         name: properties.name,
         content: properties.content,
@@ -2323,6 +2658,7 @@ const handleListPropertiesTool: TypedMcpToolHandler<
     name: property.name,
     valueType: property.content.type,
     status: property.status,
+    updatedAt: property.updatedAt.toISOString(),
     writeMethod: PROPERTY_WRITE_METHODS[property.content.type],
   }));
 
@@ -2406,6 +2742,14 @@ const setFieldValueContentSchema = v.variant("type", [
 const setFieldValueArgsSchema = nullAsAbsent(
   v.strictObject({
     document_id: uuidInputSchema("Document ID whose cell to set"),
+    expected_field_id: v.optional(
+      v.pipe(
+        v.union([v.pipe(v.string(), v.uuid()), v.literal("empty")]),
+        v.description(
+          "Field ID from read_document or 'empty' for an unset cell.",
+        ),
+      ),
+    ),
     property_id: uuidInputSchema("Property ID, as returned by list_properties"),
     content: v.pipe(
       setFieldValueContentSchema,
@@ -2479,6 +2823,21 @@ const handleSetFieldValueTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
+  const expectedFieldId = parsed.output.expected_field_id;
+  if (expectedFieldId === undefined) {
+    return structuredErrorResult({
+      code: "validation_error",
+      message: "Pass expected_field_id from the version you read.",
+      hint: "Call read_document and copy the field id as expected_field_id, or pass 'empty' if there is no cell for this property.",
+      issues: [
+        {
+          path: "expected_field_id",
+          message: "Missing expected_field_id",
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
+    });
+  }
 
   const entityId = brandPersistedEntityId(parsed.output.document_id);
   const owner = await resolveEntityWorkspace({ context, entityId });
@@ -2502,6 +2861,10 @@ const handleSetFieldValueTool: TypedMcpToolHandler<
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
       entityId,
       propertyId: brandPersistedPropertyId(parsed.output.property_id),
+      expectedFieldId:
+        expectedFieldId === "empty"
+          ? "empty"
+          : brandPersistedFieldId(expectedFieldId),
       content: toFieldContent(parsed.output.content),
       // A null int clear still names its type, so it must match the property.
       expectedType: parsed.output.content.type,
@@ -2566,6 +2929,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
     description:
       "Read a document's metadata and property values by document_id. By default " +
       "returns the current version's name, kind, and property values. " +
+      "When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. " +
       "The default response also reports contentState and searchIndexState, " +
       "including an actionable remediation or escalation requirement when " +
       "document text processing is required. " +
@@ -2690,10 +3054,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Set a document property cell. Pass document_id, property_id from " +
-      "list_properties, and content matching the property's type: 'text' string; " +
-      "'single-select' string or null; 'multi-select' string array; 'date' ISO value " +
-      "or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+      "Set a document property with expected_field_id. Empty content clears the cell.",
     inputSchema: setFieldValueArgsSchema,
     // Not idempotent: writeFieldValue unconditionally deletes/reinserts and
     // reindexes the cell and records a fresh audit event + updatedAt bump on

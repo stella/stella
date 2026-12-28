@@ -3,8 +3,8 @@ mod allocation_support;
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
-#[test]
-fn owned_clipboard_writes_do_not_copy_the_payload() {
+/// Owned clipboard writes do not copy the payload.
+fn main() {
   allocation_support::census();
   for size in allocation_support::SIZES {
     let text = "x".repeat(size);

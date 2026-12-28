@@ -649,6 +649,34 @@ test("local browser runs supersede only the same pull request", async () => {
   ).not.toBe(key);
 });
 
+// A called workflow sees its caller's name and event. In the caller's own
+// group it would wait for the run that waits for it.
+test("the nightly call of the local browser runs never waits for its caller", async () => {
+  for (const event_name of ["schedule", "workflow_dispatch"]) {
+    const night = {
+      workflow: "Core journeys",
+      event_name,
+      ref: "refs/heads/main",
+      run_id: 1,
+      event: {},
+    };
+    const called = await groupFor("local-run-e2e.yml", night);
+    expect(called).not.toBe(await groupFor("core-journeys.yml", night));
+    expect(called).not.toBe(
+      await groupFor("local-run-e2e.yml", { ...night, run_id: 2 }),
+    );
+    expect(
+      String(
+        await concurrencyValueFor(
+          "local-run-e2e.yml",
+          "cancel-in-progress",
+          night,
+        ),
+      ),
+    ).toBe("false");
+  }
+});
+
 test("manual release rehearsals supersede only dispatches on the same ref", async () => {
   const file = "release-rehearsal.yml";
   const dispatch = {

@@ -10,6 +10,7 @@ import { outlookRedirectUri } from "@stll/api-contract/outlook-client";
 import { Temporal } from "@stll/time";
 
 import { apiFetchUrl, env } from "@/env";
+import { paneStorage } from "@/lib/device-storage";
 import {
   buildAuthorizeUrl,
   buildDialogStartUrl,
@@ -26,7 +27,6 @@ import { SignInError } from "@/lib/oauth/errors";
 import {
   createGrantStore,
   type GrantStore,
-  type KeyValueStorage,
   type StoredGrant,
 } from "@/lib/oauth/grant-store";
 import {
@@ -413,30 +413,13 @@ export const createOutlookAuth = ({
 
 export type OutlookAuth = ReturnType<typeof createOutlookAuth>;
 
-const isKeyValueStorage = (value: unknown): value is KeyValueStorage =>
-  typeof value === "object" &&
-  value !== null &&
-  "getItem" in value &&
-  "setItem" in value &&
-  "removeItem" in value;
-
-/** The origin's localStorage, or null where it is missing or blocked. */
-const browserStorage = (): KeyValueStorage | null => {
-  const storage = Result.try((): unknown =>
-    Reflect.get(globalThis, "localStorage"),
-  );
-  return Result.isOk(storage) && isKeyValueStorage(storage.value)
-    ? storage.value
-    : null;
-};
-
 const createDefaultAuth = (): OutlookAuth =>
   createOutlookAuth({
     apiOrigin: env.apiOrigin,
     fetch: async (input, init) => await fetch(apiFetchUrl(input), init),
     grantStore: createGrantStore({
       partitionKey: getOfficeRuntime()?.context.partitionKey,
-      storage: browserStorage(),
+      storage: paneStorage(),
     }),
     now: () => Temporal.Now.instant().epochMilliseconds,
     openDialog: openOfficeSignInDialog,

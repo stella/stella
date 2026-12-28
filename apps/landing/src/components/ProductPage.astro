@@ -138,7 +138,7 @@ const faqJsonLd = {
           <div class="mx-auto max-w-3xl text-center">
             <p
               data-reveal
-              class="text-xs font-medium uppercase tracking-[0.2em]"
+              class="text-xs font-medium"
               style="color: var(--primary)"
             >
               {eyebrow}
@@ -146,7 +146,7 @@ const faqJsonLd = {
             <h1
               data-reveal
               style="--reveal-delay: 80ms"
-              class="mt-3 font-display text-4xl font-medium leading-[1.1] tracking-tight sm:text-5xl lg:text-6xl"
+              class="mt-3 text-4xl font-light leading-[1.1] tracking-tight sm:text-5xl lg:text-6xl"
             >
               {title}
             </h1>
@@ -180,12 +180,12 @@ const faqJsonLd = {
         <div class="mx-auto max-w-3xl">
           <div data-reveal class="quick-answer relative overflow-hidden rounded-2xl border p-6 backdrop-blur-md lg:p-8">
             <p
-              class="text-xs font-medium uppercase tracking-[0.18em]"
+              class="text-xs font-medium"
               style="color: var(--primary)"
             >
               {t("products.ui.inShort")}
             </p>
-            <h2 class="mt-2 font-display text-xl font-medium tracking-tight">
+            <h2 class="mt-2 text-xl font-medium tracking-tight">
               {copy.quickAnswer.question}
             </h2>
             <Prose
@@ -203,7 +203,7 @@ const faqJsonLd = {
         <div class="mx-auto max-w-300">
           <p
             data-reveal
-            class="mb-8 text-xs font-medium uppercase tracking-[0.2em]"
+            class="mb-8 text-xs font-medium"
             style="color: var(--muted-foreground)"
           >
             {t("products.ui.capabilities")}
@@ -251,10 +251,10 @@ const faqJsonLd = {
                   >
                     <h3
                       class:list={[
-                        "font-display font-medium tracking-tight",
+                        "tracking-tight",
                         isLead
-                          ? "max-w-xl text-2xl sm:text-3xl"
-                          : "text-lg",
+                          ? "max-w-xl text-2xl font-light sm:text-3xl"
+                          : "text-lg font-medium",
                       ]}
                     >
                       {cap.title}
@@ -296,7 +296,7 @@ const faqJsonLd = {
               <div
                 data-reveal
               >
-                <h2 class="font-display text-2xl font-medium tracking-tight sm:text-3xl">
+                <h2 class="text-2xl font-light tracking-tight sm:text-3xl">
                   {section.heading}
                 </h2>
                 <ul class="mt-5 max-w-[80ch] space-y-3">
@@ -338,7 +338,7 @@ const faqJsonLd = {
               class="mx-auto max-w-3xl border-t pt-8"
               style="border-color: var(--border)"
             >
-              <h2 class="font-display text-2xl font-medium tracking-tight sm:text-3xl">
+              <h2 class="text-2xl font-light tracking-tight sm:text-3xl">
                 {setup.heading}
               </h2>
               <Prose
@@ -357,7 +357,7 @@ const faqJsonLd = {
               <div class="mt-8 space-y-7">
                 {setup.clients.map((client) => (
                   <div>
-                    <h3 class="font-display text-base font-medium">
+                    <h3 class="text-base font-medium">
                       {client.name}
                     </h3>
                     <Prose
@@ -406,7 +406,7 @@ const faqJsonLd = {
       <section class="px-6 py-10 lg:py-12">
         <div class="mx-auto max-w-3xl">
           <h2
-            class="mb-6 text-xs font-medium uppercase tracking-[0.2em]"
+            class="mb-6 text-sm font-medium"
             style="color: var(--muted-foreground)"
           >
             {t("products.ui.faq")}
@@ -415,7 +415,7 @@ const faqJsonLd = {
             {
               copy.faqs.map((faq) => (
                 <details class="product-faq group">
-                  <summary class="flex cursor-pointer items-center justify-between gap-4 py-4 font-display text-base font-medium">
+                  <summary class="flex cursor-pointer items-center justify-between gap-4 py-4 text-base font-medium">
                     {faq.question}
                     <span
                       class="product-faq-mark shrink-0 text-lg leading-none transition-transform"
@@ -442,7 +442,7 @@ const faqJsonLd = {
       <section class="px-6 py-10 lg:py-12">
         <div class="mx-auto max-w-300">
           <h2
-            class="mb-6 text-xs font-medium uppercase tracking-[0.2em]"
+            class="mb-6 text-sm font-medium"
             style="color: var(--muted-foreground)"
           >
             {t("products.ui.exploreMore")}
@@ -456,7 +456,7 @@ const faqJsonLd = {
                   class="adjacent-card flex flex-col rounded-2xl p-6 no-underline transition-transform duration-200"
                   style="background: var(--card); border: 1px solid var(--border); color: inherit"
                 >
-                  <span class="font-display text-base font-medium" style="color: var(--foreground)">
+                  <span class="text-base font-medium" style="color: var(--foreground)">
                     {t(link.titleKey)}
                   </span>
                   <span
@@ -477,7 +477,7 @@ const faqJsonLd = {
         <div class="mx-auto max-w-3xl text-center">
           <h2
             data-reveal
-            class="text-balance font-display text-4xl font-medium tracking-tight sm:text-5xl"
+            class="text-balance text-4xl font-light tracking-tight sm:text-5xl"
           >
             {copy.ctaHeading}
           </h2>

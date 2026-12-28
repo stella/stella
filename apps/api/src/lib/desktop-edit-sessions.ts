@@ -6,6 +6,7 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
@@ -28,6 +29,7 @@ import {
   hashOpaqueToken,
 } from "@/api/lib/entities/opaque-tokens";
 import { canWriteWorkspaceEntities } from "@/api/lib/entities/workspace-entity-write-access";
+import type { FolioCollabRoomsOnReplace } from "@/api/lib/folio-collab-rooms";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { requireSessionCredentialIssuer } from "@/api/lib/synthetic-principal/credential-policy";
@@ -111,6 +113,8 @@ type NextSessionTokenInput = {
   userId: string;
   sessionToken: string;
   contentSha256Hex: string;
+  /** What the request said its bytes contain, exactly as sent. */
+  suggestions?: string | undefined;
 };
 
 /**
@@ -125,6 +129,7 @@ export const nextDesktopEditSessionToken = ({
   userId,
   sessionToken,
   contentSha256Hex,
+  suggestions,
 }: NextSessionTokenInput): string => {
   requireSessionCredentialIssuer("desktopEdit", { userId });
   const hmac = createHmac(
@@ -137,6 +142,7 @@ export const nextDesktopEditSessionToken = ({
     userId,
     sessionToken,
     contentSha256Hex,
+    ...(suggestions === undefined ? [] : [suggestions]),
   ]) {
     const bytes = Buffer.from(part, "utf-8");
     const length = Buffer.alloc(4);
@@ -162,7 +168,11 @@ export const matchCheckpointToken = (
   {
     sessionToken,
     contentSha256Hex,
-  }: Pick<NextSessionTokenInput, "sessionToken" | "contentSha256Hex">,
+    suggestions,
+  }: Pick<
+    NextSessionTokenInput,
+    "sessionToken" | "contentSha256Hex" | "suggestions"
+  >,
 ):
   | { type: "current" }
   | { type: "replay"; rotatedSessionToken: string }
@@ -183,6 +193,7 @@ export const matchCheckpointToken = (
     userId: session.createdBy,
     sessionToken,
     contentSha256Hex,
+    suggestions,
   });
   return sameSessionTokenHash(
     session.sessionTokenHash,
@@ -304,7 +315,10 @@ export const authorizeDesktopEditCheckpointReplay = async (
 type SessionAuthority = { sessionId: SafeId<"desktopEditSession"> } & (
   | { type: "client"; tokenHash: string }
   | { type: "expiry"; tokenHash: string; cutoff: Date }
-  | { type: "replay"; sessionToken: string; contentSha256Hex: string }
+  | ({ type: "replay" } & Pick<
+      NextSessionTokenInput,
+      "sessionToken" | "contentSha256Hex" | "suggestions"
+    >)
 );
 
 const holdsSessionToken = (
@@ -552,6 +566,11 @@ export const readFinishedDesktopEditSession = async ({
   return nothingUnpublished ? { outcome: "no_changes" } : null;
 };
 
+/**
+ * Whether the edit's holder may still write in its matter. A step asks once it
+ * holds the locks it takes; access that ends between this answer and the
+ * commit counts as ended just after the step.
+ */
 export const canSessionCreatorStillEdit = async (
   tx: Pick<Transaction, "select">,
   sessionId: SafeId<"desktopEditSession">,
@@ -579,13 +598,55 @@ export const canSessionCreatorStillEdit = async (
     .where(
       and(
         eq(desktopEditSessions.id, sessionId),
-        eq(desktopEditSessions.status, "open"),
+        lifecycleIs(desktopEditSessions.status, "open"),
       ),
     )
     .limit(1);
 
   const session = sessions.at(0);
   return session !== undefined && canWriteWorkspaceEntities(session);
+};
+
+type CanMemberStillEditOptions = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * {@link canSessionCreatorStillEdit} for a signed-in member who does not hold
+ * the edit yet: one who opens it, asks to take it over, or is to be given it.
+ */
+export const canMemberStillEdit = async (
+  tx: Pick<Transaction, "select">,
+  { organizationId, userId, workspaceId }: CanMemberStillEditOptions,
+) => {
+  const matters = await tx
+    .select({
+      organizationRole: member.role,
+      reachesMatter: memberReachesMatterSql(
+        { organizationId, userId },
+        workspaces.id,
+      ),
+    })
+    .from(workspaces)
+    .leftJoin(
+      member,
+      and(
+        eq(member.userId, userId),
+        eq(member.organizationId, workspaces.organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(workspaces.id, workspaceId),
+        eq(workspaces.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+
+  const matter = matters.at(0);
+  return matter !== undefined && canWriteWorkspaceEntities(matter);
 };
 
 /**
@@ -636,16 +697,25 @@ type VersionConflictOptions = {
     "fileType" | "onExpiry" | "baseVersionId"
   >;
   currentVersionId: SafeId<"entityVersion"> | null;
+  /** What the document's shared edits hold against a new version. */
+  sharedEdit: FolioCollabRoomsOnReplace["type"];
   onConflict: "discard" | undefined;
 };
 
-/** A browser has no local copy. Only a second, explicit request can retire a divergent draft. */
+/**
+ * A draft diverges when the document has a newer version, or when a shared
+ * edit holds text that a version of the draft would leave behind. A browser
+ * has no local copy. Only a second, explicit request can retire a divergent
+ * draft.
+ */
 export const resolveEditVersionConflict = ({
   session,
   currentVersionId,
+  sharedEdit,
   onConflict,
 }: VersionConflictOptions) => {
-  const diverged = session.baseVersionId !== currentVersionId;
+  const diverged =
+    session.baseVersionId !== currentVersionId || sharedEdit !== "replaceable";
   const browser =
     session.onExpiry === "finalize" && session.fileType === "docx";
   if (onConflict === "discard") {

@@ -180,7 +180,10 @@ export const useReaderAnnotations = (
     queryKey,
     remove: async (id: string) =>
       unwrapApiResponse(await annotationRoute(id).delete()),
-    update: async ({ id, ...change }: UpdateAnnotationInput) =>
+    update: async ({
+      id,
+      ...change
+    }: UpdateAnnotationInput & { expectedUpdatedAt: string }) =>
       unwrapApiResponse(await annotationRoute(id).patch(change)),
   });
 
@@ -310,7 +313,7 @@ export const useReaderAnnotations = (
       ),
     rows: () =>
       guestAnnotationRows({
-        authorName: t("legalReader.annotations.guestAuthor"),
+        authorName: t("common.you"),
         store: currentGuestStore(),
         target: targetKey,
       }),
@@ -327,6 +330,7 @@ export const useReaderAnnotations = (
         ? guestWrites
         : accountAnnotationWrites({
             mutations: { create, remove, update },
+            openedRows: optionalArray(data),
             // The cache, not this render: it already holds what a write just
             // stored.
             rows: () => optionalArray(queryClient.getQueryData(queryKey)),
@@ -344,7 +348,7 @@ export const useReaderAnnotations = (
 
   return {
     annotations: guestAnnotationRows({
-      authorName: t("legalReader.annotations.guestAuthor"),
+      authorName: t("common.you"),
       store: guestStore,
       target: targetKey,
     }),
@@ -379,8 +383,11 @@ type AccountAnnotationWritesOptions = {
       input: CreateAnnotationInput,
     ) => Promise<{ ids: readonly string[] }>;
     remove: (id: string) => Promise<unknown>;
-    update: (input: UpdateAnnotationInput) => Promise<unknown>;
+    update: (
+      input: UpdateAnnotationInput & { expectedUpdatedAt: string },
+    ) => Promise<unknown>;
   };
+  openedRows: readonly ReaderAnnotation[];
   rows: () => readonly ReaderAnnotation[];
 };
 
@@ -388,6 +395,7 @@ type AccountAnnotationWritesOptions = {
  * (the mutations' error handler); the result only says whether it held. */
 function accountAnnotationWrites({
   mutations: { create, remove, update },
+  openedRows,
   rows,
 }: AccountAnnotationWritesOptions): ReaderAnnotationWrites {
   return {
@@ -398,8 +406,22 @@ function accountAnnotationWrites({
     remove: async (id) =>
       (await Result.tryPromise(async () => remove(id))).map(() => undefined),
     rows,
-    update: async (input) =>
-      (await Result.tryPromise(async () => update(input))).map(() => undefined),
+    update: async (input) => {
+      const opened = openedRows.find((row) => row.id === input.id);
+      if (!opened) {
+        return Result.err(
+          new ClientOperationError({
+            action: "edit-reader-annotation",
+            message: "Reopen the annotation before editing.",
+          }),
+        );
+      }
+      return (
+        await Result.tryPromise(async () =>
+          update({ ...input, expectedUpdatedAt: opened.updatedAt }),
+        )
+      ).map(() => undefined);
+    },
   };
 }
 

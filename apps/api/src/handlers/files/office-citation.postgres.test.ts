@@ -43,6 +43,7 @@ import {
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
+import { wholeChatPrompt } from "@/api/tests/helpers/whole-prompt";
 
 import officeCitation from "./office-citation";
 
@@ -298,14 +299,17 @@ describe.skipIf(!enabled)("Office citation read outcomes", () => {
         requestedSkillNames: new Set(),
         skillBindingScope: NO_SKILL_BINDING_SCOPE,
         threadId: createSafeId<"chatThread">(),
-        toolAvailability: {
-          docxEditMode: null,
-          templateAuthoring: false,
-          documentReview: false,
-          webResearch: false,
-          folioAgentDocTools: false,
-          library: false,
-          subagents: false,
+        promptTarget: {
+          type: "cloud",
+          tools: {
+            docxEditMode: null,
+            templateAuthoring: false,
+            documentReview: false,
+            webResearch: "none",
+            folioAgentDocTools: false,
+            library: false,
+            subagents: false,
+          },
         },
         userContext: undefined,
         workspaceId: fixture.workspaceId,
@@ -317,9 +321,9 @@ describe.skipIf(!enabled)("Office citation read outcomes", () => {
     const analytics = installRecordingAnalytics();
     try {
       const result = await prompt();
-      expect(result.fullPrompt).toContain(fixture.source.fileName);
-      expect(result.fullPrompt).not.toContain("request-name.xlsx");
-      expect(result.fullPrompt).not.toContain(
+      expect(wholeChatPrompt(result)).toContain(fixture.source.fileName);
+      expect(wholeChatPrompt(result)).not.toContain("request-name.xlsx");
+      expect(wholeChatPrompt(result)).not.toContain(
         `#office:${fixture.source.entityId}`,
       );
       expect(
@@ -355,8 +359,8 @@ describe.skipIf(!enabled)("Office citation read outcomes", () => {
     try {
       const result = await prompt();
       expect(load).toHaveBeenCalledTimes(1);
-      expect(result.fullPrompt).toContain(fixture.source.fileName);
-      expect(result.fullPrompt).not.toContain(
+      expect(wholeChatPrompt(result)).toContain(fixture.source.fileName);
+      expect(wholeChatPrompt(result)).not.toContain(
         `#office:${fixture.source.entityId}`,
       );
       expect(

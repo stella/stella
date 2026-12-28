@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "مراجعة الأجهزة المسجَّل الدخول منها",
-    "actionNote": "يفتح الزر الإعدادات › الأمان عند تسجيل الدخول هذا مباشرةً.",
+    "actionNote": "يفتح الزر الإعدادات › تسجيل الدخول عند تسجيل الدخول هذا مباشرةً.",
     "body": "سُجِّل الدخول إلى حسابك للتو من جهاز أو موقع جديد.",
     "device": "الجهاز",
     "deviceName": {
@@ -50,21 +50,21 @@
     "announcement": "الإعلان",
     "assignedBy": "تم الإسناد بواسطة",
     "chat": "الدردشة",
+    "commentBy": "تعليق من",
     "item": "العنصر",
     "matter": "الملف القانوني",
     "mentionedBy": "تمت الإشارة بواسطة",
     "report": "التقرير",
-    "task": "المهمة",
-    "workflow": "سير العمل"
+    "sharedBy": "مشاركة من",
+    "task": "المهمة"
   },
   "notificationEmail": {
     "action": "فتح في stella",
     "detailsNotice": "تُضمِّن مؤسستك التفاصيل في رسائل الإشعارات عبر البريد الإلكتروني. يمكن للمسؤول إيقافها في إعدادات المؤسسة.",
     "line": {
       "announcement": "افتح stella لقراءته.",
-      "flowRunAwaitingApproval": "افتح stella لمراجعة الخطوة والموافقة عليها.",
-      "flowRunCompleted": "افتح stella لعرض النتيجة.",
-      "flowRunFailed": "افتح stella لمعرفة ما الخطأ الذي حدث.",
+      "chatShared": "افتح stella لقراءة الدردشة.",
+      "inboxItem": "افتح stella لعرض التفاصيل.",
       "localRunLimitReset": "افتح stella لمتابعة الدردشة.",
       "mention": "افتح stella لقراءة التعليق.",
       "taskAssigned": "افتح stella لعرض المهمة."
@@ -92,11 +92,15 @@
   },
   "pushAlert": {
     "announcement": "نشرت مؤسستك إعلانًا",
-    "flowRunAwaitingApproval": "مسار عمل بانتظار موافقتك",
-    "flowRunCompleted": "اكتمل مسار عمل",
-    "flowRunFailed": "فشل مسار عمل",
+    "chatComment": "هناك تعليق جديد في دردشة",
+    "chatShared": "تمت مشاركة دردشة معك",
+    "comment": "هناك تعليق جديد على مهمة",
+    "inboxItemPassedOn": "تمت إحالة عنصر إليك",
     "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
     "mention": "تمت الإشارة إليك في تعليق",
+    "requestAccepted": "تم قبول طلبك",
+    "requestDeclined": "تم رفض طلبك",
+    "requestReopened": "أُعيد فتح طلبك",
     "taskAssigned": "تم إسناد مهمة إليك"
   },
   "reportExportStatus": {
@@ -113,7 +117,7 @@
   },
   "securityAlert": {
     "action": "مراجعة إعدادات الأمان",
-    "actionNote": "يفتح الزر الإعدادات › الأمان.",
+    "actionNote": "يفتح الزر الإعدادات › تسجيل الدخول.",
     "guidance": "إذا كنت قد أجريت هذا التغيير، فلا داعي لاتخاذ أي إجراء. وإذا لم تكن أنت، فافتح stella وراجع إعدادات الأمان فوراً.",
     "organizationRoleElevated": {
       "body": "تم تغيير دورك في {organizationName} إلى {role, select, owner {مالك} other {مسؤول}}.",

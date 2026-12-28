@@ -67,6 +67,8 @@ export const extractionRuns = p.pgTable(
     completed: p.integer().notNull().default(0),
     errorCode: p.varchar("error_code", { length: 128 }),
     startedAt: timestamptz("started_at"),
+    /** When the last of the run's jobs was in the queue; null until then. */
+    jobsQueuedAt: timestamptz("jobs_queued_at"),
     finishedAt: timestamptz("finished_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")

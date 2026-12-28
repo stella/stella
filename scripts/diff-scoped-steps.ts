@@ -241,8 +241,15 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:ci-plan#Select affected API test files": expands(
     "Selects API tests through the import graph of the changed files; a graph failure widens the selection.",
   ),
+  "ci.yml:pr-heavy-gate#Detect Python tooling changes": expands(
+    "Changes to Python sources, locks or tooling run the full Python checks.",
+  ),
   "ci.yml:pr-heavy-gate#parser-version-guard: Check parser version guard":
     expands(PARSER_VERSIONS),
+  "ci.yml:pr-heavy-gate#Check changed shell, Swift, SQL, Docker and Kotlin sources":
+    diffComplete(
+      "The checks inspect each added or edited source in full, including renamed files; a changed Dockerfile or Kotlin file, or its lint, checks every file of that kind.",
+    ),
   "ci.yml:pr-heavy-gate#dated-waiver-expiry: List files the change touches":
     operational("Lists the changed files for the waiver check."),
   "ci.yml:pr-heavy-gate#dated-waiver-expiry: Check dated waiver expiry on the current tree":
@@ -387,6 +394,9 @@ export const DIFF_SCOPED_STEPS = {
     operational(
       "Selects the baseline file the full recall is measured against.",
     ),
+  "ci.yml:database-migrations-check#Fetch comparison blobs": operational(
+    "Fetches the blobs the migration checks read at the base and at promoted releases; no verdict.",
+  ),
   "ci.yml:database-migrations-check#Check migration coverage": expands(
     "A fast check of the schema entry files; the plan runs the migration jobs for every file the schema imports, and the schema parity step in database-migrations-apply-fresh compares the migrated database with the whole schema.",
   ),
@@ -394,6 +404,9 @@ export const DIFF_SCOPED_STEPS = {
     fullTree(NETWORK_BUDGET),
   "ci.yml:e2e-production-shard#Prepare merge-base network budget":
     fullTree(NETWORK_BUDGET),
+  "ci.yml:dependency-audit#Fetch the comparison commit": operational(
+    "Fetches the base commit and its blobs for the audit after it; no verdict.",
+  ),
   "ci.yml:dependency-audit#Audit changed dependency resolutions": diffComplete(
     "Concerns changed resolutions; the scheduled full audit covers unchanged dependencies.",
   ),
@@ -403,8 +416,15 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:dependency-review#Dependency Review": diffComplete(
     "Concerns the dependency diff.",
   ),
+  "ci.yml:ci-quick-checks#Detect Python tooling changes": expands(
+    "Changes to Python sources, locks or tooling run the full Python checks.",
+  ),
   "ci.yml:ci-quick-checks#parser-version-guard: Check parser version guard":
     expands(PARSER_VERSIONS),
+  "ci.yml:ci-quick-checks#Check changed shell, Swift, SQL, Docker and Kotlin sources":
+    diffComplete(
+      "The checks inspect each added or edited source in full, including renamed files; a changed Dockerfile or Kotlin file, or its lint, checks every file of that kind.",
+    ),
   "ci.yml:ci-quick-checks#dated-waiver-expiry: List files the change touches":
     operational("Lists the changed files for the waiver check."),
   "ci.yml:ci-quick-checks#dated-waiver-expiry: Check dated waiver expiry on the current tree":

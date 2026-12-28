@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -13,7 +11,7 @@ import type { SignalSuggestion } from "@stll/api-contract/signals";
 import type { HandlerExceptionScope } from "@stll/errors";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { AlarmClockIcon, MessageSquareIcon, XIcon } from "@stll/ui/icons";
+import { AlarmClockIcon, MessageSquareIcon } from "@stll/ui/icons";
 import { KanbanCardShell } from "@stll/ui/kanban";
 import {
   Menu,
@@ -23,18 +21,12 @@ import {
   MenuPopup,
   MenuTrigger,
 } from "@stll/ui/menu";
-import {
-  Popover,
-  PopoverPanel,
-  PopoverPopup,
-  PopoverTrigger,
-} from "@stll/ui/popover";
 import { ReviewDecisionActions } from "@stll/ui/review-decision-actions";
-import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { DismissPopover } from "@/components/inbox/dismiss-popover";
 import {
   type ClientSignalAcceptanceResult,
   openSignalChat,
@@ -56,6 +48,7 @@ import {
   SUGGESTION_LABEL_KEY,
 } from "@/features/inbox/signal-presentation";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -64,6 +57,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { snoozeUntil } from "@/lib/inbox/inbox.logic";
 import { inboxKeys } from "@/lib/inbox/queries";
 import type { InboxSignal } from "@/lib/inbox/queries";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { organizationOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
@@ -93,13 +87,18 @@ type RunSignalOptions = {
   invalidateMyWork?: boolean;
 };
 
+type ReadBackOptions = { invalidateMyWork: boolean };
+
+const ASK_ACTION = {
+  capability: "chat",
+} as const satisfies ActionDescriptor;
+
 export const SignalCard = ({
   signal,
   organizationId,
   presentation = "card",
   onChanged,
 }: SignalCardProps) => {
-  const signalActions = useIdempotentSignalActions();
   const t = useTranslations();
   const format = useFormatter();
   const analytics = useAnalytics();
@@ -107,26 +106,19 @@ export const SignalCard = ({
   const canChat = usePermissions({ chat: ["create"] });
   const queryClient = useQueryClient();
   const userId = useAuthenticatedUser().id;
-  const [busy, setBusy] = useState(false);
+  // A list drops and mounts its cards again while a decision is on its way.
+  const decisionKey = [
+    ...inboxKeys.all(organizationId, userId),
+    "decideSignal",
+    signal.id,
+  ];
+  const signalActions = useIdempotentSignalActions(decisionKey);
+  const { run: decideOnce, pending: busy } = useSharedFlight(decisionKey);
   const isOpen =
     signal.status === SIGNAL_STATUS.NEW ||
     signal.status === SIGNAL_STATUS.SNOOZED;
 
-  const run = async (
-    operation: () => Promise<Result<unknown, unknown>>,
-    { scope, successMessage, invalidateMyWork = false }: RunSignalOptions,
-  ) => {
-    setBusy(true);
-    const result = await operation();
-    if (Result.isError(result)) {
-      setBusy(false);
-      analytics.captureError(result.error, { ...ERROR_CAPTURE.run, scope });
-      notifyUserError(result.error, t("common.unexpectedError"));
-      return false;
-    }
-    if (successMessage !== null) {
-      stellaToast.add({ title: successMessage, type: "success" });
-    }
+  const readSignalsBack = async ({ invalidateMyWork }: ReadBackOptions) => {
     await Promise.all([
       queryClient.invalidateQueries({
         queryKey: inboxKeys.all(organizationId, userId),
@@ -140,9 +132,30 @@ export const SignalCard = ({
         : []),
     ]);
     await onChanged?.();
-    setBusy(false);
+  };
+
+  const decide = async (
+    operation: () => Promise<Result<unknown, unknown>>,
+    { scope, successMessage, invalidateMyWork = false }: RunSignalOptions,
+  ) => {
+    const result = await operation();
+    if (Result.isError(result)) {
+      analytics.captureError(result.error, { ...ERROR_CAPTURE.run, scope });
+      notifyUserError(result.error, t("common.unexpectedError"));
+      // A refusal can mean that the signal moved on, a lost reply that it was
+      // decided, and a decision of two steps can have stored its first.
+      await readSignalsBack({ invalidateMyWork });
+      return false;
+    }
+    if (successMessage !== null) {
+      stellaToast.add({ title: successMessage, type: "success" });
+    }
+    await readSignalsBack({ invalidateMyWork });
     return true;
   };
+
+  const run = async (...decision: Parameters<typeof decide>) =>
+    (await decideOnce(async () => await decide(...decision))) ?? false;
 
   const mutationArgs = { signalId: signal.id };
 
@@ -175,19 +188,11 @@ export const SignalCard = ({
 
   const assign = async (assigneeUserId: string) =>
     await run(
-      async () => {
-        const assigned = await signalActions.assignSignal({
+      async () =>
+        await signalActions.assignAndAcceptSignal({
           ...mutationArgs,
           assigneeUserId,
-        });
-        if (Result.isError(assigned)) {
-          return assigned;
-        }
-        return signalActions.acceptSignal({
-          ...mutationArgs,
-          suggestionKind: SUGGESTION_KIND.ASSIGN,
-        });
-      },
+        }),
       {
         scope: { type: "handler", handlerId: "inbox.assign" },
         successMessage: t("inspector.review.decisions.accepted"),
@@ -259,7 +264,7 @@ export const SignalCard = ({
         ))}
       <span className="flex-1" />
       {canChat && (
-        <CapabilityAction action={{ capability: "ai" }} surface="control">
+        <CapabilityAction action={ASK_ACTION} surface="control">
           {(capabilityProps) => (
             <Button
               onClick={askAboutThis}
@@ -524,7 +529,7 @@ const SuggestionButton = ({
       );
     case SUGGESTION_KIND.OPEN_CHAT:
       return (
-        <CapabilityAction action={{ capability: "ai" }} surface="control">
+        <CapabilityAction action={ASK_ACTION} surface="control">
           {(capabilityProps) => (
             <Button
               disabled={disabled}
@@ -600,69 +605,6 @@ const AssignMenu = ({
         </MenuGroup>
       </MenuPopup>
     </Menu>
-  );
-};
-
-type DismissPopoverProps = {
-  disabled: boolean;
-  onDismiss: (reason: string | null) => Promise<boolean>;
-};
-
-const DismissPopover = ({ disabled, onDismiss }: DismissPopoverProps) => {
-  const t = useTranslations();
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  return (
-    <Popover onOpenChange={setOpen} open={open}>
-      <PopoverTrigger
-        render={
-          <Button
-            aria-label={t("common.dismiss")}
-            disabled={disabled}
-            disabledReason={t("docxReview.applyingReviewDecision")}
-            size="sm"
-            tooltip={t("common.dismiss")}
-            variant="muted"
-          />
-        }
-      >
-        <XIcon />
-      </PopoverTrigger>
-      <PopoverPopup className="w-72">
-        <PopoverPanel className="flex flex-col gap-2">
-          <Textarea
-            aria-label={t("inbox.dismissReason")}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder={t("inbox.dismissReason")}
-            rows={2}
-            value={reason}
-          />
-          <div className="flex justify-end gap-1">
-            <Button onClick={() => setOpen(false)} size="sm" variant="ghost">
-              {t("common.cancel")}
-            </Button>
-            <Button
-              onClick={() => {
-                detached(
-                  (async () => {
-                    const trimmed = reason.trim();
-                    const ok = await onDismiss(trimmed === "" ? null : trimmed);
-                    if (ok) {
-                      setOpen(false);
-                      setReason("");
-                    }
-                  })(),
-                  "inbox.dismiss",
-                );
-              }}
-              size="sm"
-            >
-              {t("common.dismiss")}
-            </Button>
-          </div>
-        </PopoverPanel>
-      </PopoverPopup>
-    </Popover>
   );
 };
 

@@ -168,7 +168,7 @@ describe("organization budgets at action admission", () => {
         let reads = 0;
         let now = nowMs;
         const identity = {
-          actionKind: "flow.start",
+          actionKind: "workflow.start",
           logicalPhaseId: "queued-phase",
         } as const satisfies AdmittedActionIdentity;
         const queued = async () =>

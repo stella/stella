@@ -113,7 +113,7 @@ const TOOL_AVAILABILITY = {
   docxEditMode: CHAT_EDIT_APPLY_MODE.manual,
   templateAuthoring: false,
   documentReview: true,
-  webResearch: false,
+  webResearch: "none",
   folioAgentDocTools: false,
   subagents: false,
   library: false,
@@ -369,7 +369,7 @@ const runScenario = async ({
     buildWorkspacePromptText({
       entityCount: 1,
       refRegistry,
-      toolAvailability: TOOL_AVAILABILITY,
+      promptTarget: { type: "cloud", tools: TOOL_AVAILABILITY },
       userContext: null,
       workspaceId: WORKSPACE_ID,
       workspaceName: "Beta NDA",
@@ -403,7 +403,7 @@ const runScenario = async ({
       },
       entityExists: true,
       refRegistry,
-      toolAvailability: TOOL_AVAILABILITY,
+      promptTarget: { type: "cloud", tools: TOOL_AVAILABILITY },
       workspaceId: WORKSPACE_ID,
     }),
   ].join("\n\n");

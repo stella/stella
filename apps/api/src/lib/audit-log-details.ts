@@ -1,16 +1,21 @@
 import { panic } from "better-result";
 import { and, desc, inArray, notInArray, sql } from "drizzle-orm";
-import type { SQL, SQLWrapper, Subquery } from "drizzle-orm";
+import type { Column, SQL, SQLWrapper, Subquery } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
-import { AUDIT_CHANGES_STATUS } from "@stll/api-contract/audit-log";
+import {
+  AUDIT_CHANGES_STATUS,
+  LEGAL_LIST_ITEM_OPERATION,
+} from "@stll/api-contract/audit-log";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
-import { anyOf } from "@/api/db/predicates";
+import { allOf, anyOf } from "@/api/db/predicates";
 import { auditActivityActionSql, auditLogs } from "@/api/db/schema";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log.constants";
 import type { AuditResourceType } from "@/api/lib/audit-log.constants";
+import { indexWalk } from "@/api/lib/db/index-order-read";
+import type { IndexLead } from "@/api/lib/db/index-order-read";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
@@ -25,7 +30,6 @@ import {
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
 import type { FeatureId } from "@/api/lib/feature-access/registry";
-import { LIST_VERIFICATION_ITEM_OPERATION } from "@/api/lib/lists/item-operations";
 import { SOURCE_KIND_SET_OPERATION } from "@/api/lib/lists/source-kind";
 
 export type ChatAuditResourceType =
@@ -38,8 +42,18 @@ export type ChatAuditResourceType =
   | typeof AUDIT_RESOURCE_TYPE.CHAT_BROWSER_SITE_NOTE
   | typeof AUDIT_RESOURCE_TYPE.CHAT_LOCAL_FOLDER_APPROVAL;
 
-export type NonChatAuditResourceType = Exclude<
+export type ListItemAuditResourceType =
+  typeof AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM;
+
+/** Resources whose entries need no operation: all but a list item. */
+export type UnnamedOperationAuditResourceType = Exclude<
   AuditResourceType,
+  ListItemAuditResourceType
+>;
+
+/** Resources whose entries take any changes and metadata. */
+export type GeneralAuditResourceType = Exclude<
+  UnnamedOperationAuditResourceType,
   ChatAuditResourceType
 >;
 
@@ -353,9 +367,8 @@ export const AUDIT_DETAIL_POLICY = {
   [AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM]: {
     default: { type: "caller-feature", featureId: LEGAL_LISTS_FEATURE_ID },
     operations: {
-      [LIST_VERIFICATION_ITEM_OPERATION.factDetailsSet]:
-        VERIFICATION_AUDIT_DETAILS,
-      [LIST_VERIFICATION_ITEM_OPERATION.sourceVerificationChanged]:
+      [LEGAL_LIST_ITEM_OPERATION.factDetailsSet]: VERIFICATION_AUDIT_DETAILS,
+      [LEGAL_LIST_ITEM_OPERATION.sourceVerificationChanged]:
         VERIFICATION_AUDIT_DETAILS,
     },
   },
@@ -585,12 +598,24 @@ export const projectAuditReadChanges = ({
   };
 };
 
+/** A column, not an expression: see `indexWalk` on row-level security. */
+type AuditLead = IndexLead & { column: Column };
+
+type AuditWalk = {
+  /**
+   * The columns the walk's index begins with, after the organization. The
+   * walk reads this index and none that covers more.
+   */
+  leads: readonly [AuditLead, ...AuditLead[]];
+  condition: SQL | undefined;
+};
+
 type NewestAuditRowsOptions = {
   /**
-   * The condition of each walk. Where one index cannot order all the wanted
-   * rows, two walks that share no row each follow their own.
+   * Where one index cannot order all the wanted rows, two walks that share no
+   * row each follow their own.
    */
-  walks: readonly [SQL | undefined, (SQL | undefined)?];
+  walks: readonly [AuditWalk, AuditWalk?];
   limit: number;
 };
 
@@ -603,13 +628,19 @@ export const newestAuditRows = (
   tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "select">,
   { walks, limit }: NewestAuditRowsOptions,
 ): Subquery<"audit_logs"> => {
-  const walk = (condition: SQL | undefined) =>
-    tx
+  const walk = ({ leads, condition }: AuditWalk) => {
+    const newest = indexWalk({
+      leads,
+      order: [auditLogs.createdAt, auditLogs.id],
+      direction: "descending",
+    });
+    return tx
       .select()
       .from(auditLogs)
-      .where(condition)
-      .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+      .where(allOf([newest.condition, condition]))
+      .orderBy(newest.orderBy)
       .limit(limit);
+  };
   const [first, second] = walks;
   return second === undefined
     ? walk(first).as("audit_logs")

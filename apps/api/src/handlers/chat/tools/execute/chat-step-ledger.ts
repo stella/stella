@@ -3,6 +3,7 @@ import type * as v from "valibot";
 
 import {
   CHAT_STEP_LEDGER_LIMITS,
+  type ChatStepAppRead,
   type ChatStepCall,
   type ChatStepCallOutcome,
   type ChatStepFilter,
@@ -22,6 +23,7 @@ import type { RegistryReadAnswer } from "@/api/handlers/chat/tools/registry-adap
 import { contextStore } from "@/api/lib/async-context/context-stores";
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { headOf } from "@/api/lib/chat/text-head";
 import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
 import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import {
@@ -51,11 +53,14 @@ import { isRecord } from "@/api/lib/type-guards";
 /** Where one read of a script leaves its answer for the ledger. */
 export type ChatStepCallSink = {
   answered: (answer: RegistryReadAnswer) => void;
+  /** The turn named the read for an app to show. */
+  keptForApp: (read: ChatStepAppRead) => void;
 };
 
 /** A sink that keeps nothing, for reads outside a recorded step. */
 const DISCARDING_STEP_CALL_SINK: ChatStepCallSink = {
   answered: () => undefined,
+  keptForApp: () => undefined,
 };
 
 /**
@@ -141,7 +146,7 @@ type StepReading =
 const clip = (value: string): string =>
   value.length <= CHAT_STEP_LEDGER_LIMITS.textLength
     ? value
-    : `${value.slice(0, CHAT_STEP_LEDGER_LIMITS.textLength - 1)}…`;
+    : `${headOf(value, CHAT_STEP_LEDGER_LIMITS.textLength - 1)}…`;
 
 /** A value an answer may leave out, or state blank, as the ledger keeps it. */
 const textOrNull = (value: string | null | undefined): string | null => {
@@ -567,6 +572,8 @@ export const STEP_RECORD_READERS = {
   list_reader_annotations: null,
   read_site_notes: null,
   search_memory: null,
+  search_library: null,
+  read_library_section: null,
   list_time_entries: null,
   resolve_rate: null,
   list_invoices: null,
@@ -711,6 +718,7 @@ type RecordStepCallProps = {
 /** One step's ledger, filled as its reads settle. */
 export type ChatStepLedgerRecorder = {
   record: (props: RecordStepCallProps) => void;
+  keepForApp: (read: ChatStepAppRead) => void;
   ledger: () => ChatStepLedger;
 };
 
@@ -718,8 +726,13 @@ export const createChatStepLedgerRecorder = (
   scope?: ChatStepRefScope,
 ): ChatStepLedgerRecorder => {
   const calls: ChatStepCall[] = [];
+  const apps: ChatStepAppRead[] = [];
   let callsOmitted = 0;
   return {
+    // The turn names no more reads than a ledger holds.
+    keepForApp: (read) => {
+      apps.push(read);
+    },
     record: ({ tool, callArgs, answer, outcome }) => {
       if (calls.length >= CHAT_STEP_LEDGER_LIMITS.calls) {
         callsOmitted += 1;
@@ -756,7 +769,11 @@ export const createChatStepLedgerRecorder = (
         ),
       });
     },
-    ledger: () => ({ calls: [...calls], callsOmitted }),
+    ledger: () => ({
+      calls: [...calls],
+      callsOmitted,
+      ...(apps.length === 0 ? {} : { apps: [...apps] }),
+    }),
   };
 };
 
@@ -784,6 +801,7 @@ export const runRecordedStepCall = async <T>({
     answered: (value) => {
       answer = value;
     },
+    keptForApp: recorder.keepForApp,
   };
   // The read's own settlement decides its entry; whatever it resolves or
   // rejects with reaches the script untouched. A read that rejected never

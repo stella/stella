@@ -3,6 +3,9 @@ import { useState } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { ChoiceCard, ChoiceGroup } from "@stll/ui/setup-choice";
+import { SetupHeading } from "@stll/ui/setup-frame";
+
 import { PermissionsSection } from "../mainview/PermissionsSection";
 import type { Permission } from "../shared/permissions";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
@@ -19,12 +22,7 @@ import type {
 } from "./activity-setup-steps";
 import { ActivityExplainer } from "./ActivityExplainer";
 import { ActivityScene, WindowTitlesScene } from "./SetupScenes";
-import {
-  ChoiceCard,
-  ChoiceGroup,
-  ScreenContent,
-  ScreenHeader,
-} from "./SetupScreenParts";
+import { ScreenContent } from "./SetupScreenParts";
 import type {
   ActivitySetupControls,
   ActivitySetupSnapshot,
@@ -92,7 +90,7 @@ const RecordingScreen = ({ body }: { body: string }) => {
   return (
     <>
       <ActivityScene />
-      <ScreenHeader body={body} title={t("howActivity")} />
+      <SetupHeading reason={body} title={t("howActivity")} />
       <ScreenContent>
         <ActivityExplainer />
       </ScreenContent>
@@ -133,7 +131,7 @@ const DetailsScreen = ({
   return (
     <>
       <WindowTitlesScene titles={shown !== "appNamesOnly"} />
-      <ScreenHeader body={t("body")} title={t("title")} />
+      <SetupHeading reason={t("body")} title={t("title")} />
       <ScreenContent>
         <ChoiceGroup label={t("title")}>
           {DETAILS_CHOICES.map((choice) => (

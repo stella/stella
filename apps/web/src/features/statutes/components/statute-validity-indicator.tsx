@@ -1,18 +1,22 @@
 import { useTranslations } from "use-intl";
 
-import type { LegislationExpressionEligibility } from "@stll/api-contract/legislation-expression";
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
+import type {
+  LegislationExpressionEligibility,
+  LegislationWindowEnd,
+} from "@stll/api-contract/legislation-expression";
 import { ReviewStatusDot } from "@stll/ui/review-severity-dot";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 import { cn } from "@stll/ui/utils";
 
+import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import { ineligibleExpressionLabelKey } from "@/features/statutes/statute-expression";
 import {
   resolveStatuteDisplayStatus,
   STATUTE_STATUS_LABEL_KEYS,
   type StatuteDisplayStatus,
 } from "@/features/statutes/statute-status";
-import { useFormatter } from "@/i18n/formatting-context";
-import { formatValidityRange } from "@/lib/statutes/statute-format";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 
 const STATUS_TONE = {
   current: "success",
@@ -33,7 +37,8 @@ const STATUS_DOT_CLASS = {
 } as const satisfies Record<StatuteDisplayStatus, string | undefined>;
 
 type StatuteValidityIndicatorProps = {
-  expression: LegislationExpressionEligibility;
+  expression: LegislationExpressionEligibility &
+    Pick<PublicStatuteVersion, "claimCutoff" | "windowDispositionBasis">;
   status: string;
   validFrom: string | null;
   validTo: string | null;
@@ -45,15 +50,17 @@ type StatuteValidityIndicatorProps = {
  * its stored status; `expression` is null where the surface does not know.
  */
 export const StatuteStatusDot = ({
+  end,
   expression,
   status,
   validFrom,
 }: {
+  end: LegislationWindowEnd;
   expression: LegislationExpressionEligibility | null;
   status: string;
   validFrom: string | null;
 }) => {
-  const displayStatus = resolveStatuteDisplayStatus({ status, validFrom });
+  const displayStatus = resolveStatuteDisplayStatus({ status, validFrom, end });
 
   if (
     expression === null ||
@@ -84,15 +91,11 @@ export const StatuteValidityIndicator = ({
   validTo,
 }: StatuteValidityIndicatorProps) => {
   const t = useTranslations();
-  const format = useFormatter();
-  const displayStatus = resolveStatuteDisplayStatus({ status, validFrom });
+  const { validityRange } = useStatuteWindowFormat();
+  const end = legislationWindowEnd({ ...expression, versionValidTo: validTo });
+  const displayStatus = resolveStatuteDisplayStatus({ status, validFrom, end });
   const ineligibleLabel = ineligibleExpressionLabelKey(expression);
-  const range = formatValidityRange({
-    format,
-    openEnded: t("statutes.openEnded"),
-    validFrom,
-    validTo,
-  });
+  const range = validityRange({ validFrom, end });
   const lifecycleLabel =
     displayStatus === null
       ? status
@@ -103,6 +106,7 @@ export const StatuteValidityIndicator = ({
   return (
     <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
       <StatuteStatusDot
+        end={end}
         expression={expression}
         status={status}
         validFrom={validFrom}

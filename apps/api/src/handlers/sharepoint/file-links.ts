@@ -11,6 +11,7 @@ import {
   SHAREPOINT_FILE_LINK_STATUS,
   type SharepointFileLinkMode,
   type SharepointFileLinkStatus,
+  type SharepointLinkLastCheck,
 } from "@stll/api-contract/sharepoint";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -163,11 +164,36 @@ export const linkStatusAuditEvent = ({
   },
 });
 
+type LinkLastCheckAuditOptions = {
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  linkId: SafeId<"sharepointFileLink">;
+  lastCheck: SharepointLinkLastCheck;
+};
+
+/** The audit event for a link whose last check now ended another way. */
+export const linkLastCheckAuditEvent = ({
+  workspaceId,
+  entityId,
+  linkId,
+  lastCheck,
+}: LinkLastCheckAuditOptions) => ({
+  action: AUDIT_ACTION.UPDATE,
+  resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+  resourceId: entityId,
+  workspaceId,
+  metadata: {
+    operation: "sharepoint_link_last_check_changed",
+    sharepointFileLinkId: linkId,
+    lastCheck,
+  },
+});
+
 /**
  * A member who has just granted access again: their synced links that the
- * check could not read while the grant was refused are due at once, their
- * missed checks forgiven, instead of waiting out the backoff those misses
- * built up. Runs in the member's own transaction, so it reaches the links
+ * check could not read while the grant was refused are due at once, the
+ * backoff their misses built up cut to one, instead of waiting it out. One
+ * miss stays: until that check reads the file, the link says it was missed. Runs in the member's own transaction, so it reaches the links
  * of the matters they can open, the only ones their check can read.
  */
 export const resumeMemberLinkChecks = async (
@@ -181,7 +207,7 @@ export const resumeMemberLinkChecks = async (
   await tx
     .update(sharepointFileLinks)
     .set({
-      checkFailures: 0,
+      checkFailures: 1,
       nextCheckAt: sql`least(${sharepointFileLinks.nextCheckAt}, now())`,
     })
     .where(
@@ -536,8 +562,8 @@ type KeepLinkUpToDateOptions = {
 /**
  * Makes the link `synced`, kept by `keeper`, unless it changed since `link`
  * was read. The one writer of a link becoming synced or changing keeper: the
- * keeper checks the file at once, with no misses of a former keeper's checks
- * counted against it. Answers whether it wrote.
+ * keeper checks the file at once, with a former keeper's misses counted
+ * as one: they do not delay it, and the link still says the file is unread. Answers whether it wrote.
  */
 export const keepLinkUpToDate = async (
   tx: Transaction,
@@ -549,7 +575,7 @@ export const keepLinkUpToDate = async (
       mode: SHAREPOINT_FILE_LINK_MODE.synced,
       syncUserId: keeper,
       nextCheckAt: sql`now()`,
-      checkFailures: 0,
+      checkFailures: sql`least(${sharepointFileLinks.checkFailures}, 1)`,
       generation: link.generation + 1,
       updatedAt: sql`now()`,
     })
@@ -577,21 +603,43 @@ export const keepLinkUpToDate = async (
   return true;
 };
 
-/** The document's current version and the field holding its file. */
-export const readCurrentFile = async (
+/** A document's version as it stands now, or one a member chose earlier. */
+export type DocumentVersionRef =
+  { type: "current" } | { type: "chosen"; id: SafeId<"entityVersion"> };
+
+type ReadVersionFileFieldOptions = {
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  version: DocumentVersionRef;
+};
+
+/**
+ * The version and the field holding its file; null when it holds none, or was
+ * deleted since it was chosen.
+ */
+export const readVersionFileField = async (
   tx: Transaction,
-  {
-    workspaceId,
-    entityId,
-  }: { workspaceId: SafeId<"workspace">; entityId: SafeId<"entity"> },
+  { workspaceId, entityId, version }: ReadVersionFileFieldOptions,
 ) => {
   const rows = await tx
-    .select({ versionId: entities.currentVersionId, fieldId: fields.id })
+    .select({ versionId: entityVersions.id, fieldId: fields.id })
     .from(entities)
+    .innerJoin(
+      entityVersions,
+      and(
+        eq(entityVersions.entityId, entities.id),
+        eq(entityVersions.workspaceId, workspaceId),
+        eq(
+          entityVersions.id,
+          version.type === "current" ? entities.currentVersionId : version.id,
+        ),
+        isNull(entityVersions.deletedAt),
+      ),
+    )
     .innerJoin(
       fields,
       and(
-        eq(fields.entityVersionId, entities.currentVersionId),
+        eq(fields.entityVersionId, entityVersions.id),
         eq(fields.workspaceId, workspaceId),
       ),
     )
@@ -603,12 +651,7 @@ export const readCurrentFile = async (
       ),
     )
     .limit(1);
-  const row = rows.at(0);
-  if (row === undefined) {
-    return null;
-  }
-  const { versionId, fieldId } = row;
-  return versionId === null ? null : { versionId, fieldId };
+  return rows.at(0) ?? null;
 };
 
 /** A document's link as the link API reads and returns it. */
@@ -621,9 +664,11 @@ const DOCUMENT_LINK_COLUMNS = {
   mode: sharepointFileLinks.mode,
   syncUserId: sharepointFileLinks.syncUserId,
   status: sharepointFileLinks.status,
+  seenEtag: sharepointFileLinks.seenEtag,
   seenAt: sharepointFileLinks.seenAt,
   observedAt: sharepointFileLinks.observedAt,
   failureCode: sharepointFileLinks.failureCode,
+  checkFailures: sharepointFileLinks.checkFailures,
   remoteEtag: sharepointFileLinks.remoteEtag,
   remoteCtag: sharepointFileLinks.remoteCtag,
   remoteContentHash: sharepointFileLinks.remoteContentHash,

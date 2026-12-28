@@ -3,12 +3,16 @@ import * as v from "valibot";
 
 import { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import {
+  claimFields,
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES,
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
-import { provisionWordingOnDaySchema } from "@stll/api-contract/provision-wording-on-day";
+import {
+  provisionWordingOnDaySchema,
+  statedUntilSchema,
+} from "@stll/api-contract/provision-wording-on-day";
 import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
 import { statuteChangeCountsSchema } from "@stll/api-contract/statute-version-changes";
 import { documentAstSchema } from "@stll/legal-ast/document-ast";
@@ -48,6 +52,14 @@ import type {
   LegislationAmendmentStoredCoverage,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type { ProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
+import {
+  otherGapsResponse,
+  placedGapsResponse,
+  projectOtherGaps,
+  projectPlacedGaps,
+  projectTextGaps,
+  textGapsResponse,
+} from "@/api/lib/legal-search/text-gap-response";
 import { LIMITS } from "@/api/lib/limits";
 import {
   boundedString,
@@ -83,6 +95,7 @@ const labelFields = {
   ]),
 };
 const windowFields = {
+  claimCutoff: v.optional(boundedString(readerTextBytes.versionValidTo)),
   versionValidFrom: nullableBoundedString(readerTextBytes.versionValidFrom),
   versionValidTo: nullableBoundedString(readerTextBytes.versionValidTo),
   ...labelFields,
@@ -589,6 +602,10 @@ const foundProvisionHistoryItemSchema = v.object({
    */
   wordingChange: v.picklist(PROVISION_WORDING_CHANGES),
   text: boundedString(readerTextBytes.provisionText),
+  /** Where in `text` words of the source are missing. */
+  gaps: placedGapsResponse(readerTextBytes.provisionText),
+  /** Words missing from the rest of the provision, or from the whole act. */
+  otherGaps: otherGapsResponse(LIMITS.legislationOtherTextGapsMax),
   /**
    * Wording outside the read subdivision that governs it; see
    * `governingWording` in `@stll/legal-ast/provision-preview`.
@@ -599,6 +616,7 @@ const foundProvisionHistoryItemSchema = v.object({
         anchor: boundedString(readerTextBytes.anchor),
         position: v.picklist(GOVERNING_WORDING_POSITIONS),
         text: boundedString(readerTextBytes.provisionText),
+        gaps: placedGapsResponse(readerTextBytes.provisionText),
       }),
     ),
     v.maxLength(LIMITS.legislationGoverningTextMax),
@@ -635,13 +653,18 @@ const provisionPreviewResponseEntries = {
   language: boundedString(readerTextBytes.language),
   anchorId: boundedString(readerTextBytes.anchor),
   citedAnchorId: nullableBoundedString(readerTextBytes.anchor),
+  windowEnd: v.optional(statedUntilSchema),
   wordingOnDay: provisionWordingOnDaySchema,
   headings: v.pipe(
     v.array(v.object(headingFields)),
     v.maxLength(PREVIEW_HEADING_MAX),
   ),
   heading: v.union([
-    v.object({ id: boundedString(readerTextBytes.blockId), ...headingFields }),
+    v.object({
+      id: boundedString(readerTextBytes.blockId),
+      ...headingFields,
+      gaps: textGapsResponse(readerTextBytes.heading),
+    }),
     v.null(),
   ]),
   blocks: v.pipe(
@@ -650,6 +673,7 @@ const provisionPreviewResponseEntries = {
         id: boundedString(readerTextBytes.blockId),
         anchorId: boundedString(readerTextBytes.anchor),
         text: boundedString(readerTextBytes.previewText),
+        gaps: textGapsResponse(readerTextBytes.previewText),
       }),
     ),
     v.maxLength(PREVIEW_BLOCK_MAX),
@@ -663,7 +687,8 @@ export const provisionPreviewSuccessResponseSchema = v.object(
 );
 
 type Version = v.InferOutput<typeof statuteVersionSchema>;
-type VersionRow = Omit<Version, "wordingCheck" | "changes"> & {
+type VersionRow = Omit<Version, "wordingCheck" | "changes" | "claimCutoff"> & {
+  claimCutoff: string | null;
   changes?: StatuteChangeCounts | null;
 };
 export const projectStatuteVersion = (row: VersionRow): Version => ({
@@ -682,6 +707,7 @@ export const projectStatuteVersion = (row: VersionRow): Version => ({
   language: truncateTextBytes(row.language, readerTextBytes.language),
   documentType: nullableText(row.documentType, readerTextBytes.documentType),
   status: row.status,
+  ...claimFields(row),
   effectiveDate: nullableText(row.effectiveDate, readerTextBytes.effectiveDate),
   versionValidFrom: nullableText(
     row.versionValidFrom,
@@ -696,7 +722,11 @@ export const projectStatuteVersion = (row: VersionRow): Version => ({
 });
 
 type Reader = v.InferOutput<typeof statuteReaderSuccessResponseSchema>;
-type ReaderRow = Omit<Reader, "wordingCheck" | "createdAt" | "updatedAt"> & {
+type ReaderRow = Omit<
+  Reader,
+  "wordingCheck" | "createdAt" | "updatedAt" | "claimCutoff"
+> & {
+  claimCutoff: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -737,18 +767,26 @@ export const projectStatuteReader = (
 
 type HistoryItem = v.InferOutput<typeof provisionHistoryItemSchema>;
 type FoundHistoryItem = v.InferOutput<typeof foundProvisionHistoryItemSchema>;
-export const projectProvisionHistoryItem = (row: HistoryItem): HistoryItem =>
+type HistoryRow = (
+  | Omit<FoundHistoryItem, "claimCutoff">
+  | Omit<
+      v.InferOutput<typeof unavailableProvisionHistoryItemSchema>,
+      "claimCutoff"
+    >
+) & { claimCutoff: string | null };
+export const projectProvisionHistoryItem = (row: HistoryRow): HistoryItem =>
   row.status === "found"
     ? projectFoundProvisionHistoryItem(row)
     : { ...projectHistoryVersion(row), status: row.status };
 
-const projectHistoryVersion = (row: HistoryItem) => ({
+const projectHistoryVersion = (row: HistoryRow) => ({
   country: truncateTextBytes(row.country, readerTextBytes.country),
   slug: nullableText(row.slug, readerTextBytes.slug),
   sourceUrl: nullableText(row.sourceUrl, readerTextBytes.sourceUrl),
   documentId: row.documentId,
   allowsDerivedAi: row.allowsDerivedAi,
   documentStatus: row.documentStatus,
+  ...claimFields(row),
   expressionKind: row.expressionKind,
   windowDisposition: row.windowDisposition,
   windowDispositionBasis: row.windowDispositionBasis,
@@ -762,13 +800,24 @@ const projectHistoryVersion = (row: HistoryItem) => ({
   ),
 });
 
+/** A bounded text and its gaps, cut together. */
+const servedWording = ({
+  gaps,
+  text: whole,
+}: Pick<FoundHistoryItem, "gaps" | "text">) => {
+  const textBytes = readerTextBytes.provisionText;
+  const text = truncateTextBytes(whole, textBytes);
+  return { text, ...projectPlacedGaps({ gaps, text, textBytes }) };
+};
+
 const projectFoundProvisionHistoryItem = (
-  row: FoundHistoryItem,
-): FoundHistoryItem => ({
+  row: Extract<HistoryRow, { status: "found" }>,
+) => ({
   ...projectHistoryVersion(row),
   status: row.status,
   wordingChange: row.wordingChange,
-  text: truncateTextBytes(row.text, readerTextBytes.provisionText),
+  ...servedWording(row),
+  ...projectOtherGaps(row.otherGaps, LIMITS.legislationOtherTextGapsMax),
   ...(row.governingTextTruncated === true ||
   row.governingText.length > LIMITS.legislationGoverningTextMax
     ? { governingTextTruncated: true as const }
@@ -778,7 +827,7 @@ const projectFoundProvisionHistoryItem = (
     .map((wording) => ({
       anchor: truncateTextBytes(wording.anchor, readerTextBytes.anchor),
       position: wording.position,
-      text: truncateTextBytes(wording.text, readerTextBytes.provisionText),
+      ...servedWording(wording),
     })),
 });
 
@@ -788,7 +837,17 @@ type PreviewTransport = v.InferOutput<
 type PreviewProjectionInput = ProvisionPreview &
   Omit<PreviewTransport, keyof ProvisionPreview>;
 
-export const projectProvisionPreview = (preview: PreviewProjectionInput) =>
+const servedPreviewText = (
+  { gaps, text: whole }: ProvisionPreview["blocks"][number],
+  textBytes: number,
+) => {
+  const text = truncateTextBytes(whole, textBytes);
+  return { text, ...projectTextGaps({ gaps, text, textBytes }) };
+};
+
+export const projectProvisionPreview = (
+  preview: PreviewProjectionInput,
+): PreviewTransport =>
   ({
     url: nullableText(preview.url, readerTextBytes.documentUrl),
     country: truncateTextBytes(preview.country, readerTextBytes.country),
@@ -796,6 +855,9 @@ export const projectProvisionPreview = (preview: PreviewProjectionInput) =>
     language: truncateTextBytes(preview.language, readerTextBytes.language),
     anchorId: truncateTextBytes(preview.anchorId, readerTextBytes.anchor),
     citedAnchorId: nullableText(preview.citedAnchorId, readerTextBytes.anchor),
+    ...(preview.windowEnd === undefined
+      ? {}
+      : { windowEnd: preview.windowEnd }),
     wordingOnDay: preview.wordingOnDay,
     headings: preview.headings.slice(0, PREVIEW_HEADING_MAX).map((heading) => ({
       level: heading.level,
@@ -812,14 +874,11 @@ export const projectProvisionPreview = (preview: PreviewProjectionInput) =>
               preview.heading.anchorId,
               readerTextBytes.anchor,
             ),
-            text: truncateTextBytes(
-              preview.heading.text,
-              readerTextBytes.heading,
-            ),
+            ...servedPreviewText(preview.heading, readerTextBytes.heading),
           },
     blocks: preview.blocks.slice(0, PREVIEW_BLOCK_MAX).map((block) => ({
       id: truncateTextBytes(block.id, readerTextBytes.blockId),
       anchorId: truncateTextBytes(block.anchorId, readerTextBytes.anchor),
-      text: truncateTextBytes(block.text, readerTextBytes.previewText),
+      ...servedPreviewText(block, readerTextBytes.previewText),
     })),
   }) satisfies PreviewTransport & v.InferInput<typeof provisionPreviewOutput>;

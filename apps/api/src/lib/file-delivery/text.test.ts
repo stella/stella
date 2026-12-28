@@ -1,11 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -30,15 +23,6 @@ import {
 setDefaultTimeout(30_000);
 
 describe("file delivery text", () => {
-  // Admission reads the process's real memory; these reads must not depend on
-  // what other suites in the same process hold. Tests that refuse set their own.
-  beforeEach(() => {
-    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
-  });
-  afterEach(() => {
-    resetWorkAdmissionForTesting();
-  });
-
   test("gates opt-in, format and byte limits before reading a document", () => {
     const sizeBytes = FILE_DELIVERY_TEXT_MAX_BYTES + 1;
     expect(
@@ -183,7 +167,7 @@ describe("file delivery text", () => {
       expect.stringContaining("read_file_delivery_text"),
     );
 
-    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+    resetWorkAdmissionForTesting();
     expect(await extractFileDeliveryText(args)).toEqual({
       status: "available",
       content: "Terms",

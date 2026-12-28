@@ -5,6 +5,7 @@ import { createAuthEndpoint } from "@better-auth/core/api";
 import {
   getCurrentAdapter,
   queueAfterTransactionHook,
+  runWithTransaction,
   tryGetCurrentAuthEndpointContext,
 } from "@better-auth/core/context";
 import type { BetterAuthPlugin, HookEndpointContext } from "better-auth";
@@ -41,6 +42,10 @@ import {
 } from "@stll/api-contract/professional-use";
 import { canonicalRedirectPath } from "@stll/api-contract/redirect-path";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
+import {
+  SESSION_REFUSED,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
 import {
   TWO_FACTOR_ACCESS_STATUS,
@@ -139,7 +144,7 @@ import {
   organizationRoleElevationAlertEvent,
   twoFactorCompletionAlertEvent,
 } from "@/api/lib/auth/account-security-alert";
-import { addressProof } from "@/api/lib/auth/address-proof";
+import { addressProof, withProvenAddress } from "@/api/lib/auth/address-proof";
 import type { AddressProof } from "@/api/lib/auth/address-proof";
 import { createAgentUserPlugin } from "@/api/lib/auth/agent-auth-user";
 import {
@@ -229,6 +234,13 @@ import { grantsProfileRead } from "@/api/lib/auth/microsoft365/capabilities";
 import { readProfilePhoto } from "@/api/lib/auth/microsoft365/profile-photo";
 import { sendNewDeviceNotice } from "@/api/lib/auth/new-device-notice";
 import { withConfiguredOAuthResources } from "@/api/lib/auth/oauth-configured-resources";
+import {
+  admitOAuthCode,
+  admitStoredTokenCode,
+  consentGrantForWrite,
+  consentSessionLookup,
+  createOAuthConsentAnswerPlugin,
+} from "@/api/lib/auth/oauth-consent-answer";
 import { createOAuthConsentInfoPlugin } from "@/api/lib/auth/oauth-consent-info";
 import {
   AUTO_CONNECT_ISSUER_CLAIM,
@@ -254,6 +266,12 @@ import {
 } from "@/api/lib/auth/organization-member-removal";
 import { withBatchedOrganizationMemberships } from "@/api/lib/auth/organization-membership-adapter";
 import {
+  holdAcceptance,
+  withAcceptance,
+  withMembershipWrites,
+} from "@/api/lib/auth/organization-membership-writes";
+import type { MembershipWriteDependencies } from "@/api/lib/auth/organization-membership-writes";
+import {
   recordAiClientRefusal,
   recordTwoFactorRefusal,
 } from "@/api/lib/auth/organization-refusal-audit";
@@ -261,6 +279,12 @@ import {
   beforeOrganizationSlugCreation,
   beforeOrganizationSlugUpdate,
 } from "@/api/lib/auth/organization-slug-hooks";
+import {
+  pageShowsAnotherMember,
+  pageShowsAnotherUser,
+  refusePageMember,
+  requirePageMember,
+} from "@/api/lib/auth/page-member";
 import { resolveEmailAndPasswordOptions } from "@/api/lib/auth/password-sign-in-options";
 import {
   professionalUseColumns,
@@ -299,6 +323,7 @@ import {
   refuseScimEmailChangeOutsideOrganization,
   refuseScimUserOutsideVerifiedDomains,
 } from "@/api/lib/auth/scim-provisioning";
+import { scimRemovalAddressPlugin } from "@/api/lib/auth/scim-removal-address";
 import { getServiceOAuthClaims } from "@/api/lib/auth/service-client";
 import {
   carriesSessionCredential,
@@ -364,6 +389,8 @@ import {
   ssoSessionProvenance,
   ssoUserCreateFields,
 } from "@/api/lib/auth/sso-sign-in";
+import { requireStoredSession } from "@/api/lib/auth/stored-session-guard";
+import type { SessionLookup } from "@/api/lib/auth/stored-session-guard";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { withoutTrustedDeviceBypass } from "@/api/lib/auth/two-factor-trusted-device";
 import { unlinkAccountWithConfirmation } from "@/api/lib/auth/unlink-account-runtime";
@@ -409,6 +436,7 @@ import {
   resolveWorkspaceMemberAccess,
   resolveWorkspaceMemberAuthority,
 } from "@/api/lib/db/member-authority";
+import { memberSessionCondition } from "@/api/lib/db/member-session";
 import type { OrganizationRefusal } from "@/api/lib/db/organization-refusal-audit";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
@@ -429,6 +457,7 @@ import {
 } from "@/api/lib/db/two-factor-access";
 import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
 import { getDemoAccountOtpOverride } from "@/api/lib/demo-account-otp";
+import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/access-ended";
 import { DEV_INSPECTOR_ORIGINS, frontendOrigins } from "@/api/lib/dev-origins";
 import { stashDevOtp } from "@/api/lib/dev-otp-store";
 import { ensureDefaultDocumentTypes } from "@/api/lib/document-types/defaults";
@@ -459,11 +488,15 @@ import {
   EMAIL_OTP_MIN_RESPONSE_DURATION_MS,
 } from "@/api/lib/limits";
 import { extractLangFromRequest } from "@/api/lib/locale";
+import { revokeOrganizationTokens } from "@/api/lib/mcp-upstream/organization-token-revocation";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { mapMembershipInvariantError } from "@/api/lib/membership-role-invariants";
-import { recordOAuthGrantingSession } from "@/api/lib/oauth-connections";
+import {
+  recordOAuthGrantingSession,
+  writeAnsweredOAuthGrant,
+} from "@/api/lib/oauth-connections";
 import { resolveLoopbackClientRegistrationOverride } from "@/api/lib/oauth-loopback-registration";
 import {
   getAllowedClientResourceIdentifiers,
@@ -1003,12 +1036,10 @@ export const OAUTH_PROVIDER_SESSION_PATHS = {
   "/oauth2/update-client": "browser-session",
   "/oauth2/update-consent": "browser-session",
   "/oauth2/userinfo": "no-browser-session",
-} as const satisfies Record<string, "browser-session" | "no-browser-session">;
-
-const isOAuthProviderSessionPath = (
-  path: string,
-): path is keyof typeof OAUTH_PROVIDER_SESSION_PATHS =>
-  Object.hasOwn(OAUTH_PROVIDER_SESSION_PATHS, path);
+} as const satisfies Record<
+  `/${".well-known" | "admin/oauth2" | "oauth2"}/${string}`,
+  "browser-session" | "no-browser-session"
+>;
 
 const isTwoFactorSessionPath = (
   path: string,
@@ -1022,15 +1053,16 @@ export const TWO_FACTOR_MANAGE_PATHS: ReadonlySet<string> = new Set(
 );
 
 /**
- * These endpoints can either mint durable OAuth credentials or read or change
- * the account's second factor. They must never authorize from the signed
- * cookie snapshot. Resolve their session from storage instead.
+ * These endpoints mint durable OAuth credentials, read or change the account's
+ * second factor, or renew the signed cookie snapshot. They must never go by
+ * that snapshot. Resolve their session from storage instead.
  */
 export const AUTHORITATIVE_SESSION_PATHS: ReadonlySet<string> = new Set([
   ...Object.keys(TWO_FACTOR_SESSION_PATHS),
   ...Object.entries(OAUTH_PROVIDER_SESSION_PATHS).flatMap(([path, use]) =>
     use === "browser-session" ? [path] : [],
   ),
+  "/email-otp/verify-email",
 ]);
 const SIX_DIGIT_OTP_PATTERN = /^\d{6}$/u;
 
@@ -1107,11 +1139,23 @@ const removeSessionCookies = (ctx: SensitiveAuthPathContext): void => {
   }
   headers.set("cookie", remainingCookies.join("; "));
 };
+
+/**
+ * Better Auth rejects a request from a `before` hook by the APIError it
+ * throws.
+ */
+const valueOrThrow = <T>(result: Result<T, APIError>): T => {
+  if (Result.isError(result)) {
+    throw result.error;
+  }
+  return result.value;
+};
+
 /**
  * Establish database-backed session state before a sensitive plugin endpoint
  * runs. Better Auth's endpoint middleware reuses a resolved session from this
- * context, so neither the OAuth authorization-code flow nor two-factor
- * rotation can fall back to a signed cookie-cache snapshot.
+ * context, so neither the OAuth authorization-code flow, two-factor rotation
+ * nor the renewal of the signed cookie-cache snapshot goes by that snapshot.
  *
  * A session absent from storage leaves that context empty, and the endpoint
  * middleware would then read the cookie snapshot again. A two-factor endpoint
@@ -1135,20 +1179,18 @@ export const resolveAuthoritativeSessionForSensitiveAuthPath = async <
   if (path === undefined || !AUTHORITATIVE_SESSION_PATHS.has(path)) {
     return Result.ok(undefined);
   }
-  if (isOAuthProviderSessionPath(path)) {
+  if (!isTwoFactorSessionPath(path)) {
     // HTTP requests and server-side `auth.api.*` calls alike: whenever the
     // call carries cookies, the endpoint could read the cookie snapshot, so
     // resolve the session from storage. A call without cookies has no
     // snapshot to fall back to.
-    if (
-      OAUTH_PROVIDER_SESSION_PATHS[path] === "browser-session" &&
-      (ctx.headers?.get("cookie") ?? "") !== ""
-    ) {
+    if ((ctx.headers?.get("cookie") ?? "") !== "") {
       const session = await resolveSession({ ...ctx, path });
       if (!session) {
         // OAuth authorization queries are signed and survive the login
         // redirect, so pin the absent result by removing only Better Auth's
         // session cookies from the headers the endpoint's middleware reads.
+        // An endpoint that renews the snapshot then finds none to renew.
         removeSessionCookies(ctx);
       }
     }
@@ -1158,9 +1200,6 @@ export const resolveAuthoritativeSessionForSensitiveAuthPath = async <
     panic("Authoritative-session hook ran outside HTTP dispatch");
   }
   const session = await resolveSession({ ...ctx, path });
-  if (!isTwoFactorSessionPath(path)) {
-    return Result.ok(undefined);
-  }
   const storageSession: StorageSessionHookResult = {
     context: { query: { ...ctx.query, disableCookieCache: true } },
   };
@@ -1307,7 +1346,7 @@ const SIGN_IN_METHOD_CONFIRMATION_FAILED = failureSink({
 
 const sessionPolicy = webSessionPolicy(env);
 
-/** Signed session snapshots bound credential acceptance without storage reads. */
+/** How old the fields of a signed session snapshot may be. */
 export const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = sessionPolicy.cacheMaxAge;
 
 const { cookiePrefix, useSecureCookies } = authCookiePolicy();
@@ -1940,8 +1979,10 @@ export const createAuth = (
   const refuseBeyondMemberCapacity = async (
     organizationId: SafeId<"organization">,
     kind: "invitation" | "membership",
+    current:
+      | Parameters<typeof checkMemberAdmission>[0]
+      | undefined = currentOrganizationCreationTransaction(),
   ): Promise<void> => {
-    const current = currentOrganizationCreationTransaction();
     const options = { organizationId, kind };
     const admission =
       current === undefined
@@ -2029,6 +2070,61 @@ export const createAuth = (
   };
 
   const rawAuthAdapter = createAuthenticationAdapter(rootDb);
+  const liveSessionWhere = ({ sessionId, userId }: SessionLookup) =>
+    and(
+      eq(authSession.id, sessionId),
+      eq(authSession.userId, userId),
+      liveSessionPredicate(new Date()),
+    );
+
+  /** Whether the stored session a cached snapshot names still holds. */
+  const hasLiveSession = async (lookup: SessionLookup): Promise<boolean> => {
+    const rows = await rawAuthAdapter
+      .reader()
+      .select({ id: authSession.id })
+      .from(authSession)
+      .where(liveSessionWhere(lookup))
+      .limit(1);
+    return rows.length === 1;
+  };
+
+  const checkSessionForConsent =
+    (consent: NonNullable<ReturnType<typeof consentSessionLookup>>) =>
+    async (lookup: SessionLookup) => {
+      const [row] = await rawAuthAdapter
+        .reader()
+        .select({
+          organizationId: authSession.activeOrganizationId,
+          heldId: oauthConsent.id,
+          heldScopes: oauthConsent.scopes,
+        })
+        .from(authSession)
+        .leftJoin(
+          oauthConsent,
+          and(
+            eq(oauthConsent.clientId, consent.clientId),
+            eq(oauthConsent.userId, authSession.userId),
+            eq(oauthConsent.referenceId, authSession.activeOrganizationId),
+          ),
+        )
+        .where(liveSessionWhere(lookup))
+        .limit(1);
+      if (!row) {
+        return false;
+      }
+      consent.remember({
+        userId: lookup.userId,
+        organizationId: row.organizationId,
+        held:
+          row.heldId === null
+            ? null
+            : {
+                id: row.heldId,
+                scopes: row.heldScopes ?? panic("A stored grant has scopes"),
+              },
+      });
+      return true;
+    };
   /**
    * The account and grant a provider token is issued under. Tokens without a
    * user (client credentials) carry no account credential.
@@ -2059,12 +2155,48 @@ export const createAuth = (
     };
   };
 
+  const membershipWriteDependencies: MembershipWriteDependencies = {
+    auditRecorderFor: (change) => {
+      const endpoint = tryGetCurrentAuthEndpointContext();
+      return memberChangeAuditRecorder({
+        organizationId: change.organizationId,
+        actorUserId: endpoint?.context.session?.user.id,
+        changedUserId: change.subjectUserId,
+        request: endpoint?.request,
+      });
+    },
+    admissionRefusal: async (refused) => {
+      if (refused.reason === "account_deleted") {
+        return new APIError("FORBIDDEN", {
+          code: "account_deleted",
+          message: "This account is being deleted.",
+        });
+      }
+      await refuseBeyondMemberCapacity(
+        refused.organizationId,
+        "membership",
+        refused.tx,
+      );
+      // Nothing the organization set bounds it: it has the most members any
+      // organization can have.
+      return APIError.from(
+        "FORBIDDEN",
+        organizationPlugin.$ERROR_CODES.ORGANIZATION_MEMBERSHIP_LIMIT_REACHED,
+      );
+    },
+  };
+
   const membershipAuthAdapter: typeof rawAuthAdapter.adapter = (options) => {
     const adapter = withAuthRetention({
       // The provider reads OAuth resources only as this code configures
       // them, whatever a newer release has added to the stored policy.
       adapter: withConfiguredOAuthResources(
-        withBatchedOrganizationMemberships(rawAuthAdapter.adapter(options)),
+        withProvenAddress(
+          withMembershipWrites(
+            withBatchedOrganizationMemberships(rawAuthAdapter.adapter(options)),
+            membershipWriteDependencies,
+          ),
+        ),
         oauthResources,
       ),
       ownClientResources: getOwnNativeClientResources,
@@ -2091,90 +2223,158 @@ export const createAuth = (
           });
         }
       },
-      protectCreate: (raw) => async (args) => {
-        const table = requireAuthRetention({ model: args.model });
-        const grant = providerGrantTokenAuthority(args.model, args.data);
-        const clientId =
-          table === "verification"
-            ? authorizationClientId(args.data)
-            : undefined;
-        if (!clientId && grant === undefined) {
-          return await raw.create(args);
-        }
-        // Decided before the write's transaction: the refusal is audited on
-        // its own connection, and every request with the token is decided
-        // again, so this check only keeps a refused grant from being minted.
-        if (grant !== undefined && grant.organizationId !== null) {
-          await refuseGrantUnlessOrganizationAdmits(
-            {
-              organizationId: grant.organizationId,
-              userId: grant.userId,
-              sessionId: grant.sessionId,
-              clientId: grant.clientId,
-            },
-            tryGetCurrentAuthEndpointContext()?.request ?? null,
-            // A stored token: auto-connect answers only a signed access
-            // token, which writes no row.
-            ENFORCED_GRANT_RULES,
-          );
-        }
-        return await rootDb.transaction(async (tx) => {
-          // The provider writes each token on its own; the fence makes an
-          // account reset either delete the token or refuse it.
-          if (
-            grant !== undefined &&
-            (await CredentialIssuanceFence.holdForGrant(tx, grant)) === null
-          ) {
-            throw new APIError("BAD_REQUEST", {
-              error: "invalid_grant",
-              error_description: "The authorization is no longer valid.",
-            });
-          }
-          if (grant !== undefined && grant.organizationId !== null) {
-            await refuseTokenUnlessSsoAdmits(tx, {
-              organizationId: grant.organizationId,
-              userId: grant.userId,
-              sessionId: grant.sessionId,
-            });
-            // A grant that predates its recorded session takes the one its own
-            // token names; a recorded one is never replaced by a refresh.
-            if (grant.sessionId !== null && grant.clientId !== null) {
-              // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
-              await tx
-                .update(oauthConsent)
-                .set({ grantingSessionId: grant.sessionId })
-                .where(
-                  and(
-                    eq(oauthConsent.clientId, grant.clientId),
-                    eq(oauthConsent.userId, grant.userId),
-                    eq(oauthConsent.referenceId, grant.organizationId),
-                    isNull(oauthConsent.grantingSessionId),
-                  ),
-                );
+      protectCreate:
+        (raw) =>
+        async <T extends Record<string, unknown>, R = T>(
+          args: Parameters<typeof raw.create<T, R>>[0],
+        ): Promise<R> => {
+          const table = requireAuthRetention({ model: args.model });
+          if (args.model === "oauthConsent") {
+            const answer = consentGrantForWrite(
+              tryGetCurrentAuthEndpointContext()?.request,
+              args.data,
+            );
+            if (
+              answer &&
+              answer.declinedScopes.length > 0 &&
+              args.data["referenceId"] === answer.referenceId
+            ) {
+              return await writeAnsweredOAuthGrant(
+                { ...answer, held: null },
+                async (tx) =>
+                  await drizzleAdapter(
+                    tx,
+                    AUTH_DATABASE_ADAPTER_OPTIONS,
+                  )(options).create<T, R>(args),
+              );
             }
           }
-          if (clientId) {
-            const clients = await tx.execute(
-              sql`select client_id from oauth_client where client_id = ${clientId} for key share`,
+          const grant = providerGrantTokenAuthority(args.model, args.data);
+          const clientId =
+            table === "verification"
+              ? authorizationClientId(args.data)
+              : undefined;
+          if (!clientId && grant === undefined) {
+            return await raw.create<T, R>(args);
+          }
+          // Decided before the write's transaction: the refusal is audited on
+          // its own connection, and every request with the token is decided
+          // again, so this check only keeps a refused grant from being minted.
+          if (grant !== undefined && grant.organizationId !== null) {
+            await refuseGrantUnlessOrganizationAdmits(
+              {
+                organizationId: grant.organizationId,
+                userId: grant.userId,
+                sessionId: grant.sessionId,
+                clientId: grant.clientId,
+              },
+              tryGetCurrentAuthEndpointContext()?.request ?? null,
+              // A stored token: auto-connect answers only a signed access
+              // token, which writes no row.
+              ENFORCED_GRANT_RULES,
             );
-            if (clients.length === 0) {
+          }
+          return await rootDb.transaction(async (tx) => {
+            // The provider writes each token on its own; the fence makes an
+            // account reset either delete the token or refuse it.
+            if (
+              grant !== undefined &&
+              (await CredentialIssuanceFence.holdForGrant(tx, grant)) === null
+            ) {
               throw new APIError("BAD_REQUEST", {
-                message: "Authorization client is unavailable.",
+                error: "invalid_grant",
+                error_description: "The authorization is no longer valid.",
               });
             }
-          }
-          return await drizzleAdapter(
-            tx,
-            AUTH_DATABASE_ADAPTER_OPTIONS,
-          )(options).create(args);
-        });
-      },
+            if (grant !== undefined && grant.organizationId !== null) {
+              await refuseTokenUnlessSsoAdmits(tx, {
+                organizationId: grant.organizationId,
+                userId: grant.userId,
+                sessionId: grant.sessionId,
+              });
+              // A grant that predates its recorded session takes the one its own
+              // token names; a recorded one is never replaced by a refresh.
+              if (grant.sessionId !== null && grant.clientId !== null) {
+                // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
+                await tx
+                  .update(oauthConsent)
+                  .set({ grantingSessionId: grant.sessionId })
+                  .where(
+                    and(
+                      eq(oauthConsent.clientId, grant.clientId),
+                      eq(oauthConsent.userId, grant.userId),
+                      eq(oauthConsent.referenceId, grant.organizationId),
+                      isNull(oauthConsent.grantingSessionId),
+                    ),
+                  );
+              }
+            }
+            if (clientId) {
+              const clients = await tx.execute(
+                sql`select client_id from oauth_client where client_id = ${clientId} for key share`,
+              );
+              if (clients.length === 0) {
+                throw new APIError("BAD_REQUEST", {
+                  message: "Authorization client is unavailable.",
+                });
+              }
+            }
+            return await drizzleAdapter(
+              tx,
+              AUTH_DATABASE_ADAPTER_OPTIONS,
+            )(options).create(args);
+          });
+        },
     });
     return {
       ...adapter,
       // The hook's preflight cannot hold a lock across this plugin write.
       // Translate the database's final refusal at the adapter boundary.
       update: async <T>(args: Parameters<typeof adapter.update>[0]) => {
+        if (args.model === "oauthConsent") {
+          const answer = consentGrantForWrite(
+            tryGetCurrentAuthEndpointContext()?.request,
+            args.update,
+          );
+          if (answer?.keptScopes.some(isMcpResourceScope)) {
+            return await writeAnsweredOAuthGrant(answer, async (tx) => {
+              const unavailable = () =>
+                Result.err(
+                  new APIError("BAD_REQUEST", {
+                    message: "Authorization unavailable.",
+                  }),
+                );
+              const { held } = answer;
+              if (
+                !held ||
+                !args.where.some(
+                  ({ field, value }) => field === "id" && value === held.id,
+                )
+              ) {
+                return valueOrThrow<never>(unavailable());
+              }
+              // Compare the grant shown to the user in the write itself. A
+              // concurrent change requires a fresh answer.
+              const updated = await drizzleAdapter(
+                tx,
+                AUTH_DATABASE_ADAPTER_OPTIONS,
+              )(options).update<T>({
+                ...args,
+                where: [
+                  ...args.where,
+                  { field: "userId", value: answer.userId },
+                  { field: "clientId", value: answer.clientId },
+                  { field: "referenceId", value: answer.referenceId },
+                  { field: "scopes", value: held.scopes },
+                ],
+              });
+              if (updated === null) {
+                return valueOrThrow<never>(unavailable());
+              }
+              return updated;
+            });
+          }
+        }
         const update = await Result.tryPromise({
           try: async () => await adapter.update<T>(args),
           catch: mapMembershipInvariantError,
@@ -2357,6 +2557,20 @@ export const createAuth = (
           });
         }
 
+        const { requestIds, tokenRevocations } = teardown.value;
+        if (tokenRevocations.length > 0) {
+          // loss-ok: nothing of a deleted organization is kept, its tokens
+          // included, so this is their one attempt; the response does not wait.
+          detached(
+            async () =>
+              await revokeOrganizationTokens({
+                organizationId,
+                revocations: tokenRevocations,
+              }),
+            "organization-deletion.revoke-tokens",
+          );
+        }
+
         // Redis is not part of the durability contract: the request rows
         // are committed and the cleanup reconciler claims every pending one
         // on its own schedule. Accelerating a bounded prefix keeps a large
@@ -2365,7 +2579,7 @@ export const createAuth = (
         await handoffCommittedEntityDeletionCleanupBatch({
           captureDeliveryError: captureError,
           enqueueCleanup: enqueueEntityDeletionCleanup,
-          requestIds: teardown.value.requestIds,
+          requestIds,
         });
       },
       // A readable refusal before the plugin writes anything; the
@@ -2408,7 +2622,7 @@ export const createAuth = (
           "invitation",
         );
       },
-      async beforeAcceptInvitation({ organization: org, user }) {
+      async beforeAcceptInvitation({ invitation, organization: org, user }) {
         requireDemoAccountAccess(
           checkConfiguredDemoAccountAccess({
             email: user.email,
@@ -2425,10 +2639,15 @@ export const createAuth = (
           organizationId: org.id,
           userId: user.id,
         });
-        await refuseBeyondMemberCapacity(
-          brandPersistedOrganizationId(org.id),
-          "membership",
-        );
+        // Last: the person and the organization stay held from here on.
+        await holdAcceptance({
+          invitationId: invitation.id,
+          role: isMemberRole(invitation.role)
+            ? invitation.role
+            : panic("The database stores one product role per invitation"),
+          organizationId: brandPersistedOrganizationId(org.id),
+          userId: brandPersistedUserId(user.id),
+        });
       },
       async beforeAddMember({ organization: org, user, member: addedMember }) {
         const endpoint = tryGetCurrentAuthEndpointContext();
@@ -2517,13 +2736,18 @@ export const createAuth = (
         // A role that leaves the member refused by the organization's AI
         // assistant policy (an admin demoted to a member nobody allowed)
         // ends their assistants' connections, as disallowing them would.
+        // A role may reach matters the next one does not.
+        endRunsWithoutAccessSoon({
+          organizationId: brandPersistedOrganizationId(org.id),
+          userId: brandPersistedUserId(updatedMember.userId),
+        });
         const roleChangeEndpoint = tryGetCurrentAuthEndpointContext();
         await endOrgMemberAiClientsAfterRoleChange({
           organizationId: brandPersistedOrganizationId(org.id),
           memberId: updatedMember.id,
           previousRole,
           exemptClientIds: getAiClientPolicyExemptClientIds(),
-          recordAuditEvent: roleChangeAuditRecorder({
+          recordAuditEvent: memberChangeAuditRecorder({
             organizationId: brandPersistedOrganizationId(org.id),
             actorUserId: roleChangeEndpoint?.context.session?.user.id,
             changedUserId: brandPersistedUserId(updatedMember.userId),
@@ -2656,6 +2880,24 @@ export const createAuth = (
       });
     },
   });
+  // The plugin marks the invitation accepted before it opens a transaction for
+  // the membership; run whole, a refused acceptance leaves it open.
+  organizationPlugin.endpoints.acceptInvitation = new Proxy(
+    organizationPlugin.endpoints.acceptInvitation,
+    {
+      apply: async (accept, thisArgument, args): Promise<unknown> => {
+        const { adapter } = await auth.$context;
+        return await runWithTransaction(
+          adapter,
+          async () =>
+            await withAcceptance(
+              async (): Promise<unknown> =>
+                await Reflect.apply(accept, thisArgument, args),
+            ),
+        );
+      },
+    },
+  );
   const removalBody = organizationPlugin.endpoints.removeMember.options.body;
   organizationPlugin.endpoints.removeMember.options.body = removalBody.extend({
     reassign_to: removalBody.shape.memberIdOrEmail.optional(),
@@ -2728,9 +2970,11 @@ export const createAuth = (
       },
       ...sessionPolicy.timing,
       ...AUTH_SESSION_STORAGE_OPTIONS,
-      // Cached snapshots perform no database work. Their lifetime bounds
-      // prior-credential acceptance; startup reads bypass this snapshot.
-      // Member and matter authorization remain live per request.
+      // A signed snapshot names the session without a database read; its
+      // lifetime bounds how old the fields it carries may be. Member, matter
+      // and session routes and every auth endpoint that needs a session read
+      // the stored one by primary key before they answer. Startup reads
+      // bypass the snapshot.
       cookieCache: {
         enabled: true,
         version: sessionLifetime.cookieCacheVersion,
@@ -2928,16 +3172,26 @@ export const createAuth = (
               typeof ssoProviderRecordId === "string" &&
               ssoProviderRecordId.length > 0
             ) {
-              const ssoUser = await ctx?.context.internalAdapter.findUserById(
-                session.userId,
-              );
-              if (ssoUser !== null && ssoUser !== undefined) {
-                await provisionOrgSsoMemberByProviderRecord({
-                  ssoProviderRecordId,
-                  userId: toSafeId<"user">(session.userId),
-                  email: ssoUser.email,
-                  name: ssoUser.name,
-                });
+              const outcome = await provisionOrgSsoMemberByProviderRecord({
+                ssoProviderRecordId,
+                userId: toSafeId<"user">(session.userId),
+              });
+              switch (outcome.status) {
+                case "activated":
+                case "already_member":
+                  break;
+                // Signed in, but not into this organization: the session
+                // reaches nothing of it.
+                case "pending":
+                case "invite_only":
+                case "provider_removed":
+                  logger.info("auth.company_sign_in_not_admitted", {
+                    "sso.admission_status": outcome.status,
+                  });
+                  break;
+                default:
+                  outcome satisfies never;
+                  panic("Unhandled company sign-in outcome");
               }
             }
             // Where the session signed in from, recorded only when the request
@@ -3231,6 +3485,7 @@ export const createAuth = (
       createScimProvisioningPlugin({
         credentialHashSecret: scimCredentialHashSecret(),
       }),
+      scimRemovalAddressPlugin,
       // Holds the organization endpoints to the same SSO decision.
       createSsoOrganizationGuardPlugin(),
       createMemberInvitationSectionsPlugin(
@@ -3284,7 +3539,8 @@ export const createAuth = (
                   // refresh leaves the grant ended. Introspection re-derives
                   // an opaque token's claims with no grant type.
                   let recorded:
-                    { grant: { id: string } | undefined } | undefined;
+                    | { grant: { id: string; scopes: string[] } | undefined }
+                    | undefined;
                   let autoConnectClaims: Record<string, string> = {};
                   if (
                     input.grantType !== undefined &&
@@ -3334,12 +3590,26 @@ export const createAuth = (
                     if (input.sessionId !== undefined) {
                       recorded = {
                         grant: await recordOAuthGrantingSession({
+                          requiredScopes:
+                            input.grantType === "authorization_code" &&
+                            input.client.skipConsent !== true
+                              ? input.scopes
+                              : [],
                           clientId: input.client.clientId,
                           userId: input.user.id,
                           referenceId: input.referenceId,
                           sessionId: input.sessionId,
                         }),
                       };
+                    }
+                    if (input.grantType === "authorization_code") {
+                      valueOrThrow(
+                        admitOAuthCode({
+                          granted: recorded?.grant?.scopes ?? null,
+                          scopes: input.scopes,
+                          skipConsent: input.client.skipConsent === true,
+                        }),
+                      );
                     }
                   }
                   const claims = await getServiceOAuthClaims(input);
@@ -3386,6 +3656,16 @@ export const createAuth = (
                 ),
             }),
           ],
+          customTokenResponseFields: async ({ scopes, verificationValue }) => {
+            valueOrThrow(
+              await admitStoredTokenCode({
+                body: tryGetCurrentAuthEndpointContext()?.body,
+                code: verificationValue,
+                scopes,
+              }),
+            );
+            return {};
+          },
           accessTokenExpiresIn: ACCESS_TOKEN_EXPIRES_IN_SECONDS,
           refreshTokenExpiresIn: REFRESH_TOKEN_EXPIRES_IN,
           refreshTokenReuseInterval: REFRESH_TOKEN_REUSE_INTERVAL,
@@ -3523,6 +3803,11 @@ export const createAuth = (
           },
         },
       ),
+      // After the provider, whose own hook checks the request's signature.
+      createOAuthConsentAnswerPlugin(
+        [env.FRONTEND_URL, getAuthIssuerUrl()],
+        valueOrThrow,
+      ),
       oauthUiFragmentBridgePlugin,
       createSocialLinkHintPlugin(getOAuthState),
       createSessionTokenRedactionPlugin(createAuthMiddleware),
@@ -3538,6 +3823,17 @@ export const createAuth = (
         if (!ctx.path || ctx.path === "/") {
           return undefined;
         }
+        // First, so a refused request has reached nothing else.
+        const consent = consentSessionLookup(ctx);
+        valueOrThrow(
+          await requireStoredSession({
+            ctx,
+            hasLiveSession: consent
+              ? checkSessionForConsent(consent)
+              : hasLiveSession,
+          }),
+        );
+        valueOrThrow(await requirePageMember(ctx));
         if (demoConfig.email) {
           const body: unknown = ctx.body;
           const email = isRecord(body) ? body["email"] : undefined;
@@ -3589,14 +3885,13 @@ export const createAuth = (
         await assertSelfhostEmailOtpAllowed(ctx.path);
         if (ctx.path === "/unlink-account") {
           const session = await getAuthoritativeSessionFromCtx(ctx);
-          const result = await unlinkAccountWithConfirmation({
-            session,
-            body: ctx.body,
-            request: ctx.request,
-          });
-          if (Result.isError(result)) {
-            throw result.error;
-          }
+          valueOrThrow(
+            await unlinkAccountWithConfirmation({
+              session,
+              body: ctx.body,
+              request: ctx.request,
+            }),
+          );
           if (session) {
             dispatchAccountSecurityAlert({
               email: session.user.email,
@@ -3625,19 +3920,22 @@ export const createAuth = (
           return loopbackRegistration;
         }
 
-        const authoritative =
+        const authoritative = valueOrThrow(
           await resolveAuthoritativeSessionForSensitiveAuthPath({
             ctx,
             resolveSession: async ({ path, request }) =>
               await getAuthoritativeSessionFromCtx({ ...ctx, path, request }),
-          });
-        // Better Auth rejects a request from a `before` hook by the APIError
-        // it throws.
-        if (Result.isError(authoritative)) {
-          throw authoritative.error;
+          }),
+        );
+        // The endpoint goes by the session just read from storage, whose
+        // organization can be newer than the browser's snapshot.
+        valueOrThrow(await requirePageMember(ctx));
+        // A change between the two session reads must stop before storage.
+        if (consent) {
+          valueOrThrow(consent.admit(ctx.context.session));
         }
-        if (authoritative.value) {
-          return authoritative.value;
+        if (authoritative) {
+          return authoritative;
         }
 
         if (!shouldHandleSelfhostBootstrapPath(ctx.path)) {
@@ -3778,27 +4076,7 @@ export const createAuth = (
     : auth;
   return {
     ...instrumentedAuth,
-    hasLiveSession: async ({
-      sessionId,
-      userId,
-    }: {
-      sessionId: string;
-      userId: SafeId<"user">;
-    }) => {
-      const rows = await rawAuthAdapter
-        .reader()
-        .select({ id: authSession.id })
-        .from(authSession)
-        .where(
-          and(
-            eq(authSession.id, sessionId),
-            eq(authSession.userId, userId),
-            liveSessionPredicate(new Date()),
-          ),
-        )
-        .limit(1);
-      return rows.length === 1;
-    },
+    hasLiveSession,
     organizationCreateEndpoint: organizationPlugin.endpoints.createOrganization,
     organizationUpdateEndpoint: organizationPlugin.endpoints.updateOrganization,
   };
@@ -3851,32 +4129,51 @@ const readAuthSession = async (options: AuthSessionReadOptions) => {
 };
 type AuthSessionReader = typeof readAuthSession;
 
-type GetSessionAndMemberAuthorizationOptions = {
-  getSession?: AuthSessionReader | undefined;
+/** What a member lookup needs of a session. */
+type SessionOfMember = {
+  readonly session: {
+    readonly id: string;
+    readonly activeOrganizationId?: string | null | undefined;
+  };
+  readonly user: { readonly id: string };
+};
+
+type GetSessionAndMemberAuthorizationOptions<TSession> = {
+  getSession: (
+    options: AuthSessionReadOptions,
+  ) => Promise<{ headers: Headers; response: TSession | null }>;
   headers: Headers | Record<string, string>;
   responseHeaders: ResponseHeaders;
   workspaceId?: SafeId<"workspace"> | undefined;
 };
 
-const getSessionAndMemberAuthorization = async ({
-  getSession = readAuthSession,
+const getSessionAndMemberAuthorization = async <
+  TSession extends SessionOfMember,
+>({
+  getSession,
   headers,
   responseHeaders,
   workspaceId,
-}: GetSessionAndMemberAuthorizationOptions) => {
+}: GetSessionAndMemberAuthorizationOptions<TSession>) => {
   const sessionResult = await Result.tryPromise(async () => {
     const resolved = await getSession({
       headers,
       returnHeaders: true,
     });
     appendSetCookieHeaders(responseHeaders, resolved.headers);
-    return resolved.response;
+    return {
+      current: resolved.response,
+      refused: resolved.headers.has(SESSION_REFUSED_HEADER)
+        ? ("ended_session" as const)
+        : ("no_session" as const),
+    };
   });
 
-  const session = Result.isOk(sessionResult)
-    ? sessionResult.value?.session
+  const current = Result.isOk(sessionResult)
+    ? sessionResult.value.current
     : null;
-  const user = Result.isOk(sessionResult) ? sessionResult.value?.user : null;
+  const session = current?.session;
+  const user = current?.user;
   const activeOrganizationId = getSessionActiveOrganizationId(session);
 
   const memberAuthorizationResult =
@@ -3984,11 +4281,12 @@ export const TWO_FACTOR_SETUP_REJECTION_BODY = {
 } as const;
 
 /**
- * Records what a member's role change ended: by the administrator who made
- * it, from their request; a change no signed-in request made (provisioning)
- * is the server's, with the changed member accountable.
+ * Records a change to an organization's members or invitations, and what a
+ * role change ended: by whoever made it, from their request; a change no
+ * signed-in request made (provisioning) is the server's, with the changed
+ * person accountable.
  */
-const roleChangeAuditRecorder = ({
+const memberChangeAuditRecorder = ({
   organizationId,
   actorUserId,
   changedUserId,
@@ -4027,7 +4325,7 @@ const roleChangeAuditRecorder = ({
                 actor === null
                   ? {
                       type: "service",
-                      id: "organization_role_change",
+                      id: "organization_member_change",
                       name: null,
                     }
                   : { type: "user", id: actor },
@@ -4066,13 +4364,25 @@ const refusedCredentialOf = ({
  */
 type ValidateAuthRefusal =
   | {
-      statusCode: 401 | 403;
+      statusCode: 401;
+      /**
+       * What did not hold: an app's access token, or the browser session. An
+       * ended one is a session this server signed that is no longer stored,
+       * or no longer a member's.
+       */
+      refused: "token" | "no_session" | "ended_session";
+      body?: undefined;
+    }
+  | {
+      statusCode: 403;
       body?:
         | typeof PROFESSIONAL_USE_REJECTION_BODY
         | typeof SSO_SIGN_IN_REJECTION_BODY
         | typeof TWO_FACTOR_SETUP_REJECTION_BODY
         | typeof AI_CLIENT_ACCESS_REJECTION_BODY;
     }
+  /** The page behind the request shows another member than the session. */
+  | { statusCode: 412 }
   | { statusCode: 500; cause: unknown };
 
 type ValidateAuthRejection = { ok: false } & ValidateAuthRefusal;
@@ -4084,14 +4394,12 @@ const rejectValidateAuth = (
   ...rejection,
 });
 
-/**
- * Account routes confirm the session still exists in storage. Organization
- * routes may serve the cached cookie snapshot because their member lookup runs
- * live on every request; an account route has no such lookup, so the stored
- * session is the only thing that ends when the session or the account does.
- * The snapshot still supplies the session itself; one indexed read checks it
- * is live, instead of a full uncached session load.
- */
+/** The answer to a browser without a live session, before anything ran. */
+export const refuseSession = (headers: ResponseHeaders) => {
+  headers[SESSION_REFUSED_HEADER] = SESSION_REFUSED;
+  return status(401, AUTH_REJECTION_BODY[401]);
+};
+
 /** A caller an access step admitted, or the answer refusing it. */
 export type CallerOutcome<TCaller> =
   | { readonly ok: true; readonly caller: TCaller }
@@ -4103,48 +4411,94 @@ export type CallerOutcome<TCaller> =
       >;
     };
 
+/** The organization open in the session of an account route's caller. */
+export type ActiveOrganizationScope = {
+  readonly type: "active-organization";
+  readonly sessionId: string;
+  /** Null for an account outside any organization. */
+  readonly organizationId: SafeId<"organization"> | null;
+};
+
 export type SessionCaller = {
   readonly user: { readonly id: SafeId<"user">; readonly email: string };
+  /** Only for a route whose config declares it: such a route is held to the
+   *  organization its page shows, any other to the account alone. */
+  readonly sessionScope?: ActiveOrganizationScope | undefined;
+};
+
+/** The scope of a route whose config declares it. */
+export const declaredOrganizationScope = (
+  scope: SessionCaller["sessionScope"],
+): ActiveOrganizationScope =>
+  scope ?? panic("The route does not declare the active organization");
+
+export type SessionRouteAccess = HandoffAccessMetadata & {
+  readonly sessionScope?: ActiveOrganizationScope["type"] | undefined;
+};
+
+/**
+ * The caller's session while its stored row holds, or null, for a request no
+ * member lookup follows (an account route). The cached snapshot supplies the
+ * session itself; one indexed read checks the row behind it, instead of a
+ * full uncached session load. A failed read rejects.
+ */
+const readLiveSession = async ({
+  request,
+  set,
+}: Pick<RequestContext, "request" | "set">) => {
+  const auth = getAuth();
+  const { headers, response } = await auth.api.getSession({
+    headers: request.headers,
+    returnHeaders: true,
+  });
+  appendSetCookieHeaders(set.headers, headers);
+  if (response === null) {
+    return null;
+  }
+  const live = await auth.hasLiveSession({
+    sessionId: response.session.id,
+    userId: toSafeId<"user">(response.user.id),
+  });
+  return live ? response : null;
 };
 
 export const authenticateSession = async (
-  { request, set }: Pick<RequestContext, "request" | "set">,
-  access: HandoffAccessMetadata,
+  ctx: Pick<RequestContext, "request" | "routeEntry" | "set">,
+  access: SessionRouteAccess,
 ): Promise<CallerOutcome<SessionCaller>> => {
-  const sessionResult = await Result.tryPromise(async () => {
-    const resolved = await getAuth().api.getSession({
-      headers: request.headers,
-      returnHeaders: true,
-    });
-    appendSetCookieHeaders(set.headers, resolved.headers);
-    return resolved.response;
-  });
-
+  const { request, set } = ctx;
+  const sessionResult = await Result.tryPromise(
+    async () => await readLiveSession({ request, set }),
+  );
   if (Result.isError(sessionResult)) {
     return { ok: false, answer: authUnavailableAnswer(sessionResult.error) };
   }
-
-  const session = sessionResult.value?.session;
-  const user = sessionResult.value?.user;
-  if (!session || !user) {
-    return { ok: false, answer: status(401, AUTH_REJECTION_BODY[401]) };
+  if (sessionResult.value === null) {
+    return { ok: false, answer: refuseSession(set.headers) };
   }
-
+  const { session, user } = sessionResult.value;
   const userId = toSafeId<"user">(user.id);
-  // Session-only requests have no membership lookup. Check the same live
-  // account and session as the uncached path even when a snapshot was used.
-  const liveResult = await Result.tryPromise(
-    async () =>
-      await getAuth().hasLiveSession({
-        sessionId: session.id,
-        userId,
-      }),
-  );
-  if (Result.isError(liveResult)) {
-    return { ok: false, answer: authUnavailableAnswer(liveResult.error) };
-  }
-  if (!liveResult.value) {
-    return { ok: false, answer: status(401, AUTH_REJECTION_BODY[401]) };
+  const activeOrganizationId = getSessionActiveOrganizationId(session);
+  const sessionScope: SessionCaller["sessionScope"] =
+    access.sessionScope === undefined
+      ? undefined
+      : {
+          type: access.sessionScope,
+          sessionId: session.id,
+          organizationId:
+            activeOrganizationId === undefined
+              ? null
+              : brandPersistedOrganizationId(activeOrganizationId),
+        };
+  const isPageElsewhere =
+    sessionScope === undefined
+      ? pageShowsAnotherUser(request.headers, { userId })
+      : pageShowsAnotherMember(request.headers, {
+          userId,
+          organizationId: sessionScope.organizationId,
+        });
+  if (isPageElsewhere) {
+    return { ok: false, answer: refusePageMember(ctx) };
   }
 
   const stepUp = handoffStepUpRefusal({
@@ -4167,6 +4521,7 @@ export const authenticateSession = async (
         id: userId,
         email: user.email,
       },
+      sessionScope,
     },
   };
 };
@@ -4229,7 +4584,11 @@ const resolveOrgMemberAuthorization = async (
       eq(userProfessionalUseAcceptances.userId, member.userId),
     )
     .where(
-      and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
+      and(
+        eq(member.userId, userId),
+        eq(member.organizationId, organizationId),
+        memberSessionCondition(authentication),
+      ),
     )
     .limit(1)
     .then((rows) => rows.at(0));
@@ -4322,7 +4681,11 @@ export const resolveMemberAuthorization = async (
       ),
     )
     .where(
-      and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
+      and(
+        eq(member.userId, userId),
+        eq(member.organizationId, organizationId),
+        memberSessionCondition(authentication),
+      ),
     )
     .limit(1)
     .then((rows) => rows.at(0));
@@ -4460,6 +4823,34 @@ export const readAccountProfessionalUse = async (
 ): Promise<UserProfessionalUseState> =>
   await readUserProfessionalUse(rootDb, userId);
 
+type ActiveOrganizationCaller = {
+  userId: SafeId<"user">;
+  scope: ActiveOrganizationScope;
+};
+
+/** The caller's membership of the organization their session has open. The
+ *  route has read that session already, so it is not read again. */
+const readActiveOrganizationMember = async ({
+  userId,
+  scope: { organizationId, sessionId },
+}: ActiveOrganizationCaller) => {
+  const { memberAuthorizationResult } = await getSessionAndMemberAuthorization({
+    getSession: async () =>
+      await Promise.resolve({
+        headers: new Headers(),
+        response: {
+          session: { id: sessionId, activeOrganizationId: organizationId },
+          user: { id: userId },
+        },
+      }),
+    headers: new Headers(),
+    responseHeaders: {},
+  });
+  return Result.isError(memberAuthorizationResult)
+    ? await Promise.reject(memberAuthorizationResult.error)
+    : memberAuthorizationResult.value;
+};
+
 /**
  * How the active organization's two-factor requirement applies to this
  * session, the same decision its organization routes get. A session with no
@@ -4467,81 +4858,36 @@ export const readAccountProfessionalUse = async (
  * Read by the account's own status route, which no organization gates, so
  * a refused member can always learn what to do next.
  */
-export const readActiveOrganizationTwoFactorAccess = async ({
-  headers,
-  responseHeaders,
-}: {
-  headers: Headers;
-  responseHeaders: ResponseHeaders;
-}): Promise<
-  Result<
-    TwoFactorAccess & {
-      professionalUse?: UserProfessionalUseState | undefined;
-      role?: MemberRole | undefined;
-    },
-    unknown
-  >
+export const readActiveOrganizationTwoFactorAccess = async (
+  caller: ActiveOrganizationCaller,
+): Promise<
+  TwoFactorAccess & {
+    professionalUse?: UserProfessionalUseState | undefined;
+    role?: MemberRole | undefined;
+  }
 > => {
-  const { sessionResult, memberAuthorizationResult } =
-    await getSessionAndMemberAuthorization({
-      headers,
-      responseHeaders,
-    });
-  if (Result.isError(sessionResult)) {
-    return Result.err(sessionResult.error);
-  }
-  if (Result.isError(memberAuthorizationResult)) {
-    return Result.err(memberAuthorizationResult.error);
-  }
-  const authorization = memberAuthorizationResult.value;
-  if (authorization === null) {
-    return Result.ok({ status: TWO_FACTOR_ACCESS_STATUS.notRequired });
-  }
-  return Result.ok({
-    ...authorization.twoFactorAccess,
-    professionalUse: authorization.professionalUse,
-    role: authorization.role,
-  });
+  const authorization = await readActiveOrganizationMember(caller);
+  return authorization === null
+    ? { status: TWO_FACTOR_ACCESS_STATUS.notRequired }
+    : {
+        ...authorization.twoFactorAccess,
+        professionalUse: authorization.professionalUse,
+        role: authorization.role,
+      };
 };
 
 /**
  * Whether the caller still belongs to the organization their session is
  * scoped to. A session with no active organization answers `true`: an account
- * still in onboarding belongs to none yet. Session handlers receive only
- * `user.id`, so the organization is resolved and branded here, at the same
- * boundary the rest of the session identity crosses.
+ * still in onboarding belongs to none yet. Membership alone answers this; the
+ * SSO requirement is read but refuses only organization routes, which resolve
+ * it themselves.
  */
-export const isActiveOrganizationMember = async ({
-  headers,
-  responseHeaders,
-  userId,
-}: {
-  headers: Headers;
-  responseHeaders: ResponseHeaders;
-  userId: SafeId<"user">;
-}): Promise<boolean> => {
-  const resolved = await getAuth().api.getSession({
-    headers,
-    returnHeaders: true,
-  });
-  appendSetCookieHeaders(responseHeaders, resolved.headers);
-  const activeSession = resolved.response?.session;
-  const activeOrganizationId = getSessionActiveOrganizationId(activeSession);
-  if (activeSession === undefined || activeOrganizationId === undefined) {
-    return true;
-  }
-  // Membership alone answers this; the SSO requirement is read but refuses
-  // only organization routes, which resolve it themselves.
-  const authorization = await resolveMemberAuthorization(
-    {
-      organizationId: brandPersistedOrganizationId(activeOrganizationId),
-      userId,
-      authentication: { kind: "browser_session", sessionId: activeSession.id },
-    },
-    rootDb,
-  );
-  return authorization !== null;
-};
+export const isActiveOrganizationMember = async (
+  caller: ActiveOrganizationCaller,
+): Promise<boolean> =>
+  caller.scope.organizationId === null ||
+  (await readActiveOrganizationMember(caller)) !== null;
 
 /**
  * Whether a user's user-channel SSE streams may still receive events: the
@@ -4861,7 +5207,7 @@ type IdentityResolution =
   { ok: true; identity: ResolvedIdentity } | ValidateAuthRejection;
 
 const resolveSessionIdentity = async ({
-  getSession,
+  getSession = readAuthSession,
   request,
   initialWorkspaceId,
   responseHeaders,
@@ -4884,16 +5230,17 @@ const resolveSessionIdentity = async ({
       cause: sessionResult.error,
     };
   }
-  const session = sessionResult.value?.session;
-  const user = sessionResult.value?.user;
+  const { current, refused } = sessionResult.value;
+  const session = current?.session;
+  const user = current?.user;
   const rawOrgId = session?.activeOrganizationId;
 
   if (!session || !user || !rawOrgId) {
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused };
   }
 
   if (!(await hasSyntheticSessionAuthority({ session, user }))) {
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "ended_session" };
   }
 
   if (Result.isError(memberAuthorizationResult)) {
@@ -4906,7 +5253,15 @@ const resolveSessionIdentity = async ({
 
   const authorization = memberAuthorizationResult.value;
   if (!authorization) {
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "ended_session" };
+  }
+  if (
+    pageShowsAnotherMember(request.headers, {
+      userId: user.id,
+      organizationId: rawOrgId,
+    })
+  ) {
+    return { ok: false, statusCode: 412 };
   }
   return {
     ok: true,
@@ -4945,12 +5300,12 @@ const resolveAccessTokenIdentity = async ({
       return { ok: false, statusCode: 500, cause: authenticated.error };
     }
     responseHeaders["www-authenticate"] = 'Bearer error="invalid_token"';
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "token" };
   }
   const tokenSession = authenticated.value;
   if (!isApiResourceClient(tokenSession.clientId)) {
     responseHeaders["www-authenticate"] = 'Bearer error="invalid_token"';
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "token" };
   }
   const admission = admitApiAccessTokenRoute({
     client: isMobileAppClient(tokenSession.clientId) ? "mobile" : undefined,
@@ -4993,7 +5348,7 @@ const resolveAccessTokenIdentity = async ({
     authorization.memberId !== tokenSession.memberId
   ) {
     responseHeaders["www-authenticate"] = 'Bearer error="invalid_token"';
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "token" };
   }
   // The monitoring principal signs in through its own controlled sessions
   // only; an app grant would outlive revoking them.
@@ -5001,7 +5356,7 @@ const resolveAccessTokenIdentity = async ({
     isSyntheticPrincipal({ userId, organizationId, email: authorization.email })
   ) {
     responseHeaders["www-authenticate"] = 'Bearer error="invalid_token"';
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "token" };
   }
   const accountAccess = checkDemoAccountOperation(authorization.email).andThen(
     () =>
@@ -5487,11 +5842,17 @@ export const createMemberAuthenticator = ({
   return async (
     ctx: Pick<
       RequestContext,
-      "request" | "route" | "server" | "set" | "params" | "query"
+      "request" | "route" | "routeEntry" | "server" | "set" | "params" | "query"
     >,
     access: HandoffAccessMetadata,
   ): Promise<CallerOutcome<ValidateAuthValue>> => {
     const result = await resolveAuth(ctx);
+    if (!result.ok && result.statusCode === 401 && result.refused !== "token") {
+      return { ok: false, answer: refuseSession(ctx.set.headers) };
+    }
+    if (!result.ok && result.statusCode === 412) {
+      return { ok: false, answer: refusePageMember(ctx) };
+    }
     if (!result.ok) {
       return {
         ok: false,

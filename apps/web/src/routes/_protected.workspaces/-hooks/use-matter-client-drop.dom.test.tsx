@@ -8,24 +8,56 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import type { AcceptedMatterClientDrop } from "@/routes/_protected.workspaces/-components/matter-client-drop.logic";
 
-GlobalRegistrator.register();
-const { act } = await import("react");
-const { cleanup, fireEvent, renderHook, waitFor } =
+GlobalRegistrator.register({ url: "http://localhost:3000/" });
+const originalFetch = globalThis.fetch;
+const originalUrl = import.meta.env["VITE_API_URL"];
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+
+type Assignment = { clientId: string; expectedClientId: string | null };
+type Call = {
+  assignment: Assignment;
+  answer: (response: Response) => void;
+};
+let calls: Call[] = [];
+const isAssignment = (body: unknown): body is Assignment =>
+  typeof body === "object" &&
+  body !== null &&
+  "clientId" in body &&
+  "expectedClientId" in body;
+
+// Only the move is answered, by the test; every other request is refused.
+globalThis.fetch = Object.assign(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (
+      request.method === "POST" &&
+      new URL(request.url).pathname === "/v1/workspaces/matter-lease"
+    ) {
+      const assignment: unknown = await request.json();
+      if (!isAssignment(assignment)) {
+        throw new TypeError("Expected a client assignment");
+      }
+      const { promise, resolve } = Promise.withResolvers<Response>();
+      calls.push({ assignment, answer: resolve });
+      return await promise;
+    }
+    return Response.json({ message: "No session" }, { status: 401 });
+  },
+  { preconnect: () => undefined },
+);
+
+const { act, cleanup, fireEvent, renderHook, waitFor } =
   await import("@testing-library/react");
-const { QueryClient } = await import("@tanstack/react-query");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
-const { toAPIError } = await import("@/lib/errors/api");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const messages = (await import("@/i18n/langs/en.json")).default;
+const { useUpdateWorkspace } = await import("@/lib/workspaces/mutations");
 const { useMatterClientDropState } = await import("./use-matter-client-drop");
-
-type Mutation = Parameters<typeof useMatterClientDropState>[0];
-type Call = {
-  variables: Parameters<Mutation["mutate"]>[0];
-  callbacks: Parameters<Mutation["mutate"]>[1];
-};
 
 const MOVE = {
   type: "move",
@@ -36,87 +68,79 @@ const MOVE = {
   previousClientId: "client-previous",
 } as const satisfies AcceptedMatterClientDrop;
 
-const wrapper = ({ children }: { children: ReactNode }) => (
-  <IntlProvider locale="en" messages={messages}>
-    <ToastProvider closeLabel="Close notification">{children}</ToastProvider>
-  </IntlProvider>
-);
+const titles = () =>
+  [...document.querySelectorAll('[data-slot="toast-title"]')].map(
+    (node) => node.textContent,
+  );
+const undoButton = () =>
+  document.querySelector<HTMLButtonElement>('[data-slot="toast-action"]');
 
 const mount = () => {
   let currentClientId: string | null = MOVE.previousClientId;
-  const calls: Call[] = [];
-  const client = new QueryClient();
-  const context = { client, meta: undefined };
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const app = router.createRouter({
+    history: router.createMemoryHistory(),
+    routeTree: router.createRootRoute(),
+  });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <router.RouterContextProvider router={app}>
+        <IntlProvider locale="en" messages={messages}>
+          <ToastProvider closeLabel="Close notification">
+            {children}
+          </ToastProvider>
+        </IntlProvider>
+      </router.RouterContextProvider>
+    </QueryClientProvider>
+  );
   const { result } = renderHook(
-    () =>
-      useMatterClientDropState({
-        mutate: (variables, callbacks) => {
-          calls.push({ variables, callbacks });
-        },
-      }),
+    () => useMatterClientDropState(useUpdateWorkspace()),
     { wrapper },
   );
-  const succeed = async (call: Call | undefined) => {
-    if (!call) {
-      throw new Error("Expected a pending client assignment");
+  /** The nth move the window sent, once it is on its way. */
+  const sent = async (index: number): Promise<Call> => {
+    await waitFor(() => expect(calls).toHaveLength(index + 1));
+    const call = calls.at(index);
+    if (call === undefined) {
+      throw new TypeError("Expected a pending client assignment");
     }
-    await act(async () => {
-      call.callbacks?.onSuccess?.(
-        undefined,
-        call.variables,
-        undefined,
-        context,
-      );
-    });
+    return call;
   };
-  const fail = async (call: Call | undefined, conflict = false) => {
-    if (!call) {
-      throw new Error("Expected a pending client assignment");
-    }
-    await act(async () => {
-      call.callbacks?.onError?.(
-        toAPIError(
-          conflict
-            ? {
-                status: 409,
-                value: {
-                  code: API_VERSION_CONFLICT_ERROR_CODE,
-                  message: "Client changed",
-                },
-              }
-            : { status: 500, value: { message: "Private failure" } },
-        ),
-        call.variables,
-        undefined,
-        context,
-      );
-    });
-    await waitFor(() => {
-      expect(
-        [...document.querySelectorAll('[data-slot="toast-title"]')].some(
-          (node) =>
-            node.textContent ===
-            (conflict
-              ? messages.errors.apiCodes.versionConflict
-              : messages.errors.actionFailed),
-        ),
-      ).toBe(true);
-    });
+  const answered = async (call: Call, response: Response, title: string) => {
+    call.answer(response);
+    await waitFor(() => expect(titles()).toContain(title));
   };
-  const apply = async (call: Call | undefined) => {
-    if (!call || call.variables.update.type !== "clientId") {
-      throw new Error("Expected a client assignment");
-    }
-    if (call.variables.update.expectedClientId !== currentClientId) {
-      await fail(call, true);
+  const succeed = async (call: Call) => {
+    const before = titles().length;
+    call.answer(new Response(null, { status: 204 }));
+    await waitFor(() => expect(titles().length).toBeGreaterThan(before));
+  };
+  const fail = async (call: Call) =>
+    await answered(
+      call,
+      Response.json({ message: "Private failure" }, { status: 500 }),
+      messages.errors.actionFailed,
+    );
+  const apply = async (call: Call) => {
+    if (call.assignment.expectedClientId !== currentClientId) {
+      await answered(
+        call,
+        Response.json(
+          { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Client changed" },
+          { status: 409 },
+        ),
+        messages.errors.apiCodes.versionConflict,
+      );
       return;
     }
-    currentClientId = call.variables.update.value;
+    currentClientId = call.assignment.clientId;
     await succeed(call);
   };
   return {
-    calls,
     result,
+    sent,
     succeed,
     fail,
     apply,
@@ -129,9 +153,16 @@ afterEach(async () => {
     stellaToast.dismiss();
   });
   cleanup();
+  calls = [];
   resetUserErrorReportDedupeForTests();
 });
 afterAll(async () => {
+  globalThis.fetch = originalFetch;
+  if (originalUrl === undefined) {
+    Reflect.deleteProperty(import.meta.env, "VITE_API_URL");
+  } else {
+    Object.assign(import.meta.env, { VITE_API_URL: originalUrl });
+  }
   await unregisterDomEnvironment();
 });
 
@@ -140,53 +171,36 @@ test("a moved matter offers Undo and sends its original client", async () => {
   act(() => {
     harness.result.current.onMatterDrop(MOVE);
   });
-  expect(harness.calls.map(({ variables }) => variables)).toEqual([
-    {
-      workspaceId: MOVE.matterId,
-      update: {
-        type: "clientId",
-        value: MOVE.clientId,
-        expectedClientId: MOVE.previousClientId,
-      },
-    },
-  ]);
-  await harness.succeed(harness.calls.at(0));
-  const undo = document.querySelector<HTMLButtonElement>(
-    '[data-slot="toast-action"]',
-  );
+  const move = await harness.sent(0);
+  expect(move.assignment).toEqual({
+    clientId: MOVE.clientId,
+    expectedClientId: MOVE.previousClientId,
+  });
+  await harness.succeed(move);
+  const undo = undoButton();
   expect(undo?.textContent).toBe(messages.common.undo);
   if (!undo) {
-    throw new Error("Expected an Undo toast action");
+    throw new TypeError("Expected an Undo toast action");
   }
   act(() => {
     fireEvent.click(undo);
   });
-  expect(harness.calls.at(1)?.variables).toEqual({
-    workspaceId: MOVE.matterId,
-    update: {
-      type: "clientId",
-      value: MOVE.previousClientId,
-      expectedClientId: MOVE.clientId,
-    },
+  const back = await harness.sent(1);
+  expect(back.assignment).toEqual({
+    clientId: MOVE.previousClientId,
+    expectedClientId: MOVE.clientId,
   });
-  await harness.fail(harness.calls.at(1));
-  expect(
-    [...document.querySelectorAll('[data-slot="toast-title"]')].some(
-      (node) => node.textContent === messages.errors.actionFailed,
-    ),
-  ).toBe(true);
+  await harness.fail(back);
 });
 
-test("a failed forward move shows an error without offering Undo", async () => {
+test("a failed forward move shows one error without offering Undo", async () => {
   const harness = mount();
   act(() => {
     harness.result.current.onMatterDrop(MOVE);
   });
-  await harness.fail(harness.calls.at(0));
-  expect(document.querySelector('[data-slot="toast-action"]')).toBeNull();
-  expect(document.querySelector('[data-slot="toast-title"]')?.textContent).toBe(
-    messages.errors.actionFailed,
-  );
+  await harness.fail(await harness.sent(0));
+  expect(undoButton()).toBeNull();
+  expect(titles()).toEqual([messages.errors.actionFailed]);
 });
 
 test("promoting a personal matter applies at once and offers no Undo", async () => {
@@ -200,32 +214,23 @@ test("promoting a personal matter applies at once and offers no Undo", async () 
       clientName: MOVE.clientName,
     });
   });
-  expect(harness.calls.map(({ variables }) => variables)).toEqual([
-    {
-      workspaceId: MOVE.matterId,
-      update: {
-        type: "clientId",
-        value: MOVE.clientId,
-        expectedClientId: null,
-      },
-    },
-  ]);
-  await harness.succeed(harness.calls.at(0));
-  expect(document.querySelector('[data-slot="toast-action"]')).toBeNull();
-  expect(
-    document.querySelector('[data-slot="toast-title"]')?.textContent,
-  ).toContain(MOVE.matterName);
+  const promotion = await harness.sent(0);
+  expect(promotion.assignment).toEqual({
+    clientId: MOVE.clientId,
+    expectedClientId: null,
+  });
+  await harness.succeed(promotion);
+  expect(undoButton()).toBeNull();
+  expect(titles().at(0)).toContain(MOVE.matterName);
 });
 
 test("Undo from an earlier move cannot replace a newer client assignment", async () => {
   const harness = mount();
   act(() => harness.result.current.onMatterDrop(MOVE));
-  await harness.apply(harness.calls.at(0));
-  const earlierUndo = document.querySelector<HTMLButtonElement>(
-    '[data-slot="toast-action"]',
-  );
+  await harness.apply(await harness.sent(0));
+  const earlierUndo = undoButton();
   if (!earlierUndo) {
-    throw new Error("Expected the first move's Undo action");
+    throw new TypeError("Expected the first move's Undo action");
   }
   act(() =>
     harness.result.current.onMatterDrop({
@@ -235,16 +240,16 @@ test("Undo from an earlier move cannot replace a newer client assignment", async
       clientName: "Third client",
     }),
   );
-  await harness.apply(harness.calls.at(1));
+  await harness.apply(await harness.sent(1));
   expect(harness.currentClientId()).toBe("client-third");
-  await act(async () => {
+  act(() => {
     fireEvent.click(earlierUndo);
   });
-  expect(harness.calls.at(2)?.variables.update).toEqual({
-    type: "clientId",
-    value: MOVE.previousClientId,
+  const undone = await harness.sent(2);
+  expect(undone.assignment).toEqual({
+    clientId: MOVE.previousClientId,
     expectedClientId: MOVE.clientId,
   });
-  await harness.apply(harness.calls.at(2));
+  await harness.apply(undone);
   expect(harness.currentClientId()).toBe("client-third");
 });

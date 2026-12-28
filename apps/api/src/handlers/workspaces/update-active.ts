@@ -28,6 +28,8 @@ const updateActiveWorkspace = createSafeHandler(
     // the response path) hides the first presign's STS AssumeRole round
     // trip, which otherwise lands on the first document open as a >1s
     // GET /files/:id/url tail.
+    // loss-ok: the first document opened starts the same signing session
+    // itself, only slower
     detached(
       async () =>
         prewarmScopedDownloadSigning({

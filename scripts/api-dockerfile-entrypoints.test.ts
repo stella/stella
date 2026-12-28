@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import runnerPackage from "../apps/legal-atlas-runner/package.json" with { type: "json" };
@@ -283,6 +283,59 @@ test("the planning command ships through the existing split operator bundle", ()
   expect(
     runnerOutputs("/app/bundles/plan-decision-body-restoration.js"),
   ).toEqual([output]);
+});
+
+// Backfill files the image leaves out: scripts that run from a checkout only,
+// and modules that other scripts import.
+const BACKFILLS_LEFT_OUT = [
+  // Modules.
+  "apps/api/scripts/backfill-image-thumbnails.helpers.ts",
+  "apps/api/src/scripts/backfill-chat-content-v3-lock.ts",
+  "apps/api/src/scripts/backfill-citation-keys-plan.ts",
+  "apps/api/src/scripts/backfill-entrypoint.ts",
+  "apps/api/src/scripts/backfill-organization-file-usage.helpers.ts",
+  // Scripts.
+  "apps/api/scripts/backfill-chat-search.ts",
+  "apps/api/scripts/backfill-document-extraction-sources.ts",
+  "apps/api/scripts/backfill-image-thumbnails.ts",
+  "apps/api/scripts/backfill-search-previews.ts",
+  "apps/api/src/scripts/backfill-chat-content-v3.ts",
+  "apps/api/src/scripts/backfill-citation-authority.ts",
+  "apps/api/src/scripts/backfill-citation-keys.ts",
+  "apps/api/src/scripts/backfill-corpus-storage.ts",
+  "apps/api/src/scripts/backfill-cz-regional-chain.ts",
+  "apps/api/src/scripts/backfill-cz-us-judges.ts",
+  "apps/api/src/scripts/backfill-document-structure.ts",
+  "apps/api/src/scripts/backfill-legislation-corpus-storage.ts",
+  "apps/api/src/scripts/backfill-legislation-version-changes.ts",
+  "apps/api/src/scripts/backfill-legislation-work-names.ts",
+  "apps/api/src/scripts/backfill-organization-file-usage.ts",
+  "apps/api/src/scripts/backfill-property-roles.ts",
+  "apps/api/src/scripts/backfill-skill-citations.ts",
+  "apps/api/src/scripts/backfill-source-document-ids.ts",
+  "apps/api/src/scripts/backfill-statute-citation-counts.ts",
+  "apps/api/src/scripts/backfill-statute-slugs.ts",
+];
+
+test("every backfill ships in the image or is named as left out", () => {
+  const root = nodePath.resolve(import.meta.dirname, "..");
+  const shipped = new Set(bundleBuilds(stage("builder")).flatMap(buildEntries));
+  const leftOut = ["apps/api/scripts", "apps/api/src/scripts"]
+    .flatMap((directory) =>
+      readdirSync(nodePath.join(root, directory)).map((name) =>
+        nodePath.posix.join(directory, name),
+      ),
+    )
+    .filter(
+      (file) =>
+        /\/backfill-[^/]+\.ts$/u.test(file) &&
+        !file.endsWith(".test.ts") &&
+        !shipped.has(file),
+    );
+  expect(
+    leftOut.toSorted(),
+    "add a backfill that a deployment has to run to the split build in apps/api/Dockerfile, or name it in BACKFILLS_LEFT_OUT",
+  ).toEqual(BACKFILLS_LEFT_OUT.toSorted());
 });
 
 test("operator scripts build once, sharing their code through chunks", () => {

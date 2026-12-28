@@ -191,18 +191,21 @@ describe("spawn subagents call status", () => {
   });
 
   test("settles terminal states without a running indicator", () => {
-    expect(getSpawnSubagentsCallStatus({ state: "error" })).toBe(
-      SPAWN_SUBAGENTS_CALL_STATUS.failed,
-    );
-    expect(getSpawnSubagentsCallStatus({ state: "complete" })).toBe(
-      SPAWN_SUBAGENTS_CALL_STATUS.done,
-    );
+    expect(
+      getSpawnSubagentsCallStatus({ state: "error", turnStatus: "running" }),
+    ).toBe(SPAWN_SUBAGENTS_CALL_STATUS.failed);
+    expect(
+      getSpawnSubagentsCallStatus({ state: "complete", turnStatus: "running" }),
+    ).toBe(SPAWN_SUBAGENTS_CALL_STATUS.done);
   });
 
   test("waits on the user, not on execution, while approval is requested", () => {
-    expect(getSpawnSubagentsCallStatus({ state: "approval-requested" })).toBe(
-      SPAWN_SUBAGENTS_CALL_STATUS.awaitingApproval,
-    );
+    expect(
+      getSpawnSubagentsCallStatus({
+        state: "approval-requested",
+        turnStatus: "running",
+      }),
+    ).toBe(SPAWN_SUBAGENTS_CALL_STATUS.awaitingApproval);
   });
 
   test("runs after an approval and settles after a decline", () => {
@@ -210,14 +213,35 @@ describe("spawn subagents call status", () => {
       getSpawnSubagentsCallStatus({
         approval: { approved: true },
         state: "approval-responded",
+        turnStatus: "running",
       }),
     ).toBe(SPAWN_SUBAGENTS_CALL_STATUS.running);
     expect(
       getSpawnSubagentsCallStatus({
         approval: { approved: false },
         state: "approval-responded",
+        turnStatus: "running",
       }),
     ).toBe(SPAWN_SUBAGENTS_CALL_STATUS.declined);
+  });
+
+  test("a page that no longer follows the turn changes only how open work reads", () => {
+    const states = Object.keys(EXPECTED_CALL_STATUS).filter((state) =>
+      isOwnKey(EXPECTED_CALL_STATUS, state),
+    );
+    for (const state of states) {
+      const followed = EXPECTED_CALL_STATUS[state];
+      expect(
+        getSpawnSubagentsCallStatus({ state, turnStatus: "running" }),
+      ).toBe(followed);
+      expect(
+        getSpawnSubagentsCallStatus({ state, turnStatus: "finished" }),
+      ).toBe(
+        followed === SPAWN_SUBAGENTS_CALL_STATUS.running
+          ? SPAWN_SUBAGENTS_CALL_STATUS.unfollowed
+          : followed,
+      );
+    }
   });
 
   // A declined call is stored settled as an error; it never ran, so it must
@@ -231,12 +255,16 @@ describe("spawn subagents call status", () => {
     );
     for (const state of states) {
       expect(
-        getSpawnSubagentsCallStatus({ approval: { approved: false }, state }),
+        getSpawnSubagentsCallStatus({
+          approval: { approved: false },
+          state,
+          turnStatus: "running",
+        }),
       ).toBe(SPAWN_SUBAGENTS_CALL_STATUS.declined);
     }
-    expect(getSpawnSubagentsCallStatus({ state: "error" })).toBe(
-      SPAWN_SUBAGENTS_CALL_STATUS.failed,
-    );
+    expect(
+      getSpawnSubagentsCallStatus({ state: "error", turnStatus: "running" }),
+    ).toBe(SPAWN_SUBAGENTS_CALL_STATUS.failed);
   });
 });
 

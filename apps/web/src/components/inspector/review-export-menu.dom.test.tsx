@@ -1,0 +1,190 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+import type { REVIEW_EXPORT_FORMATS } from "@stll/api-contract/document-review";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
+import type { CounterpartyExportTarget } from "@/components/inspector/review-export-menu";
+import { observeDownloads } from "@/testing/browser-download.test-fixtures";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
+const originalFetch = globalThis.fetch;
+const { cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { IntlProvider } = await import("use-intl");
+const { ToastProvider } = await import("@stll/ui/toast");
+const messages = (await import("@/i18n/langs/en.json")).default;
+const { ReviewExportMenu } =
+  await import("@/components/inspector/review-export-menu");
+
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = originalFetch;
+});
+afterAll(unregisterDomEnvironment);
+
+const MATTER = "00000000-0000-4000-8000-000000000081";
+const RUN = "00000000-0000-4000-8000-000000000082";
+const FIELD = "00000000-0000-4000-8000-000000000083";
+const STORED_FILE = "https://storage.stella.test/file";
+const EXPORT = `/v1/workspaces/${MATTER}/document-reviews/runs/${RUN}/export`;
+// `Required` makes a new field, optional ones included, fail typecheck here:
+// it may describe the document, never what the review found.
+const CONTRACT = {
+  fileFieldId: FIELD,
+  fileName: "Lease agreement.pdf",
+} as const satisfies Required<CounterpartyExportTarget>;
+
+/** Opens the menu against a fake API that serves a contract and a memo. */
+const openMenu = (
+  counterparty: CounterpartyExportTarget | null,
+  refusal?: Response | Promise<Response>,
+) => {
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const { url } = new Request(input, init);
+      const { pathname, search } = new URL(url);
+      requests.push(url === STORED_FILE ? url : `${pathname}${search}`);
+      if (refusal !== undefined) {
+        return (await refusal).clone();
+      }
+      if (url === STORED_FILE) {
+        return new Response("the contract");
+      }
+      if (pathname === EXPORT) {
+        return new Response("the internal memo", {
+          headers: {
+            "Content-Disposition": 'attachment; filename="Lease issues.out"',
+          },
+        });
+      }
+      return Response.json(
+        fileLinkAnswer({
+          fileName: CONTRACT.fileName,
+          mimeType: "application/pdf",
+          presignedUrl: STORED_FILE,
+        }),
+      );
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const view = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <ToastProvider closeLabel="Close">
+        <ReviewExportMenu
+          counterparty={counterparty}
+          runId={RUN}
+          trigger="labelled"
+          workspaceId={MATTER}
+        />
+      </ToastProvider>
+    </IntlProvider>,
+  );
+  fireEvent.click(view.getByRole("button", { name: "Export" }));
+  return { requests, view };
+};
+
+test("the counterparty gets the reviewed document's own bytes, and nothing is read from the review", async () => {
+  using downloads = observeDownloads();
+  const { requests, view } = openMenu(CONTRACT);
+
+  fireEvent.click(
+    await view.findByRole("menuitem", { name: "Download for counterparty" }),
+  );
+  await waitFor(() => expect(downloads.clicks).toHaveLength(1));
+
+  expect(await downloads.singleBlob("Lease agreement.pdf").text()).toBe(
+    "the contract",
+  );
+  expect(requests).toEqual([
+    `/v1/files/${MATTER}/url/${FIELD}?purpose=download`,
+    STORED_FILE,
+  ]);
+});
+
+const FORMAT_ITEMS = {
+  xlsx: { format: "xlsx", item: "Excel (.xlsx)" },
+  docx: { format: "docx", item: "Word (.docx)" },
+  csv: { format: "csv", item: "CSV" },
+} as const satisfies {
+  [Format in (typeof REVIEW_EXPORT_FORMATS)[number]]: {
+    format: Format;
+    item: string;
+  };
+};
+
+test.each(Object.values(FORMAT_ITEMS))(
+  "$item downloads the internal memo of this review under the server's name",
+  async ({ format, item }) => {
+    using downloads = observeDownloads();
+    const { requests, view } = openMenu(CONTRACT);
+
+    fireEvent.click(await view.findByRole("menuitem", { name: item }));
+    await waitFor(() => expect(downloads.clicks).toHaveLength(1));
+
+    expect(await downloads.singleBlob("Lease issues.out").text()).toBe(
+      "the internal memo",
+    );
+    expect(requests).toEqual([`${EXPORT}?format=${format}`]);
+  },
+);
+
+test.each(["Excel (.xlsx)", "Download for counterparty"])(
+  "while %s is being prepared no other export can start",
+  async (chosen) => {
+    const answer = Promise.withResolvers<Response>();
+    const { requests, view } = openMenu(CONTRACT, answer.promise);
+    const other = await view.findByRole("menuitem", { name: "CSV" });
+
+    fireEvent.click(view.getByRole("menuitem", { name: chosen }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(other.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(other);
+    expect(requests).toHaveLength(1);
+
+    answer.resolve(Response.json({ message: "Refused" }, { status: 500 }));
+    await waitFor(() =>
+      expect(other.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+  },
+);
+
+test("without a loaded document the counterparty item is off and says what to do", async () => {
+  const { requests, view } = openMenu(null);
+
+  const item = await view.findByRole("menuitem", {
+    name: "Download for counterparty",
+  });
+  expect(item.getAttribute("aria-disabled")).toBe("true");
+  view.getByText("Open the document to export it");
+  fireEvent.click(item);
+  expect(requests).toEqual([]);
+});
+
+test.each([
+  { item: "Excel (.xlsx)", notice: /^Export failed/u },
+  {
+    item: "Download for counterparty",
+    notice: /^Could not export the document/u,
+  },
+])(
+  "a refused $item says so, saves nothing and can be tried again",
+  async ({ item, notice }) => {
+    using downloads = observeDownloads();
+    const { view } = openMenu(
+      CONTRACT,
+      Response.json({ message: "Refused" }, { status: 500 }),
+    );
+
+    const choice = await view.findByRole("menuitem", { name: item });
+    fireEvent.click(choice);
+
+    await view.findByText(notice);
+    expect(downloads.clicks).toEqual([]);
+    await waitFor(() =>
+      expect(choice.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+  },
+);

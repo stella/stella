@@ -118,6 +118,10 @@ const PROPOSAL_REVIEW_REFUSAL_NOTICE = {
     title: "skillHistory.reviewBaseChanged",
     description: "skillHistory.reviewBaseChangedDescription",
   },
+  [SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.draftChanged]: {
+    title: "skillHistory.takeOverDraftChanged",
+    description: "skillHistory.takeOverDraftChangedDescription",
+  },
   [SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.notSubmitted]: {
     title: "skillHistory.reviewNotSubmitted",
     description: "skillHistory.reviewNotSubmittedDescription",

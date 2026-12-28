@@ -4,7 +4,10 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { withExecutorSavepoint } from "@/api/lib/db/aggregate-lock";
+import {
+  withAggregateTransaction,
+  withExecutorSavepoint,
+} from "@/api/lib/db/aggregate-lock";
 import {
   afterCommit,
   withDeferredCommitEffects,
@@ -48,6 +51,23 @@ describe("execute-only savepoints", () => {
     expect(namesOf(events).at(0)).toBe(namesOf(events).at(2));
   });
 
+  test("a rollback leaves an executor without a lock history without one", async () => {
+    const { tx } = journal();
+    const database = {
+      ...tx,
+      transaction: async <Value>(run: (child: object) => Promise<Value>) =>
+        await run({}),
+    };
+    await withExecutorSavepoint(database, async () => ({
+      type: "rollback",
+      value: "pending",
+    }));
+    // An executor with a history is refused here as a nested transaction.
+    expect(await withAggregateTransaction(database, async () => "opened")).toBe(
+      "opened",
+    );
+  });
+
   test("typed rollback rolls back before releasing and preserves the result", async () => {
     const { tx, events } = journal();
     expect(
@@ -71,7 +91,11 @@ describe("execute-only savepoints", () => {
       await withExecutorSavepoint(tx, async () => {
         throw failure;
       }),
-    ).toMatchObject({ error: { cause: failure, phase: "callback" } });
+    ).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({ cause: failure, phase: "callback" }),
+      }),
+    );
     expect(events.map((event) => event.split(' "').at(0))).toEqual([
       "SAVEPOINT",
       "ROLLBACK TO SAVEPOINT",
@@ -178,7 +202,11 @@ describe("execute-only savepoints", () => {
         type: "commit",
         value: undefined,
       })),
-    ).toMatchObject({ error: { cause: failure, phase: "setup" } });
+    ).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({ cause: failure, phase: "setup" }),
+      }),
+    );
     await withExecutorSavepoint(tx, async () => ({
       type: "commit",
       value: "retry",
@@ -204,9 +232,11 @@ describe("execute-only savepoints", () => {
         type: "rollback",
         value: "pending",
       }));
-      expect(result).toMatchObject({
-        error: { cause: failure, phase: "cleanup" },
-      });
+      expect(result).toEqual(
+        expect.objectContaining({
+          error: expect.objectContaining({ cause: failure, phase: "cleanup" }),
+        }),
+      );
       const retry = await withExecutorSavepoint(tx, async () => ({
         type: "commit",
         value: "retry",

@@ -5,11 +5,17 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { canRunAIAction } from "@stll/api-contract/organization-ai-availability";
+import type {
+  AIActionKind,
+  ComputerAIAvailability,
+} from "@stll/api-contract/organization-ai-availability";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { MenuItem } from "@stll/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
+import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { api } from "@/lib/api";
 import { roleOptions } from "@/lib/auth-queries";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -19,9 +25,11 @@ import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { optionalOrganizationSettingsOptions } from "@/queries/organization-settings";
 
 import {
+  canStartChat,
   CAPABILITY_REASON_KEYS,
   isCapabilityActionVisible,
   resolveActionCapabilities,
@@ -32,17 +40,22 @@ import type {
   Capability,
 } from "./action-capabilities.logic";
 
+/** Whether the deployment reads scans now: a state of its workers. */
 const documentOcrAvailabilityOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: ["document-ocr-availability", organizationId],
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api["organization-settings"]["document-ocr-availability"].get({
-          fetch: { signal },
-        }),
-      ),
-    staleTime: 30_000,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ["document-ocr-availability", organizationId],
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api["organization-settings"]["document-ocr-availability"].get({
+            fetch: { signal },
+          }),
+        ),
+      staleTime: 30_000,
+    }),
+    // Whether the deployment's OCR worker runs; no saved setting decides it.
+    { type: "independent" },
+  );
 
 const ActionCapabilitiesContext = createContext<ActionCapabilities | null>(
   null,
@@ -60,21 +73,32 @@ export const ActionCapabilitiesProvider = ({
   </ActionCapabilitiesContext>
 );
 
+/** The kind whose answer `ai` gives, for an action that asks about AI. */
+const aiActionKindOf = (action: ActionDescriptor): AIActionKind | null => {
+  if (action.capability === "ai") {
+    return action.actionKind;
+  }
+  return action.capability === "translation"
+    ? "document-translation.start"
+    : null;
+};
+
 const useLiveActionCapabilities = (
   observe: boolean,
-  capability: Capability | null | undefined,
+  action: ActionDescriptor,
 ): ActionCapabilities => {
+  const { capability } = action;
+  const aiActionKind = aiActionKindOf(action);
   const user = useMaybeAuthenticatedUser();
   const organizationId = user?.activeOrganizationId ?? "";
   const enabled = observe && user !== null && capability !== null;
   const needs = (value: Capability) =>
     enabled &&
-    (capability === undefined ||
-      capability === value ||
+    (capability === value ||
       (capability === "translation" && (value === "ai" || value === "deepl")));
   const aiQuery = useQuery({
-    ...aiAvailabilityOptions({ organizationId }),
-    enabled: needs("ai"),
+    ...aiAvailabilityOptions({ organizationId, userId: user?.id ?? "" }),
+    enabled: needs("ai") || needs("chat") || needs("cloudChat"),
     retry: false,
   });
   const deeplQuery = useQuery(
@@ -111,7 +135,16 @@ const useLiveActionCapabilities = (
   useQueryViewError(role, "useLiveActionCapabilities:query-6");
   return resolveActionCapabilities({
     role: role.type === "items" ? role.items : undefined,
-    ai: capabilityObservation(ai, (items) => items.available),
+    ai:
+      aiActionKind === null
+        ? undefined
+        : capabilityObservation(ai, (items) =>
+            canRunAIAction(items, aiActionKind),
+          ),
+    chat: capabilityObservation(ai, canStartChat),
+    cloudChat: capabilityObservation(ai, (items) =>
+      canRunAIAction(items, "chat.send"),
+    ),
     deepl: capabilityObservation(deepl, (items) => items.configured),
     ocr: capabilityObservation(ocr, (items) => items),
     desktop: capabilityObservation(desktop, (items) => items.type),
@@ -138,11 +171,64 @@ function capabilityObservation<T, TValue>(
 }
 
 export const useActionCapabilities = (
-  capability?: Capability | null,
+  action: ActionDescriptor,
 ): ActionCapabilities => {
   const fixture = use(ActionCapabilitiesContext);
-  const live = useLiveActionCapabilities(fixture === null, capability);
+  const live = useLiveActionCapabilities(fixture === null, action);
   return fixture ?? live;
+};
+
+/** Whether an AI action can start now, for a hook that draws no control. */
+export const useAIActionAvailability = (
+  actionKind: AIActionKind,
+  { enabled }: { enabled: boolean },
+): "pending" | "available" | "unavailable" => {
+  const user = useMaybeAuthenticatedUser();
+  const view = queryView(
+    useQuery({
+      ...aiAvailabilityOptions({
+        organizationId: user?.activeOrganizationId ?? "",
+        userId: user?.id ?? "",
+      }),
+      enabled: enabled && user !== null,
+    }),
+  );
+  useQueryViewError(view, "useAIActionAvailability:query");
+  switch (view.type) {
+    case "items":
+      return view.refetchError === undefined &&
+        canRunAIAction(view.items, actionKind)
+        ? "available"
+        : "unavailable";
+    case "pending":
+      return "pending";
+    case "error":
+    case "empty":
+      return "unavailable";
+    default:
+      view satisfies never;
+      return panic("Unknown AI availability view");
+  }
+};
+
+/**
+ * What the server knows of the member's own computers, for work it hands them
+ * itself; undefined until it is read. An action asks by its kind instead.
+ */
+export const useMemberComputer = ():
+  ComputerAIAvailability["status"] | undefined => {
+  const user = useMaybeAuthenticatedUser();
+  const view = queryView(
+    useChromeQuery({
+      ...aiAvailabilityOptions({
+        organizationId: user?.activeOrganizationId ?? "",
+        userId: user?.id ?? "",
+      }),
+      enabled: user !== null,
+    }),
+  );
+  useQueryViewError(view, "useMemberComputer:query");
+  return view.type === "items" ? view.items.computer.status : undefined;
 };
 
 /**
@@ -162,7 +248,7 @@ export const CapabilityActionChrome = ({
     renderCapabilityActionChromeContent,
     {
       action,
-      capabilities: useActionCapabilities(action.capability),
+      capabilities: useActionCapabilities(action),
     },
     children,
   );
@@ -206,7 +292,7 @@ export const CapabilityAction = ({
   children: (props: CapabilityActionChildProps) => ReactElement;
   surface?: "menu" | "control";
 }) => {
-  const resolved = useActionCapabilities(action.capability);
+  const resolved = useActionCapabilities(action);
   const t = useTranslations();
   const reasonId = useId();
   const [explanationOpen, setExplanationOpen] = useState(false);

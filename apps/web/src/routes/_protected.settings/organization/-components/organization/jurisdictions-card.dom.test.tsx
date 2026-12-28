@@ -48,6 +48,12 @@ const settingsBody = () => ({
   timeNarrativeRequired: false,
 });
 
+// The person sits in Czechia, so the list opens with the countries of this test.
+Object.defineProperty(navigator, "languages", {
+  configurable: true,
+  value: ["en-CZ"],
+});
+
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -89,7 +95,7 @@ const { AuthenticatedUserProvider } =
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { organizationSettingsOptions } =
-  await import("@/lib/organization/settings-queries");
+  await import("@/queries/organization-settings");
 const { OrganizationJurisdictionsCard } = await import("./jurisdictions-card");
 
 afterEach(() => {
@@ -150,14 +156,21 @@ const mountCard = async (role: "owner" | "member" = "owner") => {
       )?.status,
     ).toBe("success");
   });
+  // The countries wait behind the row's field, which names the chosen ones.
+  const field = await view.findByRole("button", { name: /^Jurisdictions:/u });
+  testing.fireEvent.click(field);
+  await view.findByRole("textbox");
   const countryButton = (name: RegExp) => {
-    const button = view.getByText(name).closest("button");
+    const button = testing
+      .within(view.getByRole("dialog"))
+      .getByText(name)
+      .closest("button");
     if (!button) {
       throw new Error("Expected a country selection button");
     }
     return button;
   };
-  return { client, view, countryButton };
+  return { client, view, countryButton, field };
 };
 
 // The picker renders a "make primary" star for every selected country once
@@ -323,6 +336,13 @@ test("a change from an older list keeps the countries a colleague added", async 
     { countryCode: "SK", isPrimary: true },
   ]);
   await drain();
+  client.clear();
+});
+
+test("the field names the chosen countries, the primary one first", async () => {
+  server.practiceJurisdictions = [{ countryCode: "SK", isPrimary: false }, CZ];
+  const { client, field } = await mountCard();
+  expect(field.textContent).toBe("Czechia and Slovakia");
   client.clear();
 });
 

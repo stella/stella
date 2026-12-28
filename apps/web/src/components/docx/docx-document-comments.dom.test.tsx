@@ -12,6 +12,7 @@ import {
 import fc from "fast-check";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import type EditorMessages from "@stll/folio-core/i18n/messages/messages";
 import { assertProperty } from "@stll/property-testing";
 import {
@@ -48,7 +49,7 @@ const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { fileChatThreadOptions } = await import("@/features/chat/queries");
 const { __resetChatRequestStateForTests } =
@@ -156,6 +157,7 @@ const threadAskingToReply = (commentId: number) => {
     activeSkill: null,
     activeTurnId: null,
     activeTurnSteering: "not_steerable",
+    activeTurnApprovals: null,
     attachedFiles: { fileCount: 0, files: [] },
     context: EMPTY_CHAT_CONTEXT,
     contextMatterIds: [],
@@ -182,7 +184,10 @@ const threadAskingToReply = (commentId: number) => {
             arguments: JSON.stringify(input),
             input,
             state: "approval-requested",
-            approval: { id: "approval-reply", needsApproval: true },
+            approval: {
+              id: engineApprovalId("call-reply"),
+              needsApproval: true,
+            },
           },
         ],
         revision: 0,
@@ -193,6 +198,7 @@ const threadAskingToReply = (commentId: number) => {
     olderCursor: null,
     reasoningEffort: null,
     runTarget: { kind: "cloud", approvals: "ask" },
+    runTargetSource: "chat",
     threadExists: true,
     threadRevision: "2026-01-01T00:00:12.000Z",
     usedAnonymization: false,
@@ -233,6 +239,8 @@ type BrowserEditorOptions = {
   approvals?: "refused" | "taken";
   /** The edit session opens once this settles. */
   sessionOpens?: Promise<null>;
+  /** Saves are answered once this settles. */
+  savesAnswered?: Promise<null>;
   /** The comment whose reply waits for approval in the document's chat. */
   replyAskedFor?: number;
 };
@@ -249,6 +257,7 @@ const openBrowserEditor = async (
     canUnlock = true,
     draft,
     replyAskedFor,
+    savesAnswered,
     sessionOpens,
   }: BrowserEditorOptions = {},
 ) => {
@@ -303,6 +312,7 @@ const openBrowserEditor = async (
           resumedFromCheckpoint: draft !== undefined,
           downloadUrl: draft === undefined ? DOWNLOAD_URL : DRAFT_URL,
           fileName: "letter.docx",
+          heldSuggestions: [],
         });
       }
       if (pathname.endsWith("/checkpoint")) {
@@ -310,6 +320,7 @@ const openBrowserEditor = async (
         uploads.push(
           file instanceof File ? file : panic("The upload has no file"),
         );
+        await savesAnswered;
         return Response.json({ rotatedSessionToken: "renewed" });
       }
       return Response.json({ message: "Not found" }, { status: 404 });
@@ -425,6 +436,8 @@ const openBrowserEditor = async (
         panic("The browser editor did not upload the document")
       );
     },
+    leave: async () => await hostActionsRef.current?.leave(),
+    uploads,
     setMode,
     registration,
     sessionsOpened,
@@ -1068,6 +1081,27 @@ describe("a change asked for while the document is locked", () => {
     expect(
       (await savedComments(opened)).comments.map(({ text }) => text),
     ).toEqual([...source.comments.map(({ text }) => text), "Mine"]);
+  });
+
+  test("the document takes no edits from beside it while its last save is on the way", async () => {
+    const { bytes } = await commentedDocument();
+    const answer = Promise.withResolvers<null>();
+    const opened = await openBrowserEditor(bytes, "editing", {
+      savesAnswered: answer.promise,
+    });
+    await addComment(opened, "Mine");
+    let left = Promise.resolve<boolean | undefined>(undefined);
+    act(() => {
+      left = opened.leave();
+    });
+    await waitFor(() => expect(opened.uploads.length).toBeGreaterThan(0));
+    expect(opened.registration().editable).toBe(false);
+    await act(async () => {
+      answer.resolve(null);
+      // The server of this test does not finish a session.
+      expect(await left).toBe(false);
+    });
+    await waitFor(() => expect(opened.registration().editable).toBe(true));
   });
 
   test("a reply is not made in the document the person moved to", async () => {

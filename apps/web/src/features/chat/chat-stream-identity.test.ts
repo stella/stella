@@ -9,6 +9,7 @@ import fc from "fast-check";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import {
   isCanonicalChatUIMessage,
   projectCanonicalChatUIMessages,
@@ -1735,7 +1736,7 @@ describe("the chat runtime keeps settled messages while an answer streams", () =
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: history,
       key: { scope: "global", threadId: toChatThreadId("thread-identity") },
       onError: () => undefined,

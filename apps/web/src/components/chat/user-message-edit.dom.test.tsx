@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -20,6 +21,7 @@ import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { htmlToMarkdown } from "@stll/chat/html-to-markdown";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { PASTED_TEXT_CHIP_MAX_LINES } from "@/components/chat-pasted-text";
 import type {
   UserMessageEdit,
@@ -28,6 +30,9 @@ import type {
 import { createUuid } from "@/lib/uuid";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
+
+const { Editor } = await import("@tiptap/core");
+const { Selection } = await import("@tiptap/pm/state");
 
 const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
@@ -42,7 +47,7 @@ const { EditableUserMessage } = await import("./user-message-edit");
 const { createUserMessageEditSessions } =
   await import("@/components/chat/user-message-edit.logic");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
-const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const en = (await import("@/i18n/langs/en.json")).default;
 
 const THREAD_ID = "018f0000-0000-7000-8000-0000000000a1";
@@ -279,6 +284,11 @@ const openEditor = (view: ReturnType<typeof renderMessage>) => {
   return view.getByRole("textbox", { name: en.chat.editMessageInput });
 };
 
+const editorOf = (field: HTMLElement) =>
+  "editor" in field && field.editor instanceof Editor
+    ? field.editor
+    : panic("The edit field has no editor");
+
 describe("editing a sent message", () => {
   test("opens on the message's content and attachments, stopping a running turn first", () => {
     const { actions, started } = createActions();
@@ -293,6 +303,33 @@ describe("editing a sent message", () => {
     expect(view.queryByText(SENT_BODY)).toBeNull();
     expect(view.getByRole("button", { name: REMOVE_NDA })).toBeDefined();
     expect(view.getByText(en.chat.editMessageNotice)).toBeDefined();
+  });
+
+  test("is ready at the end of its text at once, and then leaves the caret to the user", async () => {
+    const { actions } = createActions();
+    const view = renderMessage({ actions });
+
+    const field = openEditor(view);
+
+    expect(document.activeElement).toBe(field);
+    const editor = editorOf(field);
+    const end = Selection.atEnd(editor.state.doc);
+    expect(editor.state.selection.eq(end)).toBe(true);
+
+    // What a user does as soon as the field shows: take all of it, then type.
+    const created = Promise.withResolvers<undefined>();
+    editor.on("create", () => created.resolve(undefined));
+    act(() => {
+      editor.commands.selectAll();
+    });
+    // The editor reports its creation after any focus of its own.
+    await act(async () => {
+      await created.promise;
+    });
+    act(() => {
+      editor.view.dispatch(editor.state.tr.insertText("Review the lease"));
+    });
+    expect(field.textContent).toBe("Review the lease");
   });
 
   test("an attachment part of which was not scanned keeps saying so", () => {
@@ -455,10 +492,7 @@ describe("editing a sent message", () => {
         true,
       );
       const send = view.getByRole("button", { name: en.chat.sendPrompt });
-      expect(
-        send.hasAttribute("disabled") ||
-          send.getAttribute("aria-disabled") === "true",
-      ).toBe(true);
+      expect(isDisabledControl(send)).toBe(true);
       expect(submitted).toHaveLength(1);
 
       await act(async () => {
@@ -654,10 +688,7 @@ describe("editing a sent message", () => {
 
     openEditor(view);
     const send = view.getByRole("button", { name: en.chat.sendPrompt });
-    expect(
-      send.hasAttribute("disabled") ||
-        send.getAttribute("aria-disabled") === "true",
-    ).toBe(true);
+    expect(isDisabledControl(send)).toBe(true);
     fireEvent.click(send);
     expect(submitted).toEqual([]);
   });

@@ -1,5 +1,5 @@
-import type { ComponentType, RefObject } from "react";
-import { Fragment, useState } from "react";
+import type { ComponentProps, ComponentType, RefObject } from "react";
+import { Fragment, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
@@ -7,18 +7,24 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
+import { VIEW_FILTERS_MAX } from "@stll/api-contract";
+import type { AIActionKind } from "@stll/api-contract/organization-ai-availability";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
-import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import {
   AiActionIcon,
   CalendarIcon,
   ClockIcon,
   DownloadIcon,
+  EllipsisIcon,
+  FilterIcon,
   HashIcon,
+  LanguagesIcon,
+  ListTreeIcon,
   PlayIcon,
   SparklesIcon,
   UserIcon,
+  XIcon,
 } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import {
@@ -30,15 +36,18 @@ import {
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
   MenuTrigger,
 } from "@stll/ui/menu";
-import { SegmentedIconToggle } from "@stll/ui/segmented-icon-toggle";
 import { Select, SelectItem, SelectPopup, SelectValue } from "@stll/ui/select";
 import { stellaToast } from "@stll/ui/toast";
 import {
   ViewToolbarChrome,
   ViewToolbarSelectTrigger,
 } from "@stll/ui/view-toolbar";
+import { ViewToolbarChip, ViewToolbarChips } from "@stll/ui/view-toolbar-shell";
 import { PropertyIcon } from "@stll/workspace-ui/property-icon";
 
 import { CsvIcon, DocxIcon, XlsxIcon } from "@/components/document-icon";
@@ -49,16 +58,10 @@ import { AiColumnSelectionAction } from "@/components/workspaces/ai-column-run-c
 import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
 import { getInternalPropertyId } from "@/components/workspaces/entity-utils";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
-import { RowActions } from "@/components/workspaces/row-actions";
-import { ColumnToggle } from "@/components/workspaces/table/column-toggle";
 import type { ColumnToggleGroup } from "@/components/workspaces/table/column-toggle";
-import {
-  GroupByControl,
-  KanbanGroupingSettings,
-} from "@/components/workspaces/view-grouping-controls";
-import { FilterChips } from "@/components/workspaces/view-toolbar-filters";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import type { ViewLayoutPatch } from "@/lib/api-contract";
@@ -71,10 +74,7 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { getExportBaseName, getExportFileName } from "@/lib/export-download";
-import {
-  PLAYBOOK_PICKER_LIMIT,
-  playbooksOptions,
-} from "@/lib/knowledge/queries";
+import { playbooksOptions } from "@/lib/knowledge/queries";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -98,11 +98,21 @@ import { isTableView } from "@/lib/workspaces/view-layout";
 import { ExistingFileOrganizerDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog";
 import { ExtractionRunProgress } from "@/routes/_protected.workspaces/$workspaceId/-components/extraction-run-progress";
 import { selectedColumnRun } from "@/routes/_protected.workspaces/$workspaceId/-components/property-popover.logic";
+import { RowActions } from "@/routes/_protected.workspaces/$workspaceId/-components/row-actions";
+import { KanbanGroupingSettings } from "@/routes/_protected.workspaces/$workspaceId/-components/view-grouping-controls";
+import { useFilterControls } from "@/routes/_protected.workspaces/$workspaceId/-components/view-toolbar-filters";
 import { ExportReportControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog";
 import { TranslateAnswersControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/translate-answers-control";
-import { admitsOnlyTaskKind } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
+import {
+  admitsOnlyTaskKind,
+  includesListItems,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 import { ViewToolbarSearch } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-search";
 import { SortChips } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-sorts";
+import {
+  useTableGroupLabel,
+  ViewMenu,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-view-menu";
 import {
   ADDITIONAL_DATES_BUTTON,
   ADDITIONAL_DATES_ICON_CLASS,
@@ -112,15 +122,17 @@ import {
   FileOrganizerActionContent,
   INTERNAL_DATE_OPTIONS,
   ownDateLabelKey,
-  TABLE_CONTENT_MODE_OPTIONS,
-  TABLE_EXPORT_BUTTON,
-  TABLE_EXPORT_ICON_CLASS,
+  TABLE_MORE_BUTTON,
+  TABLE_MORE_ICON_CLASS,
   TASK_DATE_OPTIONS,
   TIMELINE_DATE_LABEL_CLASS,
   TIMELINE_ZOOM_LABEL_KEYS,
   TOOLBAR_CHOICE_ROW_CLASS,
   TOOLBAR_FIELD_ROW_CLASS,
+  TOOLBAR_GROUP_CHIP_CLASS,
+  TOOLBAR_WORD_BUTTON,
   toolbarChoiceButton,
+  ToolbarWordContent,
   ViewToolbarDivider,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.pending";
 
@@ -165,7 +177,7 @@ export const ViewToolbar = ({
   const { propertiesView, properties, selectedEntities, aiProperties } =
     useViewActions(view, workspaceId);
   const updateView = useUpdateView(workspaceId);
-  const { filters, sorts, hiddenProperties } = view.layout;
+  const { filters, sorts } = view.layout;
   const folderState = useWorkspaceStore((s) => s.folderState);
   const toggleAllFolders = useWorkspaceStore((s) => s.toggleAllFolders);
   // Assignee sub-grouping needs a board scoped to tasks alone (see
@@ -178,170 +190,207 @@ export const ViewToolbar = ({
     updateView.mutate({ viewId: view.id, layout });
   };
   const columnToggleGroups = useMatterColumnToggleGroups(properties);
+  const t = useTranslations();
+  const { addFilter, chips: filterChips } = useFilterControls({
+    addButton: (disabled) => (
+      <Button
+        aria-label={t("workspaces.views.filter")}
+        disabled={disabled}
+        disabledReason={t("workspaces.views.filterLimit", {
+          limit: VIEW_FILTERS_MAX,
+        })}
+        size={TOOLBAR_WORD_BUTTON.size}
+        variant={TOOLBAR_WORD_BUTTON.variant}
+      >
+        <ToolbarWordContent
+          icon={<FilterIcon />}
+          label={t("workspaces.views.filter")}
+        />
+      </Button>
+    ),
+    facetContext: { workspaceId, filters },
+    filters,
+    onUpdate: (updatedFilters) =>
+      handleUpdate({ type: layoutType, filters: updatedFilters }),
+    properties,
+    removable: true,
+    showsTasks: layoutType !== "table" || includesListItems(filters),
+  });
+  const groupLabel = useTableGroupLabel(
+    view.layout.type === "table" ? view.layout.groupByPropertyId : undefined,
+    properties,
+  );
+  const hasChips =
+    filters.length > 0 || sorts.length > 0 || groupLabel !== null;
   return (
-    <ViewToolbarChrome data-slot="workspace-view-toolbar">
-      <QueryViewFeedback view={propertiesView} />
-      <ExtractionRunProgress workspaceId={workspaceId} />
-
-      {view.layout.type === "filesystem" && folderState.hasFolders && (
-        <>
-          <FolderExpandToggle
-            allExpanded={folderState.allExpanded}
-            onToggle={toggleAllFolders}
+    <>
+      {hasChips && (
+        <ViewToolbarChips>
+          {filterChips}
+          <SortChips
+            onUpdate={(updatedSorts) =>
+              handleUpdate({ type: layoutType, sorts: updatedSorts })
+            }
+            properties={properties}
+            sorts={sorts}
           />
-          <ViewToolbarDivider />
-        </>
+          {groupLabel !== null && (
+            <ViewToolbarChip>
+              <span className={TOOLBAR_GROUP_CHIP_CLASS}>
+                <ListTreeIcon className="text-muted-foreground size-3.5" />
+                <span className="text-muted-foreground font-normal">
+                  {t("workspaces.views.groupBy")}
+                </span>
+                {groupLabel}
+              </span>
+              <Button
+                aria-label={`${t("common.remove")} ${t("workspaces.views.groupBy")} ${groupLabel}`}
+                onClick={() =>
+                  handleUpdate({ type: "table", groupByPropertyId: null })
+                }
+                size="icon-xs"
+                variant="ghost"
+              >
+                <XIcon />
+              </Button>
+            </ViewToolbarChip>
+          )}
+        </ViewToolbarChips>
       )}
 
-      {isTableView(view) && (
-        <ViewToolbarSearch
-          paneRef={paneRef}
+      <ViewToolbarChrome data-slot="workspace-view-toolbar">
+        <QueryViewFeedback view={propertiesView} />
+        <ExtractionRunProgress workspaceId={workspaceId} />
+
+        {view.layout.type === "filesystem" && folderState.hasFolders && (
+          <>
+            <FolderExpandToggle
+              allExpanded={folderState.allExpanded}
+              onToggle={toggleAllFolders}
+            />
+            <ViewToolbarDivider />
+          </>
+        )}
+
+        {isTableView(view) && (
+          <ViewToolbarSearch
+            paneRef={paneRef}
+            properties={properties}
+            view={view}
+            workspaceId={workspaceId}
+          />
+        )}
+
+        {addFilter}
+        <ViewMenu
+          columnGroups={columnToggleGroups}
+          onUpdate={handleUpdate}
           properties={properties}
           view={view}
           workspaceId={workspaceId}
         />
-      )}
 
-      <FilterChips
-        facetContext={{ workspaceId, filters }}
-        filters={filters}
-        onUpdate={(updatedFilters) =>
-          handleUpdate({ type: layoutType, filters: updatedFilters })
-        }
-        properties={properties}
-      />
+        {view.layout.type === "kanban" && (
+          <>
+            <ViewToolbarDivider />
+            <KanbanGroupingSettings
+              allowAssigneeGrouping={allowAssigneeGrouping}
+              groupByPropertyId={view.layout.groupByPropertyId}
+              onChange={(change) => handleUpdate({ type: "kanban", ...change })}
+              properties={properties}
+              subgroupByPropertyId={view.layout.subgroupByPropertyId}
+            />
+          </>
+        )}
 
-      <SortChips
-        onUpdate={(updatedSorts) =>
-          handleUpdate({ type: layoutType, sorts: updatedSorts })
-        }
-        properties={properties}
-        sorts={sorts}
-      />
-
-      <ColumnToggle
-        groups={columnToggleGroups}
-        hidden={hiddenProperties}
-        onChange={(next) =>
-          handleUpdate({ type: layoutType, hiddenProperties: next })
-        }
-      />
-
-      {view.layout.type === "kanban" && (
-        <>
-          <ViewToolbarDivider />
-          <KanbanGroupingSettings
-            allowAssigneeGrouping={allowAssigneeGrouping}
-            groupByPropertyId={view.layout.groupByPropertyId}
-            onChange={(change) => handleUpdate({ type: "kanban", ...change })}
-            properties={properties}
-            subgroupByPropertyId={view.layout.subgroupByPropertyId}
-          />
-        </>
-      )}
-
-      {view.layout.type === "calendar" && (
-        <>
-          <ViewToolbarDivider />
-          <CalendarDatePropertyControl
-            datePropertyId={view.layout.datePropertyId}
-            onChange={(datePropertyId) =>
-              handleUpdate({ type: "calendar", datePropertyId })
-            }
-            properties={properties}
-          />
-          <AdditionalDatesControl
-            additionalDatePropertyIds={normalizeOptionalArray(
-              view.layout.additionalDatePropertyIds,
-            )}
-            onChange={(additionalDatePropertyIds) =>
-              handleUpdate({ type: "calendar", additionalDatePropertyIds })
-            }
-            primaryDatePropertyId={view.layout.datePropertyId}
-            properties={properties}
-          />
-          <CalendarModeControl
-            mode={view.layout.mode}
-            onChange={(mode) => handleUpdate({ type: "calendar", mode })}
-          />
-        </>
-      )}
-
-      {view.layout.type === "timeline" && (
-        <>
-          <ViewToolbarDivider />
-          <TimelineDatePropertyControl
-            endDatePropertyId={view.layout.endDatePropertyId}
-            onChange={(change) => handleUpdate({ type: "timeline", ...change })}
-            properties={properties}
-            startDatePropertyId={view.layout.startDatePropertyId}
-          />
-          <TimelineZoomControl
-            onChange={(zoom) => handleUpdate({ type: "timeline", zoom })}
-            zoom={view.layout.zoom}
-          />
-        </>
-      )}
-
-      {view.layout.type === "filesystem" && (
-        <>
-          <ViewToolbarDivider />
-          <FilesystemOrganizerAction workspaceId={workspaceId} />
-        </>
-      )}
-
-      {/* "+ Nový sloupec" mirrors the toolbar's chip-shaped chrome
-          and lives next to the data-shape controls (filters, sorts,
-          property visibility) so adding a column is reachable from
-          the same row, not just the small "+" cell at the right edge
-          of the table header. */}
-      {view.layout.type === "table" && (
-        <>
-          <ViewToolbarDivider />
-          <GroupByControl
-            allowMultiSelectGrouping
-            allowNone
-            excludedPropertyId={getInternalPropertyId("status")}
-            groupByPropertyId={view.layout.groupByPropertyId}
-            onChange={(groupByPropertyId) =>
-              handleUpdate({
-                type: "table",
-                groupByPropertyId: groupByPropertyId || null,
-              })
-            }
-            properties={properties}
-          />
-          <TableContentModeControl viewId={view.id} workspaceId={workspaceId} />
-          <TableExportMenu view={view} workspaceId={workspaceId} />
-          <TranslateAnswersControl
-            entityIds={
-              selectedEntities !== undefined && selectedEntities.length > 0
-                ? selectedEntities
-                    .filter(
-                      (entity) => entity.kind !== "folder" && !entity.readOnly,
-                    )
-                    .map((entity) => entity.entityId)
-                : undefined
-            }
-            language={view.layout.answerLanguage}
-            onLanguageChange={(answerLanguage, startedViewId) => {
-              // The toolbar may now show another view; that one keeps its own language.
-              if (startedViewId === view.id) {
-                handleUpdate({ type: "table", answerLanguage });
+        {view.layout.type === "calendar" && (
+          <>
+            <ViewToolbarDivider />
+            <CalendarDatePropertyControl
+              datePropertyId={view.layout.datePropertyId}
+              onChange={(datePropertyId) =>
+                handleUpdate({ type: "calendar", datePropertyId })
               }
-            }}
-            propertyIds={aiProperties.map((property) => property.id)}
-            viewId={view.id}
-            workspaceId={workspaceId}
-          />
-          <RunPlaybookControl workspaceId={workspaceId} />
-          <BulkAddColumns
-            target={{ kind: "workspace", workspaceId }}
-            triggerVariant="labelled"
-          />
-        </>
-      )}
-    </ViewToolbarChrome>
+              properties={properties}
+            />
+            <AdditionalDatesControl
+              additionalDatePropertyIds={normalizeOptionalArray(
+                view.layout.additionalDatePropertyIds,
+              )}
+              onChange={(additionalDatePropertyIds) =>
+                handleUpdate({ type: "calendar", additionalDatePropertyIds })
+              }
+              primaryDatePropertyId={view.layout.datePropertyId}
+              properties={properties}
+            />
+            <CalendarModeControl
+              mode={view.layout.mode}
+              onChange={(mode) => handleUpdate({ type: "calendar", mode })}
+            />
+          </>
+        )}
+
+        {view.layout.type === "timeline" && (
+          <>
+            <ViewToolbarDivider />
+            <TimelineDatePropertyControl
+              endDatePropertyId={view.layout.endDatePropertyId}
+              onChange={(change) =>
+                handleUpdate({ type: "timeline", ...change })
+              }
+              properties={properties}
+              startDatePropertyId={view.layout.startDatePropertyId}
+            />
+            <TimelineZoomControl
+              onChange={(zoom) => handleUpdate({ type: "timeline", zoom })}
+              zoom={view.layout.zoom}
+            />
+          </>
+        )}
+
+        {view.layout.type === "filesystem" && (
+          <>
+            <ViewToolbarDivider />
+            <FilesystemOrganizerAction workspaceId={workspaceId} />
+          </>
+        )}
+
+        {view.layout.type === "table" && (
+          <>
+            <ViewToolbarDivider />
+            <RunPlaybookControl workspaceId={workspaceId} />
+            <TableExportMenu
+              translate={{
+                entityIds:
+                  selectedEntities !== undefined && selectedEntities.length > 0
+                    ? selectedEntities
+                        .filter(
+                          (entity) =>
+                            entity.kind !== "folder" && !entity.readOnly,
+                        )
+                        .map((entity) => entity.entityId)
+                    : undefined,
+                language: view.layout.answerLanguage,
+                onLanguageChange: (answerLanguage, startedViewId) => {
+                  // The toolbar may now show another view; that one keeps its own language.
+                  if (startedViewId === view.id) {
+                    handleUpdate({ type: "table", answerLanguage });
+                  }
+                },
+                propertyIds: aiProperties.map((property) => property.id),
+              }}
+              view={view}
+              workspaceId={workspaceId}
+            />
+            {/* The one place a column is added. */}
+            <BulkAddColumns
+              target={{ kind: "workspace", workspaceId }}
+              triggerVariant="primary"
+            />
+          </>
+        )}
+      </ViewToolbarChrome>
+    </>
   );
 };
 
@@ -441,35 +490,6 @@ export const SelectionActions = ({
 
 // -- Layout-specific controls --
 
-type TableContentModeControlProps = {
-  workspaceId: string;
-  viewId: string;
-};
-
-const TableContentModeControl = ({
-  workspaceId,
-  viewId,
-}: TableContentModeControlProps) => {
-  const t = useTranslations();
-  const viewRef = { workspaceId, viewId };
-  const mode = useTableStore(
-    (s) => s.contentMode[workspaceId]?.[viewId] ?? "tight",
-  );
-  const setMode = useTableStore((s) => s.setContentMode);
-
-  return (
-    <SegmentedIconToggle
-      onChange={(next) => setMode(viewRef, next)}
-      options={TABLE_CONTENT_MODE_OPTIONS.map((option) => ({
-        value: option.mode,
-        icon: option.icon,
-        label: t(option.labelKey),
-      }))}
-      value={mode}
-    />
-  );
-};
-
 type TableExportFormat = "csv" | "xlsx" | "docx";
 
 // One row per downloadable format, in menu order. `separatorBefore` splits the
@@ -525,17 +545,28 @@ const ExportFormatIcon = ({ Icon, pending }: ExportFormatIconProps) => {
 };
 
 type TableExportMenuProps = {
+  translate: Pick<
+    ComponentProps<typeof TranslateAnswersControl>,
+    "entityIds" | "language" | "onLanguageChange" | "propertyIds"
+  >;
   view: Pick<WorkspaceView, "id" | "name">;
   workspaceId: string;
 };
 
-const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
+/** What a table does rarely: leave the product as a file, or be translated. */
+const TableExportMenu = ({
+  translate,
+  view,
+  workspaceId,
+}: TableExportMenuProps) => {
   const t = useTranslations();
   const locale = useFormattingLocale();
   const analytics = useAnalytics();
   const [exportingFormat, setExportingFormat] =
     useState<TableExportFormat | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
+  const [translateOpen, setTranslateOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const handleExport = async (format: TableExportFormat) => {
     setExportingFormat(format);
@@ -545,8 +576,7 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
       );
       url.searchParams.set("format", format);
 
-      const response = await fetchWithTimeout(url, {
-        credentials: "include",
+      const response = await sessionFetch(url, {
         headers: {
           "Accept-Language": locale,
         },
@@ -600,46 +630,70 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
           render={
             <Button
               aria-busy={exportingFormat !== null}
-              aria-label={t("workspaces.views.exportTable")}
-              disabled={exportingFormat !== null}
-              disabledReason={t("common.preparing")}
-              size={TABLE_EXPORT_BUTTON.size}
-              title={t("workspaces.views.exportTable")}
-              variant={TABLE_EXPORT_BUTTON.variant}
+              aria-label={t("common.actions")}
+              ref={triggerRef}
+              size={TABLE_MORE_BUTTON.size}
+              title={t("common.actions")}
+              variant={TABLE_MORE_BUTTON.variant}
             />
           }
         >
           {exportingFormat === null ? (
-            <DownloadIcon className={TABLE_EXPORT_ICON_CLASS} />
+            <EllipsisIcon className={TABLE_MORE_ICON_CLASS} />
           ) : (
             <Loader className="size-3.5" size="sm" variant="decorative" />
           )}
         </MenuTrigger>
-        <MenuPopup className="min-w-56">
-          {TABLE_EXPORT_FORMATS.map((option) => (
-            <Fragment key={option.format}>
-              {option.separatorBefore ? <MenuSeparator /> : null}
-              <MenuItem
-                closeOnClick={false}
-                disabled={exportingFormat !== null}
-                onClick={() => {
-                  detached(handleExport(option.format), "view-toolbar.export");
-                }}
-              >
-                <ExportFormatIcon
-                  Icon={option.icon}
-                  pending={exportingFormat === option.format}
-                />
-                {t(option.labelKey)}
+        <MenuPopup align="end" className="min-w-52">
+          <MenuSub>
+            <MenuSubTrigger>
+              <DownloadIcon />
+              <span className="flex-1">
+                {t("workspaces.views.exportTable")}
+              </span>
+            </MenuSubTrigger>
+            <MenuSubPopup className="min-w-56">
+              {TABLE_EXPORT_FORMATS.map((option) => (
+                <Fragment key={option.format}>
+                  {option.separatorBefore ? <MenuSeparator /> : null}
+                  <MenuItem
+                    closeOnClick={false}
+                    disabled={exportingFormat !== null}
+                    onClick={() => {
+                      detached(
+                        handleExport(option.format),
+                        "view-toolbar.export",
+                      );
+                    }}
+                  >
+                    <ExportFormatIcon
+                      Icon={option.icon}
+                      pending={exportingFormat === option.format}
+                    />
+                    {t(option.labelKey)}
+                  </MenuItem>
+                </Fragment>
+              ))}
+              <MenuItem onClick={() => setReportOpen(true)}>
+                <ExportFormatIcon Icon={DocxIcon} pending={false} />
+                {t("workspaces.views.exportDocxTemplate")}
               </MenuItem>
-            </Fragment>
-          ))}
-          <MenuItem onClick={() => setReportOpen(true)}>
-            <ExportFormatIcon Icon={DocxIcon} pending={false} />
-            {t("workspaces.views.exportDocxTemplate")}
+            </MenuSubPopup>
+          </MenuSub>
+          <MenuItem onClick={() => setTranslateOpen(true)}>
+            <LanguagesIcon />
+            {t("aiColumns.translateAnswers")}
           </MenuItem>
         </MenuPopup>
       </Menu>
+      <TranslateAnswersControl
+        {...translate}
+        anchor={triggerRef}
+        onOpenChange={setTranslateOpen}
+        open={translateOpen}
+        viewId={view.id}
+        workspaceId={workspaceId}
+      />
       <ExportReportControl
         initialMode="download"
         onOpenChange={setReportOpen}
@@ -650,6 +704,15 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
     </>
   );
 };
+
+/** What a run draws, by where its results land: a column fills in a workflow. */
+const PLAYBOOK_RUN_ACTION_KINDS = {
+  columns: "workflow.start",
+  none: "document-reviews.start",
+} as const satisfies Record<PlaybookRunProjection, AIActionKind>;
+
+/** Auto-run always lands in columns, whatever is chosen for one playbook. */
+const AUTO_RUN_ACTION_KIND = PLAYBOOK_RUN_ACTION_KINDS.columns;
 
 type RunPlaybookControlProps = {
   workspaceId: string;
@@ -688,7 +751,7 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
     isLoading,
     isError,
   } = useQuery({
-    ...playbooksOptions(activeOrganizationId, PLAYBOOK_PICKER_LIMIT),
+    ...playbooksOptions(activeOrganizationId),
     enabled: open,
   });
   const playbooks =
@@ -805,7 +868,10 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
 
   return (
     <Menu onOpenChange={setOpen} open={open}>
-      <CapabilityAction action={{ capability: "ai" }} surface="control">
+      <CapabilityAction
+        action={{ capability: "ai", actionKind: AUTO_RUN_ACTION_KIND }}
+        surface="control"
+      >
         {(capabilityProps) => (
           <MenuTrigger
             render={
@@ -813,19 +879,26 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
                 aria-label={t("workspaces.playbooks.run")}
                 disabled={isRunning}
                 disabledReason={t("common.running")}
-                size="icon-xs"
+                size={TOOLBAR_WORD_BUTTON.size}
                 title={t("workspaces.playbooks.run")}
-                variant="ghost"
+                variant={TOOLBAR_WORD_BUTTON.variant}
               />
             }
             {...capabilityProps}
           >
-            <PlayIcon className="size-3.5" />
+            <ToolbarWordContent
+              icon={<PlayIcon />}
+              from="wide"
+              label={t("workspaces.playbooks.run")}
+            />
           </MenuTrigger>
         )}
       </CapabilityAction>
       <MenuPopup>
-        <CapabilityAction action={{ capability: "ai" }} surface="menu">
+        <CapabilityAction
+          action={{ capability: "ai", actionKind: AUTO_RUN_ACTION_KIND }}
+          surface="menu"
+        >
           {(capabilityProps) => (
             <MenuItem
               closeOnClick={false}
@@ -852,12 +925,7 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
           <MenuGroupLabel>
             {t("workspaces.playbooks.projection")}
           </MenuGroupLabel>
-          <MenuRadioGroup
-            onValueChange={(value) => {
-              setProjection(value === "none" ? "none" : "columns");
-            }}
-            value={projection}
-          >
+          <MenuRadioGroup onValueChange={setProjection} value={projection}>
             <MenuRadioItem closeOnClick={false} value="columns">
               {t("workspaces.playbooks.projectionColumns")}
             </MenuRadioItem>
@@ -878,7 +946,10 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
         )}
         {playbooks.map((playbook) => (
           <CapabilityAction
-            action={{ capability: "ai" }}
+            action={{
+              capability: "ai",
+              actionKind: PLAYBOOK_RUN_ACTION_KINDS[projection],
+            }}
             surface="menu"
             key={playbook.id}
           >

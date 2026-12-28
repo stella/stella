@@ -2,6 +2,10 @@ import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { SKILL_PROPOSAL_TAKE_OVER_REFUSAL_CODE } from "@stll/api-contract";
+import { SKILL_ICONS } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
+
 import { abortTransaction } from "@/api/db/safe-db";
 import {
   AGENT_SKILL_COMMAND_PATTERN,
@@ -25,7 +29,16 @@ import {
   skillConflict,
 } from "@/api/lib/agent-skills/copy-version";
 import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
+import {
+  fixedSkillIcon,
+  skillIconOf,
+} from "@/api/lib/agent-skills/fixed-skill-icon";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import {
+  type ProposalToTake,
+  readProposalToTake,
+  requireTakeOver,
+} from "@/api/lib/agent-skills/proposal-take-over";
 import {
   publishSkillFolder,
   skillNameTaken,
@@ -49,6 +62,7 @@ import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { includes } from "@/api/lib/type-guards";
 
@@ -60,6 +74,7 @@ const updateSkillBodySchema = v.object({
   expectedCopyVersion: expectedCopyVersionSchema,
   enabled: v.optional(v.boolean()),
   invocation: v.optional(tSkillInvocation()),
+  icon: v.optional(v.picklist(SKILL_ICONS)),
   name: v.optional(displayNameSchema({ maxLength: 64 })),
   description: v.optional(
     v.pipe(
@@ -84,6 +99,12 @@ const updateSkillBodySchema = v.object({
   command: v.optional(
     v.union([v.pipe(v.string(), v.minLength(1), v.maxLength(50)), v.null()]),
   ),
+  proposal: v.optional(
+    v.strictObject({
+      id: resourceIdSchema("agentSkillProposal"),
+      expectedUpdatedAt: expectedUpdatedAtSchema,
+    }),
+  ),
 });
 
 const config = {
@@ -98,12 +119,13 @@ const config = {
     "Change an agent skill: enable or disable it, set its invocation (`auto`: " +
     "the assistant may use it on its own; `manual`: only when the user " +
     "invokes it), or edit its name, description, instruction body, version, " +
-    "or slash command. Pass command as null to clear it; at least one field " +
-    "is required. Enabling, disabling and the invocation work on any skill " +
+    "or slash command, or its `icon`, a name from the fixed set. Pass command as null to clear it; at least one field " +
+    "is required. Enabling, disabling, the invocation and the icon work on any skill " +
     "you may manage, apply at once and return the copyVersion you sent, but editing the content of a bundled skill is refused. " +
     "Edits of a published skill go to its draft until skills.publish; enabling an unpublished skill publishes it. " +
     "A rename derives a new unique slug from the " +
-    "name; a command already taken in the organization is a 409.",
+    "name; a command already taken in the organization is a 409. " +
+    "Pass proposal alone, with updatedAt from skills.proposals.get, to save an open proposal's text as the instructions; it is not accepted by that, and a draft holding other instructions is a 409.",
   permissions: { agentSkill: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: skillRealtimeUpdates,
@@ -123,6 +145,7 @@ type SkillUpdateChanges = {
   description?: SkillUpdateChange<string>;
   enabled?: SkillUpdateChange<boolean>;
   invocation?: SkillUpdateChange<AgentSkillInvocation>;
+  icon?: SkillUpdateChange<SkillIconName>;
   name?: SkillUpdateChange<string>;
   slug?: SkillUpdateChange<string>;
   version?: SkillUpdateChange<string | null>;
@@ -134,6 +157,8 @@ type SkillUpdateExisting = {
   description: string;
   enabled: boolean;
   invocation: AgentSkillInvocation;
+  icon: SkillIconName | null;
+  origin: WorkingSkillFolder["published"]["origin"];
   name: string;
   slug: string;
   version: string | null;
@@ -143,6 +168,7 @@ type SkillUpdateExisting = {
 type SkillUpdateBody = {
   enabled?: boolean | undefined;
   invocation?: AgentSkillInvocation | undefined;
+  icon?: SkillIconName | undefined;
   name?: string | undefined;
   description?: string | undefined;
   body?: string | undefined;
@@ -153,7 +179,11 @@ type SkillUpdateBody = {
 type SkillUpdateDiff = {
   changes: SkillUpdateChanges;
   /** Settings of the skill itself: they apply at once, never in a draft. */
-  control: { enabled?: boolean; invocation?: AgentSkillInvocation };
+  control: {
+    enabled?: boolean;
+    icon?: SkillIconName;
+    invocation?: AgentSkillInvocation;
+  };
   text: SkillTextChanges;
 };
 
@@ -202,12 +232,22 @@ const buildSkillUpdateDiff = (
     control.invocation = body.invocation;
     changes.invocation = { old: existing.invocation, new: body.invocation };
   }
+  const shownIcon = skillIconOf(existing);
+  if (body.icon !== undefined && body.icon !== shownIcon) {
+    control.icon = body.icon;
+    changes.icon = { old: shownIcon, new: body.icon };
+  }
   if (body.name !== undefined && body.name !== existing.name) {
     const slug = uniqueSlug(body.name);
     text.name = body.name;
     text.slug = slug;
     changes.name = { old: existing.name, new: body.name };
     changes.slug = { old: existing.slug, new: slug };
+    // Its own sign is found by the slug, so a rename writes it down.
+    const own = existing.icon === null ? fixedSkillIcon(existing) : undefined;
+    if (control.icon === undefined && own !== undefined) {
+      control.icon = own;
+    }
   }
   if (
     body.description !== undefined &&
@@ -242,6 +282,8 @@ type SaveSkillUpdateOptions = SkillUpdateDiff & {
   editorId: SafeId<"user">;
   folder: WorkingSkillFolder;
   prepared: Awaited<ReturnType<typeof prepareSkillCitations>> | undefined;
+  /** The proposal the text comes from. */
+  proposalId: SafeId<"agentSkillProposal"> | undefined;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -253,24 +295,30 @@ const saveSkillUpdate = async (
     editorId,
     folder,
     prepared,
+    proposalId,
     recordAuditEvent,
     text,
   }: SaveSkillUpdateOptions,
 ): Promise<Result<void, HandlerError>> => {
   const skillId = folder.published.id;
   const { slug } = folder.published;
-  const { enabled, invocation, ...textChanges } = changes;
+  const { enabled, icon, invocation, ...textChanges } = changes;
   // Turning on a skill nobody has published yet publishes it, after the
   // text this call saves with it.
   const publishes =
     control.enabled === true && folder.published.publication === "unpublished";
   const settings = publishes ? { ...control, enabled: undefined } : control;
   let current = folder;
-  if (settings.enabled !== undefined || settings.invocation !== undefined) {
+  if (
+    settings.enabled !== undefined ||
+    settings.icon !== undefined ||
+    settings.invocation !== undefined
+  ) {
     const [row] = await tx
       .update(agentSkills)
       .set({
         enabled: settings.enabled,
+        icon: settings.icon,
         invocation: settings.invocation,
         updatedBy: editorId,
       })
@@ -283,6 +331,7 @@ const saveSkillUpdate = async (
       resourceId: skillId,
       changes: {
         ...(enabled === undefined || publishes ? {} : { enabled }),
+        ...(icon === undefined ? {} : { icon }),
         ...(invocation === undefined ? {} : { invocation }),
       },
       metadata: { slug },
@@ -298,6 +347,7 @@ const saveSkillUpdate = async (
           folder.published.publication === "unpublished"
             ? (text.slug ?? slug)
             : slug,
+        ...(proposalId === undefined ? {} : { proposalId }),
       },
     },
     changes: {
@@ -363,7 +413,23 @@ const updateSkill = createSafeRootHandler(
     session,
     user,
   }) {
+    const { expectedCopyVersion: _base, proposal, ...fields } = body;
+    // A proposal's text goes into the draft and does nothing else: it never
+    // turns on, and so publishes, the skill in the same call.
+    if (
+      proposal !== undefined &&
+      Object.values(fields).some((field) => field !== undefined)
+    ) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: SKILL_PROPOSAL_TAKE_OVER_REFUSAL_CODE.combined,
+          message: "Pass proposal without any other change",
+        }),
+      );
+    }
     const hasMetadataEdit =
+      proposal !== undefined ||
       body.name !== undefined ||
       body.description !== undefined ||
       body.body !== undefined ||
@@ -371,6 +437,7 @@ const updateSkill = createSafeRootHandler(
       body.command !== undefined;
     if (
       body.enabled === undefined &&
+      body.icon === undefined &&
       body.invocation === undefined &&
       !hasMetadataEdit
     ) {
@@ -398,10 +465,24 @@ const updateSkill = createSafeRootHandler(
     if (hasMetadataEdit) {
       yield* requireEditableSkillOrigin(visible.origin);
     }
+    const readProposal = async (
+      tx: Transaction,
+    ): Promise<Result<ProposalToTake | undefined, HandlerError>> =>
+      proposal === undefined
+        ? Result.ok(undefined)
+        : await readProposalToTake(tx, {
+            expectedUpdatedAt: proposal.expectedUpdatedAt,
+            organizationId: session.activeOrganizationId,
+            proposalId: proposal.id,
+            skillId: params.skillId,
+          });
+    // Read again under the lock; the version it is asked for names the text.
+    const proposed = yield* yield* Result.await(safeDb(readProposal));
+    const instructions = proposed?.body ?? body.body;
     const prepared =
-      body.body === undefined
+      instructions === undefined
         ? undefined
-        : await prepareSkillCitations(body.body);
+        : await prepareSkillCitations(instructions);
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
@@ -443,8 +524,24 @@ const updateSkill = createSafeRootHandler(
           }
         }
 
+        const taken = await readProposal(tx);
+        if (Result.isError(taken)) {
+          return taken;
+        }
+        if (taken.value !== undefined) {
+          const takeOver = requireTakeOver({
+            baseBody: taken.value.baseBody,
+            draftBody: folder.draft?.body ?? null,
+            proposal: taken.value,
+            publishedBody: folder.published.body,
+          });
+          if (Result.isError(takeOver)) {
+            return takeOver;
+          }
+        }
+
         const { changes, control, text } = buildSkillUpdateDiff(
-          body,
+          { ...fields, body: instructions },
           folder.skill,
         );
         const answer = async (answerTx: Transaction) =>
@@ -467,6 +564,7 @@ const updateSkill = createSafeRootHandler(
                 editorId: user.id,
                 folder,
                 prepared,
+                proposalId: proposal?.id,
                 recordAuditEvent,
                 text,
               }),

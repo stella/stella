@@ -61,7 +61,6 @@ import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-a
 import { executeAuthorizedWorkspaceDeletion } from "@/api/lib/workspace-deletion";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import {
-  heldMatterIdsForAccount,
   MATTER_DERIVED_RECORDS,
   matterDerivedRecordHeld,
   requireNoHold,
@@ -70,6 +69,7 @@ import type {
   HoldTarget,
   MatterDerivedRecordKind,
 } from "@/api/lib/workspaces/legal-holds/holds";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   mintAuthProviderId,
@@ -131,8 +131,10 @@ state.beforeAll(async () => {
   });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   state.setConfig("FEATURE_AI_MEMORY", true);
+  // A run takes every listed matter: each test starts from an empty list.
+  await testDb.delete(matterDeletionRemainders);
 });
 
 afterAll(async () => {
@@ -548,6 +550,49 @@ test("a matter deleted with records two holds retain is finished by the last rel
   expect(await isRemainder(deletedMatterId)).toBe(false);
 });
 
+/** Set how long ago the hold was released, on the database's own clock. */
+const releaseHoldBefore = async (id: SafeId<"legalHold">, hours: number) => {
+  await releaseHold(id);
+  await testDb
+    .update(legalHolds)
+    .set({
+      placedAt: sql`now() - interval '30 days'`,
+      releasedAt: sql`now() - make_interval(mins => ${Math.round(hours * 60)}::int)`,
+    })
+    .where(eq(legalHolds.id, id));
+};
+
+test("what a released hold kept of a deleted matter stays for a day, for a hold placed again", async () => {
+  const deletedMatterId = await seedMatter();
+  const heldMatterId = await seedMatter();
+  const holdId = await placeHold(heldMatterId);
+  const memoryId = await seedMemory({
+    inMatter: heldMatterId,
+    drawsOn: deletedMatterId,
+  });
+  await expectDeleted(deletedMatterId);
+  const sweep = async () => {
+    await runTask(finishMatterDeletions);
+    return {
+      memory: await exists(RECORD_KINDS.aiMemories, memoryId),
+      remainder: await isRemainder(deletedMatterId),
+    };
+  };
+  const kept = { memory: true, remainder: true };
+
+  await releaseHoldBefore(holdId, 23.9);
+  expect(await sweep()).toEqual(kept);
+
+  const againId = await placeHold(heldMatterId);
+  await releaseHoldBefore(holdId, 24.1);
+  expect(await sweep()).toEqual(kept);
+
+  await releaseHoldBefore(againId, 23.9);
+  expect(await sweep()).toEqual(kept);
+  await releaseHoldBefore(againId, 24.1);
+  expect(await sweep()).toEqual({ memory: false, remainder: false });
+});
+
 const REFUSED_SINCE = new Date("2020-01-01T00:00:00.000Z");
 
 /** Run while the matters deleted at {@link REFUSED_SINCE} refuse the writes. */
@@ -705,15 +750,12 @@ test("a chat is held with a compaction that draws on a held matter", async () =>
   const eraseChats = async () => {
     await testDb.transaction(async (raw) => {
       const tx = testTransaction(raw);
-      await deleteChatThreadsAndFileLinks({
+      await openAccountDeletion({
         tx,
-        currentUserId: userId,
-        retainedWorkspaceIds: await heldMatterIdsForAccount({
-          tx,
-          organizationIds: [organizationId],
-          userId,
-        }),
+        organizationIds: [organizationId],
+        userId,
       });
+      await deleteChatThreadsAndFileLinks({ tx, currentUserId: userId });
     });
   };
   await eraseChats();
@@ -900,6 +942,7 @@ describe("a document whose suggestion draws on another matter", () => {
       result: await Result.gen(() =>
         deleteEntitiesHandler({
           enqueueCleanup: async () => {},
+          flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
           safeDb,
           organizationId,
           workspaceId,
@@ -1181,7 +1224,13 @@ describe("a memory a hold retains", () => {
     await suggest(freeId, new Date(clock.now()));
     const eraseMemories = async () => {
       await testDb.transaction(async (raw) => {
-        await deletePersonalAiMemories(testTransaction(raw), userId);
+        const tx = testTransaction(raw);
+        await openAccountDeletion({
+          tx,
+          organizationIds: [organizationId],
+          userId,
+        });
+        await deletePersonalAiMemories({ tx, currentUserId: userId });
       });
     };
     await eraseMemories();

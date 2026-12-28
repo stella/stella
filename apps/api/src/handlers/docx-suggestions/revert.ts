@@ -1,31 +1,31 @@
 import { Result } from "better-result";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { docxSuggestions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { syncReviewFindingsForSuggestions } from "@/api/lib/document-review/suggestion-finding-sync";
+import { lockSuggestionStates } from "@/api/lib/docx/suggestion-draft";
 import {
   DOCX_PENDING_CAPACITY,
   docxSuggestionsPendingLimitError,
   lockDocxSuggestionPendingCapacity,
 } from "@/api/lib/docx/suggestion-pending-capacity";
-import { unreachable } from "@/api/lib/errors/tagged-errors";
+import {
+  moveSuggestion,
+  refuseDecision,
+  SUGGESTION_REFUSAL,
+} from "@/api/lib/docx/suggestion-state";
+import type { SuggestionDecision } from "@/api/lib/docx/suggestion-state";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
-
-const REVERT_OUTCOME = {
-  reverted: "reverted",
-  unchanged: "unchanged",
-  pendingLimit: "pending-limit",
-} as const;
 
 /**
  * Revert a resolved suggestion back to pending, clearing the resolution
- * fields. `entity update` permission. The `status <> 'pending'` predicate
- * is the precondition (check-then-act in the WHERE, affected-row count is
- * authoritative): a revert only wins when the row is actually terminal, so
- * an already-pending row is a no-op `{ updated: false }` and a revert can't
- * silently override a resolve that lands concurrently.
+ * fields, or withdraw an acceptance no saved draft of the caller holds yet;
+ * a saved one is withdrawn by the next save without it. `entity update`
+ * permission. The row is locked before its state is read, so any other
+ * pending row is refused with its reason and a revert can't silently
+ * override a resolve that lands concurrently.
  *
  * A revert adds a pending row, so it holds the document's pending cap like a
  * create: at the cap, reverting a resolved row is refused with the same 409.
@@ -42,9 +42,12 @@ const revertDocxSuggestion = createSafeHandler(
     description:
       "Return an accepted or rejected redline suggestion to pending, clearing " +
       "who resolved it and when. This does not undo a change already applied " +
-      "to the document file. A suggestion that is already pending answers " +
-      "{ updated: false }; a document at its pending-suggestion limit refuses " +
-      "the revert. A linked document-review finding is reopened with it.",
+      "to the document file. A suggestion left as it is answers " +
+      "{ updated: false } with the reason: not_found, already_open (pending " +
+      "already), applied_by_other (someone else is applying it) or " +
+      "held_in_draft (its change is saved in the caller's unfinished edit; " +
+      "continue that edit to take it out). A document at its " +
+      "pending-suggestion limit refuses the revert. A linked document-review finding is reopened with it.",
     permissions: { entity: ["update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: {
@@ -62,34 +65,42 @@ const revertDocxSuggestion = createSafeHandler(
     }),
   },
   async function* ({ workspaceId, params, recordAuditEvent, safeDb, user }) {
-    const matchesResolvedRow = and(
-      eq(docxSuggestions.id, params.suggestionId),
-      eq(docxSuggestions.entityId, params.entityId),
-      eq(docxSuggestions.workspaceId, workspaceId),
-      ne(docxSuggestions.status, "pending"),
-    );
-
     const outcome = yield* Result.await(
-      safeDb(async (tx) => {
+      safeDb(async (tx): Promise<SuggestionDecision | "pending-limit"> => {
         const capacity = await lockDocxSuggestionPendingCapacity({
           tx,
           workspaceId,
           entityId: params.entityId,
         });
         if (capacity.type === DOCX_PENDING_CAPACITY.entityNotFound) {
-          return REVERT_OUTCOME.unchanged;
+          return refuseDecision(SUGGESTION_REFUSAL.notFound);
         }
-        if (capacity.remaining === 0) {
-          // Only a resolved row would add a pending one; reverting a row that
-          // is already pending stays the usual no-op.
-          const resolved = await tx
-            .select({ id: docxSuggestions.id })
-            .from(docxSuggestions)
-            .where(matchesResolvedRow)
-            .limit(1);
-          return resolved.length > 0
-            ? REVERT_OUTCOME.pendingLimit
-            : REVERT_OUTCOME.unchanged;
+        const row = (
+          await lockSuggestionStates({
+            tx,
+            where: and(
+              eq(docxSuggestions.id, params.suggestionId),
+              eq(docxSuggestions.entityId, params.entityId),
+              eq(docxSuggestions.workspaceId, workspaceId),
+            ),
+            limit: 1,
+            now: new Date(),
+          })
+        ).at(0);
+        if (row === undefined) {
+          return refuseDecision(SUGGESTION_REFUSAL.notFound);
+        }
+        const move = moveSuggestion(row.state, {
+          type: "revert",
+          userId: user.id,
+        });
+        if (move.type === "refused") {
+          return refuseDecision(move.reason);
+        }
+        const decided = row.state.type === "decided";
+        // A row that was pending all along takes no capacity.
+        if (decided && capacity.remaining === 0) {
+          return "pending-limit";
         }
 
         // audit: skip — inverse of resolve; clears the row's own resolution
@@ -97,48 +108,39 @@ const revertDocxSuggestion = createSafeHandler(
         // audit_log row, matching the create/resolve handlers. Reopening a
         // linked review finding is audited by the sync below, as taking the
         // decision was.
-        const rows = await tx
+        await tx
           .update(docxSuggestions)
           .set({
             status: "pending",
             appliedMode: null,
             resolvedByUserId: null,
             resolvedAt: null,
+            editSessionId: null,
+            draftHeldAt: null,
           })
-          .where(matchesResolvedRow)
-          .returning({
-            id: docxSuggestions.id,
-            originReviewFindingId: docxSuggestions.originReviewFindingId,
-          });
+          .where(eq(docxSuggestions.id, row.id));
+        if (!decided) {
+          return { updated: true };
+        }
 
         await syncReviewFindingsForSuggestions({
           tx,
           workspaceId,
-          findingIds: rows.flatMap((row) =>
+          findingIds:
             row.originReviewFindingId === null
               ? []
               : [row.originReviewFindingId],
-          ),
           status: "pending",
           userId: user.id,
           recordAuditEvent,
         });
-        return rows.length > 0
-          ? REVERT_OUTCOME.reverted
-          : REVERT_OUTCOME.unchanged;
+        return { updated: true };
       }),
     );
 
-    switch (outcome) {
-      case REVERT_OUTCOME.reverted:
-        return Result.ok({ updated: true });
-      case REVERT_OUTCOME.unchanged:
-        return Result.ok({ updated: false });
-      case REVERT_OUTCOME.pendingLimit:
-        return Result.err(docxSuggestionsPendingLimitError());
-      default:
-        return unreachable(`Unhandled revert outcome: ${String(outcome)}`);
-    }
+    return outcome === "pending-limit"
+      ? Result.err(docxSuggestionsPendingLimitError())
+      : Result.ok(outcome);
   },
 );
 

@@ -87,7 +87,6 @@ export const INLINE_ENDPOINT_ALLOWLIST: Record<string, number> = {
   // Built by a factory so tests can inject the bundled catalogue; all six are
   // internal-only public reads with no MCP tool.
   "apps/api/src/handlers/public-knowledge/endpoints.ts": 6,
-  "apps/api/src/handlers/search/routes.ts": 1,
   "apps/api/src/handlers/workspaces/routes.ts": 1,
 };
 
@@ -163,8 +162,14 @@ const TOOLS_WITHOUT_ENUMERABLE_ENDPOINT: Record<string, string> = {
     "no dedicated endpoint: the agent's own website notes, read through the store the chat tool and Settings share (apps/api/src/mcp/site-notes-tools.ts)",
   search_memory:
     "no dedicated endpoint: the assistant's search of saved memories within one chat's matters; Settings lists memories at /v1/memories (apps/api/src/mcp/memory-tools.ts)",
+  search_library:
+    "no dedicated endpoint: one search over every book of the organization, with where each hit is, or the book list; the library routes it shares its reads with are the `library.list` and `library.editions.search` capabilities (apps/api/src/mcp/library-tools.ts)",
+  read_library_section:
+    "no dedicated endpoint: a section's text in windows by section id alone; the page's own read is the `library.editions.sections.get` capability (apps/api/src/mcp/library-tools.ts)",
   remember:
     "no dedicated endpoint: the assistant saves a memory from one chat with the member's approval; Settings creates memories at /v1/memories (apps/api/src/mcp/memory-tools.ts)",
+  suggest_changes:
+    "no dedicated endpoint: a run on the member's computer asks the page showing its open document to place suggestions (apps/api/src/mcp/document-edit-tools.ts)",
   save_site_notes:
     "no dedicated endpoint: the agent's own website notes, written through the store the chat tool shares; Settings lists and removes them at /v1/chat/browser-site-notes (apps/api/src/mcp/site-notes-tools.ts)",
   submit_feedback:

@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { canRunAIAction } from "@stll/api-contract/organization-ai-availability";
+
 import {
   estimateWorkflowTargetCount,
   performWorkflowStart,
@@ -34,9 +36,10 @@ export const useStartWorkflow = (workspaceId: string) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const aiAvailabilityQueryOptions = aiAvailabilityOptions({
     organizationId: activeOrganizationId,
+    userId,
   });
   const aiAvailabilityQuery = useQuery(aiAvailabilityQueryOptions);
   const aiAvailabilityView = queryView(aiAvailabilityQuery);
@@ -57,7 +60,7 @@ export const useStartWorkflow = (workspaceId: string) => {
     try {
       const availability =
         aiAvailability ?? (await queryClient.query(aiAvailabilityQueryOptions));
-      if (!availability.available) {
+      if (!canRunAIAction(availability, "workflow.start")) {
         return WORKFLOW_START_AI_UNAVAILABLE;
       }
 

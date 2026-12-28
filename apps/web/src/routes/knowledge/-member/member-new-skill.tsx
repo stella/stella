@@ -8,13 +8,16 @@ import { useTranslations } from "use-intl";
 import type { SkillBuildMode } from "@stll/api-contract/skill-build";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { SkillIcon } from "@stll/ui/icons";
+import { cn } from "@stll/ui/utils";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import type { InspectorFocusIntent } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { skillStateLabel } from "@/components/skill-publishing/skill-publish.logic";
+import { useBuildInterview } from "@/features/chat/build-interview";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import { useThreadSavedSkillStore } from "@/features/chat/thread-saved-skill-store";
 import { memberKnowledgeActions } from "@/features/knowledge/member/member-knowledge";
@@ -38,12 +41,18 @@ import { type QueryView, queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { BlueprintGallerySheet } from "@/routes/knowledge/-components/blueprint-gallery-sheet";
 import {
+  previousBuildChat,
+  rememberBuildChat,
+} from "@/routes/knowledge/-member/build-chat-drafts";
+import {
   followedBuildThread,
   linkedThreadState,
   resolveBuildThread,
   threadToAddress,
 } from "@/routes/knowledge/-member/member-new-skill.logic";
 import { SkillBuildPending } from "@/routes/knowledge/-member/new-skill.pending";
+import { BuildQuestions } from "@/routes/knowledge/-member/skill-build/build-questions";
+import { LinkedChatLoadFailed } from "@/routes/knowledge/-member/skill-build/linked-chat-load-failed";
 import { OwnFilesSkill } from "@/routes/knowledge/-member/skill-build/own-files-skill";
 import {
   type CreatedOwnSkill,
@@ -51,7 +60,6 @@ import {
   type OwnFilesCheck,
   type OwnFilesPrefill,
 } from "@/routes/knowledge/-member/skill-build/own-files.logic";
-import { SkillBuildLoadFailed } from "@/routes/knowledge/-member/skill-build/skill-build-load-failed";
 import { StellaSkillBuild } from "@/routes/knowledge/-member/skill-build/stella-skill-build";
 import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
 
@@ -89,18 +97,26 @@ type BuildThreadProps = BuildPageProps & Pick<MemberNewSkillProps, "thread">;
 
 /** Settles which chat the page builds in before anything is opened. */
 const BuildThread = ({ thread, ...props }: BuildThreadProps) => {
+  const { id: userId } = useAuthenticatedUser();
   const [freshThread] = useState(createChatThreadId);
   const [buildThread] = useState(() =>
     resolveBuildThread({
       freshThread,
       requestedThread: thread,
+      previous: previousBuildChat(
+        { organizationId: props.organizationId, userId },
+        thread,
+      ),
       tabs: useInspectorTabsStore.getState().tabs,
     }),
   );
   switch (buildThread.type) {
     case "unnamed":
       return (
-        <NameBuildThread threadId={toChatThreadId(buildThread.threadId)} />
+        <NameBuildThread
+          threadId={toChatThreadId(buildThread.threadId)}
+          verifyOnReturn={buildThread.verifyOnReturn}
+        />
       );
     case "open":
       return (
@@ -157,8 +173,7 @@ const LinkedBuildThread = ({
       return <SkillBuildPending />;
     case "failed":
       return (
-        <SkillBuildLoadFailed
-          className="mx-auto w-full max-w-4xl px-6 py-5"
+        <LinkedChatLoadFailed
           onRetry={() => detached(view.retry(), "new-skill.retry-chat")}
         />
       );
@@ -193,6 +208,7 @@ const openBuildChat = (
 ) => {
   useInspectorTabsStore.getState().openChat({
     id,
+    ownerRouteId: newSkillRoute.id,
     activeSkill: { skillName: SKILL_BUILDER_SKILL_NAME },
     focus,
   });
@@ -203,10 +219,19 @@ const openBuildChat = (
  * begins over for each chat the address names, so reading the build any
  * earlier would read it twice.
  */
-const NameBuildThread = ({ threadId }: { threadId: ChatThreadId }) => {
+const NameBuildThread = ({
+  threadId,
+  verifyOnReturn,
+}: {
+  threadId: ChatThreadId;
+  verifyOnReturn?: true | undefined;
+}) => {
   const navigate = newSkillRoute.useNavigate();
   useMountEffect(() => {
-    openBuildChat(threadId);
+    // A draft in a saved conversation goes through LinkedBuildThread first.
+    if (!verifyOnReturn) {
+      openBuildChat(threadId);
+    }
     detached(
       navigate({ replace: true, search: { thread: threadId } }),
       "new-skill.name-thread",
@@ -272,6 +297,17 @@ const NewSkill = ({
     recorded.type === "items" ? recorded.items.build?.skillId : null;
   const skillId = recordedSkill ?? savedInChat;
 
+  const started =
+    useInspectorTabsStore(({ tabs }) =>
+      tabs.some(
+        (tab) => tab.type === "chat" && tab.id === threadId && tab.started,
+      ),
+    ) ||
+    (recorded.type === "items" && recorded.items.chat === "build");
+  useExternalSyncEffect(() => {
+    rememberBuildChat({ organizationId, userId, threadId, started });
+  }, [organizationId, userId, threadId, started]);
+
   // A reload mounts the page too, so mounting it never asks for the caret.
   useMountEffect(() => {
     openBuildChat(threadId, INSPECTOR_FOCUS_INTENT.reveal);
@@ -294,6 +330,10 @@ const NewSkill = ({
     }
   }, [buildThread, mode, navigate, threadId]);
 
+  const { interview, close } = useBuildInterview(
+    { organizationId, userId, threadId },
+    mode === "stella" && skillId === undefined && !templatesOpen,
+  );
   const showSkill = (id: string) =>
     detached(
       navigate({
@@ -351,46 +391,65 @@ const NewSkill = ({
 
   return (
     <>
-      <div className="border-b px-6 py-4">
-        <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-4">
-          <h1 className="text-foreground flex-1 text-xl font-semibold tracking-tight">
-            {t("knowledge.agentSkills.newSkill")}
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            {skillId === undefined ? (
-              tNew("privateDraft")
-            ) : (
-              <SavedState
-                organizationId={organizationId}
-                skillId={skillId}
-                userId={userId}
-              />
+      {interview && (
+        <BuildQuestions
+          interview={interview}
+          threadId={threadId}
+          step={
+            recorded.type === "items" &&
+            recorded.items.build?.country &&
+            recorded.items.build.language
+              ? 1
+              : 0
+          }
+          close={(picks) => {
+            close(picks);
+            openBuildChat(threadId, INSPECTOR_FOCUS_INTENT.reveal);
+          }}
+        />
+      )}
+      <div className={cn(interview ? "hidden" : "contents")}>
+        <div className="border-b px-6 py-4">
+          <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-4">
+            <Heading className="flex-1" level={1} variant="title">
+              {t("knowledge.agentSkills.newSkill")}
+            </Heading>
+            <p className="text-muted-foreground text-sm">
+              {skillId === undefined ? (
+                tNew("privateDraft")
+              ) : (
+                <SavedState
+                  organizationId={organizationId}
+                  skillId={skillId}
+                  userId={userId}
+                />
+              )}
+            </p>
+            {buildThread === undefined && (
+              <Button
+                onClick={() => openBuildChat(threadId)}
+                size="sm"
+                variant="outline"
+              >
+                <SkillIcon className="size-3.5" />
+                {t("knowledge.agentSkills.builtIn.skillBuilder.name")}
+              </Button>
             )}
-          </p>
-          {buildThread === undefined && (
-            <Button
-              onClick={() => openBuildChat(threadId)}
-              size="sm"
-              variant="outline"
-            >
-              <SkillIcon className="size-3.5" />
-              {t("knowledge.agentSkills.builtIn.skillBuilder.name")}
-            </Button>
-          )}
+          </div>
         </div>
+        <StellaSkillBuild
+          onOpenSkill={openSkill}
+          onUseOwnFiles={() => {
+            useInspectorTabsStore.getState().setMinimized(true);
+            setMode("own_files");
+          }}
+          onUseTemplate={() => setTemplatesOpen(true)}
+          organizationId={organizationId}
+          skillId={skillId}
+          threadId={threadId}
+          userId={userId}
+        />
       </div>
-      <StellaSkillBuild
-        onOpenSkill={openSkill}
-        onUseOwnFiles={() => {
-          useInspectorTabsStore.getState().setMinimized(true);
-          setMode("own_files");
-        }}
-        onUseTemplate={() => setTemplatesOpen(true)}
-        organizationId={organizationId}
-        skillId={skillId}
-        threadId={threadId}
-        userId={userId}
-      />
       <BlueprintGallerySheet
         canManageTeam={canManageTeam}
         onCreated={({ id }) => openSkill(id)}

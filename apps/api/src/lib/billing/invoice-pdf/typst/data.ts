@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 import { encode } from "uqr";
 
-import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
 import { NEUTRAL_COLORS } from "@stll/brand";
 import { isCountryCode } from "@stll/country-codes";
 import {
@@ -21,6 +20,17 @@ import {
   VAT_RATE_QUOTE_BASIS,
   type VatTreatment,
 } from "@stll/invoicing";
+import {
+  type Field,
+  type InvoiceTemplateData,
+  type MetaField,
+  type Party,
+  type PaymentQr,
+  type TemplateLine,
+  TYPST_IMAGE_FORMAT,
+  TYPST_INPUT_FILE_PATHS,
+  type VatLayout,
+} from "@stll/invoicing/print-layout";
 import { formatMoneyCents } from "@stll/money";
 
 import { sellerLogoPrintSize } from "../../seller-logo/print-size";
@@ -35,171 +45,8 @@ import type {
   RenderInvoicePdfOptions,
 } from "../render-helpers";
 import payBySquareLogo from "./pay-by-square.svg" with { type: "text" };
-import { TYPST_INPUT_FILE_PATHS } from "./protocol";
-
-/** The `format` Typst's `image` reads each stored logo format as. */
-const TYPST_IMAGE_FORMAT = {
-  png: "png",
-} as const satisfies Record<SellerLogoFormat, string>;
-
-type TypstImageFormat = (typeof TYPST_IMAGE_FORMAT)[SellerLogoFormat];
 
 type Labels = (typeof INVOICE_PDF_LABELS)[keyof typeof INVOICE_PDF_LABELS];
-
-type Field = { label: string; value: string };
-
-/** A metadata cell: a date never breaks inside, a free-text reference may. */
-type MetaField = Field & { wrap: "never" | "allowed" };
-
-type Party = {
-  heading: string;
-  name: string | null;
-  address: string[];
-  ids: Field[];
-  /** Printed under the IDs of a seller outside VAT, which may still hold a tax ID. */
-  vatStatus: string | null;
-};
-
-/**
- * Whether the document charges VAT. A seller outside VAT prints no VAT
- * columns and no breakdown, only the statement that it is not a VAT payer.
- */
-type VatLayout = "vat_payer" | "non_payer";
-
-type TemplateLine = {
-  description: string;
-  quantity: string | null;
-  unitPrice: string | null;
-  vatRate: string;
-  /** The footnote under the totals that explains this line's rate. */
-  noteMark: number | null;
-  vat: string;
-  total: string;
-};
-
-export type PaymentQr = {
-  /** SVG markup of the supported domestic payment QR code. */
-  svg: string;
-  /** The printed mark: the code's dark modules, or the official frame around them. */
-  visibleWidthMm: number;
-  visibleHeightMm: number;
-  /** White quiet zone the image carries around the printed mark, on every side. */
-  quietZoneMm: number;
-  /** The scheme's name beside the code; null when its official frame carries it. */
-  caption: string | null;
-};
-
-/**
- * Everything the invoice template prints, already localised. Templates only
- * lay it out: amounts, dates and rates are formatted by the same functions as
- * the hand-placed renderer, and raw minor units are kept for templates that
- * need arithmetic-free conditions (for example "show the QR only if due > 0").
- */
-type InvoiceTemplateData = {
-  lang: string;
-  dir: "ltr" | "rtl";
-  /** The document's ink, which also draws its single accent. */
-  ink: string;
-  /** Title and number as one string, for the PDF metadata and the link page. */
-  title: string;
-  heading: {
-    title: string;
-    /** Null on a draft, which has no final number and otherwise reads as issued. */
-    number: string | null;
-    /** The tax-document kind where local practice names it, else null. */
-    kind: string | null;
-  };
-  /**
-   * The seller's logo, read from the input file at `path` and printed at the
-   * size its proportions give (`sellerLogoPrintSize`); the name heads the
-   * document without one.
-   */
-  logo: {
-    path: string;
-    format: TypstImageFormat;
-    widthMm: number;
-    heightMm: number;
-  } | null;
-  sellerName: string | null;
-  seller: Party | null;
-  buyer: Party;
-  dates: MetaField[];
-  intro: string | null;
-  vatLayout: VatLayout;
-  /** A document with no line billed by quantity prints no quantity columns. */
-  quantityColumns: "shown" | "omitted";
-  labels: {
-    description: string;
-    quantity: string;
-    unitPrice: string;
-    vat: string;
-    net: string;
-    total: string;
-    payment: string;
-    vatHome: string;
-    vatHomeTotal: string;
-    rateSource: string;
-    rateDate: string;
-    page: string;
-    pageOf: string;
-    dueBy: string;
-  };
-  lines:
-    | { layout: "single"; lines: TemplateLine[] }
-    | {
-        layout: "by_matter";
-        groups: {
-          workspaceId: string;
-          workspaceName: string;
-          vat: string;
-          total: string;
-          lines: TemplateLine[];
-        }[];
-      };
-  totals: {
-    net: string;
-    vat: string;
-    gross: string;
-    grossLabel: string;
-    grossMinor: number;
-    breakdown: { label: string; net: string; vat: string }[];
-    /** Fees and expenses before VAT, when every line says which it bills. */
-    feeSplit: { fees: Field; expenses: Field } | null;
-    /** Paid advances taken off the lines, before the breakdown that remains. */
-    deductions: { label: string; net: string; vat: string; gross: string }[];
-    homeVat: {
-      total: string;
-      breakdown: { label: string; vat: string }[];
-      rate: string;
-      source: string;
-      date: string;
-    } | null;
-  };
-  payment:
-    | { status: "not_payable" }
-    | {
-        status: "settled";
-        statement: string;
-        /** What the payment was matched on, for reconciling it later. */
-        variableSymbol: Field | null;
-      }
-    | {
-        status: "due";
-        amountDue: Field;
-        dueDate: Field | null;
-        accountNumber: Field | null;
-        /** Account, IBAN, BIC and symbol in the order the language reads them; empty ones left out. */
-        details: Field[];
-        qr: PaymentQr | null;
-      }
-    | null;
-  /**
-   * Why a rate is what it is, numbered when the lines' rate cells refer to
-   * them; a seller outside VAT has no rate cells to mark.
-   */
-  legalNotes: { mark: number | null; text: string }[];
-  footerNotes: string | null;
-};
 
 const compact = (values: (string | null | undefined)[]) =>
   values.filter(

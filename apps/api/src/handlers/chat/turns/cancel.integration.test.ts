@@ -9,6 +9,7 @@ import {
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -114,9 +115,13 @@ const unwrap = <T>(result: Result<T, unknown>): T =>
     : result.value;
 
 const USER_STOP = { reason: "user-stop", type: "cancelled" } as const;
-const NO_THREAD_NAMES = {
-  added: { refBindings: [], toolCallIds: [] },
-  read: EMPTY_CHAT_THREAD_NAMES_READ,
+/** An answer that adds nothing to what its thread holds. */
+const NOTHING_SHOWN = {
+  matters: { newWorkspaceIds: [] },
+  names: {
+    added: { refBindings: [], toolCallIds: [] },
+    read: EMPTY_CHAT_THREAD_NAMES_READ,
+  },
 };
 
 const seedAcceptedTurn = async () => {
@@ -208,7 +213,7 @@ const CLIENT_CALL = {
   metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
 } satisfies ChatPart;
 const APPROVAL_CALL = {
-  approval: { id: "call-delete", needsApproval: true },
+  approval: { id: engineApprovalId("call-delete"), needsApproval: true },
   arguments: JSON.stringify({ name: "NDA" }),
   id: "call-delete",
   input: { name: "NDA" },
@@ -277,7 +282,9 @@ const stop = async ({
       params: { threadId, turnId },
       request: new Request(
         `http://localhost/v1/chat/threads/${threadId}/turns/${turnId}/cancel`,
-        { method: "POST" },
+        {
+          method: "POST",
+        },
       ),
       route:
         "/v1/chat/threads/:threadId/turns/:turnId/cancel" satisfies ApiRoutePath,
@@ -359,7 +366,7 @@ const produceUntilCut = ({
     mode: "raw",
     heartbeat,
     owner: {
-      indexThread: async () => await Promise.resolve(),
+      flushSearchRepairs: async () => await Promise.resolve(),
       execution,
       owningAssistantMessage: undefined,
       recordAuditEvent: noAudit,
@@ -380,7 +387,7 @@ const produceUntilCut = ({
       unwrap(
         await persistInterruptedChatTurn({
           unstarted: NO_UNSTARTED_APPROVALS,
-          indexThread: async () => await Promise.resolve(),
+          flushSearchRepairs: async () => await Promise.resolve(),
           execution,
           recordAuditEvent: noAudit,
           safeDb,
@@ -477,7 +484,7 @@ describe("stopping a chat turn", () => {
     unwrap(
       await finalizeAssistantTurn({
         acceptedSendMode: null,
-        threadNames: NO_THREAD_NAMES,
+        shown: NOTHING_SHOWN,
         existingIds: new Set(),
         execution,
         outcome: { type: "completed" },
@@ -491,7 +498,7 @@ describe("stopping a chat turn", () => {
         threadId,
         userId: ids.userA1,
         workspaceId: ids.wsA1,
-        indexThread: async () => {},
+        flushSearchRepairs: async () => {},
       }),
     );
     const before = await readTurn(turnId);
@@ -596,7 +603,7 @@ const finalizeAs =
   async ({ execution, threadId }) =>
     await finalizeAssistantTurn({
       acceptedSendMode: null,
-      threadNames: NO_THREAD_NAMES,
+      shown: NOTHING_SHOWN,
       existingIds: new Set(),
       execution,
       outcome,
@@ -610,7 +617,7 @@ const finalizeAs =
       threadId,
       userId: ids.userA1,
       workspaceId: ids.wsA1,
-      indexThread: async () => {},
+      flushSearchRepairs: async () => {},
     });
 
 /** Every way an owner ends a running turn. */
@@ -646,7 +653,7 @@ const OWNER_ENDS: OwnerEnd[] = [
     settle: async ({ execution, threadId }) =>
       await persistFailedChatTurn({
         unstarted: NO_UNSTARTED_APPROVALS,
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         code: "internal",
         execution,
         recordAuditEvent: noAudit,
@@ -662,7 +669,7 @@ const OWNER_ENDS: OwnerEnd[] = [
     settle: async ({ execution, threadId }) =>
       await persistInterruptedChatTurn({
         unstarted: NO_UNSTARTED_APPROVALS,
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         execution,
         recordAuditEvent: noAudit,
         safeDb,
@@ -721,7 +728,7 @@ describe("a running turn's owner, once the user asked to stop", () => {
       unwrap(
         await finalizeAssistantTurn({
           acceptedSendMode: null,
-          threadNames: NO_THREAD_NAMES,
+          shown: NOTHING_SHOWN,
           existingIds: new Set(),
           execution,
           outcome: { type: "completed" },
@@ -743,7 +750,7 @@ describe("a running turn's owner, once the user asked to stop", () => {
           threadId,
           userId: ids.userA1,
           workspaceId: ids.wsA1,
-          indexThread: async () => {},
+          flushSearchRepairs: async () => {},
         }),
       );
     const requestStop = async () => {

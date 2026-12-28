@@ -1,11 +1,13 @@
 import { Result } from "better-result";
-import { and, eq, notExists, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { ChatSendRequest } from "@stll/api-contract/chat";
 import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatLocalRunTarget,
+  type ChatRunPlace,
   type ChatRunTarget,
+  runsInPlace,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_THREAD_CONTEXT_MODE,
@@ -13,8 +15,10 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatMessages, chatThreads } from "@/api/db/schema";
+import { refuseChatTurn } from "@/api/handlers/chat/chat-message-persistence";
 import type { ChatThreadModelSelection } from "@/api/handlers/chat/cloud-turn-model";
 import {
   EMPTY_CHAT_HISTORY_SNAPSHOT,
@@ -25,10 +29,9 @@ import {
   resolveSendThreadFields,
   resolveSendThreadSkill,
   type SendThreadFields,
-  sendThreadFieldsAuditChanges,
-  sendThreadFieldsChanged,
   type SendThreadFieldsRequest,
 } from "@/api/handlers/chat/send-thread-fields";
+import type { EmptyThreadAdoption } from "@/api/handlers/chat/send-thread-settings";
 import type {
   ChatMessage,
   PersistedChatMessageContent,
@@ -37,7 +40,11 @@ import { shouldRefreshEmptyThreadTitle } from "@/api/lib/ai-generation/thread-ti
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { chatRunTargetOf } from "@/api/lib/chat/run-target";
+import {
+  chatRunTargetOf,
+  type ContinuedTurn,
+  hasStoredRunTarget,
+} from "@/api/lib/chat/run-target";
 import {
   CHAT_THREAD_RUN_TARGETS,
   type ChatThreadWriteAccess,
@@ -49,6 +56,7 @@ import {
   EMPTY_CHAT_THREAD_NAMES_READ,
   readChatThreadNames,
 } from "@/api/lib/chat/thread-names";
+import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR, pgErrorFields } from "@/api/lib/pg-error";
@@ -78,6 +86,8 @@ type ReadThreadValidationStateProps = {
 };
 
 type ThreadValidationState = {
+  /** The turn of the send's message that has not ended, if there is one. */
+  activeTurn: ContinuedTurn | null;
   /**
    * The skill the send runs with, decided by `resolveSendThreadFields`: a
    * thread that holds a message keeps its stored skill (an ordinary-chat null
@@ -92,6 +102,11 @@ type ThreadValidationState = {
   modelSelection: ChatThreadModelSelection;
   /** Where the thread runs its turns; cloud for a thread the send creates. */
   runTarget: ChatRunTarget;
+  /**
+   * The same once a message or the member's choice settled it; null while the
+   * chat has neither and the send says where it starts.
+   */
+  settledRunTarget: ChatRunTarget | null;
   /** Every name the thread's history holds. */
   threadNames: ChatThreadNamesRead;
   webSearchEnabled: boolean;
@@ -165,7 +180,27 @@ export const readThreadValidationState = async ({
           values: thread.messages,
           caseLawDb,
         });
+        // A turn's row commits with its message, so a new message has none.
+        const activeTurn =
+          thread.messages.length === 0
+            ? undefined
+            : await tx.query.chatTurns.findFirst({
+                where: {
+                  threadId: { eq: threadId },
+                  RAW: (turn) =>
+                    lifecycleIn(turn.status, ACTIVE_CHAT_TURN_STATUSES),
+                  OR: [
+                    { userMessageId: { eq: messageId } },
+                    { assistantMessageId: { eq: messageId } },
+                  ],
+                },
+                columns: { placedApprovals: true },
+              });
         return {
+          activeTurn:
+            activeTurn === undefined
+              ? null
+              : { placed: activeTurn.placedApprovals },
           hasMessages: thread.hasMessages,
           thread: {
             ...thread,
@@ -182,6 +217,7 @@ export const readThreadValidationState = async ({
     // carries never changes.
     if (read === null) {
       return Result.ok({
+        activeTurn: null,
         activeSkill:
           resolveSendThreadSkill({
             activeSkill: initialActiveSkill,
@@ -190,12 +226,13 @@ export const readThreadValidationState = async ({
         modelSelection: { chatModel: null, chatReasoningEffort: null },
         persistedMessage: null,
         runTarget: CHAT_CLOUD_RUN_TARGET,
+        settledRunTarget: null,
         threadNames: EMPTY_CHAT_THREAD_NAMES_READ,
         webSearchEnabled: false,
         writeAccess: OWN_PRIVATE_THREAD,
       });
     }
-    const { hasMessages, thread, threadNames } = read;
+    const { activeTurn, hasMessages, thread, threadNames } = read;
     const writeAccess = yield* chatThreadWriterOf(
       { ...thread, ownerUserId: thread.userId },
       userId,
@@ -221,7 +258,9 @@ export const readThreadValidationState = async ({
         hasMessages: hasMessages || writeAccess.writer.type !== "owner",
       },
     });
+    const runTarget = chatRunTargetOf(thread);
     return Result.ok({
+      activeTurn,
       activeSkill: activeSkill ?? undefined,
       modelSelection: {
         chatModel: thread.chatModel,
@@ -234,12 +273,29 @@ export const readThreadValidationState = async ({
               content: persistedMessage.content,
               role: persistedMessage.role,
             },
-      runTarget: chatRunTargetOf(thread),
+      runTarget,
+      settledRunTarget:
+        hasMessages || hasStoredRunTarget(thread) ? runTarget : null,
       threadNames,
       webSearchEnabled: thread.webSearchEnabled,
       writeAccess,
     });
   });
+
+type RefuseUnshownPlaceOptions = {
+  /** Where the client showed that the chat runs; undefined: it did not say. */
+  shown: ChatRunPlace | undefined;
+  settled: ThreadValidationState["settledRunTarget"];
+};
+
+/** Refuses a message whose chat has moved since its member was shown a place. */
+export const refuseUnshownPlace = ({
+  settled,
+  shown,
+}: RefuseUnshownPlaceOptions): Result<void, HandlerError<409>> =>
+  settled === null || shown === undefined || runsInPlace(settled, shown)
+    ? Result.ok(undefined)
+    : Result.err(refuseChatTurn("history-changed"));
 
 type ChatThreadRecord = {
   /** Who sends (the owner or a co-worker) and what the turn may draw on. */
@@ -298,22 +354,12 @@ type LoadThreadProps = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
-/**
- * What a send stores when it adopts a thread stored before its first message
- * (`adoptEmptyThread`): the fields its first message decides and, while the
- * title is still the placeholder, the send's title.
- */
-type EmptyThreadAdoption = {
-  fields: SendThreadFields;
-  stored: SendThreadFields;
-  title: string | null;
-};
-
 export type ChatThreadState =
   | {
       type: "existing";
       data: ChatThreadRecord;
-      /** Null when the thread holds a message or nothing would change. */
+      /** What accepting this send stores (`applySendThreadSettingsOnTx`);
+       *  null when its first message is not this send's to decide on. */
       adoption: EmptyThreadAdoption | null;
     }
   | {
@@ -323,67 +369,6 @@ export type ChatThreadState =
     };
 
 type ExistingChatThreadState = Extract<ChatThreadState, { type: "existing" }>;
-
-/**
- * Stores what `loadThread` planned for a thread stored before its first
- * message. The send calls it after its last disconnect check before durable
- * changes, so a disconnected send changes nothing. The write is guarded on
- * the thread still holding no message: when a concurrent send's message
- * landed first, the thread keeps what that send stored.
- */
-export const adoptEmptyThread = async ({
-  organizationId,
-  recordAuditEvent,
-  safeDb,
-  thread,
-  userId,
-  workspaceId,
-}: {
-  organizationId: SafeId<"organization">;
-  recordAuditEvent: AuditRecorder;
-  safeDb: SafeDb;
-  thread: ChatThreadState;
-  userId: SafeId<"user">;
-  workspaceId: SafeId<"workspace"> | null;
-}): Promise<Result<void, SafeDbError>> => {
-  if (thread.type === "created" || thread.adoption === null) {
-    return Result.ok(undefined);
-  }
-  const { fields, stored, title } = thread.adoption;
-  const threadId = thread.data.id;
-  return await safeDb(async (tx) => {
-    const adopted = await tx
-      .update(chatThreads)
-      .set({ ...fields, ...(title === null ? {} : { title }) })
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.organizationId, organizationId),
-          eq(chatThreads.userId, userId),
-          notExists(
-            tx
-              .select({ id: chatMessages.id })
-              .from(chatMessages)
-              .where(eq(chatMessages.threadId, threadId)),
-          ),
-        ),
-      )
-      .returning({ id: chatThreads.id });
-    if (adopted.length === 0) {
-      return;
-    }
-    await recordAuditEvent(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-      resourceId: threadId,
-      workspaceId,
-      changes: {
-        ...(title === null ? {} : { titleChanged: { old: false, new: true } }),
-        ...sendThreadFieldsAuditChanges(stored, fields),
-      },
-    });
-  });
-};
 
 type LoadThreadError = HandlerError<400 | 403 | 404 | 409> | SafeDbError;
 
@@ -446,11 +431,14 @@ const loadThreadAttempt = async ({
     if (workspaceId !== null && !sendDataWorkspaceIds.includes(workspaceId)) {
       sendDataWorkspaceIds.unshift(workspaceId);
     }
-    const sendRequest: SendThreadFieldsRequest = {
+    const adoptionRequest: EmptyThreadAdoption["request"] = {
       activeSkill: initialActiveSkill,
-      contextMatterIds: initialContextMatterIds,
       dataWorkspaceIds: sendDataWorkspaceIds,
       subjectDecisionId,
+    };
+    const sendRequest: SendThreadFieldsRequest = {
+      ...adoptionRequest,
+      contextMatterIds: initialContextMatterIds,
     };
 
     const reader = { organizationId, userId };
@@ -571,8 +559,8 @@ const loadThreadAttempt = async ({
     // send (a setting chosen in a new chat's composer, an empty chat a surface
     // opened). This send writes its first message, so it decides the thread's
     // send fields and its placeholder title exactly as if it had created the
-    // row. Nothing is written here: the send stores the adoption with
-    // `adoptEmptyThread` once it knows its client is still connected.
+    // row. Nothing is written here: accepting the send stores the adoption,
+    // so a refused send leaves the row as it was.
     const planEmptyThreadAdoption = (
       existing: ExistingThreadRow,
       state: ExistingChatThreadState,
@@ -592,24 +580,19 @@ const loadThreadAttempt = async ({
         request: sendRequest,
         stored: { fields: storedFields, hasMessages: false },
       });
-      const refreshTitle = shouldRefreshEmptyThreadTitle({
-        messageCount: 0,
-        title: existing.title,
-      });
       state.data.firstSend = true;
       state.data.sendFields = fields;
       state.data.contextMatterIds = fields.contextMatterIds;
       state.data.dataWorkspaceIds = fields.dataWorkspaceIds;
-      if (refreshTitle) {
+      if (
+        shouldRefreshEmptyThreadTitle({
+          messageCount: 0,
+          title: existing.title,
+        })
+      ) {
         state.data.title = title;
       }
-      if (refreshTitle || sendThreadFieldsChanged(storedFields, fields)) {
-        state.adoption = {
-          fields,
-          stored: storedFields,
-          title: refreshTitle ? title : null,
-        };
-      }
+      state.adoption = { request: adoptionRequest, title };
     };
 
     const retryAfterClaimRace = async (): Promise<

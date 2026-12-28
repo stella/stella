@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { isChatClientRequestActive } from "@/components/chat/chat-ui-tools";
 import { isChatTurnGenerating } from "@/components/chat/chat-user-actions";
@@ -178,7 +179,7 @@ const openPage = ({
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages,
     key: { scope: "global", threadId: THREAD_ID },
     onError: (error) => {

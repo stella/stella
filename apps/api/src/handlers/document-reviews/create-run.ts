@@ -57,6 +57,7 @@ import type {
   PinnedPlaybook,
   PinnedReference,
 } from "@/api/lib/document-review/run-contract";
+import { failUnqueuedReviewRun } from "@/api/lib/document-review/run-finalize";
 import { planReviewRun } from "@/api/lib/document-review/run-plan";
 import { enqueueDocumentReviewRun } from "@/api/lib/document-review/run-queue";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -539,26 +540,24 @@ export async function* startDocumentReview({
         if (Result.isError(enqueued)) {
           // A never-enqueued run must not hold the document's active slot, so mark
           // it failed immediately rather than waiting for the orphan reconciler.
-          yield* Result.await(
-            checked.safeDb(async (tx) => {
-              // audit: skip — status bookkeeping on the run row audited at insert.
-              await tx
-                .update(documentReviewRuns)
-                .set({
-                  status: "failed",
-                  errorCode: "enqueue_failed",
-                  finishedAt: new Date(),
-                })
-                .where(eq(documentReviewRuns.id, runId));
-            }),
+          const failed = yield* Result.await(
+            checked.safeDb(
+              async (tx) =>
+                await failUnqueuedReviewRun(tx, {
+                  workspaceId: checked.workspaceId,
+                  runId,
+                }),
+            ),
           );
-          return Result.err(
-            new HandlerError({
-              status: 500,
-              message: "Failed to start the review.",
-              cause: enqueued.error,
-            }),
-          );
+          if (failed) {
+            return Result.err(
+              new HandlerError({
+                status: 500,
+                message: "Failed to start the review.",
+                cause: enqueued.error,
+              }),
+            );
+          }
         }
 
         // A review run against a saved playbook is one use of it, counted

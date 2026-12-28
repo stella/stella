@@ -59,8 +59,8 @@ export type ScriptedTurn =
 /**
  * One provider iteration shaped like a reasoning model's: optional thinking,
  * optional text, then any number of tool calls in one response. With no tool
- * calls it ends the run as a text answer, cut off at the output limit when
- * `finishReason` is `length`.
+ * calls it ends the run as a text answer. A `finishReason` of `length` cuts
+ * the response off at the output limit, its calls included.
  */
 type ScriptedStep = {
   finishReason?: "length" | "stop" | undefined;
@@ -80,8 +80,12 @@ type ScriptedStep = {
   /** Splits text into enough chunks to exercise delivery batching. */
   textChunks?: readonly string[];
   text?: string | undefined;
+  /** Text the model writes after its tool calls, in the same response. */
+  textAfterCalls?: string | undefined;
   toolCalls: readonly {
     arguments: string;
+    /** The response ends inside these arguments: no `TOOL_CALL_END` follows. */
+    cutInArguments?: true | undefined;
     /**
      * The input the adapter hands the engine on `TOOL_CALL_END`, when it
      * differs from `arguments`: a strict-mode provider spells an absent
@@ -134,7 +138,8 @@ const untilAborted = async (signal: AbortSignal | undefined) =>
 /**
  * The events a provider adapter emits for one step, in the order the
  * Anthropic adapter emits them: the thinking block (with its signature), the
- * text block, then each tool call.
+ * text block, each tool call, then any later text block, which opens again
+ * under the same message id.
  *
  * @yields Each provider event of the step, ending with its `RUN_FINISHED`.
  */
@@ -247,6 +252,9 @@ async function* scriptedStepChunks({
       await untilAborted(signal);
       return;
     }
+    if (call.cutInArguments) {
+      continue;
+    }
     yield {
       type: EventType.TOOL_CALL_END,
       toolCallId: call.toolCallId,
@@ -260,6 +268,23 @@ async function* scriptedStepChunks({
           }),
     };
   }
+  if (step.textAfterCalls !== undefined) {
+    yield {
+      type: EventType.TEXT_MESSAGE_START,
+      messageId,
+      role: "assistant",
+      model,
+      timestamp,
+    };
+    yield {
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId,
+      delta: step.textAfterCalls,
+      model,
+      timestamp,
+    };
+    yield { type: EventType.TEXT_MESSAGE_END, messageId, model, timestamp };
+  }
   if (step.pause?.at === "after-tool-end") {
     await step.pause.wait();
   }
@@ -272,7 +297,9 @@ async function* scriptedStepChunks({
     runId,
     threadId,
     finishReason:
-      step.toolCalls.length > 0 ? "tool_calls" : (step.finishReason ?? "stop"),
+      step.toolCalls.length > 0 && step.finishReason !== "length"
+        ? "tool_calls"
+        : (step.finishReason ?? "stop"),
     model,
     timestamp,
     usage: step.usage ?? DEFAULT_TURN_USAGE,

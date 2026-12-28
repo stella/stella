@@ -417,8 +417,8 @@ pub enum DesktopTelemetrySpan {
   ClipboardFirstPaint,
   /// Navigation start until a snapshot with settled persistence was applied.
   ClipboardHistoryReady,
-  /// Window focus after a reopen until the next painted frame.
-  ClipboardReopenPaint,
+  /// Show request until the page painted its clips in the shown window.
+  ClipboardOpenPaint,
   /// Edit request until the editor window read its clip: a created window
   /// (first open) or a reused one (reopen).
   ClipboardEditorOpen,
@@ -439,7 +439,7 @@ impl DesktopTelemetrySpan {
       Self::ClipboardSnapshotRequest => "clipboardSnapshotRequest",
       Self::ClipboardFirstPaint => "clipboardFirstPaint",
       Self::ClipboardHistoryReady => "clipboardHistoryReady",
-      Self::ClipboardReopenPaint => "clipboardReopenPaint",
+      Self::ClipboardOpenPaint => "clipboardOpenPaint",
       Self::ClipboardEditorOpen => "clipboardEditorOpen",
     }
   }
@@ -1020,34 +1020,24 @@ pub fn desktop_report_timing(
   telemetry: State<'_, DesktopTelemetry>,
   startup: State<'_, ClipboardStartupTrace>,
 ) {
-  // The startup trace holds the kind the window was created with, so it only
-  // labels the initial-open spans. It tells a focus paint apart by itself:
-  // only the first one can be anything but a reopen.
-  let open_kind = match (report.window, report.span) {
-    (DesktopTelemetryWindow::Clipboard, DesktopTelemetrySpan::ClipboardReopenPaint) => {
-      let Some(open_kind) = startup.focus_paint_kind() else {
-        return;
-      };
-      Some(open_kind)
-    }
-    // Nobody waited for a page that loaded hidden.
-    (DesktopTelemetryWindow::Clipboard, _)
+  // The startup trace holds the kind the window was created with, which is
+  // what the page's own spans, one of each per load, belong to.
+  let open_kind = match report.window {
+    // Nobody waited for a page that loaded out of sight.
+    DesktopTelemetryWindow::Clipboard
       if startup.open_kind() == Some(ClipboardOpenKind::Prepared) =>
     {
       return;
     }
-    (DesktopTelemetryWindow::Clipboard, _) => startup.open_kind(),
-    (
-      DesktopTelemetryWindow::Main
-      | DesktopTelemetryWindow::ClipboardEditor
-      | DesktopTelemetryWindow::TakeoverDialog
-      | DesktopTelemetryWindow::SelfHostConnectDialog
-      | DesktopTelemetryWindow::PdfSignDialog
-      | DesktopTelemetryWindow::Activity
-      | DesktopTelemetryWindow::Onboarding
-      | DesktopTelemetryWindow::Transcribe,
-      _,
-    ) => None,
+    DesktopTelemetryWindow::Clipboard => startup.open_kind(),
+    DesktopTelemetryWindow::Main
+    | DesktopTelemetryWindow::ClipboardEditor
+    | DesktopTelemetryWindow::TakeoverDialog
+    | DesktopTelemetryWindow::SelfHostConnectDialog
+    | DesktopTelemetryWindow::PdfSignDialog
+    | DesktopTelemetryWindow::Activity
+    | DesktopTelemetryWindow::Onboarding
+    | DesktopTelemetryWindow::Transcribe => None,
   };
   telemetry.capture_timing(DesktopTimingReport {
     window: report.window,

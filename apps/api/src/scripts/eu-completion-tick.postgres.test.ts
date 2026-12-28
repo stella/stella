@@ -23,6 +23,7 @@ import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/root";
 import {
+  caseLawDecisionAliases,
   caseLawDecisionJudges,
   caseLawDecisions,
   caseLawIndexJobs,
@@ -86,6 +87,7 @@ import {
 } from "@/api/tests/helpers/publisher-hold";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { withdrawLinkedDecisions } from "@/api/tests/helpers/withdraw-linked-decisions";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 registerSharedPublisherGate();
@@ -2151,6 +2153,40 @@ if (!databaseUrl || !enabled) {
         }
       });
     }, 30_000);
+
+    test("a fetched completion cannot pass the first withdrawal commit on a retired member", async () => {
+      await withSource(async (sourceId) => {
+        const storage = startCompletionFixtureStorage();
+        const canonical = createSafeId<"caseLawDecision">();
+        try {
+          const { row, receipt, store } =
+            await fetchedApprovedFixture(sourceId);
+          const { country, court, language, caseNumber } = row;
+          await insertProjectedFixtureDecisions(db, [
+            { id: canonical, sourceId, country, court, language, caseNumber },
+          ]);
+          await withdrawLinkedDecisions({
+            scopedDb: createIngestionDb(markRlsDatabase(db)),
+            canonical,
+            members: [row.id],
+            afterMark: async () => {
+              await runEuCompletionTickFixture(
+                AbortSignal.timeout(20_000),
+                healthyCompletionFixture,
+              );
+              expect((await store.getReceipt(receipt.id)).status).toBe(
+                "withdrawn",
+              );
+            },
+          });
+        } finally {
+          storage.stop();
+          await db
+            .delete(caseLawDecisionAliases)
+            .where(eq(caseLawDecisionAliases.canonicalDecisionId, canonical));
+        }
+      });
+    });
 
     test("a withdrawal committed during the write-fence lock wait excludes an already empty decision", async () => {
       await withSource(async (sourceId) => {

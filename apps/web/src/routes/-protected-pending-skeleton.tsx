@@ -4,10 +4,8 @@ import type { ReactElement } from "react";
 import type { RouteComponent } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { ButtonFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
-  BellIcon,
   HelpCircleIcon,
   NewChatIcon,
   PanelLeftIcon,
@@ -16,7 +14,6 @@ import {
 import {
   resolveInspectorPaneWidth,
   shouldForceSidebarCollapsed,
-  SIDE_RAIL_ICON_BUTTON_SIZE,
   SIDE_RAIL_WIDTH,
 } from "@stll/ui/inspector";
 import { inspectorPaneWidthCss } from "@stll/ui/pane-width";
@@ -41,16 +38,17 @@ import {
 import { StellaWordmarkArabic } from "@/components/stella-wordmark";
 import {
   getWorkspacePrimaryNavItems,
-  layoutMemberSidebar,
+  primaryNavLayout,
+  SIDEBAR_BELL,
+  SIDEBAR_GROUPS_CLASS,
 } from "@/components/workspace-primary-nav";
 import { usePublicShellInboxEntryEnabled } from "@/hooks/use-inbox-preview";
+import type { TranslationKey } from "@/i18n/types";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
 import { rememberedTimeBillingAccess } from "@/lib/workspaces/time-billing-access-memory";
-
-type PrimaryNavItem = ReturnType<typeof layoutMemberSidebar>["rows"][number];
 
 const neverChanges = () => () => undefined;
 
@@ -83,8 +81,6 @@ const usePendingNavItems = (
   return getWorkspacePrimaryNavItems({
     includeInbox,
     includePublicLaw: isPublicLawEnabled(),
-    // The app sidebar never lists the public tools catalogue.
-    includePublicTools: false,
     includeTimesheets,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
@@ -141,7 +137,10 @@ export function ProtectedPendingSkeleton({
 function PendingPageBody({ body: Body }: { body: RouteComponent | undefined }) {
   if (Body === undefined) {
     return (
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-6">
+      <div
+        aria-hidden="true"
+        className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-6"
+      >
         <Skeleton className="h-7 w-1/3" />
         <Skeleton className="h-4 w-2/3" />
         <Skeleton className="h-40 w-full rounded-xl" />
@@ -153,17 +152,13 @@ function PendingPageBody({ body: Body }: { body: RouteComponent | undefined }) {
   // Inert: the page's own pending tree may hold its real links and headings,
   // and nothing in a placeholder frame takes focus or a click.
   return (
-    <div className="flex min-h-0 flex-1 flex-col" inert>
+    <div aria-hidden="true" className="flex min-h-0 flex-1 flex-col" inert>
       <Body />
     </div>
   );
 }
 
-const NavItemLabel = ({
-  labelKey,
-}: {
-  labelKey: PrimaryNavItem["labelKey"];
-}) => {
+const NavItemLabel = ({ labelKey }: { labelKey: TranslationKey }) => {
   const t = useTranslations();
   return t(labelKey);
 };
@@ -174,7 +169,7 @@ function NavItemText({
   sidebarOpen,
 }: {
   intlMounted: boolean;
-  labelKey: PrimaryNavItem["labelKey"];
+  labelKey: TranslationKey;
   sidebarOpen: boolean;
 }) {
   if (!intlMounted) {
@@ -227,8 +222,8 @@ function ProtectedPendingSkeletonContent({
       inspectorPaneOpen: paneRequested,
       viewportWidth,
     });
-  const { headerSearch, rows } = layoutMemberSidebar(navItems, !sidebarOpen);
-  const showBell = navItems.some((item) => item.id === "inbox");
+  const { groups, hasBell } = primaryNavLayout(navItems);
+  const BellIcon = SIDEBAR_BELL.icon;
   const paneSize = {
     desiredWidth: prefs.inspectorWidth,
     sidebarWidth: sidebarOpen ? SIDEBAR_WIDTH_PX : SIDEBAR_WIDTH_ICON_PX,
@@ -243,14 +238,14 @@ function ProtectedPendingSkeletonContent({
       ? resolveInspectorPaneWidth({ ...paneSize, viewportWidth })
       : inspectorPaneWidthCss(paneSize);
   })();
+  // Around a page that is not there yet the chrome says nothing.
+  const decoration = content === undefined ? "true" : undefined;
   return (
-    <div
-      aria-hidden={content === undefined ? "true" : undefined}
-      className="bg-background flex h-full min-h-dvh"
-    >
+    <div className="bg-background flex h-full min-h-dvh">
       {/* Sidebar column: AppSidebar's 16rem width, logo header, primary nav,
           pinned matters, help, account. */}
       <div
+        aria-hidden={decoration}
         className="bg-sidebar hidden shrink-0 flex-col overflow-hidden border-e md:flex"
         data-slot="pending-sidebar"
         data-state={sidebarOpen ? "expanded" : "collapsed"}
@@ -260,93 +255,93 @@ function ProtectedPendingSkeletonContent({
       >
         <div
           className={cn(
-            "flex shrink-0 items-center border-b",
-            sidebarOpen ? "ps-3 pe-2" : "justify-center",
+            "relative flex shrink-0 items-center border-b ps-3.5",
             TOOLBAR_ROW_HEIGHT,
           )}
         >
           {sidebarOpen ? (
             <>
-              <StellaWordmarkLatin className="me-auto h-5 w-auto rtl:hidden" />
-              <StellaWordmarkArabic className="me-auto hidden h-5 w-auto rtl:block" />
+              <StellaWordmarkLatin className="h-5 w-auto rtl:hidden" />
+              <StellaWordmarkArabic className="hidden h-5 w-auto rtl:block" />
             </>
           ) : null}
-          {headerSearch && (
-            <ButtonFace size="icon" variant="ghost">
-              <headerSearch.icon className="size-4" />
-            </ButtonFace>
-          )}
-          {sidebarOpen && showBell && (
-            <ButtonFace size="icon-sm" variant="ghost">
-              <BellIcon className="size-4" />
-            </ButtonFace>
-          )}
           <span
-            className={cn(
-              "text-muted-foreground grid place-items-center",
-              SIDE_RAIL_ICON_BUTTON_SIZE,
-            )}
+            className="text-muted-foreground absolute inset-y-0 end-1.75 grid w-8 place-items-center"
+            data-pending-place="toggle"
           >
             <PanelLeftIcon className="size-4" />
           </span>
         </div>
-        <div className="flex flex-col gap-1 p-2">
-          {!sidebarOpen && showBell && (
-            <div className="grid size-8 place-items-center">
-              <ButtonFace size="icon-sm" variant="ghost">
-                <BellIcon className="size-4" />
-              </ButtonFace>
-            </div>
-          )}
-          {rows.map((item) => {
-            const text = (
-              <NavItemText
-                intlMounted={intlMounted}
-                labelKey={item.labelKey}
-                sidebarOpen={sidebarOpen}
-              />
-            );
-            return (
-              <div data-nav-item={item.id} key={item.id}>
-                {item.id === "chat" ? (
-                  <ButtonFace
-                    size={item.button.size}
-                    variant={item.button.variant}
+        <div className={cn("p-2", SIDEBAR_GROUPS_CLASS)}>
+          {groups.map(({ id, rows }) => (
+            <div className="flex flex-col gap-1" key={id}>
+              {rows.map((item) => {
+                const text = (
+                  <NavItemText
+                    intlMounted={intlMounted}
+                    labelKey={item.labelKey}
+                    sidebarOpen={sidebarOpen}
+                  />
+                );
+                return (
+                  <div
+                    className={cn(
+                      "flex h-8 items-center gap-2 rounded-md px-2 text-sm",
+                      item.id === "chat" &&
+                        "bg-background inset-ring-sidebar-border inset-ring",
+                    )}
+                    data-nav-item={item.id}
+                    key={item.id}
                   >
-                    <item.icon className="size-4" />
+                    <item.icon className="size-4 shrink-0" />
                     {text}
-                  </ButtonFace>
-                ) : (
-                  <div className="flex h-8 items-center gap-2 px-2 text-sm">
-                    <item.icon className="text-muted-foreground size-4 shrink-0" />
-                    {text}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        {/* The 8px the sidebar's content keeps on both sides of its line. */}
+        <div
+          className="bg-sidebar-border my-2 h-px shrink-0"
+          data-pending-place="separator"
+        />
+        <div className="flex flex-col p-2">
+          <div className="flex h-8 items-center px-2">
+            {sidebarOpen && <Skeleton className="h-3 w-20" />}
+          </div>
+          <div className="flex flex-col gap-1">
+            {PINNED_ROW_KEYS.map((key) => (
+              <div className="flex h-8 items-center gap-2 px-2" key={key}>
+                <Skeleton className="size-4 shrink-0 rounded-sm" />
+                {sidebarOpen && (
+                  <div className="flex flex-1 flex-col gap-1">
+                    <Skeleton className="h-3 w-28" />
+                    <Skeleton className="h-2 w-20" />
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-        {sidebarOpen && (
-          <div className="flex flex-col gap-1 border-t p-2">
-            {PINNED_ROW_KEYS.map((key) => (
-              <div className="flex h-9 items-center gap-2 px-2" key={key}>
-                <Skeleton className="size-4 rounded-sm" />
-                <div className="flex flex-1 flex-col gap-1">
-                  <Skeleton className="h-3 w-28" />
-                  <Skeleton className="h-2 w-20" />
-                </div>
-              </div>
             ))}
           </div>
-        )}
+        </div>
         <div className="flex-1" />
-        <div className="flex flex-col gap-1 p-2">
-          <div className="flex h-8 items-center gap-2 px-2">
-            <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
+        <div className="flex flex-col gap-1 p-2" data-pending-place="foot">
+          {hasBell && (
+            <div className="flex h-7 items-center gap-2 px-2 text-xs">
+              <BellIcon className="size-4 shrink-0" />
+              <NavItemText
+                intlMounted={intlMounted}
+                labelKey={SIDEBAR_BELL.labelKey}
+                sidebarOpen={sidebarOpen}
+              />
+            </div>
+          )}
+          <div className="flex h-7 items-center gap-2 px-2">
+            <HelpCircleIcon className="size-4 shrink-0" />
             {sidebarOpen && <Skeleton className="h-3 w-24" />}
           </div>
-          <div className="flex h-12 items-center gap-2 px-2">
-            <Skeleton className="size-8 rounded-full" />
+          <div className="flex h-10 items-center gap-2 ps-0.5">
+            <Skeleton className="size-7 shrink-0 rounded-full" />
             {sidebarOpen && (
               <div className="flex flex-1 flex-col gap-1">
                 <Skeleton className="h-3 w-24" />
@@ -360,6 +355,7 @@ function ProtectedPendingSkeletonContent({
       {/* Main content column: header bar (breadcrumb) + page body. */}
       <div className="flex min-w-0 flex-1 flex-col">
         <div
+          aria-hidden={decoration}
           className={cn(
             "flex shrink-0 items-center gap-3 border-b px-4",
             TOOLBAR_ROW_HEIGHT,
@@ -367,15 +363,17 @@ function ProtectedPendingSkeletonContent({
         >
           <Skeleton className="h-4 w-40" />
         </div>
-        {content === undefined ? (
-          <PendingPageBody body={body} />
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col">{content}</div>
-        )}
+        <main
+          className="flex min-h-0 flex-1 flex-col"
+          data-slot={content === undefined ? "pending-main" : undefined}
+        >
+          {content ?? <PendingPageBody body={body} />}
+        </main>
       </div>
 
       {/* Reserve the member's pane while its code and tabs load. */}
       <div
+        aria-hidden={decoration}
         className={cn(
           "bg-muted/50 text-muted-foreground hidden shrink-0 flex-col border-s md:flex",
           SIDE_RAIL_WIDTH,

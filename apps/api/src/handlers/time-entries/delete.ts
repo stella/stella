@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { BILLING_STATUS, timeEntries } from "@/api/db/schema";
 import { timeEntryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -15,11 +16,16 @@ import {
   canManageTimeEntry,
 } from "@/api/lib/billing/time-entry-authorization";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
+import {
+  guardTimeEntryVersion,
+  timeEntryChanged,
+} from "@/api/lib/billing/time-entry-version";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { optionalExpectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { formatTodayInTimeZone } from "@/api/lib/timezone";
 
@@ -27,6 +33,16 @@ const deleteTimeEntryBodySchema = v.object({
   id: resourceIdSchema("timeEntry", {
     description: "Time entry ID to delete or write off",
   }),
+  expectedUpdatedAt: optionalExpectedUpdatedAtSchema,
+  expectedStatus: v.optional(
+    v.pipe(
+      v.literal(BILLING_STATUS.DRAFT),
+      v.description(
+        "Send draft to delete only a draft: an entry that was submitted or " +
+          "approved meanwhile is refused instead of written off.",
+      ),
+    ),
+  ),
 });
 
 export type DeleteTimeEntryHandlerProps = {
@@ -94,6 +110,13 @@ export const deleteTimeEntryHandler = async function* ({
   }
 
   if (
+    body.expectedStatus !== undefined &&
+    existing.status !== body.expectedStatus
+  ) {
+    return Result.err(timeEntryChanged());
+  }
+
+  if (
     existing.status !== BILLING_STATUS.DRAFT &&
     !canApproveTimeEntries(actor.memberRole)
   ) {
@@ -137,6 +160,12 @@ export const deleteTimeEntryHandler = async function* ({
     return Result.err(policyViolation);
   }
 
+  const seen = {
+    entryId: body.id,
+    workspaceId,
+    expectedUpdatedAt: body.expectedUpdatedAt,
+  };
+
   if (existing.status === BILLING_STATUS.DRAFT) {
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
@@ -149,13 +178,17 @@ export const deleteTimeEntryHandler = async function* ({
         if (runningError) {
           return runningError;
         }
+        const versionError = await guardTimeEntryVersion(tx, seen);
+        if (versionError) {
+          return versionError;
+        }
         const rows = await tx
           .delete(timeEntries)
           .where(
             and(
               eq(timeEntries.id, body.id),
               eq(timeEntries.workspaceId, workspaceId),
-              eq(timeEntries.status, BILLING_STATUS.DRAFT),
+              lifecycleIs(timeEntries.status, BILLING_STATUS.DRAFT),
               canApproveTimeEntries(actor.memberRole)
                 ? undefined
                 : eq(timeEntries.userId, actor.userId),
@@ -164,7 +197,7 @@ export const deleteTimeEntryHandler = async function* ({
           .returning({ id: timeEntries.id });
 
         if (!rows.at(0)) {
-          return false;
+          return timeEntryChanged();
         }
 
         await recordAuditEvent(tx, {
@@ -193,14 +226,6 @@ export const deleteTimeEntryHandler = async function* ({
     if (HandlerError.is(deleted)) {
       return Result.err(deleted);
     }
-    if (!deleted) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          message: "Time entry changed; reload and try again",
-        }),
-      );
-    }
     return Result.ok({ deleted: true });
   }
 
@@ -216,6 +241,10 @@ export const deleteTimeEntryHandler = async function* ({
       if (runningError) {
         return runningError;
       }
+      const versionError = await guardTimeEntryVersion(tx, seen);
+      if (versionError) {
+        return versionError;
+      }
       const rows = await transitionBatch({
         tx,
         spec: TRANSITIONS.timeEntries,
@@ -223,7 +252,6 @@ export const deleteTimeEntryHandler = async function* ({
         options: {
           from: [existing.status],
           to: BILLING_STATUS.WRITTEN_OFF,
-          set: { updatedAt: new Date() },
           guard: eq(timeEntries.workspaceId, workspaceId),
         },
         recordTransitionAuditEvent: async (auditTx) => {
@@ -241,7 +269,7 @@ export const deleteTimeEntryHandler = async function* ({
         },
       });
       if (!rows.at(0)) {
-        return false;
+        return timeEntryChanged();
       }
       await recordBillingCapCrossings(tx, { workspaceId, recordAuditEvent });
       return true;
@@ -250,14 +278,6 @@ export const deleteTimeEntryHandler = async function* ({
 
   if (HandlerError.is(writtenOff)) {
     return Result.err(writtenOff);
-  }
-  if (!writtenOff) {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        message: "Time entry changed; reload and try again",
-      }),
-    );
   }
 
   return Result.ok({ deleted: false });

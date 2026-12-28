@@ -21,6 +21,7 @@ import {
   DECISION_READER_APP,
   DOCUMENT_UPLOAD_APP,
   FILE_COMPARISON_APP,
+  MCP_APP_DISPLAY_MODES,
   STATUTE_TIMELINE_APP,
 } from "@stll/mcp-apps/manifest";
 import {
@@ -172,12 +173,7 @@ const STATIC_RESOURCES: readonly StaticResource[] = [
     listed: false,
     requiredTools: sameRequiredTools(CITATION_GRAPH_APP.linkedTools),
     read: () => readMcpAppBundle("citation-graph"),
-    resourceMeta: () => ({
-      ui: {
-        csp: { connectDomains: [], resourceDomains: [] },
-        prefersBorder: true,
-      },
-    }),
+    resourceMeta: () => appResourceMeta({ connectDomains: [] }),
   },
   {
     uri: STATUTE_TIMELINE_APP.uri,
@@ -188,12 +184,7 @@ const STATIC_RESOURCES: readonly StaticResource[] = [
     listed: false,
     requiredTools: sameRequiredTools(STATUTE_TIMELINE_APP.linkedTools),
     read: () => readMcpAppBundle("statute-timeline"),
-    resourceMeta: () => ({
-      ui: {
-        csp: { connectDomains: [], resourceDomains: [] },
-        prefersBorder: true,
-      },
-    }),
+    resourceMeta: () => appResourceMeta({ connectDomains: [] }),
   },
   {
     uri: DECISION_READER_APP.uri,
@@ -204,12 +195,7 @@ const STATIC_RESOURCES: readonly StaticResource[] = [
     listed: false,
     requiredTools: sameRequiredTools(DECISION_READER_APP.linkedTools),
     read: () => readMcpAppBundle("decision-reader"),
-    resourceMeta: () => ({
-      ui: {
-        csp: { connectDomains: [], resourceDomains: [] },
-        prefersBorder: true,
-      },
-    }),
+    resourceMeta: () => appResourceMeta({ connectDomains: [] }),
   },
   {
     uri: CASE_LAW_RESULTS_APP.uri,
@@ -221,12 +207,7 @@ const STATIC_RESOURCES: readonly StaticResource[] = [
     listed: false,
     requiredTools: sameRequiredTools(CASE_LAW_RESULTS_APP.linkedTools),
     read: () => readMcpAppBundle("case-law-results"),
-    resourceMeta: () => ({
-      ui: {
-        csp: { connectDomains: [], resourceDomains: [] },
-        prefersBorder: true,
-      },
-    }),
+    resourceMeta: () => appResourceMeta({ connectDomains: [] }),
   },
   {
     uri: PRODUCT_IDENTITY_URI,
@@ -323,7 +304,8 @@ const STATIC_RESOURCES: readonly StaticResource[] = [
     // API bundle. Reading from the source tree at runtime would work in dev
     // but fail in the production image, which ships only the compiled server.
     read: () => readMcpAppBundle("document-upload"),
-    resourceMeta: () => uploadAppResourceMeta(),
+    resourceMeta: () =>
+      appResourceMeta({ connectDomains: uploadStorageOrigins() }),
   },
   {
     uri: FILE_COMPARISON_TRANSPORT.resourceUri,
@@ -335,7 +317,8 @@ const STATIC_RESOURCES: readonly StaticResource[] = [
     listed: false,
     requiredTools: sameRequiredTools(FILE_COMPARISON_APP.linkedTools),
     read: () => readMcpAppBundle("file-comparison"),
-    resourceMeta: () => uploadAppResourceMeta(),
+    resourceMeta: () =>
+      appResourceMeta({ connectDomains: uploadStorageOrigins() }),
   },
 ];
 
@@ -351,15 +334,15 @@ const uploadStorageOrigins = (): string[] => {
   return [endpoint.origin];
 };
 
-const uploadAppResourceMeta = (): Record<string, unknown> => {
-  const connectDomains = uploadStorageOrigins();
-  return {
-    ui: {
-      csp: { connectDomains, resourceDomains: [] },
-      prefersBorder: true,
-    },
-  };
-};
+type AppResourceMetaOptions = { connectDomains: string[] };
+
+const appResourceMeta = ({ connectDomains }: AppResourceMetaOptions) => ({
+  ui: {
+    csp: { connectDomains, resourceDomains: [] },
+    prefersBorder: true,
+    availableDisplayModes: MCP_APP_DISPLAY_MODES,
+  },
+});
 
 /**
  * The tools a resource may depend on for this caller. A live session reads

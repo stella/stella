@@ -3,9 +3,14 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import { TOOL_CALL_STEP_METADATA_KEY } from "@stll/api-contract/chat-tool-call-step";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { storedUserMessageDocument } from "@/components/chat-editor-markdown.logic";
 import type {
   ChatPart,
@@ -16,19 +21,23 @@ import {
   createUserMessageEditDraft,
 } from "@/components/chat/user-message-edit.logic";
 import { snapshotChatRequestOptions } from "@/features/chat/chat-queue.logic";
+import { findChatRequestError } from "@/features/chat/chat-request-error";
 import {
   createChatRuntime,
   resetChatRequestStateForTests,
   sendThreadChatMessage,
+  sendThreadChatMessageUntilAccepted,
 } from "@/features/chat/chat-runtime";
 import { showLocalChatMessages } from "@/features/chat/chat-runtime-registry";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import {
+  answerAskUserAgain,
   planTruncatedReplay,
+  replayFromTruncation,
   userMessageEditFailure,
 } from "@/features/chat/hooks/edit-user-message";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
-import { toAPIError } from "@/lib/errors/api";
+import { chatRefusal, toAPIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 
 const THREAD_ID = toChatThreadId("thread-edit-user-message");
@@ -219,7 +228,7 @@ describe("the edit request", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: messages,
       key: { scope: "global", threadId: THREAD_ID },
       onError: (error) => {
@@ -300,6 +309,217 @@ describe("the edit request", () => {
         .messages.filter(({ role }) => role === "user")
         .map(({ id }) => id),
     ).toEqual([FIRST, SECOND]);
+  });
+});
+
+describe("a turn that failed before its stream, once the server had stored what started it", () => {
+  const ASKING = "018f0000-0000-7000-8000-0000000000c1";
+  const ASK = "ask-side";
+
+  beforeEach(() => {
+    resetChatRequestStateForTests();
+  });
+  afterEach(() => {
+    globalThis.fetch = previousFetch;
+  });
+
+  const QUESTIONS = {
+    analysis: "The side decides the wording.",
+    questions: [{ question: "Which side?", reason: "Sets the wording." }],
+  };
+
+  const answeredQuestion = (): PersistedChatMessage => ({
+    id: ASKING,
+    metadata: { turnOutcome: { type: "completed" } },
+    parts: [
+      {
+        arguments: JSON.stringify(QUESTIONS),
+        id: ASK,
+        input: QUESTIONS,
+        name: "ask-user",
+        output: { answers: [{ answer: "The buyer", question: "Which side?" }] },
+        state: "complete",
+        type: "tool-call",
+      },
+      {
+        content: "{}",
+        state: "complete",
+        toolCallId: ASK,
+        type: "tool-result",
+      },
+      { content: "Here is the draft.", type: "text" },
+    ],
+    role: "assistant",
+  });
+
+  /** A page of `messages` that ran one more turn, and whose next request the
+   *  server stores in a turn it then refuses to run. */
+  const openPage = async (
+    messages: PersistedChatMessage[],
+    surface: Partial<
+      Pick<Parameters<typeof createChatRuntime>[0], "isCoworked">
+    > = {},
+  ) => {
+    installServer();
+    const errors: Error[] = [];
+    const seen = { errors, posts: 0, reloads: 0 };
+    const failed = Promise.withResolvers<undefined>();
+    const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
+      activeTurnId: null,
+      context: CLOUD_CHAT_SURFACE,
+      initialMessages: messages,
+      key: { scope: "global", threadId: THREAD_ID },
+      ...surface,
+      onError: (error) => {
+        errors.push(error);
+        failed.resolve(undefined);
+      },
+      onFinish: () => undefined,
+      reloadThread: () => {
+        seen.reloads += 1;
+      },
+    });
+    await sendThreadChatMessage(runtime, {
+      content: "One more question",
+      id: toSafeId<"chatMessage">(FOURTH),
+    });
+    globalThis.fetch = Object.assign(
+      async () => {
+        seen.posts += 1;
+        return await Promise.resolve(
+          Response.json(
+            { message: "Too many requests" },
+            {
+              headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID },
+              status: 429,
+            },
+          ),
+        );
+      },
+      { preconnect: previousFetch.preconnect },
+    );
+    return { failed: failed.promise, runtime, seen };
+  };
+
+  /** The page says why, asks for the thread as stored, and sends no more. */
+  const expectTurnFailed = async ({
+    failed,
+    runtime,
+    seen,
+  }: Awaited<ReturnType<typeof openPage>>) => {
+    await failed;
+    runtime.leave();
+    expect(seen.errors.map((error) => chatRefusal(error)?.status)).toEqual([
+      429,
+    ]);
+    expect(chatRefusal(runtime.getSnapshot().error)?.status).toBe(429);
+    expect(seen.reloads).toBeGreaterThan(0);
+    expect(seen.posts).toBe(1);
+  };
+
+  const shownIds = ({ runtime }: Awaited<ReturnType<typeof openPage>>) =>
+    runtime.getSnapshot().messages.map(({ id }) => id);
+
+  test("an edit was accepted, and stays in the thread", async () => {
+    const page = await openPage(threeTurns());
+    const acceptance = await replayFromTruncation({
+      chat: page.runtime,
+      replay: async (options) =>
+        await sendThreadChatMessageUntilAccepted(
+          page.runtime,
+          buildEditedUserMessage({
+            edit: { attachments: [], html: "<p>Review the signed NDA</p>" },
+            messageId: SECOND,
+          }),
+          options,
+        ),
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+      sendMode: undefined,
+      target: { messageId: SECOND, type: "user-message" },
+    });
+    await expectTurnFailed(page);
+    expect(acceptance).toEqual({ status: "accepted" });
+    expect(shownIds(page)).toEqual([FIRST, `answer-${FIRST}`, SECOND]);
+  });
+
+  test("an answer given again went out, and stays on its card", async () => {
+    const page = await openPage([userMessage(FIRST), answeredQuestion()]);
+    const output = {
+      answers: [{ answer: "The seller", question: "Which side?" }],
+    };
+    const answered = await answerAskUserAgain({
+      chat: page.runtime,
+      output,
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+      sendMode: undefined,
+      toolCallId: ASK,
+    });
+    await expectTurnFailed(page);
+    expect(answered).toEqual({ delivery: "sent", error: undefined });
+    expect(page.runtime.getSnapshot().messages.at(-1)?.parts).toContainEqual(
+      expect.objectContaining({ id: ASK, output, state: "complete" }),
+    );
+  });
+
+  const COMPUTER: ChatRunTarget = {
+    kind: "local",
+    harness: "codex",
+    model: "gpt-5-codex",
+    approvals: "ask",
+    reasoningEffort: null,
+  };
+  test.each([
+    {
+      coworked: false,
+      kind: "computer_cannot_take",
+      chat: "the member's own chat",
+    },
+    {
+      coworked: true,
+      kind: "shared_chat_on_computer",
+      chat: "a co-worked chat",
+    },
+  ] as const)(
+    "an answer given again bound for a computer is held before the page rewinds: $chat",
+    async ({ coworked, kind }) => {
+      const page = await openPage([userMessage(FIRST), answeredQuestion()], {
+        isCoworked: () => coworked,
+      });
+      const { messages } = page.runtime.getSnapshot();
+      const { posts, reloads } = page.seen;
+      const answered = await answerAskUserAgain({
+        chat: page.runtime,
+        output: {
+          answers: [{ answer: "The seller", question: "Which side?" }],
+        },
+        runTarget: COMPUTER,
+        sendMode: undefined,
+        toolCallId: ASK,
+      });
+      expect(answered.delivery).toBe("not_sent");
+      expect(findChatRequestError(answered.error)?.kind).toBe(kind);
+      expect(page.runtime.getSnapshot().messages).toBe(messages);
+      expect({ posts: page.seen.posts, reloads: page.seen.reloads }).toEqual({
+        posts,
+        reloads,
+      });
+    },
+  );
+
+  test("a regeneration leaves the answer it replaced", async () => {
+    const page = await openPage(threeTurns());
+    await page.runtime.reload();
+    await expectTurnFailed(page);
+    expect(shownIds(page)).toEqual([
+      FIRST,
+      `answer-${FIRST}`,
+      SECOND,
+      `answer-${SECOND}`,
+      THIRD,
+      `answer-${THIRD}`,
+      FOURTH,
+    ]);
   });
 });
 

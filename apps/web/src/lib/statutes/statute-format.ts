@@ -1,5 +1,7 @@
+import { panic } from "better-result";
 import type { createFormatter } from "use-intl/core";
 
+import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { DAY_IN_MS } from "@stll/time";
 
 import { parseDeterministicDate } from "@/lib/deterministic-date";
@@ -7,6 +9,14 @@ import { parseDeterministicDate } from "@/lib/deterministic-date";
 type IntlFormatter = ReturnType<typeof createFormatter>;
 
 export const EM_DASH = "—";
+
+/** Missing on ordinary versions and on responses from earlier servers. */
+export const normalizeClaimCutoff = <
+  T extends { claimCutoff?: string | undefined },
+>({
+  claimCutoff,
+  ...version
+}: T) => ({ ...version, claimCutoff: claimCutoff ?? null });
 
 /** Date-only validity boundary, rendered in the reader's locale. */
 export const formatValidityDate = (
@@ -24,11 +34,15 @@ export const formatValidityDate = (
     : format.dateTime(date, { dateStyle: "medium", timeZone: "UTC" });
 };
 
-type FormatValidityRangeOptions = {
+type FormatWindowOptions = {
   format: IntlFormatter;
-  openEnded: string;
+  endLabels: {
+    open: string;
+    "not-stated": string;
+    "stated-until": (date: string, from: string | null) => string;
+  };
   validFrom: string | null;
-  validTo: string | null;
+  end: LegislationWindowEnd;
 };
 
 /**
@@ -38,10 +52,7 @@ type FormatValidityRangeOptions = {
  * a consolidation. The instant is UTC midnight, and UTC has no DST, so a
  * 24-hour step lands on the previous calendar day.
  */
-const lastDayInForce = (validTo: string | null): Date | null => {
-  if (validTo === null) {
-    return null;
-  }
+const lastDayInForce = (validTo: string): Date | null => {
   const end = parseDeterministicDate(validTo);
   return end === null ? null : new Date(end.getTime() - DAY_IN_MS);
 };
@@ -52,23 +63,30 @@ const lastDayInForce = (validTo: string | null): Date | null => {
  * last day in force: a stated window is shown as stated, even one that closes
  * on the day it opens.
  */
-export const formatStatedWindow = ({
-  format,
-  openEnded,
-  validFrom,
-  validTo,
-}: FormatValidityRangeOptions): string =>
-  `${formatValidityDate(validFrom, format) ?? EM_DASH} – ${
-    formatValidityDate(validTo, format) ?? openEnded
-  }`;
+export const formatStatedWindow = (window: FormatWindowOptions): string =>
+  formatWindow(window, (day) => day);
 
 /** Compact temporal-version label for chrome and version pickers. */
-export const formatValidityRange = ({
-  format,
-  openEnded,
-  validFrom,
-  validTo,
-}: FormatValidityRangeOptions): string =>
-  `${formatValidityDate(validFrom, format) ?? EM_DASH} – ${
-    formatValidityDate(lastDayInForce(validTo), format) ?? openEnded
-  }`;
+export const formatValidityRange = (window: FormatWindowOptions): string =>
+  formatWindow(window, lastDayInForce);
+
+const formatWindow = (
+  { format, endLabels, validFrom, end }: FormatWindowOptions,
+  closingDate: (on: string) => Date | string | null,
+): string => {
+  const from = formatValidityDate(validFrom, format) ?? EM_DASH;
+  switch (end.type) {
+    case "ended":
+      return `${from} – ${formatValidityDate(closingDate(end.on), format) ?? EM_DASH}`;
+    case "stated-until": {
+      const date = formatValidityDate(end.on, format) ?? EM_DASH;
+      return endLabels[end.type](date, validFrom === null ? null : from);
+    }
+    case "open":
+    case "not-stated":
+      return `${from} – ${endLabels[end.type]}`;
+    default:
+      end satisfies never;
+      return panic("Unhandled statute window end");
+  }
+};

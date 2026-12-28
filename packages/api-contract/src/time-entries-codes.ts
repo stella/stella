@@ -8,6 +8,7 @@ export const TIME_APPROVAL_REFUSALS = [
   "unpriced",
   "time_period_locked",
   "invalid_entry",
+  "version_conflict",
 ] as const;
 
 export type TimeApprovalRefusal = (typeof TIME_APPROVAL_REFUSALS)[number];
@@ -24,6 +25,7 @@ export const TIME_RETURN_REFUSALS = [
   "running_timer",
   "time_period_locked",
   "invalid_entry",
+  "version_conflict",
 ] as const satisfies readonly TimeApprovalRefusal[];
 
 export type TimeReturnRefusal = (typeof TIME_RETURN_REFUSALS)[number];

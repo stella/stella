@@ -164,6 +164,8 @@ export const classifyCitation = async ({
   if (ruleMatch) {
     if (!options?.dryRun) {
       // Fire-and-forget: increment match count
+      // loss-ok: the count only shows how busy a rule is; no classification
+      // reads it
       detached(
         async () =>
           incrementMatchCount({
@@ -228,6 +230,8 @@ export const classifyCitation = async ({
     context.includes(keyPhrase) &&
     keyPhrase.trim().length >= MIN_PROMOTION_PHRASE_LENGTH
   ) {
+    // loss-ok: the phrase is only a candidate for a rule; the next citation
+    // with the same words proposes it again
     detached(
       async () =>
         trackSurfaceForm({

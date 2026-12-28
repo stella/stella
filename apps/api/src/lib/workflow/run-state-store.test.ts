@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  coveredPropertyIds,
   createWorkflowRunStateStore,
   parseTransitionalWorkflowFinalizationManifest,
   parseWorkflowFinalizationManifest,
@@ -14,6 +15,8 @@ const propertyId = toSafeId<"property">("019c3f44-a5a2-7000-8000-000000000002");
 const workspaceId = toSafeId<"workspace">(
   "019c3f44-a5a2-7000-8000-000000000003",
 );
+const versionId = "019c3f44-a5a2-7000-8000-000000000004";
+const otherRequestId = "019c3f44-a5a2-7000-8000-000000000005";
 
 const validManifest = {
   version: 1,
@@ -49,6 +52,23 @@ describe("workflow finalization manifest", () => {
         raw: "{",
       }),
     ).toEqual({ status: "corrupt", reason: "invalid-json" });
+  });
+
+  test("keeps the plan whole and names the columns not covered", () => {
+    const added = toSafeId<"property">("019c3f44-a5a2-7000-8000-000000000006");
+    const manifest = {
+      ...validManifest,
+      propertyIds: [propertyId, added],
+      uncoveredPropertyIds: [added],
+    };
+    const state = parseWorkflowFinalizationManifest({
+      expectedRequestId: requestId,
+      raw: JSON.stringify(manifest),
+    });
+
+    expect(state).toEqual({ status: "available", manifest });
+    expect(coveredPropertyIds(manifest)).toEqual([propertyId]);
+    expect(coveredPropertyIds(validManifest)).toEqual([propertyId]);
   });
 
   test("rejects every incomplete or ambiguous manifest shape", () => {
@@ -225,6 +245,7 @@ describe("workflow finalization state reads", () => {
         args: [
           `workflow-run:{${workspaceId}}:completed-entities`,
           `workflow-run:{${workspaceId}}:completed`,
+          `workflow-run:{${workspaceId}}:read-versions`,
         ],
       },
       {
@@ -253,6 +274,24 @@ describe("workflow finalization state reads", () => {
         ],
       },
     ]);
+  });
+
+  test("answers the documents a run read to that run only", async () => {
+    let holder = requestId;
+    const store = createWorkflowRunStateStore({
+      send: async (...[command]) => {
+        if (command === "GET") {
+          return holder;
+        }
+        return command === "SMEMBERS" ? [versionId] : null;
+      },
+    });
+    const read = async () =>
+      await store.readReadVersionIds({ requestId, workspaceId });
+
+    expect(await read()).toEqual([toSafeId<"entityVersion">(versionId)]);
+    holder = otherRequestId;
+    expect(await read()).toBeNull();
   });
 
   test("keeps Redis unavailability distinct from stored corruption", async () => {

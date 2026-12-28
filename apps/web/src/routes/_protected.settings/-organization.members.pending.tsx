@@ -65,7 +65,7 @@ const MEMBER_COLUMNS = [
     id: "aiClients",
     label: "organization.members.aiClients",
     labelWidth: "w-20",
-    className: "hidden sm:table-cell",
+    className: "hidden md:table-cell",
   },
   {
     id: "joined",
@@ -89,7 +89,7 @@ export const MemberRowCells = ({
   <>
     {MEMBER_COLUMNS.map((column) => (
       <TableCellFace
-        align={column.id === "actions" ? "end" : undefined}
+        align={column.id === "actions" ? "end" : "start"}
         className={cn("className" in column && column.className)}
         key={column.id}
         numeric={column.id === "joined"}
@@ -196,35 +196,19 @@ export const MembersShell = ({
   invitations: ReactNode;
 }) => (
   <>
-    <SettingsPageHeader
-      description={
-        <PendingText
-          id="settings.organization.membersDescription"
-          barClassName="w-64 max-w-full"
-        />
-      }
-      title={<PendingText id="common.members" barClassName="w-20" />}
-    />
-    <section className="flex flex-col gap-2">
-      <h2 className="text-muted-foreground px-1 text-xs font-medium tracking-wide uppercase">
-        <PendingText
-          id="settings.organization.activeMembers"
-          barClassName="w-24"
-        />
-      </h2>
-      <SettingsSection>
-        <SettingsPanel inset="flush">
-          {toolbar}
-          <Table aria-busy={renderSortableHead === undefined || undefined}>
-            <MembersTableHeader
-              billingHeaderHelp={billingHeaderHelp}
-              renderSortableHead={renderSortableHead}
-            />
-            <TableBody aria-busy={busy}>{children}</TableBody>
-          </Table>
-        </SettingsPanel>
-      </SettingsSection>
-    </section>
+    <SettingsPageHeader layout="table" page="/settings/organization/members" />
+    <SettingsSection>
+      <SettingsPanel inset="flush">
+        {toolbar}
+        <Table aria-busy={renderSortableHead === undefined || undefined}>
+          <MembersTableHeader
+            billingHeaderHelp={billingHeaderHelp}
+            renderSortableHead={renderSortableHead}
+          />
+          <TableBody aria-busy={busy}>{children}</TableBody>
+        </Table>
+      </SettingsPanel>
+    </SettingsSection>
     {groups}
     {aiClientPolicy}
     {invitations}
@@ -245,7 +229,7 @@ const MEMBER_PLACEHOLDERS = {
       </div>
     </div>
   ),
-  role: <Skeleton className="h-8 w-36" />,
+  role: <Skeleton className="h-8 w-36 max-sm:w-28" />,
   billing: <Skeleton className="h-4.5 w-7.5 rounded-full" />,
   // Empty until an organization lets only allowed members connect them.
   aiClients: null,

@@ -154,6 +154,10 @@ export const brandPersistedSharepointSyncConflictId = (
 ): SafeId<"sharepointSyncConflict"> =>
   toSafeId<"sharepointSyncConflict">(conflictId);
 
+export const brandPersistedSharepointWriteRunId = (
+  runId: string,
+): SafeId<"sharepointWriteRun"> => toSafeId<"sharepointWriteRun">(runId);
+
 export const brandPersistedBilingualTranslationRunId = (
   runId: string,
 ): SafeId<"bilingualTranslationRun"> =>
@@ -173,10 +177,15 @@ export const brandValidatedLibraryWorkCursorId = (
   workId: string,
 ): SafeId<"libraryWork"> => toSafeId<"libraryWork">(workId);
 
-/** An edition id the import matcher read from the edition's own row. */
+/** An edition id read from the edition's own row, or checked to be a UUID. */
 export const brandPersistedLibraryEditionId = (
   editionId: string,
 ): SafeId<"libraryEdition"> => toSafeId<"libraryEdition">(editionId);
+
+/** A section id a tool was called with, checked to be a UUID. */
+export const brandPersistedLibrarySectionId = (
+  sectionId: string,
+): SafeId<"librarySection"> => toSafeId<"librarySection">(sectionId);
 
 export const brandPersistedDocumentReviewRunId = (
   runId: string,
@@ -234,10 +243,6 @@ export const brandPersistedPlaybookDefinitionId = (
 ): SafeId<"playbookDefinition"> =>
   toSafeId<"playbookDefinition">(playbookDefinitionId);
 
-export const brandPersistedFlowDefinitionId = (
-  flowDefinitionId: string,
-): SafeId<"flowDefinition"> => toSafeId<"flowDefinition">(flowDefinitionId);
-
 export const brandPersistedFlowRunId = (flowRunId: string): SafeId<"flowRun"> =>
   toSafeId<"flowRun">(flowRunId);
 
@@ -266,6 +271,10 @@ export const brandPersistedChatThreadCompactionId = (
   chatThreadCompactionId: string,
 ): SafeId<"chatThreadCompaction"> =>
   toSafeId<"chatThreadCompaction">(chatThreadCompactionId);
+
+export const brandPersistedChatSubagentRunId = (
+  value: string,
+): SafeId<"chatSubagentRun"> => toSafeId<"chatSubagentRun">(value);
 
 export const brandPersistedChatMessageId = (
   chatMessageId: string,
@@ -309,6 +318,11 @@ export const brandPersistedLegislationDocumentId = (
   legislationDocumentId: string,
 ): SafeId<"legislationDocument"> =>
   toSafeId<"legislationDocument">(legislationDocumentId);
+
+export const brandPersistedLegislationMatterLinkId = (
+  legislationMatterLinkId: string,
+): SafeId<"legislationMatterLink"> =>
+  toSafeId<"legislationMatterLink">(legislationMatterLinkId);
 
 /** A legislation source id an operator typed, or null when it is no UUID. */
 export const brandValidatedLegislationSourceId = (

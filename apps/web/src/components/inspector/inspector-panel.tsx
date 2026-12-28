@@ -16,6 +16,7 @@ import { ExternalReferencePanel } from "@/components/inspector/external-referenc
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { FileTabPanel } from "@/components/inspector/file-tab-panel";
 import { useInspectorGroups } from "@/components/inspector/inspector-group-controls";
+import { fileFieldSyncKey } from "@/components/inspector/inspector-panel.logic";
 import { InspectorRail } from "@/components/inspector/inspector-rail";
 import {
   InspectorTabHeader,
@@ -28,19 +29,18 @@ import {
   isGenericInspectorTab,
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
-import type {
-  FileTab,
-  GenericTab,
-} from "@/components/inspector/inspector-tabs-store";
+import type { FileTab } from "@/components/inspector/inspector-tabs-store";
+import { useMarkdownDraftTabIds } from "@/components/inspector/markdown-drafts";
 import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { usePdfRecencyStore } from "@/components/inspector/pdf-recency-store";
+import { RegisteredInspectorView } from "@/components/inspector/registered-inspector-view";
 import { SkillResourcePanel } from "@/components/inspector/skill-resource-panel";
 import { useDocxTabEditSession } from "@/components/inspector/use-docx-tab-edit-session";
 import { useFileFullViewNavigation } from "@/components/inspector/use-file-full-view-navigation";
 import { useFileTabRename } from "@/components/inspector/use-file-tab-rename";
 import { usePdfTabZoom } from "@/components/inspector/use-pdf-tab-zoom";
+import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { useTabContextMenu } from "@/components/inspector/use-tab-context-menu";
-import { getInspectorView } from "@/components/inspector/view-registry";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { MatterMetadataPanel } from "@/components/workspaces/matter-metadata-sheet";
 import { TaskDetailPanel } from "@/components/workspaces/tasks/task-detail-panel";
@@ -110,6 +110,8 @@ export const InspectorPanel = ({
       activeId: s.activeId,
     })),
   );
+  // Unsaved Markdown text stays on the version it was typed into.
+  const markdownDraftTabIds = useMarkdownDraftTabIds();
   const closeTab = useInspectorTabsStore((s) => s.closeTab);
   const closeAll = useInspectorTabsStore((s) => s.closeAll);
   const minimized = useInspectorTabsStore((s) => s.minimized);
@@ -174,6 +176,11 @@ export const InspectorPanel = ({
           },
         }
       : null;
+  // The page and the sidebar already name the matter in the URL, so the
+  // header names one only when the document belongs to another.
+  const routeWorkspaceId = useRouteWorkspaceId();
+  const foreignMatterOrigin =
+    workspaceId === routeWorkspaceId ? null : matterOrigin;
 
   const currentView = useCurrentWorkspaceView();
 
@@ -250,10 +257,10 @@ export const InspectorPanel = ({
   // -- Inline rename --
   const {
     docxActionsRef,
-    docxScrollTopByTab,
+    docxPositionByTab,
     editingDocxTabId,
     setDocxCompatibilityByTab,
-    setDocxScrollTopByTab,
+    setDocxPositionByTab,
     setEditingDocxTabId,
   } = useDocxTabEditSession({ tabs });
   const {
@@ -302,12 +309,6 @@ export const InspectorPanel = ({
           });
         }
       }
-      // The edit session lives in the document route now. Drop the
-      // sidepeek-local "this tab is being edited" flag so when the
-      // inspector returns to sidepeek (matter overview, etc.) it
-      // doesn't keep the facet row hidden by my "no facets while
-      // editing" rule.
-      setEditingDocxTabId(null);
     }
     try {
       const openAnonymizeSidebar =
@@ -320,6 +321,16 @@ export const InspectorPanel = ({
       });
       documentOpenTiming.requested(openingTab.id, "full-view");
       await openFullView(openingTab, { carryEditing });
+      if (carryEditing) {
+        // The edit session lives in the document route now. Drop the
+        // sidepeek-local "this tab is being edited" flag so when the
+        // inspector returns to sidepeek (matter overview, etc.) it
+        // doesn't keep the facet row hidden by the "no facets while
+        // editing" rule. A refused navigation leaves the edit here.
+        setEditingDocxTabId((current) =>
+          current === openingTab.id ? null : current,
+        );
+      }
       // Switch the surviving tab into "metadata-only" persona only
       // after full-view navigation succeeds; otherwise side peek stays
       // visually intact on rejected or aborted transitions.
@@ -437,20 +448,22 @@ export const InspectorPanel = ({
             <InspectorTabHeader
               label={t("workspaces.matterInfo")}
               matter={
-                <MatterOriginLink
-                  color={activeTab.color ?? null}
-                  id={activeTab.workspaceId}
-                  name={activeTab.label}
-                  onClick={() => {
-                    detached(
-                      navigate({
-                        to: "/workspaces/$workspaceId",
-                        params: { workspaceId: activeTab.workspaceId },
-                      }),
-                      "inspector-panel.navigate",
-                    );
-                  }}
-                />
+                activeTab.workspaceId === routeWorkspaceId ? undefined : (
+                  <MatterOriginLink
+                    color={activeTab.color ?? null}
+                    id={activeTab.workspaceId}
+                    name={activeTab.label}
+                    onClick={() => {
+                      detached(
+                        navigate({
+                          to: "/workspaces/$workspaceId",
+                          params: { workspaceId: activeTab.workspaceId },
+                        }),
+                        "inspector-panel.navigate",
+                      );
+                    }}
+                  />
+                )
               }
               onClose={() => handleCloseTab(activeTab.id)}
             />
@@ -464,7 +477,7 @@ export const InspectorPanel = ({
         )}
 
         {!minimized && activeTab && isGenericInspectorTab(activeTab) && (
-          <GenericInspectorView
+          <RegisteredInspectorView
             onClose={() => handleCloseTab(activeTab.id)}
             onMoveToMain={() =>
               useInspectorTabsStore
@@ -475,13 +488,15 @@ export const InspectorPanel = ({
           />
         )}
 
-        {pdfTabs.map((tab) => (
+        {pdfTabs.map((tab, index) => (
           <CurrentFileFieldSync
             isFieldIdPinned={
-              editingDocxTabId === tab.id || routeOwnedEditingFieldId === tab.id
+              editingDocxTabId === tab.id ||
+              routeOwnedEditingFieldId === tab.id ||
+              markdownDraftTabIds.includes(tab.id)
             }
             isActive={!minimized && tab.id === activeId}
-            key={`${tab.workspaceId}:${tab.entityId}:${tab.propertyId ?? tab.id}`}
+            key={fileFieldSyncKey(tab, pdfTabs.slice(0, index))}
             tab={tab}
           />
         ))}
@@ -493,7 +508,7 @@ export const InspectorPanel = ({
             closeAll={closeAll}
             commitRename={commitRename}
             docxActionsRef={docxActionsRef}
-            docxScrollTopByTab={docxScrollTopByTab}
+            docxPositionByTab={docxPositionByTab}
             editingDocxTabId={editingDocxTabId}
             editingTabId={editingTabId}
             editValue={editValue}
@@ -504,7 +519,7 @@ export const InspectorPanel = ({
             handleWheelZoom={handleWheelZoom}
             handleZoom={handleZoom}
             key={tab.renderId ?? tab.id}
-            matterOrigin={matterOrigin}
+            matterOrigin={foreignMatterOrigin}
             minimized={minimized}
             mountedPdfIds={mountedPdfIds}
             documentReviewPaneFieldId={documentReviewPaneFieldId}
@@ -515,7 +530,7 @@ export const InspectorPanel = ({
             ribbonLabelContextMenuOpenAt={ribbonContextMenu.openFromSurface}
             scaleOffsets={scaleOffsets}
             setDocxCompatibilityByTab={setDocxCompatibilityByTab}
-            setDocxScrollTopByTab={setDocxScrollTopByTab}
+            setDocxPositionByTab={setDocxPositionByTab}
             setEditingDocxTabId={setEditingDocxTabId}
             setEditingTabId={setEditingTabId}
             setEditValue={setEditValue}
@@ -528,51 +543,5 @@ export const InspectorPanel = ({
         <InspectorTabSwitcherMenu groups={inspectorGroups} />
       </div>
     </RenderStormRegion>
-  );
-};
-
-type GenericInspectorViewProps = {
-  tab: GenericTab;
-  onClose: () => void;
-  onMoveToMain: () => void;
-};
-
-/**
- * Render slot for a registry-backed view kind. Looks up the
- * registration for the tab's `type` and delegates rendering to it.
- * Falls back to `null` when no registration is found — that case
- * only fires while a route's lazy chunk (carrying the
- * `registerInspectorView` call) is still loading, or for stale tabs
- * synced in from a peer browser tab where the registering route
- * hasn't been visited yet.
- */
-const GenericInspectorView = ({
-  tab,
-  onClose,
-  onMoveToMain,
-}: GenericInspectorViewProps) => {
-  const registration = getInspectorView(tab.viewType);
-  if (registration === undefined) {
-    return null;
-  }
-  // Mount as a React component, not a plain function call, so the
-  // registered view owns its own React lifecycle — its hooks
-  // (`useSuspenseQuery`, `useState`, …) subscribe to their own
-  // re-render queue instead of being tied to this dispatcher's
-  // closure. Without this, query invalidations in mutations
-  // (install/remove) don't surface in the view body and stale
-  // state lingers until a parent re-render kicks it.
-  const Renderer = registration.render;
-  return (
-    <Renderer
-      onClose={onClose}
-      onMoveToMain={onMoveToMain}
-      tab={{
-        id: tab.id,
-        label: tab.label,
-        payload: tab.payload,
-        ownerRouteId: tab.ownerRouteId,
-      }}
-    />
   );
 };

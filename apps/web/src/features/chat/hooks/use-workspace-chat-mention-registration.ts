@@ -3,6 +3,7 @@ import { useCallback, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
 
 import {
@@ -25,6 +26,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { entitiesOptions } from "@/lib/workspaces/queries/entities";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { selectAvailableWorkspaceViews } from "@/lib/workspaces/queries/views.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const getWorkspaceMentionExtensionId = (workspaceId: string) =>
   `workspace-chat:entity-mentions:${workspaceId}`;
@@ -87,14 +89,24 @@ export const useWorkspaceChatMentionRegistration = (
     },
     [filters, sorts, workspaceId],
   );
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- as a plain local function the mutation/query census reads each call as a new unclassified reader; this search moves to resource query options separately
+  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- as a plain local function the mutation/query census reads each call as a new unclassified reader
   const searchEntities = useCallback(
     async (query: string) => {
       const options = createSearchOptions(query);
       if (pendingSearchRef.current) {
         pendingSearchRef.current.queryKey = options.queryKey;
       }
-      const data = await queryClient.query(options);
+      const data = await queryClient.query(
+        resourceQueryOptions(options, {
+          resources: [
+            RESOURCE_TYPE.ENTITY,
+            RESOURCE_TYPE.ENTITY_VERSION,
+            RESOURCE_TYPE.FIELD,
+            RESOURCE_TYPE.FLOW_RUN,
+          ],
+          scope: { type: "workspace", workspaceId },
+        }),
+      );
 
       return toEntityMentionOptions({ data, workspaceId });
     },
@@ -137,9 +149,11 @@ export const useWorkspaceChatMentionRegistration = (
       }
 
       const options = createSearchOptions(query);
-      const cachedData = queryClient.getQueryData(options.queryKey);
-      if (cachedData) {
-        return toEntityMentionOptions({ data: cachedData, workspaceId });
+      // A search no one watches is only marked when a file changes; asking
+      // again then reads the files as they are now.
+      const cached = queryClient.getQueryState(options.queryKey);
+      if (cached?.data !== undefined && !cached.isInvalidated) {
+        return toEntityMentionOptions({ data: cached.data, workspaceId });
       }
 
       return await new Promise<ChatMentionOption[]>((resolve, reject) => {

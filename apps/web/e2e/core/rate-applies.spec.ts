@@ -95,9 +95,7 @@ test(
       await editor.goto("/settings/organization/billing", {
         waitUntil: "commit",
       });
-      await editor
-        .getByRole("button", { name: "Manage rate cards", exact: true })
-        .click(ready);
+      await editor.getByRole("button", { name: /^Rate cards/u }).click(ready);
       await editor
         .getByRole("dialog", { name: "Rate cards", exact: true })
         .getByRole("button", { name: new RegExp(`^${CARD}`, "u") })
@@ -181,7 +179,9 @@ test(
         .first()
         .click(ready);
       const form = page.getByRole("dialog", { name: "Log time" });
-      await form.getByRole("spinbutton", { name: "Hours" }).fill("1");
+      await form
+        .getByRole("textbox", { name: "Duration", exact: true })
+        .fill("1h");
       await form
         .getByRole("textbox", { name: "Description", exact: true })
         .fill(NARRATIVE);

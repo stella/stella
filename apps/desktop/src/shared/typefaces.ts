@@ -13,11 +13,12 @@ import type { DesktopTelemetryWindow } from "../telemetry/desktop-telemetry";
 const TYPEFACE_WAIT_MS = 1000;
 
 /** Waits until the web view has said that the page is loaded, which is when the
- *  native side shows a window. WebKit counts a typeface asked for before then
- *  as part of the page, and asks for one by itself, even for an empty page: a
- *  file that is never answered would keep the window hidden or, where it is
- *  already open, blank. So the page hears of the typefaces only after this. */
-const pageLoaded = async () => {
+ *  native side shows a window. WebKit counts whatever is asked for before then
+ *  as part of the page: code, or a typeface, which it asks for by itself, even
+ *  for an empty page. A file that is never answered would keep the window
+ *  hidden or, where it is already open, blank. So the page asks for these only
+ *  after this. */
+export const pageLoaded = async () => {
   if (document.readyState !== "complete") {
     await new Promise<void>((resolve) => {
       window.addEventListener(

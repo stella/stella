@@ -28,7 +28,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { FlowStep } from "@/api/lib/flows/flow-types";
 import type { MemberRole } from "@/api/lib/member-roles";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  authorizedMemberRole,
+  sessionMemberRole,
+} from "@/api/lib/permission-authorization";
 import { WORK_OBLIGATION_TRANSITIONS } from "@/api/lib/work-obligations/transitions";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -114,9 +117,8 @@ const AI_STEP: FlowStep = {
 };
 
 /**
- * A run paused at its first gate, with the task that gate raised for userA1:
- * the shape `pauseAtReviewGate` leaves behind, seeded directly so the test
- * needs no worker.
+ * A stored flow run that waits at its review step, with the task the step
+ * raised for userA1. Nothing continues such a run; its task is ordinary work.
  */
 const seedFlowReviewWork = async () => {
   const entityId = createSafeId<"entity">();
@@ -363,21 +365,25 @@ describe("work obligation assignment updates", () => {
       (await testDb.query.workObligations.findFirst({
         where: { entityId: { eq: entityId } },
       })) ?? panic("Updated obligation must exist");
-    expect(after).toMatchObject({
-      status: WORK_OBLIGATION_STATUS.ACTIVE,
-      ownerUserId: ids.userA1,
-      acknowledgedAt: before.acknowledgedAt,
-      acknowledgedByUserId: before.acknowledgedByUserId,
-      workingTargetDate: "2026-05-01",
-    });
+    expect(after).toEqual(
+      expect.objectContaining({
+        status: WORK_OBLIGATION_STATUS.ACTIVE,
+        ownerUserId: ids.userA1,
+        acknowledgedAt: before.acknowledgedAt,
+        acknowledgedByUserId: before.acknowledgedByUserId,
+        workingTargetDate: "2026-05-01",
+      }),
+    );
     const task = await testDb.query.entities.findFirst({
       where: { id: { eq: entityId } },
     });
-    expect(task).toMatchObject({
-      status: "open",
-      dueDate: "2026-05-01",
-      updatedAt: after.updatedAt,
-    });
+    expect(task).toEqual(
+      expect.objectContaining({
+        status: "open",
+        dueDate: "2026-05-01",
+        updatedAt: after.updatedAt,
+      }),
+    );
     const history = await testDb.query.workObligationEvents.findMany({
       where: { obligationEntityId: { eq: entityId } },
     });
@@ -389,6 +395,107 @@ describe("work obligation assignment updates", () => {
       resourceId: entityId,
       changes: { workingTargetDate: { old: null, new: "2026-05-01" } },
     });
+  });
+
+  test("a task from before governed work gets its obligation with its first change", async () => {
+    const entityId = createSafeId<"entity">();
+    taskIds.push(entityId);
+    await testDb.insert(entities).values({
+      id: entityId,
+      workspaceId: ids.wsA1,
+      kind: "task",
+      name: "Older task",
+      status: "open",
+      createdBy: ids.userA1,
+    });
+    expect(
+      await updateWorkObligation.handler(
+        asTestRaw<UpdateContext>({
+          ...contextBase(ids.userA1),
+          body: { workingTargetDate: "2026-08-21" },
+          params: { workspaceId: ids.wsA1, entityId },
+          route:
+            "/v1/work-obligations/:workspaceId/:entityId" satisfies ApiRoutePath,
+        }),
+      ),
+    ).toEqual({ success: true });
+    expect(
+      await testDb.query.workObligations.findFirst({
+        where: { entityId: { eq: entityId } },
+        columns: { status: true, ownerUserId: true, workingTargetDate: true },
+      }),
+    ).toEqual({
+      status: WORK_OBLIGATION_STATUS.UNASSIGNED,
+      ownerUserId: null,
+      workingTargetDate: "2026-08-21",
+    });
+  });
+
+  test.each([
+    {
+      name: "a member",
+      authority: sessionMemberRole("member"),
+      may: "not take over",
+    },
+    {
+      name: "an admin credential without matter management",
+      authority: authorizedMemberRole({
+        role: "admin",
+        credential: { type: "attenuated", permissions: { entity: ["update"] } },
+      }),
+      may: "not take over",
+    },
+    {
+      name: "an admin credential with matter management",
+      authority: authorizedMemberRole({
+        role: "admin",
+        credential: {
+          type: "attenuated",
+          permissions: { entity: ["update"], workspace: ["update"] },
+        },
+      }),
+      may: "take over",
+    },
+    {
+      name: "an admin",
+      authority: sessionMemberRole("admin"),
+      may: "take over",
+    },
+  ])("$name may $may a colleague's work", async ({ authority, may }) => {
+    const entityId = await seedOpenWork(WORK_OBLIGATION_STATUS.ACTIVE);
+    await testDb
+      .update(workObligations)
+      .set({ ownerUserId: ids.userA2, acknowledgedByUserId: ids.userA2 })
+      .where(eq(workObligations.entityId, entityId));
+
+    const answer = await updateWorkObligation.handler(
+      asTestRaw<UpdateContext>({
+        ...contextBase(ids.userA1),
+        memberRole: authority,
+        body: { ownerUserId: ids.userA1, reason: "Taking this over" },
+        params: { workspaceId: ids.wsA1, entityId },
+        route:
+          "/v1/work-obligations/:workspaceId/:entityId" satisfies ApiRoutePath,
+      }),
+    );
+    const owner = await testDb.query.workObligations.findFirst({
+      where: { entityId: { eq: entityId } },
+      columns: { ownerUserId: true },
+    });
+
+    if (may === "take over") {
+      expect(answer).toEqual({ success: true });
+      expect(owner).toEqual({ ownerUserId: ids.userA1 });
+      return;
+    }
+    expect(answer).toEqual({
+      code: 403,
+      response: {
+        message:
+          "Only an admin or owner can reassign work already owned by someone else",
+      },
+    });
+    expect(owner).toEqual({ ownerUserId: ids.userA2 });
   });
 });
 
@@ -502,7 +609,7 @@ describe("work obligation transitions", () => {
     },
   );
 
-  test("cancelling the task a review gate raised rejects the gate", async () => {
+  test("the task a stored review step raised cancels and reopens as any other", async () => {
     const { entityId, runId } = await seedFlowReviewWork();
 
     expect(
@@ -527,28 +634,20 @@ describe("work obligation transitions", () => {
       where: { id: { eq: entityId } },
       columns: { status: true },
     });
-    expect(run?.status).toBe("cancelled");
-    expect(step?.status).toBe("completed");
-    expect(step?.output).toEqual({
-      kind: "review-gate",
-      decision: "rejected",
-      userId: ids.userA1,
-      note: "Needs another pass",
-    });
-    // The decision fulfils the review task even when it rejects the draft.
-    expect(obligation?.status).toBe(WORK_OBLIGATION_STATUS.COMPLETED);
-    expect(task?.status).toBe("done");
-  });
-
-  test("a gate task cannot be reopened", async () => {
-    const { entityId } = await seedFlowReviewWork();
+    expect(obligation?.status).toBe(WORK_OBLIGATION_STATUS.CANCELLED);
+    expect(task?.status).toBe("cancelled");
+    // The stored run and step stay as they were.
+    expect(run?.status).toBe("awaiting_review");
+    expect(step).toEqual({ status: "awaiting_review", output: null });
 
     expect(await transition(entityId, ids.userA1, "reopen")).toEqual({
-      code: 409,
-      response: {
-        message:
-          "A workflow review cannot be reopened; start the workflow again instead",
-      },
+      success: true,
     });
+    expect(
+      await testDb.query.entities.findFirst({
+        where: { id: { eq: entityId } },
+        columns: { status: true },
+      }),
+    ).toEqual({ status: "in_progress" });
   });
 });

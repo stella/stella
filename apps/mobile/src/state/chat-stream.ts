@@ -7,12 +7,24 @@ import {
   CHAT_COMMAND_CONFIRMATION_MS,
   CHAT_COMMAND_ID_HEADER,
   CHAT_COMMAND_MAX_RETRIES,
+  chatRequestEndOf,
+  chatRequestOutcomeOf,
 } from "@stll/api-contract/chat-command";
+import type {
+  ChatRequestOutcome,
+  ChatUndelivered,
+} from "@stll/api-contract/chat-command";
+import { answeredChatCalls } from "@stll/api-contract/chat-command-ledger";
+import type {
+  ChatCommandLedger,
+  ChatCommandTry,
+} from "@stll/api-contract/chat-command-ledger";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
   type ChatLocalRunNotice,
   chatLocalRunNoticesOf,
+  isChatLocalRunSilent,
 } from "@stll/api-contract/chat-local-run-notice";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
@@ -26,7 +38,6 @@ import {
   CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY,
   chatLocalRunParentCallId,
 } from "@stll/api-contract/chat-local-run-tool";
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_LOCAL_RUN_STEER_EVENT,
   type ChatCloudRunTarget,
@@ -35,6 +46,8 @@ import {
   chatLocalRunSteerOutcomeSchema,
   type ChatLocalRunSteerRequest,
   type ChatLocalRunSteerSource,
+  type ChatRunPlace,
+  type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING_EVENT,
@@ -62,6 +75,8 @@ import type { ApiError } from "@/state/api-request";
 import { answerBlocks, messageText, readsToolInput } from "@/state/chat-answer";
 import { attachmentParts } from "@/state/chat-attachments";
 import type { ReadyFile } from "@/state/chat-attachments";
+import { sayCommand } from "@/state/chat-commands";
+import type { RequestFailure } from "@/state/chat-commands";
 import { streamedTurnFailure } from "@/state/chat-failure";
 import { contextNoticeIn, shownLocalRunNotices } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
@@ -273,6 +288,8 @@ export type StreamedAnswer = {
    * its latest state, as the stream restates it on the answer's metadata.
    */
   readonly localRunNotices: readonly ChatLocalRunNotice[];
+  /** The run's agent has not been heard from for a while. */
+  readonly localRunSilent: boolean;
   /** Why the run failed, once its error event said. */
   readonly failure?: AIErrorKind;
 };
@@ -284,6 +301,7 @@ export const EMPTY_ANSWER: StreamedAnswer = {
   contextNotice: null,
   localRunRequests: [],
   localRunNotices: [],
+  localRunSilent: false,
 };
 
 /** An ask-user call as a continuation carries it once answered. */
@@ -395,6 +413,7 @@ export const applyChatEvent = (
         return {
           ...answer,
           localRunNotices: chatLocalRunNoticesOf(event.metadata),
+          localRunSilent: isChatLocalRunSilent(event.metadata),
         };
       }
       return {
@@ -562,6 +581,9 @@ export const answerEntry = (
   drafts: [],
   contextNotice: answer.contextNotice,
   ...shownLocalRunNotices(answer.localRunNotices),
+  ...(answer.localRunSilent && answer.status === "streaming"
+    ? { localRunSilent: true }
+    : {}),
 });
 
 /**
@@ -579,6 +601,8 @@ export const chatSendBody = ({
   matterId,
   messageId,
   runId,
+  runTarget,
+  shownPlace,
   text,
   threadId,
 }: {
@@ -589,11 +613,17 @@ export const chatSendBody = ({
   readonly matterId: string | undefined;
   readonly messageId: string;
   readonly runId: string;
+  /** Where the turn runs; unnamed, where the thread does. */
+  readonly runTarget?: ChatRunTarget | undefined;
+  /** Where the member was shown that the thread runs. */
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly text: string;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    ...(runTarget === undefined ? {} : { runTarget }),
+    ...(shownPlace === undefined ? {} : { shownPlace }),
     message: userMessage({ files, messageId, text }),
   };
   return {
@@ -656,22 +686,28 @@ const turnScope = ({
 
 /**
  * A message the server keeps queued until the thread is free: what a send
- * forwards, without its thread and run, under the same message id.
+ * forwards, without its thread and run, under the same message id. It names
+ * the place it was shown (`queuedShownPlace`): the thread may run elsewhere by
+ * then.
  */
 export const queuedChatSend = ({
   anonymized,
   files = [],
   matterId,
   messageId,
+  shownPlace,
   text,
 }: {
   readonly anonymized: boolean;
   readonly files?: readonly ReadyFile[];
   readonly matterId: string | undefined;
   readonly messageId: string;
+  /** Undefined only where the message may name none. */
+  readonly shownPlace: ChatRunPlace | undefined;
   readonly text: string;
 }) => ({
   ...sendScope({ anonymized, matterId }),
+  ...(shownPlace === undefined ? {} : { shownPlace }),
   message: userMessage({ files, messageId, text }),
 });
 
@@ -732,16 +768,19 @@ export const chatRegenerateBody = ({
   matterId,
   retry: { messageId, parts },
   runId,
+  shownPlace,
   threadId,
 }: {
   readonly anonymized: boolean;
   readonly matterId: string | undefined;
   readonly retry: ChatRetry;
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    ...(shownPlace === undefined ? {} : { shownPlace }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.regenerate,
   };
@@ -769,6 +808,7 @@ export const chatEditBody = ({
   messageId,
   parts,
   runId,
+  shownPlace,
   threadId,
 }: {
   readonly anonymized: boolean;
@@ -776,10 +816,12 @@ export const chatEditBody = ({
   readonly messageId: string;
   readonly parts: readonly unknown[];
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    ...(shownPlace === undefined ? {} : { shownPlace }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.edit,
     truncateAfterMessageId: messageId,
@@ -801,7 +843,7 @@ type ChatContinuation = {
   readonly messageId: string;
   readonly parentRunId: string | null;
   readonly parts: readonly unknown[];
-  readonly resume: readonly unknown[];
+  readonly resume: readonly { readonly interruptId: string }[];
 };
 
 /**
@@ -832,14 +874,17 @@ export type StreamFetch = (
 }>;
 
 /** A stream ended: its last event id, so a dropped connection can pick up after it. */
-export type StreamEnd = { readonly lastEventId: string | undefined };
+export type StreamEnd = {
+  readonly lastEventId: string | undefined;
+  readonly queued?: boolean;
+};
 
 /**
  * A stream broke: why, and the last event id read before it did. The
  * events up to it are already drawn, so a rejoin must pick up after it
  * rather than replay them into the answer a second time.
  */
-export type StreamBreak = StreamEnd & { readonly error: ApiError };
+export type StreamBreak = StreamEnd & RequestFailure;
 
 /** Waiting longer than this for a run to answer means the connection is gone. */
 const STREAM_CONNECT_TIMEOUT_MS = 20_000;
@@ -876,6 +921,9 @@ type OpenedChatAttempt = {
   readonly response: Awaited<ReturnType<StreamFetch>>;
 };
 
+/** Resolves after `ms`, or once `signal` is aborted. */
+type HedgeWait = (ms: number, signal: AbortSignal) => Promise<void>;
+
 /**
  * Opens a member's command (a send, an answer) under its command id, as the
  * web does (`@stll/api-contract/chat-command`): an attempt whose response is
@@ -889,12 +937,17 @@ type OpenedChatAttempt = {
  */
 const openChatCommand = async ({
   connectMs,
+  onLateAnswer,
   open,
   signal,
+  wait,
 }: {
   readonly connectMs: number;
+  /** Takes the answer of an attempt the command does not go by. */
+  readonly onLateAnswer: (late: OpenedChatAttempt) => void;
   readonly open: (deadlineMs: number) => Promise<OpenedChatAttempt>;
   readonly signal: AbortSignal;
+  readonly wait: HedgeWait | undefined;
 }) => {
   const hedgeAfterMs = Math.max(CHAT_COMMAND_CONFIRMATION_MS, connectMs);
   return await hedgedAttempts({
@@ -904,15 +957,130 @@ const openChatCommand = async ({
     // Every failure but the member leaving lost the response.
     isLost: () => !signal.aborted,
     maxRetries: CHAT_COMMAND_MAX_RETRIES,
-    onLateAnswer: ({ attempt, response }) => {
-      clearTimeout(attempt.deadline);
-      void response.body
-        ?.getReader()
-        .cancel()
-        .catch(() => undefined);
-    },
+    onLateAnswer,
+    wait,
   });
 };
+
+const NO_INTERRUPTS: ReadonlySet<string> = new Set();
+
+type ReadAnswerOptions = {
+  readonly attempt: ChatAttempt;
+  readonly command: ChatCommandTry | undefined;
+  readonly resumed: ReadonlySet<string>;
+};
+
+/** What `response` says of its request, and of why it refused it. */
+const readAnswer = async (
+  response: OpenedChatAttempt["response"],
+  { attempt, command, resumed }: ReadAnswerOptions,
+) => {
+  // A refusal names why, so a send the server queues instead of starting can
+  // be queued under the same message id. Its body is read within the
+  // connection's deadline: a stalled one is aborted and the status still
+  // answers.
+  const refusal: unknown = response.ok
+    ? undefined
+    : await readBeforeAbort(response.json(), attempt.signal).catch(
+        () => undefined,
+      );
+  const code = refusalCode(refusal);
+  const outcome = chatRequestOutcomeOf({
+    code,
+    commandId: command?.id ?? null,
+    headers: response.headers,
+    resumed,
+    status: response.status,
+  });
+  // A refusal names the turn too once the server has stored the message, so
+  // the thread, not the draft, holds what was sent. A replay of an earlier
+  // attempt of the command names the turn that attempt started, which the
+  // phone follows as its own.
+  const turnId =
+    outcome.type === "refused" || outcome.type === "given_back"
+      ? null
+      : outcome.turnId;
+  return { code, outcome, refusal, turnId };
+};
+
+type HearLateAnswerOptions = {
+  readonly command: ChatCommandTry;
+  readonly resumed: ReadonlySet<string>;
+};
+
+/** Hears an answer of the command beside the one it goes by, which says as
+ *  much of its own attempt. */
+const hearLateAnswer = async (
+  { attempt, response }: OpenedChatAttempt,
+  { command, resumed }: HearLateAnswerOptions,
+) => {
+  const { outcome } = await readAnswer(response, { attempt, command, resumed });
+  clearTimeout(attempt.deadline);
+  command.alsoAnswered(outcome);
+  // A refusal is read to its end; a stream nobody follows is not.
+  if (response.ok) {
+    await response.body
+      ?.getReader()
+      .cancel()
+      .catch(() => undefined);
+  }
+};
+
+type OpenChatRequestOptions = {
+  readonly command: ChatCommandTry | undefined;
+  readonly connectMs: number;
+  readonly open: (deadlineMs: number) => Promise<OpenedChatAttempt>;
+  readonly resumed: ReadonlySet<string>;
+  readonly signal: AbortSignal;
+  readonly wait: HedgeWait | undefined;
+};
+
+/** The answer a request goes by: of its one attempt, or of a command's. */
+const openChatRequest = async ({
+  command,
+  connectMs,
+  open,
+  resumed,
+  signal,
+  wait,
+}: OpenChatRequestOptions): Promise<Result<OpenedChatAttempt, unknown>> => {
+  if (command === undefined) {
+    return await Result.tryPromise({
+      try: async () => await open(connectMs),
+      catch: (cause) => cause,
+    });
+  }
+  const opened = await openChatCommand({
+    connectMs,
+    onLateAnswer: (late) => {
+      void hearLateAnswer(late, { command, resumed });
+    },
+    open,
+    signal,
+    wait,
+  });
+  return opened.mapError(({ error }) => error);
+};
+
+/** Whether the server may have the request that `answer`, if any, answered;
+ *  null once it is known to. */
+const undeliveredOf = (
+  answer: ChatRequestOutcome | null,
+  command: ChatCommandTry | undefined,
+): ChatUndelivered | null => {
+  if (answer === null) {
+    return command?.unanswered() ?? "unknown";
+  }
+  const end = command?.conclude(answer) ?? chatRequestEndOf(answer);
+  return end.type === "failed" ? end.delivery : null;
+};
+
+/** How an ended request went: 202 queues the message and streams nothing. */
+const streamEndOf = (
+  lastEventId: string | undefined,
+  status: number,
+): StreamEnd =>
+  status === 202 ? { lastEventId, queued: true } : { lastEventId };
 
 /**
  * Opens one SSE request and hands each answer event to `onEvent` as it
@@ -926,30 +1094,35 @@ const openChatCommand = async ({
  */
 const readChatStream = async ({
   body,
-  commandId,
+  command,
   fetch,
   lastEventId,
   method,
   onEvent,
   onTurn,
   path,
+  resumed = NO_INTERRUPTS,
   signal,
   source,
+  wait,
 }: {
   readonly body?: string;
   /**
    * The member's command (a send, an answer) this request carries, under the
    * id it is sent again with when its response is lost.
    */
-  readonly commandId?: string | undefined;
+  readonly command?: ChatCommandTry | undefined;
   readonly fetch: StreamFetch;
   readonly lastEventId?: string | undefined;
   readonly method: "GET" | "POST";
   readonly onEvent: (event: ChatEvent) => void;
   readonly onTurn?: (turnId: string) => void;
   readonly path: string;
+  /** The interrupts the request gives answers to. */
+  readonly resumed?: ReadonlySet<string>;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
+  readonly wait?: HedgeWait | undefined;
 }): Promise<Result<StreamEnd, StreamBreak>> => {
   const session = source.session();
   if (session === undefined) {
@@ -958,13 +1131,21 @@ const readChatStream = async ({
       error: new SignedOutError({
         message: "The session is no longer current",
       }),
+      undelivered: undeliveredOf(null, command),
     });
   }
   const url = `${session.serverUrl}${path}`;
   // Kept outside the request so a stream that breaks part way still reports
   // the last event it delivered.
   let lastId = lastEventId;
+  /** The answer the request goes by. */
+  let answer: ChatRequestOutcome | null = null;
   const ended = await withAccessToken(source, async (token) => {
+    if (answer !== null) {
+      // Refused for its access token, it goes out again under a fresh one.
+      command?.alsoAnswered(answer);
+      answer = null;
+    }
     if (isAborted(signal)) {
       return Result.ok({ lastEventId: lastId });
     }
@@ -985,6 +1166,7 @@ const readChatStream = async ({
         deadline: setTimeout(abort, deadlineMs),
       };
       attempts.push(attempt);
+      command?.attempted();
       const response = await readBeforeAbort(
         fetch(url, {
           method,
@@ -997,9 +1179,9 @@ const readChatStream = async ({
             ...(lastEventId === undefined
               ? {}
               : { "Last-Event-ID": lastEventId }),
-            ...(commandId === undefined
+            ...(command === undefined
               ? {}
-              : { [CHAT_COMMAND_ID_HEADER]: commandId }),
+              : { [CHAT_COMMAND_ID_HEADER]: command.id }),
           },
           ...(body === undefined ? {} : { body }),
           signal: controller.signal,
@@ -1008,15 +1190,14 @@ const readChatStream = async ({
       );
       return { attempt, response };
     };
-    const opened =
-      commandId === undefined
-        ? await Result.tryPromise({
-            try: async () => await open(connectMs),
-            catch: (cause) => cause,
-          })
-        : (await openChatCommand({ connectMs, open, signal })).mapError(
-            ({ error }) => error,
-          );
+    const opened = await openChatRequest({
+      command,
+      connectMs,
+      open,
+      resumed,
+      signal,
+      wait,
+    });
     const release = (winner?: ChatAttempt) => {
       for (const entry of attempts) {
         clearTimeout(entry.deadline);
@@ -1040,40 +1221,26 @@ const readChatStream = async ({
       );
     }
     const { attempt, response } = opened.value;
-    const abort = attempt.abort;
     const read = await Result.tryPromise({
       try: async () => {
-        // A refusal names the turn too once the server has stored the
-        // message, so the thread, not the draft, holds what was sent. A
-        // replay of an earlier attempt of the command names the turn that
-        // attempt started, which the phone follows as its own.
-        const turnId = response.headers.get(CHAT_RESPONSE_HEADER.turnId);
+        const { code, outcome, refusal, turnId } = await readAnswer(response, {
+          attempt,
+          command,
+          resumed,
+        });
+        answer = outcome;
         if (turnId !== null) {
           onTurn?.(turnId);
         }
-        if (!response.ok || response.body === null) {
-          // A refusal names why, so a send the server queues instead of
-          // starting can be queued under the same message id.
-          // Its body is read within the connection's deadline: a stalled
-          // one is aborted and the status still answers.
-          const refusal: unknown = response.ok
-            ? undefined
-            : await readBeforeAbort(response.json(), attempt.signal).catch(
-                () => undefined,
-              );
-          clearTimeout(attempt.deadline);
-          return {
-            status: response.status,
-            code: refusalCode(refusal),
-            refusal,
-          };
-        }
         clearTimeout(attempt.deadline);
+        if (!response.ok || response.status === 202 || response.body === null) {
+          return { status: response.status, code, refusal };
+        }
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         const parse = createSseParser();
         while (!isAborted(signal)) {
-          const silenceTimer = setTimeout(abort, SSE_SILENCE_BOUND_MS);
+          const silenceTimer = setTimeout(attempt.abort, SSE_SILENCE_BOUND_MS);
           const chunk = await readBeforeAbort(
             reader.read(),
             attempt.signal,
@@ -1125,9 +1292,14 @@ const readChatStream = async ({
         }),
       );
     }
-    return Result.ok({ lastEventId: lastId });
+    return Result.ok(streamEndOf(lastId, status));
   });
-  return ended.mapError((error) => ({ error, lastEventId: lastId }));
+  const undelivered = undeliveredOf(answer, command);
+  return ended.mapError((error) => ({
+    error,
+    lastEventId: lastId,
+    undelivered,
+  }));
 };
 
 const turnPath = (threadId: string, turnId: string) =>
@@ -1137,106 +1309,81 @@ const turnPath = (threadId: string, turnId: string) =>
 const scopeQuery = (matterId: string | undefined) =>
   matterId === undefined ? "" : `?workspaceId=${encodeURIComponent(matterId)}`;
 
+/** A message the member said, which the server starts a turn with or queues. */
+export type SaidMessage = Omit<
+  Parameters<typeof chatSendBody>[0],
+  "messageId" | "runId" | "runTarget" | "shownPlace"
+>;
+
 /**
- * Sends one message, with any files attached to it, and streams the answer to
- * it. `commandId` names the member's send: a lost response is sent again
- * under it, and a replay of an earlier attempt names that attempt's turn.
+ * The command of a message, sent or queued: the same said on either way is one
+ * command, and adds one message, whose id is the command's.
  */
-export const sendChatMessage = async ({
-  anonymized,
-  commandId,
-  fetch,
-  files = [],
-  matterId,
-  messageId,
-  onEvent,
-  onTurn,
-  runId,
-  signal,
-  source,
-  text,
-  threadId,
-}: {
-  readonly anonymized: boolean;
-  readonly commandId: string;
-  readonly fetch: StreamFetch;
-  readonly files?: readonly ReadyFile[];
-  readonly matterId: string | undefined;
-  readonly messageId: string;
-  readonly onEvent: (event: ChatEvent) => void;
-  readonly onTurn: (turnId: string) => void;
-  readonly runId: string;
-  readonly signal: AbortSignal;
-  readonly source: AccessTokenSource;
-  readonly text: string;
-  readonly threadId: string;
-}): Promise<Result<StreamEnd, StreamBreak>> =>
-  await readChatStream({
-    body: JSON.stringify(
-      chatSendBody({
-        anonymized,
-        files,
-        matterId,
-        messageId,
-        runId,
-        text,
-        threadId,
-      }),
-    ),
-    commandId,
-    fetch,
-    method: "POST",
-    onEvent,
-    onTurn,
-    path: "/v1/chat",
-    signal,
-    source,
+export const sayMessage = async (
+  said: SaidMessage,
+  { commands, newId }: { commands: ChatCommandLedger; newId: string },
+) =>
+  (
+    await sayCommand({
+      bodyUnder: (ids) => chatSendBody({ ...said, ...ids }),
+      commands,
+      newId,
+      noIds: { messageId: "", runId: "" },
+    })
+  ).map((command) => {
+    command.showsAs([command.id]);
+    return command;
   });
 
 /**
- * Answers what a paused turn waits for and streams the answer's run, as a
- * send does: the server names the new turn before any event. `commandId`
- * names the member's answer, as a send's does.
+ * Sends one message, with any files attached to it, and streams the answer to
+ * it. A lost response is sent again under the id of the message's command,
+ * wherever that try would run, and a replay of an earlier attempt names that
+ * attempt's turn.
  */
-export const continueChatTurn = async ({
-  anonymized,
-  commandId,
-  continuation,
+export const sendChatMessage = async ({
+  commands,
   fetch,
-  matterId,
+  newMessageId,
   onEvent,
+  onMessageId,
+  onQueued,
   onTurn,
   runId,
   runTarget,
+  shownPlace,
   signal,
   source,
-  threadId,
-}: {
-  readonly anonymized: boolean;
-  readonly commandId: string;
-  readonly continuation: ChatContinuation;
+  wait,
+  ...said
+}: SaidMessage & {
+  readonly commands: ChatCommandLedger;
   readonly fetch: StreamFetch;
-  readonly matterId: string | undefined;
+  /** The message's id, unless this is another try of an earlier send. */
+  readonly newMessageId: string;
   readonly onEvent: (event: ChatEvent) => void;
+  /** The id the message goes out under, before it does. */
+  readonly onMessageId: (messageId: string) => void;
+  readonly onQueued?: () => void;
   readonly onTurn: (turnId: string) => void;
   readonly runId: string;
-  readonly runTarget: ChatCloudRunTarget | undefined;
+  readonly runTarget?: ChatRunTarget | undefined;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
-  readonly threadId: string;
-}): Promise<Result<StreamEnd, StreamBreak>> =>
-  await readChatStream({
+  readonly wait?: HedgeWait | undefined;
+}): Promise<Result<StreamEnd, StreamBreak>> => {
+  const command = await sayMessage(said, { commands, newId: newMessageId });
+  if (Result.isError(command)) {
+    return Result.err({ ...command.error, lastEventId: undefined });
+  }
+  const { id: messageId } = command.value;
+  onMessageId(messageId);
+  const ended = await readChatStream({
     body: JSON.stringify(
-      chatContinueBody({
-        anonymized,
-        continuation,
-        matterId,
-        runId,
-        runTarget,
-        threadId,
-      }),
+      chatSendBody({ ...said, messageId, runId, runTarget, shownPlace }),
     ),
-    commandId,
+    command: command.value,
     fetch,
     method: "POST",
     onEvent,
@@ -1244,7 +1391,64 @@ export const continueChatTurn = async ({
     path: "/v1/chat",
     signal,
     source,
+    wait,
   });
+  if (Result.isOk(ended) && ended.value.queued) {
+    onQueued?.();
+  }
+  return ended;
+};
+
+/**
+ * Answers what a paused turn waits for and streams the answer's run, as a
+ * send does: the server names the new turn before any event, and another try
+ * of the same answer is the same command.
+ */
+export const continueChatTurn = async ({
+  commands,
+  fetch,
+  newCommandId,
+  onEvent,
+  onTurn,
+  runId,
+  signal,
+  source,
+  ...said
+}: Omit<Parameters<typeof chatContinueBody>[0], "runId"> & {
+  readonly commands: ChatCommandLedger;
+  readonly fetch: StreamFetch;
+  /** The command's id, unless this is another try of an earlier answer. */
+  readonly newCommandId: string;
+  readonly onEvent: (event: ChatEvent) => void;
+  readonly onTurn: (turnId: string) => void;
+  readonly runId: string;
+  readonly signal: AbortSignal;
+  readonly source: AccessTokenSource;
+}): Promise<Result<StreamEnd, StreamBreak>> => {
+  const { messageId, parts, resume } = said.continuation;
+  const command = await sayCommand({
+    bodyUnder: (ids) => chatContinueBody({ ...said, ...ids }),
+    commands,
+    newId: newCommandId,
+    noIds: { runId: "" },
+  });
+  if (Result.isError(command)) {
+    return Result.err({ ...command.error, lastEventId: undefined });
+  }
+  command.value.showsAs(answeredChatCalls({ id: messageId, parts }));
+  return await readChatStream({
+    body: JSON.stringify(chatContinueBody({ ...said, runId })),
+    command: command.value,
+    fetch,
+    method: "POST",
+    onEvent,
+    onTurn,
+    path: "/v1/chat",
+    resumed: new Set(resume.map(({ interruptId }) => interruptId)),
+    signal,
+    source,
+  });
+};
 
 /** Answers the thread's latest message again and streams the new answer, as a send does. */
 export const regenerateChatTurn = async ({
@@ -1255,6 +1459,7 @@ export const regenerateChatTurn = async ({
   onTurn,
   retry,
   runId,
+  shownPlace,
   signal,
   source,
   threadId,
@@ -1266,13 +1471,21 @@ export const regenerateChatTurn = async ({
   readonly onTurn: (turnId: string) => void;
   readonly retry: ChatRetry;
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;
 }): Promise<Result<StreamEnd, StreamBreak>> =>
   await readChatStream({
     body: JSON.stringify(
-      chatRegenerateBody({ anonymized, matterId, retry, runId, threadId }),
+      chatRegenerateBody({
+        anonymized,
+        matterId,
+        retry,
+        runId,
+        shownPlace,
+        threadId,
+      }),
     ),
     fetch,
     method: "POST",
@@ -1293,6 +1506,7 @@ export const editChatTurn = async ({
   onTurn,
   parts,
   runId,
+  shownPlace,
   signal,
   source,
   threadId,
@@ -1305,6 +1519,7 @@ export const editChatTurn = async ({
   readonly onTurn: (turnId: string) => void;
   readonly parts: readonly unknown[];
   readonly runId: string;
+  readonly shownPlace?: ChatRunPlace | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;
@@ -1317,6 +1532,7 @@ export const editChatTurn = async ({
         messageId,
         parts,
         runId,
+        shownPlace,
         threadId,
       }),
     ),

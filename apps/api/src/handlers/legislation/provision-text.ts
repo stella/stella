@@ -23,6 +23,14 @@ import type {
 } from "@stll/legal-ast/provision-wording";
 import { unfiledAnchor } from "@stll/legal-ast/statute-anchor-scheme";
 import type { StatuteBlocks } from "@stll/legal-ast/statute-anchor-scheme";
+import {
+  blockGaps,
+  blockText,
+  concernsWholeAct,
+  joinTextsWithGaps,
+  trimTextWithGaps,
+} from "@stll/legal-ast/text-gap";
+import type { PlacedGap, TextWithGaps } from "@stll/legal-ast/text-gap";
 
 import { LIMITS } from "@/api/lib/limits";
 
@@ -32,8 +40,8 @@ type SubdivisionTarget = {
 };
 
 /**
- * The blocks one subdivision anchor owns, or null when the provision it is
- * filed under does not carry it.
+ * The blocks one subdivision anchor owns and those of the provision it is
+ * filed under, or null when that provision does not carry it.
  *
  * `provisionPreviewBlocks` narrows to the whole provision body when the cited
  * anchor resolves to nothing, which is the right answer for a hover preview
@@ -44,7 +52,7 @@ type SubdivisionTarget = {
 const subdivisionBlocks = (
   statute: StatuteBlocks<Block>,
   { provisionAnchorId, citedAnchorId }: SubdivisionTarget,
-): readonly Block[] | null => {
+): { owned: readonly Block[]; provision: readonly Block[] } | null => {
   const provision = provisionBlocks(statute, provisionAnchorId);
   if (
     provision === null ||
@@ -56,7 +64,11 @@ const subdivisionBlocks = (
     return null;
   }
 
-  return provisionPreviewBlocks(statute, { provisionAnchorId, citedAnchorId });
+  const owned = provisionPreviewBlocks(statute, {
+    provisionAnchorId,
+    citedAnchorId,
+  });
+  return owned === null ? null : { owned, provision };
 };
 
 /**
@@ -79,11 +91,21 @@ const headingHolding = (
 type ProvisionGoverningText = {
   anchor: string;
   position: GoverningWordingPosition;
-  text: string;
+  body: TextWithGaps<PlacedGap>;
 };
 
+/** A place with missing words, by the block that marks it. */
+type ProvisionTextGap = Omit<PlacedGap, "at">;
+
 export type ProvisionReading = {
-  text: string;
+  /** The text with its gaps: no caller hands on a bare sign unexplained. */
+  body: TextWithGaps<PlacedGap>;
+  /**
+   * Words missing from the rest of the provision the read sits under, and
+   * from the act as a whole: outside `body` and `governing`, and still part of
+   * what a reader of a subdivision has to know.
+   */
+  otherGaps: ProvisionTextGap[];
   /**
    * The anchor whose text was read: the wording that applies on the day, by
    * the anchor it is printed under. A link to the read opens here.
@@ -109,11 +131,36 @@ export type ProvisionReading = {
   governingTruncated: boolean;
 };
 
-const joinedText = (blocks: readonly Block[]): string =>
-  blocks
-    .map((block) => block.plainText.trim())
-    .filter((part) => part.length > 0)
-    .join("\n");
+const joinedText = (blocks: readonly Block[]): TextWithGaps<PlacedGap> =>
+  joinTextsWithGaps(
+    blocks
+      .map((block) => trimTextWithGaps(blockText(block)))
+      .filter(({ gaps, text }) => text.length > 0 || gaps.length > 0),
+    "\n",
+  );
+
+const gapsIn = (blocks: readonly Block[]): ProvisionTextGap[] =>
+  blocks.flatMap((block) =>
+    blockGaps(block).map((gap) => ({ ...gap, anchorId: block.anchorId })),
+  );
+
+/** The gaps a read of `served` out of `section` leaves unstated. */
+const gapsBeside = (
+  statute: StatuteBlocks<Block>,
+  section: readonly Block[],
+  served: readonly Block[],
+): ProvisionTextGap[] => {
+  const stated = new Set(served);
+  const inSection = new Set(section);
+  return [
+    ...gapsIn(section.filter((block) => !stated.has(block))),
+    ...gapsIn(
+      statute.blocks.filter(
+        (block) => !stated.has(block) && !inSection.has(block),
+      ),
+    ).filter(concernsWholeAct),
+  ];
+};
 
 /**
  * The text one anchor owns, with the wording that governs it.
@@ -151,7 +198,8 @@ const readSettled = (
   const whole = provisionBlocks(statute, anchorId);
   if (whole !== null) {
     return {
-      text: joinedText(whole),
+      body: joinedText(whole),
+      otherGaps: gapsBeside(statute, whole, whole),
       anchor: anchorId,
       provisionAnchor: printedAnchor(
         whole.at(0) ?? panic("A provision's blocks open with its heading"),
@@ -178,22 +226,34 @@ const readSettled = (
     provisionAnchorId,
     citedAnchorId: printedAnchor(cited),
   };
-  const owned = subdivisionBlocks(statute, target);
-  if (owned === null) {
+  const subdivision = subdivisionBlocks(statute, target);
+  if (subdivision === null) {
     return null;
   }
-  const governing = governingWording(statute, target).flatMap(
-    ({ block, position }) => {
-      const text = block.plainText.trim();
-      return text === "" ? [] : [{ anchor: block.anchorId, position, text }];
-    },
-  );
+  const { owned, provision } = subdivision;
+  const governingUnits = governingWording(statute, target);
+  const governingAll = governingUnits.flatMap(({ block, position }) => {
+    const body = trimTextWithGaps(blockText(block));
+    return body.text === "" && body.gaps.length === 0
+      ? []
+      : [{ anchor: block.anchorId, position, body, block }];
+  });
+  const governing = governingAll.slice(0, LIMITS.legislationGoverningTextMax);
   return {
-    text: joinedText(owned),
+    body: joinedText(owned),
+    otherGaps: gapsBeside(statute, provision, [
+      ...owned,
+      ...governing.map(({ block }) => block),
+    ]),
     anchor: anchorId,
     provisionAnchor: provisionAnchorId,
-    governing: governing.slice(0, LIMITS.legislationGoverningTextMax),
-    governingTruncated: governing.length > LIMITS.legislationGoverningTextMax,
+    governing: governing.map(({ anchor, body, position }) => ({
+      anchor,
+      position,
+      body,
+    })),
+    governingTruncated:
+      governingAll.length > LIMITS.legislationGoverningTextMax,
   };
 };
 
@@ -273,16 +333,67 @@ export const everyPrintedReading = (
       return null;
     case "undetermined": {
       const readings = read.printed.map(({ reading }) => reading);
+      const body = joinTextsWithGaps(
+        readings.map(({ body: part }) => part),
+        "\n",
+      );
+      const allGoverning = readings.flatMap(({ governing }) => governing);
+      const governing = allGoverning.slice(
+        0,
+        LIMITS.legislationGoverningTextMax,
+      );
+      const cutGoverning = allGoverning.slice(
+        LIMITS.legislationGoverningTextMax,
+      );
+      // A block printed in any wording's body or kept governing text is
+      // already accounted for there and must not also be counted as elsewhere.
+      const statedAnchors = new Set(
+        [
+          ...body.gaps.map(({ anchorId }) => anchorId),
+          ...governing.flatMap(({ body: part }) =>
+            part.gaps.map(({ anchorId }) => anchorId),
+          ),
+        ].filter((anchorId): anchorId is string => anchorId !== null),
+      );
+      // Each reading emits an unprinted block's gaps in reading order, so
+      // `(anchorId, ordinal within that block)` identifies one gap without
+      // collapsing two distinct gaps that carry the same fields.
+      const seen = new Set<string>();
+      const otherGaps: ProvisionTextGap[] = [];
+      const addUnstated = (gaps: readonly ProvisionTextGap[]) => {
+        const ordinalByAnchor = new Map<string, number>();
+        for (const gap of gaps) {
+          if (gap.anchorId === null) {
+            otherGaps.push(gap);
+            continue;
+          }
+          if (statedAnchors.has(gap.anchorId)) {
+            continue;
+          }
+          const ordinal = ordinalByAnchor.get(gap.anchorId) ?? 0;
+          ordinalByAnchor.set(gap.anchorId, ordinal + 1);
+          const key = `${gap.anchorId}\u0000${String(ordinal)}`;
+          if (seen.has(key)) {
+            continue;
+          }
+          seen.add(key);
+          otherGaps.push(gap);
+        }
+      };
+      for (const reading of readings) {
+        addUnstated(reading.otherGaps);
+      }
+      for (const { body: part } of cutGoverning) {
+        addUnstated(part.gaps.map(({ at: _at, ...gap }) => gap));
+      }
       return {
         ...read.printed[0].reading,
-        text: readings.map(({ text }) => text).join("\n"),
-        governing: readings
-          .flatMap(({ governing }) => governing)
-          .slice(0, LIMITS.legislationGoverningTextMax),
+        body,
+        otherGaps,
+        governing,
         governingTruncated:
           readings.some(({ governingTruncated }) => governingTruncated) ||
-          readings.flatMap(({ governing }) => governing).length >
-            LIMITS.legislationGoverningTextMax,
+          allGoverning.length > LIMITS.legislationGoverningTextMax,
       };
     }
     default:
@@ -296,4 +407,4 @@ export const extractProvisionText = (
   statute: StatuteBlocks<Block>,
   provision: ProvisionOnDay,
 ): string | null =>
-  everyPrintedReading(readProvision(statute, provision))?.text ?? null;
+  everyPrintedReading(readProvision(statute, provision))?.body.text ?? null;

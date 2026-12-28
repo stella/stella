@@ -10,6 +10,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SkillBinding } from "@/api/lib/agent-skills/binding";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   hasManagementPermission,
@@ -20,8 +21,6 @@ import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 type LoadVisibleSkillOptions = {
   skillId: SafeId<"agentSkill">;
   organizationId: SafeId<"organization">;
-  /** Row lock to hold for the rest of the transaction, for a read-then-write. */
-  lock?: "update";
 };
 
 type VisibleSkill = {
@@ -38,6 +37,20 @@ type VisibleSkill = {
   contentHash: string;
 };
 
+const VISIBLE_SKILL_COLUMNS = {
+  boundClientId: agentSkills.boundClientId,
+  boundWorkspaceId: agentSkills.boundWorkspaceId,
+  id: agentSkills.id,
+  scope: agentSkills.scope,
+  userId: agentSkills.userId,
+  origin: agentSkills.origin,
+  name: agentSkills.name,
+  description: agentSkills.description,
+  version: agentSkills.version,
+  body: agentSkills.body,
+  contentHash: agentSkills.contentHash,
+} as const;
+
 /**
  * Load the skill a revision, proposal, or comment hangs off, restricted to the
  * caller's organization. Row-level security narrows this further to the team
@@ -48,22 +61,10 @@ type VisibleSkill = {
  */
 export const loadVisibleSkill = async (
   tx: Transaction,
-  { skillId, organizationId, lock }: LoadVisibleSkillOptions,
+  { skillId, organizationId }: LoadVisibleSkillOptions,
 ): Promise<Result<VisibleSkill, HandlerError>> => {
-  const query = tx
-    .select({
-      boundClientId: agentSkills.boundClientId,
-      boundWorkspaceId: agentSkills.boundWorkspaceId,
-      id: agentSkills.id,
-      scope: agentSkills.scope,
-      userId: agentSkills.userId,
-      origin: agentSkills.origin,
-      name: agentSkills.name,
-      description: agentSkills.description,
-      version: agentSkills.version,
-      body: agentSkills.body,
-      contentHash: agentSkills.contentHash,
-    })
+  const [skill] = await tx
+    .select(VISIBLE_SKILL_COLUMNS)
     .from(agentSkills)
     .where(
       and(
@@ -72,10 +73,6 @@ export const loadVisibleSkill = async (
       ),
     )
     .limit(1);
-
-  const rows = lock === "update" ? await query.for("update") : await query;
-
-  const skill = rows.at(0);
   if (!skill) {
     return Result.err(
       new HandlerError({ status: 404, message: "Skill not found" }),
@@ -156,6 +153,48 @@ export function canManageSkill(
   );
   return sql`CASE ${agentSkills.scope} WHEN 'team' THEN ${rules.team} WHEN 'private' THEN ${rules.private} ELSE false END`;
 }
+
+type LockManagedSkillOptions = LoadVisibleSkillOptions &
+  Omit<CanManageSkillOptions, "skill">;
+
+/**
+ * The skill, row-locked for the rest of the transaction, once the caller may
+ * write to it. Row security hides a row its reader may not write from a locking
+ * read, so a miss is read again without the lock: a skill the caller may see is
+ * a 403, any other a 404.
+ */
+export const lockManagedSkill = async (
+  tx: Transaction,
+  {
+    memberRole,
+    organizationId,
+    skillId,
+    spends,
+    userId,
+  }: LockManagedSkillOptions,
+): Promise<Result<VisibleSkill, HandlerError>> => {
+  const { rows } = await withAggregateRowQuery({
+    aggregate: "agentSkill",
+    id: { id: skillId, organizationId },
+    mode: "update",
+    select: (lockTx) =>
+      lockTx
+        .select({
+          ...VISIBLE_SKILL_COLUMNS,
+          organizationId: agentSkills.organizationId,
+        })
+        .from(agentSkills),
+    tx,
+  });
+  const skill = rows.at(0);
+  if (skill && canManageSkill({ skill, memberRole, userId, spends })) {
+    return Result.ok(skill);
+  }
+  const visible = await loadVisibleSkill(tx, { skillId, organizationId });
+  return visible.isErr()
+    ? visible
+    : Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
+};
 
 type SkillEditAccessOptions = Omit<CanManageSkillOptions, "spends"> & {
   skill: { origin: AgentSkillOrigin };

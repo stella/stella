@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Saņemtā piekļuve",
-    "accessReadSearch": "Lasīšanas un meklēšanas piekļuve",
     "approve": "Apstiprināt",
     "codeLabel": "Ievadiet kodu, ko rāda jūsu aģents",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lasīšana un meklēšana",
     "connectedDescription": "Lai turpinātu, atgriezieties pie sava aģenta.",
     "connectedTitle": "Jūsu aģents ir savienots",
-    "description": "Mākslīgā intelekta aģents jūsu vārdā pieprasa piekļuvi jūsu stella darbvietai. Apstipriniet tikai tad, ja to sākāt jūs.",
+    "description": "stella nezina šīs lietotnes nosaukumu. Apstipriniet tikai kodu, kuru pieprasījāt jūs.",
     "error": "Kaut kas nogāja greizi. Lūdzu, mēģiniet vēlreiz.",
     "errorExpired": "Šis pieprasījums ir beidzies. Sāciet savienojumu no jauna no sava aģenta.",
     "errorInvalid": "Šis kods neizskatās pareizs. Pārbaudiet to un mēģiniet vēlreiz.",
@@ -53,7 +51,8 @@
     "rewriting": "Teksts tiek pārformulēts…"
   },
   "aiDisclosure": {
-    "caseLaw": "AI veidotos tiesu nolēmumu kopsavilkumus, piezīmes un analīzes ģenerē stella; tiesas tos nav apstiprinājušas, un tie neatspoguļo pašu tiesu argumentāciju. Tie ir palīglīdzekļi juridiskās jomas speciālistiem, un noteicošais avots joprojām ir nolēmuma teksts."
+    "caseLaw": "AI veidotos tiesu nolēmumu kopsavilkumus, piezīmes un analīzes ģenerē stella; tiesas tos nav apstiprinājušas, un tie neatspoguļo pašu tiesu argumentāciju. Tie ir palīglīdzekļi juridiskās jomas speciālistiem, un noteicošais avots joprojām ir nolēmuma teksts.",
+    "title": "AI rakstīts teksts"
   },
   "capabilityActions": {
     "aiMissing": "AI nav konfigurēts.",
@@ -277,6 +276,14 @@
     "chatAbout": "Ievietot AI tērzēšanā",
     "choosePromptImprovementStrategy": "Uzvednes uzlabošanas iespējas",
     "commandsSection": "Komandas",
+    "comments": {
+      "cannotOpenYet": "{names}: vēl nav piekļuves šai tērzēšanai.",
+      "earlierVersion": "Komentāri par agrāku atbildes versiju",
+      "notSharedYet": "Vēl nav kopīgots",
+      "onlyPeople": "Jūsu komentāru var izlasīt ikviens, kam ir piekļuve šai tērzēšanai. Komentārs netiek nosūtīts AI.",
+      "shareAndComment": "Kopīgot skatīšanai un komentēt",
+      "shareExplained": "Kopīgojot būs redzama visa tērzēšana, arī vēlākie ziņojumi. AI šeit vairs neizmantos jūsu personīgo atmiņu un savienotājus."
+    },
     "composer": {
       "waitForChat": "Uzgaidiet, līdz sarunā varēs nosūtīt ziņojumu."
     },
@@ -398,6 +405,8 @@
     "dictationDenied": "Diktēšanai vajag mikrofonu. Atļaujiet to šai vietnei savā pārlūkprogrammā.",
     "dictationFailed": "Ierakstu neizdevās transkribēt. Mēģiniet vēlreiz.",
     "dictationFinish": "Pabeigt diktēšanu",
+    "dictationMicrophoneEnded": "Mikrofons pārstāja darboties. Līdz šim ierakstītais tiek transkribēts.",
+    "dictationMicrophoneMuted": "Mikrofons ir izslēgts. Ieslēdziet to, lai turpinātu diktēt.",
     "dictationNoMicrophone": "Mikrofons netika atrasts. Pievienojiet mikrofonu un mēģiniet vēlreiz.",
     "dictationSilent": "Runa netika sadzirdēta.",
     "dictationTranscribing": "Transkribē…",
@@ -428,6 +437,12 @@
     "extractingContent": "Satura izgūšana…",
     "fileThreadRebound": "Šī faila tērzēšana jau ir sākta citā sesijā. Jūsu ziņojums tika saglabāts; nosūtiet to vēlreiz.",
     "fileTooLarge": "Fails pārsniedz {maxSize} ierobežojumu",
+    "filesRefused": {
+      "title": "{count, plural, zero {# failu netika pievienoti} one {# fails netika pievienots} other {# faili netika pievienoti}}",
+      "tooLarge": "Fails nedrīkst būt lielāks par {maxSize}.",
+      "tooMany": "Vienam ziņojumam var pievienot līdz {count} failiem.",
+      "unreadable": "stella nevar nolasīt šāda veida failus."
+    },
     "focusSuggestion": "Fokusēt ieteikumu: {topic}",
     "folioCitationFallback": "lpp. {n}",
     "forkFromHere": "Sākt jaunu tērzēšanu no šejienes",
@@ -450,8 +465,7 @@
         "powerpoint": "Prezentācija",
         "text": "Teksta fails",
         "word": "Word dokuments"
-      },
-      "showLess": "Rādīt mazāk"
+      }
     },
     "generatedView": "Ģenerēts skats",
     "generatedViewDrill": "Meklē nolēmumus ar tiesas filtru {court} un gadu {year}.",
@@ -461,7 +475,8 @@
     "history": {
       "matterUnavailable": "Šī lieta nav pieejama",
       "older": "Vecākas",
-      "previous7Days": "Iepriekšējās 7 dienas"
+      "previous7Days": "Iepriekšējās 7 dienas",
+      "search": "Meklēt tērzēšanās"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -537,8 +552,12 @@
       "approvalMorePaths": "{count, plural, zero {un vēl # failu} one {un vēl # fails} other {un vēl # faili}}",
       "approvalPaths": "Faili un mapes",
       "approvalScopeUnknown": "Nav zināms, kurus failus tas skar un ko vēl atļauj.",
+      "backgroundStopFailed": "{count, plural, zero {Neizdevās apturēt # fona uzdevumu} one {Neizdevās apturēt # fona uzdevumu} other {Neizdevās apturēt # fona uzdevumus}}",
+      "backgroundStopUndelivered": "Jūsu dators atvienojās, pirms apstiprināja apturēšanu. {count, plural, zero {Tur fonā, iespējams, joprojām darbojas # uzdevumu.} one {Tur fonā, iespējams, joprojām darbojas # uzdevums.} other {Tur fonā, iespējams, joprojām darbojas # uzdevumi.}}",
+      "backgroundStopping": "{count, plural, zero {Aptur # fona uzdevumu…} one {Aptur # fona uzdevumu…} other {Aptur # fona uzdevumus…}}",
       "backgroundTasks": "{count, plural, zero {Fonā darbojas # uzdevumu} one {Fonā darbojas # uzdevums} other {Fonā darbojas # uzdevumi}}",
       "desktopSettingsSteps": "Savā datorā lietotnē stella desktop atveriet sadaļu Iestatījumi › Vispārīgi › AI abonementi.",
+      "errorAccessEnded": "Jūsu piekļuve lietai šajā tērzēšanā vai aģentiem jūsu datorā beidzās, tāpēc aģents apstājās. Ja tā joprojām ir vajadzīga, vērsieties pie administratora.",
       "errorActionsUnchecked": "Programmēšanas aģents jūsu datorā nevarēja pārbaudīt dažas savas darbības, tāpēc tās netika izpildītas. Izvēlieties citu iespēju izvēlnē Atļaujas, lai aģents jums par tām pajautātu, un nosūtiet vēlreiz.",
       "errorFailed": "Jūsu datora aģents pabeidza šo atbildi, nenorādot iemeslu. Mēģiniet vēlreiz.",
       "errorFolderUnavailable": "Ar šo tērzēšanu saistītā mape jūsu datorā nav pieejama. Pārbaudiet to stella desktop un pēc tam nosūtiet vēlreiz.",
@@ -551,7 +570,9 @@
       "errorRelinked": "stella desktop jūsu datorā tika saistīts no jauna, tāpēc šī atbilde apstājās. Nosūtiet to vēlreiz.",
       "errorRestoring": "Jūsu dators vēl atsauc failu izmaiņas. Pēc brīža nosūtiet to vēlreiz.",
       "errorToolsUnavailable": "Programmēšanas aģents jūsu datorā nevarēja izveidot savienojumu ar lietotnes stella rīkiem, tāpēc šī atbilde netika izpildīta. Pārliecinieties, ka jūsu dators var sasniegt lietotni stella, un mēģiniet vēlreiz.",
+      "errorTurnedOff": "Opcija „Aģenti jūsu datorā” tika izslēgta, tāpēc aģents apstājās. Ieslēdziet to iestatījumos un mēģiniet vēlreiz.",
       "errorUnavailable": "Jūsu dators pārtrauca apstrādāt šo atbildi. Pārliecinieties, ka stella desktop ir atvērts un savienots, un mēģiniet vēlreiz.",
+      "errorUnlinked": "Jūsu dators tika atvienots no stella, tāpēc aģents tajā apstājās. Savienojiet to no jauna lietotnē stella desktop un mēģiniet vēlreiz.",
       "filesNotShared": "Faili, kurus neizdevās kopīgot, paliek jūsu datorā: {fileNames}",
       "folderApprovalDescription": "Atļaujiet {harness} strādāt jūsu datora mapē “{folder}”. Tas tajā var lasīt, mainīt un dzēst failus, un pievienotie faili tiek tajā kopēti.",
       "folderApprove": "Atļaut mapē {folder}",
@@ -577,6 +598,7 @@
         "retrying": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz.",
         "retryingAttempt": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz ({attempt, number}. mēģinājums no {maxAttempts, number}).",
         "signInEnding": "Programmēšanas aģents jūsu datorā laikā no {from} līdz {until} prasīs pieteikties vēlreiz. Piesakieties lietotnē stella desktop pirms tam.",
+        "silent": "Programmēšanas aģents jūsu datorā jau kādu laiku neko nav atsūtījis. Iespējams, tas joprojām strādā.",
         "skillsUnavailable": "Šim ziņojumam neizdevās ielādēt jūsu prasmes, tāpēc aģents strādāja bez tām."
       },
       "permissionAboveLimit": "Jūsu organizācija to neatļauj",
@@ -778,12 +800,14 @@
       "editNeedsComposer": "Atveriet šo tērzēšanu, lai rediģētu rindā esošu ziņu.",
       "heldByMember": "Rinda apturēta.",
       "heldComputerAway": "Gaida jūsu datoru: rindā esošās ziņas tiks nosūtītas, tiklīdz tas pieslēgsies.",
+      "heldComputerAwayExpired": "Nav nosūtīts: jūsu dators 3 dienu laikā nepieslēdzās. Turpiniet rindu, lai mēģinātu vēlreiz.",
       "heldSendRefused": "Rinda apturēta: pirmo ziņu neizdevās nosūtīt. Rediģējiet vai noņemiet to un pēc tam turpiniet.",
       "heldTurnFailed": "Rinda apturēta: pēdējā atbilde neizdevās. Turpiniet, lai nosūtītu nākamo ziņu.",
       "heldTurnInterrupted": "Rinda apturēta: pēdējā atbilde tika pārtraukta. Turpiniet, lai nosūtītu nākamo ziņu.",
       "heldUsageLimit": "Rinda apturēta: sasniegts lietojuma limits. Turpiniet, kad tas tiks atjaunots.",
       "noLongerQueued": "Šīs ziņas vairs nav rindā.",
       "notSent": "Neizdevās nosūtīt",
+      "notSentComputerAway": "Nav nosūtīts: jūsu dators 3 dienu laikā nepieslēdzās. Lai mēģinātu vēlreiz, izvēlieties “Sūtīt tūlīt”.",
       "pause": "Apturēt rindu",
       "replaceDescription": "Šī tērzēšana gaida jūsu atbildi. Nosūtot šo ziņu tagad, tiks atcelts jautājums vai apstiprinājums, ko tā gaida.",
       "replaceTitle": "Vai nosūtīt šo ziņu tagad?",
@@ -885,6 +909,7 @@
     "sendError": "Nosūtot ziņu, radās problēma. Ja kļūda nepazūd, sazinieties ar atbalsta dienestu.",
     "sendErrorActiveFileNoText": "Atvērtajā failā nav teksta, ko stella varētu izlasīt. Aizveriet to vai atveriet citu failu.",
     "sendErrorActiveFileTooLarge": "Atvērtais fails ir pārāk liels tērzēšanai. Aizveriet to vai atveriet mazāku failu.",
+    "sendErrorAgentRunAtPlan": "Aģenta izpilde maina datus, bet šī tērzēšana ir režīmā „{planLevel}”. Izvēlieties „{askLevel}” un nosūtiet ziņojumu vēlreiz.",
     "sendErrorAgentRunsDisabled": "Aģenta izpildes šeit nav pieejamas. Sazinieties ar darba telpas administratoru.",
     "sendErrorAnonymizationBlocked": "stella nevarēja anonimizēt vienu pielikumu, tāpēc nekas netika nosūtīts. Noņemiet failu vai nosūtiet šo ziņu bez anonimizācijas.",
     "sendErrorAnonymizationFailed": "stella nevarēja anonimizēt šo ziņu, tāpēc nekas netika nosūtīts. Pēc brīža mēģiniet vēlreiz.",
@@ -904,6 +929,7 @@
     "sendErrorMessageEmpty": "Šajā ziņā nav teksta, ko nosūtīt. Ierakstiet savu jautājumu vai pievienojiet failu un pēc tam nosūtiet ziņu.",
     "sendErrorModelUnavailable": "Konfigurētais AI modelis vairs nav pieejams. Sazinieties ar darba telpas administratoru, lai atjauninātu modeli organizācijas iestatījumos.",
     "sendErrorNotStarted": "Saruna joprojām ir aizņemta. Nedaudz uzgaidiet un mēģiniet vēlreiz.",
+    "sendErrorPdfHiddenText": "PDF failā ir teksts, kas nav redzams, un stella nevarēja to izlaist. Palūdziet tīru kopiju vai nosūtiet ziņu bez faila.",
     "sendErrorPreparationFailed": "Neizdevās sagatavot ziņojumu. Atveriet tērzēšanu vēlreiz un mēģiniet vēlreiz.",
     "sendErrorProviderBilling": "AI pakalpojumu sniedzējs ziņoja par norēķinu problēmu. Sazinieties ar darba telpas administratoru.",
     "sendErrorProviderCredentialsRejected": "AI pakalpojumu sniedzējs noraidīja konfigurētos akreditācijas datus. Sazinieties ar darba telpas administratoru, lai pārbaudītu API atslēgu organizācijas iestatījumos.",
@@ -1069,6 +1095,8 @@
     "threadFiles": {
       "title": "Šīs tērzēšanas faili"
     },
+    "threadGreeting": "Ko vēlaties jautāt?",
+    "threadPlaceholder": "Ierakstiet jautājumu",
     "tool": {
       "add_comment": "Komentāra pievienošana",
       "add_matter_member": "Pievienot lietas dalībnieku",
@@ -1089,6 +1117,7 @@
       "compare_versions": "Versiju salīdzināšana",
       "configure_template_fields": "Konfigurēt veidnes laukus",
       "connect_connector": "Lūdz pievienot savienotāju",
+      "copy_documents_to_folder": "Oriģinālo failu kopēšana",
       "counterparty_check": "Pretpuses pārbaude",
       "create-document": "Dokumenta sagatavošana",
       "create_matter_document": "Dokumenta izveide",
@@ -1264,7 +1293,6 @@
       "fetchedFrom": "no {source}",
       "sources": "Avoti",
       "toggleDescription": "Atļaut modelim šajā sarunā meklēt publiskajā tīmeklī un lasīt lapas.",
-      "toggleLabel": "Meklēšana tīmeklī",
       "toggleOff": "Izslēgt meklēšanu tīmeklī",
       "toggleOn": "Ieslēgt meklēšanu tīmeklī"
     },
@@ -1330,26 +1358,32 @@
     "backToCurrent": "Atpakaļ uz pašreizējo versiju",
     "basedOnCurrent": "Balstīts uz pašreizējo versiju",
     "clearComparison": "Notīrīt salīdzinājumu",
-    "commentFromEarlierRevision": "Rakstīts par agrāku versiju",
-    "comments": "Komentāri",
-    "commentsEmpty": "Atlasiet tekstu, lai to komentētu.",
     "deleteProposal": "Dzēst priekšlikumu",
-    "deleteProposalConsequence": "Kopā ar to tiek dzēsti arī tā komentāri. Šo darbību nevar atsaukt.",
+    "deleteProposalConsequence": "Kopā ar to tiek dzēstas arī tā piezīmes. Šo darbību nevar atsaukt.",
     "deleteProposalTitle": "Vai dzēst šo priekšlikumu?",
     "exitFullScreen": "Iziet no pilnekrāna režīma",
     "namesFound": "Atrastie vārdi un nosaukumi: {names}",
     "noNames": "Pārbaude pabeigta. Vārdi un nosaukumi nav atrasti.",
+    "noNoteChosen": "Izvēlieties vismaz vienu piezīmi.",
     "noRevisions": "Vēl nav versiju",
+    "noteDeleteFailed": "Piezīme netika dzēsta. Mēģiniet vēlreiz.",
+    "noteLimit": "Viens priekšlikums aptver ne vairāk kā {limit} piezīmes. Atlasīts: {selected} no {open}.",
+    "noteNotPublished": "Šis teksts vēl nav publicēts. Piezīmi varēsiet pievienot pēc publicēšanas.",
+    "notePlaceholder": "Kas te nav pareizi?",
+    "noteTextChanged": "Teksts ir mainījies, kopš šī piezīme tika uzrakstīta.",
+    "noteTextRepeats": "Šis teksts publicētajā versijā atkārtojas. Atlasiet garāku fragmentu.",
+    "notesEmpty": "Atlasiet tekstu norādījumos, izvēlieties “Piezīme” un uzrakstiet, kas nav pareizi.",
+    "proposalBeingPrepared": "Tiek gatavots priekšlikums.",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Nav kopsavilkuma",
     "proposals": "Izmaiņu priekšlikumi",
-    "proposalsEmpty": "Vēl nav priekšlikumu",
     "proposeChange": "Ierosināt izmaiņas",
     "proposeFor": "Ierosināt izmaiņas prasmē „{name}“",
+    "proposeFromNotes": "Sagatavot priekšlikumu no piezīmēm",
     "publishNow": "Publicēt tagad",
     "publishOn": "Publicēt {date}",
     "reject": "Noraidīt",
-    "resolveComment": "Atrisināt",
+    "resolveNote": "Atrisināt",
     "restoreRevision": "Atjaunot šo versiju",
     "reviewAlreadyDecided": "Par šo izmaiņu priekšlikumu jau ir lēmis kāds cits",
     "reviewAlreadyDecidedDescription": "Tagad redzams tā pašreizējais statuss.",
@@ -1368,18 +1402,21 @@
     "statusScheduled": "Ieplānots",
     "submitForReview": "Iesniegt izskatīšanai",
     "suggestImprovements": "Ieteikt uzlabojumus",
-    "suggestingImprovements": "Iesaka…",
     "summaryLabel": "Kopsavilkums",
     "summaryPlaceholder": "Kas mainās?",
-    "updateToCurrent": "Atjaunināt uz pašreizējo versiju"
+    "takeOver": "Pārņemt melnrakstā",
+    "takeOverDraftChanged": "Melnrakstā ir citas izmaiņas",
+    "takeOverDraftChangedDescription": "Vispirms publicējiet vai atmetiet tās. Priekšlikums tās pārrakstītu.",
+    "takenOver": "Pārņemts melnrakstā",
+    "updateToCurrent": "Atjaunināt uz pašreizējo versiju",
+    "writtenInCloudInstead": "Uzrakstīts mākonī, jo to nepaveica neviena dalībnieka dators",
+    "writtenOnMemberComputer": "Uzrakstīts dalībnieka datorā · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Izmantojiet savas tīmekļa meklēšanas API atslēgas, lai tērzēšana varētu meklēt tīmeklī un lasīt lapas ar jūsu pakalpojumu sniedzēja kontu. Bez tām tērzēšana izmanto platformas koplietotās atslēgas, ja tās ir pieejamas. Lapu lasīšana darbojas arī bez atslēgas; pievienojiet atslēgu, lai paaugstinātu pieprasījumu limitus.",
-      "fetchTitle": "Lapu lasītāja atslēga (Jina)",
-      "platformFallback": "Tiek izmantota platformas koplietotā atslēga. Pievienojiet savu atslēgu, lai izmantotu savu pakalpojumu sniedzēja kontu un kvotu.",
-      "searchTitle": "Meklēšanas pakalpojumu sniedzēja atslēga (Tavily)",
-      "title": "Meklēšanas tīmeklī atslēgas"
+      "fetchDescription": "Lasa tīmekļa lapas tērzēšanas vajadzībām. Darbojas arī bez atslēgas; sava atslēga paaugstina limitus.",
+      "searchDescription": "Meklē tīmeklī tērzēšanas vajadzībām."
     }
   }
 }

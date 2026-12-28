@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { DownloadIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
@@ -97,9 +98,9 @@ export const SignedDossierViewer = ({
           className="space-y-4 p-4"
         >
           {data.receipt && (
-            <h2 className="text-base font-medium">
+            <Heading level={2} variant="section">
               {t("signedFile.deliveryReceipt")}
-            </h2>
+            </Heading>
           )}
           <p className="text-muted-foreground text-sm">
             {t("signedFile.unverified")}
@@ -114,7 +115,9 @@ export const SignedDossierViewer = ({
             {t("common.downloadOriginal")}
           </Button>
           <section className="space-y-1 text-sm">
-            <h2 className="font-medium">{t("signedFile.signers")}</h2>
+            <Heading level={2} variant="label">
+              {t("signedFile.signers")}
+            </Heading>
             {data.signers.length === 0 ? (
               <p className="text-muted-foreground">
                 {t("signedFile.noSigners")}

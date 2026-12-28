@@ -165,16 +165,18 @@ export const coverageFailures = ({
     if (covered.has(surface)) {
       if (Object.hasOwn(gaps, surface)) {
         failures.push(
-          `A journey covers ${surface}: run bun scripts/journey-coverage.ts --write`,
+          `${surface} is covered: run bun scripts/journey-coverage.ts --write`,
         );
       }
       if (excepted.has(surface)) {
         failures.push(
-          `A journey covers ${surface}: remove it from its exception in ${EXCEPTIONS}`,
+          `${surface} is covered: remove it from its exception in ${EXCEPTIONS}`,
         );
       }
     } else if (wasCovered(surface)) {
-      failures.push(`Restore the journey that covers ${surface}`);
+      failures.push(
+        `${surface} was covered: restore its journey, or add one now that it needs one`,
+      );
     } else if (Object.hasOwn(gaps, surface)) {
       if (base !== undefined && base.gaps[surface] !== gaps[surface]) {
         failures.push(

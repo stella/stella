@@ -18,7 +18,9 @@ import {
 } from "../helpers/api";
 import { createUploadedDocumentRoute } from "../helpers/document";
 import { e2eEnv } from "../helpers/env";
+import { openMatterInfo } from "../helpers/matter-page";
 import { readOrganizationSession } from "../helpers/member-test";
+import { newMatterButton } from "../helpers/new-matter-button";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
@@ -149,9 +151,7 @@ test(
         await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
           waitUntil: "commit",
         });
-        await page
-          .getByRole("button", { name: "Matter info", exact: true })
-          .click(ready);
+        await openMatterInfo(page, ready);
         await page
           .getByRole("button", { name: "Delete matter", exact: true })
           .click(ready);
@@ -240,9 +240,7 @@ test(
       expect(workspaces.map(({ id }) => id)).not.toContain(matter.id);
       expect(await apiStatus(request, `/workspaces/${matter.id}`)).toBe(404);
       await page.reload({ waitUntil: "commit" });
-      await expect(
-        page.getByRole("button", { name: "New matter" }).first(),
-      ).toBeVisible(ready);
+      await expect(newMatterButton(page)).toBeVisible(ready);
       await expect(page.getByText(matter.name)).toHaveCount(0);
     } finally {
       // The organization itself cannot be removed while a hold is active.

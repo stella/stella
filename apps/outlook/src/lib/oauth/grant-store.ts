@@ -11,6 +11,11 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import {
+  type KeyValueStorage,
+  partitionedStorageKey,
+} from "@/lib/device-storage";
+
 const STORAGE_KEY = "stella.outlook.grant.v1";
 
 const storedGrantSchema = v.object({
@@ -24,23 +29,14 @@ const storedGrantSchema = v.object({
 
 export type StoredGrant = v.InferOutput<typeof storedGrantSchema>;
 
-export type KeyValueStorage = Pick<
-  Storage,
-  "getItem" | "removeItem" | "setItem"
->;
-
 export type GrantStore = {
   readonly clear: () => void;
   readonly read: () => StoredGrant | null;
   readonly write: (grant: StoredGrant) => void;
 };
 
-/**
- * Outlook on the web partitions an add-in's storage per mailbox host and asks
- * add-ins to prefix keys with `Office.context.partitionKey` when it is set.
- */
 export const grantStorageKey = (partitionKey: string | undefined): string =>
-  partitionKey ? `${partitionKey}:${STORAGE_KEY}` : STORAGE_KEY;
+  partitionedStorageKey(STORAGE_KEY, partitionKey);
 
 export const createGrantStore = ({
   partitionKey,

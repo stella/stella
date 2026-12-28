@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { NewChatIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 
@@ -45,7 +46,9 @@ export const ButtonLabelPlayground = () => (
         data-playground-section={`button-label:${state}`}
         key={state}
       >
-        <h2 className="text-muted-foreground text-xs">{state}</h2>
+        <Heading level={2} tone="muted" variant="note">
+          {state}
+        </Heading>
         {button}
       </section>
     ))}

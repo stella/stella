@@ -11,10 +11,10 @@ import {
   isCurrentSessionQueryOwner,
   markAuthBootstrapQueryOwner,
 } from "@/lib/account/auth-query-owner";
+import { stashDesktopAccountLink } from "@/lib/account/desktop-account-link-stash";
 import { twoFactorRequirementOptions } from "@/lib/account/two-factor-requirement";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
-import { stashDesktopAccountLink } from "@/lib/desktop-bridge";
 import { detached } from "@/lib/detached";
 import { notificationsOptions } from "@/lib/notifications/notification-queries";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
@@ -150,7 +150,7 @@ export const loadProtectedContext = async ({
       },
     });
   };
-  if (location.pathname === "/settings/organization/time-policy") {
+  if (location.pathname === "/settings/organization/billing") {
     detached(
       (async () => {
         if (
@@ -255,7 +255,7 @@ export const startSignedInShellRequests = ({
   detached(
     prefetchRouteQuery(
       queryClient,
-      aiAvailabilityOptions({ organizationId }),
+      aiAvailabilityOptions({ organizationId, userId }),
       onPrefetchError,
     ),
     "protected-layout.prefetch",

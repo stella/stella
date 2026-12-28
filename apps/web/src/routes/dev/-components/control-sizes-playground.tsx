@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 import { Combobox, ComboboxInput } from "@stll/ui/combobox";
 import { Command, CommandInput, CommandPanel } from "@stll/ui/command";
 import { CONTROL_SIZES } from "@stll/ui/control-size";
+import { Heading } from "@stll/ui/heading";
 import { Input } from "@stll/ui/input";
 import {
   Select,
@@ -25,7 +26,9 @@ export const ControlSizesPlayground = () => {
       data-playground-section="control-sizes"
     >
       <div className="flex flex-col gap-1">
-        <h2 className="text-sm font-semibold">Control sizes</h2>
+        <Heading level={2} variant="label">
+          Control sizes
+        </Heading>
         <p className="text-muted-foreground text-sm">
           Text controls share one size contract while keeping component-specific
           spacing.

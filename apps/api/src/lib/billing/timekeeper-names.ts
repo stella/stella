@@ -15,6 +15,13 @@ export const timekeeperIdsOf = (rows: readonly { userId: string | null }[]) => {
   return userIds;
 };
 
+/** What names a person in a list. Sign-up by email code stores an empty name;
+ *  their email stands in, as it does in the web app. */
+export const timekeeperLabel = (
+  name: string | null,
+  email: string | null,
+): string | null => name?.trim() || email?.trim() || null;
+
 type SelectTimekeeperNamesOptions = {
   organizationId: SafeId<"organization">;
   userIds: ReadonlySet<string>;

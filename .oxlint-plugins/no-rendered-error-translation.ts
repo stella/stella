@@ -38,6 +38,7 @@ const OWNERS = [
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/report-export-history.tsx",
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx",
   "apps/web/src/routes/knowledge/-components/template-check-dialog.tsx",
+  "apps/web/src/routes/onboarding/-components/steps/ai-provider-refusal.tsx",
 ];
 
 const isErrorKey = (value: string): boolean =>

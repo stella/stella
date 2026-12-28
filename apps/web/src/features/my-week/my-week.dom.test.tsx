@@ -11,6 +11,10 @@ import type { TimeEntrySuggestion } from "@stll/api-contract/time-entry-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { MyTimeEntry } from "@/features/my-week/my-week-day";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
@@ -30,12 +34,13 @@ const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { draftTimeEntry } = await import("@/__fixtures__/time-entry-forms");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { organizationSettingsOptions } =
-  await import("@/lib/organization/settings-queries");
+  await import("@/queries/organization-settings");
 const { citationCheckSettings } =
   await import("@/__fixtures__/citation-check-settings");
 const { timeEntriesKeys, timeEntrySummaryOptions } =
@@ -43,7 +48,8 @@ const { timeEntriesKeys, timeEntrySummaryOptions } =
 const { invoicesKeys } = await import("@/lib/workspaces/queries/invoices");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { weekOf } = await import("@/components/billing/work-week.logic");
@@ -65,12 +71,15 @@ const SUPPLY_MATTER = {
 // the current week.
 const WEEK = weekOf(Temporal.Now.plainDateISO("UTC").toString());
 const MONDAY = WEEK.start;
+const LAST_WEEK = Temporal.PlainDate.from(MONDAY)
+  .subtract({ days: 1 })
+  .toString();
 
 const findEnabledAction = async (name: string) =>
   await waitFor(() => {
     const action = screen.getByRole("button", { name });
     expect(action.getAttribute("aria-disabled")).toBeNull();
-    expect(action.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(action)).toBe(false);
     return action;
   });
 
@@ -107,6 +116,7 @@ const draftEntry = (overrides: Partial<ClientEntry> = {}): ClientEntry =>
     source: "manual",
     timerStartedAt: null,
     returnComment: null,
+    updatedAt: null,
     ...overrides,
   }) satisfies ClientEntry;
 
@@ -177,6 +187,24 @@ const rateRefusal = () =>
     { status: 400 },
   );
 
+/** One entry of a matter, as its own route answers. */
+const readOne = (entries: readonly MyTimeEntry[], path: string) => {
+  const [, matterId, id] =
+    /^\/time-entries\/([^/]+)\/([^/]+)$/u.exec(path) ?? [];
+  const entry = entries.find(
+    (candidate) => candidate.id === id && candidate.workspaceId === matterId,
+  );
+  return entry === undefined
+    ? null
+    : draftTimeEntry({
+        id: entry.id,
+        dateWorked: entry.dateWorked,
+        durationMinutes: entry.durationMinutes,
+        narrative: entry.narrative,
+        updatedAt: entry.updatedAt,
+      });
+};
+
 const serveWeek = ({
   entries,
   suggestions,
@@ -187,6 +215,7 @@ const serveWeek = ({
   failSubmitDates = [],
   failCreate = false,
   noRate = false,
+  lockedPeriod = false,
   rejectRate,
   moveReply,
   reply,
@@ -196,6 +225,8 @@ const serveWeek = ({
   entries: MyTimeEntry[];
   failCreate?: boolean;
   noRate?: boolean;
+  /** Every write of one entry or suggestion meets a locked period. */
+  lockedPeriod?: boolean;
   rejectRate?: Promise<undefined>;
   /** Drafts the fake API refuses to submit, with the reason it gives. */
   refusals?: Record<string, TimeSubmitRefusal>;
@@ -383,13 +414,23 @@ const serveWeek = ({
     return json({ results });
   };
 
-  const update = (body: Record<string, unknown>) => {
-    const index = entries.findIndex((entry) => entry.id === body["id"]);
+  const update = (path: string, body: Record<string, unknown>) => {
+    // Like the API, an entry is found only in the matter it is in.
+    const index = entries.findIndex(
+      (entry) =>
+        entry.id === body["id"] && path.split("/").at(2) === entry.workspaceId,
+    );
     const current = entries[index];
     if (!current) {
       return new Response(JSON.stringify({ code: "not_found" }), {
         status: 404,
       });
+    }
+    if (body["expectedUpdatedAt"] !== current.updatedAt) {
+      return Response.json(
+        { code: "version_conflict", message: "Changed" },
+        { status: 409 },
+      );
     }
     const destination = [LEASE_MATTER, SUPPLY_MATTER].find(
       ({ id }) => id === body["moveToWorkspaceId"],
@@ -462,6 +503,7 @@ const serveWeek = ({
           entryCount: rows.length,
           totalMinutes: rows.reduce((sum, row) => sum + row.durationMinutes, 0),
           billedMinutes: rows.reduce((sum, row) => sum + row.billedMinutes, 0),
+          latestDateWorked: null,
         } satisfies TimeEntrySummary);
       }
       const start =
@@ -477,6 +519,12 @@ const serveWeek = ({
       if (request.method === "GET" && path === "/time-entries/me/suggestions") {
         return json(suggestionRange(start, end));
       }
+      if (lockedPeriod && request.method !== "GET") {
+        return Response.json(
+          { code: "time_period_locked", message: "Changed server diagnostic" },
+          { status: 409 },
+        );
+      }
       const decision =
         /^\/time-entries\/([^/]+)\/suggestions\/decisions$/u.exec(path);
       if (request.method === "POST" && decision?.[1] && isRecord(body)) {
@@ -490,6 +538,10 @@ const serveWeek = ({
           return rateRefusal();
         }
         return writeResponse(decide(decision[1], body));
+      }
+      const one = readOne(entries, path);
+      if (request.method === "GET" && one !== null) {
+        return json(one);
       }
       const create = /^\/time-entries\/([^/]+)\/?$/u.exec(path);
       if (request.method === "PUT" && create?.[1] && isRecord(body)) {
@@ -534,7 +586,7 @@ const serveWeek = ({
         /^\/time-entries\/[^/]+\/?$/u.test(path) &&
         isRecord(body)
       ) {
-        return update(body);
+        return update(path, body);
       }
       if (
         request.method === "POST" &&
@@ -543,8 +595,11 @@ const serveWeek = ({
       ) {
         return writeResponse(submit(body));
       }
-      if (request.method === "GET" && path === "/time-entries/approval-queue") {
-        return json({ items: [], nextCursor: null, limit: 1, pendingCount });
+      if (
+        request.method === "GET" &&
+        path === "/time-entries/approval-queue/count"
+      ) {
+        return json({ pendingCount });
       }
       return new Response(JSON.stringify({ code: "not_found" }), {
         status: 404,
@@ -689,7 +744,7 @@ const submitCreateForm = (dialog: HTMLElement) => {
 
 const fillCreateEntry = async (dialog: HTMLElement) => {
   await act(async () => {
-    fireEvent.change(within(dialog).getByLabelText(messages.billing.minutes), {
+    fireEvent.change(within(dialog).getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
     fireEvent.change(
@@ -919,10 +974,10 @@ describe("my week", () => {
       );
     });
     expect(save().getAttribute("aria-disabled")).toBe("true");
-    for (const duration of ["0", "0.5", "0,5", "-1"]) {
+    for (const duration of ["0", "0.51", "soon", "-1"]) {
       await act(async () => {
         fireEvent.change(
-          within(dialog).getByLabelText(messages.billing.minutes),
+          within(dialog).getByLabelText(messages.billing.duration),
           {
             target: { value: duration },
           },
@@ -934,7 +989,7 @@ describe("my week", () => {
     }
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         {
           target: { value: "15" },
         },
@@ -1139,14 +1194,14 @@ describe("my week", () => {
         });
         mount();
 
-        const row = await screen.findByRole("button", { name: acceptLabel });
-        expect(within(row).getByText(SUPPLY_MATTER.name)).toBeTruthy();
+        const accept = await screen.findByRole("button", { name: acceptLabel });
+        expect(accept.closest("li")?.textContent).toContain(SUPPLY_MATTER.name);
         expect(
           screen.getByText(weekTotalsText("30 min", "30 min")),
         ).toBeTruthy();
 
         await act(async () => {
-          fireEvent.click(row);
+          fireEvent.click(accept);
         });
 
         await waitFor(() => {
@@ -1191,6 +1246,118 @@ describe("my week", () => {
     },
   );
 
+  test.each([
+    { write: "accepting a suggestion", open: acceptLabel, saves: false },
+    {
+      write: "dismissing a suggestion",
+      open: `${messages.common.dismiss}: ${THREAD_TITLE}`,
+      saves: false,
+    },
+    {
+      write: "accepting an edited suggestion",
+      open: `${messages.common.edit}: ${THREAD_TITLE}`,
+      saves: true,
+    },
+    {
+      write: "editing an entry",
+      open: `${messages.common.edit}: Review lease schedule`,
+      saves: true,
+    },
+  ])("$write that is refused says why, once", async ({ open, saves }) => {
+    const toasts = spyOn(stellaToast, "add");
+    try {
+      const calls = serveWeek({
+        lockedPeriod: true,
+        entries: [draftEntry()],
+        suggestions: [
+          { matter: SUPPLY_MATTER, date: MONDAY, items: [suggestion] },
+        ],
+      });
+      mount();
+      const action = await findEnabledAction(open);
+      await act(async () => {
+        fireEvent.click(action);
+      });
+      if (saves) {
+        const form = within(await screen.findByRole("dialog"));
+        await act(async () => {
+          fireEvent.change(form.getByLabelText(messages.billing.duration), {
+            target: { value: "45" },
+          });
+        });
+        await act(async () => {
+          fireEvent.click(
+            form.getByRole("button", { name: messages.common.save }),
+          );
+        });
+      }
+      await waitFor(() => expect(toasts).toHaveBeenCalled());
+      // The write has settled once its control can act again.
+      await findEnabledAction(saves ? messages.common.save : open);
+      expect(toasts.mock.calls).toMatchObject([
+        [{ title: messages.billing.quickEntry.periodLocked }],
+      ]);
+      expect(calls.filter(({ method }) => method !== "GET")).toHaveLength(1);
+    } finally {
+      toasts.mockRestore();
+    }
+  });
+
+  test("an unrecorded suggestion over a day needs a shorter duration before saving", async () => {
+    const calls = serveWeek({
+      entries: [],
+      suggestions: [
+        {
+          matter: SUPPLY_MATTER,
+          date: MONDAY,
+          items: [{ ...suggestion, durationMinutes: 1446 }],
+        },
+      ],
+    });
+    mount();
+    const edit = await findEnabledAction(
+      `${messages.common.edit}: ${THREAD_TITLE}`,
+    );
+    expect(
+      isDisabledControl(screen.getByRole("button", { name: acceptLabel })),
+    ).toBe(true);
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const dialog = await screen.findByRole("dialog");
+    const form = within(dialog);
+    const duration = form.getByLabelText(messages.billing.duration);
+    expect(duration).toHaveProperty("value", "24:06");
+    expect(duration.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      form.getByRole("textbox", {
+        name: messages.billing.duration,
+        description: messages.billing.durationField.tooLong,
+      }) === duration,
+    ).toBe(true);
+    expect(
+      isDisabledControl(
+        form.getByRole("button", { name: messages.common.save }),
+      ),
+    ).toBe(true);
+    await act(async () => {
+      submitCreateForm(dialog);
+    });
+    expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
+    await act(async () => {
+      fireEvent.change(duration, { target: { value: "1:30" } });
+    });
+    const save = await findEnabledAction(messages.common.save);
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    await waitFor(() =>
+      expect(calls.filter(({ method }) => method === "POST")).toMatchObject([
+        { body: { decision: { type: "accept", durationMinutes: 90 } } },
+      ]),
+    );
+  });
+
   test("editing a draft entry saves it in its matter and updates the totals", async () => {
     const calls = serveWeek({
       entries: [draftEntry({ narrativeLanguage: "cs" })],
@@ -1207,7 +1374,7 @@ describe("my week", () => {
     const dialog = await screen.findByRole("dialog");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         {
           target: { value: "45" },
         },
@@ -1229,9 +1396,236 @@ describe("my week", () => {
     // Only the changed field is sent, so nothing saved elsewhere is undone.
     expect(patch?.body).toEqual({
       id: toSafeId<"timeEntry">("entry-1"),
+      expectedUpdatedAt: null,
       timezoneId: "UTC",
       durationMinutes: 45,
     });
+  });
+
+  test("a draft changed under the dialog comes back with its new values and what was typed", async () => {
+    const entries = [draftEntry()];
+    const calls = serveWeek({ entries, suggestions: [] });
+    mount();
+    const edit = await screen.findByRole("button", {
+      name: `${messages.common.edit}: Review lease schedule`,
+    });
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const minutes = () =>
+      within(screen.getByRole("dialog")).getByLabelText(
+        messages.billing.duration,
+      );
+    await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.change(minutes(), { target: { value: "45" } });
+    });
+    const changedAt = "2026-10-20T10:00:00.000Z";
+    entries[0] = draftEntry({
+      narrative: "Review lease annex",
+      updatedAt: changedAt,
+    });
+    await act(async () => {
+      submitCreateForm(screen.getByRole("dialog"));
+    });
+
+    expect(await screen.findByDisplayValue("Review lease annex")).toBeTruthy();
+    expect(minutes()).toHaveProperty("value", "0:45");
+    expect(entries.at(0)?.durationMinutes).toBe(30);
+
+    await act(async () => {
+      submitCreateForm(screen.getByRole("dialog"));
+    });
+    await waitFor(() => expect(entries.at(0)?.durationMinutes).toBe(45));
+    expect(
+      calls.flatMap(({ body, method }) => (method === "PATCH" ? [body] : [])),
+    ).toEqual([
+      {
+        id: "entry-1",
+        expectedUpdatedAt: null,
+        timezoneId: "UTC",
+        durationMinutes: 45,
+      },
+      {
+        id: "entry-1",
+        expectedUpdatedAt: changedAt,
+        timezoneId: "UTC",
+        durationMinutes: 45,
+      },
+    ]);
+  });
+
+  test.each([
+    { where: "in the week", dateWorked: MONDAY },
+    { where: "outside the week", dateWorked: LAST_WEEK },
+  ])(
+    "minutes changed by both are said before a save replaces them, $where",
+    async ({ dateWorked }) => {
+      const entries = [draftEntry()];
+      serveWeek({ entries, suggestions: [] });
+      mount();
+      const edit = await screen.findByRole("button", {
+        name: `${messages.common.edit}: Review lease schedule`,
+      });
+      await act(async () => {
+        fireEvent.click(edit);
+      });
+      const dialog = await screen.findByRole("dialog");
+      await act(async () => {
+        fireEvent.change(
+          within(dialog).getByLabelText(messages.billing.duration),
+          { target: { value: "45" } },
+        );
+      });
+      entries[0] = draftEntry({
+        dateWorked,
+        durationMinutes: 120,
+        updatedAt: "2026-10-20T10:00:00.000Z",
+      });
+      await act(async () => {
+        submitCreateForm(dialog);
+      });
+
+      expect(
+        await screen.findByRole("button", {
+          name: messages.billing.quickEntry.useStored,
+          description: "Changed meanwhile to: 2 hr",
+        }),
+      ).toBeTruthy();
+      expect(
+        within(screen.getByRole("dialog")).getByLabelText(
+          messages.billing.duration,
+        ),
+      ).toHaveProperty("value", "0:45");
+      await act(async () => {
+        submitCreateForm(screen.getByRole("dialog"));
+      });
+      await waitFor(() =>
+        expect(entries.at(0)).toMatchObject({
+          dateWorked,
+          durationMinutes: 45,
+        }),
+      );
+    },
+  );
+
+  test("a draft moved elsewhere meanwhile is not moved back by an edit", async () => {
+    const entries = [draftEntry()];
+    const calls = serveWeek({ entries, suggestions: [] });
+    mount();
+    const edit = await screen.findByRole("button", {
+      name: `${messages.common.edit}: Review lease schedule`,
+    });
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.change(
+        within(dialog).getByLabelText(messages.billing.duration),
+        { target: { value: "45" } },
+      );
+    });
+    entries[0] = draftEntry({
+      workspaceId: SUPPLY_MATTER.id,
+      workspaceName: SUPPLY_MATTER.name,
+      updatedAt: "2026-10-20T10:00:00.000Z",
+    });
+    await act(async () => {
+      submitCreateForm(dialog);
+    });
+    expect(await screen.findByDisplayValue(SUPPLY_MATTER.name)).toBeTruthy();
+    await act(async () => {
+      submitCreateForm(screen.getByRole("dialog"));
+    });
+    await waitFor(() => expect(entries.at(0)?.durationMinutes).toBe(45));
+    expect(entries.at(0)?.workspaceId).toBe(SUPPLY_MATTER.id);
+    expect(
+      calls.findLast(({ method }) => method === "PATCH")?.body,
+    ).not.toHaveProperty("moveToWorkspaceId");
+  });
+
+  const editMinutes = async () => {
+    const edit = await screen.findByRole("button", {
+      name: `${messages.common.edit}: Review lease schedule`,
+    });
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.change(
+        within(dialog).getByLabelText(messages.billing.duration),
+        { target: { value: "45" } },
+      );
+    });
+  };
+  const typedMinutes = () =>
+    within(screen.getByRole("dialog")).getByLabelText(
+      messages.billing.duration,
+    );
+
+  test("a changed draft that cannot be read again is said, and never edited from what was loaded before", async () => {
+    const toasts = spyOn(stellaToast, "add");
+    try {
+      const entries = [draftEntry()];
+      const calls = serveWeek({ entries, suggestions: [] });
+      mount();
+      await editMinutes();
+      entries[0] = draftEntry({
+        durationMinutes: 120,
+        updatedAt: "2026-10-20T10:00:00.000Z",
+      });
+      const served = globalThis.fetch;
+      globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          return request.method === "GET"
+            ? new Response("unavailable", { status: 503 })
+            : await served(request);
+        },
+        { preconnect: () => undefined },
+      );
+      await act(async () => {
+        submitCreateForm(screen.getByRole("dialog"));
+      });
+      await waitFor(() =>
+        expect(JSON.stringify(toasts.mock.calls)).toContain(
+          "The changed entry could not be read.",
+        ),
+      );
+      expect(typedMinutes()).toHaveProperty("value", "45");
+
+      globalThis.fetch = served;
+      await act(async () => {
+        submitCreateForm(screen.getByRole("dialog"));
+      });
+      expect(
+        await screen.findByRole("button", {
+          name: messages.billing.quickEntry.useStored,
+          description: "Changed meanwhile to: 2 hr",
+        }),
+      ).toBeTruthy();
+      expect(entries.at(0)?.durationMinutes).toBe(120);
+      expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(2);
+    } finally {
+      toasts.mockRestore();
+    }
+  });
+
+  test("a draft deleted under the dialog keeps what was typed, to copy", async () => {
+    const entries = [draftEntry()];
+    serveWeek({ entries, suggestions: [] });
+    mount();
+    await editMinutes();
+    entries.length = 0;
+    await act(async () => {
+      submitCreateForm(screen.getByRole("dialog"));
+    });
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This entry was deleted or moved elsewhere. What you typed is still here to copy.",
+    );
+    expect(typedMinutes()).toHaveProperty("value", "45");
   });
 
   test("editing a non-billable entry keeps it non-billable", async () => {
@@ -1248,8 +1642,10 @@ describe("my week", () => {
     expect(billableBox(dialog).getAttribute("aria-checked")).toBe("false");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
-        { target: { value: "45" } },
+        within(dialog).getByLabelText(messages.billing.duration),
+        {
+          target: { value: "45" },
+        },
       );
     });
     await act(async () => {
@@ -1286,8 +1682,18 @@ describe("my week", () => {
         reader.subscribe(() => undefined),
       );
       const toasts = spyOn(stellaToast, "add");
-      const empty = { entryCount: 0, totalMinutes: 0, billedMinutes: 0 };
-      const draft = { entryCount: 1, totalMinutes: 30, billedMinutes: 30 };
+      const empty = {
+        entryCount: 0,
+        totalMinutes: 0,
+        billedMinutes: 0,
+        latestDateWorked: null,
+      };
+      const draft = {
+        ...empty,
+        entryCount: 1,
+        totalMinutes: 30,
+        billedMinutes: 30,
+      };
       try {
         await waitFor(() => {
           expect(source.getCurrentResult().data).toEqual(draft);
@@ -1796,6 +2202,7 @@ describe("my week", () => {
     const submitAndApprove = await findEnabledAction(
       messages.timesheets.week.submitAndApprove,
     );
+    submitAndApprove.focus();
     await act(async () => {
       fireEvent.click(submitAndApprove);
     });
@@ -1805,6 +2212,23 @@ describe("my week", () => {
       ).toMatchObject({ approve: true });
     });
     expect(await screen.findByText(/Approved/u)).toBeTruthy();
+    // Nothing is left to submit, yet the pressed button keeps the focus.
+    expect(submitAndApprove.isConnected).toBe(true);
+    expect(document.activeElement === submitAndApprove).toBe(true);
+  });
+
+  test("a week without a draft offers nothing to submit", async () => {
+    serveWeek({ entries: [], suggestions: [] });
+    mount();
+
+    expect(
+      await screen.findByText(messages.timesheets.week.noActivity),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: messages.timesheets.week.submitWeek,
+      }),
+    ).toBeNull();
   });
 
   test("a returned draft shows the approver's reason", async () => {
@@ -1929,12 +2353,7 @@ describe("missing effective rate", () => {
       within(dialog).getByRole("button", {
         name: messages.common.save,
       });
-    await waitFor(() =>
-      expect(save().getAttribute("aria-disabled")).toBeNull(),
-    );
-    await act(async () => {
-      fireEvent.click(save());
-    });
+    await pressWhenEnabled(() => save());
     try {
       await waitFor(() =>
         expect(calls.filter(({ method }) => method === "PUT")).toHaveLength(1),
@@ -2021,7 +2440,9 @@ describe("missing effective rate", () => {
     await waitFor(() =>
       expect(
         calls.find(({ method }) => method === "PATCH")?.body,
-      ).toMatchObject({ billable: false }),
+      ).toMatchObject({
+        billable: false,
+      }),
     );
   });
 });

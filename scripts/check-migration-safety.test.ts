@@ -7,7 +7,6 @@ import path from "node:path";
 
 import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
-import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-contract-migrations/registry";
 import {
   checkIndexReaders,
   checkMigrationSources,
@@ -363,24 +362,25 @@ describe("check-migration-safety", () => {
       );
     });
 
-    it("allows the same SQL in the pending-contract registry", () => {
-      // A live entry: a named one leaves the registry when its contract ships.
-      const pending = PENDING_CONTRACT_MIGRATIONS.at(0);
-      if (pending === undefined) {
-        throw new Error(
-          "the pending-contract registry is empty: give this case a fixture registry",
-        );
-      }
-      const [result] = checkMigrationSources([
+    it("allows the same SQL only for a step in the pending-contract registry", () => {
+      const name = "20260101000000_documents_external_id_contract";
+      const sources = [
         {
-          file: `apps/api/src/lib/db/pending-contract-migrations/${pending.name}.sql`,
+          file: `apps/api/src/lib/db/pending-contract-migrations/${name}.sql`,
           source: `${TIMEOUTS}CREATE UNIQUE INDEX "documents_external_id_unique" ON "documents" ("external_id");`,
         },
-      ]);
+      ];
+      const [registered] = checkMigrationSources(sources, [{ name }]);
 
-      expect(result?.guardedFindings).toEqual([]);
-      expect(result?.invariantFindings).toEqual([]);
-      expect(result?.acknowledgementErrors).toEqual([]);
+      expect(registered?.guardedFindings).toEqual([]);
+      expect(registered?.invariantFindings).toEqual([]);
+      expect(registered?.acknowledgementErrors).toEqual([]);
+
+      const [unregistered] = checkMigrationSources(sources, []);
+
+      expect(
+        unregistered?.guardedFindings.map(({ ruleId }) => ruleId),
+      ).toContain("add-unique-constraint");
     });
 
     it("allows inline uniqueness on a table created in the migration", () => {
@@ -678,6 +678,59 @@ describe("check-migration-safety", () => {
           `CREATE FUNCTION copy_documents() RETURNS void LANGUAGE plpgsql AS $$ BEGIN FOR item IN SELECT id FROM documents LOOP INSERT INTO documents_v2 (id) VALUES (item.id); END LOOP; END $$;`,
           "pre-deploy-row-loop",
         ],
+        // Unpacking a value beside a relation is still a loop over rows.
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) AS wanted(id), documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM jsonb_array_elements(ids) wanted JOIN documents d ON true LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT value FROM unnest(ARRAY(SELECT id FROM documents)) value LOOP PERFORM item.value; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) WITH ORDINALITY AS wanted(id, place), documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) "wanted", documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT value FROM unnest(ARRAY[1, 2]) value UNION TABLE documents LOOP PERFORM item.value; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) loop, documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) AS loop, documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) AS loop(id), documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT id FROM unnest(ARRAY[1, 2]) id WHERE id > 0 UNION TABLE documents LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN (SELECT id FROM unnest(ARRAY[1, 2])) UNION TABLE documents LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT value FROM unnest(ARRAY(TABLE document_ids)) value LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2], documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
         // A trigger routine is not callable, but a DO block that loops is
         // refused whatever routine it sits beside.
         [
@@ -690,6 +743,19 @@ describe("check-migration-safety", () => {
       for (const [sql, ruleId] of refused) {
         expectFinding(runChecker(sql), ruleId);
       }
+    });
+
+    it("allows a loop over a value the routine already holds", () => {
+      expectClean(
+        runChecker(`
+          CREATE FUNCTION first_parent(refs jsonb, ids uuid[]) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN
+            FOR reference IN SELECT value FROM jsonb_array_elements(coalesce(refs, to_jsonb(ids))) LOOP
+              ids := ARRAY(SELECT DISTINCT id FROM unnest(ids) id ORDER BY id);
+            END LOOP;
+            RETURN reference;
+          END $$;
+        `),
+      );
     });
 
     it("allows additive DDL and fixed seed rows", () => {

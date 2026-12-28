@@ -1169,6 +1169,7 @@ test("Cellar part requests only originate in the fenced adapter", async () => {
     }
   }
   expect(senders.toSorted()).toEqual([partOwner]);
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of who calls the two fetchers, so it must see calls no test makes
   const source = await Bun.file(new URL(partOwner, repository)).text();
   const module = inspectPublisherModule(partOwner, source);
   expect(

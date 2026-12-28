@@ -2,7 +2,10 @@ import { Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
 
 import { createOutlookApiClient } from "@/lib/outlook-api-client";
-import { OutlookAPIError } from "@/lib/outlook-api-error";
+import {
+  OutlookAPIError,
+  outlookUserErrorMessage,
+} from "@/lib/outlook-api-error";
 
 /** The outcome of `run`, keeping the thrown value itself as the error. */
 const settle = async <T>(run: () => Promise<T>) =>
@@ -114,5 +117,26 @@ describe("API client", () => {
       message: "Forbidden",
       status: 403,
     });
+  });
+
+  test("leaves a refusal without a reason to the caller's own words", async () => {
+    for (const refusal of [
+      Response.json({ code: "refused" }, { status: 400 }),
+      new Response("<html></html>", { status: 404 }),
+    ]) {
+      const request = createOutlookApiClient({
+        auth: fakeAuth(null),
+        baseUrl: "https://api.example.test",
+        fetch: answering(refusal).fetch,
+      });
+      const result = await settle(
+        async () => await request({ parse: parseAny, path: "/workspaces" }),
+      );
+      const error = Result.isError(result) ? result.error : null;
+      expect(
+        error instanceof OutlookAPIError &&
+          outlookUserErrorMessage(error, null),
+      ).toBeNull();
+    }
   });
 });
