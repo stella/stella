@@ -2944,6 +2944,43 @@ describe("a text that is spelled like a placeholder", () => {
     expect(await slicesFor(32)).toBeLessThanOrEqual(4 * few);
   });
 
+  test.each(["strict", "lenient"] as const)(
+    "is the placeholder where an answer escapes it, read %s",
+    async (mode) => {
+      const boundary = createThreadBoundary([
+        { placeholder: "[PERSON_1]", original: "Alice" },
+      ]);
+      const own = String.raw`\[PERSON\_1\]`;
+      const prepared = await prepareTextForThirdParty({
+        boundary,
+        text: `Keep ${own} for Alice`,
+      });
+      expect(prepared.unwrap()).toBe(
+        "Keep [LITERAL_PLACEHOLDER_1] for [PERSON_1]",
+      );
+      const read = (text: string) =>
+        deanonymizeUnknownStringsFromBoundary(boundary, text, mode);
+
+      for (const spelling of [
+        own,
+        String.raw`[PERSON\_1]`,
+        String.raw`\[PERSON_1\]`,
+        String.raw`\\[PERSON\\_1\\]`,
+      ]) {
+        expect(read(`It is ${spelling}.`)).toBe("It is Alice.");
+      }
+      expect(read(String.raw`\[LITERAL\_PLACEHOLDER\_1\]`)).toBe(own);
+      for (const kept of [
+        String.raw`\[PERSON\_9\]`,
+        String.raw`PERSON\_1`,
+        String.raw`\[PERSON\_10\]`,
+      ]) {
+        expect(read(kept)).toBe(kept);
+      }
+      expect(read(String.raw`files\[PERSON_1]`)).toBe(String.raw`files\Alice`);
+    },
+  );
+
   test("has aliases whose numbers are looked for once", async () => {
     const lookupsFor = async (count: number): Promise<number> => {
       const numbers = Array.from({ length: count }, (_, index) =>
