@@ -9,6 +9,7 @@ export const ALL_OPEN = {
   timeBilling: true,
   usage: true,
   sharepoint: true,
+  addService: true,
   browserExtension: true,
   browserSites: true,
   deleteOrganization: true,

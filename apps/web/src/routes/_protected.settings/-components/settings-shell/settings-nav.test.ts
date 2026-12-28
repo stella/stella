@@ -37,6 +37,7 @@ const ALL_CLOSED = {
   timeBilling: false,
   usage: false,
   sharepoint: false,
+  addService: false,
   browserExtension: false,
   browserSites: false,
   deleteOrganization: false,
@@ -51,6 +52,7 @@ const ALL_CLOSED = {
 const CLOSES = {
   beta: { beta: false },
   billing: { timeBilling: false },
+  addService: { addService: false },
   browserExtension: { browserExtension: false },
   browserSites: { browserSites: false },
   citationCheck: { citationCheck: false },

@@ -19,6 +19,9 @@ import type { SettingsFind } from "@/routes/_protected.settings/-components/sett
 
 /** Titles the map leaves out, under the reason why. */
 const NOT_A_SETTING = {
+  "filled with the app's name; the app names are indexed": [
+    "settings.connections.accessTitle",
+  ],
   "a heading over settings that have their own names": [
     "chat.nextSteps",
     "common.documents",

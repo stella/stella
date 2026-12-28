@@ -23,6 +23,7 @@ export type SettingsGate =
   | "billing"
   | "browserExtension"
   | "browserSites"
+  | "addService"
   | "citationCheck"
   | "dataBoxes"
   | "deleteOrganization"
@@ -130,12 +131,26 @@ export const SETTINGS_MENU = [
           },
           { labelKey: "settings.connections.integrationsTitle" },
           {
+            labelKey: "settings.connections.browseIntegrations",
+            words: ["settings.connections.integrationsDescription"],
+            gate: "addService",
+          },
+          {
             labelKey: "sharepoint.title",
             shownAs: "settings.connections.filesElsewhere",
             names: ["Microsoft 365"],
             gate: "sharepoint",
           },
-          { labelKey: "settings.connections.connectedAppsTitle" },
+          {
+            labelKey: "settings.connections.connectedAppsTitle",
+            words: [
+              "settings.connections.accessLimit",
+              "settings.connections.hasAccess",
+              "settings.connections.restricted",
+              "consent.unverifiedNamed",
+              "consent.unverifiedExplanation",
+            ],
+          },
           {
             labelKey: "settings.connections.browserExtensionTitle",
             gate: "browserExtension",
@@ -146,7 +161,10 @@ export const SETTINGS_MENU = [
           },
           { labelKey: "settings.connections.mcpTitle" },
           { labelKey: "settings.connections.cliTitle", names: ["CLI"] },
-          { labelKey: "settings.account.security.desktopApp" },
+          {
+            labelKey: "settings.account.security.desktopApp",
+            words: ["settings.connections.computer"],
+          },
         ],
       },
       {
