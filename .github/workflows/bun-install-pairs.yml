@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        pair: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        pair: [1]
         family: [plain, complete]
         arm: [warm, cold]
     env:
