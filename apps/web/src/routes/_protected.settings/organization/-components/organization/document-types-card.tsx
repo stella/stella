@@ -6,11 +6,8 @@
  * orphan; deleting a type in use is blocked by the API and surfaced here.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
-import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
-import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source";
-import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
@@ -24,43 +21,26 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import {
-  useExternalSyncEffect,
-  useKeyedState,
-  useLatestCallback,
-} from "@stll/ui/effects";
+import { useKeyedState } from "@stll/ui/effects";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  GripVerticalIcon,
-  PlusIcon,
-  Trash2Icon,
-} from "@stll/ui/icons";
+import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { ReorderHandle, ReorderList } from "@stll/ui/reorder-handle";
 import { SettingsRow } from "@stll/ui/settings";
 
 import { BlockingForm } from "@/components/blocking-form";
-import {
-  withDragAnnouncementData,
-  withDropAnnouncementData,
-} from "@/components/drag-and-drop-live-region.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import {
-  draggable,
-  dropTargetForElements,
-} from "@/lib/drag-and-drop/element-registration";
 import { isVersionConflict, unwrapApiResponse } from "@/lib/errors/api";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { documentTypesOptions } from "@/lib/knowledge/queries";
 import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
 import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
-import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
@@ -69,8 +49,6 @@ import {
   DocumentTypesCardPending,
   DocumentTypesCardShell,
 } from "./document-types-card.pending";
-
-const DOCUMENT_TYPE_DRAG_TYPE = "stella/document-type";
 
 type DocumentType = {
   id: SafeId<"documentType">;
@@ -172,6 +150,11 @@ export const DocumentTypesCard = () => {
     ? inDocumentTypeOrder(storedItems, reorderMutation.variables.orderedIds)
     : storedItems;
 
+  // The screen reader label only names positions confirmed by the server.
+  const savedPositions = new Map(
+    storedItems.map((item, index) => [item.id, index]),
+  );
+
   const deleteDocumentType = resourceMutation({
     mutation: "deleteDocumentType",
     queryClient,
@@ -213,15 +196,6 @@ export const DocumentTypesCard = () => {
       expectedOrder: ids.join(","),
       orderedIds: ids.toSpliced(from, 1).toSpliced(to, 0, draggedId),
     });
-  };
-
-  const handleMove = (index: number, delta: -1 | 1) => {
-    const current = items.at(index);
-    const target = items.at(index + delta);
-    if (!current || !target) {
-      return;
-    }
-    handleReorder(current.id, target.id);
   };
 
   const submitNew = async () => {
@@ -278,18 +252,29 @@ export const DocumentTypesCard = () => {
         }
       >
         {items.length > 0 ? (
-          items.map((item, index) => (
-            <DocumentTypeRow
-              canMoveDown={index < items.length - 1}
-              canMoveUp={index > 0}
-              key={item.id}
-              onMoveDown={() => handleMove(index, 1)}
-              onMoveUp={() => handleMove(index, -1)}
-              onReorder={handleReorder}
-              onRequestDelete={() => setDeleteTarget(item)}
-              type={item}
-            />
-          ))
+          <ReorderList
+            pending={reorderMutation.isPending}
+            itemIds={items.map((item) => item.id)}
+            onMove={(from, to) => {
+              const source = items.at(from);
+              const target = items.at(to);
+              if (source && target) {
+                handleReorder(source.id, target.id);
+              }
+            }}
+            moveUpLabel={t("common.moveUp")}
+            moveDownLabel={t("common.moveDown")}
+          >
+            {items.map((item, index) => (
+              <DocumentTypeRow
+                index={savedPositions.get(item.id) ?? index}
+                total={items.length}
+                key={item.id}
+                onRequestDelete={() => setDeleteTarget(item)}
+                type={item}
+              />
+            ))}
+          </ReorderList>
         ) : (
           <SettingsRow title={t("settings.organization.documentTypes.empty")} />
         )}
@@ -346,88 +331,25 @@ export const DocumentTypesCard = () => {
 
 type DocumentTypeRowProps = {
   type: DocumentType;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-  onReorder: (
-    draggedId: SafeId<"documentType">,
-    targetId: SafeId<"documentType">,
-  ) => void;
+  index: number;
+  total: number;
   onRequestDelete: () => void;
 };
 
 export const DocumentTypeRow = ({
   type,
-  canMoveUp,
-  canMoveDown,
-  onMoveUp,
-  onMoveDown,
-  onReorder,
+  index,
+  total,
   onRequestDelete,
 }: DocumentTypeRowProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const [rowRef, setRowRef] = useState<HTMLLIElement | null>(null);
-  const [gripRef, setGripRef] = useState<HTMLButtonElement | null>(null);
-  const [isDropTarget, setIsDropTarget] = useState(false);
+  const rowRef = useRef<HTMLLIElement>(null);
+  const format = useFormatter();
   // The write can finish before the list refreshes. Only the acknowledged
   // value follows that refresh. A draft belongs to this row until saved or discarded.
   const [savedLabel, setSavedLabel] = useKeyedState(type.label, type.label);
   const [draft, setDraft] = useState<string | null>(null);
-  const handleReorder = useLatestCallback(onReorder);
-
-  useExternalSyncEffect(() => {
-    if (!rowRef || !gripRef) {
-      return undefined;
-    }
-    return combine(
-      draggable({
-        element: rowRef,
-        dragHandle: gripRef,
-        getInitialData: () =>
-          withDragAnnouncementData(
-            { type: DOCUMENT_TYPE_DRAG_TYPE, id: type.id },
-            type.label,
-          ),
-        onGenerateDragPreview: ({ location, nativeSetDragImage }) => {
-          setCustomNativeDragPreview({
-            nativeSetDragImage,
-            getOffset: preserveOffsetOnSource({
-              element: rowRef,
-              input: location.current.input,
-            }),
-            render: ({ container }) => {
-              const clone = rowRef.cloneNode(true);
-              if (!(clone instanceof HTMLElement)) {
-                return;
-              }
-              clone.style.width = `${rowRef.getBoundingClientRect().width}px`;
-              container.append(clone);
-            },
-          });
-        },
-      }),
-      dropTargetForElements({
-        element: rowRef,
-        canDrop: ({ source }) =>
-          source.data["type"] === DOCUMENT_TYPE_DRAG_TYPE &&
-          source.data["id"] !== type.id,
-        getData: () =>
-          withDropAnnouncementData({}, { type: "reorder", name: type.label }),
-        onDragEnter: () => setIsDropTarget(true),
-        onDragLeave: () => setIsDropTarget(false),
-        onDrop: ({ source }) => {
-          setIsDropTarget(false);
-          const draggedId = source.data["id"];
-          if (typeof draggedId === "string") {
-            handleReorder(toSafeId<"documentType">(draggedId), type.id);
-          }
-        },
-      }),
-    );
-  }, [rowRef, gripRef, type.id, type.label, handleReorder]);
-
   const renameDocumentType = resourceMutation({
     mutation: "renameDocumentType",
     queryClient,
@@ -468,24 +390,18 @@ export const DocumentTypeRow = ({
     renameMutation.mutate(label);
   };
 
+  const invalid =
+    renameMutation.isError && draft?.trim() === renameMutation.variables;
+  const positionLabel = t("common.dragAndDrop.movedToPosition", {
+    itemName: type.label,
+    position: format.number(index + 1),
+    total: format.number(total),
+  });
   const rowActions: readonly EntityAction[] = [
-    {
-      label: t("common.moveUp"),
-      icon: <ArrowUpIcon className="size-3.5" />,
-      disabled: !canMoveUp,
-      onClick: onMoveUp,
-    },
-    {
-      label: t("common.moveDown"),
-      icon: <ArrowDownIcon className="size-3.5" />,
-      disabled: !canMoveDown,
-      onClick: onMoveDown,
-    },
     {
       label: t("common.delete"),
       icon: <Trash2Icon className="size-3.5" />,
       variant: "destructive",
-      separatorBefore: true,
       onClick: onRequestDelete,
     },
   ];
@@ -494,21 +410,18 @@ export const DocumentTypeRow = ({
     <EntityActions
       actions={rowActions}
       label={t("common.actions")}
-      render={<DocumentTypeRowFace dropTarget={isDropTarget} ref={setRowRef} />}
+      render={<DocumentTypeRowFace ref={rowRef} />}
     >
-      <Button
-        aria-label={t("settings.organization.documentTypes.reorder")}
-        className="shrink-0 cursor-grab"
-        ref={setGripRef}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <GripVerticalIcon />
-      </Button>
+      <ReorderHandle
+        itemId={type.id}
+        rowRef={rowRef}
+        label={`${t("settings.organization.documentTypes.reorder")} · ${positionLabel}`}
+        positionLabel={positionLabel}
+      />
       <Input
         aria-label={t("settings.organization.documentTypes.labelAria")}
-        className="h-8 flex-1 border-transparent bg-transparent shadow-none"
+        className="h-8 min-w-0 flex-1 text-sm"
+        inline={!invalid}
         onBlur={commitRename}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
@@ -525,9 +438,7 @@ export const DocumentTypeRow = ({
             event.currentTarget.blur();
           }
         }}
-        aria-invalid={
-          renameMutation.isError && draft?.trim() === renameMutation.variables
-        }
+        aria-invalid={invalid}
         readOnly={renameMutation.isPending}
         value={draft ?? savedLabel}
       />
