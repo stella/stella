@@ -41,8 +41,53 @@ test("the full document opens with both edges of the PDF in view", async ({
       `/workspaces/${matter.id}/${matter.viewId}/document?entity=${entityId}&field=${fieldId}`,
       { waitUntil: "commit" },
     );
-    const sheet = page.locator("canvas").first();
+    const sheet = page.locator("[data-page-id] canvas").first();
     await expect(sheet).toBeVisible(ready);
+    await expect(sheet).toBeInViewport({ ratio: 1 });
+    // The viewer must also start observing while the whole page fits.
+    await page.setViewportSize({
+      width: viewport.height,
+      height: viewport.width,
+    });
+    await page.reload({ waitUntil: "commit" });
+    await expect(sheet).toBeVisible(ready);
+    // In landscape the side panels can share the window with the document.
+    // Wait for the backing bitmap too, since the old canvas stretches first.
+    const expectFit = async (zoom: number) => {
+      await expect
+        .poll(
+          async () =>
+            await sheet.evaluate((canvas, level) => {
+              const pane = canvas.closest('[data-slot="scroll-area-viewport"]');
+              if (!(canvas instanceof HTMLCanvasElement) || !pane) {
+                return false;
+              }
+              const target = Math.min(768, pane.clientWidth - 2 * 16) * level;
+              const css = canvas.getBoundingClientRect().width;
+              return (
+                Math.abs(css - target) < 1 &&
+                Math.abs(canvas.width - target * window.devicePixelRatio) <= 1
+              );
+            }, zoom),
+          ready,
+        )
+        .toBe(true);
+    };
+    await expectFit(1);
+    const zoomOut = page.getByRole("button", { name: "Zoom out", exact: true });
+    await zoomOut.click();
+    await expectFit(0.8);
+    await page.setViewportSize(viewport);
+    await expectFit(0.8);
+    // An open metadata panel becomes a sheet when the screen turns.
+    const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
+    const close = page.getByRole("button", { name: "Close", exact: true });
+    await expect(zoomIn.or(close).first()).toBeVisible(ready);
+    if (await close.isVisible()) {
+      await close.click();
+    }
+    await zoomIn.click();
+    await expectFit(1);
     await expect(sheet).toBeInViewport({ ratio: 1 });
   } finally {
     await deleteTestWorkspace(request, matter.id, {

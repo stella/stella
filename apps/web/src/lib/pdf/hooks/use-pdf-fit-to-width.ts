@@ -6,12 +6,17 @@ import { SCROLL_AREA_VIEWPORT_SELECTOR } from "@/lib/pdf/consts";
 import { usePDFStore } from "@/lib/pdf/pdf-context";
 
 export const usePDFFitToWidth = (): RefCallback<HTMLDivElement> => {
-  const [fitToWidth, scaleOffset, updateContainerWidth] = usePDFStore(
-    useShallow((s) => [s.fitToWidth, s.scaleOffset, s.updateContainerWidth]),
+  // The full document keeps the chosen zoom relative to the available
+  // width. A zoomed preview keeps its own scale while its panel resizes.
+  const [followWidth, updateContainerWidth] = usePDFStore(
+    useShallow((s) => [
+      s.fitToWidth === undefined || s.scaleOffset === 0,
+      s.updateContainerWidth,
+    ]),
   );
 
   return (container: HTMLDivElement | null) => {
-    if (!container || fitToWidth === undefined || scaleOffset !== 0) {
+    if (!container || !followWidth) {
       return undefined;
     }
 
