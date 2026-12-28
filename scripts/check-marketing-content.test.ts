@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { findMissingReadmeImages } from "./check-marketing-content";
+import { findMissingReadmeImages } from "./check-readme-images";
 
 const existing = new Set([
   ".github/assets/banners/stella.webp",
