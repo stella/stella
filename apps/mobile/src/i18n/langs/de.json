@@ -296,7 +296,7 @@
     "markUnread": "Ungelesen",
     "markUnreadFailed": "Die Unterhaltung konnte nicht als ungelesen markiert werden.",
     "maxAttachmentsReached": "Maximal {count} Dateien pro Nachricht",
-    "newChat": "Neue Unterhaltung",
+    "newChat": "Neuer Chat",
     "noMatchesDescription": "Kein Chattitel und keine Akte enthält „{search}“.",
     "noMatchesTitle": "Keine passenden Chats",
     "openChatWeb": "Chat im Web öffnen",
@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, one {# ungelesene Benachrichtigung} other {# ungelesene Benachrichtigungen}}"
   },
   "palette": {
+    "chatSearchAlias": "Neue Unterhaltung",
+    "goTo": "Gehe zu",
     "noResults": "Nichts passt zu „{query}“",
-    "placeholder": "Akten und Chats suchen oder einen Befehl ausführen"
+    "placeholder": "Akten und Chats suchen oder einen Befehl ausführen",
+    "recentChats": "Letzte Chats"
   },
   "pane": {
     "hideList": "Liste ausblenden",

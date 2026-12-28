@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, one {# notification non lue} other {# notifications non lues} many {# notifications non lues}}"
   },
   "palette": {
+    "chatSearchAlias": "Nouvelle conversation",
+    "goTo": "Aller à",
     "noResults": "Aucun résultat pour « {query} »",
-    "placeholder": "Rechercher des dossiers et des conversations, ou lancer une commande"
+    "placeholder": "Rechercher des dossiers et des conversations, ou lancer une commande",
+    "recentChats": "Conversations récentes"
   },
   "pane": {
     "hideList": "Masquer la liste",

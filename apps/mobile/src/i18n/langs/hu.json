@@ -296,7 +296,7 @@
     "markUnread": "Olvasatlan",
     "markUnreadFailed": "A beszélgetést nem sikerült olvasatlanként megjelölni.",
     "maxAttachmentsReached": "Üzenetenként legfeljebb {count} fájl",
-    "newChat": "Új beszélgetés",
+    "newChat": "Új csevegés",
     "noMatchesDescription": "Egyik csevegés címe vagy ügy sem tartalmazza ezt: „{search}”.",
     "noMatchesTitle": "Nincs egyező csevegés",
     "openChatWeb": "Beszélgetés megnyitása böngészőben",
@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, one {# olvasatlan értesítés} other {# olvasatlan értesítés}}"
   },
   "palette": {
+    "chatSearchAlias": "Új beszélgetés",
+    "goTo": "Ugrás",
     "noResults": "Semmi sem felel meg ennek: „{query}”",
-    "placeholder": "Ügyek és beszélgetések keresése, vagy parancs futtatása"
+    "placeholder": "Ügyek és beszélgetések keresése, vagy parancs futtatása",
+    "recentChats": "Legutóbbi csevegések"
   },
   "pane": {
     "hideList": "Lista elrejtése",

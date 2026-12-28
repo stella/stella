@@ -296,7 +296,7 @@
     "markUnread": "Neizlasīts",
     "markUnreadFailed": "Sarunu neizdevās atzīmēt kā neizlasītu.",
     "maxAttachmentsReached": "Maksimāli {count} faili vienā ziņojumā",
-    "newChat": "Jauna saruna",
+    "newChat": "Jauna tērzēšana",
     "noMatchesDescription": "Neviens tērzēšanas nosaukums vai lieta nesatur “{search}”.",
     "noMatchesTitle": "Nav atbilstošu tērzēšanu",
     "openChatWeb": "Atvērt sarunu pārlūkā",
@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, zero {# neizlasītu paziņojumu} one {# neizlasīts paziņojums} other {# neizlasīti paziņojumi}}"
   },
   "palette": {
+    "chatSearchAlias": "Jauna saruna",
+    "goTo": "Doties uz",
     "noResults": "Nekas neatbilst “{query}”",
-    "placeholder": "Meklējiet lietas un sarunas vai izpildiet komandu"
+    "placeholder": "Meklējiet lietas un sarunas vai izpildiet komandu",
+    "recentChats": "Nesenās tērzēšanas"
   },
   "pane": {
     "hideList": "Paslēpt sarakstu",

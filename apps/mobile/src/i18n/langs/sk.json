@@ -296,7 +296,7 @@
     "markUnread": "Neprečítané",
     "markUnreadFailed": "Konverzáciu sa nepodarilo označiť ako neprečítanú.",
     "maxAttachmentsReached": "Maximálne {count} súborov na správu",
-    "newChat": "Nová konverzácia",
+    "newChat": "Nový chat",
     "noMatchesDescription": "Žiadny názov konverzácie ani spisu neobsahuje „{search}“.",
     "noMatchesTitle": "Žiadne zodpovedajúce konverzácie",
     "openChatWeb": "Otvoriť chat na webe",
@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, one {# neprečítané oznámenie} few {# neprečítané oznámenia} other {# neprečítaných oznámení} many {# neprečítaného oznámenia}}"
   },
   "palette": {
+    "chatSearchAlias": "Nová konverzácia",
+    "goTo": "Prejsť na",
     "noResults": "Nič nezodpovedá „{query}“",
-    "placeholder": "Hľadajte spisy a konverzácie alebo spustite príkaz"
+    "placeholder": "Hľadajte spisy a konverzácie alebo spustite príkaz",
+    "recentChats": "Nedávne chaty"
   },
   "pane": {
     "hideList": "Skryť zoznam",

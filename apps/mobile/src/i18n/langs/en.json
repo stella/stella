@@ -296,7 +296,7 @@
     "markUnread": "Unread",
     "markUnreadFailed": "The conversation could not be marked as unread.",
     "maxAttachmentsReached": "Maximum {count} files per message",
-    "newChat": "New conversation",
+    "newChat": "New chat",
     "noMatchesDescription": "No chat title or matter contains “{search}”.",
     "noMatchesTitle": "No matching chats",
     "openChatWeb": "Open chat on the web",
@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, one {# unread notification} other {# unread notifications}}"
   },
   "palette": {
+    "chatSearchAlias": "New conversation",
+    "goTo": "Go to",
     "noResults": "Nothing matches “{query}”",
-    "placeholder": "Search matters and chats, or run a command"
+    "placeholder": "Search matters and chats, or run a command",
+    "recentChats": "Recent chats"
   },
   "pane": {
     "hideList": "Hide the list",

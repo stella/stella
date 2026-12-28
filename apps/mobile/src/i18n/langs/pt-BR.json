@@ -296,7 +296,7 @@
     "markUnread": "Não lido",
     "markUnreadFailed": "Não foi possível marcar a conversa como não lida.",
     "maxAttachmentsReached": "Máximo de arquivos {count} por mensagem",
-    "newChat": "Nova conversa",
+    "newChat": "Novo chat",
     "noMatchesDescription": "Nenhum título de conversa ou caso contém “{search}”.",
     "noMatchesTitle": "Nenhuma conversa correspondente",
     "openChatWeb": "Abrir conversa na web",
@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, one {# notificação não lida} other {# notificações não lidas} many {# notificações não lidas}}"
   },
   "palette": {
+    "chatSearchAlias": "Nova conversa",
+    "goTo": "Ir para",
     "noResults": "Nada corresponde a “{query}”",
-    "placeholder": "Pesquise casos e conversas ou execute um comando"
+    "placeholder": "Pesquise casos e conversas ou execute um comando",
+    "recentChats": "Chats recentes"
   },
   "pane": {
     "hideList": "Ocultar a lista",

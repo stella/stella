@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, one {# lugemata teavitus} other {# lugemata teavitust}}"
   },
   "palette": {
+    "chatSearchAlias": "Uus vestlus",
+    "goTo": "Ava",
     "noResults": "Päringule „{query}” ei vasta midagi",
-    "placeholder": "Otsi toimikuid ja vestlusi või käivita käsk"
+    "placeholder": "Otsi toimikuid ja vestlusi või käivita käsk",
+    "recentChats": "Hiljutised vestlused"
   },
   "pane": {
     "hideList": "Peida loend",

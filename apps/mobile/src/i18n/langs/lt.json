@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, one {# neskaitytas pranešimas} few {# neskaityti pranešimai} many {# neskaityto pranešimo} other {# neskaitytų pranešimų}}"
   },
   "palette": {
+    "chatSearchAlias": "Naujas pokalbis",
+    "goTo": "Eiti į",
     "noResults": "Niekas neatitinka „{query}“",
-    "placeholder": "Ieškokite bylų ir pokalbių arba paleiskite komandą"
+    "placeholder": "Ieškokite bylų ir pokalbių arba paleiskite komandą",
+    "recentChats": "Neseniai naudoti pokalbiai"
   },
   "pane": {
     "hideList": "Slėpti sąrašą",

@@ -296,7 +296,7 @@
     "markUnread": "غير مقروءة",
     "markUnreadFailed": "تعذّر تعليم المحادثة كغير مقروءة.",
     "maxAttachmentsReached": "بحدّ أقصى {count} ملفات لكل رسالة",
-    "newChat": "محادثة جديدة",
+    "newChat": "دردشة جديدة",
     "noMatchesDescription": "لا يحتوي أي عنوان دردشة أو ملف قانوني على \"{search}\".",
     "noMatchesTitle": "لا توجد دردشات مطابقة",
     "openChatWeb": "فتح الدردشة على الويب",
@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, zero {لا إشعارات غير مقروءة} one {إشعار واحد غير مقروء} two {إشعاران غير مقروءين} few {# إشعارات غير مقروءة} many {# إشعارًا غير مقروء} other {# إشعار غير مقروء}}"
   },
   "palette": {
+    "chatSearchAlias": "محادثة جديدة",
+    "goTo": "انتقل إلى",
     "noResults": "لا شيء يطابق «{query}»",
-    "placeholder": "ابحث في الملفات القانونية والدردشات أو نفّذ أمرًا"
+    "placeholder": "ابحث في الملفات القانونية والدردشات أو نفّذ أمرًا",
+    "recentChats": "الدردشات الحديثة"
   },
   "pane": {
     "hideList": "إخفاء القائمة",

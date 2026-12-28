@@ -296,7 +296,7 @@
     "markUnread": "Non letto",
     "markUnreadFailed": "Non è stato possibile segnare la conversazione come non letta.",
     "maxAttachmentsReached": "Massimo {count} file per messaggio",
-    "newChat": "Nuova conversazione",
+    "newChat": "Nuova chat",
     "noMatchesDescription": "Nessun titolo di chat o pratica contiene «{search}».",
     "noMatchesTitle": "Nessuna chat corrispondente",
     "openChatWeb": "Apri la chat sul web",
@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, one {# notifica non letta} many {# notifiche non lette} other {# notifiche non lette}}"
   },
   "palette": {
+    "chatSearchAlias": "Nuova conversazione",
+    "goTo": "Vai a",
     "noResults": "Nessuna corrispondenza per «{query}»",
-    "placeholder": "Cerca pratiche e chat, o esegui un comando"
+    "placeholder": "Cerca pratiche e chat, o esegui un comando",
+    "recentChats": "Chat recenti"
   },
   "pane": {
     "hideList": "Nascondi l’elenco",

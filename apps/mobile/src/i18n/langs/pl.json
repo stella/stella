@@ -296,7 +296,7 @@
     "markUnread": "Nieprzeczytane",
     "markUnreadFailed": "Nie udało się oznaczyć rozmowy jako nieprzeczytanej.",
     "maxAttachmentsReached": "Maksymalnie {count} plików na wiadomość",
-    "newChat": "Nowa rozmowa",
+    "newChat": "Nowy czat",
     "noMatchesDescription": "Żaden tytuł czatu ani sprawa nie zawiera „{search}”.",
     "noMatchesTitle": "Brak pasujących czatów",
     "openChatWeb": "Otwórz czat w przeglądarce",
@@ -1200,8 +1200,11 @@
     "unreadLabel": "{count, plural, one {# nieprzeczytane powiadomienie} few {# nieprzeczytane powiadomienia} many {# nieprzeczytanych powiadomień} other {# nieprzeczytanego powiadomienia}}"
   },
   "palette": {
+    "chatSearchAlias": "Nowa rozmowa",
+    "goTo": "Przejdź do",
     "noResults": "Nic nie pasuje do „{query}”",
-    "placeholder": "Szukaj spraw i rozmów lub uruchom polecenie"
+    "placeholder": "Szukaj spraw i rozmów lub uruchom polecenie",
+    "recentChats": "Ostatnie czaty"
   },
   "pane": {
     "hideList": "Ukryj listę",
