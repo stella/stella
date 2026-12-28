@@ -149,6 +149,12 @@ test(
         exact: true,
       });
       await expect(finish).toBeVisible(ready);
+      await expect(
+        colleaguePane.getByRole("button", {
+          name: "Open in side panel",
+          exact: true,
+        }),
+      ).toBeVisible(ready);
 
       // Interruption: owner reassigns the task to a second colleague while the
       // first colleague has it open in their inbox.

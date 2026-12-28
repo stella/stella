@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
-import { INBOX_LISTS } from "@stll/api-contract/inbox";
+import { INBOX_ITEM_TYPE, INBOX_LISTS } from "@stll/api-contract/inbox";
 import { repoRelativePath } from "@stll/portable-path";
 import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
 import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
@@ -49,7 +49,11 @@ import {
 import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
 import { professionalUseOptions } from "@/lib/auth-queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
-import { inboxCountOptions, inboxPageOptions } from "@/lib/inbox/queries";
+import {
+  inboxCountOptions,
+  inboxPageOptions,
+  inboxRecipientOptions,
+} from "@/lib/inbox/queries";
 import { librarySkillsOptions } from "@/lib/knowledge/library-queries";
 import {
   chatUnavailableSkillsOptions,
@@ -1020,6 +1024,17 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     calls: ["api.inbox.count.get"],
     files: ["lib/inbox/queries.ts"],
     keys: () => [inboxCountOptions(ORG, USER).queryKey],
+  },
+  "inbox/recipients.ts": {
+    kind: "keyed",
+    calls: ["api.inbox.recipients.get"],
+    files: ["lib/inbox/queries.ts"],
+    keys: () => [
+      inboxRecipientOptions(ORG, USER, {
+        id: "task-probe",
+        type: INBOX_ITEM_TYPE.TASK,
+      }).queryKey,
+    ],
   },
   "inbox/list.ts": {
     kind: "keyed",

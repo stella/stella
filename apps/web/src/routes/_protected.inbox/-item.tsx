@@ -30,6 +30,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { DatePickerPopover } from "@/components/workspaces/tasks/task-metadata";
 import { EvidenceBody } from "@/features/inbox/components/signal-inspector-view";
@@ -226,9 +227,11 @@ export const ItemRow = ({
 const TaskDetails = ({
   workspaceId,
   taskId,
+  title,
 }: {
   workspaceId: string;
   taskId: string;
+  title: string;
 }) => {
   const { activeOrganizationId: organizationId } = useAuthenticatedUser();
   const t = useTranslations();
@@ -238,6 +241,18 @@ const TaskDetails = ({
   useQueryViewError(detail, "InboxTask:query");
   return (
     <>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="self-start"
+        onClick={() =>
+          useInspectorTabsStore
+            .getState()
+            .openTask({ taskId, workspaceId, label: title })
+        }
+      >
+        {t("common.openInSidePanel")}
+      </Button>
       <QueryViewFeedback view={detail} />
       {detail.type === "items" && (
         <>
@@ -355,7 +370,11 @@ const Panel = ({
             </p>
           </div>
           {row.type === INBOX_ITEM_TYPE.TASK && row.workspaceId && (
-            <TaskDetails workspaceId={row.workspaceId} taskId={row.id} />
+            <TaskDetails
+              workspaceId={row.workspaceId}
+              taskId={row.id}
+              title={row.title}
+            />
           )}
           {feedback}
           {signal && (

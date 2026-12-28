@@ -9,7 +9,6 @@ import { Button } from "@stll/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
 import { DismissPopover } from "@/components/inbox/dismiss-popover";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { DatePickerPopover } from "@/components/workspaces/tasks/task-metadata";
 import { SUGGESTION_LABEL_KEY } from "@/features/inbox/signal-presentation";
@@ -17,30 +16,32 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import type { InboxSignalDetail } from "@/lib/inbox/queries";
-import { organizationOptions } from "@/lib/organization/queries";
+import { inboxRecipientOptions } from "@/lib/inbox/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
-import { taskPeopleOptions } from "@/lib/workspaces/queries/task-comments";
 
 import { useInboxActions } from "./-actions";
 import type { InboxActions } from "./-actions";
 import type { ItemProps } from "./-item";
 
-type PeopleProps = { pass: InboxActions["pass"] };
-const Choices = ({
-  people,
+const Recipients = ({
+  row,
   pass,
-}: PeopleProps & {
-  people: readonly { userId: string; name: string | null }[];
-}) => {
+}: Pick<ItemProps, "row"> & { pass: InboxActions["pass"] }) => {
   const t = useTranslations();
-  const { id } = useAuthenticatedUser();
-  const others = people.filter((person) => person.userId !== id);
-  return others.length === 0 ? (
+  const { activeOrganizationId, id } = useAuthenticatedUser();
+  const result = queryView(
+    useQuery(inboxRecipientOptions(activeOrganizationId, id, row)),
+  );
+  useQueryViewError(result, "InboxRecipients:query");
+  if (result.type !== "items") {
+    return <QueryViewFeedback view={result} />;
+  }
+  return result.items.people.length === 0 ? (
     <MenuItem disabled>{t("common.noResults")}</MenuItem>
   ) : (
-    others.map((person) => (
+    result.items.people.map((person) => (
       <MenuItem
         key={person.userId}
         onClick={() => detached(pass(person.userId), "inbox.pass")}
@@ -48,46 +49,6 @@ const Choices = ({
         <UserText>{person.name || t("common.unknownUser")}</UserText>
       </MenuItem>
     ))
-  );
-};
-const MatterPeople = ({
-  workspaceId,
-  pass,
-}: PeopleProps & { workspaceId: string }) => {
-  const { activeOrganizationId: organizationId, id: userId } =
-    useAuthenticatedUser();
-  const result = queryView(
-    useQuery(
-      taskPeopleOptions({ viewer: { organizationId, userId }, workspaceId }),
-    ),
-  );
-  useQueryViewError(result, "InboxMatterPeople:query");
-  return (
-    <>
-      <QueryViewFeedback view={result} />
-      {result.type === "items" && (
-        <Choices pass={pass} people={result.items.people} />
-      )}
-    </>
-  );
-};
-const FirmPeople = ({ pass }: PeopleProps) => {
-  const { activeOrganizationId } = useAuthenticatedUser();
-  const result = queryView(useQuery(organizationOptions(activeOrganizationId)));
-  useQueryViewError(result, "InboxFirmPeople:query");
-  return (
-    <>
-      <QueryViewFeedback view={result} />
-      {result.type === "items" && (
-        <Choices
-          pass={pass}
-          people={result.items.members.map((member) => ({
-            userId: member.userId,
-            name: member.user.name,
-          }))}
-        />
-      )}
-    </>
   );
 };
 
@@ -192,19 +153,7 @@ export const ItemActions = ({
         );
       }
       if (row.taskAction !== "done") {
-        return (
-          open ?? (
-            <Button
-              onClick={() =>
-                useInspectorTabsStore
-                  .getState()
-                  .openTask({ taskId: row.id, workspaceId, label: row.title })
-              }
-            >
-              {t("common.openInSidePanel")}
-            </Button>
-          )
-        );
+        return open;
       }
       return primary(
         t("common.done"),
@@ -260,11 +209,7 @@ export const ItemActions = ({
             {t("inbox.personal.passOn")}
           </MenuTrigger>
           <MenuPopup>
-            {workspaceId ? (
-              <MatterPeople workspaceId={workspaceId} pass={actions.pass} />
-            ) : (
-              <FirmPeople pass={actions.pass} />
-            )}
+            <Recipients row={row} pass={actions.pass} />
           </MenuPopup>
         </Menu>
       )}

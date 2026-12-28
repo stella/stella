@@ -13,7 +13,7 @@ import { isVersionConflict, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
-import { inboxKeys } from "@/lib/inbox/queries";
+import { inboxItemRef, inboxKeys } from "@/lib/inbox/queries";
 import type { InboxItem } from "@/lib/inbox/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -24,17 +24,12 @@ import { taskKeys } from "@/lib/workspaces/queries/tasks";
 type InboxTaskStatus =
   "done" | "open" | NonNullable<InboxItem["restoreStatus"]>;
 
-const itemRef = (row: InboxItem) =>
-  row.type === INBOX_ITEM_TYPE.TASK
-    ? { type: INBOX_ITEM_TYPE.TASK, taskId: toSafeId<"entity">(row.id) }
-    : { type: INBOX_ITEM_TYPE.SIGNAL, signalId: toSafeId<"signal">(row.id) };
-
 export const useInboxActions = (row: InboxItem) => {
   const { activeOrganizationId: organizationId, id: userId } =
     useAuthenticatedUser();
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const item = itemRef(row);
+  const item = inboxItemRef(row);
   const key = [
     ...inboxKeys.all(organizationId, userId),
     row.type === INBOX_ITEM_TYPE.SIGNAL ? "decideSignal" : "decideTask",

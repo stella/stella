@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 import type { InboxList } from "@stll/api-contract/inbox";
 import type { SignalView } from "@stll/api-contract/signals";
 
@@ -103,6 +104,45 @@ const readPage = async (
   );
 
 export type InboxItem = Awaited<ReturnType<typeof readPage>>["items"][number];
+
+export const inboxItemRef = (row: Pick<InboxItem, "id" | "type">) =>
+  row.type === INBOX_ITEM_TYPE.TASK
+    ? { type: INBOX_ITEM_TYPE.TASK, taskId: toSafeId<"entity">(row.id) }
+    : { type: INBOX_ITEM_TYPE.SIGNAL, signalId: toSafeId<"signal">(row.id) };
+
+export const inboxRecipientOptions = (
+  organizationId: string,
+  userId: string,
+  { type, id }: Pick<InboxItem, "id" | "type">,
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...inboxKeys.all(organizationId, userId),
+        "recipients",
+        type,
+        id,
+      ] as const,
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.inbox.recipients.get({
+            query: inboxItemRef({ type, id }),
+            fetch: { signal },
+          }),
+        ),
+      gcTime: 0,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.SIGNAL,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
 export const inboxPageOptions = (
   organizationId: string,
