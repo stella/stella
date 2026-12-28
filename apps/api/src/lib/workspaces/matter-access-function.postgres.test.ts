@@ -188,7 +188,7 @@ const planWork = (root: unknown) => {
 };
 
 /** Matters each person of the plan fixture is assigned to. */
-const ASSIGNED = 500;
+const ASSIGNED = 2000;
 
 const requireDatabaseUrl = () =>
   process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
@@ -379,12 +379,12 @@ describe.skipIf(!enabled)("the matter access function", () => {
         await tx.execute(sql`
           INSERT INTO "user" (id, name, email)
           SELECT ${firm} || '-p' || n, 'Access person', ${firm} || '-p' || n || '@example.test'
-          FROM generate_series(1, 50) n
+          FROM generate_series(1, 10) n
         `);
         await tx.execute(sql`
           INSERT INTO member (id, organization_id, user_id, role, created_at)
           SELECT ${firm} || '-m' || n, ${firm}, ${firm} || '-p' || n, 'member', ${CREATED_AT.toISOString()}::timestamptz
-          FROM generate_series(1, 50) n
+          FROM generate_series(1, 10) n
         `);
         await tx.execute(sql`
           INSERT INTO workspaces (id, organization_id, name, reference, visibility)
@@ -395,7 +395,7 @@ describe.skipIf(!enabled)("the matter access function", () => {
         await tx.execute(sql`
           INSERT INTO workspace_members (id, workspace_id, user_id)
           SELECT gen_random_uuid(), md5(${firm} || '-w' || (1 + (p * 97 + k) % 3000))::uuid, ${firm} || '-p' || p
-          FROM generate_series(1, 50) p, generate_series(1, ${ASSIGNED}) k
+          FROM generate_series(1, 10) p, generate_series(1, ${ASSIGNED}) k
         `);
         await tx.execute(sql`ANALYZE member, workspaces, workspace_members`);
 
