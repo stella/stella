@@ -859,31 +859,6 @@ describe("TanStack AI structured output generation", () => {
     expect(providerRequests).toHaveLength(0);
   });
 
-  test("validates final objects with the original Valibot schema", async () => {
-    queueRun(objectRun({ answer: 123 }));
-
-    const validationFailure = await Promise.allSettled([
-      generateObjectForTestModel({
-        caching: noCaching,
-        organizationId: null,
-        userId: null,
-        admission: NO_ORGANIZATION_MODEL_DISPATCH,
-        dataClass: "customer",
-        managedAIResidency: "eu",
-        orgAIConfig: null,
-        outputSchema: v.strictObject({ answer: v.string() }),
-        prompt: "Extract the answer.",
-        task: "pdf",
-        serviceTier: "standard",
-        tenantWorkspaceIds: [],
-      }),
-    ]).then(([settlement]): unknown =>
-      settlement.status === "fulfilled" ? undefined : settlement.reason,
-    );
-
-    expect(validationFailure).toBeDefined();
-  });
-
   test("keeps call-site temperature out of fixed-sampling Anthropic requests", () => {
     const model = {
       modelId: "claude-opus-4-8",

@@ -492,24 +492,41 @@ describe("cz-us listSlicePage", () => {
   });
 
   test.each([
-    ["a failed search form", { formStatus: 500 }],
-    ["a failed results page", { resultsStatus: 503 }],
-    ["a results page with no count banner", { banner: "" }],
+    [
+      "a failed search form",
+      { formStatus: 500 },
+      "NALUS search form returned HTTP 500",
+    ],
+    [
+      "a failed results page",
+      { resultsStatus: 503 },
+      "NALUS results returned HTTP 503",
+    ],
+    [
+      "a results page with no count banner",
+      { banner: "" },
+      "NALUS result count banner is missing",
+    ],
   ] as const)(
     "throws on %s rather than reporting an empty year",
-    async (_label, options) => {
+    async (_label, options, message) => {
       installSearchMock({ rows: rowsFor(1), reported: 1, ...options });
 
       // Flattened to an empty page this would record the year as settled, and
       // the ledger would never revisit it.
-      expect(await rejectionOf(listSlice("2024"))).toBeInstanceOf(Error);
+      expect(await rejectionOf(listSlice("2024"))).toMatchObject({
+        _tag: "NalusResponseError",
+        message,
+      });
     },
   );
 
   test("throws when the requested page is not the page served", async () => {
     installSearchMock({ rows: rowsFor(80), rangeFrom: 1, reported: 200 });
 
-    expect(await rejectionOf(listSlice("2024", 1))).toBeInstanceOf(Error);
+    expect(await rejectionOf(listSlice("2024", 1))).toMatchObject({
+      _tag: "SearchPageDriftError",
+    });
   });
 });
 
@@ -616,7 +633,10 @@ describe("cz-us buildDecision", () => {
 
     expect(
       await rejectionOf(reconciliation.buildDecision(item.payload)),
-    ).toBeInstanceOf(Error);
+    ).toMatchObject({
+      _tag: "NalusResponseError",
+      message: "NALUS decision nalus-record:104387 returned HTTP 502",
+    });
   });
 
   test.each([
