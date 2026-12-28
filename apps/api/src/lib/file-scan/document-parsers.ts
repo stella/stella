@@ -15,6 +15,7 @@
 import { panic, Result } from "better-result";
 
 import { compareDocx } from "@stll/folio-core";
+import { CanonicalSessionError } from "@stll/folio-core/canonical/canonicalSession";
 import {
   compareDocxVersions,
   createBilingualDocx,
@@ -109,7 +110,9 @@ export const replayRoomJournalOverScannedDocx = async ({
 }: {
   source: ScannedFile;
   journal: Parameters<FolioDocxReviewer["applyRoomJournal"]>[0];
-}): Promise<Result<ArrayBuffer, FolioRoomJournalError>> => {
+}): Promise<
+  Result<ArrayBuffer, FolioRoomJournalError | CanonicalSessionError>
+> => {
   const reviewer = await FolioDocxReviewer.fromBuffer(source.bytes, {
     session: "canonical",
   });
@@ -118,7 +121,10 @@ export const replayRoomJournalOverScannedDocx = async ({
       reviewer.applyRoomJournal(journal);
     },
     catch: (cause) =>
-      cause instanceof FolioRoomJournalError
+      cause instanceof FolioRoomJournalError ||
+      (cause instanceof CanonicalSessionError &&
+        cause.reason === "refused" &&
+        cause.ground.condition === "stale")
         ? cause
         : panic("applyRoomJournal threw an unexpected error", cause),
   });

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as Y from "yjs";
 
 import { canonicalSnapshotId } from "@stll/folio-core/canonical/canonicalRoomBase";
+import type { CanonicalSessionError } from "@stll/folio-core/canonical/canonicalSession";
 import { restoreCanonicalRoomAuthority } from "@stll/folio-core/controller/canonicalRoomAuthority";
 import {
   type CanonicalYjsRoomError,
@@ -33,7 +34,10 @@ export const materializeRoomOverScannedDocx = async ({
   source: ScannedFile;
   yjsUpdate: Uint8Array;
 }): Promise<
-  Result<ArrayBuffer, CanonicalYjsRoomError | FolioRoomJournalError>
+  Result<
+    ArrayBuffer,
+    CanonicalYjsRoomError | FolioRoomJournalError | CanonicalSessionError
+  >
 > => {
   const room = new Y.Doc();
   Y.applyUpdate(room, yjsUpdate);
