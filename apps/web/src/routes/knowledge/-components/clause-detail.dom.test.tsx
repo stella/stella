@@ -210,6 +210,10 @@ const mountClause = async (advanceRevision = false) => {
   return {
     client,
     revisions,
+    renameElsewhere: () => {
+      stamp = "2026-01-01T00:00:04.000Z";
+      stored.title = "Their title";
+    },
     requests,
     stored,
     toast,
@@ -302,6 +306,38 @@ test.each(["text", "title"])(
     expect(screen.queryByText(messages.clauses.saveConflictTitle)).toBeNull();
   },
 );
+
+test("a refused publication cannot lend an unseen title revision to a queued rename", async () => {
+  const clause = await mountClause(true);
+  const el = document.querySelector(".tiptap");
+  if (!el || !("editor" in el) || !(el.editor instanceof Editor)) {
+    throw new Error("Missing clause editor");
+  }
+  const editor = el.editor;
+  act(() => {
+    editor.commands.setContent(clauseBodyToTipTap([{ text: "Two years." }]));
+    fireEvent.blur(editor.view.dom);
+  });
+  await waitFor(() => expect(clause.revisions).toHaveLength(1));
+  await clause.settled();
+  const release = clause.holdFirstWrite();
+  const posts = () => clause.requests.filter((call) => call.startsWith("POST"));
+  try {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.clauses.saveAsVersion }),
+    );
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    rename("Duration");
+    await waitFor(() => expect(clause.client.isMutating()).toBe(2));
+    clause.renameElsewhere();
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(posts()).toHaveLength(3));
+  await clause.settled();
+  expect(clause.stored.title).toBe("Their title");
+  expect(clause.revisions[2]).toBe(clause.revisions[1]);
+});
 
 test("a renamed clause is read again wherever its title shows", async () => {
   const clause = await mountClause();

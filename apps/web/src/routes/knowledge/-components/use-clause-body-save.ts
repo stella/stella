@@ -204,7 +204,7 @@ type ClauseBodyTransportOptions = Pick<
   getLive: () => ClauseParagraph[];
   getPersisted: () => ClauseRevision;
   hasConflict: () => boolean;
-  acknowledged: (head: ClauseRevision) => void;
+  acknowledged: (head: ClauseRevision, external?: boolean) => void;
   clearConflict: () => void;
   reconcile: (head: ClauseRevision) => void;
   report: (error: unknown) => void;
@@ -231,7 +231,7 @@ const useClauseBodyTransport = ({
     }
     const head = fetched.value;
     if (bodyKey(head.body) === bodyKey(getLive())) {
-      acknowledged(head);
+      acknowledged(head, true);
       clearConflict();
       return;
     }
@@ -265,7 +265,7 @@ const useClauseBodyTransport = ({
         report(error);
         return false;
       }
-      acknowledged(result.value);
+      acknowledged(result.value, pinned !== undefined);
       return true;
     },
   );
@@ -328,7 +328,7 @@ export const useClauseBodySave = ({
     useClauseReconciliation(version, () => live.current.body);
   const adopt = (head: ClauseRevision, published = false) => {
     const wasDirty = bodyKey(live.current.body) !== versionKey.current;
-    version.acknowledge(head);
+    version.acknowledge(head, true);
     live.current = { body: head.body, revision: live.current.revision + 1 };
     setBody(head.body);
     if (published || !wasDirty) {
@@ -354,8 +354,8 @@ export const useClauseBodySave = ({
     report,
   });
   const { enqueue } = queue;
-  const acknowledged = (head: ClauseRevision) => {
-    version.acknowledge(head);
+  const acknowledged = (head: ClauseRevision, external = false) => {
+    version.acknowledge(head, external);
     const next = head.body;
     queue.acknowledge(next);
     review.acknowledge(next);
