@@ -5,7 +5,6 @@ import { useRouteContext } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { SettingsPanel } from "@stll/ui/settings";
 
@@ -14,13 +13,13 @@ import {
   roleModelsFromOverrideModels,
   rolesRequiringPick,
 } from "@/components/ai-config-role-models.logic";
+import { AIProviderRefusal } from "@/components/ai-provider-refusal";
 import { CopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { providerSetupGuidance } from "@/lib/errors/provider-setup-guidance";
 import { aiConfigOptions } from "@/lib/organization/ai-config-queries";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
@@ -166,35 +165,25 @@ type SettingsErrorProps = {
   error: Extract<AIConfigFeedback, { status: "error" }>;
 };
 
-const SettingsError = ({ error }: SettingsErrorProps) => {
-  const translate = useTranslations("organization.aiConfig");
-  const setupGuidance =
-    error.code === undefined ? undefined : providerSetupGuidance(error.code);
-  return (
-    <div
-      role="alert"
-      className="text-destructive flex items-start gap-2 text-sm"
-    >
-      <div className="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">
-        <p>{error.message}</p>
-        {setupGuidance && (
-          <p>
-            {translate(setupGuidance.guidance)}{" "}
-            <a
-              className="underline"
-              href={sanitizeHref(setupGuidance.url)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {translate(setupGuidance.linkLabel)}
-            </a>
-          </p>
-        )}
-      </div>
-      <CopyControl text={error.message} />
+const SettingsError = ({ error }: SettingsErrorProps) => (
+  <div className="flex items-start gap-2 text-sm">
+    <div className="flex min-w-0 flex-1 flex-col gap-2">
+      {error.refusals.length === 0 ? (
+        <p
+          className="text-destructive wrap-anywhere whitespace-pre-wrap"
+          role="alert"
+        >
+          {error.message}
+        </p>
+      ) : (
+        error.refusals.map((refusal) => (
+          <AIProviderRefusal key={refusal.provider} {...refusal} />
+        ))
+      )}
     </div>
-  );
-};
+    <CopyControl text={error.message} />
+  </div>
+);
 
 type SaveBarState = AIConfigFormState["saveBar"];
 type UnsavedSectionName = Extract<
@@ -356,7 +345,7 @@ export const AIConfigForm = ({
             disabled={form.saving}
             keyNeed={keyNeed}
             roleSelections={roleSelections}
-            setupErrorCode={settingsError?.code}
+            refusals={settingsError?.refusals}
             onChange={form.changeProviders}
             onRemove={form.removeProvider}
           >

@@ -59,6 +59,19 @@ export const isFixedInDesktopSettings = (kind: AIErrorKind) =>
   AI_ERROR_KINDS_FIXED_IN_DESKTOP_SETTINGS.some((fixed) => fixed === kind);
 
 /**
+ * Failures of the account behind the AI provider's key: only someone who may
+ * change the organization's AI settings can fix them, there or with the
+ * provider.
+ */
+const AI_ERROR_KINDS_FIXED_IN_AI_SETTINGS = [
+  "provider_billing",
+  "provider_credentials_rejected",
+] as const satisfies readonly AIErrorKind[];
+
+export const isFixedInAISettings = (kind: AIErrorKind) =>
+  AI_ERROR_KINDS_FIXED_IN_AI_SETTINGS.some((fixed) => fixed === kind);
+
+/**
  * The kinds a turn run by a harness on the member's computer ends with when
  * the harness names why (`@stll/agent-engine` stream chunks map every
  * harness failure to one). The API reads each from its code, so every one

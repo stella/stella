@@ -38,14 +38,14 @@ afterAll(async () => {
 type MountOptions = {
   initial?: ProviderCredentialDraft[];
   disabled?: boolean;
-  setupErrorCode?: string;
+  refusals?: Parameters<typeof AIProviderRows>[0]["refusals"];
   keyNeed?: Parameters<typeof AIProviderRows>[0]["keyNeed"];
   roleSelections?: Parameters<typeof AIProviderRows>[0]["roleSelections"];
 };
 const mount = ({
   initial = [createProviderCredentialDraft("openrouter")],
   disabled = false,
-  setupErrorCode,
+  refusals,
   keyNeed = "unknown",
   roleSelections = null,
 }: MountOptions = {}) => {
@@ -60,7 +60,7 @@ const mount = ({
         disabled={disabled}
         keyNeed={keyNeed}
         roleSelections={roleSelections}
-        setupErrorCode={setupErrorCode}
+        refusals={refusals}
         onChange={(next) => {
           changes.push(next);
           setProviders(next);
@@ -301,7 +301,13 @@ describe("BYOK provider rows", () => {
   test("parent setup error exposes the Anthropic workspace recovery field", () => {
     const { changes } = mount({
       initial: [createProviderCredentialDraft("anthropic")],
-      setupErrorCode: "ai_config_anthropic_workspace_required",
+      refusals: [
+        {
+          provider: "anthropic",
+          code: "ai_config_anthropic_workspace_required",
+          message: null,
+        },
+      ],
     });
     fireEvent.change(screen.getByLabelText(labels.anthropicWorkspaceId), {
       target: { value: "wrkspc_fixture" },

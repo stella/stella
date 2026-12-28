@@ -7,6 +7,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { SparklesIcon } from "@stll/ui/icons";
 
+import { AISettingsButton } from "@/components/ai-settings-button";
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
 import { useProviderLabel } from "@/components/use-provider-label";
 import {
@@ -124,6 +125,11 @@ export const AnalysisErrorNotice = ({
       {error.kind === "failed" && error.providerDiagnostic !== undefined && (
         <ProviderSetupGuidanceNotice code={error.providerDiagnostic.code} />
       )}
+      {error.kind === "failed" &&
+        error.code === "provider_refused" &&
+        error.key.source === "organization" && (
+          <AISettingsButton variant="muted" />
+        )}
       {error.kind === "unavailable" &&
         error.code === "language_unsupported" && (
           <AnalysisLanguageVersionLink languageVersions={languageVersions} />

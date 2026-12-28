@@ -6,6 +6,7 @@ import type {
   ProviderCredentialDraft,
   ProviderValue,
 } from "@/components/ai-config-role-models.logic";
+import type { ProviderRefusal } from "@/components/ai-provider-refusal.logic";
 
 /** Whose AI account answers: each person's own subscription, through the
  *  desktop app, or one API key for the whole team. */
@@ -23,8 +24,7 @@ export type KeyCheck =
   | {
       status: "invalid";
       savedKey: string;
-      /** The provider's own words, where it gave any. */
-      refusal: string | null;
+      refusal: ProviderRefusal;
     };
 
 /** Whether anything was typed that is worth keeping, or worth a check. */

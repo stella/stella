@@ -19,6 +19,11 @@ import {
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
 } from "@stll/api-contract/agent-skills";
+import {
+  AI_ERROR_KINDS,
+  AI_FAILURE_CODES,
+  isFixedInAISettings,
+} from "@stll/api-contract/ai-errors";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
@@ -105,7 +110,10 @@ import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-conta
 import { getCoreTranslator, getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/ai-execution/chat-permission-levels";
-import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
+import {
+  AI_FAILURE_ERROR_KEYS,
+  aiErrorKindFromMessage,
+} from "@/lib/errors/ai-failure";
 import { API_ERROR_TAG } from "@/lib/errors/api-tag";
 import { ClientOperationError } from "@/lib/errors/client";
 import { INVOICE_ISSUE_ERROR_KEYS } from "@/lib/errors/invoice-issue";
@@ -1024,6 +1032,18 @@ export const internalToolErrorMessage = (error: APIError): string => {
     return error.rawMessage;
   }
   return error.message;
+};
+
+/** Whether the organization's AI settings are where this failure is fixed: a
+ *  refused request says so by its code, a failed chat turn by its kind. */
+export const isAISettingsFailure = (error: unknown): boolean => {
+  const code = chatRefusal(error)?.code;
+  const kind =
+    AI_ERROR_KINDS.find((known) => AI_FAILURE_CODES[known] === code) ??
+    (error instanceof Error
+      ? aiErrorKindFromMessage(error.message)
+      : undefined);
+  return kind !== undefined && isFixedInAISettings(kind);
 };
 
 /** The names of the matters a refusal lists in its `matters` detail. */

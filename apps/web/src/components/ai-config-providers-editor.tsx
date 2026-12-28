@@ -12,21 +12,29 @@ import {
   getNextAvailableProvider,
   KEY_ROW_PROVIDER_KEYS,
 } from "@/components/ai-config-role-models.logic";
-import type { ProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
+import type {
+  ProviderCredentialDraft,
+  ProviderValue,
+} from "@/components/ai-config-role-models.logic";
 import { AzureEndpointField } from "@/components/ai-provider-azure-endpoint-field";
 import { AIProviderKeyFields } from "@/components/ai-provider-key-fields";
 import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
+
+const NO_REFUSED_KEYS = [] as const;
 
 type AIConfigProvidersEditorProps = {
   disabled?: boolean;
   onProvidersChange: (providers: ProviderCredentialDraft[]) => void;
   providers: ProviderCredentialDraft[];
+  /** The providers that turned their key down. */
+  refusedKeys?: readonly ProviderValue[];
 };
 
 export const AIConfigProvidersEditor = ({
   disabled = false,
   onProvidersChange,
   providers,
+  refusedKeys = NO_REFUSED_KEYS,
 }: AIConfigProvidersEditorProps) => {
   const t = useTranslations("organization");
   const tCommon = useTranslations("common");
@@ -106,6 +114,7 @@ export const AIConfigProvidersEditor = ({
               <AIProviderKeyFields
                 disabled={disabled}
                 draft={providerDraft}
+                isRefused={refusedKeys.includes(providerDraft.provider)}
                 onChange={(next) => updateProvider(index, next)}
                 options={providerOptions}
               />

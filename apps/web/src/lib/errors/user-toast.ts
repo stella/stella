@@ -7,7 +7,7 @@ import { createDetached, type DetachedOperand } from "@stll/errors";
 import { stellaToast } from "@stll/ui/toast";
 
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
-import { getCoreTranslator } from "@/i18n/translator";
+import { getCoreTranslator, getTranslator } from "@/i18n/translator";
 import { notifyStepUp } from "@/lib/account/mcp-step-up";
 import {
   type ActionFailure,
@@ -25,6 +25,7 @@ import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import {
   APIError,
   apiFieldIssueMessage,
+  isAISettingsFailure,
   isCancellation,
 } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
@@ -112,6 +113,25 @@ const featureFromRoute = (routeTemplate: string): string => {
 export const setUserErrorRouteTemplate = (routeTemplate: string): void => {
   currentRouteTemplate = routeTemplate;
 };
+
+let openAISettings: (() => void) | null = null;
+
+/** How a notice opens the AI settings, or null while the member may not
+ *  change them. */
+export const setAISettingsWay = (open: (() => void) | null): void => {
+  openAISettings = open;
+};
+
+/** The button of a notice about a failure fixed in the AI settings. */
+const aiSettingsAction = (error: unknown) =>
+  openAISettings !== null && isAISettingsFailure(error)
+    ? {
+        action: {
+          label: getTranslator()("ai.keyRequired.cta"),
+          onClick: openAISettings,
+        },
+      }
+    : {};
 
 /** Report a user-visible failure by its cause; without one there is nothing to report. */
 export const reportUserVisibleError = (
@@ -320,6 +340,7 @@ export const notifyUserError = <Cause>(
   // A provider refusal adds its setup fix; its own wording stays out of sight.
   const setupCode = providerDiagnosticFromThrown(error)?.code ?? null;
   const toast = {
+    ...aiSettingsAction(error),
     ...options,
     ...(providerSetupGuidance(setupCode ?? undefined) === null
       ? {}

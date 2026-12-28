@@ -120,6 +120,7 @@ import {
   MessageResponse,
 } from "@/components/ai-elements/message";
 import { THREAD_QUESTION_CLASS } from "@/components/ai-elements/message.pending";
+import { AISettingsButton } from "@/components/ai-settings-button";
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { AnonymizedSpan } from "@/components/chat/anonymized-span";
 import {
@@ -329,7 +330,11 @@ import { openDesktopUrl } from "@/lib/desktop-bridge";
 import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { aiErrorKindFromMessage } from "@/lib/errors/ai-failure";
-import { chatRefusal, isDisplayableAPIError } from "@/lib/errors/api";
+import {
+  chatRefusal,
+  isAISettingsFailure,
+  isDisplayableAPIError,
+} from "@/lib/errors/api";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
 import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -2195,6 +2200,9 @@ export const ChatErrorMessage = ({
             />
           )}
           <ScopeLockedWayOut error={error} threadRef={threadRef} />
+          {isAISettingsFailure(error) && (
+            <AISettingsButton variant="destructive-outline" />
+          )}
           {onResend && canRetryChatRequest(error) && (
             <Button
               disabled={isGenerating}

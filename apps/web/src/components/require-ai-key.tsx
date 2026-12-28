@@ -26,6 +26,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useLatest } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import { AIConfigProvidersEditor } from "@/components/ai-config-providers-editor";
@@ -51,6 +52,11 @@ import type {
   RoleModelOverrides,
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
+import { AIProviderRefusal } from "@/components/ai-provider-refusal";
+import {
+  providerRefusalsFromThrown,
+  providersWithRefusedKey,
+} from "@/components/ai-provider-refusal.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useRequiredRouteProvider } from "@/components/route-provider-scope/route-provider-scope";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
@@ -60,7 +66,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import {
   invalidateAIConfigurationCaches,
   isAIConfigConflict,
@@ -85,6 +91,8 @@ type AIAvailabilityContextValue = {
   availabilityOf: (actionKind: AIActionKind) => AIAvailabilityStatus;
   /** The member may start no AI work anywhere, their own computer included. */
   memberBarred: boolean;
+  /** Whether the member may change the organization's AI settings. */
+  mayChangeSettings: boolean;
   ensureAvailable: (actionKind: AIActionKind) => Promise<boolean>;
   openAIKeyDialog: (actionKind: AIActionKind) => void;
   /** Whether it opened: not while the answer is read, nor for a member who cannot connect. */
@@ -338,6 +346,7 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
   const value = {
     availabilityOf,
     memberBarred: data?.computer.status === "not_permitted",
+    mayChangeSettings: answer?.providerConfiguration === "allowed",
     ensureAvailable,
     openAIKeyDialog,
     openDialogUnlessAvailable,
@@ -383,6 +392,13 @@ export const useAIKeyGate = (actionKind: AIActionKind) => {
     openIfAIUnavailable: () => gate.openDialogUnlessAvailable(actionKind),
   };
 };
+
+/**
+ * Whether the member may change the organization's AI settings; not where no
+ * gate is mounted, as on a page anyone can open.
+ */
+export const useMayChangeAISettings = (): boolean =>
+  use(AIAvailabilityContext)?.mayChangeSettings ?? false;
 
 /**
  * What the server last said, with what every page reads, of a law suggestion
@@ -687,6 +703,7 @@ export const AIKeyRequiredDialog = ({
       return unwrapApiResponse(response);
     },
   });
+  const latestOpen = useLatest(open);
   // Whether a refused save's edits now sit on the configuration stored since.
   // Unread, the configuration query above reports why.
   const [afterRefusal, setAfterRefusal] = useState<"merged" | "unread">(
@@ -732,9 +749,15 @@ export const AIKeyRequiredDialog = ({
         fingerprintKey: "AIKeyRequiredDialog:failure",
         scope: { type: "handler", handlerId: "AIKeyRequiredDialog:failure" },
       });
-      notifyUserError(error, tErrors("actionFailed"));
+      // The open dialog says it beside the fields; once closed, a toast does.
+      if (latestOpen.current) {
+        describeUserError(error, tErrors("actionFailed"));
+      } else {
+        notifyUserError(error, tErrors("actionFailed"));
+      }
     },
   });
+  const refusals = providerRefusalsFromThrown(saveMutation.error);
 
   const providerValues = getProviderValues(providers);
   const storedProviderValues = config?.configured
@@ -806,7 +829,11 @@ export const AIKeyRequiredDialog = ({
                   updateProviders(next);
                 }}
                 providers={providers}
+                refusedKeys={providersWithRefusedKey(refusals)}
               />
+              {refusals.map((refusal) => (
+                <AIProviderRefusal key={refusal.provider} {...refusal} />
+              ))}
 
               {defaultModels === null ? (
                 <QueryViewFeedback view={defaultsView} />
@@ -830,6 +857,7 @@ export const AIKeyRequiredDialog = ({
               )}
 
               {saveMutation.isError &&
+                refusals.length === 0 &&
                 !(
                   isAIConfigConflict(saveMutation.error) &&
                   afterRefusal === "unread"

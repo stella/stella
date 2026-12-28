@@ -45,6 +45,8 @@ import type {
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
 import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
+import { providersWithRefusedKey } from "@/components/ai-provider-refusal.logic";
+import type { ProviderRefusal } from "@/components/ai-provider-refusal.logic";
 import { SecretInput } from "@/components/secret-input";
 import { useProviderLabel } from "@/components/use-provider-label";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -70,7 +72,7 @@ export const AIProviderRows = ({
   onChange,
   onRemove,
   storedProviders = EMPTY_PROVIDERS,
-  setupErrorCode,
+  refusals = NO_REFUSALS,
 }: AIProviderRowsProps) => {
   const t = useTranslations("organization.aiConfig");
   const common = useTranslations("common");
@@ -127,7 +129,7 @@ export const AIProviderRows = ({
               ? null
               : providerModes(roleSelections, draft.provider)
           }
-          setupErrorCode={setupErrorCode}
+          refusal={refusals.find(({ provider }) => provider === draft.provider)}
           removalImpact={
             // Counted among the rows left, so one removed before the save no
             // longer hides that the next is the last.
@@ -174,6 +176,7 @@ export const AIProviderRows = ({
 };
 
 const EMPTY_PROVIDERS = [] as const;
+const NO_REFUSALS = [] as const;
 
 /** The row back on its saved key, with its other unsaved edits kept. The
  *  workspace is entered with the key only, so it goes back too. */
@@ -228,7 +231,8 @@ type AIProviderRowsProps = {
   keyNeed: ProviderKeyNeed;
   /** The effective model per mode; null while that cannot be told. */
   roleSelections: RoleModelSelections | null;
-  setupErrorCode?: string | undefined;
+  /** The providers that turned the last save down. */
+  refusals?: readonly ProviderRefusal[] | undefined;
   onChange: (providers: ProviderCredentialDraft[]) => void;
   onRemove: (provider: ProviderCredentialDraft) => void;
 };
@@ -240,7 +244,7 @@ type AIProviderRowProps = {
   disabled: boolean;
   modes: readonly RoleValue[] | null;
   options: ProviderValue[];
-  setupErrorCode?: string | undefined;
+  refusal: ProviderRefusal | undefined;
   onChange: (draft: ProviderCredentialDraft) => void;
   onCancelReplace: () => void;
   onRemove: AIProviderRowsProps["onRemove"];
@@ -253,7 +257,7 @@ function AIProviderRow({
   disabled,
   modes,
   options,
-  setupErrorCode,
+  refusal,
   onChange,
   onCancelReplace,
   onRemove,
@@ -270,7 +274,10 @@ function AIProviderRow({
     workspaceDraft !== null &&
     (draft.apiKey.startsWith("sk-ant-usr-") ||
       workspaceDraft.anthropicWorkspaceId !== undefined ||
-      providerSetupGuidance(setupErrorCode)?.field === "anthropicWorkspaceId");
+      providerSetupGuidance(refusal?.code ?? undefined)?.field ===
+        "anthropicWorkspaceId");
+  const isKeyRefused =
+    refusal !== undefined && providersWithRefusedKey([refusal]).length > 0;
   const remove = () => {
     setRemovalState("idle");
     onRemove(draft);
@@ -302,7 +309,7 @@ function AIProviderRow({
             </Select>
             <div className="min-w-36 flex-1">
               <SecretInput
-                aria-invalid={needsKeyRetyped(draft)}
+                aria-invalid={isKeyRefused || needsKeyRetyped(draft)}
                 aria-label={t("apiKey")}
                 autoComplete="off"
                 disabled={disabled}
