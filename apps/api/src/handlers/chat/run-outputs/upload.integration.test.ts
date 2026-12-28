@@ -37,6 +37,7 @@ import { AGENT_RUN_TOKEN_PURPOSE } from "@/api/mcp/constants";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { runStandingAnswers } from "@/api/tests/helpers/run-standing-answers";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -264,6 +265,26 @@ describe("a run handing a file back", () => {
         ),
       );
     expect(audit).toHaveLength(1);
+  });
+
+  test("is taken from a run that is stopping, and not from one that ended", async () => {
+    const runId = await insertRun({
+      threadId: ids.chatThreadWorkspaceA1,
+      userId: ids.userA1,
+      organizationId: ids.orgA,
+    });
+    const token = tokenFor({ run_id: runId });
+    const answers = await runStandingAnswers({
+      ask: async () => await post(runId, { token }),
+      owner: { organizationId: ids.orgA, userId: ids.userA1 },
+      runId,
+      testDb,
+    });
+    expect(answers).toEqual({
+      going: 200,
+      stopping: 200,
+      ended: 404,
+    });
   });
 
   test("a request cannot name a thread: the run's row does", async () => {

@@ -60,6 +60,7 @@ import { AGENT_RUN_TOKEN_PURPOSE } from "@/api/mcp/constants";
 import { CREDENTIALS } from "@/api/tests/helpers/credential-fixtures";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { runStandingAnswers } from "@/api/tests/helpers/run-standing-answers";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -404,6 +405,28 @@ describe("a run sending what a step produced", () => {
       totalBytes: Buffer.byteLength(output) + 100,
       storedBytes: Buffer.byteLength(output),
       text: output,
+    });
+  });
+
+  test("is taken from a run that is stopping, and not from one that ended", async () => {
+    const { runId } = await seedRun();
+    const token = tokenFor(runId);
+    const answers = await runStandingAnswers({
+      ask: async () =>
+        await put(runId, stepKey(), {
+          token,
+          kind: "command",
+          totalBytes: 4,
+          content: text("done"),
+        }),
+      owner: { organizationId: ids.orgA, userId: ids.userA1 },
+      runId,
+      testDb,
+    });
+    expect(answers).toEqual({
+      going: 200,
+      stopping: 200,
+      ended: 404,
     });
   });
 

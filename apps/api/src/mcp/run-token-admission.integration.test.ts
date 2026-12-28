@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import { member as members } from "@/api/db/auth-schema";
 import {
@@ -77,6 +78,7 @@ const startRun = async () => {
   return { matterId: matter.workspaceId, owner, runId, threadId, token };
 };
 type Run = Awaited<ReturnType<typeof startRun>>;
+type Caller = Pick<Run, "matterId" | "owner" | "token">;
 
 const closeMatter = async ({ matterId, owner }: Run) => {
   await db
@@ -167,7 +169,10 @@ const call = async (
 };
 
 /** What the calls could have written, by name. */
-const written = async ({ matterId, owner }: Run) => ({
+const written = async ({
+  matterId,
+  owner,
+}: Pick<Run, "matterId" | "owner">) => ({
   documents: (
     await db
       .select({ name: entities.name })
@@ -188,15 +193,32 @@ const EVERYTHING = {
   newMatters: ["Riverside lease"],
 };
 
-const expectServed = async (run: Pick<Run, "matterId" | "token">) => {
+const answeredSchema = v.object({
+  jsonrpc: v.literal("2.0"),
+  result: v.looseObject({
+    isError: v.optional(v.literal(false)),
+    content: v.array(
+      v.looseObject({ type: v.literal("text"), text: v.string() }),
+    ),
+  }),
+});
+
+/** Each call is answered with a tool's result, and did what it names. */
+const expectServed = async (run: Caller) => {
+  const before = await written(run);
   for (const kind of CALL_KINDS) {
     const { status, text } = await call(run, kind);
-    expect({ kind, status, failed: text.includes('"isError":true') }).toEqual({
-      kind,
-      status: 200,
-      failed: false,
-    });
+    expect({ kind, status }).toEqual({ kind, status: 200 });
+    // A JSON-RPC error is also a 200, and has no result.
+    const { result } = v.parse(answeredSchema, JSON.parse(text));
+    if (kind === "read") {
+      expect(JSON.stringify(result.content)).toContain(run.matterId);
+    }
   }
+  expect(await written(run)).toEqual({
+    documents: [...before.documents, ...EVERYTHING.documents],
+    newMatters: [...before.newMatters, ...EVERYTHING.newMatters],
+  });
 };
 
 /** 403: a client told 401 would look for another token instead. */
@@ -213,7 +235,6 @@ const expectRunEnded = async (run: Pick<Run, "matterId" | "token">) => {
 test("a run's calls are served while the run is going, for one read of the run each", async () => {
   const run = await startRun();
   await expectServed(run);
-  expect(await written(run)).toEqual(EVERYTHING);
 
   statements.length = 0;
   expect((await call(run, "read")).status).toBe(200);
@@ -285,7 +306,7 @@ test("a run without a chat, and a sandbox run the server keeps no record of, are
     runId: Bun.randomUUIDv7(),
     workspaceIds: [run.matterId],
   });
-  await expectServed({ matterId: run.matterId, token });
+  await expectServed({ ...run, token });
 });
 
 test("a run that is stopping may hand back what it made, and one that ended may not", async () => {

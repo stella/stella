@@ -276,6 +276,7 @@ export const startRunDocumentsApi = async () => {
     },
     setAnonymized,
     startRun,
+    testDb,
     finishRun: async ({ runId }: { runId: string }) => {
       await testDb
         .update(desktopRunnerRuns)
