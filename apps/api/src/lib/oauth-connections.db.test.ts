@@ -18,6 +18,7 @@ import { createTestClock } from "@stll/test-kit";
 import {
   member,
   oauthAccessToken,
+  oauthClient,
   oauthConsent,
   oauthRefreshToken,
   organizationAiClientPolicy,
@@ -99,6 +100,8 @@ const connectionsSchema = v.strictObject({
       id: v.string(),
       clientId: v.string(),
       brand: v.nullable(v.string()),
+      verification: v.picklist(["verified", "unverified"]),
+      returnTargets: v.array(v.string()),
       referenceId: v.nullable(v.string()),
     }),
   ),
@@ -650,10 +653,34 @@ describe("disconnecting a connected app", () => {
     });
     const other = await registerOAuthClient(undefined, "none", {
       clientName: "Claude",
+      redirectUri: "https://claude.ai.example.com/api/mcp/auth_callback",
     });
+    const shared = await registerOAuthClient(undefined, "none", {
+      clientName: "Shared connector",
+      redirectUri:
+        "https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect",
+    });
+    const several = await registerOAuthClient();
+    const unknown = await registerOAuthClient();
+    await testDb
+      .update(oauthClient)
+      .set({
+        redirectUris: [
+          "https://example.com/return?language=en",
+          "https://example.com/another",
+          "https://app.example.org/callback",
+          "example-app://login/callback",
+          "example-app://account/callback",
+        ],
+      })
+      .where(eq(oauthClient.clientId, several.clientId));
+    await testDb
+      .update(oauthClient)
+      .set({ redirectUris: [] })
+      .where(eq(oauthClient.clientId, unknown.clientId));
     const createdAt = new Date(createTestClock().now());
     await testDb.insert(oauthConsent).values(
-      [hosted, other].map(({ clientId }) => ({
+      [hosted, other, shared, several, unknown].map(({ clientId }) => ({
         id: Bun.randomUUIDv7(),
         clientId,
         userId: browser.userId,
@@ -665,13 +692,28 @@ describe("disconnecting a connected app", () => {
     );
 
     const connections = await listConnections(browser);
-    expect(connections).toHaveLength(2);
-    expect(connections).toContainEqual(
-      expect.objectContaining({ clientId: hosted.clientId, brand: "claude" }),
-    );
-    expect(connections).toContainEqual(
-      expect.objectContaining({ clientId: other.clientId, brand: null }),
-    );
+    expect(connections).toHaveLength(5);
+    for (const [client, brand, verification, returnTargets] of [
+      [hosted, "claude", "verified", ["claude.ai"]],
+      [other, null, "unverified", ["claude.ai.example.com"]],
+      [shared, null, "verified", ["teams.microsoft.com"]],
+      [
+        several,
+        null,
+        "unverified",
+        ["example.com", "app.example.org", "example-app:"],
+      ],
+      [unknown, null, "unverified", []],
+    ] as const) {
+      expect(connections).toContainEqual(
+        expect.objectContaining({
+          clientId: client.clientId,
+          brand,
+          verification,
+          returnTargets,
+        }),
+      );
+    }
     for (const connection of connections) {
       expect(Object.keys(connection).toSorted()).toEqual([
         "brand",
@@ -683,7 +725,9 @@ describe("disconnecting a connected app", () => {
         "id",
         "organizationName",
         "referenceId",
+        "returnTargets",
         "scopes",
+        "verification",
       ]);
     }
   });
