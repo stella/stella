@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Muud seda klahvi kasutavad kiirklahvid töötavad endiselt.",
+      "keyboardAction": "Valige klaviatuuriseadetes klahvi {shortcut} jaoks „Do Nothing“.",
       "openKeyboardSettings": "Ava klaviatuuriseaded",
       "right": "Parem {key}",
       "systemRespondsMac": "macOS kasutab samuti klahvi {shortcut}, näiteks emotikonide jaoks. Valige klaviatuuriseadetes „Do Nothing“.",
@@ -1078,6 +1079,7 @@
       "unavailable": "stella ei saa selles arvutis klahvi {shortcut} jälgida. Valige teine klahv.",
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."
     },
+    "holdToSpeak": "Hoidke all klahve <key>{shortcut}</key> ja rääkige.",
     "instructionPhrases": {
       "description": "Öelge dikteerimise lõpus üks neist fraasidest ja seejärel, kuidas tekst kirjutada, näiteks „ametlikumalt“. Parandus järgib seda ainult selle dikteerimise puhul. Juhist ei kirjutata kunagi ja kui parandus on välja lülitatud, jäetakse see välja.",
       "phrases": "Fraasid, millega juhis algab",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Muudab häälmärkme või kuni 4 tunni pikkuse koosoleku tekstiks.",
       "failed": "Akent ei õnnestunud avada. Proovige uuesti.",
+      "limit": "Kuni neli tundi.",
       "open": "Ava",
       "title": "Salvestise transkribeerimine"
     },

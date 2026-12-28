@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Andere Kurzbefehle mit dieser Taste funktionieren weiterhin.",
+      "keyboardAction": "Wählen Sie für {shortcut} in den Tastatureinstellungen „Keine Aktion“.",
       "openKeyboardSettings": "Tastatur-Einstellungen öffnen",
       "right": "{key} rechts",
       "systemRespondsMac": "macOS nutzt {shortcut} ebenfalls, etwa für Emojis. Stellen Sie die Taste in den Tastatur-Einstellungen auf „Keine Aktion“.",
@@ -1078,6 +1079,7 @@
       "unavailable": "stella kann {shortcut} auf diesem Computer nicht erkennen. Wählen Sie eine andere Taste.",
       "waiting": "stella erkennt {shortcut}, sobald es Zugriff auf die Bedienungshilfen hat."
     },
+    "holdToSpeak": "Halten Sie <key>{shortcut}</key> gedrückt und sprechen Sie.",
     "instructionPhrases": {
       "description": "Sagen Sie gegen Ende eines Diktats einen dieser Sprachbefehle und dann, wie der Text geschrieben werden soll, etwa „förmlicher“. Die Überarbeitung folgt dem nur bei diesem Diktat. Die Anweisung wird nie eingegeben und bei ausgeschalteter Überarbeitung weggelassen.",
       "phrases": "Sprachbefehle, mit denen eine Anweisung beginnt",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Wandelt ein Sprachmemo oder eine Besprechung von bis zu 4 Stunden in Text um.",
       "failed": "Das Fenster konnte nicht geöffnet werden. Versuchen Sie es erneut.",
+      "limit": "Bis zu vier Stunden.",
       "open": "Öffnen",
       "title": "Aufnahme transkribieren"
     },

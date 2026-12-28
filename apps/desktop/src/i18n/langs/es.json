@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Los demás atajos que usan esta tecla siguen funcionando.",
+      "keyboardAction": "En los ajustes de Teclado, elige «No hacer nada» para {shortcut}.",
       "openKeyboardSettings": "Abrir ajustes de Teclado",
       "right": "{key} derecha",
       "systemRespondsMac": "macOS también usa {shortcut}, por ejemplo para los emojis. Elija «No hacer nada» en los ajustes de Teclado.",
@@ -1078,6 +1079,7 @@
       "unavailable": "stella no puede detectar {shortcut} en este ordenador. Elige otra tecla.",
       "waiting": "stella detecta {shortcut} en cuanto tiene acceso a Accesibilidad."
     },
+    "holdToSpeak": "Mantén pulsado <key>{shortcut}</key> y habla.",
     "instructionPhrases": {
       "description": "Al final de un dictado, diga una de estas frases y luego cómo escribir el texto, por ejemplo «más formal». La corrección la sigue solo en ese dictado. Nunca se escribe y, con la corrección desactivada, se omite.",
       "phrases": "Frases que inician una instrucción",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Convierte en texto una nota de voz o una reunión de hasta 4 horas.",
       "failed": "No se pudo abrir la ventana. Inténtalo de nuevo.",
+      "limit": "Hasta cuatro horas.",
       "open": "Abrir",
       "title": "Transcribir una grabación"
     },

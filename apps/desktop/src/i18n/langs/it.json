@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Le altre scorciatoie con questo tasto continuano a funzionare.",
+      "keyboardAction": "Nelle impostazioni Tastiera, scegli «Nessuna azione» per {shortcut}.",
       "openKeyboardSettings": "Apri le impostazioni Tastiera",
       "right": "{key} destro",
       "systemRespondsMac": "Anche macOS usa {shortcut}, ad esempio per le emoji. Imposta «Nessuna azione» nelle impostazioni Tastiera.",
@@ -1078,6 +1079,7 @@
       "unavailable": "stella non può rilevare {shortcut} su questo computer. Scegli un altro tasto.",
       "waiting": "stella rileverà {shortcut} non appena avrà l’accesso Accessibilità."
     },
+    "holdToSpeak": "Tieni premuto <key>{shortcut}</key> e parla.",
     "instructionPhrases": {
       "description": "Verso la fine di una dettatura, pronuncia una di queste frasi e poi come scrivere il testo, per esempio «rendilo più formale». La pulizia segue l’istruzione solo per quella dettatura. L’istruzione non viene mai digitata e, con la pulizia disattivata, viene tralasciata.",
       "phrases": "Frasi che avviano un’istruzione",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Trasforma in testo una nota vocale o una riunione fino a 4 ore.",
       "failed": "Non è stato possibile aprire la finestra. Riprova.",
+      "limit": "Fino a quattro ore.",
       "open": "Apri",
       "title": "Trascrivi una registrazione"
     },

@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Other shortcuts that use this key still work.",
+      "keyboardAction": "Set {shortcut} to “Do Nothing” in Keyboard settings.",
       "openKeyboardSettings": "Open Keyboard settings",
       "right": "Right {key}",
       "systemRespondsMac": "macOS uses {shortcut} too, for example for emoji. Set it to “Do Nothing” in Keyboard settings.",
@@ -1078,6 +1079,7 @@
       "unavailable": "stella cannot watch {shortcut} on this computer. Choose another key.",
       "waiting": "stella notices {shortcut} once it has Accessibility access."
     },
+    "holdToSpeak": "Hold <key>{shortcut}</key> and speak.",
     "instructionPhrases": {
       "description": "Near the end of a dictation, say one of these phrases, then how to write the text, such as “make it more formal”. Cleanup follows it for that dictation only. It is never typed, and with cleanup off it is left out.",
       "phrases": "Phrases that start an instruction",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Turn a voice memo or a meeting of up to 4 hours into text.",
       "failed": "The window could not be opened. Try again.",
+      "limit": "Up to four hours.",
       "open": "Open",
       "title": "Transcribe a recording"
     },

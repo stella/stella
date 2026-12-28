@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Az ezt a billentyűt használó többi billentyűparancs továbbra is működik.",
+      "keyboardAction": "A Billentyűzet beállításaiban válassza a „Nincs művelet” lehetőséget a(z) {shortcut} billentyűhöz.",
       "openKeyboardSettings": "Billentyűzetbeállítások megnyitása",
       "right": "Jobb oldali {key}",
       "systemRespondsMac": "A macOS is használja ezt: {shortcut}, például az emojikhoz. A Billentyűzet beállításaiban válassza a „Nincs művelet” lehetőséget.",
@@ -1078,6 +1079,7 @@
       "unavailable": "A stella ezen a számítógépen nem tudja figyelni ezt: {shortcut}. Válasszon másik billentyűt.",
       "waiting": "A stella akkor érzékeli ezt: {shortcut}, ha hozzáfér a Kisegítő lehetőségekhez."
     },
+    "holdToSpeak": "Tartsa lenyomva a(z) <key>{shortcut}</key> billentyűt, és beszéljen.",
     "instructionPhrases": {
       "description": "A diktálás végén mondja ki az egyik kifejezést, majd azt, hogyan írja meg a szöveget, például „hivatalosabban”. A javítás csak ennél a diktálásnál követi. Az utasítás soha nem kerül a szövegbe, és kikapcsolt javításnál kimarad.",
       "phrases": "Utasítást kezdő kifejezések",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Legfeljebb 4 órás hangjegyzetet vagy értekezletet alakít szöveggé.",
       "failed": "Az ablakot nem sikerült megnyitni. Próbálja újra.",
+      "limit": "Legfeljebb négy óra.",
       "open": "Megnyitás",
       "title": "Felvétel átírása"
     },

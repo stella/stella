@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Les autres raccourcis qui utilisent cette touche fonctionnent toujours.",
+      "keyboardAction": "Dans les réglages Clavier, choisissez « Ne rien faire » pour {shortcut}.",
       "openKeyboardSettings": "Ouvrir les réglages Clavier",
       "right": "{key} droite",
       "systemRespondsMac": "macOS utilise aussi {shortcut}, par exemple pour les emojis. Choisissez « Ne rien faire » pour cette touche dans les réglages Clavier.",
@@ -1078,6 +1079,7 @@
       "unavailable": "stella ne peut pas détecter {shortcut} sur cet ordinateur. Choisissez une autre touche.",
       "waiting": "stella détecte {shortcut} dès qu'il a accès à l'Accessibilité."
     },
+    "holdToSpeak": "Maintenez <key>{shortcut}</key> et parlez.",
     "instructionPhrases": {
       "description": "À la fin d’une dictée, dites l’une de ces phrases, puis comment rédiger le texte, par exemple « plus formel ». La correction la suit pour cette dictée seulement. Elle n’est jamais saisie et, si la correction est désactivée, elle est ignorée.",
       "phrases": "Phrases qui introduisent une consigne",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Convertit en texte un mémo vocal ou une réunion de 4 heures maximum.",
       "failed": "Impossible d’ouvrir la fenêtre. Réessayez.",
+      "limit": "Jusqu’à quatre heures.",
       "open": "Ouvrir",
       "title": "Transcrire un enregistrement"
     },

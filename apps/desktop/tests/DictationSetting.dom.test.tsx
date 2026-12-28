@@ -721,13 +721,22 @@ test("turning the retype shortcut off asks the native side and shows its answer"
   expect(calls).toEqual([{ enabled: false }]);
 });
 
-test("a retype shortcut another app holds says so", async () => {
-  const { findByText } = await renderSetting({
-    ...ENABLED_SNAPSHOT,
-    retypeShortcutTaken: true,
-  });
-  expect(await findByText(/^Another app is using /u)).toBeTruthy();
-});
+test.each(["retype", "fix"] as const)(
+  "a taken %s shortcut offers the menu instead of shortcut instructions",
+  async (kind) => {
+    const view = await renderSetting({
+      ...ENABLED_SNAPSHOT,
+      [`${kind}ShortcutTaken`]: true,
+    });
+    const name = defaultMessages.dictation[kind].title;
+    const warning = await view.findByText(/^Another app is using /u);
+    expect(warning.textContent).toContain("Dictate menu");
+    expect(
+      view.getByRole("switch", { name }).getAttribute("aria-describedby"),
+    ).toBe(warning.id);
+    expect(view.queryByRole("button", { name })).toBeNull();
+  },
+);
 
 test("turning the fix shortcut off asks the native side and shows its answer", async () => {
   const calls: unknown[] = [];
@@ -1735,7 +1744,7 @@ test("a key the system also acts on offers its Keyboard settings until that is c
       return undefined;
     },
   );
-  const note = defaultMessages.dictation.holdKey.systemRespondsMac.replace(
+  const note = defaultMessages.dictation.holdKey.keyboardAction.replace(
     "{shortcut}",
     "fn",
   );
@@ -1793,14 +1802,19 @@ test("hands-free is explained for the chosen key and can be turned off", async (
     return undefined;
   });
 
+  const detail = view.getByRole("button", {
+    name: defaultMessages.dictation.keyMode.title,
+  });
+  fireEvent.click(detail);
   expect(
-    view.getByText(
+    await view.findByText(
       defaultMessages.dictation.keyMode.descriptionSpace.replaceAll(
         "{shortcut}",
         "fn",
       ),
     ),
   ).toBeTruthy();
+  fireEvent.click(detail);
   const listbox = await openSelect(
     view,
     defaultMessages.dictation.keyMode.title,

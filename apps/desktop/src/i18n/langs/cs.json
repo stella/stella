@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Ostatní zkratky s touto klávesou fungují dál.",
+      "keyboardAction": "V nastavení Klávesnice zvolte pro {shortcut} „Nedělat nic“.",
       "openKeyboardSettings": "Otevřít nastavení Klávesnice",
       "right": "Pravý {key}",
       "systemRespondsMac": "{shortcut} používá i macOS, například pro emoji. V nastavení Klávesnice zvolte „Nedělat nic“.",
@@ -1078,6 +1079,7 @@
       "unavailable": "stella na tomto počítači nemůže sledovat {shortcut}. Zvolte jinou klávesu.",
       "waiting": "stella zaznamená {shortcut}, jakmile bude mít přístup ke Zpřístupnění."
     },
+    "holdToSpeak": "Podržte <key>{shortcut}</key> a mluvte.",
     "instructionPhrases": {
       "description": "Na konci diktování řekněte jednu z těchto frází a pak, jak text napsat, třeba „formálněji“. Úprava se jím řídí jen u tohoto diktování. Pokyn se nikdy nenapíše, a když je úprava vypnutá, vynechá se.",
       "phrases": "Fráze, kterými začíná pokyn",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Hlasovou poznámku nebo jednání až do 4 hodin převede na text.",
       "failed": "Okno se nepodařilo otevřít. Zkuste to znovu.",
+      "limit": "Až čtyři hodiny.",
       "open": "Otevřít",
       "title": "Přepsat nahrávku"
     },
