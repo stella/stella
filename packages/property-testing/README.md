@@ -96,7 +96,7 @@ in `property-seeds.json`, then runs the ordinary `propertyConfig` pass with
 `propertySeed()`; with a replay path, that pass goes first. A reported path counts drawn values only, not the property's
 `examples`, and a replay runs without them, so recorded paths remain stable when
 examples change. Pinned replays ignore nightly time limits. A failing example has
-nothing to pin: every run without a path has it. PR and merge-queue runs use the fixed seed
+nothing to pin: the ordinary pass starts with the examples. PR and merge-queue runs use the fixed seed
 `20_260_901` plus pinned seeds. No per-commit random seed is used in PR CI.
 The private nightly tier uses factor 10 and an explicit exploratory seed (or
 fast-check's random seed when none is supplied).
@@ -106,7 +106,7 @@ after the fix merges) and, as the last line, a shell-quoted `Replay:` command (r
 it from the repository root). Shrinking ends two seconds after the first failure,
 times the run factor. The last line then says that the value may not be the
 smallest. The replay of a drawn value starts at that value, before any pin, and
-shrinks on; the replay of a failing example runs the pins and all examples again.
+shrinks on; the replay of a failing example is an ordinary run.
 For example:
 
 ```sh
