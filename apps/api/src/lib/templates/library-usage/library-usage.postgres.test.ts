@@ -39,6 +39,7 @@ import {
   recountDueLibraryUsage,
   recountLibraryUsageItems,
 } from "@/api/lib/templates/library-usage/recount";
+import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -201,15 +202,13 @@ const joinOrganization = async (
   organizationId: SafeId<"organization">,
   userId: SafeId<"user">,
 ) => {
-  await db
-    .insert(organizationMembers)
-    .values({
-      id: `member-${userId}`,
-      organizationId,
-      userId,
-      role: "member",
-      createdAt: NOW,
-    });
+  await db.insert(organizationMembers).values({
+    id: `member-${userId}`,
+    organizationId,
+    userId,
+    role: "member",
+    createdAt: NOW,
+  });
 };
 
 /** A private skill of `owner` in `org`, written past row security. */
@@ -266,6 +265,10 @@ describe.skipIf(!enabled)("library usage", () => {
         createdAt: NOW,
       })),
     );
+    await recordNewOrganizationAccessState(db, {
+      organizationId: orgA,
+      now: NOW,
+    });
     await db.insert(user).values(
       [alice, bob, carol].map((id) => ({
         id,
