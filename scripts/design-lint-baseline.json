@@ -1,6 +1,6 @@
 {
   "shadcn/no-restyle": {
-    "apps/desktop/src/clipboard/ClipboardApp.tsx": 10,
+    "apps/desktop/src/clipboard/ClipboardApp.tsx": 7,
     "apps/web/src/components/ai-elements/conversation.tsx": 2,
     "apps/web/src/components/ai-suggestions/host.tsx": 12,
     "apps/web/src/components/ai-suggestions/pending-review-new-thread-prompt.tsx": 2,
@@ -169,7 +169,7 @@
     "packages/ui/src/review/review-comment-card.tsx": 1
   },
   "shadcn/no-arbitrary-values": {
-    "apps/desktop/src/clipboard/ClipboardApp.tsx": 2,
+    "apps/desktop/src/clipboard/ClipboardApp.tsx": 1,
     "apps/desktop/src/clipboard/ClipboardEditor.tsx": 1,
     "apps/landing/src/components/react/AnonymizeLiveDemo.tsx": 1,
     "apps/web/src/components/ai-prompt-input/ai-prompt-input.tsx": 1,
