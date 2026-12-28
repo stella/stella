@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { SETTINGS_WINDOW_MIN_WIDTH } from "../desktop-window-sizes";
 import {
   controlMetrics,
   openSettingsWindow,
@@ -61,4 +62,70 @@ for (const variant of WINDOW_VARIANTS) {
     await expect(page.getByRole("status").first()).not.toBeEmpty();
     expect(await windowGeometryViolations(page, WINDOW_EDGE_INSET)).toEqual([]);
   });
+}
+
+for (const platform of ["windows", "mac"] as const) {
+  for (const language of ["en", "ar"] as const) {
+    test(`per-app dictation names both choices (${language}, ${platform})`, async ({
+      page,
+    }) => {
+      await openSettingsWindow(page, "dictation", {
+        language,
+        platform,
+        scheme: "light",
+        width: SETTINGS_WINDOW_MIN_WIDTH,
+      });
+      const row = page.locator("[data-slot=settings-row]").filter({
+        has: page.getByRole("combobox").nth(1),
+      });
+      await expect(row).toHaveCount(1);
+      await row.scrollIntoViewIfNeeded();
+      const controls = row.getByRole("combobox");
+      await expect(controls).toHaveCount(2);
+      const captions =
+        language === "en"
+          ? ["Clean up", "Dictation language"]
+          : ["التنقيح", "لغة الإملاء"];
+      const group = language === "en" ? "Code editors" : "محررات الشيفرة";
+      const target = platform === "windows" ? "Example Editor" : group;
+      await expect(row).toHaveCSS(
+        "direction",
+        language === "ar" ? "rtl" : "ltr",
+      );
+      const boxes = [];
+      for (const [i, name] of captions.entries()) {
+        const control = controls.nth(i);
+        await expect(control).toBeInViewport({ ratio: 1 });
+        await expect(control).toHaveAccessibleName(`${name} ${target}`);
+        const caption = row.getByText(name, { exact: true });
+        await expect(caption).toBeInViewport({ ratio: 1 });
+        boxes.push(
+          await caption.evaluate((element) => {
+            const { left, right, bottom } = element.getBoundingClientRect();
+            return {
+              left,
+              right,
+              bottom,
+              overflow:
+                element.scrollWidth > element.clientWidth ||
+                element.scrollHeight > element.clientHeight,
+            };
+          }),
+        );
+        expect(boxes[i].overflow).toBe(false);
+        const bounds = await control.evaluate((el) =>
+          el.getBoundingClientRect().toJSON(),
+        );
+        expect(boxes[i].bottom).toBeLessThanOrEqual(bounds.top);
+        expect(Math.abs(boxes[i].left - bounds.left)).toBeLessThanOrEqual(2);
+        const value = control.locator("[data-slot=select-value]");
+        expect(
+          await value.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(0);
+      }
+      const [left, right] = language === "ar" ? boxes.toReversed() : boxes;
+      expect(left.right).toBeLessThanOrEqual(right.left);
+      await expect(row.getByRole("button")).toBeInViewport({ ratio: 1 });
+    });
+  }
 }
