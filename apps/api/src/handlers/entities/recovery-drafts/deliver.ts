@@ -9,7 +9,10 @@ import { classifyFailure } from "@stll/errors";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { eligibleDrafts } from "@/api/handlers/entities/recovery-drafts/eligible";
+import {
+  type DraftScope,
+  eligibleDrafts,
+} from "@/api/handlers/entities/recovery-drafts/eligible";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import {
   AUDIT_ACTION,
@@ -52,14 +55,7 @@ type DeliverDraftOptions = {
   safeDb: SafeDb;
   recordAuditEvent: AuditRecorder;
   request: Request;
-  target: {
-    organizationId: SafeId<"organization">;
-    workspaceId: SafeId<"workspace">;
-    /** Absent for a draft opened from its matter. */
-    entityId?: SafeId<"entity">;
-    sessionId: SafeId<"desktopEditSession">;
-    userId: SafeId<"user">;
-  };
+  target: DraftScope & { sessionId: SafeId<"desktopEditSession"> };
 };
 
 /** Hand a kept draft over as a separate file; no version is written. */

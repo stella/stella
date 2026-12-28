@@ -1303,6 +1303,7 @@ test("the target matter alone decides who may recover a draft that travelled", a
         (
           await eligibleDrafts(testTransaction(tx), {
             entityId,
+            memberRole: sessionMemberRole("owner"),
             organizationId: f.organizationId,
             userId,
             workspaceId,

@@ -416,6 +416,7 @@ export const deleteEntitiesHandler = async function* ({
         tx,
         workspaceId,
         entityIds: deletionEntityIds,
+        recordAuditEvent,
       });
 
       // Cascade: entities → entityVersions → fields →

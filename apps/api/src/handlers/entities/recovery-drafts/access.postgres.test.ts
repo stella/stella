@@ -164,6 +164,7 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
             ...context(role, `${root}/${entityId}/recovery-drafts`),
             route: "/v1/entities/:workspaceId/entity/:entityId/recovery-drafts",
             params: { workspaceId, entityId },
+            query: {},
           });
         const list = async (role: keyof typeof actors) =>
           await listDrafts.handler(listInput(role));
@@ -194,7 +195,7 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
             await downloadDraft.handler(downloadInput(role, documentId)),
           ).code;
         const expectUnavailable = async () => {
-          expect(await list("owner")).toEqual({ drafts: [] });
+          expect(await list("owner")).toEqual({ drafts: [], nextCursor: null });
           expect(await downloadCode("owner", entityId)).toBe(404);
         };
         const expected = {
@@ -208,6 +209,7 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
               startedFromVersion: 1,
             },
           ],
+          nextCursor: null,
         };
         expect(await list("owner")).toEqual(expected);
         expect(await list("admin")).toEqual(expected);
@@ -314,7 +316,7 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
           unwrapStatus(await demoting.handler(downloadInput("admin", entityId)))
             .code,
         ).toBe(404);
-        expect(await list("admin")).toEqual({ drafts: [] });
+        expect(await list("admin")).toEqual({ drafts: [], nextCursor: null });
         expect(await list("owner")).toEqual(expected);
         expect(await downloads()).toEqual(receipt);
 

@@ -31,6 +31,7 @@ export const createDraftDownload = (read = readTenantStoredFile) =>
   createSafeHandler(
     config,
     async function* ({
+      memberRole,
       safeDb,
       workspaceId,
       params: { entityId, sessionId },
@@ -49,6 +50,7 @@ export const createDraftDownload = (read = readTenantStoredFile) =>
           entityId,
           sessionId,
           userId: user.id,
+          memberRole,
           organizationId: session.activeOrganizationId,
         },
       });

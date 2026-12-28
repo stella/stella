@@ -976,7 +976,9 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
         (await rootDb.query.desktopEditSessions.findFirst({
           where: { id: { eq: opened.sessionId } },
         })) ?? panic("The kept draft is missing");
-      const last = isHttpStatusResponse(saved) ? first : second;
+      // Whoever waits for the edit first gets it first.
+      expect(isHttpStatusResponse(saved)).toBe(leading === "deletion");
+      const last = leading === "deletion" ? first : second;
       expect(kept).toMatchObject({
         status: "revoked",
         closeReason: "document_deleted",

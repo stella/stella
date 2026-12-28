@@ -9,6 +9,7 @@ import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   type AuditEvent,
+  type AuditRecorder,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockOpenDesktopEdits } from "@/api/lib/db/aggregate-lock";
@@ -19,12 +20,6 @@ import {
   oweWorkRows,
 } from "@/api/lib/idempotency/owed-work";
 import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
-
-type DocumentsScope = {
-  tx: Transaction;
-  workspaceId: SafeId<"workspace">;
-  entityIds: readonly SafeId<"entity">[];
-};
 
 type EndEditsOptions = {
   tx: Transaction;
@@ -60,6 +55,7 @@ export const endEditsKeepingText = async ({
       savedAt !== null && hash !== null && checkpointSizeBytes !== null,
   );
   const keptIds = new Set(kept.map(({ id }) => id));
+  const documentOf = new Map(open.map(({ id, entityId }) => [id, entityId]));
   const events: AuditEvent[] = [];
   const end = async (
     status: "revoked" | "cancelled",
@@ -87,7 +83,7 @@ export const endEditsKeepingText = async ({
             resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
             resourceId: id,
             changes: { status: { old: "open", new: status } },
-            metadata: { reason },
+            metadata: { reason, entityId: documentOf.get(id) },
           });
         }
       },
@@ -121,6 +117,13 @@ export const endEditsKeepingText = async ({
   return events;
 };
 
+type DetachDraftsOptions = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  entityIds: readonly SafeId<"entity">[];
+  recordAuditEvent: AuditRecorder;
+};
+
 /**
  * Let the kept drafts of these documents outlive them: called before the
  * documents go, whose rows would take the drafts along. A draft of an item
@@ -131,12 +134,12 @@ export const detachKeptDraftsOnTx = async ({
   tx,
   workspaceId,
   entityIds,
-}: DocumentsScope): Promise<void> => {
+  recordAuditEvent,
+}: DetachDraftsOptions): Promise<void> => {
   if (entityIds.length === 0) {
     return;
   }
-  // audit: skip - the audited deletion owns the drafts it leaves behind.
-  await tx
+  const detached = await tx
     .update(desktopEditSessions)
     .set({ entityId: null, baseVersionId: null })
     .where(
@@ -146,5 +149,19 @@ export const detachKeptDraftsOnTx = async ({
         eq(desktopEditSessions.status, "revoked"),
         ne(desktopEditSessions.entityFeatureGate, "legal-lists"),
       ),
-    );
+    )
+    .returning({ id: desktopEditSessions.id });
+  if (detached.length === 0) {
+    return;
+  }
+  // Which document it was stands with the end of each edit.
+  await recordAuditEvent(
+    tx,
+    detached.map(({ id }) => ({
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+      resourceId: id,
+      changes: { document: { old: "attached", new: "deleted" } },
+    })),
+  );
 };

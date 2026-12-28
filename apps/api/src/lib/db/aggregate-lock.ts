@@ -9086,6 +9086,7 @@ export const lockOpenDesktopEdits = async (
   await tx
     .select({
       ...desktopEditClosureColumns(),
+      entityId: desktopEditSessions.entityId,
       createdBy: desktopEditSessions.createdBy,
       savedAt: desktopEditSessions.checkpointUpdatedAt,
       hash: desktopEditSessions.checkpointSha256Hex,

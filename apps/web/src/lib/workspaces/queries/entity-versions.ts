@@ -1,10 +1,11 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
+import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
@@ -93,7 +94,7 @@ export const recoveryDraftsOptions = ({
   entityId,
 }: RecoveryDraftsKey) =>
   resourceQueryOptions(
-    queryOptions({
+    infiniteQueryOptions({
       queryKey: [
         ...recoveryDraftsKeys.of(workspaceId, entityId),
         "recovery-drafts",
@@ -104,21 +105,26 @@ export const recoveryDraftsOptions = ({
       gcTime: 0,
       staleTime: 0,
       retry: false,
-      queryFn: async ({ signal }) => {
+      initialPageParam: stringCursorSeed(),
+      queryFn: async ({ pageParam, signal }) => {
         const matter = api.entities({ workspaceId });
+        const query = pageParam === undefined ? {} : { cursor: pageParam };
         if (entityId === null) {
           return unwrapApiResponse(
             await matter["recovery-drafts"].get({
+              query,
               fetch: { signal, cache: "no-store" },
             }),
-          ).drafts;
+          );
         }
         return unwrapApiResponse(
           await matter.entity({ entityId })["recovery-drafts"].get({
+            query,
             fetch: { signal, cache: "no-store" },
           }),
-        ).drafts;
+        );
       },
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
     }),
     {
       resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.ENTITY],

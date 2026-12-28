@@ -1,6 +1,10 @@
 import { useId, useRef } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -81,7 +85,10 @@ const DraftList = ({
     userId: id,
     role,
   });
-  const view = queryView(useQuery(options));
+  const list = useInfiniteQuery(options);
+  const view = queryView(list, {
+    isEmpty: ({ pages }) => pages.every(({ drafts }) => drafts.length === 0),
+  });
   useQueryViewError(view, "RecoveryDrafts:list");
   if (entityId === null && view.type === "empty") {
     return (
@@ -102,26 +109,29 @@ const DraftList = ({
   // React can still be displaying a row when the cache records a refusal.
   const canDownload = (draft: RecoveryDraft) => {
     const current = client.getQueryState(roleOptions.queryKey);
-    const list = client.getQueryState(options.queryKey);
+    const listed = client.getQueryState(options.queryKey);
     return (
       current?.status === "success" &&
       current.data === role &&
-      list?.status === "success" &&
-      list.data?.includes(draft) === true
+      listed?.status === "success" &&
+      listed.data?.pages.some(({ drafts }) => drafts.includes(draft)) === true
     );
   };
+  const shown = view.items.pages.flatMap(({ drafts }) => drafts);
   return (
     <ListGroup className="m-2">
       <ListGroupHeader>
         <ListGroupHeading>
           <ListGroupTitle>
             {t("fileDetail.recoveryDrafts")}
-            <ListGroupCount count={format.number(view.items.length)} />
+            {!list.hasNextPage && (
+              <ListGroupCount count={format.number(shown.length)} />
+            )}
           </ListGroupTitle>
         </ListGroupHeading>
       </ListGroupHeader>
       <List>
-        {view.items.map((draft) => (
+        {shown.map((draft) => (
           <DraftRow
             key={JSON.stringify([
               activeOrganizationId,
@@ -137,6 +147,22 @@ const DraftList = ({
           />
         ))}
       </List>
+      {list.hasNextPage && (
+        <Button
+          className="w-fit"
+          disabled={list.isFetching}
+          disabledReason={t("common.loading")}
+          loading={list.isFetchingNextPage}
+          onClick={() =>
+            detached(list.fetchNextPage(), "recovery-drafts.next-page")
+          }
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          {t("common.loadMore")}
+        </Button>
+      )}
     </ListGroup>
   );
 };

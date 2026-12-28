@@ -1,8 +1,6 @@
-import { Result } from "better-result";
-
 import {
-  eligibleDrafts,
-  recoveryDraftView,
+  draftsPageQuery,
+  readDraftsPage,
 } from "@/api/handlers/entities/recovery-drafts/eligible";
 import {
   ACCOUNT_ACCESS,
@@ -16,29 +14,38 @@ const config = {
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
   description:
-    "List up to 50 recent kept drafts of a document: text saved in an edit " +
-    "that somebody else ended. A member sees their own, an administrator all.",
+    "List the kept drafts of a document, 50 at a time: text saved in an " +
+    "edit that somebody else ended. A member sees their own, an " +
+    "administrator all. Follow nextCursor to read the next page.",
   permissions: { workspace: ["read"] },
   access: "read",
   mcp: { type: "internal", reason: "document_processing" },
   params: workspaceParams({ entityId: resourceIdSchema("entity") }),
+  query: draftsPageQuery,
 } satisfies WorkspaceHandlerConfig;
 
 const listRecoveryDrafts = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, params, user, session }) {
-    const rows = yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await eligibleDrafts(tx, {
-            workspaceId,
-            userId: user.id,
-            organizationId: session.activeOrganizationId,
-            entityId: params.entityId,
-          }),
-      ),
-    );
-    return Result.ok({ drafts: rows.map(recoveryDraftView) });
+  async function* ({
+    memberRole,
+    params: { entityId },
+    query,
+    safeDb,
+    session,
+    user,
+    workspaceId,
+  }) {
+    return yield* readDraftsPage({
+      safeDb,
+      cursor: query.cursor,
+      scope: {
+        workspaceId,
+        entityId,
+        userId: user.id,
+        memberRole,
+        organizationId: session.activeOrganizationId,
+      },
+    });
   },
 );
 export default listRecoveryDrafts;

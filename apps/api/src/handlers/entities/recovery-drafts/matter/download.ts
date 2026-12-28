@@ -30,6 +30,7 @@ const config = {
 const downloadMatterDraft = createSafeHandler(
   config,
   async function* ({
+    memberRole,
     safeDb,
     workspaceId,
     params: { sessionId },
@@ -47,6 +48,7 @@ const downloadMatterDraft = createSafeHandler(
         workspaceId,
         sessionId,
         userId: user.id,
+        memberRole,
         organizationId: session.activeOrganizationId,
       },
     });

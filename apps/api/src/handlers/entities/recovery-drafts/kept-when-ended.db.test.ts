@@ -31,11 +31,16 @@ import listDrafts from "@/api/handlers/entities/recovery-drafts/list";
 import listMatterDrafts from "@/api/handlers/entities/recovery-drafts/matter/list";
 import { deleteEntityVersionHandler } from "@/api/handlers/entities/versions/delete";
 import { removeWorkspaceMemberHandler } from "@/api/handlers/workspaces/members/remove";
+import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import { createFileKey } from "@/api/lib/file-key";
 import { drainOwedWork } from "@/api/lib/idempotency/owed-work";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  type AuthorizedMemberRole,
+  authorizedMemberRole,
+  sessionMemberRole,
+} from "@/api/lib/permission-authorization";
 import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { OWED_WORKS } from "@/api/lib/scheduler/tasks/owed-work";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
@@ -55,6 +60,8 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // Text a person saved in an edit is kept for a while when somebody else ends
 // that edit by deleting the document or withdrawing the version it began on.
+
+const NO_DRAFTS = { drafts: [], nextCursor: null };
 
 let db: TestDatabase;
 const orgIds: SafeId<"organization">[] = [];
@@ -211,6 +218,43 @@ const seed = async () => {
     return { id, checkpointFileId };
   };
 
+  /** Drafts of deleted documents, all kept at one moment like a folder's. */
+  const keepMany = async (
+    count: number,
+    author: keyof typeof actors = "author",
+  ) => {
+    const ids = Array.from({ length: count }, () =>
+      createSafeId<"desktopEditSession">(),
+    );
+    await db.insert(desktopEditSessions).values(
+      ids.map((id) => ({
+        id,
+        workspaceId,
+        entityId: null,
+        propertyId,
+        baseVersionId: null,
+        createdBy: actors[author],
+        fileType: "docx" as const,
+        fileName: "Agreement.docx",
+        checkpointFileId: createSafeId<"userFile">(),
+        checkpointSha256Hex: "b".repeat(64),
+        checkpointSizeBytes: 8,
+        checkpointUpdatedAt: now,
+        sessionTokenHash: hashDesktopEditSessionToken(id),
+        tokenExpiresAt: now,
+        status: "revoked" as const,
+        closeReason: "document_deleted" as const,
+        closedAt: now,
+      })),
+    );
+    return ids;
+  };
+
+  const audited: AuditEvent[] = [];
+  const recordAuditEvent: AuditRecorder = async (_tx, events) => {
+    audited.push(...[events].flat());
+  };
+
   const remove = async (
     entityId: SafeId<"entity">,
     by: keyof typeof actors = "owner",
@@ -221,7 +265,7 @@ const seed = async () => {
         enqueueCleanup: async () => undefined,
         flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
         organizationId,
-        recordAuditEvent: async () => undefined,
+        recordAuditEvent,
         safeDb: safeDbFor(actors[by]),
         deletedByUserId: actors[by],
         workspaceId,
@@ -232,8 +276,10 @@ const seed = async () => {
 
   return {
     actors,
+    audited,
     documentId,
     edit,
+    keepMany,
     organizationId,
     workspaceId,
     removeDocument: async (by: keyof typeof actors) =>
@@ -277,17 +323,24 @@ const seed = async () => {
           }),
         ),
       ),
-    draftsOfMatter: async (actor: keyof typeof actors) => {
+    draftsOfMatter: async (
+      actor: keyof typeof actors,
+      {
+        cursor,
+        memberRole = sessionMemberRole(actor === "owner" ? "owner" : "member"),
+      }: { cursor?: string; memberRole?: AuthorizedMemberRole } = {},
+    ) => {
       const userId = actors[actor];
       return await listMatterDrafts.handler(
         createTestHandlerContext<
           Parameters<typeof listMatterDrafts.handler>[0]
         >({
           workspaceId,
-          memberRole: sessionMemberRole(actor === "owner" ? "owner" : "member"),
+          memberRole,
           session: { activeOrganizationId: organizationId },
           user: { id: userId, email: `${userId}@example.test` },
           params: { workspaceId },
+          query: cursor === undefined ? {} : { cursor },
           safeDb: safeDbFor(userId),
           scopedDb: NO_DB,
           audit: async () => undefined,
@@ -303,6 +356,7 @@ const seed = async () => {
           session: { activeOrganizationId: organizationId },
           user: { id: userId, email: `${userId}@example.test` },
           params: { workspaceId, entityId: documentId },
+          query: {},
           safeDb: safeDbFor(userId),
           scopedDb: NO_DB,
           audit: async () => undefined,
@@ -435,7 +489,7 @@ describe("saved text of an edit somebody else ends", () => {
 
     expect(await matter.drafts("author")).toMatchObject({ drafts: [{ id }] });
     expect(await matter.drafts("owner")).toMatchObject({ drafts: [{ id }] });
-    expect(await matter.drafts("colleague")).toEqual({ drafts: [] });
+    expect(await matter.drafts("colleague")).toEqual(NO_DRAFTS);
   });
 
   test.each(endings)(
@@ -513,7 +567,7 @@ describe("saved text of an edit somebody else ends", () => {
     expect(await matter.draftsOfMatter("owner")).toMatchObject({
       drafts: [{ id }],
     });
-    expect(await matter.draftsOfMatter("colleague")).toEqual({ drafts: [] });
+    expect(await matter.draftsOfMatter("colleague")).toEqual(NO_DRAFTS);
   });
 
   test("a draft kept from a withdrawn version outlives the document too", async () => {
@@ -527,6 +581,81 @@ describe("saved text of an edit somebody else ends", () => {
     });
   });
 
+  test("a deletion records the end of an edit and that its draft lost the document", async () => {
+    const matter = await seed();
+    const { id } = await matter.edit("saved");
+    await matter.end["deleting the document"]();
+
+    expect(
+      matter.audited.filter(({ resourceId }) => resourceId === id),
+    ).toMatchObject([
+      { changes: { document: { old: "attached", new: "deleted" } } },
+      {
+        changes: { status: { old: "open", new: "revoked" } },
+        metadata: { reason: "document_deleted", entityId: matter.documentId },
+      },
+    ]);
+  });
+
+  test("a deletion records what it takes from a draft kept before", async () => {
+    const matter = await seed();
+    const { id } = await matter.edit("saved");
+    await matter.end["withdrawing the version"]();
+    await matter.end["deleting the document"]();
+
+    expect(
+      matter.audited.filter(({ resourceId }) => resourceId === id),
+    ).toMatchObject([
+      { changes: { document: { old: "attached", new: "deleted" } } },
+    ]);
+  });
+
+  test("every draft of a large folder is reached, page by page", async () => {
+    const matter = await seed();
+    const ids = await matter.keepMany(51);
+    const reached: string[] = [];
+    const pageSizes: number[] = [];
+    let cursor: string | null | undefined;
+    for (let page = 0; page < 3 && cursor !== null; page++) {
+      const listed = await matter.draftsOfMatter(
+        "author",
+        cursor === undefined ? {} : { cursor },
+      );
+      if (!("drafts" in listed)) {
+        panic("The drafts are listed");
+      }
+      reached.push(...listed.drafts.map(({ id }) => id));
+      pageSizes.push(listed.drafts.length);
+      cursor = listed.nextCursor;
+    }
+
+    expect(cursor).toBeNull();
+    expect(pageSizes).toEqual([50, 1]);
+    expect(reached.toSorted()).toEqual([...ids].toSorted());
+    expect(
+      await matter.draftsOfMatter("author", { cursor: "no cursor" }),
+    ).toMatchObject({ code: 400, response: { code: "invalid_cursor" } });
+  });
+
+  test("a request without management permission lists the person's own drafts", async () => {
+    const matter = await seed();
+    const [own] = await matter.keepMany(1, "owner");
+    await matter.edit("saved");
+    await matter.end["deleting the document"]();
+
+    expect(
+      await matter.draftsOfMatter("owner", {
+        memberRole: authorizedMemberRole({
+          role: "owner",
+          credential: {
+            type: "attenuated",
+            permissions: { workspace: ["read"] },
+          },
+        }),
+      }),
+    ).toMatchObject({ drafts: [{ id: own }], nextCursor: null });
+  });
+
   test("nothing is offered any more once the period is over", async () => {
     const matter = await seed();
     const { id } = await matter.edit("saved");
@@ -538,7 +667,7 @@ describe("saved text of an edit somebody else ends", () => {
       })
       .where(eq(desktopEditSessions.id, id));
 
-    expect(await matter.draftsOfMatter("author")).toEqual({ drafts: [] });
+    expect(await matter.draftsOfMatter("author")).toEqual(NO_DRAFTS);
   });
 
   test("an author who lost the matter does not get it back", async () => {
@@ -547,7 +676,7 @@ describe("saved text of an edit somebody else ends", () => {
     await matter.end["withdrawing the version"]();
     await takeMatterFromAuthor(matter);
 
-    expect(await matter.drafts("author")).toEqual({ drafts: [] });
-    expect(await matter.draftsOfMatter("author")).toEqual({ drafts: [] });
+    expect(await matter.drafts("author")).toEqual(NO_DRAFTS);
+    expect(await matter.draftsOfMatter("author")).toEqual(NO_DRAFTS);
   });
 });

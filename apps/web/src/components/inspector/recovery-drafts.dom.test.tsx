@@ -54,7 +54,7 @@ afterAll(async () => await unregisterDomEnvironment());
 
 const mount = (
   role: "member" | "admin",
-  reply: (request: Request) => Response,
+  reply: (request: Request) => Response | Promise<Response>,
   locale: "ar" | "en" = "en",
   listed: string | null = entityId,
 ) => {
@@ -153,6 +153,62 @@ test("the matter's list asks for the whole matter and says when it is empty", as
   );
   await view.findByText(messages.fileDetail.recoveryDraftsEmpty);
   expect(calls).toEqual([`GET /v1/entities/${workspaceId}/recovery-drafts`]);
+});
+
+test("drafts beyond the first page are loaded on request", async () => {
+  const cursors: (string | null)[] = [];
+  const { view } = mount(
+    "member",
+    (request) => {
+      const cursor = new URL(request.url).searchParams.get("cursor");
+      cursors.push(cursor);
+      return Response.json(
+        cursor === null
+          ? { drafts: [OWN], nextCursor: "next" }
+          : { drafts: [OF_OTHERS], nextCursor: null },
+      );
+    },
+    "en",
+    null,
+  );
+  await view.findByText(OWN.fileName);
+  expect(view.queryByText(OF_OTHERS.fileName) === null).toBe(true);
+
+  fireEvent.click(view.getByRole("button", { name: messages.common.loadMore }));
+  await view.findByText(OF_OTHERS.fileName);
+  expect(view.getByText(OWN.fileName).textContent).toBe(OWN.fileName);
+  expect(
+    view.queryByRole("button", { name: messages.common.loadMore }) === null,
+  ).toBe(true);
+  expect(cursors).toEqual([null, "next"]);
+});
+
+test("a refresh of the list finishes before further drafts are loaded", async () => {
+  const refreshed = Promise.withResolvers<Response>();
+  const cursors: (string | null)[] = [];
+  const { client, view } = mount(
+    "member",
+    async (request) => {
+      cursors.push(new URL(request.url).searchParams.get("cursor"));
+      return cursors.length === 1
+        ? Response.json({ drafts: [OWN], nextCursor: "next" })
+        : await refreshed.promise;
+    },
+    "en",
+    null,
+  );
+  await view.findByText(OWN.fileName);
+
+  const refresh = client.invalidateQueries();
+  await waitFor(() => expect(cursors).toEqual([null, null]));
+  fireEvent.click(view.getByRole("button", { name: messages.common.loadMore }));
+  refreshed.resolve(
+    Response.json({ drafts: [OF_OTHERS, OWN], nextCursor: "next" }),
+  );
+  await refresh;
+
+  await view.findByText(OF_OTHERS.fileName);
+  expect(cursors).toEqual([null, null]);
 });
 
 test.each(["clean", "hidden text"])(
