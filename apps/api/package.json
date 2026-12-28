@@ -245,7 +245,7 @@
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-gfm": "3.1.0",
     "micromark-extension-gfm": "3.0.0",
-    "nodemailer": "^10.6.8",
+    "nodemailer": "^11.1.0",
     "onnxruntime-node": "1.31.1",
     "pkijs": "4.0.1",
     "postal-mime": "4.3.0",
