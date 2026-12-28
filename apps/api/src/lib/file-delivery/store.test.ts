@@ -7,7 +7,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Base64, sha256Hex } from "@stll/sha256/bun";
@@ -29,6 +29,7 @@ import {
   FILE_COMPARISON_ORGANIZATION_OUTSTANDING_ROW_LIMIT,
   FILE_COMPARISON_OUTSTANDING_BYTE_LIMIT,
   FILE_COMPARISON_OUTSTANDING_ROW_LIMIT,
+  FILE_COMPARISON_REDLINE_TTL_SECONDS,
   fileComparisonObjectKey,
 } from "@/api/lib/uploads/file-comparison/uploads";
 import { changedRows } from "@/api/tests/helpers/changed-rows";
@@ -151,18 +152,21 @@ test("a delivery is recorded for its person, and storage verifies its bytes", as
   expect(delivery.sha256).toBe(sha256Hex(BYTES));
 });
 
-test("bytes that differ from their producer's digest are neither recorded nor stored", async () => {
-  const { changes, result } = await changedRows(database, {
-    act: async () =>
-      await deliver({ expectedSha256: sha256Hex("another file") }),
-  });
+test.each(["delivery", "redline"] as const)(
+  "bytes of a %s that differ from their producer's digest are neither recorded nor stored",
+  async (kind) => {
+    const { changes, result } = await changedRows(database, {
+      act: async () =>
+        await deliver({ expectedSha256: sha256Hex("another file"), kind }),
+    });
 
-  expect(result.isErr() && result.error.cause).toBeInstanceOf(
-    FileDeliveryDigestMismatchError,
-  );
-  expect(changes).toEqual({});
-  expect(store.requests).toEqual([]);
-});
+    expect(result.isErr() && result.error.cause).toBeInstanceOf(
+      FileDeliveryDigestMismatchError,
+    );
+    expect(changes).toEqual({});
+    expect(store.requests).toEqual([]);
+  },
+);
 
 test("a delivery whose bytes were not stored keeps its record for the clean-up", async () => {
   await database
@@ -174,6 +178,16 @@ test("a delivery whose bytes were not stored keeps its record for the clean-up",
 
   expect(result.isErr() && result.error.step).toBe("store");
   expect(await storedUploads()).toHaveLength(1);
+  // It is due as soon as the download of a stored one would have ended.
+  expect(
+    await database.$count(
+      fileComparisonUploads,
+      and(
+        eq(fileComparisonUploads.organizationId, ids.orgA),
+        sql`${fileComparisonUploads.expiresAt} BETWEEN now() AND now() + ${FILE_COMPARISON_REDLINE_TTL_SECONDS} * interval '1 second'`,
+      ),
+    ),
+  ).toBe(1);
   expect(store.objects.size).toBe(0);
 });
 

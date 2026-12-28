@@ -207,8 +207,14 @@ describe("the file of a document's version", () => {
     });
   });
 
-  test("is not found for a document of another matter", async () => {
+  test("is not found for a document of another matter, or without a version", async () => {
     expect(errorStatus(await resolve({ entityId: ids.entityA2 }))).toBe(404);
+
+    await database
+      .update(entities)
+      .set({ currentVersionId: null })
+      .where(eq(entities.id, ids.entityA1));
+    expect(errorStatus(await resolve())).toBe(404);
   });
 });
 

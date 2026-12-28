@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   desktopEditSessions,
   entities,
@@ -13,6 +14,7 @@ import {
 import { createSafeDb } from "@/api/db/scoped";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import { changedRows } from "@/api/tests/helpers/changed-rows";
@@ -40,8 +42,11 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
-// A document that moved away meanwhile is in `copy-source-check.postgres.test.ts`.
-test("an opening that fails while its document is still there is not called a changed source", async () => {
+/**
+ * Opens a document that is gone while the session is written, and is back once
+ * that attempt rolled back. `look` answers the check that follows, if given.
+ */
+const openWhileDocumentIsGone = async (look?: DatabaseError) => {
   const entityId = createSafeId<"entity">();
   const versionId = createSafeId<"entityVersion">();
   await database.insert(entities).values({
@@ -77,12 +82,21 @@ test("an opening that fails while its document is still there is not called a ch
     propertyId: ids.filePropertyA1,
     workspaceId: ids.wsA1,
   });
-  // The document is gone for this one attempt and back once it rolled back.
   const interrupted = actBeforeStatement(database, {
     matches: insertsInto(desktopEditSessions),
     act: async (connection) =>
       await connection.delete(entities).where(eq(entities.id, entityId)),
   });
+  const memberDb = createSafeDb(
+    applicationRoleDatabase(interrupted.database),
+    [ids.wsA1],
+    ids.orgA,
+    ids.userA1,
+  );
+  const safeDb: SafeDb = async (run, retry) =>
+    look !== undefined && interrupted.acted()
+      ? Result.err(look)
+      : await memberDb(run, retry);
 
   const { changes, result } = await changedRows(database, {
     act: async () =>
@@ -97,12 +111,7 @@ test("an opening that fails while its document is still there is not called a ch
             userId: ids.userA1,
             workspaceId: ids.wsA1,
           }),
-          safeDb: createSafeDb(
-            applicationRoleDatabase(interrupted.database),
-            [ids.wsA1],
-            ids.orgA,
-            ids.userA1,
-          ),
+          safeDb,
           source: { kind: "background", reason: "desktop edit session test" },
           userId: ids.userA1,
           workspaceId: ids.wsA1,
@@ -111,9 +120,22 @@ test("an opening that fails while its document is still there is not called a ch
   });
 
   expect(interrupted.acted()).toBe(true);
-  if (Result.isOk(result)) {
-    panic("The session was opened");
-  }
-  expect(getPgErrorCode(result.error)).toBe(PG_ERROR.FOREIGN_KEY_VIOLATION);
   expect(changes).toEqual({});
+  return Result.isError(result)
+    ? result.error
+    : panic("The session was opened");
+};
+
+// A document that moved away meanwhile is in `copy-source-check.postgres.test.ts`.
+test("an opening that fails while its document is still there is not called a changed source", async () => {
+  const error = await openWhileDocumentIsGone();
+
+  expect(HandlerError.is(error)).toBe(false);
+  expect(getPgErrorCode(error)).toBe(PG_ERROR.FOREIGN_KEY_VIOLATION);
+});
+
+test("an opening that cannot look at its document again says that, not that the source changed", async () => {
+  const unreachable = new DatabaseError({ message: "The connection was lost" });
+
+  expect(await openWhileDocumentIsGone(unreachable)).toBe(unreachable);
 });

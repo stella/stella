@@ -25,6 +25,7 @@ import {
   auditLogs,
   chatMessages,
   chatThreads,
+  entities,
   fileChatThreads,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
@@ -34,16 +35,24 @@ import {
   toPersistableChatMessage,
   toPersistedChatMessageContentV3,
 } from "@/api/handlers/chat/chat-message-parts";
-import { uploadEntityHandler } from "@/api/handlers/entities/upload";
+import {
+  uploadEntityHandler,
+  uploadGeneratedDocument,
+} from "@/api/handlers/entities/upload";
 import { createAuditRecorder } from "@/api/lib/audit-log";
-import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createGeneratedDocumentActiveDraftContext } from "@/api/lib/chat/active-draft-context";
 import { LIMITS } from "@/api/lib/limits";
+import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
@@ -170,13 +179,21 @@ type SaveOptions = {
   contentSha256Hex?: string;
   name?: string;
   propertyId?: SafeId<"property">;
-  recordAuditEvent?: AuditRecorder;
   /** The matter of the chat that drafted the document. */
   threadMatter?: SafeId<"workspace">;
+  /** The connection the save uses, if one is watched. */
+  through?: TestDatabase;
   toolCallId?: string;
   userId?: SafeId<"user">;
   workspaceId?: SafeId<"workspace">;
 };
+
+/** The database as a person on `matters` sees it. */
+const databaseOf = (
+  userId: SafeId<"user">,
+  matters: SafeId<"workspace">[],
+  through = database,
+) => createSafeDb(applicationRoleDatabase(through), matters, ids.orgA, userId);
 
 /** Saves the draft and says whether its bytes were read on the way. */
 const saveDraft = async ({
@@ -185,16 +202,10 @@ const saveDraft = async ({
   name = FILE_NAME,
   propertyId = ids.filePropertyA1,
   threadMatter,
+  through,
   toolCallId = TOOL_CALL_ID,
   userId = ids.userA1,
   workspaceId = ids.wsA1,
-  recordAuditEvent = createAuditRecorder({
-    organizationId: ids.orgA,
-    request: new Request("https://example.test/documents"),
-    server: null,
-    userId,
-    workspaceId,
-  }),
 }: SaveOptions = {}) => {
   const file = new File([DOCUMENT_TEXT], FILE_NAME, { type: "text/plain" });
   const reading = spyOn(file, "arrayBuffer");
@@ -211,12 +222,17 @@ const saveDraft = async ({
       },
       organizationId: ids.orgA,
       processEntity: async () => await Promise.resolve(),
-      recordAuditEvent,
-      safeDb: createSafeDb(
-        applicationRoleDatabase(database),
-        [ids.wsA1, ids.wsA2],
-        ids.orgA,
+      recordAuditEvent: createAuditRecorder({
+        organizationId: ids.orgA,
+        request: new Request("https://example.test/documents"),
+        server: null,
         userId,
+        workspaceId,
+      }),
+      safeDb: databaseOf(
+        userId,
+        userId === ids.userA1 ? [ids.wsA1, ids.wsA2] : [ids.wsA2],
+        through,
       ),
       userId,
       workspaceId,
@@ -271,7 +287,7 @@ const DOCUMENTS_REFUSED = [
   },
   {
     title: "a colleague's draft",
-    options: () => ({ userId: ids.userA2 }),
+    options: () => ({ userId: ids.userA2, workspaceId: ids.wsA2 }),
     message: "Generated document draft not found",
     status: 409,
   },
@@ -304,8 +320,13 @@ const DOCUMENTS_REFUSED = [
   {
     title: "a full matter",
     options: async () => {
+      // Exactly full: one document fewer would still be let in.
+      const held = await database.$count(
+        entities,
+        eq(entities.workspaceId, ids.wsA1),
+      );
       await database.execute(
-        sql`INSERT INTO entities (id, workspace_id, name) SELECT gen_random_uuid(), ${ids.wsA1}, 'Filler' FROM generate_series(1, ${LIMITS.entitiesCount})`,
+        sql`INSERT INTO entities (id, workspace_id, name) SELECT gen_random_uuid(), ${ids.wsA1}, 'Filler' FROM generate_series(1, ${LIMITS.entitiesCount - held})`,
       );
       return {};
     },
@@ -411,8 +432,20 @@ describe("a saved draft", () => {
 
   test("opens the chat that drafted it only to people of the matter", async () => {
     await storeDraft(ids.wsA2);
+    const seenBy = async (matters: SafeId<"workspace">[]) =>
+      (
+        await databaseOf(
+          ids.userA1,
+          matters,
+        )(async (tx) => tx.$count(chatThreads, eq(chatThreads.id, threadId)))
+      ).unwrap();
+    expect(await seenBy([ids.wsA2])).toBe(1);
 
     (await saveDraft({ threadMatter: ids.wsA2 })).result.unwrap();
+
+    expect(await seenBy([ids.wsA1, ids.wsA2])).toBe(1);
+    // Its writer no longer on the document's matter.
+    expect(await seenBy([ids.wsA2])).toBe(0);
 
     const thread = await storedThread(threadId);
     expect(thread?.workspaceId).toBe(ids.wsA2);
@@ -444,6 +477,42 @@ describe("a saved draft", () => {
     expect(result.bytesRead).toBe(false);
     expect(result.result.unwrap()).toEqual(first);
     expect(changes).toEqual({});
+  });
+
+  test("is what the endpoint answers for the same draft, and for no other contents", async () => {
+    const saved = (await saveDraft()).result.unwrap();
+    const ask = async (contentSha256Hex: string) =>
+      await uploadGeneratedDocument.handler(
+        createTestHandlerContext<
+          Parameters<typeof uploadGeneratedDocument.handler>[0]
+        >({
+          audit: NO_AUDIT,
+          body: {
+            contentSha256Hex,
+            file: new File([DOCUMENT_TEXT], FILE_NAME, { type: "text/plain" }),
+            messageId,
+            name: FILE_NAME,
+            propertyId: ids.filePropertyA1,
+            threadId,
+            toolCallId: TOOL_CALL_ID,
+          },
+          safeDb: databaseOf(ids.userA1, [ids.wsA1, ids.wsA2]),
+          scopedDb: NO_DB,
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1 },
+          workspaceId: ids.wsA1,
+        }),
+      );
+
+    const same: unknown = await ask(sha256Hex(DOCUMENT_TEXT));
+    expect(same).toEqual(saved);
+    expect(await ask("0".repeat(64))).toMatchObject({
+      code: 409,
+      response: {
+        message:
+          "Generated document content does not match the requested draft",
+      },
+    });
   });
 
   test("is not replaced by other contents, and not named to another matter", async () => {
@@ -566,32 +635,36 @@ describe("the chat about a draft", () => {
   test("stays where it was when the save fails at its last step", async () => {
     const chatAboutDraft = await storeChatAboutDraft(ids.wsA2);
     const refusal = new TypeError("The document was not recorded");
-    const recorded: string[] = [];
+    let beforeRefusal: unknown;
+    // The matter's last activity is written once the chat has moved.
+    const interrupted = actBeforeStatement(database, {
+      matches: (statement) =>
+        statement.startsWith('update "workspaces"') &&
+        statement.includes('"last_activity_at"'),
+      act: async (connection) => {
+        beforeRefusal = {
+          links: await connection.$count(
+            fileChatThreads,
+            eq(fileChatThreads.chatThreadId, chatAboutDraft),
+          ),
+          moved: await connection.$count(
+            chatThreads,
+            and(
+              eq(chatThreads.id, chatAboutDraft),
+              eq(chatThreads.workspaceId, ids.wsA1),
+            ),
+          ),
+        };
+        throw refusal;
+      },
+    });
 
     const { changes, result } = await changedRows(database, {
       act: async () =>
-        await saveDraft({
-          chatAboutDraft,
-          recordAuditEvent: async (tx, events) => {
-            const all = [events].flat();
-            if (all.some(({ resourceType }) => resourceType === "entity")) {
-              throw refusal;
-            }
-            recorded.push(...all.map(({ resourceId }) => resourceId));
-            await createAuditRecorder({
-              organizationId: ids.orgA,
-              request: new Request("https://example.test/documents"),
-              server: null,
-              userId: ids.userA1,
-              workspaceId: ids.wsA1,
-            })(tx, events);
-          },
-        }),
+        await saveDraft({ chatAboutDraft, through: interrupted.database }),
     });
 
-    // The chat had moved and had been linked before the last step.
-    expect(recorded).toContain(messageId);
-    expect(recorded).toContain(chatAboutDraft);
+    expect(beforeRefusal).toEqual({ links: 1, moved: 1 });
     expect(result.result).toMatchObject({
       error: { cause: refusal },
       status: "error",
