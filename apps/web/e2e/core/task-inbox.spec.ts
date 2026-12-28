@@ -164,10 +164,11 @@ test(
         if (overflow) {
           await colleaguePane
             .getByRole("button", { name: "Actions", exact: true })
-            .press("Enter", ready);
-          await colleaguePage
-            .getByRole("menuitem", openTask)
-            .press("Enter", ready);
+            .press("ArrowDown", ready);
+          await expect(
+            colleaguePage.getByRole("menuitem", openTask),
+          ).toBeFocused(ready);
+          await colleaguePage.keyboard.press("Enter");
         } else {
           await colleaguePane
             .getByRole("button", openTask)
