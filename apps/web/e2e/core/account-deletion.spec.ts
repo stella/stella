@@ -249,7 +249,7 @@ test(
       await second.code.fill(second.otp);
       // The page of an account that is gone asks these once more.
       browserErrors.expectCaptured(
-        /status of 401 \(Unauthorized\).*\/(?:v1\/inbox\/count(?=[?)\s]|$)|(?:v1\/(?:workspaces\/navigation|organization-settings(?:\/ai-availability)?)|api\/auth\/organization\/get-active-member(?:-role)?)(?=[?/)\s]|$))/u,
+        /status of 401 \(Unauthorized\)(?: \(https?:\/\/[^/()\s]+\/v1\/inbox\/count\)$|.*\/(?:v1\/(?:workspaces\/navigation|organization-settings(?:\/ai-availability)?)|api\/auth\/organization\/get-active-member(?:-role)?)(?=[?/)\s]|$))/u,
       );
       await second.confirm.click(ready);
       await expect(
