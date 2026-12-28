@@ -20,6 +20,37 @@ test.afterEach(async ({ page }) => {
   expect(await unexpectedNativeCalls(page)).toEqual([]);
 });
 
+test("custom words and transfer actions have space above them", async ({
+  page,
+}) => {
+  await openSettingsWindow(page, "dictation", {
+    platform: "mac",
+    language: "en",
+    scheme: "light",
+  });
+  const word = page.getByRole("button", { name: "Libeňská, 2 misheard forms" });
+  await word.scrollIntoViewIfNeeded();
+  const group = page.locator("[data-slot=list-group]").filter({ has: word });
+  const actions = group.getByRole("button", { name: /^Import/u });
+  for (const control of [word, actions]) {
+    const inset = await control.evaluate((el) => {
+      const list = el.closest("[data-slot=list-group]")?.querySelector("ul");
+      const row = Array.from(list?.children ?? []).find((child) =>
+        child.contains(el),
+      );
+      return row
+        ? el.getBoundingClientRect().top - row.getBoundingClientRect().top
+        : 0;
+    });
+    expect(inset).toBeGreaterThanOrEqual(12);
+  }
+  await expect(word).toHaveText("Libeňská");
+  await word.hover();
+  await expect(page.locator("[data-slot=tooltip-popup]")).toContainText(
+    "2 misheard forms",
+  );
+});
+
 const PAGE_VARIANTS = SETTINGS_PAGES.flatMap((tab) =>
   WINDOW_VARIANTS.map((variant) => ({ tab, variant })),
 );
