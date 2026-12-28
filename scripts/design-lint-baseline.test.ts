@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { repositoryGitEnv } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   backlogFromDiagnostics,
   diffDesignBacklog,
@@ -259,4 +263,71 @@ test("a fall below the baseline fails the check like a rise does", () => {
     ),
   ).toBe(false);
   expect(isBacklogCurrent(diffDesignBacklog(baseline, baseline))).toBe(true);
+});
+
+test("checking and rewriting a clean design baseline leave identical bytes", async () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const cwd = await mkdtemp(path.join(tmpdir(), "design-[root]-"));
+  const write = async (file: string, text: string) =>
+    Bun.write(path.join(cwd, file), text);
+  const run = (cmd: string[]) => {
+    const result = Bun.spawnSync(cmd, { cwd, env: repositoryGitEnv() });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+  };
+  try {
+    // Use the real CLI and rules in a small tracked tree, without writing to
+    // the checkout or running the full repository scan in every unit test.
+    const script = "scripts/design-lint-baseline.ts";
+    await write(script, await Bun.file(path.join(root, script)).text());
+    await mkdir(path.join(cwd, "packages/scripts/src"), { recursive: true });
+    for (const file of [
+      "node_modules",
+      ".oxlint-plugins",
+      "packages/scripts/src/git-tracked-paths.ts",
+      "scripts/baseline-paths.ts",
+      "scripts/design-lint-policy.ts",
+      "scripts/lint-command.ts",
+      "scripts/source-globs.ts",
+    ]) {
+      await symlink(path.join(root, file), path.join(cwd, file));
+    }
+    const config = "lint/design/oxlint.config.ts";
+    await write(
+      config,
+      `export { default } from ${JSON.stringify(path.join(root, config))};\n`,
+    );
+    const raw =
+      'export const download = async () => fetch("https://example.org");';
+    await write(".claude/mcp/example.ts", "export {};");
+    await write("scripts/report.ts", raw);
+    await write("apps/api/scripts/report.ts", raw);
+    await write("packages/scripts/src/report.ts", raw);
+    await write(
+      "packages/legal-morphology/src/snowball/french.gen.ts",
+      `export function stem(n: number) { ${"if (n) n--;\n".repeat(210)} return n; }`,
+    );
+    const baseline = emptyBacklog();
+    baseline["require-polite-publisher-fetch/require-polite-publisher-fetch"][
+      "scripts/report.ts"
+    ] = 1;
+    const expected = serializeBacklog(baseline);
+    const file = "scripts/design-lint-baseline.json";
+    await write(file, expected);
+    run(["git", "init", "-q"]);
+    run([
+      "git",
+      "add",
+      ".claude",
+      "apps",
+      "scripts/report.ts",
+      "packages/scripts/src/report.ts",
+      "packages/legal-morphology",
+      file,
+    ]);
+    run(["bun", script, "--check"]);
+    run(["bun", script, "--write"]);
+    expect(await Bun.file(path.join(cwd, file)).text()).toBe(expected);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
 });
