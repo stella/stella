@@ -23,6 +23,7 @@ import type { ChatUserAction } from "@stll/api-contract/chat-user-actions";
 import { propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
   chatThreads,
@@ -3112,8 +3113,8 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
             await testDb.query.chatTurns.findMany({
               columns: { interruptionReason: true, status: true },
               where: {
-                status: { eq: "interrupted" },
                 threadId: { eq: threadId },
+                RAW: (table) => lifecycleIs(table.status, "interrupted"),
               },
             }),
           ).toEqual([
@@ -3303,7 +3304,10 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           );
           const turn =
             (await testDb.query.chatTurns.findFirst({
-              where: { threadId: { eq: threadId }, status: { eq: "running" } },
+              where: {
+                threadId: { eq: threadId },
+                RAW: (table) => lifecycleIs(table.status, "running"),
+              },
             })) ?? panic("The second reader must join a running turn");
           const runId = turn.runId ?? panic("The running turn must have a run");
           const response = await fetch(

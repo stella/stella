@@ -29,6 +29,7 @@ import {
 import {
   ownedTimers,
   pauseRunningTimers,
+  runningTimers,
   timerSeconds,
 } from "@/api/lib/billing/time-timers";
 import type { TimerOwner } from "@/api/lib/billing/time-timers";
@@ -334,7 +335,7 @@ export const closeRemovedMemberActiveTimer = async ({
       const [remaining] = await tx
         .select({ id: timeTimers.id })
         .from(timeTimers)
-        .where(and(ownedTimers(owner), eq(timeTimers.state, "running")))
+        .where(runningTimers(owner))
         .limit(1);
       if (remaining) {
         return Result.err(

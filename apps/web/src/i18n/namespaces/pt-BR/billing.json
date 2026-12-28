@@ -327,6 +327,12 @@
       "noNumberYet": "Ainda sem número",
       "nothingOutstanding": "Nada em aberto",
       "overdue": "Vencida",
+      "overdueByAge": {
+        "over90": "Mais de 90 dias em atraso",
+        "through30": "De 1 a 30 dias em atraso",
+        "through60": "De 31 a 60 dias em atraso",
+        "through90": "De 61 a 90 dias em atraso"
+      },
       "overdueCount": "{count, plural, one {# fatura vencida} many {# de faturas vencidas} other {# faturas vencidas}}",
       "paidAt": "Pago em",
       "payments": {

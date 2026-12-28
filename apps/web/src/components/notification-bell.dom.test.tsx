@@ -37,6 +37,8 @@ const { useInspectorCommandStore } =
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { getAnalytics } = await import("@/lib/analytics/provider");
+const { notificationsOptions } =
+  await import("@/lib/notifications/notification-queries");
 const { NotificationBell, NotificationPanel } =
   await import("@/components/notification-bell");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -339,6 +341,61 @@ test.each([
     expect(router.state.location.pathname).toBe("/chat");
   },
 );
+
+test("unsupported fields are reported once per value and visit across list refreshes", async () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  const load = async (client: InstanceType<typeof QueryClient>) =>
+    await client.infiniteQuery({
+      ...notificationsOptions({ organizationId: "org", userId: "member" }),
+      staleTime: 0,
+    });
+  const first = new QueryClient();
+  const next = new QueryClient();
+  let kinds = ["future_event", "future_event"];
+  let entityType: string | null = null;
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () =>
+        Response.json({
+          items: kinds.map((kind, index) => ({
+            id: String(index),
+            kind,
+            entityType,
+            entityId: null,
+          })),
+          unreadCount: kinds.length,
+          nextCursor: null,
+          limit: 20,
+        }),
+      { preconnect: () => undefined },
+    ),
+  );
+  await load(first);
+  expect(capture).toHaveBeenCalledTimes(1);
+  kinds = ["future_event"];
+  expect((await load(first)).pages[0]?.items).toHaveLength(1);
+  expect(capture).toHaveBeenCalledTimes(1);
+  kinds.push("other_event");
+  await load(first);
+  expect(capture).toHaveBeenCalledTimes(2);
+  entityType = "future_item";
+  await load(first);
+  await load(first);
+  expect(capture).toHaveBeenCalledTimes(3);
+  kinds = ["future_event"];
+  entityType = null;
+  await load(next);
+  expect(capture.mock.calls.map(([error]) => error)).toEqual([
+    new Error("Unsupported notification fields: kind"),
+    new Error("Unsupported notification fields: kind"),
+    new Error("Unsupported notification fields: entityType"),
+    new Error("Unsupported notification fields: kind"),
+  ]);
+  first.clear();
+  next.clear();
+});
 
 describe("following a mention", () => {
   test("on a document opens that document in the inspector over its matter", async () => {

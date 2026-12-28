@@ -1001,6 +1001,19 @@
     "registryCredentialUserAgentHint": "Enter an organization name and contact email. Saved securely for everyone in your organization.",
     "registryDetails": {
       "actingClause": "Who may act for it",
+      "companiesHouseStatus": {
+        "administration": "In administration",
+        "closed": "Closed",
+        "convertedClosed": "Converted or closed",
+        "dissolved": "Dissolved",
+        "insolvencyProceedings": "Insolvency proceedings",
+        "liquidation": "In liquidation",
+        "receivership": "In receivership",
+        "registered": "Registered",
+        "removed": "Removed from the register",
+        "unknown": "Status unknown",
+        "voluntaryArrangement": "Voluntary arrangement"
+      },
       "companyDetails": "Company details",
       "copyWording": "Copy wording",
       "courtFile": "File number",

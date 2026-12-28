@@ -682,7 +682,7 @@
       "integrationsOverLimit": "Prijungta per daug paslaugų. DI naudoja tik pirmųjų {max} įrankius; atjunkite nereikalingą paslaugą, kad atsirastų vietos kitai.",
       "integrationsTitle": "Prijungtos paslaugos",
       "mcpAnonymizedLabel": "Anonimizuotas galutinis taškas",
-      "mcpAnonymizedShortNote": "Tie patys įrankiai, asmens duomenys užmaskuoti.",
+      "mcpAnonymizedShortNote": "Tie patys įrankiai, asmens duomenys užmaskuoti. Tikslumas nėra šimtaprocentinis.",
       "mcpFullNote": "Visa prieiga prie jūsų bylų ir dokumentų.",
       "mcpLawLabel": "Teisės korpuso galutinis taškas",
       "mcpLawShortNote": "Tik vieša teismų praktika ir teisės aktai, be bylų duomenų.",

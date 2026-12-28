@@ -1001,6 +1001,19 @@
     "registryCredentialUserAgentHint": "Įveskite organizacijos pavadinimą ir kontaktinį el. paštą. Duomenys bus saugiai išsaugoti visiems jūsų organizacijoje.",
     "registryDetails": {
       "actingClause": "Atstovavimo tvarka",
+      "companiesHouseStatus": {
+        "administration": "Valdoma administratoriaus",
+        "closed": "Uždaryta",
+        "convertedClosed": "Pertvarkyta arba uždaryta",
+        "dissolved": "Pasibaigusi",
+        "insolvencyProceedings": "Vyksta nemokumo procesas",
+        "liquidation": "Likviduojama",
+        "receivership": "Valdoma kreditoriaus paskirto administratoriaus",
+        "registered": "Įregistruota",
+        "removed": "Išregistruota",
+        "unknown": "Būsena nežinoma",
+        "voluntaryArrangement": "Savanoriškas susitarimas"
+      },
       "companyDetails": "Įmonės duomenys",
       "copyWording": "Kopijuoti tekstą",
       "courtFile": "Bylos numeris",

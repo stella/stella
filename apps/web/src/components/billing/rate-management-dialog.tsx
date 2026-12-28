@@ -1344,6 +1344,10 @@ const CreateRateEntryForm = ({
   const submission = useBlockingSubmission({
     onSubmit: async () => await form.handleSubmit(),
   });
+  const effectiveFrom = useSelector(
+    form.store,
+    (state) => state.values.effectiveFrom ?? today,
+  );
   const { formErrors, dirty } = useSelector(form.store, (state) => ({
     formErrors: toFormErrors(state.fieldMeta),
     dirty: !state.isDefaultValue,
@@ -1449,6 +1453,7 @@ const CreateRateEntryForm = ({
                     labelledBy={`${datesId}-from`}
                     onChange={(value) => field.handleChange(value ?? "")}
                     value={field.state.value ?? today}
+                    yearlessDate="nearest"
                     variant="field"
                   />
                 )}
@@ -1466,6 +1471,9 @@ const CreateRateEntryForm = ({
                     labelledBy={`${datesId}-to`}
                     onChange={(value) => field.handleChange(value ?? "")}
                     value={field.state.value}
+                    yearlessDate={
+                      effectiveFrom ? { onOrAfter: effectiveFrom } : "nearest"
+                    }
                     variant="field"
                   />
                 )}

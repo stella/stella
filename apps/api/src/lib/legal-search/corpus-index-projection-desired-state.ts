@@ -22,6 +22,7 @@ import {
   shownDecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   caseLawDecisions,
@@ -116,7 +117,6 @@ import {
   corpusIndexProjectionNamedCopyTrailsTwoChanges,
   corpusIndexProjectionRevisionCopyIsIntact,
   corpusIndexProjectionRevisionIsRestorable,
-  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import {

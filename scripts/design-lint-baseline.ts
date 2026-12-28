@@ -46,6 +46,7 @@ import {
   type DesignLintBacklogRule,
 } from "./design-lint-policy.ts";
 import { LINT_CONFIGS, lintCommand } from "./lint-command.ts";
+import { isIgnoredByLint } from "./source-globs.ts";
 
 const BASELINE_PATH = BASELINE_PATHS.designLint;
 const CONFIG_PATH = LINT_CONFIGS.design;
@@ -177,9 +178,12 @@ const lint = (paths: readonly string[]): DesignLintBacklog => {
     );
   }
   const { diagnostics } = v.parse(LintOutput, JSON.parse(report));
+  // Bun resolves ignorePatterns from the nested config directory. Apply
+  // the repository's ignores to tracked paths relative to its root as well.
+  const tracked = gitFiles([...LINT_SCOPE, ...TOOLING_PATHSPECS]);
   return backlogFromDiagnostics(
     diagnostics,
-    new Set(gitFiles([...LINT_SCOPE, ...TOOLING_PATHSPECS])),
+    new Set(tracked.filter((file) => !isIgnoredByLint(file))),
   );
 };
 

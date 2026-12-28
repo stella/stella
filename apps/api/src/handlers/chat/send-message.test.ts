@@ -21,6 +21,7 @@ import { roles } from "@stll/permissions";
 import { createTestState } from "@stll/test-state";
 
 import { member } from "@/api/db/auth-schema";
+import { databaseRelations } from "@/api/db/database-relations";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatMessages,
@@ -32,6 +33,7 @@ import {
   chatToolGrants,
   chatTurns,
 } from "@/api/db/schema";
+import { createMockDatabase } from "@/api/db/sql-client";
 import { env } from "@/api/env";
 import { toPersistableChatMessage } from "@/api/handlers/chat/chat-message-parts";
 import { CHAT_RUN_MODE } from "@/api/handlers/chat/chat-schema";
@@ -54,6 +56,7 @@ import { AI_CONFIG_UNREADABLE_ERROR_CODE } from "@/api/lib/ai-config-response";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { CHAT_THREAD_NAME_KIND } from "@/api/lib/chat/thread-name-kinds";
+import { CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import type { lockChatThreadSettings } from "@/api/lib/db/aggregate-lock";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isMemberRole } from "@/api/lib/member-roles";
@@ -90,22 +93,6 @@ import type {
   PersistableTerminalAssistantMessage,
 } from "./types";
 import type { UploadedChatFile } from "./upload-files";
-
-/**
- * Whether a mocked turn lookup is acceptance's check for a live turn (a
- * running one, or one handed over and not yet adopted), which these threads
- * never hold.
- */
-const asksForLiveTurn = (status: unknown): boolean => {
-  if (typeof status !== "object" || status === null) {
-    return false;
-  }
-  const eq: unknown = Reflect.get(status, "eq");
-  const among: unknown = Reflect.get(status, "in");
-  return (
-    eq === "running" || (Array.isArray(among) && among.includes("running"))
-  );
-};
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -230,6 +217,32 @@ const messageId = toSafeId<"chatMessage">(
   "00000000-0000-0000-0000-000000000004",
 );
 const turnId = toSafeId<"chatTurn">("00000000-0000-0000-0000-000000000008");
+
+/** Compiles the reads these tests answer; nothing is sent anywhere. */
+const compiler = createMockDatabase({ relations: databaseRelations });
+
+type TurnLookup = Parameters<typeof compiler.query.chatTurns.findFirst>[0];
+
+/** The turn states a lookup's compiled statement names, bound or literal. */
+const statesAskedFor = (lookup: TurnLookup) => {
+  const { params, sql } = compiler.query.chatTurns.findFirst(lookup).toSQL();
+  return CHAT_TURN_STATUSES.filter(
+    (status) => params.includes(status) || sql.includes(`'${status}'`),
+  );
+};
+
+/**
+ * The turn lookups of a send: its own turn is there, and no live one (a
+ * running turn, or one handed over and not yet adopted), which these threads
+ * never hold.
+ */
+const turnLookups = {
+  findFirst: async (lookup: TurnLookup) =>
+    await Promise.resolve(
+      statesAskedFor(lookup).includes("running") ? undefined : { id: turnId },
+    ),
+};
+
 const activeWorkspaceId = toSafeId<"workspace">(
   "00000000-0000-0000-0000-000000000005",
 );
@@ -1215,10 +1228,7 @@ describe("send message disconnect handling", () => {
                 workspaceId: null,
               }),
             },
-            chatTurns: {
-              findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-                asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-            },
+            chatTurns: turnLookups,
             organizationSettings: { findFirst: async () => null },
           },
           select: selectWithThreadLock,
@@ -1320,10 +1330,7 @@ describe("send message disconnect handling", () => {
                 workspaceId: null,
               }),
             },
-            chatTurns: {
-              findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-                asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-            },
+            chatTurns: turnLookups,
             organizationSettings: { findFirst: findOrganizationSettings },
           },
           select: selectWithThreadLock,
@@ -1403,10 +1410,7 @@ describe("send message disconnect handling", () => {
                 workspaceId: null,
               }),
             },
-            chatTurns: {
-              findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-                asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-            },
+            chatTurns: turnLookups,
             organizationSettings: { findFirst: async () => null },
           },
           select: selectWithThreadLock,
@@ -1515,10 +1519,7 @@ describe("send message disconnect handling", () => {
                 workspaceId: null,
               }),
             },
-            chatTurns: {
-              findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-                asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-            },
+            chatTurns: turnLookups,
             organizationSettings: { findFirst: async () => null },
           },
           select: selectWithThreadLock,
@@ -1714,14 +1715,7 @@ describe("send message disconnect handling", () => {
                     workspaceId: null,
                   }),
                 },
-                chatTurns: {
-                  findFirst: async ({
-                    where,
-                  }: {
-                    where?: { status?: unknown };
-                  }) =>
-                    asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-                },
+                chatTurns: turnLookups,
                 organizationSettings: { findFirst: async () => null },
               },
               select: selectWithThreadLock,
@@ -1799,10 +1793,7 @@ describe("send message disconnect handling", () => {
           query: {
             chatMessages: { findFirst: async () => null },
             chatThreadCompactions: { findFirst: async () => null },
-            chatTurns: {
-              findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-                asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-            },
+            chatTurns: turnLookups,
             chatThreads: {
               findFirst: async () => ({
                 ...OWN_PRIVATE_THREAD,
@@ -2213,10 +2204,7 @@ describe("assistant turn settlement", () => {
               workspaceId: null,
             }),
           },
-          chatTurns: {
-            findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-              asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-          },
+          chatTurns: turnLookups,
           organizationSettings: { findFirst: async () => null },
         },
         select: selectWithThreadLock,

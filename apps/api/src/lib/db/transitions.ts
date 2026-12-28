@@ -26,6 +26,7 @@ import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import {
   BILLING_STATUS,
   caseLawIngestionFailureEvidence,
@@ -2288,7 +2289,7 @@ export const claimInvoiceTimeEntries = async ({
         eq(timeEntries.workspaceId, workspaceId),
         eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.CLIENT),
         inArray(timeEntries.id, timeEntryIds),
-        eq(timeEntries.status, BILLING_STATUS.APPROVED),
+        lifecycleIs(timeEntries.status, BILLING_STATUS.APPROVED),
         invoiceAttachment === INVOICE_ATTACHMENT.CHARGED
           ? eq(timeEntries.billable, true)
           : undefined,

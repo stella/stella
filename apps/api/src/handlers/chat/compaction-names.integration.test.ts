@@ -159,7 +159,7 @@ test("a summary keeps a word that is spelled like a placeholder without its brac
     () => summary,
   );
 
-  await send(`The field EMAIL_ADDRESS_1 holds ${ADDRESS}`, "Noted.");
+  await send(`The field holds ${ADDRESS}`, "Noted.");
   await send("What does it hold?", "An address.");
 
   expect(transcripts).toHaveLength(1);

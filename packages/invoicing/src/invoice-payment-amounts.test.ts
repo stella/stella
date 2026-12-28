@@ -5,6 +5,7 @@ import { cents } from "@stll/money";
 
 import {
   invoicePaymentBreakdown,
+  invoicePaymentDays,
   invoicePaymentState,
   invoiceReceivableTotals,
   type InvoiceSettlement,
@@ -271,5 +272,26 @@ test("payment method totals reject duplicate rows and unsafe gross amounts even 
   }
   for (const amount of [0, 0.1, max + 1, -max - 1]) {
     expect(invoicePaymentBreakdown([{ ...receipt, amount }])).toBeNull();
+  }
+});
+
+test("a second day cannot hide a duplicate or an overflowing monthly amount", () => {
+  const card = {
+    id: "p1",
+    method: "card",
+    amount: Number.MAX_SAFE_INTEGER,
+    paidOn: "2026-03-01",
+  } as const;
+  const next = { ...card, paidOn: "2026-03-02", amount: 1 };
+  expect(invoicePaymentDays([card, next])).toBeNull();
+  expect(invoicePaymentDays([card, { ...next, id: "p2" }])).toBeNull();
+  expect(invoicePaymentDays([{ ...card, amount: 1 }, next])).toBeNull();
+  for (const paidOn of [
+    "2026-02-29",
+    "2026-01-03T00:00:00Z",
+    "0000-01-03",
+    "",
+  ]) {
+    expect(invoicePaymentDays([{ ...card, paidOn }])).toBeNull();
   }
 });

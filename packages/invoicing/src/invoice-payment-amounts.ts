@@ -7,6 +7,7 @@ import {
   type InvoiceStatus,
 } from "@stll/api-contract/billing";
 import { cents, type CentsAmount, MoneyTotals } from "@stll/money";
+import { parsePlainDate } from "@stll/time";
 
 import type { InvoiceDocumentType } from "./types";
 
@@ -176,7 +177,7 @@ export const invoicePastDue = ({
   today: string;
 }) => dueDate !== null && dueDate < today;
 
-type OpenReceivable = {
+export type OpenReceivable = {
   currency: string;
   dueDate: string | null;
   outstandingAmount: number;
@@ -485,4 +486,30 @@ export const invoicePaymentBreakdown = (payments: readonly SignedPayment[]) => {
       (row) => row.received > 0 || row.refunded > 0,
     ),
   };
+};
+
+/** Reconcile the complete set before grouping. A payment must have one
+ * identity across all days, including when a single day would fit but the
+ * total would not. Use the recorded calendar day, never the invoice date. */
+export const invoicePaymentDays = (
+  payments: readonly (SignedPayment & { paidOn: string })[],
+) => {
+  const totals = invoicePaymentBreakdown(payments);
+  if (!totals) {
+    return null;
+  }
+  const days = [];
+  for (const [paidOn, rows] of Map.groupBy(payments, (row) => row.paidOn)) {
+    const date = parsePlainDate(paidOn);
+    if (!date || date.year < 1) {
+      return null;
+    }
+    const daily = invoicePaymentBreakdown(rows);
+    if (!daily) {
+      return null;
+    }
+    days.push({ paidOn, ...daily });
+  }
+  days.sort((a, b) => a.paidOn.localeCompare(b.paidOn));
+  return { ...totals, days };
 };

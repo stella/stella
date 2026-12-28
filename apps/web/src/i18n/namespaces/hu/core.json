@@ -1001,6 +1001,19 @@
     "registryCredentialUserAgentHint": "Adja meg a szervezet nevét és egy kapcsolattartási e-mail-címet. Az adatokat biztonságosan mentjük a szervezet minden tagja számára.",
     "registryDetails": {
       "actingClause": "Képviselet módja",
+      "companiesHouseStatus": {
+        "administration": "Vagyonfelügyelő irányítása alatt",
+        "closed": "Bezárt",
+        "convertedClosed": "Átalakult vagy bezárt",
+        "dissolved": "Megszűnt",
+        "insolvencyProceedings": "Fizetésképtelenségi eljárás alatt",
+        "liquidation": "Felszámolás alatt",
+        "receivership": "Gondnoki kezelés alatt",
+        "registered": "Bejegyezve",
+        "removed": "Törölve a nyilvántartásból",
+        "unknown": "Ismeretlen állapot",
+        "voluntaryArrangement": "Önkéntes egyezség"
+      },
       "companyDetails": "Cégadatok",
       "copyWording": "Szöveg másolása",
       "courtFile": "Ügyszám",

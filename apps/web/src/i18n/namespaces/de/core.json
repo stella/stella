@@ -1001,6 +1001,19 @@
     "registryCredentialUserAgentHint": "Geben Sie den Organisationsnamen und eine Kontakt-E-Mail-Adresse ein. Die Angaben werden für alle in Ihrer Organisation sicher gespeichert.",
     "registryDetails": {
       "actingClause": "Vertretungsregelung",
+      "companiesHouseStatus": {
+        "administration": "Unter Insolvenzverwaltung",
+        "closed": "Geschlossen",
+        "convertedClosed": "Umgewandelt oder geschlossen",
+        "dissolved": "Aufgelöst",
+        "insolvencyProceedings": "Im Insolvenzverfahren",
+        "liquidation": "In Liquidation",
+        "receivership": "Unter Zwangsverwaltung",
+        "registered": "Eingetragen",
+        "removed": "Aus dem Register gelöscht",
+        "unknown": "Status unbekannt",
+        "voluntaryArrangement": "Freiwilliger Vergleich"
+      },
       "companyDetails": "Unternehmensdaten",
       "copyWording": "Wortlaut kopieren",
       "courtFile": "Aktenzeichen",

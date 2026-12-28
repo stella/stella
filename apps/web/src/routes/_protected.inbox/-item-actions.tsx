@@ -9,9 +9,9 @@ import { Button } from "@stll/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { cn } from "@stll/ui/utils";
 
+import { DatePickerPopover } from "@/components/date-picker-popover";
 import { DismissPopover } from "@/components/inbox/dismiss-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { DatePickerPopover } from "@/components/workspaces/tasks/task-metadata";
 import { SUGGESTION_LABEL_KEY } from "@/features/inbox/signal-presentation";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";

@@ -109,7 +109,8 @@ export type ChatThirdPartyBoundary =
       literalPlaceholderAliases: Map<string, string>;
       /** Prior requests' identities; only current provider input is restorable. */
       historicalRedactionMap: Map<string, string>;
-      /** Indexed placeholder tokens present literally in provider-bound source text. */
+      /** Indexed placeholders present literally in provider-bound source text,
+       *  and those written there without their brackets, without them. */
       sourcePlaceholders: Set<string>;
       /**
        * Cumulative placeholder → original map across every
@@ -267,9 +268,12 @@ type AnonymizedTextFieldsResult = {
   redactionMap: Map<string, string>;
 };
 
-const INDEXED_PLACEHOLDER = /^\[(?<label>[A-Z][A-Z0-9_]*)_(?<index>\d+)\]$/u;
-const INDEXED_PLACEHOLDER_OCCURRENCE =
-  /\[(?<label>[A-Z][A-Z0-9_]*)_(?<index>\d+)\]/gu;
+const INDEXED_PLACEHOLDER =
+  /^\[(?<label>[A-Z][A-Z0-9_]*)_(?<index>[1-9]\d*)\]$/u;
+/** An indexed placeholder in a text, or its name as a word of its own, which
+ *  Markdown writes with escaped underscores. */
+const PLACEHOLDER_OR_NAME =
+  /\[[A-Z][A-Z0-9_]*_\d+\]|(?<!\w)[A-Z](?:[A-Z0-9_]|\\_)*\\?_\d+(?!\w)/gu;
 
 const parseIndexedPlaceholder = (
   placeholder: string,
@@ -281,7 +285,7 @@ const parseIndexedPlaceholder = (
     return null;
   }
   const index = Number.parseInt(indexText, 10);
-  return Number.isSafeInteger(index) && index > 0 ? { label, index } : null;
+  return Number.isSafeInteger(index) ? { label, index } : null;
 };
 
 type ExistingPlaceholder = { original: string; placeholder: string };
@@ -384,8 +388,8 @@ const reserveSourcePlaceholders = (
   fields: string[],
 ) => {
   for (const field of fields) {
-    for (const match of field.matchAll(INDEXED_PLACEHOLDER_OCCURRENCE)) {
-      boundary.sourcePlaceholders.add(match[0]);
+    for (const [written] of field.matchAll(PLACEHOLDER_OR_NAME)) {
+      boundary.sourcePlaceholders.add(written.replaceAll("\\", ""));
     }
   }
 };
@@ -417,7 +421,7 @@ const encodeLateLiteralPlaceholders = (
     let index = boundary.literalPlaceholderAliases.size + 1;
     let alias = `[LITERAL_PLACEHOLDER_${String(index)}]`;
     while (
-      text.includes(alias) ||
+      bracketed.has(alias) ||
       boundary.redactionMap.has(alias) ||
       boundary.literalPlaceholderAliases.has(alias) ||
       boundary.sourcePlaceholders.has(alias)
@@ -546,7 +550,7 @@ const protectBoundaryPlaceholders = (
   });
 
 /** The next number under `label` that names nothing yet: no value of this
- *  thread or batch, and no text of its sources. */
+ *  thread or batch, and no text of its sources, with brackets or without. */
 const allocatePlaceholder = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   { batch, label }: { batch: ReadonlyMap<string, unknown>; label: string },
@@ -554,6 +558,7 @@ const allocatePlaceholder = (
   nextFreePlaceholder(boundary.placeholderOffsets, {
     isTaken: (placeholder) =>
       boundary.sourcePlaceholders.has(placeholder) ||
+      boundary.sourcePlaceholders.has(placeholder.slice(1, -1)) ||
       boundary.redactionMap.has(placeholder) ||
       boundary.historicalRedactionMap.has(placeholder) ||
       batch.has(placeholder),
@@ -626,7 +631,6 @@ type PlaceholderReplacer = {
   lookup: ReadonlyMap<string, RestorableToken>;
 };
 
-const PLACEHOLDER_INNER_RE = /^[A-Z][A-Z0-9_]*$/u;
 const WORD_UNIT = /^\w$/u;
 
 /**
@@ -656,12 +660,11 @@ const buildPlaceholderReplacer = (
     if (!lookup.has(placeholder)) {
       lookup.set(placeholder, token);
     }
+    if (mode === "strict" || !INDEXED_PLACEHOLDER.test(placeholder)) {
+      return;
+    }
     const inner = placeholder.slice(1, -1);
-    if (
-      mode === "lenient" &&
-      PLACEHOLDER_INNER_RE.test(inner) &&
-      !lookup.has(inner)
-    ) {
+    if (!lookup.has(inner)) {
       lookup.set(inner, token);
       bare.add(inner);
     }
@@ -1054,7 +1057,7 @@ type EarlierMapping = { personOrder: number | undefined } & (
 /** The label the detector gives people's names. */
 const PERSON_LABEL = "PERSON";
 
-const PLACEHOLDER_TOKEN_SPLIT = /(\[[A-Z][A-Z0-9_]*\])/u;
+const PLACEHOLDER_TOKEN_SPLIT = /(\[[A-Z][A-Z0-9_]*_[1-9]\d*\])/u;
 const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 /**

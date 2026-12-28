@@ -13,6 +13,7 @@ import {
   timeEntrySourceSchema,
   timeEntryStatusSchema,
 } from "@/api/db/billing-validators";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import { timeEntries } from "@/api/db/schema";
 import {
@@ -260,7 +261,7 @@ const readTimeEntries = createSafeHandler(
       conditions.push(lte(timeEntries.dateWorked, query.dateTo));
     }
     if (query.status) {
-      conditions.push(eq(timeEntries.status, query.status));
+      conditions.push(lifecycleIs(timeEntries.status, query.status));
     }
     if (query.source) {
       conditions.push(eq(timeEntries.source, query.source));

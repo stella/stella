@@ -9,6 +9,7 @@ import {
 import { CHAT_THREAD_SHARE_TARGET } from "@stll/api-contract/chat-thread-shares";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import {
   chatQueuedMessages,
   chatQueueHolds,
@@ -71,7 +72,7 @@ export const readDueQueueHeadOnTx = async ({
         and(
           eq(chatQueuedMessages.id, nextQueuedMessageIdSql(threadId)),
           sql`NOT EXISTS (SELECT 1 FROM ${chatQueueHolds} WHERE ${chatQueueHolds.threadId} = ${threadId} AND ${chatQueueHolds.reason} <> ${CHAT_QUEUE_HOLD_REASON.computerAway})`,
-          sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${threadId} AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
+          sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${threadId} AND ${lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
         ),
       )
       .limit(1)
@@ -100,7 +101,7 @@ export const sweepThreadsWithDueQueueOnTx = async ({
     .where(
       and(
         sql`NOT EXISTS (SELECT 1 FROM ${chatQueueHolds} WHERE ${chatQueueHolds.threadId} = ${chatQueuedMessages.threadId})`,
-        sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${chatQueuedMessages.threadId} AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
+        sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${chatQueuedMessages.threadId} AND ${lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
       ),
     )
     .groupBy(chatQueuedMessages.threadId)
@@ -157,7 +158,7 @@ export const readComputerAwayThreadsOfSenderOnTx = async ({
         eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
         eq(chatQueuedMessages.organizationId, organizationId),
         eq(chatQueuedMessages.userId, userId),
-        sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${chatQueueHolds.threadId} AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
+        sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${chatQueueHolds.threadId} AND ${lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
       ),
     );
   return rows.map(({ threadId }) => threadId);
@@ -188,7 +189,7 @@ export const sweepComputerAwayThreadsOnTx = async ({
         afterThreadId === null
           ? undefined
           : gt(chatQueueHolds.threadId, afterThreadId),
-        sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${chatQueueHolds.threadId} AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
+        sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${chatQueueHolds.threadId} AND ${lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
       ),
     )
     .orderBy(asc(chatQueueHolds.threadId))

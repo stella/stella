@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Pokalbyje nesiūloma. Reikia įrankio, kuris ten nepasiekiamas: {tools}",
     "toolDescriptions": {
-      "anonymize": "Prieš ką nors išsiunčiant DI paslaugų teikėjui, paslepia klientų vardus, sąskaitų numerius ir adresus, o jums juos atkuria.",
+      "anonymize": "Prieš ką nors išsiunčiant DI paslaugų teikėjui, pakeičia vardus, sąskaitų numerius ir adresus, o atsakyme juos atkuria. Prieš siųsdami patikrinkite tekstą: tikslumas nėra šimtaprocentinis.",
       "ares": "Raskite Čekijos įmonę valstybės registre pagal pavadinimą arba kodą (IČO).",
       "boe": "Raskite galiojančius Ispanijos įstatymus, kasdienius oficialaus valstybės leidinio numerius ir jame skelbiamus įmonių pranešimus.",
       "brreg": "Raskite Norvegijos įmonę valstybės registre pagal pavadinimą arba kodą (organisasjonsnummer).",
@@ -573,7 +573,7 @@
         "examplePrompt": "Apibendrinkite pagrindines šios sutarties prievoles",
         "steps": {
           "anonymize": {
-            "body": "Prieš siunčiant paslepia asmens duomenis, o atsakyme juos atkuria.",
+            "body": "Prieš siunčiant pakeičia asmens duomenis, o atsakyme juos atkuria. Pirmiausia patikrinkite tekstą: tikslumas nėra šimtaprocentinis.",
             "title": "Siųsti nuasmenintai",
             "when": "Įjunkite, kai tekste yra asmens duomenų, o klausimas nepriklauso nuo to, kas yra šalys. Palikite išjungtą, kai svarbiausia būtent tapatybė, pavyzdžiui, tikrinant interesų konfliktą: vietaženkliai pašalina būtent tai, ko klausiate."
           },

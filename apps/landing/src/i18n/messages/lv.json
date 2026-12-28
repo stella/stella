@@ -256,11 +256,11 @@
           "title": "Darbojas tērzēšanā un pārskatīšanā"
         },
         "2": {
-          "body": "Pievienojiet savas organizācijas terminus un vārdu sarakstus, lai jums svarīgie vārdi vienmēr tiktu atrasti.",
+          "body": "Pievienojiet vārdus un nosaukumus, lai stella tos vienmēr meklētu.",
           "title": "Ar jūsu pašu terminiem"
         },
         "3": {
-          "body": "Parāda aizklāto dokumentu kontekstā, tāpēc jūs apstiprināt, kas atstāj lietu.",
+          "body": "Anonimizēto dokumentu varat pārskatīt pirms nosūtīšanas. Precizitāte nav simtprocentīga.",
           "title": "Rezultāts, ko varat pārbaudīt"
         }
       },

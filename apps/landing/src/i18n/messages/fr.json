@@ -256,11 +256,11 @@
           "title": "Fonctionne dans la conversation IA et la revue"
         },
         "2": {
-          "body": "Ajoutez les termes et les listes de noms propres à votre organisation pour que les noms qui comptent pour vous soient toujours détectés.",
+          "body": "Ajoutez les noms et les mots que stella doit toujours rechercher.",
           "title": "Vos propres termes"
         },
         "3": {
-          "body": "Affiche le document caviardé dans son contexte : vous confirmez ce qui sort du dossier.",
+          "body": "Vous pouvez relire le document anonymisé avant de l’envoyer. La précision n’est pas de 100 %.",
           "title": "Un résultat vérifiable"
         }
       },
