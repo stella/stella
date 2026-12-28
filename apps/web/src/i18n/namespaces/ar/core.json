@@ -1001,6 +1001,19 @@
     "registryCredentialUserAgentHint": "أدخل اسم المؤسسة وبريدًا إلكترونيًا للتواصل. ستُحفظ البيانات بأمان لجميع أعضاء مؤسستك.",
     "registryDetails": {
       "actingClause": "صلاحية التمثيل",
+      "companiesHouseStatus": {
+        "administration": "تحت إدارة مسؤول الإعسار",
+        "closed": "مغلقة",
+        "convertedClosed": "تحوّلت أو أُغلقت",
+        "dissolved": "منحلّة",
+        "insolvencyProceedings": "قيد إجراءات الإعسار",
+        "liquidation": "قيد التصفية",
+        "receivership": "تحت الحراسة القضائية",
+        "registered": "مسجّلة",
+        "removed": "شُطبت من السجل",
+        "unknown": "الحالة غير معروفة",
+        "voluntaryArrangement": "تسوية طوعية"
+      },
       "companyDetails": "بيانات الشركة",
       "copyWording": "نسخ النص",
       "courtFile": "رقم الملف",

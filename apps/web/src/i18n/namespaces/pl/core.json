@@ -1001,6 +1001,19 @@
     "registryCredentialUserAgentHint": "Podaj nazwę organizacji i kontaktowy adres e-mail. Dane zostaną bezpiecznie zapisane dla wszystkich osób w organizacji.",
     "registryDetails": {
       "actingClause": "Sposób reprezentacji",
+      "companiesHouseStatus": {
+        "administration": "Pod zarządem administratora",
+        "closed": "Zamknięta",
+        "convertedClosed": "Przekształcona lub zamknięta",
+        "dissolved": "Rozwiązana",
+        "insolvencyProceedings": "W postępowaniu upadłościowym",
+        "liquidation": "W likwidacji",
+        "receivership": "Pod zarządem przymusowym",
+        "registered": "Zarejestrowana",
+        "removed": "Wykreślona z rejestru",
+        "unknown": "Status nieznany",
+        "voluntaryArrangement": "Dobrowolny układ"
+      },
       "companyDetails": "Dane spółki",
       "copyWording": "Kopiuj treść",
       "courtFile": "Sygnatura akt",
