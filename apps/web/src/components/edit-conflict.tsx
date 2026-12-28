@@ -14,6 +14,7 @@ export const EditConflict = ({
   onKeep,
   onTake,
   busy = false,
+  canKeep = true,
   empty,
 }: {
   title: string;
@@ -21,10 +22,12 @@ export const EditConflict = ({
   onKeep: (event: SyntheticEvent<HTMLElement>) => void;
   onTake: () => void;
   busy?: boolean;
+  canKeep?: boolean;
   empty?: boolean;
 }) => {
   const t = useTranslations();
   const [expanded, setExpanded] = useState(false);
+  const reason = empty ? t("common.required") : t("common.saving");
   const boundary = text.slice(0, PREVIEW_LENGTH + 1).search(/\s+\S*$/u);
   const long = text.length > PREVIEW_LENGTH && boundary > 0;
   const preview = long ? text.slice(0, boundary) : text;
@@ -73,8 +76,8 @@ export const EditConflict = ({
         <Button
           type="button"
           size="sm"
-          disabled={busy || Boolean(empty)}
-          disabledReason={empty ? t("common.required") : t("common.saving")}
+          disabled={busy || !canKeep || Boolean(empty)}
+          disabledReason={canKeep ? reason : t("errors.api.forbidden")}
           onClick={onKeep}
         >
           {t("clauses.keepMyText")}

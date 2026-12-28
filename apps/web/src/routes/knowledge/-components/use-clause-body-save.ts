@@ -305,7 +305,22 @@ const useClauseReconciliation = (
     }
     update({ status: "choice", head });
   };
-  return { conflict, conflictRef, clearConflict, receive };
+  const take = (adopt: (head: ClauseRevision) => void) => {
+    if (conflictRef.current.status !== "choice") {
+      return;
+    }
+    const { head, latest } = conflictRef.current;
+    if (
+      latest &&
+      (latest.updatedAt !== head.updatedAt ||
+        bodyKey(latest.body) !== bodyKey(head.body))
+    ) {
+      update({ status: "choice", head: latest });
+      return;
+    }
+    adopt(head);
+  };
+  return { conflict, conflictRef, clearConflict, receive, take };
 };
 
 /** Head acknowledgements, version publication and review persistence share
@@ -324,7 +339,7 @@ export const useClauseBodySave = ({
   const live = useRef({ body: initialHead.body, revision: 0 });
   const versionKey = useRef(bodyKey(initialHead.body));
   const review = useClauseReviewGate(() => bodyKey(live.current.body));
-  const { conflict, conflictRef, clearConflict, receive } =
+  const { conflict, conflictRef, clearConflict, receive, take } =
     useClauseReconciliation(version, () => live.current.body);
   const adopt = (head: ClauseRevision, published = false) => {
     const wasDirty = bodyKey(live.current.body) !== versionKey.current;
@@ -489,13 +504,11 @@ export const useClauseBodySave = ({
     const captured = live.current.body;
     return enqueue(async () => write(captured, false, pinned));
   };
-  const takeTheirs = () => {
-    if (conflictRef.current.status !== "choice") {
-      return;
-    }
-    debouncedSave.cancel();
-    adopt(conflictRef.current.latest ?? conflictRef.current.head, true);
-  };
+  const takeTheirs = () =>
+    take((head) => {
+      debouncedSave.cancel();
+      adopt(head, true);
+    });
   return {
     body,
     dirty,

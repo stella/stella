@@ -374,3 +374,65 @@ test("a comment stays open for a choice again after a third edit", async () => {
   expect(screen.getByText("Third text")).toBeTruthy();
   expect(requests).toHaveLength(4);
 });
+
+test("Escape cannot discard a comment while the choice is open", async () => {
+  mount([own]);
+  fireEvent.click(screen.getByRole("button", { name: EDIT }));
+  fireEvent.change(editor(), { target: { value: "Local text" } });
+  answers.push(
+    Response.json(
+      { code: "version_conflict", message: "Changed" },
+      { status: 409 },
+    ),
+    page([
+      {
+        ...own,
+        body: "Saved elsewhere",
+        updatedAt: "2026-09-01T10:05:00.000Z",
+      },
+    ]),
+  );
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  await screen.findByText("Saved elsewhere");
+  fireEvent.keyDown(editor(), { key: "Escape" });
+  expect(editor()).toHaveProperty("value", "Local text");
+  expect(
+    screen.getByRole("button", { name: messages.clauses.keepMyText }),
+  ).toBeTruthy();
+  expect(requests).toHaveLength(2);
+});
+
+test("Keep my text on a comment never shares a comment made private elsewhere", async () => {
+  mount([{ ...own, visibility: "shared" }]);
+  fireEvent.click(screen.getByRole("button", { name: EDIT }));
+  fireEvent.change(editor(), { target: { value: "My text" } });
+  const remote = {
+    ...own,
+    body: "Now private",
+    updatedAt: "2026-09-01T10:05:00.000Z",
+  };
+  answers.push(
+    Response.json(
+      { code: "version_conflict", message: "Changed" },
+      { status: 409 },
+    ),
+    page([remote]),
+  );
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  await screen.findByText("Now private");
+  answers.push(
+    Response.json({ ok: true }),
+    page([{ ...remote, body: "My text" }]),
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.clauses.keepMyText }),
+  );
+  await screen.findByText("My text");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(
+    requests.filter((row) => row.method === "PATCH").map((row) => row.body),
+  ).toEqual([
+    { change: "body", expectedUpdatedAt: own.updatedAt, body: "My text" },
+    { change: "body", expectedUpdatedAt: remote.updatedAt, body: "My text" },
+  ]);
+});

@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
+import { diffArrays } from "diff";
 import { useTranslations } from "use-intl";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
+import { pushEach } from "@stll/collections";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -78,7 +80,10 @@ import { clauseDetailOptions } from "@/lib/knowledge/queries";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import type { ClauseEditorReviewStatus } from "@/routes/knowledge/-components/clause-ai-tracked-changes";
+import {
+  bodyKey,
+  type ClauseEditorReviewStatus,
+} from "@/routes/knowledge/-components/clause-ai-tracked-changes";
 import { ClauseBody } from "@/routes/knowledge/-components/clause-body";
 import { diffClauseBodies } from "@/routes/knowledge/-components/clause-diff";
 import type { ParagraphDiff } from "@/routes/knowledge/-components/clause-diff";
@@ -100,6 +105,34 @@ import { useTextFieldSave } from "@/routes/knowledge/-components/use-text-field-
 import { useClauseNavStore } from "@/stores/knowledge/clause-nav-store";
 
 // ── Types ────────────────────────────────────────────
+
+// Match complete paragraphs so inserting a line does not flag the entire
+// remainder of the clause. If the only difference is an omitted paragraph,
+// show the words around the gap instead of calling the other version empty.
+const otherClauseText = (mine: ClauseParagraph[], saved: ClauseParagraph[]) => {
+  const keys = (body: ClauseParagraph[]) => body.map((p) => bodyKey([p]));
+  const parts = diffArrays(keys(mine), keys(saved));
+  const changed: string[] = [];
+  const surrounding: string[] = [];
+  let offset = 0;
+  for (const part of parts) {
+    if (part.removed) {
+      pushEach(
+        surrounding,
+        saved.slice(Math.max(0, offset - 1), offset + 1).map((p) => p.text),
+      );
+      continue;
+    }
+    if (part.added) {
+      pushEach(
+        changed,
+        saved.slice(offset, offset + part.value.length).map((p) => p.text),
+      );
+    }
+    offset += part.value.length;
+  }
+  return (changed.length > 0 ? changed : surrounding).join("\n");
+};
 
 /** Narrows JSONB `unknown` to ClauseParagraph[].
  *  Validates the first element only (sample check);
@@ -520,7 +553,10 @@ export const DetailContent = ({
         <EditConflict
           key={bodySave.conflict.head.updatedAt}
           title={t("clauses.saveConflictTitle")}
-          text={bodySave.conflict.head.body.map((p) => p.text).join("\n")}
+          text={
+            otherClauseText(bodySave.body, bodySave.conflict.head.body) ||
+            t("common.empty")
+          }
 
           onKeep={() => {
             detached(bodySave.keepMine(), "clause-detail.keep-mine");
@@ -943,7 +979,7 @@ const ClauseHeader = ({
         >
           <SelectTrigger
             aria-label={t("common.category")}
-            className="h-8 w-40 min-w-0 flex-1 text-sm sm:flex-none"
+            className="h-8 w-40 min-w-32 flex-1 text-sm sm:flex-none"
           >
             <SelectValue placeholder={t("common.uncategorized")} />
           </SelectTrigger>

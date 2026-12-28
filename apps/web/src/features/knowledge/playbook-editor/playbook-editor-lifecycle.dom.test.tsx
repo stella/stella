@@ -119,6 +119,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useStore } = await import("zustand");
 const { createInspectorTabsSlice } =
   await import("@/components/inspector/inspector-tabs-slice");
+const { newGradedPosition } = await import("@/lib/knowledge/playbook-types");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { playbookDetailOptions, documentTypesOptions } =
@@ -161,6 +162,7 @@ const mountEditor = async (
   hostMode: "pane" | "page" = "pane",
 ) => {
   fixtureDetail = detail(status);
+  let departures = 0;
   const tabId = `lifecycle-${status}`;
   const client = new QueryClient({
     defaultOptions: {
@@ -212,7 +214,9 @@ const mountEditor = async (
                 ? {
                     type: "page",
                     onBack: () => store.getState().closeTab(tabId),
-                    onSaved: () => undefined,
+                    onSaved: () => {
+                      departures += 1;
+                    },
                     tourAnchors: {
                       back: () => ({}),
                       basics: {},
@@ -253,7 +257,7 @@ const mountEditor = async (
   await waitFor(() =>
     expect(view.getByDisplayValue(detail(status).name)).toBeDefined(),
   );
-  return { view, store, tabId, client };
+  return { view, store, tabId, client, departures: () => departures };
 };
 
 afterEach(async () => {
@@ -437,6 +441,7 @@ type PropertyRequest = {
   committedVersion: number | null;
 };
 type PropertyBackend = {
+  refuseRead?: boolean;
   clock: number;
   rows: Map<string, PlaybookDetailData>;
   pending: PropertyRequest[];
@@ -504,6 +509,9 @@ const handlePropertyRequest = async ({
     return Response.json({ message: "Playbook not found" }, { status: 404 });
   }
   if (method === "GET") {
+    if (backend.refuseRead) {
+      return Response.json({ message: "unavailable" }, { status: 503 });
+    }
     backend.reads.push({
       playbookId,
       fields: { name: row.name, description: row.description ?? "" },
@@ -2122,64 +2130,173 @@ test("real editor lifecycle preserves user intent and rejects stale writes acros
   );
 });
 
-test("a page keeps the draft until a displayed playbook revision is chosen", async () => {
-  const backend: PropertyBackend = {
-    clock: 0,
-    rows: new Map([[PLAYBOOK_ID, detail("draft")]]),
-    pending: [],
-    putCount: 0,
-    missingMethods: [],
-    reads: [],
-    writes: [],
-  };
-  propertyBackend = backend;
-  const mounted = await mountEditor("draft", "page");
-  const real: LifecycleReal = { ...mounted, backend };
-  jest.useFakeTimers();
-  try {
-    const click = async (name: string) => {
-      await act(async () => {
-        fireEvent.click(mounted.view.getByRole("button", { name }));
-      });
-      await settleLifecycle();
+test.each([
+  "third edit",
+  "take after refresh",
+  "typing during keep",
+  "settings",
+  "refresh failure",
+  "permission",
+])(
+  "a page keeps the draft until a displayed playbook revision is chosen: %s",
+  async (scenario) => {
+    const backend: PropertyBackend = {
+      clock: 0,
+      rows: new Map([[PLAYBOOK_ID, detail("draft")]]),
+      pending: [],
+      putCount: 0,
+      missingMethods: [],
+      reads: [],
+      writes: [],
     };
-    const refuse = async (name: string, clock: number) => {
-      const request = backend.pending.shift();
-      if (!request) {
-        throw new Error("Missing playbook save");
-      }
-      backend.rows.set(PLAYBOOK_ID, {
-        ...detail("draft"),
-        name,
-        updatedAt: versionToken(clock),
-      });
-      backend.clock = clock;
-      await act(async () =>
-        request.response.resolve(
-          Response.json(
-            {
-              code: API_VERSION_CONFLICT_ERROR_CODE,
-              message: "Playbook changed",
-            },
-            { status: 409 },
+    propertyBackend = backend;
+    const mounted = await mountEditor("draft", "page");
+    const real: LifecycleReal = { ...mounted, backend };
+    jest.useFakeTimers();
+    try {
+      const click = async (name: string) => {
+        await act(async () => {
+          fireEvent.click(mounted.view.getByRole("button", { name }));
+        });
+        await settleLifecycle();
+      };
+      const refuse = async (name: string, clock: number) => {
+        const request = backend.pending.shift();
+        if (!request) {
+          throw new Error("Missing playbook save");
+        }
+        backend.rows.set(PLAYBOOK_ID, {
+          ...detail("draft"),
+          ...(scenario === "settings"
+            ? {
+                scope: {
+                  documentTypeKey: "unknown-type",
+                  perspective: "buyer" as const,
+                  trigger: "onClassified" as const,
+                },
+                positions: {
+                  version: 3 as const,
+                  items: [
+                    { ...newGradedPosition(), issue: "Rent" },
+                    { ...newGradedPosition(), issue: "Deposit" },
+                  ],
+                },
+              }
+            : {}),
+          name,
+          updatedAt: versionToken(clock),
+        });
+        backend.clock = clock;
+        await act(async () =>
+          request.response.resolve(
+            Response.json(
+              {
+                code: API_VERSION_CONFLICT_ERROR_CODE,
+                message: "Playbook changed",
+              },
+              { status: 409 },
+            ),
           ),
-        ),
-      );
-      await settleLifecycle();
-      expect(mounted.view.getByDisplayValue("My draft")).toBeTruthy();
-      expect(mounted.view.getByRole("alert").textContent).toContain(name);
+        );
+        await settleLifecycle();
+        expect(mounted.view.getByDisplayValue("My draft")).toBeTruthy();
+        if (scenario !== "refresh failure") {
+          expect(mounted.view.getByRole("alert").textContent).toContain(name);
+        }
+        expect(backend.pending).toHaveLength(0);
+        return request.expectedUpdatedAt;
+      };
+      await editLifecycleField(real, "name", "My draft");
+      await click(messages.common.save);
+      backend.refuseRead = scenario === "refresh failure";
+      await refuse("Someone else", 1);
+      if (scenario === "refresh failure") {
+        expect(mounted.view.getByRole("alert").textContent).toContain(
+          messages.common.loading,
+        );
+        await click(messages.common.save);
+        expect(backend.pending).toHaveLength(0);
+        for (const delay of [1000, 2000, 4000]) {
+          await act(async () => {
+            jest.advanceTimersByTime(delay);
+          });
+          await settleLifecycle();
+        }
+        backend.refuseRead = false;
+        await click(messages.common.retry);
+        expect(mounted.view.getByRole("alert").textContent).toContain(
+          "Someone else",
+        );
+        return;
+      }
+      if (scenario === "settings") {
+        const preview = mounted.view.getByRole("alert").textContent;
+        expect(preview).toContain("Rules: 2 changed");
+        expect(preview).toContain("Perspective");
+        expect(preview).toContain("Trigger");
+        expect(preview).toContain("Document type changed");
+        expect(preview).toContain("\u2068Someone else\u2069");
+        expect(preview).not.toContain("Type: All");
+        expect(preview).not.toContain("Saved description");
+        return;
+      }
+      if (scenario === "permission") {
+        await act(async () => {
+          mounted.client.setQueryData(roleOptions.queryKey, "external");
+        });
+        await settleLifecycle();
+        await click(messages.clauses.keepMyText);
+        expect(backend.pending).toHaveLength(0);
+        return;
+      }
+      if (scenario === "take after refresh") {
+        const next = {
+          ...detail("draft"),
+          name: "Newer text",
+          updatedAt: versionToken(2),
+        };
+        backend.rows.set(PLAYBOOK_ID, next);
+        await act(async () => {
+          mounted.client.setQueryData(
+            playbookDetailOptions(ORGANIZATION_ID, PLAYBOOK_ID).queryKey,
+            next,
+          );
+        });
+        await settleLifecycle();
+        await click(messages.clauses.takeTheirs);
+        expect(mounted.view.getByDisplayValue("My draft")).toBeTruthy();
+        expect(mounted.view.getByRole("alert").textContent).toContain(
+          "Newer text",
+        );
+        await click(messages.clauses.takeTheirs);
+        expect(mounted.view.getByDisplayValue("Newer text")).toBeTruthy();
+        return;
+      }
+      await click(messages.clauses.keepMyText);
+      if (scenario === "typing during keep") {
+        const pending = backend.pending.shift();
+        if (!pending) {
+          throw new Error("Missing keep");
+        }
+        await editLifecycleField(real, "name", "Even later");
+        const next = {
+          ...detail("draft"),
+          name: "My draft",
+          updatedAt: versionToken(2),
+        };
+        backend.rows.set(PLAYBOOK_ID, next);
+        await act(async () => pending.response.resolve(Response.json(next)));
+        await settleLifecycle();
+        expect(mounted.departures()).toBe(0);
+        expect(mounted.view.getByDisplayValue("Even later")).toBeTruthy();
+        return;
+      }
+      expect(await refuse("Third text", 2)).toBe(versionToken(1));
+      await click(messages.clauses.takeTheirs);
+      expect(mounted.view.getByDisplayValue("Third text")).toBeTruthy();
       expect(backend.pending).toHaveLength(0);
-      return request.expectedUpdatedAt;
-    };
-    await editLifecycleField(real, "name", "My draft");
-    await click(messages.common.save);
-    await refuse("Someone else", 1);
-    await click(messages.clauses.keepMyText);
-    expect(await refuse("Third text", 2)).toBe(versionToken(1));
-    await click(messages.clauses.takeTheirs);
-    expect(mounted.view.getByDisplayValue("Third text")).toBeTruthy();
-    expect(backend.pending).toHaveLength(0);
-  } finally {
-    await disposeLifecycleFixture(real);
-  }
-});
+    } finally {
+      await disposeLifecycleFixture(real);
+    }
+  },
+);

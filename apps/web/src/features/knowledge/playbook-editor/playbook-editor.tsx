@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -69,11 +70,13 @@ import type {
 } from "@/features/knowledge/playbook-editor/playbook-editor.logic";
 import {
   buildPlaybookSavePayload,
+  changedPlaybookRules,
   createPlaybookBaseline,
   detailSeedGate,
   hasPlaybookDraftChanges,
   hasResolvedPositionSources,
   invalidPositionIds,
+  isSameDraftReference,
   latchedSeedGate,
   refetchSupersededDetail,
   resolveDetailSeed,
@@ -280,10 +283,16 @@ type PlaybookDetailData = Exclude<
   Response
 >;
 
+type PlaybookChoice = PlaybookSnapshot | "reading" | "failed" | null;
+
 const PlaybookConflictNotice = ({
+  readFailure,
   choice,
   mine,
   documentTypes,
+  persistedIds,
+  canSave,
+  onRetry,
   busy,
   onKeep,
   onTake,
@@ -292,12 +301,16 @@ const PlaybookConflictNotice = ({
   isDirty,
   onReload,
 }: {
-  choice: PlaybookSnapshot | null;
+  readFailure?: ReactNode;
+  choice: PlaybookChoice;
+  persistedIds: ReadonlySet<string>;
+  canSave: boolean;
+  onRetry: () => void;
   mine: PlaybookDraft;
   documentTypes: readonly { key: string; label: string }[];
   busy: boolean;
   onKeep: (shown: PlaybookSnapshot) => void;
-  onTake: () => void;
+  onTake: (shown: PlaybookSnapshot) => void;
   staleDetail: StaleDetail | undefined;
   behind: boolean;
   isDirty: boolean;
@@ -305,6 +318,9 @@ const PlaybookConflictNotice = ({
 }) => {
   const t = useTranslations();
   if (!choice) {
+    if (readFailure) {
+      return readFailure;
+    }
     return staleDetail && (staleDetail.fresher !== "loaded" || behind) ? (
       <StaleDetailNotice
         isDirty={isDirty}
@@ -313,84 +329,66 @@ const PlaybookConflictNotice = ({
       />
     ) : null;
   }
+  if (typeof choice === "string") {
+    return (
+      <div
+        role="alert"
+        className="my-3 space-y-2 rounded-lg border p-3 text-sm"
+      >
+        <p>{t("clauses.playbookConflictTitle")}</p>
+        {choice === "reading" ? (
+          <p>{t("common.loading")}</p>
+        ) : (
+          <Button type="button" onClick={onRetry} variant="outline">
+            {t("common.retry")}
+          </Button>
+        )}
+      </div>
+    );
+  }
   const saved = choice.draft;
-  const typeLabel =
-    documentTypes.find((type) => type.key === saved.documentTypeKey)?.label ??
-    t("common.all");
   const lines: string[] = [];
-  const field = (
-    label: string,
-    value: string | undefined,
-    current: string | undefined,
-  ) => {
-    if (value !== current) {
-      lines.push(`${label}: ${value || t("common.empty")}`);
-    }
+  const field = (label: string, value: string) => {
+    const text = value.trim() || t("common.empty");
+    lines.push(`${label}: \u2068${text}\u2069`);
   };
-  field(t("common.name"), saved.name, mine.name);
-  field(t("common.description"), saved.description, mine.description);
-  if (saved.documentTypeKey !== mine.documentTypeKey) {
-    lines.push(`${t("common.type")}: ${typeLabel}`);
+  if (saved.name.trim() !== mine.name.trim()) {
+    field(t("common.name"), saved.name);
   }
-  const positions = new Map(
-    mine.positions.map((position) => [position.sourceId, position]),
-  );
-  for (const entry of saved.positions) {
-    const local = positions.get(entry.sourceId);
-    positions.delete(entry.sourceId);
-    const issue = entry.issue || t("knowledge.playbooks.untitledPosition");
-    field(t("knowledge.playbooks.positions"), entry.issue, local?.issue);
-    field(
-      `${issue} · ${t("knowledge.playbooks.guidanceLabel")}`,
-      entry.guidance,
-      local?.guidance,
-    );
-    const question = (position: Position | undefined) => {
-      if (!position) {
-        return undefined;
-      }
-      if (position.mode === "extract" || position.ask.mode === "manual") {
-        return position.ask.question;
-      }
-      return position.ask.derived?.question;
-    };
-    field(
-      `${issue} · ${t("knowledge.playbooks.askQuestionLabel")}`,
-      question(entry),
-      question(local),
-    );
-    const rules = (position: Position | undefined) => {
-      const tiers =
-        position?.mode === "graded" ? positionTiers(position) : null;
-      if (!tiers) {
-        return [];
-      }
-      const ideal = tiers.acceptable.ideal;
-      return [
-        ...tiers.acceptable.rules,
-        ...tiers.notAcceptable.rules,
-        ...tiers.fallback.entries,
-      ]
-        .map((rule) => rule.text)
-        .concat(ideal && ideal.source !== "clause" ? [ideal.text] : []);
-    };
-    const previous = rules(local);
-    const next = rules(entry);
-    for (let i = 0; i < Math.max(next.length, previous.length); i += 1) {
-      field(issue, next[i], previous[i]);
+  if (saved.description.trim() !== mine.description.trim()) {
+    field(t("common.description"), saved.description);
+  }
+  if (saved.documentTypeKey !== mine.documentTypeKey) {
+    const typeLabel =
+      saved.documentTypeKey === null
+        ? t("common.all")
+        : documentTypes.find((type) => type.key === saved.documentTypeKey)
+            ?.label;
+    if (typeLabel) {
+      field(t("common.type"), typeLabel);
+    } else {
+      lines.push(t("clauses.changedDocumentType"));
     }
   }
-  for (const removed of positions.values()) {
-    field(removed.issue, undefined, removed.issue);
+  if (saved.perspective !== mine.perspective) {
+    lines.push(t("clauses.changedPerspective"));
+  }
+  if ((saved.trigger ?? "manual") !== (mine.trigger ?? "manual")) {
+    lines.push(t("clauses.changedTrigger"));
+  }
+  const count = changedPlaybookRules(saved, mine, persistedIds);
+  if (count > 0) {
+    lines.push(t("clauses.changedRules", { count }));
   }
   return (
     <EditConflict
       key={choice.updatedAt}
       title={t("clauses.playbookConflictTitle")}
-      text={lines.join("\n")}
+      text={lines.join("\n") || t("common.noChangesToSave")}
       busy={busy}
       onKeep={() => onKeep(choice)}
-      onTake={onTake}
+      canKeep={canSave}
+      onTake={() => onTake(choice)}
     />
   );
 };
@@ -617,27 +615,25 @@ const PlaybookEditorLoader = ({
   }
 
   return (
-    <>
-      {detailView.refetchError !== undefined && readFailure}
-      <PlaybookEditorForm
-        autosaveQueryKey={host.type === "pane" ? detailOptions.queryKey : null}
-        host={host}
-        key={seedState.reloadKey}
-        // Derived from the org's findings on every read, so it tracks the cache.
-        positionDecisions={readPositionDecisions(detail.positionDecisions)}
-        // Looked up for this reader on every read, like the decisions above.
-        positionSources={toPositionSourceLookup(detail.positionSources)}
-        onReload={reload}
-        organizationId={organizationId}
-        playbookId={playbookId}
-        server={snapshot}
-        staleDetail={
-          seed.type === "stale"
-            ? { fresher: seed.fresher, onRetry: refetchDetail }
-            : undefined
-        }
-      />
-    </>
+    <PlaybookEditorForm
+      readFailure={detailView.refetchError !== undefined && readFailure}
+      autosaveQueryKey={host.type === "pane" ? detailOptions.queryKey : null}
+      host={host}
+      key={seedState.reloadKey}
+      // Derived from the org's findings on every read, so it tracks the cache.
+      positionDecisions={readPositionDecisions(detail.positionDecisions)}
+      // Looked up for this reader on every read, like the decisions above.
+      positionSources={toPositionSourceLookup(detail.positionSources)}
+      onReload={reload}
+      organizationId={organizationId}
+      playbookId={playbookId}
+      server={snapshot}
+      staleDetail={
+        seed.type === "stale"
+          ? { fresher: seed.fresher, onRetry: refetchDetail }
+          : undefined
+      }
+    />
   );
 };
 
@@ -763,6 +759,7 @@ const seedFromServer = ({ server, isNew }: SeedFromServerArgs): FormSeed => {
 const SCOPE_ALL_VALUE = "__all__";
 
 type PlaybookEditorFormProps = {
+  readFailure?: ReactNode;
   autosaveQueryKey: QueryKey | null;
   organizationId: string;
   playbookId: string | null;
@@ -815,6 +812,7 @@ const playbookSaveDisabledReason = ({
 };
 
 const PlaybookEditorForm = ({
+  readFailure,
   autosaveQueryKey,
   organizationId,
   playbookId,
@@ -886,7 +884,7 @@ const PlaybookEditorForm = ({
     updatedAt: initial.updatedAt,
     baseline: initial.baseline,
   }));
-  const [choice, setChoice] = useState<PlaybookSnapshot | null>(null);
+  const [choice, setChoice] = useState<PlaybookChoice>(null);
   const updatedAt = persisted.updatedAt;
   const baseline = persisted.baseline;
   const [name, setName] = useState(initial.draft.name);
@@ -984,7 +982,7 @@ const PlaybookEditorForm = ({
   }
 
   /** Takes a server version's token and baseline, with `next` as the draft. */
-  const adoptServerVersion = (next: PlaybookDraft) => {
+  const adoptServerVersion = (next: PlaybookDraft, shown = server) => {
     setName(next.name);
     setDescription(next.description);
     setDocumentTypeKey(next.documentTypeKey);
@@ -992,11 +990,11 @@ const PlaybookEditorForm = ({
     setTrigger(next.trigger);
     setPositions(next.positions);
     setPersisted({
-      updatedAt: server.updatedAt,
-      baseline: createPlaybookBaseline(server.draft),
+      updatedAt: shown.updatedAt,
+      baseline: createPlaybookBaseline(shown.draft),
     });
-    setStatus(server.status);
-    setApprovedAt(server.approvedAt);
+    setStatus(shown.status);
+    setApprovedAt(shown.approvedAt);
   };
 
   // Another writer (a chat, an agent, a second editor) saved a newer version.
@@ -1250,6 +1248,7 @@ const PlaybookEditorForm = ({
   // The pane rebases. The page keeps the refused draft and pins the
   // decision to the exact read shown beside it, never just a fresh token.
   const offerChoice = async (id: string) => {
+    setChoice("reading");
     const fresh = await refetchSupersededDetail(
       queryClient,
       playbookDetailOptions(organizationId, id).queryKey,
@@ -1258,8 +1257,31 @@ const PlaybookEditorForm = ({
       const shown = snapshotFromDetail(fresh);
       if (shown?.updatedAt) {
         setChoice(shown);
+        return;
       }
     }
+    setChoice("failed");
+  };
+  const retryChoice = () => {
+    if (playbookId !== null) {
+      detached(offerChoice(playbookId), "playbook-editor.retry-conflict");
+    }
+  };
+  const takeChoice = (shown: PlaybookSnapshot) => {
+    if (shown !== choice || saving) {
+      return;
+    }
+    if (
+      server.updatedAt !== shown.updatedAt ||
+      readCachedDetail().updatedAt !== shown.updatedAt
+    ) {
+      retryChoice();
+      return;
+    }
+    adoptServerVersion(shown.draft, shown);
+    clearUnacknowledgedDrafts();
+    setSaveRequest("idle");
+    setChoice(null);
   };
 
   const reportVersionConflict = (
@@ -1288,6 +1310,7 @@ const PlaybookEditorForm = ({
         offerChoice(playbookId),
         "playbook-editor.refetch-after-conflict",
       );
+      return;
     }
     notifyUserProblem("expected", failure.title, {
       description: failure.description,
@@ -1413,7 +1436,11 @@ const PlaybookEditorForm = ({
 
   /** The Save button: validates with toasts, then saves. */
   const handleSave = async (shown?: PlaybookSnapshot): Promise<boolean> => {
-    if (choice && (!shown?.updatedAt || shown !== choice)) {
+    if (
+      !canSave ||
+      saving ||
+      (choice && (!shown?.updatedAt || shown !== choice))
+    ) {
       return false;
     }
     if (nameMissing) {
@@ -1578,9 +1605,14 @@ const PlaybookEditorForm = ({
     };
   });
 
+  const currentDraft = useLatestCallback(() => draft);
   const saveAndLeave = async (shown?: PlaybookSnapshot) => {
     const saved = await handleSave(shown);
-    if (saved && host.type === "page") {
+    if (
+      saved &&
+      host.type === "page" &&
+      isSameDraftReference(draft, currentDraft())
+    ) {
       settledExitRef.current = true;
       host.onSaved();
     }
@@ -1744,7 +1776,10 @@ const PlaybookEditorForm = ({
                 : {
                     type: "button",
                     disabled: !canSave || !isDirty || saving || choice !== null,
-                    disabledReason: saveDisabledReason,
+                    disabledReason:
+                      choice === null
+                        ? saveDisabledReason
+                        : t("clauses.playbookConflictTitle"),
                     loading: saving,
                     onSave: () => {
                       detached(saveAndLeave(), "playbook-editor.save");
@@ -1757,6 +1792,7 @@ const PlaybookEditorForm = ({
           {/* Once the fresher copy has loaded, a form without edits has already
               followed it; the notice stays only over unsaved edits. */}
           <PlaybookConflictNotice
+            readFailure={readFailure}
             choice={choice}
             mine={draft}
             documentTypes={documentTypes}
@@ -1768,12 +1804,10 @@ const PlaybookEditorForm = ({
             onKeep={(shown) => {
               detached(saveAndLeave(shown), "playbook-editor.keep-mine");
             }}
-            onTake={() => {
-              adoptServerVersion(server.draft);
-              clearUnacknowledgedDrafts();
-              setSaveRequest("idle");
-              setChoice(null);
-            }}
+            onTake={takeChoice}
+            canSave={canSave}
+            onRetry={retryChoice}
+            persistedIds={baseline.persistedIds}
           />
 
           {isEdit &&

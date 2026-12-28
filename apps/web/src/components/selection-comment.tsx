@@ -118,7 +118,10 @@ export const SelectionCommentComposer = ({
     save: async (trimmed) =>
       item.targetType === "skill"
         ? item.onSubmit(trimmed)
-        : item.onSubmit(trimmed, visibility),
+        : item.onSubmit(
+            trimmed,
+            conflict && draft.type === "edit" ? draft.visibility : visibility,
+          ),
     onClose: item.onClose,
   });
 
@@ -147,7 +150,8 @@ export const SelectionCommentComposer = ({
                 }
                 if (event.key === "Escape") {
                   event.preventDefault();
-                  if (!submission.pending) {
+                  event.stopPropagation();
+                  if (!submission.pending && !conflict) {
                     item.onClose();
                   }
                   return;
@@ -164,7 +168,7 @@ export const SelectionCommentComposer = ({
               value={body}
             />
             <div className="flex items-center justify-between gap-1">
-              {item.targetType !== "skill" && (
+              {item.targetType !== "skill" && !conflict && (
                 <AnnotationVisibilityToggle
                   targetType={item.targetType}
                   visibility={visibility}

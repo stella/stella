@@ -195,13 +195,48 @@ export const createPlaybookBaseline = (
  * replaces it — so an untouched form settles the dirty check without
  * serializing anything.
  */
-const isSameDraftReference = (a: PlaybookDraft, b: PlaybookDraft): boolean =>
+export const isSameDraftReference = (
+  a: PlaybookDraft,
+  b: PlaybookDraft,
+): boolean =>
   a.name === b.name &&
   a.description === b.description &&
   a.documentTypeKey === b.documentTypeKey &&
   a.perspective === b.perspective &&
   a.trigger === b.trigger &&
   a.positions === b.positions;
+
+// Use the same normalized positions as the write. Count an edited, added,
+// removed or reordered rule once by its stable id, independent of its text.
+export const changedPlaybookRules = (
+  saved: PlaybookDraft,
+  mine: PlaybookDraft,
+  persistedIds: ReadonlySet<string>,
+) => {
+  const prior = savedPositions({ positions: saved.positions, persistedIds });
+  const local = savedPositions({ positions: mine.positions, persistedIds });
+  const byId = new Map(prior.map((row) => [row.sourceId, row]));
+  const common = new Set(local.map((row) => row.sourceId));
+  const order = prior.filter((row) => common.has(row.sourceId));
+  let index = 0;
+  let changed = 0;
+  for (const row of local) {
+    const stored = byId.get(row.sourceId);
+    if (!stored) {
+      changed += 1;
+      continue;
+    }
+    byId.delete(row.sourceId);
+    if (
+      order[index]?.sourceId !== row.sourceId ||
+      positionFingerprint(stored) !== positionFingerprint(row)
+    ) {
+      changed += 1;
+    }
+    index += 1;
+  }
+  return changed + byId.size;
+};
 
 type HasPlaybookDraftChangesArgs = {
   baseline: PlaybookBaseline;

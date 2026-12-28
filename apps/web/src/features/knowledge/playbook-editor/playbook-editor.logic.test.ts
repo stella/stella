@@ -14,6 +14,7 @@ import type {
 } from "@/features/knowledge/playbook-editor/playbook-editor.logic";
 import {
   buildPlaybookSavePayload,
+  changedPlaybookRules,
   createPlaybookBaseline,
   detailSeedGate,
   hasPlaybookDraftChanges,
@@ -578,6 +579,35 @@ describe("An untouched blank position", () => {
     perspective: null,
     trigger: null,
     positions,
+  });
+
+  test("conflict counts use stable ids, order and rule tiers, ignoring blank cards", () => {
+    const id = "55555555-5555-4555-8555-555555555555";
+    const rule = { id, text: "Cap" };
+    const card = newGradedPosition();
+    const position = (acceptable: boolean): GradedPosition => ({
+      ...card,
+      issue: "Liability",
+      standard: {
+        source: "tiers",
+        tiers: {
+          acceptable: { rules: acceptable ? [rule] : [] },
+          notAcceptable: { rules: acceptable ? [] : [rule] },
+          fallback: { entries: [] },
+        },
+      },
+    });
+    const saved = draftWith([position(true), filled]);
+    const { persistedIds } = createPlaybookBaseline(saved);
+    const count = (...positions: Position[]) =>
+      changedPlaybookRules(saved, draftWith(positions), persistedIds);
+    expect(count(newGradedPosition(), position(true), filled)).toBe(0);
+    expect(count(position(false), filled)).toBe(1);
+    expect(count(filled, position(true))).toBe(2);
+    expect(count(filled)).toBe(1);
+    expect(
+      count({ ...newExtractPosition(), issue: "Rent" }, position(true), filled),
+    ).toBe(1);
   });
 
   test("is left out of the save, the dirty check and the validity check", () => {
