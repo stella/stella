@@ -190,11 +190,11 @@ const chatEventSchema = v.union([
     type: v.literal("RUN_FINISHED"),
     outcome: v.optional(v.looseObject({ type: v.string() })),
   }),
-  // `code` names the failure, as the stored answer's outcome does, and
+  // `message` names the failure, as the stored answer's outcome does, and
   // `metadata` the provider behind it.
   v.object({
     type: v.literal("RUN_ERROR"),
-    code: v.optional(v.unknown()),
+    message: v.optional(v.unknown()),
     metadata: v.optional(v.unknown()),
   }),
   // What became of a message steered into the turn (`steerChatTurn`).
@@ -524,7 +524,7 @@ export const applyChatEvent = (
       return {
         ...answer,
         status: "failed",
-        failure: streamedTurnFailure(event.code),
+        failure: streamedTurnFailure(event.message),
         ...(failureProvider === undefined ? {} : { failureProvider }),
       };
     }

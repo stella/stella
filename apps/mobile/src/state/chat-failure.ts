@@ -2,7 +2,7 @@ import * as v from "valibot";
 
 import {
   AI_ERROR_KINDS,
-  AI_FAILURE_CODES,
+  aiErrorKindFromMessage,
   isFixedInAISettings,
   isFixedInDesktopSettings,
 } from "@stll/api-contract/ai-errors";
@@ -70,9 +70,10 @@ export const streamedFailureProvider = (
     : undefined;
 };
 
-/** Why a streamed run failed, from the failure code its error event carries. */
-export const streamedTurnFailure = (code: unknown): AIErrorKind =>
-  AI_ERROR_KINDS.find((kind) => AI_FAILURE_CODES[kind] === code) ?? "unknown";
+/** Why a streamed run failed, from the message of its error event. A kind
+ *  this build does not know yet reads as `unknown`. */
+export const streamedTurnFailure = (message: unknown): AIErrorKind =>
+  aiErrorKindFromMessage(message) ?? "unknown";
 
 /**
  * What each failure tells the person, by key under `chat.failure`. Total

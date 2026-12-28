@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   AI_ERROR_KINDS,
-  AI_FAILURE_CODES,
+  aiRunFailure,
   isFixedInAISettings,
 } from "@stll/api-contract/ai-errors";
 import { ORGANIZATION_AI_PROVIDER_BRANDS } from "@stll/api-contract/organization-ai-provider-brands";
@@ -54,7 +54,7 @@ test("a turn whose harness names why it stopped reads its next step, stored and 
     expect(
       storedTurnFailure({ turnOutcome: { type: "failed", error: kind } }),
     ).toBe(kind);
-    expect(streamedTurnFailure(AI_FAILURE_CODES[kind])).toBe(kind);
+    expect(streamedTurnFailure(aiRunFailure(kind).message)).toBe(kind);
     for (const catalog of Object.values(CATALOGS)) {
       const text = catalog.chat.failure[CHAT_FAILURE_KEYS[kind]];
       expect(text.length).toBeGreaterThan(0);

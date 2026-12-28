@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
-import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import { aiRunFailure } from "@stll/api-contract/ai-errors";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
@@ -180,8 +180,7 @@ const streamed = ({ kind, provider }: RefusedChat) => {
       new Response(
         `id: 1\ndata: ${JSON.stringify({
           type: "RUN_ERROR",
-          message: kind,
-          code: AI_FAILURE_CODES[kind],
+          ...aiRunFailure(kind),
           metadata: { providerDiagnostic: diagnostic(provider) },
         })}\n\n`,
         { headers: { "Content-Type": "text/event-stream" } },
