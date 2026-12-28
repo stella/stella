@@ -9,6 +9,7 @@ import {
 
 import { resultTx, safeDbFromScoped } from "@/api/db/safe-db";
 import { BILLING_STATUS, desktopTimeEntryBatches } from "@/api/db/schema";
+import { timeEntryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   ACCOUNT_ACCESS,
   createSafeBoundedPublicHandler,
@@ -24,13 +25,22 @@ import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/a
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
+import { announceResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { authorizeDesktopTimeEntries } from "./authorize";
 import { loadBatchMatters } from "./batch";
 
+const announcementFailure = failureSink({
+  event: "desktop-batch-undo.announce",
+  expected: [],
+});
+
 export const createDesktopBatchUndoEndpoint = (
   authorizeAccount: typeof authorizeDesktopAccount = authorizeDesktopAccount,
+  announce = announceResourceSetUpdates,
 ) =>
   createSafeBoundedPublicHandler(
     {
@@ -151,11 +161,26 @@ export const createDesktopBatchUndoEndpoint = (
             if (!removed.deleted) {
               return Result.err(timeEntryChanged());
             }
-            return Result.ok({ type: "removed" } as const);
+            return Result.ok({ type: "removed", workspaceId } as const);
           });
         }),
       );
-      return Result.ok(outcome);
+      if (outcome.type === "already_removed") {
+        return Result.ok(outcome);
+      }
+      const result = { type: "removed" } as const;
+      const announcement = Result.try(() =>
+        announce({
+          realtime: timeEntryRealtimeUpdates,
+          organizationId,
+          workspaceId: outcome.workspaceId,
+          result,
+        }),
+      );
+      if (Result.isError(announcement)) {
+        observeFailure(announcement.error, { sink: announcementFailure });
+      }
+      return Result.ok(result);
     },
   );
 const undoDesktopBatchEntry = createDesktopBatchUndoEndpoint();

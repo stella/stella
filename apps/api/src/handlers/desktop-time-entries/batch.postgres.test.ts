@@ -18,6 +18,7 @@ import {
   workspaceMembers,
 } from "@/api/db/schema";
 import { env } from "@/api/env";
+import { timeEntryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
 import { createAuditRecorder } from "@/api/lib/audit-log";
@@ -30,6 +31,7 @@ import { submitTimeEntries } from "@/api/lib/billing/time-entry-submission";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import type { announceResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import {
   type GatedTestDb,
   withGatedTestClients,
@@ -143,11 +145,16 @@ const recover = async (session: Session, batch?: DesktopTimeEntryBatch) => {
   );
 };
 
-const undo = async (session: Session, entryId: string) => {
+const undo = async (
+  session: Session,
+  entryId: string,
+  announce?: typeof announceResourceSetUpdates,
+) => {
   const route = "/v1/desktop/time-entries/batch/undo";
   const request = requestTo(route);
   const endpoint = createDesktopBatchUndoEndpoint(
     async () => await accountOf(session, request),
+    announce,
   );
   return answerOf(
     await endpoint.handler(
@@ -260,8 +267,12 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               ),
             );
           const route = "/v1/desktop/time-entries/batch/undo";
+          const announcements: string[] = [];
           const endpoint = createDesktopBatchUndoEndpoint(
             async (request) => await accountOf({ fixture }, request),
+            ({ organizationId }) => {
+              announcements.push(organizationId);
+            },
           );
           const input = () =>
             asTestRaw<Parameters<typeof endpoint.handler>[0]>({
@@ -295,6 +306,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 },
               },
               recover: async () => {
+                expect(announcements).toHaveLength(0);
                 await db
                   .insert(workspaceMembers)
                   .values({ workspaceId, userId });
@@ -309,6 +321,64 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         }
       });
     }, 120_000); // timeout: PostgreSQL refusal and recovery with a new desktop proof each time
+
+    test("Undo announces the matter only after a committed removal", async () => {
+      await withGatedTestClients(databaseUrl(), async ({ openClient }) => {
+        const { db } = openClient();
+        const fixture = await seedMember(db);
+        try {
+          expect(await send({ fixture }, batchOf(fixture, [30, 45]))).toEqual(
+            COMMITTED_DAY,
+          );
+          const target =
+            (await recorded(fixture)).find((row) => row.minutes === 30) ??
+            panic("Missing draft");
+          const events: Parameters<typeof announceResourceSetUpdates>[0][] = [];
+          const announce: typeof announceResourceSetUpdates = (event) => {
+            events.push(event);
+          };
+          const failed = await undo(
+            {
+              fixture,
+              beforeCommit: async () => {
+                throw new Error("Rollback before commit");
+              },
+            },
+            target.id,
+            announce,
+          );
+          expect(failed).toMatchObject({ refused: 500 });
+          expect(events).toHaveLength(0);
+          expect(minutesOf(await recorded(fixture))).toEqual([30, 45]);
+          expect(
+            await undo(
+              {
+                fixture,
+                beforeCommit: async () => {
+                  expect(events).toHaveLength(0);
+                },
+              },
+              target.id,
+              announce,
+            ),
+          ).toEqual({ type: "removed" });
+          expect(events).toEqual([
+            {
+              realtime: timeEntryRealtimeUpdates,
+              organizationId: fixture.organizationId,
+              workspaceId: fixture.workspaceId,
+              result: { type: "removed" },
+            },
+          ]);
+          expect(await undo({ fixture }, target.id, announce)).toEqual({
+            type: "already_removed",
+          });
+          expect(events).toHaveLength(1);
+        } finally {
+          await fixture.cleanup();
+        }
+      });
+    }, 120_000); // timeout: real PostgreSQL rollback and retry
 
     test("Undo takes the same round trips as the number of drafts grows", async () => {
       await withGatedTestClients(databaseUrl(), async ({ openClient }) => {
