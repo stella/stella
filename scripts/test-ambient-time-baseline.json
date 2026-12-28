@@ -649,11 +649,6 @@
     "owner": "api",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
-  "apps/api/src/handlers/mcp-connectors/oauth-callback.test.ts": {
-    "count": 2,
-    "owner": "api",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
   "apps/api/src/handlers/mcp/transport-rate-limit-routes.test.ts": {
     "count": 1,
     "owner": "api",
