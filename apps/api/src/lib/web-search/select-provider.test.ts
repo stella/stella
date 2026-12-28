@@ -35,6 +35,18 @@ describe("resolveWebSearchProviders", () => {
     expect(resolved.webSearchProvider?.name).toBe("tavily");
   });
 
+  test.each(["", "  "])(
+    "a blank firm credential remains unavailable (%j)",
+    (key) => {
+      const resolved = resolveWebSearchProviders(
+        deploy({ platformSearchApiKey: "shared" }),
+        { searchApiKey: key, fetchApiKey: key },
+      );
+      expect(resolved.webSearchProvider).toBeNull();
+      expect(resolved.urlFetcher).toBeNull();
+    },
+  );
+
   test("platform key is the fallback when the org has no key", () => {
     const resolved = resolveWebSearchProviders(
       deploy({ platformSearchApiKey: "platform-tavily" }),

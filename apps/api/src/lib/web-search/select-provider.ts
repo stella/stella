@@ -45,27 +45,33 @@ export const resolveWebSearchProviders = (
   keys?: WebSearchKeys,
 ): ResolvedWebSearchProviders => {
   const selected = selectedWebServices(deploy, keys?.choices);
-  if (keys?.searchUnreadable) {
+  if (
+    keys?.searchUnreadable ||
+    (selected.search === "tavily" && keys?.searchApiKey?.trim() === "")
+  ) {
     selected.search = null;
   }
-  if (keys?.readUnreadable) {
+  if (
+    keys?.readUnreadable ||
+    (selected.read === "jina" && keys?.fetchApiKey?.trim() === "")
+  ) {
     selected.read = null;
   }
-  const tavily = keys?.searchApiKey || deploy.platformSearchApiKey;
-  const jina = keys?.fetchApiKey || deploy.platformFetchApiKey;
+  const tavily = keys?.searchApiKey ?? deploy.platformSearchApiKey;
+  const jina = keys?.fetchApiKey ?? deploy.platformFetchApiKey;
   const exa = keys?.exa;
   let webSearchProvider: WebSearchProvider | null = null;
   let urlFetcher: UrlFetcher | null = null;
   if (selected.search === "tavily" && tavily) {
     webSearchProvider = createTavilyProvider({ apiKey: tavily });
-  } else if (selected.search === "exa" && exa?.apiKey) {
+  } else if (selected.search === "exa" && exa?.apiKey.trim()) {
     webSearchProvider = createExaSearch(exa);
   }
   if (selected.read === "native") {
     urlFetcher = createNativeUrlFetcher();
   } else if (selected.read === "jina") {
     urlFetcher = createJinaFetcher({ apiKey: jina || undefined });
-  } else if (selected.read === "exa" && exa?.apiKey) {
+  } else if (selected.read === "exa" && exa?.apiKey.trim()) {
     urlFetcher = createExaReader(exa);
   }
   return { webSearchProvider, urlFetcher };

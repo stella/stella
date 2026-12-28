@@ -98,7 +98,10 @@ const request = async (
   }
   return Result.try({
     try: () =>
-      v.parse(responseSchema, JSON.parse(new TextDecoder().decode(bytes))),
+      v.parse(
+        responseSchema,
+        JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
+      ),
     catch: () => failure(502),
   });
 };

@@ -167,11 +167,15 @@ const createWebSearchTool = (
   provider: WebSearchProvider,
   fetchableUrls: FetchUrlAllowlist,
   observeWebSearch: WebSearchRequestObserver,
+  canFetch: boolean,
 ) =>
   toolDefinition({
     name: WEB_SEARCH_TOOL_NAME,
-    description:
-      "Search the public web for news, commentary, regulator guidance, and primary sources outside stella's case-law/legislation tools. Returns an optional synthesized `answer` plus per-result titles, URLs, and snippets. When snippets are short or contradict, follow up with `fetch_url`. Pass a jurisdiction for country-specific queries.",
+    description: `Search the public web for news, commentary, regulator guidance, and primary sources outside stella's case-law/legislation tools. Returns an optional synthesized \`answer\` plus per-result titles, URLs, and snippets.${
+      canFetch
+        ? " When snippets are short or contradict, follow up with `fetch_url`."
+        : ""
+    } Pass a jurisdiction for country-specific queries.`,
     inputSchema: toTanStackToolSchema(webSearchInputSchema),
     outputSchema: toTanStackToolSchema(webSearchOutputSchema),
   }).server(
@@ -316,6 +320,7 @@ export const createWebSearchTools = ({
       webSearchProvider,
       fetchableUrls,
       observeWebSearch,
+      urlFetcher !== null,
     ),
   };
 
