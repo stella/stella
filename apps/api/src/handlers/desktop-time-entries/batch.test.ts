@@ -30,7 +30,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 import { cents } from "@/api/lib/money";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  authorizedMemberRole,
+  sessionMemberRole,
+} from "@/api/lib/permission-authorization";
 import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { desktopTimeAccount } from "@/api/tests/helpers/desktop-time-account";
 import { serveForTest } from "@/api/tests/helpers/test-server";
@@ -129,11 +132,18 @@ const put = async (
   return { status: response.status, body: answer };
 };
 
+const ROLES = {
+  member: sessionMemberRole("member"),
+  owner: sessionMemberRole("owner"),
+  reader: authorizedMemberRole({
+    role: "member",
+    credential: { type: "attenuated", permissions: { workspace: ["read"] } },
+  }),
+};
+type Role = keyof typeof ROLES;
+
 /** Sends a reviewed day as member A1; `rateReads` counts how often rates were read. */
-const send = async (
-  body: DesktopTimeEntryBatch,
-  role: "member" | "owner" = "member",
-) => {
+const send = async (body: DesktopTimeEntryBatch, role: Role = "member") => {
   let rateReads = 0;
   const counted = withQueryLogger(database, {
     logQuery: (statement) => {
@@ -147,17 +157,15 @@ const send = async (
       database: counted,
       organizationId: ids.orgA,
       userId: ids.userA1,
-      memberRole: sessionMemberRole(role),
+      memberRole: ROLES[role],
     }),
   );
   return { ...(await put(endpoint, body)), rateReads };
 };
 
 /** Sends a batch that must be refused, with every row it changed. */
-const sendRefused = async (
-  body: DesktopTimeEntryBatch,
-  role?: "member" | "owner",
-) => await changedRows(database, { act: async () => await send(body, role) });
+const sendRefused = async (body: DesktopTimeEntryBatch, role?: Role) =>
+  await changedRows(database, { act: async () => await send(body, role) });
 
 /** The day's entries on the matter, by what they say. */
 const recorded = async () =>
@@ -314,6 +322,25 @@ test("a matter named in capitals is the same matter, and the same day sent again
   const answer = { entries: [{ id: day[0]?.id, matterId: matter }] };
   expect(first).toMatchObject({ status: 200, body: answer });
   expect(again).toMatchObject({ status: 200, body: answer });
+});
+
+test("a day is refused whole when one of its matters is closed or another firm's, or the member may only read", async () => {
+  const day = (matterId: string) => batchOf(entryOf(), entryOf({ matterId }));
+  await database
+    .update(workspaces)
+    .set({ status: "archived" })
+    .where(eq(workspaces.id, ids.wsA2));
+
+  // A1 is on all three matters, but answers for organization A here.
+  for (const matterId of [ids.wsA2, ids.wsB1]) {
+    const { changes, result } = await sendRefused(day(matterId));
+    expect(result.status).toBe(404);
+    expect(changes).toEqual({});
+  }
+
+  const { changes, result } = await sendRefused(batchOf(entryOf()), "reader");
+  expect(result.status).toBe(403);
+  expect(changes).toEqual({});
 });
 
 test("a day that would overfill a matter is refused whole, and one that just fits is recorded", async () => {
