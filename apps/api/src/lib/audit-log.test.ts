@@ -74,7 +74,7 @@ const record = async (
 ) => {
   await createScopedDb(
     database,
-    [ids.wsA1],
+    [ids.wsA1, ids.wsA2],
     ids.orgA,
     ids.userA1,
   )(async (tx) => {
@@ -159,37 +159,44 @@ test("one write records several organizations, each entry with its own organizat
 });
 
 test("groups written through a request's recorder carry that request", async () => {
-  const event = {
+  // Neither the request nor the group is about one matter: each entry names
+  // its own.
+  const matters = [ids.wsA1, ids.wsA2];
+  const events = matters.map((workspaceId, index) => ({
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-    resourceId: "task-1",
+    resourceId: `task-${index}`,
+    workspaceId,
     metadata: { kind: "task" },
-  };
+  }));
+  const organization = { ...bindings(), workspaceId: null };
   const recordAuditEvent = createAuditRecorder({
-    ...bindings(),
+    ...organization,
     request: new Request("https://example.test/", {
       headers: { "user-agent": "audit-group-test" },
     }),
     server: null,
   });
 
-  const [row] = await record([event], async (tx) => {
+  const rows = await record(events, async (tx) => {
     await recordAuditGroups({
       tx,
       groups: [
         {
-          bindings: { ...bindings(), execution: memberActing() },
-          events: [event],
+          bindings: { ...organization, execution: memberActing() },
+          events,
         },
       ],
       recordAuditEvent,
     });
   });
 
-  expect(row).toMatchObject({
-    workspaceId: ids.wsA1,
-    metadata: { kind: "task", userAgent: "audit-group-test" },
-  });
+  expect(rows).toMatchObject(
+    matters.map((workspaceId) => ({
+      workspaceId,
+      metadata: { kind: "task", userAgent: "audit-group-test" },
+    })),
+  );
 });
 
 describe("who acted, and why", () => {

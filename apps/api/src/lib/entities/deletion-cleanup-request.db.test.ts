@@ -130,6 +130,7 @@ const waitOver = async (requestId: RequestId) => {
 const recordOf = async (requestId: RequestId) => {
   const requests = await database
     .select({
+      error: entityDeletionCleanupRequests.errorMessage,
       status: entityDeletionCleanupRequests.status,
       s3Keys: entityDeletionCleanupRequests.s3Keys,
     })
@@ -137,23 +138,29 @@ const recordOf = async (requestId: RequestId) => {
     .where(eq(entityDeletionCleanupRequests.id, requestId));
   const chunks = await database
     .select({
+      error: entityDeletionEffectChunks.errorMessage,
       status: entityDeletionEffectChunks.status,
       s3Keys: entityDeletionEffectChunks.s3Keys,
     })
     .from(entityDeletionEffectChunks)
     .where(eq(entityDeletionEffectChunks.requestId, requestId))
     .orderBy(asc(entityDeletionEffectChunks.chunkIndex));
-  return [...requests, ...chunks].map(({ s3Keys, status }) => ({
-    status,
+  return [...requests, ...chunks].map(({ s3Keys, ...row }) => ({
+    ...row,
     named: s3Keys.length,
   }));
 };
 
-const GONE = { status: "completed", named: 0 } as const;
-const OWED_CHUNK = {
-  status: "failed",
-  named: S3_DELETION_EFFECT_CHUNK_SIZE,
-} as const;
+const GONE = { status: "completed", named: 0, error: null } as const;
+const NOT_TRIED = { status: "pending", named: 1, error: null } as const;
+const REFUSED = "Failed to delete S3 objects";
+
+/** The whole request and its first chunk, still owed because of `error`. */
+const owed = (keys: string[], error: string) =>
+  [
+    { status: "failed", named: keys.length, error },
+    { status: "failed", named: S3_DELETION_EFFECT_CHUNK_SIZE, error },
+  ] as const;
 
 /** Once the waiting time is over, the rest goes, and the names with it. */
 const expectRestErased = async (requestId: RequestId, keys: string[]) => {
@@ -179,11 +186,7 @@ test("a held file stays until the hold ends; every other file goes now", async (
   await cleanUp(requestId);
 
   expect(storedOf(keys)).toEqual([first]);
-  expect(await recordOf(requestId)).toEqual([
-    { status: "failed", named: keys.length },
-    OWED_CHUNK,
-    GONE,
-  ]);
+  expect(await recordOf(requestId)).toEqual([...owed(keys, REFUSED), GONE]);
 
   await hold.release();
   await expectRestErased(requestId, keys);
@@ -199,15 +202,19 @@ test("a file the storage does not delete stays owed, and goes after the waiting 
   });
 
   expect(await rejectionOf(cleanUp(requestId))).toMatchObject({
-    message: "Failed to delete S3 objects",
+    message: REFUSED,
   });
 
   expect(storedOf(keys)).toEqual([first, ...keys.slice(-1)]);
   expect(await recordOf(requestId)).toEqual([
-    { status: "failed", named: keys.length },
-    OWED_CHUNK,
-    { status: "pending", named: 1 },
+    ...owed(keys, REFUSED),
+    NOT_TRIED,
   ]);
+
+  // Before its time only what was never tried goes.
+  await cleanUp(requestId);
+  expect(storedOf(keys)).toEqual([first]);
+  expect(await recordOf(requestId)).toEqual([...owed(keys, REFUSED), GONE]);
   await expectRestErased(requestId, keys);
 });
 
@@ -218,15 +225,23 @@ test("a storage that does not answer in time leaves the files owed", async () =>
   installHermeticOrganizationFileDeletionDb(holdFreeFileDeletionDb);
   const stalled = storage.holdNext({ method: "DELETE", keyIncludes: first });
 
-  expect(await rejectionOf(cleanUp(requestId, 50))).toBeInstanceOf(
-    TimeoutError,
-  );
-
-  expect(await recordOf(requestId)).toEqual([
-    { status: "failed", named: keys.length },
-    OWED_CHUNK,
-    { status: "pending", named: 1 },
-  ]);
-  stalled.release();
+  try {
+    expect(await rejectionOf(cleanUp(requestId, 50))).toBeInstanceOf(
+      TimeoutError,
+    );
+    expect(await recordOf(requestId)).toEqual([
+      ...owed(
+        keys,
+        "entity-deletion-cleanup.storage-delete exceeded 50ms", // timeout under test
+      ),
+      NOT_TRIED,
+    ]);
+  } finally {
+    // The abandoned deletion ends first, so that it cannot do the retry's work.
+    await stalled.reached;
+    stalled.release();
+    await stalled.completed;
+  }
+  storage.put(envBase.S3_BUCKET, first, "content");
   await expectRestErased(requestId, keys);
 });

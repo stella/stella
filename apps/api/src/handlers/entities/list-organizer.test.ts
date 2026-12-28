@@ -133,12 +133,16 @@ const caller = () => ({
 
 /** Every page of a list, one after the other; a refusal ends as it came. */
 const pagesOf = async (
-  read: (cursor: string | undefined) => Promise<unknown>,
+  limit: number,
+  read: (page: {
+    cursor: string | undefined;
+    limit: number;
+  }) => Promise<unknown>,
 ): Promise<unknown[]> => {
   const pages: unknown[] = [];
   let cursor: string | undefined;
   do {
-    const page = await read(cursor);
+    const page = await read({ cursor, limit });
     if (
       typeof page !== "object" ||
       page === null ||
@@ -147,6 +151,7 @@ const pagesOf = async (
     ) {
       return [...pages, page];
     }
+    expect(page).toMatchObject({ limit });
     pages.push(page.items);
     cursor = typeof page.nextCursor === "string" ? page.nextCursor : undefined;
   } while (cursor !== undefined);
@@ -156,11 +161,12 @@ const pagesOf = async (
 test("folders are listed page by page with their parents", async () => {
   expect(
     await pagesOf(
-      async (cursor) =>
+      2,
+      async (page) =>
         await listFolders.handler(
           createTestHandlerContext<Parameters<typeof listFolders.handler>[0]>({
             ...caller(),
-            query: { limit: 2, cursor },
+            query: page,
           }),
         ),
     ),
@@ -181,11 +187,12 @@ test("files are listed page by page with what was uploaded, and when", async () 
   };
   expect(
     await pagesOf(
-      async (cursor) =>
+      1,
+      async (page) =>
         await listFiles.handler(
           createTestHandlerContext<Parameters<typeof listFiles.handler>[0]>({
             ...caller(),
-            query: { limit: 1, cursor },
+            query: page,
           }),
         ),
     ),
@@ -231,18 +238,14 @@ test("the table and the list show every row once, with its file, across pages", 
   const body = { filters: [], sorts: [], fieldMode: "visible", fieldIds: [] };
   expect(
     await pagesOf(
-      async (cursor) =>
+      1,
+      async (page) =>
         await readEntitiesWindow.handler(
           createTestHandlerContext<
             Parameters<typeof readEntitiesWindow.handler>[0]
           >({
             ...caller(),
-            body: {
-              ...body,
-              cursor,
-              excludedKinds: ["folder", "task"],
-              limit: 1,
-            },
+            body: { ...body, ...page, excludedKinds: ["folder", "task"] },
           }),
         ),
     ),
@@ -250,11 +253,12 @@ test("the table and the list show every row once, with its file, across pages", 
 
   expect(
     await pagesOf(
-      async (cursor) =>
+      4,
+      async (page) =>
         await readEntities.handler(
           createTestHandlerContext<Parameters<typeof readEntities.handler>[0]>({
             ...caller(),
-            body: { ...body, cursor, limit: 4 },
+            body: { ...body, ...page },
           }),
         ),
     ),

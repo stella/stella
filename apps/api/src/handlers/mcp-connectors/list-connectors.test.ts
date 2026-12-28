@@ -20,7 +20,11 @@ import {
   createTestIds,
   setupRlsTestData,
 } from "@/api/tests/security/rls-helpers";
-import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import {
+  getTestDb,
+  releaseTestDb,
+  withQueryLogger,
+} from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const ISSUER = "https://authorization.example.test";
@@ -87,11 +91,19 @@ test("each connector says whether its sign-in waits for the organization's own a
   await waitForApproval(withToken, ids.orgA);
   const foreign = await addConnector({ organizationId: ids.orgB });
 
+  const connectorReads: string[] = [];
+  const watched = withQueryLogger(database, {
+    logQuery: (query) => {
+      if (query.includes("mcp_connector")) {
+        connectorReads.push(query);
+      }
+    },
+  });
   const answer = await listMcpConnectors.handler(
     createTestHandlerContext<Parameters<typeof listMcpConnectors.handler>[0]>({
       audit: NO_AUDIT,
       safeDb: asTestRaw<SafeDb>(
-        createSafeDb(database, [], ids.orgA, ids.userA1),
+        createSafeDb(watched, [], ids.orgA, ids.userA1),
       ),
       scopedDb: NO_DB,
       session: { activeOrganizationId: ids.orgA },
@@ -126,4 +138,6 @@ test("each connector says whether its sign-in waits for the organization's own a
     review: observed,
   });
   expect(listed.has(foreign)).toBe(false);
+  // However many connectors there are, their approvals come with them.
+  expect(connectorReads).toHaveLength(1);
 });

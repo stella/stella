@@ -11,6 +11,7 @@ import {
   organizationCreationRequests,
 } from "@/api/db/schema";
 import { createOrganizationInTransaction } from "@/api/lib/auth/create-organization-in-transaction";
+import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   brandPersistedOrganizationId,
@@ -32,6 +33,20 @@ const auditFor = async (userId: string) =>
       .from(accountAuditLogs)
       .where(eq(accountAuditLogs.userId, brandPersistedUserId(userId)));
   });
+
+type ReceiptOptions = { userId: SafeId<"user">; idempotencyKey: string };
+
+/** What is remembered of the request, so that repeating it repeats the answer. */
+const receiptsOf = async ({ idempotencyKey, userId }: ReceiptOptions) =>
+  await rootDb
+    .select({ organizationId: organizationCreationRequests.organizationId })
+    .from(organizationCreationRequests)
+    .where(
+      and(
+        eq(organizationCreationRequests.userId, userId),
+        eq(organizationCreationRequests.key, idempotencyKey),
+      ),
+    );
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "atomic organization creation (postgres)",
@@ -82,18 +97,10 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       ).toEqual([]);
       expect(await auditFor(browser.userId)).toEqual([]);
       expect(
-        await rootDb
-          .select({ key: organizationCreationRequests.key })
-          .from(organizationCreationRequests)
-          .where(
-            and(
-              eq(
-                organizationCreationRequests.userId,
-                brandPersistedUserId(browser.userId),
-              ),
-              eq(organizationCreationRequests.key, suffix),
-            ),
-          ),
+        await receiptsOf({
+          userId: brandPersistedUserId(browser.userId),
+          idempotencyKey: suffix,
+        }),
       ).toEqual([]);
     });
 
@@ -162,11 +169,59 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               ),
             ),
         ).toEqual([{ slug: second.value.slug }]);
-        expect(
-          (await auditFor(browser.userId)).map(({ resourceId }) => resourceId),
-        ).toEqual([first.value.organizationId, second.value.organizationId]);
+        const audited = await auditFor(browser.userId);
+        expect(audited).toHaveLength(2);
+        for (const { organizationId } of [first.value, second.value]) {
+          expect(audited).toContainEqual({
+            eventType: "organization.created",
+            resourceId: organizationId,
+          });
+        }
       },
     );
+
+    test("a creation refused for the account leaves no receipt, so the same request can succeed later", async () => {
+      const suffix = Bun.randomUUIDv7();
+      const browser = await signInHuman(
+        `organization-refused-${suffix}@example.test`,
+      );
+      const request = {
+        userId: brandPersistedUserId(browser.userId),
+        name: "Example firm",
+        slug: `refused-${suffix}`,
+        evaluation: "none" as const,
+        idempotencyKey: suffix,
+      };
+
+      const refused = await createOrganizationForAccount(request, {
+        createOrganization: async (input) => {
+          await createOrganizationInTransaction(input);
+          throw new APIError("FORBIDDEN", {
+            message: "Creation is unavailable",
+          });
+        },
+      });
+      if (refused.isOk()) {
+        panic("The refusal must reach the caller");
+      }
+      expect(refused.error).toMatchObject({
+        status: 403,
+        code: "account_access_unavailable",
+      });
+      expect(await receiptsOf(request)).toEqual([]);
+      expect(await auditFor(browser.userId)).toEqual([]);
+
+      const created = await createOrganizationForAccount(request, {
+        createOrganization: createOrganizationInTransaction,
+      });
+      if (created.isErr()) {
+        panic("The repeated request must succeed", created.error);
+      }
+      expect(created.value.slug).toBe(request.slug);
+      expect(await receiptsOf(request)).toEqual([
+        { organizationId: created.value.organizationId },
+      ]);
+    });
 
     test("successful creation commits its organization and account audit together", async () => {
       const suffix = Bun.randomUUIDv7();

@@ -32,7 +32,10 @@ const ids = createTestIds();
 const matterId = createSafeId<"workspace">();
 const PHASE = createSafeId<"property">();
 const TAGS = createSafeId<"property">();
+const COURT = createSafeId<"property">();
 const NOTE = createSafeId<"property">();
+/** A choice like the others, but in another matter the caller can open. */
+const ELSEWHERE = createSafeId<"property">();
 const OPTIONS = ["alpha", "beta"];
 
 let database: TestDatabase;
@@ -98,14 +101,21 @@ beforeAll(async () => {
     [
       { id: PHASE, name: "Phase", content: select("single-select") },
       { id: TAGS, name: "Tags", content: select("multi-select") },
+      { id: COURT, name: "Court", content: select("single-select") },
+      {
+        id: ELSEWHERE,
+        name: "Phase",
+        content: select("single-select"),
+        workspaceId: ids.wsA1,
+      },
       {
         id: NOTE,
         name: "Note",
         content: { version: 1, type: "text" } satisfies PropertyContent,
       },
     ].map((property) => ({
-      ...property,
       workspaceId: matterId,
+      ...property,
       tool: { version: 1 as const, type: "manual-input" as const },
       status: "fresh" as const,
     })),
@@ -147,7 +157,12 @@ beforeAll(async () => {
     { kind: "task", name: "Fact", status: "open", listItemType: "fact" },
   ];
   for (const row of rows) {
-    await addRow(row);
+    // Every document has a court, so nothing is left without one.
+    await addRow(
+      row.kind === "document"
+        ? { ...row, cells: [...(row.cells ?? []), [COURT, phase("beta")]] }
+        : row,
+    );
   }
 }, 120_000);
 
@@ -158,7 +173,7 @@ afterAll(async () => {
 const caller = () => ({
   audit: NO_AUDIT,
   safeDb: executeRowsSafeDb(
-    createSafeDb(database, [matterId], ids.orgA, ids.userA1),
+    createSafeDb(database, [matterId, ids.wsA1], ids.orgA, ids.userA1),
   ),
   scopedDb: NO_DB,
   session: { activeOrganizationId: ids.orgA },
@@ -195,6 +210,8 @@ const shownIn = async (group: ShownOptions) => {
     if (!("items" in page)) {
       return panic("Reading the group failed", { cause: page });
     }
+    expect(page.limit).toBe(1);
+    expect(page.items).toHaveLength(1);
     names.push(...page.items.map(({ name }) => name ?? "(no name)"));
     cursor = page.nextCursor ?? undefined;
   } while (cursor !== undefined);
@@ -202,6 +219,13 @@ const shownIn = async (group: ShownOptions) => {
 };
 
 const NOT_IN_TABLE = ["folder", "task"];
+const DOCUMENTS = [
+  "An option taken away since",
+  "Both tags",
+  "Emptied",
+  "Never filled in",
+  "One tag",
+];
 
 test.each<[string, string, string[], Map<string | null, string[]>]>([
   [
@@ -232,22 +256,12 @@ test.each<[string, string, string[], Map<string | null, string[]>]>([
       [null, ["Unknown status", "Without a status"]],
     ]),
   ],
+  ["the kind", "_kind", NOT_IN_TABLE, new Map([["document", DOCUMENTS]])],
   [
-    "the kind",
-    "_kind",
+    "a choice made for every row",
+    COURT,
     NOT_IN_TABLE,
-    new Map([
-      [
-        "document",
-        [
-          "An option taken away since",
-          "Both tags",
-          "Emptied",
-          "Never filled in",
-          "One tag",
-        ],
-      ],
-    ]),
+    new Map([["beta", DOCUMENTS]]),
   ],
 ])(
   "grouped by %s, each heading counts the rows its group shows",
@@ -271,7 +285,7 @@ test.each<[string, string, string[], Map<string | null, string[]>]>([
 );
 
 test("rows are not grouped by free text or by a column of another matter", async () => {
-  for (const propertyId of [NOTE, ids.propertyA1]) {
+  for (const propertyId of [NOTE, ELSEWHERE]) {
     const answer: unknown = await countsBy(propertyId);
     expect(answer).toEqual({
       code: 400,

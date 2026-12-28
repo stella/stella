@@ -197,16 +197,29 @@ test("a sign-in elsewhere is added only once exactly it is confirmed", async () 
   ]);
 });
 
-test("tokens exchanged outside the server's domain need confirmation as well", async () => {
-  const endpointOrigins = [OWN_ISSUER, OUTSIDE_TOKENS];
-
-  expect((await add({ endpointOrigins })).answer).toEqual({
-    type: "confirmation_required",
+test.each([
+  {
+    outside: "only the sign-in",
+    issuer: OUTSIDE_ISSUER,
+    endpointOrigins: [OUTSIDE_ISSUER],
+  },
+  {
+    outside: "only the exchange of tokens",
     issuer: OWN_ISSUER,
-    endpointOrigins,
-  });
-  expect(await storedConnectors()).toEqual([]);
-});
+    endpointOrigins: [OWN_ISSUER, OUTSIDE_TOKENS],
+  },
+])(
+  "$outside outside the server's domain is enough to need confirmation",
+  async ({ issuer, ...server }) => {
+    const endpointOrigins = [...server.endpointOrigins];
+    expect((await add({ issuer, endpointOrigins })).answer).toEqual({
+      type: "confirmation_required",
+      issuer,
+      endpointOrigins,
+    });
+    expect(await storedConnectors()).toEqual([]);
+  },
+);
 
 test("a server is added once, whatever another organization has added", async () => {
   await seedConnector({ organizationId: ids.orgB });

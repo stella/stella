@@ -137,6 +137,7 @@ const waitOver = async (requestId: SafeId<"accountDeletionRequest">) => {
 const recordOf = async (requestId: SafeId<"accountDeletionRequest">) => {
   const [request] = await database
     .select({
+      error: accountDeletionRequests.errorMessage,
       status: accountDeletionRequests.status,
       storageCleanup: accountDeletionRequests.storageCleanup,
     })
@@ -144,6 +145,7 @@ const recordOf = async (requestId: SafeId<"accountDeletionRequest">) => {
     .where(eq(accountDeletionRequests.id, requestId));
   const chunks = await database
     .select({
+      error: accountDeletionEffectChunks.errorMessage,
       status: accountDeletionEffectChunks.status,
       s3Keys: accountDeletionEffectChunks.s3Keys,
     })
@@ -153,19 +155,47 @@ const recordOf = async (requestId: SafeId<"accountDeletionRequest">) => {
   return {
     status: request?.status,
     named: request?.storageCleanup.s3Keys.length,
-    chunks: chunks.map(({ s3Keys, status }) => ({
-      status,
+    error: request?.error,
+    chunks: chunks.map(({ s3Keys, ...chunk }) => ({
+      ...chunk,
       named: s3Keys.length,
     })),
   };
 };
 
-const GONE = { status: "completed", named: 0 } as const;
+type StoredChunk = Awaited<ReturnType<typeof recordOf>>["chunks"][number];
+
+const REFUSED = "Failed to delete S3 objects";
+const GONE = { status: "completed", named: 0, error: null } as const;
+const NOT_TRIED = { status: "pending", named: 1, error: null } as const;
 const ERASED = { ...GONE, chunks: [GONE, GONE] };
+
+/** The first chunk was refused and is still owed; `last` is the other one. */
+const owed = (keys: string[], last: StoredChunk) => {
+  const refused = { status: "failed", error: REFUSED } as const;
+  return {
+    ...refused,
+    named: keys.length,
+    chunks: [{ ...refused, named: S3_DELETION_EFFECT_CHUNK_SIZE }, last],
+  };
+};
 
 test("a deleted account's files are erased, and then their names too", async () => {
   const keys = storeFiles();
   const requestId = await deleteAccount(keys);
+
+  await cleanUp(requestId);
+
+  expect(storedOf(keys)).toEqual([]);
+  expect(await recordOf(requestId)).toEqual(ERASED);
+});
+
+test("a request that was never split into chunks is cleaned up too", async () => {
+  const keys = storeFiles();
+  const requestId = await deleteAccount(keys);
+  await database
+    .delete(accountDeletionEffectChunks)
+    .where(eq(accountDeletionEffectChunks.requestId, requestId));
 
   await cleanUp(requestId);
 
@@ -182,11 +212,7 @@ test("a held file stays until the hold ends; every other file goes now", async (
   await cleanUp(requestId);
 
   expect(storedOf(keys)).toEqual([held]);
-  expect(await recordOf(requestId)).toEqual({
-    status: "failed",
-    named: keys.length,
-    chunks: [{ status: "failed", named: S3_DELETION_EFFECT_CHUNK_SIZE }, GONE],
-  });
+  expect(await recordOf(requestId)).toEqual(owed(keys, GONE));
 
   await hold.release();
   await waitOver(requestId);
@@ -208,17 +234,15 @@ test("a file the storage does not delete stays owed, and goes after the waiting 
   });
 
   expect(await rejectionOf(cleanUp(requestId))).toMatchObject({
-    message: "Failed to delete S3 objects",
+    message: REFUSED,
   });
   expect(storedOf(keys)).toEqual([refused, ...keys.slice(-1)]);
-  expect(await recordOf(requestId)).toEqual({
-    status: "failed",
-    named: keys.length,
-    chunks: [
-      { status: "failed", named: S3_DELETION_EFFECT_CHUNK_SIZE },
-      { status: "pending", named: 1 },
-    ],
-  });
+  expect(await recordOf(requestId)).toEqual(owed(keys, NOT_TRIED));
+
+  // Before its time only what was never tried goes.
+  await cleanUp(requestId);
+  expect(storedOf(keys)).toEqual([refused]);
+  expect(await recordOf(requestId)).toEqual(owed(keys, GONE));
 
   await waitOver(requestId);
   await cleanUp(requestId);

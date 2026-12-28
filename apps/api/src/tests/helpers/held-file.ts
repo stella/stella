@@ -1,10 +1,7 @@
+import { panic } from "better-result";
 import { eq } from "drizzle-orm";
 
-import {
-  bufferObjectCleanupIntents,
-  entities,
-  legalHolds,
-} from "@/api/db/schema";
+import { entities, entityVersions, fields, legalHolds } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -16,13 +13,17 @@ type HoldFileOptions = {
   objectKey: string;
 };
 
-/** Holds a document of matter A1, which still names the stored file. */
+/** Holds a document of matter A1 whose version is the stored file. */
 export const holdFile = async ({
   database,
   ids,
   objectKey,
 }: HoldFileOptions) => {
+  const fileId =
+    objectKey.split("/").at(-1)?.split(".").at(0) ??
+    panic("The key names no file");
   const entityId = createSafeId<"entity">();
+  const entityVersionId = createSafeId<"entityVersion">();
   const holdId = createSafeId<"legalHold">();
   await database.insert(entities).values({
     id: entityId,
@@ -30,12 +31,25 @@ export const holdFile = async ({
     kind: "document",
     name: "Held",
   });
-  await database.insert(bufferObjectCleanupIntents).values({
-    id: createSafeId<"pendingUpload">(),
-    organizationId: ids.orgA,
+  await database
+    .insert(entityVersions)
+    .values({ id: entityVersionId, workspaceId: ids.wsA1, entityId });
+  await database.insert(fields).values({
+    id: createSafeId<"field">(),
     workspaceId: ids.wsA1,
-    objectKey,
-    status: "orphaned",
+    entityVersionId,
+    propertyId: ids.filePropertyA1,
+    content: {
+      version: 1,
+      type: "file",
+      id: fileId,
+      fileName: "Held.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 7,
+      encrypted: false,
+      sha256Hex: "a".repeat(64),
+      pdfFileId: null,
+    },
   });
   await database.insert(legalHolds).values({
     id: holdId,
