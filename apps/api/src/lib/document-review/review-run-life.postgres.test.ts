@@ -737,7 +737,7 @@ if (!databaseUrl || !runPostgresTests) {
     /** Checks that every history of a shape can be lived, at one desk. */
     const checkLives = async (
       history: fc.Arbitrary<Step[]>,
-      check: (lives: fc.IAsyncProperty<[Step[]]>) => Promise<void>,
+      check: (lives: fc.Property<[Step[]]>) => Promise<void>,
     ) =>
       await withGatedTestClients(
         databaseUrl,
