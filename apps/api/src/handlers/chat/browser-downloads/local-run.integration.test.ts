@@ -288,8 +288,10 @@ describe("a run filing a download its chat's tab made", () => {
   test("is taken from a run that is stopping, and not from one that ended", async () => {
     const runId = await insertRun(ids.chatThreadWorkspaceA1);
     const token = tokenFor(runId, [ids.wsA1]);
+    // Its own file: the matter keeps one document per content.
+    const bytes = await largeScannedPdf({ minBytes: 2048, text: "Standing 9" });
     const answers = await runStandingAnswers({
-      ask: async () => await post(runId, token),
+      ask: async () => await post(runId, token, { bytes }),
       owner: { organizationId: ids.orgA, userId: ids.userA1 },
       runId,
       testDb,
