@@ -31,7 +31,7 @@ let otherSellerId: SafeId<"sellerProfile">;
 /** Its VAT currency is not the invoices' euro. */
 let czechSellerId: SafeId<"sellerProfile">;
 const journeys = openInvoiceJourneys();
-const { contextFor, invoice, issue } = journeys;
+const { contextFor, invoice, issue, tryInvoice } = journeys;
 
 describe("a credit note has the seller of its original", () => {
   const { act, correct, sentInvoice } = openCorrectionJourneys(journeys);
@@ -104,6 +104,30 @@ describe("a credit note has the seller of its original", () => {
       code: "credit_note_seller_differs",
       hint: expect.stringContaining(sellerId),
     },
+  });
+
+  test("a new credit note takes its original's seller, and another one is refused", async () => {
+    const { original } = await sentInvoice();
+    const sellerId = await sellerFor(original);
+    const credit = {
+      documentType: "credit_note",
+      originalInvoiceId: original,
+      currency: "EUR",
+    };
+    expect(
+      await tryInvoice({ ...credit, sellerProfileId: otherSellerId }),
+    ).toMatchObject(refusedFor(sellerId));
+    expect(await sellerOf(await invoice(credit))).toBe(sellerId);
+    expect(
+      await sellerOf(await invoice({ ...credit, sellerProfileId: sellerId })),
+    ).toBe(sellerId);
+
+    await storeSeller(original, null);
+    expect(
+      await sellerOf(
+        await invoice({ ...credit, sellerProfileId: otherSellerId }),
+      ),
+    ).toBeNull();
   });
 
   test("another seller, or none, is refused and the draft keeps its own", async () => {

@@ -46,8 +46,22 @@ export const creditNoteSellerRefusal = (
     status: 409,
     code: "credit_note_seller_differs",
     message: "A credit note has the seller of the invoice it credits",
-    hint: `Set sellerProfileId to ${sellerId} with invoices.update; it is accepted even if that profile was archived.`,
+    hint: `Set sellerProfileId to ${sellerId}, on a stored draft with invoices.update; it is accepted even if that profile was archived.`,
   });
+
+/** A new credit note takes its original's seller; naming another is refused. */
+export const requestedSellerRefusal = (
+  original:
+    { sellerProfileId: SafeId<"sellerProfile"> | null } | null | undefined,
+  requestedSellerId: SafeId<"sellerProfile"> | undefined,
+): HandlerError | null => {
+  const sellerId = original?.sellerProfileId ?? null;
+  return sellerId === null ||
+    requestedSellerId === undefined ||
+    requestedSellerId === sellerId
+    ? null
+    : creditNoteSellerRefusal(sellerId);
+};
 
 /** One issued before keeps its seller, so only a first issue is refused. */
 export const firstIssueSellerRefusal = async (
