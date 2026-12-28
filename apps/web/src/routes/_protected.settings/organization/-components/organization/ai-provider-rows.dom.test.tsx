@@ -149,9 +149,12 @@ describe("BYOK provider rows", () => {
       "disabled",
       true,
     );
-    expect(
-      screen.getByRole("button", { name: labels.addProvider }),
-    ).toHaveProperty("disabled", true);
+    const add = screen.getByRole("button", { name: labels.addProvider });
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(add);
+    fireEvent.keyDown(add, { key: "Enter", code: "Enter" });
+    fireEvent.keyDown(add, { key: " ", code: "Space" });
+    expect(add.getAttribute("aria-expanded")).toBe("false");
     const remove = screen.getByRole("button", { name: labels.removeProvider });
     expect(remove.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(remove);
