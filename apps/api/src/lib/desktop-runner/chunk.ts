@@ -13,12 +13,45 @@ import {
   chatLocalRunQuestionReplySchema,
   chatLocalRunQuestionsSchema as questionsSchema,
 } from "@stll/api-contract/chat-run-target";
-import type { DesktopRunnerChunk } from "@stll/api-contract/desktop-runner";
+import {
+  DESKTOP_RUNNER_DESKTOP_MESSAGE,
+  type DesktopRunnerChunk,
+  type DesktopRunnerDesktopMessage,
+} from "@stll/api-contract/desktop-runner";
 
 import { isRecord } from "@/api/lib/type-guards";
 
 const requestIdSchema = v.pipe(v.string(), v.uuid());
 const sessionIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(256));
+
+/** The ids of the requests a run message asks, as the desktop sent them. */
+const namedRequestIds = (message: DesktopRunnerDesktopMessage): unknown[] => {
+  if (message.type === DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest) {
+    return [message.requestId];
+  }
+  if (
+    message.type !== DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent ||
+    !isRecord(message.chunk["outcome"]) ||
+    !Array.isArray(message.chunk["outcome"]["interrupts"])
+  ) {
+    return [];
+  }
+  const interrupts: unknown[] = message.chunk["outcome"]["interrupts"];
+  return interrupts.map((interrupt) =>
+    isRecord(interrupt) ? interrupt["id"] : undefined,
+  );
+};
+
+/**
+ * Whether every request a run message asks is in the one spelling of a UUID,
+ * lower case, as a desktop mints it and an answer names it.
+ */
+export const spellsRequestsPlainly = (
+  message: DesktopRunnerDesktopMessage,
+): boolean =>
+  namedRequestIds(message).every(
+    (id) => !v.is(requestIdSchema, id) || id === id.toLowerCase(),
+  );
 
 /**
  * The harness session a chunk reports its run opened: the

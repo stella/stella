@@ -1,10 +1,12 @@
 import { EventType } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import type { DesktopRunnerRequestEvent } from "@stll/api-contract/chat-local-run-request";
 import { DESKTOP_RUNNER_DESKTOP_MESSAGE } from "@stll/api-contract/desktop-runner";
 
+import answerChatTurnRequest from "@/api/handlers/chat/turns/answer-request";
 import { toSafeId } from "@/api/lib/branded-types";
 import type {
   QueueCommandOutcome,
@@ -143,6 +145,23 @@ const answer = async (
 };
 
 describe("answering what a run on the member's computer asked", () => {
+  test("an answer names its request as the run asked it, however the caller spells it", () => {
+    const named = {
+      threadId: Bun.randomUUIDv7(),
+      turnId: Bun.randomUUIDv7(),
+      requestId: REQUEST_ID,
+    };
+    expect(
+      v.parse(answerChatTurnRequest.config.params, {
+        ...named,
+        requestId: REQUEST_ID.toUpperCase(),
+      }).requestId,
+    ).toBe(REQUEST_ID);
+    expect(v.parse(answerChatTurnRequest.config.params, named).requestId).toBe(
+      REQUEST_ID,
+    );
+  });
+
   test("a pending approval's answer goes to the run, and the same answer again replays its receipt", async () => {
     const first = control();
     expect(await answer(first)).toEqual({ type: "answered" });

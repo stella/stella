@@ -1316,6 +1316,49 @@ describe("run messages", () => {
     }
   });
 
+  test("a request named by a UUID that is not in lower case is refused unstored", async () => {
+    const requestId = Bun.randomUUIDv7();
+    const respelled = requestId.toUpperCase();
+    const asking = (...requestIds: string[]) => ({
+      type: "run.event",
+      chunk: {
+        type: "RUN_FINISHED",
+        runId: "desktop-run",
+        threadId: "desktop-thread",
+        outcome: {
+          type: "interrupt",
+          interrupts: requestIds.map((id) => ({
+            id,
+            reason: "approval",
+            toolCallId: "item_a",
+            metadata: { kind: "approval" },
+          })),
+        },
+      },
+    });
+    const desktopId = Bun.randomUUIDv7();
+    for (const message of [
+      asking(respelled),
+      asking(requestId, respelled),
+      {
+        type: "run.approval_request",
+        requestId: respelled,
+        kind: "command",
+        summary: "Run the test suite",
+      },
+    ]) {
+      // One installation throughout: the account holds few runners.
+      const desktop = await openDesktop(first, desktopId);
+      await desktop.hello();
+      const runId = await assignRun(desktopId);
+      await desktop.receive("run.start", ofRun(runId));
+      desktop.send({ type: "run.accepted", runId });
+      desktop.send({ ...message, runId, seq: 1 });
+      expect(await desktop.closed).toEqual({ code: 1008, reason: "invalid" });
+      expect(await storedSeqs(runId)).toEqual([]);
+    }
+  });
+
   test("a frame over the limit closes the socket with 1009", async () => {
     const desktop = await openDesktop(first, Bun.randomUUIDv7());
     await desktop.hello();
