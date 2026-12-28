@@ -425,11 +425,144 @@ const Note = ({ store }: { store: (text: string) => Promise<boolean> }) => {
   return (
     <input
       aria-label="note"
+      onBlur={() => save.flush()}
       dir="ltr"
       onChange={({ target }) => save(target.value)}
     />
   );
 };
+
+const failedNote = async (store: (value: string) => Promise<boolean>) => {
+  const sent: string[] = [];
+  await renderPage(
+    <Note
+      store={async (text) => {
+        sent.push(text);
+        return sent.length === 1 ? false : await store(text);
+      }}
+    />,
+  );
+  const field = screen.getByRole("textbox", { name: "note" });
+  fireEvent.change(field, { target: { value: "initial" } });
+  await act(async () => {
+    fireEvent.blur(field);
+  });
+  expect(sent).toEqual(["initial"]);
+  expect(isTypedTextHeld()).toBe(true);
+  return { field, sent };
+};
+
+const changes = [{ kind: "organization" }, { kind: "sign-out" }] as const;
+test.each(changes)(
+  "a refused retry asks before $kind and keeps the text when staying",
+  async ({ kind }) => {
+    let stored = "";
+    const { field, sent } = await failedNote(async (text) => {
+      if (text === "initial") {
+        return false;
+      }
+      stored = text;
+      return true;
+    });
+    const change = changeSession();
+    const outcome = settleBeforeSessionChange(change, kind);
+    await screen.findByText(messages.session.unfinishedWork);
+    await press(STAY);
+    expect(await outcome).toEqual({ type: "stayed" });
+    expect(change).not.toHaveBeenCalled();
+    expect(isTypedTextHeld()).toBe(true);
+    expect(screen.getByDisplayValue("initial")).toBe(field);
+    expect(sent).toEqual(["initial", "initial"]);
+    fireEvent.change(field, { target: { value: "revised" } });
+    expect(await settleBeforeSessionChange(change, kind)).toEqual({
+      type: "ran",
+      result: "changed",
+    });
+    expect(sent).toEqual(["initial", "initial", "revised"]);
+    expect(stored).toBe("revised");
+    expect(isTypedTextHeld()).toBe(false);
+  },
+);
+
+test.each(changes)(
+  "an earlier failed timed save retries before $kind",
+  async ({ kind }) => {
+    const retry = Promise.withResolvers<boolean>();
+    let stored = "";
+    const { sent } = await failedNote(async (text) => {
+      await retry.promise;
+      stored = text;
+      return true;
+    });
+    const change = changeSession();
+    const outcome = settleBeforeSessionChange(change, kind);
+    await waitFor(() =>
+      expect(sent.length === 2 || change.mock.calls.length > 0).toBe(true),
+    );
+    expect(change).not.toHaveBeenCalled();
+    expect(sent).toEqual(["initial", "initial"]);
+    retry.resolve(true);
+    expect(await outcome).toEqual({ type: "ran", result: "changed" });
+    expect(stored).toBe("initial");
+    expect(isTypedTextHeld()).toBe(false);
+  },
+);
+
+test("typing during retry waits for the newest text before changing organization", async () => {
+  const retry = Promise.withResolvers<boolean>();
+  const latest = Promise.withResolvers<boolean>();
+  let stored = "";
+  const { field, sent } = await failedNote(async (text) => {
+    await (text === "initial" ? retry : latest).promise;
+    stored = text;
+    return true;
+  });
+  const change = changeSession();
+  const outcome = settleBeforeSessionChange(change);
+  await waitFor(() =>
+    expect(sent.length === 2 || change.mock.calls.length > 0).toBe(true),
+  );
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "new" } });
+  retry.resolve(true);
+  await waitFor(() => expect(sent).toEqual(["initial", "initial", "new"]));
+  expect(isTypedTextHeld()).toBe(true);
+  expect(change).not.toHaveBeenCalled();
+  latest.resolve(true);
+  expect(await outcome).toEqual({ type: "ran", result: "changed" });
+  expect(stored).toBe("new");
+  expect(isTypedTextHeld()).toBe(false);
+});
+
+test("an older reply cannot clear the latest refused text", async () => {
+  const first = Promise.withResolvers<boolean>();
+  const sent: string[] = [];
+  await renderPage(
+    <Note
+      store={async (text) => {
+        sent.push(text);
+        return text === "first" ? await first.promise : sent.length > 2;
+      }}
+    />,
+  );
+  const field = screen.getByRole("textbox", { name: "note" });
+  for (const value of ["first", "second"]) {
+    fireEvent.change(field, { target: { value } });
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+  }
+  await act(async () => {
+    first.resolve(true);
+  });
+  expect(isTypedTextHeld()).toBe(true);
+  expect(await settleBeforeSessionChange(changeSession())).toEqual({
+    type: "ran",
+    result: "changed",
+  });
+  expect(sent).toEqual(["first", "second", "second"]);
+  expect(isTypedTextHeld()).toBe(false);
+});
 
 test("text typed a moment ago is stored before the session changes", async () => {
   const log: string[] = [];
