@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 
+import { Button } from "@stll/ui/button";
 import { Frame } from "@stll/ui/frame";
 import { Heading } from "@stll/ui/heading";
+import { List, ListItem, ListItemTitle } from "@stll/ui/list";
 import {
   SortableHead,
   Table,
@@ -12,6 +14,9 @@ import {
   TableRow,
 } from "@stll/ui/table";
 import { SortableHeadFace } from "@stll/ui/table-shell";
+import { TruncatedText } from "@stll/ui/truncated-text";
+
+import { CollectionToolbarShell } from "@/components/collection-toolbar.pending";
 
 import type { sortableHeadBenches } from "../-visual-metadata";
 
@@ -92,6 +97,47 @@ const BENCH = {
   ),
 } as const satisfies Record<keyof typeof sortableHeadBenches, ReactNode>;
 
+// A zero-height inline box ends on the baseline without changing the line's height.
+const ink = (
+  <>
+    g y p j Ž Ů تجديد عقد الإيجار مِصْر
+    <span aria-hidden="true" className="inline-block size-0" data-baseline="" />
+  </>
+);
+const TextLines = () => (
+  <section
+    className="w-[40rem] text-sm"
+    data-playground-section="truncated-text"
+  >
+    <Table>
+      <TableBody>
+        <TableRow>
+          <TableCell>
+            <TruncatedText>{ink}</TruncatedText>
+          </TableCell>
+          <TableCell truncate>{ink}</TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+    <TruncatedText className="w-16" data-narrow="">
+      Distribution agreement
+    </TruncatedText>
+    <List>
+      <ListItem>
+        <ListItemTitle>{ink}</ListItemTitle>
+      </ListItem>
+    </List>
+    <CollectionToolbarShell
+      slot="text-line-toolbar"
+      create={
+        <Button variant="ghost">
+          <TruncatedText>{ink}</TruncatedText>
+        </Button>
+      }
+    />
+  </section>
+);
+
 export const SortableHeadPlayground = () => (
   <div className="flex flex-col gap-6 p-4">
     {Object.entries(BENCH).map(([state, table]) => (
@@ -106,5 +152,6 @@ export const SortableHeadPlayground = () => (
         <Frame>{table}</Frame>
       </section>
     ))}
+    <TextLines />
   </div>
 );
