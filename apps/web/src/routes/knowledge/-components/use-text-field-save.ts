@@ -7,6 +7,7 @@ import { createStore, useStore } from "zustand";
 
 import { getCollator } from "@stll/collation";
 import { withTimeout } from "@stll/concurrency/with-timeout";
+import { memberHasPermissions, type PermissionInput } from "@stll/permissions";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { SAVE_ANSWER_WAIT_MS } from "@/hooks/open-work";
@@ -14,6 +15,7 @@ import { useTimedSave } from "@/hooks/use-timed-save";
 import { holdUnsavedWork } from "@/hooks/use-unsaved-work";
 import { duringPageWork } from "@/lib/account/page-work";
 import { clientKeyedState } from "@/lib/account/query-client-state";
+import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
@@ -29,6 +31,7 @@ type FieldRead = Pick<
 export type FieldRefresh = () => Promise<FieldRead | undefined>;
 
 type UseTextFieldSaveOptions = FieldSaveTarget & {
+  permissions: PermissionInput;
   value: string | null;
   updatedAt: string;
   persist: (
@@ -140,11 +143,11 @@ const useFieldState = (options: UseTextFieldSaveOptions) => {
     });
   }, [store, updatedAt, value, pending, answer, field]);
 
-  return { store, record, pending };
+  return { client, store, record, pending };
 };
 
 export const useTextFieldSave = (options: UseTextFieldSaveOptions) => {
-  const { store, record, pending } = useFieldState(options);
+  const { client, store, record, pending } = useFieldState(options);
   const { field, value, updatedAt, persist, refresh, failureTitle } = options;
   const { draft, accepted } = useStore(store);
   const t = useTranslations();
@@ -174,6 +177,27 @@ export const useTextFieldSave = (options: UseTextFieldSaveOptions) => {
         : { text, base: normalized(base.text), revision: base.revision },
     });
   };
+  // A blur may outlive its view. Only a known current role can cancel it here.
+  const editable = () => {
+    const role = client.getQueryState(roleOptions.queryKey);
+    return (
+      role?.status !== "success" ||
+      !role.data ||
+      memberHasPermissions({
+        role: role.data,
+        billingAccess: false,
+        permissions: options.permissions,
+      })
+    );
+  };
+  const siblingAfter = (revision: string) => {
+    const last = record.getState();
+    return last &&
+      last.field !== field &&
+      compareRevision(last.revision, revision) > 0
+      ? last
+      : null;
+  };
   const submit = useLatestCallback(async (choice?: TextVersion) => {
     const current = store.getState();
     const writing = current.draft;
@@ -190,14 +214,9 @@ export const useTextFieldSave = (options: UseTextFieldSaveOptions) => {
     const next = normalized(writing.text);
     // An ordinary queued edit follows this editor's preceding write. An
     // explicit choice always names exactly the version the person saw.
-    const last = record.getState();
+    const last = siblingAfter(writing.revision);
     let expected = choice?.revision;
-    if (
-      !choice &&
-      last &&
-      last.field !== field &&
-      compareRevision(last.revision, writing.revision) > 0
-    ) {
+    if (!choice && last) {
       const deadline = {
         label: "Refreshing field revision",
         timeoutMs: SAVE_ANSWER_WAIT_MS,
@@ -221,6 +240,9 @@ export const useTextFieldSave = (options: UseTextFieldSaveOptions) => {
         return false;
       }
       expected = last.revision;
+    }
+    if (!editable()) {
+      return false;
     }
     const saved = await Result.tryPromise(
       async () => await persist(next, expected),
@@ -305,7 +327,8 @@ export const useTextFieldSave = (options: UseTextFieldSaveOptions) => {
             },
           }
         : null,
-    stillUnsaved: () => store.getState().draft !== null,
+    editable,
+    stillUnsaved: () => editable() && store.getState().draft !== null,
   };
 };
 
@@ -316,6 +339,11 @@ export const useTimedTextFieldSave = (options: UseTextFieldSaveOptions) => {
     stillUnsaved: draft.stillUnsaved,
     waitMs: 1200,
   });
+  useExternalSyncEffect(() => {
+    if (!draft.editable()) {
+      timed.cancel();
+    }
+  }, [draft, timed]);
   return {
     text: draft.text,
     choice: draft.choice,

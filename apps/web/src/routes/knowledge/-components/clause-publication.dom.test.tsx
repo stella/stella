@@ -299,7 +299,10 @@ const mountDetail = (locale: "en" | "ar" = "en") => {
   const rerenderBody = async (
     body: ClauseParagraph[],
     updatedAt = DETAIL.updatedAt,
-  ) => act(() => view.rerender(content({ ...DETAIL, body, updatedAt })));
+  ) =>
+    act(async () => {
+      view.rerender(content({ ...DETAIL, body, updatedAt }));
+    });
   const setRemote = (body: ClauseParagraph[], updatedAt = DETAIL.updatedAt) => {
     head = { ...head, body, updatedAt };
   };

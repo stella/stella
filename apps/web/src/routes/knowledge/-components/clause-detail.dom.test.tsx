@@ -53,7 +53,9 @@ afterEach(() => {
   mock.restore();
   globalThis.fetch = originalFetch;
 });
-afterAll(async () => await unregisterDomEnvironment());
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
 
 const CATEGORIES = [
   { id: "55555555-5555-4555-8555-555555555555", name: "Lease" },
@@ -247,7 +249,7 @@ const mountClause = async (
     client,
     revisions,
     reopen: async () => {
-      await client.invalidateQueries();
+      await act(async () => await client.invalidateQueries());
       visit += 1;
       rerender(view(visit));
       await screen.findByText(stored.title);
@@ -375,6 +377,86 @@ test.each(restoredFields)(
     expect(clause.revisions).toEqual([shown]);
   },
 );
+
+test.each(restoredFields)(
+  "a held $field returns with edit permission and disappears when reading ends",
+  async ({ field, label }) => {
+    const clause = await mountClause(true);
+    openField(field);
+    fireEvent.change(screen.getByLabelText(label), {
+      target: { value: "Private words" },
+    });
+    act(() => {
+      clause.client.setQueryData(roleOptions.queryKey, "intern");
+    });
+    await waitFor(() =>
+      expect(screen.queryByLabelText(label) === null).toBe(true),
+    );
+    expect(screen.getByText(clause.stored[field])).toBeTruthy();
+    expect(isTypedTextHeld()).toBe(true);
+    act(() => {
+      clause.client.setQueryData(roleOptions.queryKey, "owner");
+    });
+    expect(await screen.findByLabelText(label)).toHaveProperty(
+      "value",
+      "Private words",
+    );
+    clause.replaceField(field, "Their update");
+    await act(async () => await clause.client.invalidateQueries());
+    expect(await screen.findByText("Their update")).toBeTruthy();
+    expect(screen.getByLabelText(label)).toHaveProperty(
+      "value",
+      "Private words",
+    );
+    clause.missClause(
+      (method, path) => method === "GET" && path.endsWith(CLAUSE),
+    );
+    await act(async () => await clause.client.invalidateQueries());
+    await screen.findByText(messages.clauses.notFound);
+    expect(screen.queryByDisplayValue("Private words")).toBeNull();
+    expect(screen.queryByText("Private words")).toBeNull();
+  },
+);
+
+test("a held note is not posted after edit permission ends", async () => {
+  const clause = await mountClause(true);
+  openField("usageNotes");
+  const note = screen.getByLabelText(messages.clauses.usageNotes);
+  fireEvent.change(note, { target: { value: "Private note" } });
+  expect(isTypedTextHeld()).toBe(true);
+  clause.refuse((method) => method === "POST");
+  act(() => {
+    clause.client.setQueryData(roleOptions.queryKey, "intern");
+  });
+  await waitFor(() =>
+    expect(screen.queryByLabelText(messages.clauses.usageNotes) === null).toBe(
+      true,
+    ),
+  );
+  expect(clause.stored.usageNotes).toBe("Initial note");
+  expect(isTypedTextHeld()).toBe(true);
+  const ask = mock(async (): Promise<"stay" | "leave"> => "stay");
+  const close = registerOpenWorkQuestion({
+    ask,
+    showWait: () => () => undefined,
+  });
+  try {
+    expect(await settleBeforeSessionChange(async () => "left")).toEqual({
+      type: "stayed",
+    });
+    expect(ask).toHaveBeenCalledTimes(1);
+    ask.mockResolvedValue("leave");
+    expect(
+      await settleBeforeSessionChange(async () => "left", "sign-out"),
+    ).toEqual({ type: "ran", result: "left" });
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(clause.requests.filter((path) => path.startsWith("POST"))).toEqual(
+      [],
+    );
+  } finally {
+    close();
+  }
+});
 
 test("taking a newer note supersedes an older successful acknowledgement", async () => {
   const clause = await mountClause(true);
@@ -616,6 +698,7 @@ const choose = async (name: string | RegExp) => {
     fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
     fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" });
     fireEvent.click(option, { button: 0, detail: 1 });
+    await drainReactScheduler();
   });
 };
 
@@ -640,7 +723,10 @@ test("the last of two quick category picks is the one stored", async () => {
   const release = clause.holdFirstWrite();
   await pickCategory("Lease");
   await pickCategory("Employment");
-  release();
+  await act(async () => {
+    release();
+    await drainReactScheduler();
+  });
   await waitFor(() =>
     expect(
       clause.requests.filter((call) => call.startsWith("POST")),
@@ -674,7 +760,10 @@ test("the last of two quick language picks is the one stored", async () => {
   const release = clause.holdFirstWrite();
   await pickLanguage("German");
   await pickLanguage("French");
-  release();
+  await act(async () => {
+    release();
+    await drainReactScheduler();
+  });
   await waitFor(() =>
     expect(
       clause.requests.filter((call) => call.startsWith("POST")),
@@ -733,7 +822,7 @@ test("a variant moves past one that shares its position", async () => {
     ...variant,
     sortOrder: 0,
   }));
-  await clause.client.invalidateQueries();
+  await act(async () => await clause.client.invalidateQueries());
   await clause.settled();
   clause.requests.length = 0;
   fireEvent.click(screen.getByRole("tab", { name: messages.clauses.variants }));
@@ -761,8 +850,8 @@ test("a saved variant announces its refreshed rank only, even after a read durin
         `POST /v1/clauses/${CLAUSE}/variants/${FIRST}`,
       ),
     );
-    await clause.client.invalidateQueries();
-    await drainReactScheduler();
+    await act(async () => await clause.client.invalidateQueries());
+    await act(drainReactScheduler);
   } catch (error) {
     finishWrite();
     throw error;
@@ -774,7 +863,7 @@ test("a saved variant announces its refreshed rank only, even after a read durin
       expect(clause.stored.variants[0]?.label).toBe("Long");
       expect(clause.client.isMutating()).toBe(0);
     });
-    await drainReactScheduler();
+    await act(drainReactScheduler);
     expect(live()).toEqual(["", ""]);
     const handle = screen.getByRole("button", {
       name: `Short, ${messages.common.moveUp} / ${messages.common.moveDown}`,
@@ -795,10 +884,10 @@ test("a saved variant announces its refreshed rank only, even after a read durin
       sortOrder: 2,
     },
   ];
-  await clause.client.invalidateQueries();
+  await act(async () => await clause.client.invalidateQueries());
   await waitFor(() => expect(live()).toEqual(["", ""]));
   clause.stored.variants = order;
-  await clause.client.invalidateQueries();
+  await act(async () => await clause.client.invalidateQueries());
   await waitFor(() => expect(variantLabels()).toEqual(["Long", "Short"]));
   expect(live()).toEqual(["", ""]);
 });
@@ -945,7 +1034,7 @@ test("a description saved on blur shows a colleague's later change", async () =>
   await clause.settled();
   expect(clause.stored.description).toBe("Edited here");
   clause.stored.description = "Edited elsewhere";
-  await clause.client.invalidateQueries();
+  await act(async () => await clause.client.invalidateQueries());
   await screen.findByDisplayValue("Edited elsewhere");
   fireEvent.blur(field);
   await clause.settled();

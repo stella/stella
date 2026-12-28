@@ -1274,6 +1274,7 @@ const ClauseInlineTextField = ({
   const updateClause = useUpdateClause(clauseId, version);
   const draft = useTextFieldSave({
     ...revision,
+    permissions: { clause: ["update"] },
     value,
     field,
     scopeId: clauseFieldsScopeId(clauseId),
@@ -1335,6 +1336,7 @@ const ClauseUsageNotesField = ({
   const updateClause = useUpdateClause(clauseId, version);
   const draft = useTimedTextFieldSave({
     ...revision,
+    permissions: { clause: ["update"] },
     value,
     field: "usageNotes",
     scopeId: clauseFieldsScopeId(clauseId),

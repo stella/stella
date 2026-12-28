@@ -11,6 +11,7 @@ import {
   templateFieldsScopeId,
   useUpdateTemplate,
 } from "@/features/knowledge/member/use-update-template";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { INLINE_FIELD_SAVE } from "@/routes/knowledge/-components/use-last-field-save";
 
@@ -36,9 +37,11 @@ export const GuidanceFields = ({
   whenNotToUse: string | null;
 }) => {
   const t = useTranslations();
+  const canEdit = usePermissions({ template: ["update"] });
   const updateTemplate = useUpdateTemplate();
   const scopeId = templateFieldsScopeId(templateId);
   const whenNote = useTextFieldSave({
+    permissions: { template: ["update"] },
     updatedAt,
     refresh,
     value: whenToUse,
@@ -55,6 +58,7 @@ export const GuidanceFields = ({
     failureTitle: t("templates.saveFailed"),
   });
   const whenNotNote = useTextFieldSave({
+    permissions: { template: ["update"] },
     updatedAt,
     refresh,
     value: whenNotToUse,
@@ -74,26 +78,28 @@ export const GuidanceFields = ({
   return (
     <div className="flex flex-col gap-4 p-4">
       <FieldSaveConflict
-        choice={whenNote.choice}
+        choice={canEdit ? whenNote.choice : null}
         title={t("folio.versionConflictTitle")}
       />
       <GuidanceNote
+        canEdit={canEdit}
         label={t("common.whenToUse")}
         onBlur={() => whenNote.save(whenNote.text)}
         onChange={whenNote.change}
         placeholder={t("templates.whenToUsePlaceholder")}
-        value={whenNote.text}
+        value={canEdit ? whenNote.text : (whenToUse ?? "")}
       />
       <FieldSaveConflict
-        choice={whenNotNote.choice}
+        choice={canEdit ? whenNotNote.choice : null}
         title={t("folio.versionConflictTitle")}
       />
       <GuidanceNote
+        canEdit={canEdit}
         label={t("templates.whenNotToUse")}
         onBlur={() => whenNotNote.save(whenNotNote.text)}
         onChange={whenNotNote.change}
         placeholder={t("templates.whenNotToUsePlaceholder")}
-        value={whenNotNote.text}
+        value={canEdit ? whenNotNote.text : (whenNotToUse ?? "")}
       />
     </div>
   );
@@ -105,12 +111,14 @@ const GUIDANCE_RECOMMENDED_LENGTH = 500;
 /** One guidance note: label, a height-capped textarea that scrolls internally
  *  once it fills, and a live character count that warns past the soft limit. */
 const GuidanceNote = ({
+  canEdit,
   label,
   value,
   onChange,
   onBlur,
   placeholder,
 }: {
+  canEdit: boolean;
   label: string;
   value: string;
   onChange: (next: string) => void;
@@ -127,6 +135,7 @@ const GuidanceNote = ({
       </Label>
       <Textarea
         id={id}
+        readOnly={!canEdit}
         maxLength={TEMPLATE_GUIDANCE_MAX_LENGTH}
         onBlur={onBlur}
         onChange={(e) => onChange(e.target.value)}

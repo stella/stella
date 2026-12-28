@@ -1,10 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { Result } from "better-result";
-import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import messages from "@/i18n/langs/en.json";
 
@@ -18,6 +20,7 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { INLINE_FIELD_SAVE } = await import("./use-last-field-save");
 const { useTextFieldSave, useTimedTextFieldSave } =
   await import("./use-text-field-save");
+const { roleOptions } = await import("@/lib/auth-queries");
 const { isTypedTextHeld } = await import("@/hooks/typed-text");
 const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
 const { pageWorkSettled } = await import("@/lib/account/page-work");
@@ -95,6 +98,7 @@ const checkFieldHistory = async (actions: string[]) => {
     renderHook(
       (source: typeof server) =>
         useTimedTextFieldSave({
+          permissions: { clause: ["update"] },
           ...FIELD,
           ...source,
           failureTitle: "Save",
@@ -231,6 +235,7 @@ const mountField = (
     renderHook(
       (source: ReturnType<typeof snapshot>) =>
         useField({
+          permissions: { clause: ["update"] },
           ...FIELD,
           ...source,
           refresh: async () => undefined,
@@ -263,6 +268,10 @@ const mountField = (
       act(() => view.result.current.save(text));
     },
     blur: () => act(() => view.result.current.save(view.result.current.text)),
+    editPermission: (canEdit: boolean) => {
+      client.setQueryData(roleOptions.queryKey, canEdit ? "owner" : "intern");
+      view.rerender(snapshot(stored ?? ""));
+    },
     rerender: (value: string) => {
       if (value !== stored) {
         stored = value;
@@ -404,6 +413,140 @@ test("a field typed back to its stored text follows a colleague's later change",
   expect(field.writes).toEqual([]);
 });
 
+test.each([
+  { closed: true, role: "owner" },
+  { closed: false, role: "intern" },
+  { closed: true, role: "intern" },
+  { closed: true, role: "missing" },
+  { closed: true, role: "failed" },
+] as const)(
+  "a usage note checks the role when its sibling read finishes after %o",
+  async ({ closed, role }) => {
+    const client = new QueryClient();
+    visitors.add(client);
+    client.setQueryData(roleOptions.queryKey, "owner");
+    const started = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const writes: string[] = [];
+    const open = (field: string) =>
+      renderHook(
+        () =>
+          useTextFieldSave({
+            scopeId: FIELD.scopeId,
+            field,
+            value: null,
+            updatedAt: "1",
+            permissions: { clause: ["update"] },
+            failureTitle: "Save",
+            refresh: async () => {
+              started.resolve(undefined);
+              await release.promise;
+              return {
+                status: "success",
+                data: { updatedAt: "2", usageNotes: null },
+                error: null,
+              };
+            },
+            persist: async () => {
+              writes.push(field);
+              return { updatedAt: String(1 + writes.length) };
+            },
+          }),
+        {
+          wrapper: ({ children }) => (
+            <QueryClientProvider client={client}>
+              <IntlProvider locale="en" messages={messages} timeZone="UTC">
+                {children}
+              </IntlProvider>
+            </QueryClientProvider>
+          ),
+        },
+      );
+    const description = open("description");
+    const note = open("usageNotes");
+    act(() => {
+      note.result.current.change("Private words");
+      description.result.current.change("New description");
+    });
+    await act(async () => {
+      await description.result.current.submit();
+    });
+    let result = Promise.resolve(false);
+    await act(async () => {
+      result = note.result.current.submit();
+      await started.promise;
+    });
+    const revoked = role === "intern";
+    if (closed) {
+      note.unmount();
+    }
+    if (revoked) {
+      client.setQueryData(roleOptions.queryKey, "intern");
+    }
+    if (role === "missing") {
+      client.removeQueries({ queryKey: roleOptions.queryKey });
+    }
+    if (role === "failed") {
+      client.setQueryData(roleOptions.queryKey, "intern");
+      const failure = await rejectionOf(
+        client.query({
+          ...roleOptions,
+          retry: false,
+          staleTime: 0,
+          queryFn: async () => {
+            throw new TypeError("Unreadable");
+          },
+        }),
+      );
+      expect(failure).toBeInstanceOf(TypeError);
+      expect(client.getQueryState(roleOptions.queryKey)?.status).toBe("error");
+    }
+    await act(async () => {
+      release.resolve(undefined);
+      await result;
+    });
+    expect(writes).toEqual(
+      revoked ? ["description"] : ["description", "usageNotes"],
+    );
+    expect(await result).toBe(!revoked);
+    expect(isTypedTextHeld()).toBe(revoked);
+    if (!revoked) {
+      return;
+    }
+    client.setQueryData(roleOptions.queryKey, "owner");
+    const returned = closed ? open("usageNotes") : note;
+    expect(returned.result.current.text).toBe("Private words");
+    await act(async () => {
+      await returned.result.current.submit();
+    });
+    expect(writes).toEqual(["description", "usageNotes"]);
+  },
+);
+
+test("restoring permission never restarts the previous editing timer", async () => {
+  const field = mountField(useTimedTextFieldSave);
+  jest.useFakeTimers();
+  try {
+    field.type("Pending");
+    field.editPermission(false);
+    field.editPermission(true);
+    await act(async () => {
+      jest.advanceTimersByTime(1200);
+    });
+    expect(field.writes).toEqual([]);
+    expect(field.text()).toBe("Pending");
+    expect(isTypedTextHeld()).toBe(true);
+  } finally {
+    restoreRealTimers();
+  }
+  field.first.resolve(undefined);
+  await act(async () => {
+    field.blur();
+    await pageWorkSettled(AbortSignal.timeout(1000));
+  });
+  expect(field.read()).toBe("Pending");
+});
+
 test("a refusal after a stored note retries the latest text before switching", async () => {
   const field = mountField(useTimedTextFieldSave);
   field.save("B");
@@ -415,9 +558,11 @@ test("a refusal after a stored note retries the latest text before switching", a
   field.second.reject(new TypeError("Connection lost"));
   await waitFor(() => expect(field.toast).toHaveBeenCalledTimes(1));
   expect(isTypedTextHeld()).toBe(true);
-  expect(await settleBeforeSessionChange(async () => field.read())).toEqual({
-    type: "ran",
-    result: "C",
+  await act(async () => {
+    expect(await settleBeforeSessionChange(async () => field.read())).toEqual({
+      type: "ran",
+      result: "C",
+    });
   });
   expect(field.writes).toEqual(["B", "C", "C"]);
   expect(isTypedTextHeld()).toBe(false);
@@ -437,9 +582,11 @@ test.each(["blur", "sign-out"])(
     if (action === "blur") {
       field.blur();
     } else {
-      expect(
-        await settleBeforeSessionChange(async () => field.read(), "sign-out"),
-      ).toEqual({ type: "ran", result: "B" });
+      await act(async () => {
+        expect(
+          await settleBeforeSessionChange(async () => field.read(), "sign-out"),
+        ).toEqual({ type: "ran", result: "B" });
+      });
     }
     await waitFor(() => expect(field.read()).toBe("B"));
     expect(field.writes).toEqual(["B", "B"]);

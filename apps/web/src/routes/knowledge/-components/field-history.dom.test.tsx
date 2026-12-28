@@ -25,45 +25,118 @@ const { INLINE_FIELD_SAVE } = await import("./use-last-field-save");
 const { useTimedTextFieldSave } = await import("./use-text-field-save");
 afterAll(async () => await unregisterDomEnvironment());
 
+const {
+  installSessionCacheGuard,
+  showMemberPage,
+  signOutOfTab,
+  settleAuthTransition,
+} = await import("@/lib/session-cache-guard");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { MEMBER_SESSION, memberSessionFor } =
+  await import("@/lib/account/auth-session.test-fixtures");
+
+const openNote = (client: InstanceType<typeof QueryClient>) =>
+  renderHook(
+    () =>
+      useTimedTextFieldSave({
+        permissions: { clause: ["update"] },
+        field: "note",
+        scopeId: "clause-fields:history",
+        value: "Original",
+        updatedAt: "1",
+        failureTitle: "Save",
+        refresh: async () => undefined,
+        persist: async () => ({ updatedAt: "2" }),
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <IntlProvider locale="en" messages={messages} timeZone="UTC">
+            {children}
+          </IntlProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+
+test.each([
+  "sign-out",
+  "organization",
+  "expiry then different person",
+  "expiry then different organization",
+])(
+  "the same clause opens from storage after %s in this tab",
+  async (change) => {
+    const client = new QueryClient();
+    client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    const stop = installSessionCacheGuard(client, {
+      isAuthFlowPage: () => false,
+      reloadDocument: () => undefined,
+      reloadDocumentAt: () => undefined,
+    });
+    const leave = showMemberPage(client, {
+      userId: MEMBER_SESSION.user.id,
+      organizationId: MEMBER_SESSION.session.activeOrganizationId,
+    });
+    try {
+      const first = openNote(client);
+      act(() => first.result.current.change("Private draft"));
+      first.unmount();
+      expect(isTypedTextHeld()).toBe(true);
+      if (change.startsWith("expiry")) {
+        client.setQueryData(sessionOptions.queryKey, null);
+        await settleAuthTransition(client);
+        expect(isTypedTextHeld()).toBe(true);
+      }
+      if (change === "sign-out") {
+        await signOutOfTab(client);
+        expect(isTypedTextHeld()).toBe(false);
+      }
+      if (change === "sign-out" || change === "expiry then different person") {
+        client.setQueryData(
+          sessionOptions.queryKey,
+          memberSessionFor({
+            userId: "user_2",
+            locale: "en",
+            sessionId: "session_2",
+          }),
+        );
+      } else {
+        client.setQueryData(sessionOptions.queryKey, {
+          ...MEMBER_SESSION,
+          session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
+        });
+      }
+      await settleAuthTransition(client);
+      expect(isTypedTextHeld()).toBe(false);
+      const next = openNote(client);
+      expect(next.result.current.text).toBe("Original");
+      next.unmount();
+    } finally {
+      leave();
+      stop();
+      releaseClientKeyedState(client);
+    }
+  },
+);
+
 test("the end of a visitor releases only that visitor's unmounted draft", () => {
   const first = new QueryClient();
   const second = new QueryClient();
-  const open = (client: InstanceType<typeof QueryClient>) =>
-    renderHook(
-      () =>
-        useTimedTextFieldSave({
-          field: "note",
-          scopeId: "clause-fields:history",
-          value: "Original",
-          updatedAt: "1",
-          failureTitle: "Save",
-          refresh: async () => undefined,
-          persist: async () => ({ updatedAt: "2" }),
-        }),
-      {
-        wrapper: ({ children }) => (
-          <QueryClientProvider client={client}>
-            <IntlProvider locale="en" messages={messages} timeZone="UTC">
-              {children}
-            </IntlProvider>
-          </QueryClientProvider>
-        ),
-      },
-    );
   try {
     expect(isTypedTextHeld()).toBe(false);
-    const field = open(first);
+    const field = openNote(first);
     act(() => field.result.current.change("Private draft"));
     field.unmount();
     expect(isTypedTextHeld()).toBe(true);
-    const other = open(second);
+    const other = openNote(second);
     expect(other.result.current.text).toBe("Original");
     other.unmount();
     releaseClientKeyedState(second);
     expect(isTypedTextHeld()).toBe(true);
     releaseClientKeyedState(first);
     expect(isTypedTextHeld()).toBe(false);
-    const fresh = open(first);
+    const fresh = openNote(first);
     expect(fresh.result.current.text).toBe("Original");
     fresh.unmount();
   } finally {
@@ -137,6 +210,7 @@ const exercise = async (steps: string[]) => {
     renderHook(
       (source: typeof stored) =>
         useTimedTextFieldSave({
+          permissions: { clause: ["update"] },
           ...source,
           ...target,
           persist,

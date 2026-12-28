@@ -21,9 +21,14 @@ import type { ClauseBodyWrite } from "./use-clause-body-save";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/knowledge" });
 const React = await import("react");
-const { QueryClient, QueryClientProvider } =
+const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { act, cleanup, renderHook } = await import("@testing-library/react");
+// Mutation observers publish on a later turn, outside the event that wrote.
+notifyManager.setNotifyFunction((notify) => {
+  act(() => notify());
+});
+
 const { useClauseBodySave } = await import("./use-clause-body-save");
 const { registerOpenWorkQuestion } = await import("@/hooks/open-work");
 const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
@@ -40,7 +45,10 @@ const WRITE_FAILED = new Error("clause write failed");
 const CONFLICT = new APIError({ status: 409, message: "head changed" });
 beforeEach(() => jest.useFakeTimers());
 afterEach(cleanup);
-afterAll(async () => unregisterDomEnvironment());
+afterAll(async () => {
+  notifyManager.setNotifyFunction((notify) => notify());
+  await unregisterDomEnvironment();
+});
 
 type MountOptions = {
   readHead?: (() => Promise<ClauseParagraph[]>) | undefined;

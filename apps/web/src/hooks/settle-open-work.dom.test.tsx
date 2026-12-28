@@ -27,8 +27,16 @@ const { OpenWorkQuestionHost } =
   await import("@/routes/-open-work-question-host");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { SAVE_ANSWER_WAIT_MS } = await import("./open-work");
-const { leaveOpenWork, settleBeforeSessionChange } =
+const { leaveOpenWork, settleBeforeSessionChange: settle } =
   await import("./settle-open-work");
+// Starting the change mounts the question host. Its answer comes from a later click.
+const settleBeforeSessionChange = async <T,>(
+  ...args: Parameters<typeof settle<T>>
+) => {
+  const change = Promise.withResolvers<Awaited<ReturnType<typeof settle<T>>>>();
+  act(() => change.resolve(settle(...args)));
+  return await change.promise;
+};
 const { holdUnsavedWork, useUnsavedWork } = await import("./use-unsaved-work");
 const { useTimedSave } = await import("./use-timed-save");
 const { isTypedTextHeld } = await import("./typed-text");
@@ -182,10 +190,10 @@ test("a save that never answers is offered to be left", async () => {
       await Promise.resolve();
     }
     jest.advanceTimersByTime(SAVE_ANSWER_WAIT_MS);
+    restoreRealTimers();
   });
-  restoreRealTimers();
 
-  await screen.findByText(messages.session.unfinishedWork);
+  screen.getByText(messages.session.unfinishedWork);
   expect(change).not.toHaveBeenCalled();
   await press(LEAVE);
   expect(await outcome).toEqual({ type: "ran", result: "changed" });
@@ -268,7 +276,7 @@ const HostedEditor = () => {
     onSessionChange: {
       type: "save",
       save: async () => {
-        setIsDirty(false);
+        act(() => setIsDirty(false));
         return await Promise.resolve(true);
       },
     },
@@ -375,7 +383,7 @@ const SavingEditor = () => {
     onSessionChange: {
       type: "save",
       save: async () => {
-        setIsDirty(false);
+        act(() => setIsDirty(false));
         return await Promise.resolve(true);
       },
     },

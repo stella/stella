@@ -25,6 +25,7 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
+const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { templateDetailOptions, templateRecipesOptions } =
   await import("@/lib/knowledge/queries");
@@ -61,6 +62,7 @@ const mountGuidance = async () => {
   };
   const saves: v.InferOutput<typeof patchSchema>[] = [];
   const reads: string[] = [];
+  let role = "owner";
   let unavailable = false;
   let readStatus = 503;
   let answer = async (): Promise<Response | null> =>
@@ -69,6 +71,9 @@ const mountGuidance = async () => {
     async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
       const path = new URL(request.url).pathname;
+      if (path.endsWith("/get-active-member-role")) {
+        return Response.json({ role });
+      }
       if (path.startsWith("/api/auth/")) {
         return Response.json(MEMBER_SESSION);
       }
@@ -114,6 +119,7 @@ const mountGuidance = async () => {
   });
   visitors.add(client);
   client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  client.setQueryData(roleOptions.queryKey, "owner");
   const toast = spyOn(stellaToast, "add").mockReturnValue("guidance-toast");
   const Host = ({ tab }: { tab: "guidance" | "fields" }) => {
     const { data, refetch } = useQuery(templateDetailOptions(ORG, TEMPLATE));
@@ -154,6 +160,11 @@ const mountGuidance = async () => {
       version.current = stamp;
       await client.invalidateQueries();
     },
+    role: (nextRole: "owner" | "intern") =>
+      act(() => {
+        role = nextRole;
+        client.setQueryData(roleOptions.queryKey, nextRole);
+      }),
     setUnavailable: (value: boolean, status = 503) => {
       readStatus = status;
       unavailable = value;
@@ -195,6 +206,30 @@ const finishWrites = async () =>
   await act(async () => {
     await pageWorkSettled(AbortSignal.timeout(1500));
   });
+
+test("both guidance notes wait for edit permission to return", async () => {
+  const g = await mountGuidance();
+  type(g.use, "Draft one");
+  type(g.avoid, "Draft two");
+  g.role("intern");
+  await waitFor(() => expect(g.use).toHaveProperty("readOnly", true));
+  expect(g.use).toHaveProperty("value", "Leases");
+  expect(g.avoid).toHaveProperty("readOnly", true);
+  fireEvent.blur(g.use);
+  fireEvent.blur(g.avoid);
+  await finishWrites();
+  expect(isTypedTextHeld()).toBe(true);
+  g.role("owner");
+  await waitFor(() => expect(g.use).toHaveProperty("readOnly", false));
+  expect(
+    await screen.findByLabelText(messages.common.whenToUse),
+  ).toHaveProperty("value", "Draft one");
+  expect(screen.getByLabelText(messages.templates.whenNotToUse)).toHaveProperty(
+    "value",
+    "Draft two",
+  );
+  expect(g.saves).toHaveLength(0);
+});
 
 test("repeated guidance text keeps the newest edit across queued answers", async () => {
   await assertProperty(
