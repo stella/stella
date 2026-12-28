@@ -914,7 +914,8 @@ test("resource batches move linked files under one base and refuse partial moves
     code: 400,
   });
   expect(handlerFailure(await remove(deleting, "member"))).toMatchObject({
-    code: 403,
+    code: 404,
+    message: "Skill not found",
   });
   expect(
     handlerFailure(await remove(deleting, "owner", expectedCopyVersion)),
