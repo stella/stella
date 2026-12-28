@@ -248,7 +248,7 @@ export const installDockedLegalFixtures = async (page: Page) => {
             decisionType: decision.decisionType,
             sourceUrl: decision.sourceUrl,
             headnote: decision.headnote,
-            citationCount: decision.citationCount,
+            citationCount: null,
             createdAt: decision.createdAt,
             decisionTypeKind: "judgment",
           },

@@ -190,7 +190,7 @@ test("a decision links its summary and falls back to the case number", async () 
   const { client } = await mount({ history: "none", shelf: "empty" });
   const decision = {
     id: toSafeId<"caseLawDecision">("c0123456-0000-4000-8000-111111111111"),
-    citationCount: 0,
+    citationCount: null,
     decisionType: null,
     ecli: null,
     country: COUNTRY,
