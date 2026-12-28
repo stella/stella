@@ -16,7 +16,7 @@ type Recorded = Parameters<DesktopRunnerControl["recordAppCall"]>[0];
 const organizationId = toSafeId<"organization">("org_app_calls");
 const userId = toSafeId<"user">("user_app_calls");
 const agentRun = {
-  credential: { type: "agent_run", runId: "run-one" },
+  credential: { type: "agent_run", runId: "run-one", place: "computer" },
   organizationId,
   userId,
 } as const;

@@ -49,6 +49,20 @@ export const migrationStampToDate = (stamp: string) =>
     ),
   );
 
+export const dateToMigrationStamp = (date: Date) =>
+  date.toISOString().replace(/[-:T]/gu, "").slice(0, 14);
+
+/** Require a new name to round-trip through the same UTC clock as the
+ * migrator. Keep historical stamps readable even when Date.UTC carries a
+ * component into the next minute, day or month. */
+export const hasValidNewMigrationStamp = (directory: string) => {
+  const stamp = MIGRATION_TIMESTAMP.exec(directory)?.at(1);
+  return (
+    stamp !== undefined &&
+    dateToMigrationStamp(migrationStampToDate(stamp)) === stamp
+  );
+};
+
 /**
  * The latest stamp a branch may give a migration it adds: the tolerance past
  * the clock, or past the newest base migration when the base is already

@@ -177,6 +177,21 @@ export const MCP_MEMBER_ID_CLAIM = "member_id";
 /** The `purpose` claim that marks an access token minted for one agent run. */
 export const AGENT_RUN_TOKEN_PURPOSE = "agent-run" as const;
 
+/** The claim naming where a run works; a token without it is a computer's. */
+export const AGENT_RUN_PLACE_CLAIM = "run_place";
+
+/**
+ * Where an agent run works. The server holds a record of each run on a
+ * member's `computer`; the API itself starts and ends a `sandbox` run, inside
+ * the turn it answers.
+ */
+export const AGENT_RUN_PLACE = {
+  computer: "computer",
+  sandbox: "sandbox",
+} as const;
+export type AgentRunPlace =
+  (typeof AGENT_RUN_PLACE)[keyof typeof AGENT_RUN_PLACE];
+
 /**
  * Why an authenticated tools/list projection left a static tool out. A client
  * diffs its baked-in registry against that projection, so an omission the

@@ -79,6 +79,32 @@ describe("migration identity", () => {
     ).toBeNull();
   });
 
+  test.each([
+    "00991231235959", // Date.UTC treats years 0–99 as 1900–1999.
+    "20260001000000",
+    "20261301000000",
+    "20260100000000",
+    "20260229000000",
+    "20240230000000",
+    "20260431000000",
+    "20260101240000",
+    "20260101006000",
+    "20260101000060",
+  ])("rejects a new UTC stamp that rolls over: %s", (stamp) => {
+    const directory = migrationDirectory(`${stamp}_feature`);
+    expect(
+      findMigrationIdentityViolation({
+        addedDirectories: [
+          migrationDirectory("20240229235959_valid"),
+          directory,
+        ],
+        removedDirectories: [],
+        addedNonMigrationFiles: [],
+        removedNonMigrationFiles: [],
+      }),
+    ).toEqual({ type: "invalid-name", directory });
+  });
+
   test("rejects a directory without the timestamp prefix", () => {
     const directory = migrationDirectory("report_export_result_field");
     expect(

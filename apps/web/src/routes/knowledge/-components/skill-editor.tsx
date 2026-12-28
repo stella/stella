@@ -90,6 +90,8 @@ import {
   useSkillText,
 } from "@/components/inspector/skill-history/use-skill-text";
 import { useSkillView } from "@/components/inspector/skill-history/use-skill-view";
+import { SkillAccess } from "@/components/skill-access";
+import type { stageSkillAccess } from "@/components/skill-access-selection.logic";
 import {
   toEditorMarkdown,
   toStoredMarkdown,
@@ -123,6 +125,7 @@ import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
+import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
 
 import { SkillBlindTests } from "./skill-blind-tests/skill-blind-tests";
 import { SkillDetailPending } from "./skill-detail.pending";
@@ -771,6 +774,12 @@ const openSkillFile = ({
         path,
       };
 
+const renameFrom = (
+  editable: boolean,
+  tab: SkillEditorTab,
+  openSettings: () => void,
+) => (editable && tab !== "settings" ? openSettings : null);
+
 export function SkillEditor({
   draftView,
   fileNavigation,
@@ -790,7 +799,7 @@ export function SkillEditor({
 
   const text = useSkillText(skillId);
   const { owner } = text;
-  const { changes, detail, state } = useSkillView({
+  const { changes, detail, missing, state } = useSkillView({
     lookAtDraft: isActive(draftView),
     skillId,
   });
@@ -826,6 +835,9 @@ export function SkillEditor({
   // Highlights the context file currently open in the inspector.
   const [selected, setSelected] = useState<SelectedFile>(null);
   const openPath = fileNavigation?.path;
+  const [recipients, setRecipients] = useState<
+    ReturnType<typeof stageSkillAccess>
+  >([]);
   const { activeTab, setActiveTab } = useSkillEditorTab(
     fileNavigation,
     fullScreen,
@@ -1607,6 +1619,22 @@ export function SkillEditor({
     proposalNavigation,
     skillId,
   });
+  const editSharedFile = (path: string) => {
+    const resource = resources.find((file) => file.path === path);
+    if (resource) {
+      setActiveTab("configure");
+      setTextOpen(true);
+      if (fileNavigation) {
+        fileNavigation.select(path, { replace: false });
+        return;
+      }
+      selectFile({
+        type: "resource",
+        resourceId: resource.id,
+        path: resource.path,
+      });
+    }
+  };
   const shownFullScreen = fullScreenOf(resolvedTab, fullScreen);
   const toggleFocus = useFocusHandoff();
   const toggle =
@@ -1635,14 +1663,10 @@ export function SkillEditor({
           ? toggleEnabled
           : null
       }
-      onRename={
-        canEditContent && resolvedTab !== "settings"
-          ? () => {
-              setNaming(true);
-              setActiveTab("settings");
-            }
-          : null
-      }
+      onRename={renameFrom(canEditContent, resolvedTab, () => {
+        setNaming(true);
+        setActiveTab("settings");
+      })}
       onShow={(next) => draftView?.show(next === "draft")}
       review={review}
       saving={work.isSaving || patchMetadata.isPending}
@@ -1668,6 +1692,10 @@ export function SkillEditor({
         views={views}
       />
     );
+
+  if (missing !== null) {
+    return <ToolEntryNotFound />;
+  }
 
   if (detail.isPending) {
     return <SkillDetailPending />;
@@ -1705,6 +1733,17 @@ export function SkillEditor({
       />
       {resolvedTab === "settings" && detail.data && (
         <SkillSettingsPanel
+          sharing={
+            <SkillAccess
+              key={skillId}
+              skillId={skillId}
+              name={detail.data.name}
+              first={detail.data.scope === "private"}
+              changes={recipients}
+              setChanges={setRecipients}
+              edit={editSharedFile}
+            />
+          }
           boundClientId={detail.data.boundClientId}
           boundWorkspaceId={detail.data.boundWorkspaceId}
           canEditContent={canEditContent}
@@ -1716,17 +1755,20 @@ export function SkillEditor({
           skill={detail.data}
           invocation={invocation}
           name={
-            <Input
-              aria-label={t("common.name")}
-              autoFocus={naming}
-              dir={contentDir(name)}
-              onBlur={() => commit("name")}
-              onChange={(event) =>
-                typeDetail("name", event.currentTarget.value)
-              }
-              readOnly={!canEditContent}
-              value={name}
-            />
+            canEditContent ? (
+              <Input
+                aria-label={t("common.name")}
+                autoFocus={naming}
+                dir={contentDir(name)}
+                onBlur={() => commit("name")}
+                onChange={(event) =>
+                  typeDetail("name", event.currentTarget.value)
+                }
+                value={name}
+              />
+            ) : (
+              <bdi>{name}</bdi>
+            )
           }
           onChangeCommand={(next) => {
             setCommandError(null);

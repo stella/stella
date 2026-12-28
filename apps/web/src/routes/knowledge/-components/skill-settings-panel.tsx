@@ -34,7 +34,12 @@ type SkillSettingsPanelProps = {
   /** The field for the skill's name. */
   name: ReactNode;
   /** What its icon is suggested from. */
-  skill: { description: string; name: string };
+  skill: {
+    description: string;
+    name: string;
+    publication: "published" | "unpublished";
+    draft: unknown;
+  };
   onChangeCommand: (value: string) => void;
   onChangeIcon: (next: SkillIconName) => void;
   onChangeInvocation: (next: SkillInvocation) => void;
@@ -44,6 +49,7 @@ type SkillSettingsPanelProps = {
   saving: boolean;
   scope: "private" | "team";
   skillId: string;
+  sharing?: ReactNode;
   state: SkillState;
 };
 
@@ -68,6 +74,7 @@ export const SkillSettingsPanel = ({
   scope,
   skill,
   skillId,
+  sharing,
   state,
 }: SkillSettingsPanelProps) => {
   const t = useTranslations();
@@ -78,11 +85,11 @@ export const SkillSettingsPanel = ({
       return tSettings("whoPrivate");
     }
     if (boundWorkspaceId !== null) {
-      return tSettings("whoMatter");
+      return t("knowledge.agentSkills.overview.audienceMatter");
     }
     return boundClientId === null
-      ? tSettings("whoTeam")
-      : tSettings("whoClient");
+      ? null
+      : t("knowledge.agentSkills.overview.audienceClient");
   })();
   return (
     <ScrollArea className="min-h-0 flex-1">
@@ -109,51 +116,74 @@ export const SkillSettingsPanel = ({
             )}
           </SettingsRow>
           <SettingsRow
-            description={t("knowledge.skills.commandHelp")}
+            description={
+              canEditContent ? t("knowledge.skills.commandHelp") : undefined
+            }
             footer={
               commandError !== null && (
                 <p className="text-destructive text-xs">{commandError}</p>
               )
             }
-            title={tSettings("command")}
+            title={
+              canEditContent
+                ? tSettings("command")
+                : t("knowledge.skills.commandName")
+            }
           >
-            <SkillCommandInput
-              invalid={commandError !== null}
-              onBlur={onCommitCommand}
-              onChange={onChangeCommand}
-              readOnly={!canEditContent}
-              value={command}
-            />
+            {canEditContent ? (
+              <SkillCommandInput
+                invalid={commandError !== null}
+                onBlur={onCommitCommand}
+                onChange={onChangeCommand}
+                readOnly={false}
+                value={command}
+              />
+            ) : (
+              <bdi>{command}</bdi>
+            )}
           </SettingsRow>
           <SettingsRow
             description={t(SKILL_INVOCATION_HELP[invocation])}
             title={t("common.whenToUse")}
           >
-            <SkillInvocationSelect
-              disabled={!canEditContent || saving}
-              onChange={onChangeInvocation}
-              value={invocation}
-            />
+            {canEditContent ? (
+              <SkillInvocationSelect
+                disabled={saving}
+                onChange={onChangeInvocation}
+                value={invocation}
+              />
+            ) : (
+              <span>{tSettings(invocation)}</span>
+            )}
           </SettingsRow>
         </SettingsSection>
         <SettingsSection>
+          {audience && (
+            <SettingsRow title={tSettings("who")}>
+              <span className="text-sm">{audience}</span>
+            </SettingsRow>
+          )}
           <SettingsRow
-            description={tSettings("whoFixed")}
-            title={tSettings("who")}
-          >
-            <span className="text-sm">{audience}</span>
-          </SettingsRow>
-          <SettingsRow
-            description={tSkills("availabilityFixedHelp")}
+            description={
+              canEditContent ? tSkills("availabilityFixedHelp") : undefined
+            }
             title={tSkills("availabilityLabel")}
           >
             <SkillAvailabilitySummary
               boundClientId={boundClientId}
               boundWorkspaceId={boundWorkspaceId}
-              scope={scope}
             />
           </SettingsRow>
         </SettingsSection>
+        {skill.publication === "published" &&
+          (scope === "team" || canEditContent) &&
+          (scope === "private" && skill.draft !== null ? (
+            <p className="text-muted-foreground text-sm">
+              {t("errors.apiCodes.skillAccessPendingDraft")}
+            </p>
+          ) : (
+            sharing
+          ))}
         <SettingsSection>
           <SettingsRow
             description={tSettings("downloadBody")}
