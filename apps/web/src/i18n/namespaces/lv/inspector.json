@@ -760,7 +760,6 @@
       },
       "failed": "Neizdevās pārbaudīt dokumentu",
       "fixesWithheldNotice": "Šai pārbaudei ierosinātās izmaiņas netika izveidotas, jo tajā izmantots atsauces dokuments no lietas, kas nav pieejama personai, kura to palaida. Secinājumus tas neietekmē.",
-      "fromChat": "No tērzēšanas",
       "fromThisMatter": "No šīs lietas",
       "history": {
         "backToLatest": "Atpakaļ pie jaunākās",

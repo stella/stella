@@ -2110,7 +2110,7 @@ const MemoryPlace = ({
     <RegistryWriteSummaryRow
       label={label}
       matter={mattersById.get(threadRef.workspaceId)}
-      value={t("memory.tabs.matter")}
+      value={t("common.matter")}
     />
   );
 };

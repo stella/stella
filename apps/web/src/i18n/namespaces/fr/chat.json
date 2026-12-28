@@ -1322,6 +1322,11 @@
       "doneToast": "L’information s'applique désormais à tous vos dossiers",
       "title": "Utiliser cette information dans tous vos dossiers ?"
     },
+    "exampleDate": "Écris les dates sous la forme 28 décembre 2026.",
+    "exampleEmail": "Commence les e-mails aux clients par la réponse.",
+    "examples": "Exemples",
+    "firmInstruction": "Les consignes du cabinet s’appliquent même si la mémoire est désactivée.",
+    "intro": "Ce que stella retient de votre façon de travailler",
     "kinds": {
       "decision": "Décision",
       "instruction": "Instruction",
@@ -1331,9 +1336,13 @@
     "matterPicker": {
       "empty": "Sélectionnez un dossier pour afficher sa mémoire."
     },
+    "off": "Seules les consignes du cabinet s’appliquent. La conversation ne mémorise rien et ne propose rien à mémoriser.",
     "pageTitle": "Mémoire",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Uniquement dans : {matters}",
+    "readOnly": "Lecture seule",
+    "remember": "Mémoriser",
+    "remove": "Retirer de la mémoire",
     "restoredToast": "Mémoire restaurée",
     "searchEmpty": "Rien en mémoire ne correspond à « {query} ».",
     "searchPlaceholder": "Rechercher dans la mémoire…",
@@ -1345,13 +1354,8 @@
     "suggestions": {
       "reviewing": "Enregistrement de votre décision…"
     },
-    "suggestionsDescription": "L'assistant a proposé de mémoriser ces éléments. Acceptez pour les conserver ou refusez pour les ignorer.",
-    "suggestionsTitle": "Suggestions",
-    "tabs": {
-      "firm": "Bibliothèque de l'équipe",
-      "matter": "Ce dossier"
-    },
-    "useInAnswers": "Utiliser la mémoire dans les réponses",
+    "suggestionsTitle": "Mémoriser ceci ?",
+    "useInAnswers": "Utiliser dans les réponses",
     "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre, mais suit toujours les instructions de votre cabinet.",
     "views": {
       "archived": "Archivées"

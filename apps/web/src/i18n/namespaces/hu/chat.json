@@ -1322,6 +1322,11 @@
       "doneToast": "Az információ mostantól az összes ügyében érvényes",
       "title": "Használja ezt az információt az összes ügyében?"
     },
+    "exampleDate": "A dátumot így írd: 2026. december 28.",
+    "exampleEmail": "Az ügyfeleknek írt e-maileket a válasszal kezdd.",
+    "examples": "Példák",
+    "firmInstruction": "Az iroda utasításai kikapcsolt memória mellett is érvényesek.",
+    "intro": "Mit jegyez meg a stella az Ön munkamódszeréről?",
     "kinds": {
       "decision": "Döntés",
       "instruction": "Utasítás",
@@ -1331,9 +1336,13 @@
     "matterPicker": {
       "empty": "Válasszon ügyet a memóriájának megtekintéséhez."
     },
+    "off": "Csak az iroda utasításai érvényesek. A csevegés nem ment semmit a memóriába, és mentést sem javasol.",
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Csak itt: {matters}",
+    "readOnly": "Csak olvasható",
+    "remember": "Jegyezze meg",
+    "remove": "Eltávolítás a memóriából",
     "restoredToast": "Emlék visszaállítva",
     "searchEmpty": "A memóriában semmi sem egyezik ezzel: „{query}”.",
     "searchPlaceholder": "Keresés a memóriában…",
@@ -1345,13 +1354,8 @@
     "suggestions": {
       "reviewing": "A döntés mentése…"
     },
-    "suggestionsDescription": "Az asszisztens javasolta ezek megjegyzését. Fogadja el a megtartásukhoz, vagy utasítsa el az elvetésükhöz.",
-    "suggestionsTitle": "Javaslatok",
-    "tabs": {
-      "firm": "Csapat könyvtára",
-      "matter": "Ez az ügy"
-    },
-    "useInAnswers": "Memória használata a válaszokban",
+    "suggestionsTitle": "Megjegyezzem ezt?",
+    "useInAnswers": "Használat a válaszokban",
     "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi, de az iroda utasításait továbbra is követi.",
     "views": {
       "archived": "Archivált"

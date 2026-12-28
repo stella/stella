@@ -1322,6 +1322,11 @@
       "doneToast": "A informação agora vale em todos os seus casos",
       "title": "Usar esta informação em todos os seus casos?"
     },
+    "exampleDate": "Escreva as datas como 28 de dezembro de 2026.",
+    "exampleEmail": "Comece os e-mails aos clientes pela resposta.",
+    "examples": "Exemplos",
+    "firmInstruction": "As instruções do escritório valem mesmo com a memória desativada.",
+    "intro": "O que a stella lembra sobre sua forma de trabalhar",
     "kinds": {
       "decision": "Decisão",
       "instruction": "Instrução",
@@ -1331,9 +1336,13 @@
     "matterPicker": {
       "empty": "Selecione um caso para ver sua memória."
     },
+    "off": "Só valem as instruções do escritório. O chat não salvará nada na memória nem sugerirá o que salvar.",
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Somente em: {matters}",
+    "readOnly": "Somente leitura",
+    "remember": "Lembrar",
+    "remove": "Remover da memória",
     "restoredToast": "Memória restaurada",
     "searchEmpty": "Nada na memória corresponde a “{query}”.",
     "searchPlaceholder": "Pesquisar na memória…",
@@ -1345,13 +1354,8 @@
     "suggestions": {
       "reviewing": "Registrando sua decisão…"
     },
-    "suggestionsDescription": "O assistente sugeriu lembrar destes itens. Aceite para mantê-los ou recuse para descartá-los.",
-    "suggestionsTitle": "Sugestões",
-    "tabs": {
-      "firm": "Biblioteca da equipe",
-      "matter": "Este caso"
-    },
-    "useInAnswers": "Usar a memória nas respostas",
+    "suggestionsTitle": "Lembrar disso?",
+    "useInAnswers": "Usar nas respostas",
     "useInAnswersDescription": "O assistente se apoia na memória salva e pode salvar ou sugerir novas memórias. Desativado, não faz nenhuma das duas coisas, mas continua seguindo as instruções do seu escritório.",
     "views": {
       "archived": "Arquivadas"

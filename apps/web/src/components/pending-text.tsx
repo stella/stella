@@ -396,8 +396,6 @@ type PendingTextMessageKey =
   | "lawHome.topCourts"
   | "memory.pageTitle"
   | "memory.searchPlaceholder"
-  | "memory.tabs.firm"
-  | "memory.tabs.matter"
   | "memory.useInAnswers"
   | "memory.useInAnswersDescription"
   | "memory.views.archived"

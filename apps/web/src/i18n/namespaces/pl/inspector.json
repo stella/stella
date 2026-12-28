@@ -760,7 +760,6 @@
       },
       "failed": "Nie udało się sprawdzić dokumentu",
       "fixesWithheldNotice": "Dla tej weryfikacji nie utworzono proponowanych zmian, ponieważ użyto w niej dokumentu referencyjnego ze sprawy, która nie jest dostępna dla osoby, która ją uruchomiła. Nie ma to wpływu na ustalenia.",
-      "fromChat": "Z czatu",
       "fromThisMatter": "Z tej sprawy",
       "history": {
         "backToLatest": "Wróć do najnowszej",
