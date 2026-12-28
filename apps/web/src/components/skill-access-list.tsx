@@ -389,7 +389,7 @@ export const SkillAccessPending = ({ mode }: { mode: Mode }) => {
 
 type Resolution = {
   conflicts: AccessConflict[];
-  saved: readonly SkillGrant[];
+  projected: readonly SkillGrant[];
   choose: (item: AccessConflict, choice: "mine" | "current") => void;
 };
 
@@ -430,7 +430,9 @@ const AccessDecision = ({
         </bdi>
       )}
       {inherited && (
-        <p className="text-muted-foreground text-sm">{inherited}</p>
+        <p className="text-muted-foreground text-sm wrap-anywhere">
+          {inherited}
+        </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
         <Button
@@ -477,7 +479,7 @@ export const SkillAccessList = ({
   );
   if (resolution) {
     // Include a parallel Can see grant even when it equals the lowest level.
-    const display = skillGrantLabels(resolution.saved, groups);
+    const display = skillGrantLabels(resolution.projected, groups);
     return (
       <SharingRows>
         {resolution.conflicts.map((conflict) => {

@@ -1409,7 +1409,7 @@
         "parallelAccess": "Tu sa mení len priamy prístup. Cez „{source}“ platí aj úroveň „{level}“.",
         "properties": "vlastnosti dokumentu",
         "reviewAgain": "Niečo sa zmenilo. Skontrolujte súbory znova.",
-        "reviewCount": "Najprv skontrolujte {count, plural, one {# súbor} few {# súbory} other {# súborov}}",
+        "reviewCount": "Najprv skontrolujte {count, plural, one {# súbor} few {# súbory} many {# súboru} other {# súborov}}",
         "reviewUpdated": "Kontrola sa aktualizovala. Netreba skontrolovať žiadne súbory.",
         "title": "Zdieľať „{name}“",
         "unchecked": "Súbor sa nepodarilo skontrolovať.",

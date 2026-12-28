@@ -1409,7 +1409,7 @@
         "parallelAccess": "Aquí solo cambia el acceso directo. También se aplica «{level}» a través de «{source}».",
         "properties": "propiedades del documento",
         "reviewAgain": "Algo ha cambiado. Vuelve a revisar los archivos.",
-        "reviewCount": "Revisa primero {count, plural, one {# archivo} other {# archivos}}",
+        "reviewCount": "Revisa primero {count, plural, one {# archivo} many {# de archivos} other {# archivos}}",
         "reviewUpdated": "Se actualizó la revisión. No hay archivos que revisar.",
         "title": "Compartir «{name}»",
         "unchecked": "No se pudo comprobar el archivo.",

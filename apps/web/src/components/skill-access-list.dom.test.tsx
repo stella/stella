@@ -244,7 +244,7 @@ test("each changed recipient has separate choices, including removal", () => {
   mount({
     grants: [],
     resolution: {
-      saved: [{ ...all, tier: "admin" }],
+      projected: [{ ...all, tier: "admin" }],
       conflicts: [
         {
           change: { ...person, previous: "view", tier: null },

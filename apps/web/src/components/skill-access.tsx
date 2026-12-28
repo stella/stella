@@ -319,6 +319,7 @@ const useShareState = ({
       },
     );
   };
+  const unresolved = new Set(conflicts.map((item) => item.change));
   const resolution =
     conflict &&
     !save.isPending &&
@@ -326,7 +327,11 @@ const useShareState = ({
     access.isSuccess
       ? {
           conflicts,
-          saved: view.type === "items" ? view.items.grants : [],
+          projected: pendingSkillAccess(
+            toSafeId<"agentSkill">(skillId),
+            access.data.grants,
+            changes.filter((change) => !unresolved.has(change)),
+          ),
           choose: (
             item: (typeof conflicts)[number],
             choice: "mine" | "current",
