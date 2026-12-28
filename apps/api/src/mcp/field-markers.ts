@@ -1,5 +1,11 @@
 import { panic, Result, TaggedError } from "better-result";
 
+import {
+  exactValuesOf,
+  replaceExactValues,
+  replaceMappedValues,
+} from "@/api/lib/chat/exact-values";
+
 /**
  * Structural tokens that ride through the anonymization pipeline: the
  * delimiter that joins several fields into one pipeline call, and the
@@ -201,26 +207,6 @@ export type ProtectedAnonymizationFields = {
   ) => Result<string[], AnonymizedFieldBoundaryError>;
 };
 
-const escapeRegExp = (value: string) =>
-  value.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&");
-
-const replaceExactValues = (
-  text: string,
-  replacements: ReadonlyMap<string, string>,
-): string => {
-  if (replacements.size === 0) {
-    return text;
-  }
-  const pattern = new RegExp(
-    [...replacements.keys()]
-      .toSorted((left, right) => right.length - left.length)
-      .map(escapeRegExp)
-      .join("|"),
-    "gu",
-  );
-  return text.replaceAll(pattern, (value) => replacements.get(value) ?? value);
-};
-
 /**
  * Hide exact `values` (for example placeholders issued earlier) from the
  * pipeline by replacing each with a reserved token, and put them back
@@ -233,9 +219,19 @@ export const protectValuesForAnonymization = ({
   fields: readonly string[];
   values: readonly string[];
 }): Result<ProtectedAnonymizationFields, AnonymizedFieldBoundaryError> => {
-  const distinctValues = [...new Set(values)].filter(
-    (value) => value.length > 0,
-  );
+  // Only what the fields hold takes a token: a thread may know any number.
+  const held = new Set<string>();
+  const exact = exactValuesOf(values);
+  for (const field of fields) {
+    replaceExactValues(field, {
+      exact,
+      replace: (value) => {
+        held.add(value);
+        return value;
+      },
+    });
+  }
+  const distinctValues = [...held];
   const tokens = allocateReservedTokens({
     count: distinctValues.length,
     plane: RESERVED_TOKEN_PLANE.protectedPlaceholder,
@@ -254,7 +250,7 @@ export const protectValuesForAnonymization = ({
   }
   const tokenSet = new Set(restore.keys());
   const protectedFields = fields.map((field) =>
-    replaceExactValues(field, protect),
+    replaceMappedValues(field, protect),
   );
 
   return Result.ok({
@@ -273,7 +269,7 @@ export const protectValuesForAnonymization = ({
         );
       }
       return Result.ok(
-        redactedFields.map((field) => replaceExactValues(field, restore)),
+        redactedFields.map((field) => replaceMappedValues(field, restore)),
       );
     },
   });

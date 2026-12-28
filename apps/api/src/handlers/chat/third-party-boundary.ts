@@ -64,6 +64,12 @@ import { loadAnonymizationGazetteerEntries } from "@/api/lib/anonymization-black
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
+import {
+  type ExactValues,
+  exactValuesOf,
+  replaceExactValues,
+  replaceMappedValues,
+} from "@/api/lib/chat/exact-values";
 import { parseDataUrl, toDataUrl } from "@/api/lib/data-url";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
@@ -389,7 +395,7 @@ const encodeLateLiteralPlaceholders = (
     boundary.sourcePlaceholders.add(token);
     boundary.sourcePlaceholders.add(alias);
   }
-  return rewritePlaceholders(text, replacements);
+  return replaceMappedValues(text, replacements);
 };
 
 type BoundarySources = {
@@ -495,26 +501,6 @@ const forcedSensitiveValuesForFields = (
   return [...values];
 };
 
-const rewritePlaceholders = (
-  text: string,
-  replacements: Map<string, string>,
-): string => {
-  if (replacements.size === 0) {
-    return text;
-  }
-  const pattern = new RegExp(
-    [...replacements.keys()]
-      .toSorted((a, b) => b.length - a.length)
-      .map(escapeRegex)
-      .join("|"),
-    "gu",
-  );
-  return text.replaceAll(pattern, (placeholder) => {
-    const replacement = replacements.get(placeholder);
-    return replacement ?? placeholder;
-  });
-};
-
 const protectBoundaryPlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   fields: string[],
@@ -571,7 +557,7 @@ const rewriteBoundaryPlaceholders = (
   return {
     ...result,
     fields: result.fields.map((field) =>
-      rewritePlaceholders(field, replacements),
+      replaceMappedValues(field, replacements),
     ),
     redactionMap,
   };
@@ -601,14 +587,14 @@ type RestorableToken =
   | { type: "literal"; text: string };
 
 type PlaceholderReplacer = {
-  mode: RestorationMode;
+  /** The placeholders written without their brackets. */
+  bare: ReadonlySet<string>;
+  exact: ExactValues;
   lookup: ReadonlyMap<string, RestorableToken>;
-  pattern: RegExp;
 };
 
 const PLACEHOLDER_INNER_RE = /^[A-Z][A-Z0-9_]*$/u;
-const REGEX_SPECIALS = /[\\^$.*+?()[\]{}|]/gu;
-const escapeRegex = (value: string) => value.replaceAll(REGEX_SPECIALS, "\\$&");
+const WORD_UNIT = /^\w$/u;
 
 /**
  * The text `placeholder` is restored as, with the pair that lists it. The
@@ -623,7 +609,7 @@ export const boundaryRestorationOf = (
   return original === undefined
     ? undefined
     : {
-        original: rewritePlaceholders(
+        original: replaceMappedValues(
           original,
           boundary.literalPlaceholderAliases,
         ),
@@ -636,14 +622,10 @@ const buildPlaceholderReplacer = (
   mode: RestorationMode,
 ): PlaceholderReplacer | null => {
   const lookup = new Map<string, RestorableToken>();
-  // Bracketed placeholders are token boundaries already. The bare form needs
-  // `\b` on both sides, so `PERSON_10` is not read as `PERSON_1` and a `0`.
-  const bracketed: string[] = [];
-  const bare: string[] = [];
+  const bare = new Set<string>();
   const add = (placeholder: string, token: RestorableToken) => {
     if (!lookup.has(placeholder)) {
       lookup.set(placeholder, token);
-      bracketed.push(escapeRegex(placeholder));
     }
     const inner = placeholder.slice(1, -1);
     if (
@@ -652,7 +634,7 @@ const buildPlaceholderReplacer = (
       !lookup.has(inner)
     ) {
       lookup.set(inner, token);
-      bare.push(escapeRegex(inner));
+      bare.add(inner);
     }
   };
   for (const placeholder of boundary.redactionMap.keys()) {
@@ -664,22 +646,9 @@ const buildPlaceholderReplacer = (
   for (const [alias, literal] of boundary.literalPlaceholderAliases) {
     add(alias, { type: "literal", text: literal });
   }
-  if (bracketed.length === 0) {
-    return null;
-  }
-  // Longest first, so `[PERSON_10]` wins over an overlapping `[PERSON_1]`.
-  const alternatives = (tokens: string[]) =>
-    tokens.toSorted((a, b) => b.length - a.length).join("|");
-  return {
-    lookup,
-    mode,
-    pattern: new RegExp(
-      bare.length === 0
-        ? alternatives(bracketed)
-        : `${alternatives(bracketed)}|\\b(?:${alternatives(bare)})\\b`,
-      "gu",
-    ),
-  };
+  return lookup.size === 0
+    ? null
+    : { bare, exact: exactValuesOf(lookup.keys()), lookup };
 };
 
 type CachedReplacer = {
@@ -720,14 +689,17 @@ const placeholderReplacerOf = (
  */
 const restorePlaceholders = (
   text: string,
-  { lookup, mode, pattern }: PlaceholderReplacer,
+  { bare, exact, lookup }: PlaceholderReplacer,
   onRestored: RestorationListener | undefined,
 ): string => {
-  // Strict placeholders all start with a bracket, which most deltas lack.
-  if (mode === "strict" && !text.includes("[")) {
-    return text;
-  }
-  return text.replaceAll(pattern, (match) => {
+  // Brackets are token boundaries already. The bare form is one only as a whole
+  // word, so `PERSON_10` is not read as `PERSON_1` and a `0`.
+  const fits = (value: string, start: number, end: number): boolean =>
+    !bare.has(value) ||
+    !(
+      WORD_UNIT.test(text.charAt(start - 1)) || WORD_UNIT.test(text.charAt(end))
+    );
+  const replace = (match: string): string => {
     const token = lookup.get(match);
     if (token === undefined) {
       return match;
@@ -737,7 +709,8 @@ const restorePlaceholders = (
     }
     onRestored?.(token.restoration);
     return token.restoration.original;
-  });
+  };
+  return replaceExactValues(text, { exact, fits, replace });
 };
 
 /**
@@ -1418,7 +1391,7 @@ const applyReplacements = async ({
   for (const [index, replacement] of replacements.entries()) {
     if (
       replacement.type === "reject-if-changed" &&
-      rewritePlaceholders(
+      replaceMappedValues(
         restoredFieldOf(index),
         boundary.literalPlaceholderAliases,
       ) !== replacement.text
