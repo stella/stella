@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { PlugIcon, ShieldCheckIcon, TriangleAlertIcon } from "@stll/ui/icons";
 
 import type { ConsentClientIdentity } from "@/components/oauth-consent/client-identity.logic";
@@ -54,10 +55,14 @@ const ClientVouch = ({ identity }: { identity: ConsentClientIdentity }) => {
       return <p>{t("verifiedPublisher", { publisher: identity.publisher })}</p>;
     case "unverified":
       return (
-        <>
-          <p className="font-medium">{t("unverifiedNamed")}</p>
-          <p className="text-muted-foreground">{t("unverifiedExplanation")}</p>
-        </>
+        <p className="font-medium">
+          <DottedDetail
+            title={t("unverifiedNamed")}
+            detail={t("unverifiedExplanation")}
+          >
+            <span className="text-foreground">{t("unverifiedNamed")}</span>
+          </DottedDetail>
+        </p>
       );
     case "unknown":
     case "verified_unbranded":

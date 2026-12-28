@@ -835,6 +835,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMcpConnection: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
+  disconnectOAuthConnection: {
+    resources: [RESOURCE_TYPE.USER],
+  },
   // The member removes research notes the agent kept about a website, one
   // by one or a whole website's; the Settings list refreshes.
   removeBrowserSiteNote: {

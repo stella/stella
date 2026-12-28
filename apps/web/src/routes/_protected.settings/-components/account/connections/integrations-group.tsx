@@ -230,7 +230,6 @@ export const IntegrationsGroup = ({
           }
         >
           <Button
-            nativeButton={false}
             render={<a {...link} />}
             aria-label={t("settings.connections.browseIntegrations")}
             variant="ghost"

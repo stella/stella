@@ -1,11 +1,7 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
 
-import {
-  useMutation,
-  useQueryClient,
-  useSuspenseQuery,
-} from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
@@ -37,6 +33,7 @@ import {
   translateOAuthScopeEntry,
 } from "@/lib/oauth-scopes";
 import { FULL_DATE_MEDIUM_TIME_FORMAT } from "@/lib/relative-time";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import {
   connectedAppsKeys,
   connectedAppsOptions,
@@ -209,7 +206,11 @@ const GrantRow = ({
   const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
 
-  const disconnect = useMutation({
+  const disconnect = useResourceMutation({
+    resource: {
+      mutation: "disconnectOAuthConnection",
+      scope: { type: "organization" },
+    },
     mutationFn: async () => {
       const response = await api.me["oauth-connections"]({
         consentId: connection.id,
@@ -222,6 +223,7 @@ const GrantRow = ({
         title: t("settings.connections.disconnectSuccess", { clientName }),
         type: "success",
       });
+      // Grants are account-wide. Also refresh lists cached under other firms.
       await queryClient.invalidateQueries({
         queryKey: connectedAppsKeys.all,
       });

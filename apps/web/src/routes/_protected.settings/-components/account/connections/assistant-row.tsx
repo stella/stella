@@ -122,7 +122,6 @@ export const AssistantRow = ({
                 target="_blank"
               />
             }
-            nativeButton={false}
           >
             {t("agentSetup.openGuide", { assistant: name })}
           </Button>
