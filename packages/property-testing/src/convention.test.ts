@@ -283,7 +283,7 @@ const SPAWN_MODULES: Record<string, ReadonlySet<string> | "all"> = {
   "node:child_process": CHILD_PROCESS_SPAWNS,
   execa: "all",
 };
-const PROPERTY_BUILDERS = new Set(["property"]);
+const PROPERTY_BUILDERS = new Set(["asyncProperty", "property"]);
 
 type FunctionNode = ArrowFunctionExpression | OxcFunction;
 
@@ -514,7 +514,7 @@ describe("property-test convention", () => {
       fc.property(fc.string(), (file) => { Bun.spawnSync(["true", file]); });
       fc.property(fc.string(), (file) => { indirect([file]); });
       prop(fc.string(), (file) => { shell(file); });
-      fc.property(fc.string(), async (file) => { await execa("echo", [file]); });
+      fc.asyncProperty(fc.string(), async (file) => { await execa("echo", [file]); });
       fc.property(fc.string(), (file) => { childProcess.spawnSync("echo", [file]); });
       fc.property(fc.string(), (file) => { run(file); });
       fc.property(fc.string(), predicate);
