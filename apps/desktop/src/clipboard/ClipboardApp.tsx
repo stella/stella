@@ -255,7 +255,7 @@ import {
   ClipboardGroupDialogBody,
   useClipboardGroupDialogFrame,
 } from "./ClipboardGroupDialog";
-import { nextClipboardGroupColor } from "./ClipboardGroupFields";
+import { NewGroupRow, nextClipboardGroupColor } from "./ClipboardGroupFields";
 import type { ClipboardImagePreviewStatus } from "./ClipboardImagePreview";
 import { ClipboardPinDialog, type PinAction } from "./ClipboardPinDialog";
 import {
@@ -1161,6 +1161,7 @@ const ClipboardGroupDialog = ({
 };
 
 type ClipboardDialogProps = {
+  groups: readonly ClipboardGroup[];
   dialog: ClipboardDialogState;
   onChange: (dialog: ClipboardDialogState) => void;
   onCommand: (
@@ -1171,11 +1172,13 @@ type ClipboardDialogProps = {
   onGroupDialogSubmit: (
     dialog: ClipboardGroupDialogState,
     onSuccess: () => void,
+    onFailure?: () => void,
   ) => void;
   onRetention: (retention: ClipboardRetention, onSuccess: () => void) => void;
 };
 
 const ClipboardDialog = ({
+  groups,
   dialog,
   onChange,
   onCommand,
@@ -1183,7 +1186,14 @@ const ClipboardDialog = ({
   onRetention,
 }: ClipboardDialogProps) => {
   const t = useTranslations("clipboard");
-  const close = () => onChange({ type: "closed" });
+  const [creation, setCreation] = useState<"idle" | "saving" | "failed">(
+    "idle",
+  );
+  const creating = creation === "saving";
+  const close = () => {
+    setCreation("idle");
+    onChange({ type: "closed" });
+  };
 
   switch (dialog.type) {
     case "closed":
@@ -1227,6 +1237,49 @@ const ClipboardDialog = ({
         </DialogShell>
       );
     case "createGroup":
+      return (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !creating) {
+              close();
+            }
+          }}
+        >
+          <DialogPopup
+            backdropClassName="bg-background/50 backdrop-blur-xl"
+            mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
+            className="bg-popover/92 max-w-none rounded-none border-0 shadow-2xl backdrop-blur-3xl"
+            showCloseButton={false}
+            viewportClassName="grid-rows-[1fr_auto_1fr] px-0 py-3"
+          >
+            <DialogTitle className="sr-only">{t("createGroup")}</DialogTitle>
+            <DialogPanel className="px-5 pt-3 pb-6" scrollFade={false}>
+              <NewGroupRow
+                groups={groups}
+                color={dialog.color}
+                name={dialog.name}
+                onChange={(fields) => {
+                  setCreation("idle");
+                  onChange({ ...dialog, ...fields });
+                }}
+                failed={creation === "failed"}
+                onCancel={close}
+                onCreate={() => {
+                  if (creating) {
+                    return;
+                  }
+                  setCreation("saving");
+                  onGroupDialogSubmit(dialog, close, () =>
+                    setCreation("failed"),
+                  );
+                }}
+                pending={creating}
+              />
+            </DialogPanel>
+          </DialogPopup>
+        </Dialog>
+      );
     case "deleteGroup":
     case "editGroup":
       return (
@@ -2405,8 +2458,16 @@ const ClipboardApp = () => {
     (
       command: Promise<ClipboardSettingsSnapshot | null>,
       onSuccess?: () => void,
+      onFailure?: () => void,
     ) => {
       setError((current) => (current?.source === "operation" ? null : current));
+      const failed = () => {
+        if (onFailure) {
+          onFailure();
+          return;
+        }
+        setError({ message: t("errorUpdateHistory"), source: "operation" });
+      };
       void command
         .then((settings) => {
           if (settings) {
@@ -2419,10 +2480,7 @@ const ClipboardApp = () => {
             operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistoryUpdate,
             window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
           });
-          setError({
-            message: t("errorUpdateHistory"),
-            source: "operation",
-          });
+          failed();
           return undefined;
         })
         .catch((error: unknown) => {
@@ -2432,10 +2490,7 @@ const ClipboardApp = () => {
             operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistoryUpdate,
             window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
           });
-          setError({
-            message: t("errorUpdateHistory"),
-            source: "operation",
-          });
+          failed();
         });
     },
     [t],
@@ -3158,6 +3213,11 @@ const ClipboardApp = () => {
       return;
     }
     if (event.key === "Enter") {
+      // A held Enter can outlive the group dialog that it submitted.
+      if (event.repeat) {
+        event.preventDefault();
+        return;
+      }
       const item = resolveActionItem();
       if (item) {
         event.preventDefault();
@@ -3300,11 +3360,12 @@ const ClipboardApp = () => {
       tabIndex={-1}
     >
       <ClipboardDialog
+        groups={snapshot.groups}
         dialog={dialog}
         onChange={setDialog}
         onCommand={applySnapshotCommand}
         onRetention={setRetention}
-        onGroupDialogSubmit={(submitted, close) => {
+        onGroupDialogSubmit={(submitted, close, onFailure) => {
           applySettingsCommand(
             clipboardSettingsCommands.submitGroupDialog(submitted),
             () => {
@@ -3315,6 +3376,7 @@ const ClipboardApp = () => {
               }
               close();
             },
+            onFailure,
           );
         }}
       />

@@ -115,9 +115,37 @@ test("leaving the new group form gives the caret back", async ({ page }) => {
   await page.getByRole("option", { name: "New group…" }).click();
   const form = page.getByRole("group", { name: "New group" });
   await expect(form.getByRole("textbox")).toBeFocused();
+  await page.keyboard.down("Enter");
   await form.getByRole("button", { name: "Cancel" }).click();
   await expect(form).toBeHidden();
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
   await expectTypingAfterFirstWord(page, "!");
+});
+
+test("a failed new group returns focus to the name and keeps the draft", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await page.getByRole("combobox").click();
+  await page.getByRole("option", { name: en.clipboard.newGroupOption }).click();
+  const field = page.getByRole("textbox", { name: en.clipboard.groupName });
+  await field.fill("Lease");
+  await field.fill("x".repeat(65));
+  await field.press("Enter");
+  await expect(
+    page.getByRole("button", { name: en.clipboard.createGroupAction }),
+  ).toBeDisabled();
+  expect(
+    (await tauriInvocations(page)).filter(
+      (call) => call.command === "clipboard_create_group",
+    ),
+  ).toHaveLength(0);
+  await field.fill("Lease");
+  await field.press("Enter");
+  await expect(page.getByText(en.clipboard.errorUpdateHistory)).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("Lease");
 });
 
 test("typing while nothing holds focus goes to the text", async ({ page }) => {
