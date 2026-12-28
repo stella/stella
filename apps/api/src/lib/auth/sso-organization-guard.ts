@@ -345,6 +345,7 @@ export const createSsoOrganizationGuardPlugin = () =>
   }) satisfies BetterAuthPlugin;
 
 type SessionGrantLookup = {
+  authority: Parameters<typeof readSessionSsoAccess>[1]["authority"];
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   sessionId: string | null;
@@ -358,6 +359,9 @@ export const refuseConsentUnlessSsoAdmits = async (
   lookup: SessionGrantLookup,
 ): Promise<void> => {
   const access = await readConsentSsoAccess(lookup);
+  if (access.status === SSO_ACCESS_STATUS.outsideScope) {
+    throw new APIError("FORBIDDEN", ORGANIZATION_SCOPE_REFUSAL);
+  }
   if (access.status === SSO_ACCESS_STATUS.signInRequired) {
     throw new APIError("FORBIDDEN", {
       error: SSO_SIGN_IN_REQUIRED_CODE,
@@ -367,6 +371,12 @@ export const refuseConsentUnlessSsoAdmits = async (
 };
 
 const refuseGrantUnlessSsoAdmits = (access: SsoAccess): void => {
+  if (access.status === SSO_ACCESS_STATUS.outsideScope) {
+    throw new APIError("BAD_REQUEST", {
+      error: "invalid_grant",
+      error_description: ORGANIZATION_SCOPE_REFUSAL.message,
+    });
+  }
   if (access.status === SSO_ACCESS_STATUS.signInRequired) {
     throw new APIError("BAD_REQUEST", {
       error: "invalid_grant",

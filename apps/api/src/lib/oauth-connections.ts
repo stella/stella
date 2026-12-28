@@ -316,6 +316,7 @@ const hasRefreshTokenReaching = async (
 };
 
 type SettleAnsweredOAuthGrantOptions = {
+  independent: boolean;
   clientId: string;
   /** What the app asked for and the person left off. */
   declinedScopes: readonly string[];

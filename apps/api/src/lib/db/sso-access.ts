@@ -163,6 +163,7 @@ export const ssoAccessOf = (status: string): SsoAccess => ({
 type SsoDecisionDb = Pick<Transaction, "execute">;
 
 type SessionSsoLookup = {
+  authority: "organization" | "account" | "refresh" | "service";
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   /** The session the access derives from; null when none is left. */
@@ -182,7 +183,13 @@ type SessionSsoLookup = {
  */
 export const readSessionSsoAccess = async (
   db: SsoDecisionDb,
-  { organizationId, userId, sessionId, session: liveness }: SessionSsoLookup,
+  {
+    organizationId,
+    userId,
+    sessionId,
+    session: liveness,
+    authority,
+  }: SessionSsoLookup,
 ): Promise<SsoAccess> => {
   const live =
     liveness === "live"
@@ -190,6 +197,16 @@ export const readSessionSsoAccess = async (
       : sql``;
   const rows = await db.execute<{ status: string }>(sql`
     select case
+      when ${
+        authority === "refresh" || authority === "service"
+          ? sql`false`
+          : sql`not exists(
+        select 1 from ${session}
+        where ${session.id} = ${sessionId} and ${session.userId} = ${userId}
+          ${live}
+          and ${authority === "account" ? sql`${session.ssoProviderId} is null and ${session.originConsentId} is null` : sessionScopeAllowsOrganization(organizationId)}
+      )`
+      } then ${SSO_ACCESS_STATUS.outsideScope}::text
       when not ${organizationRequiresSso(organizationId)}
         then ${SSO_ACCESS_STATUS.notRequired}::text
       when exists (
@@ -211,7 +228,7 @@ export const readSessionSsoAccess = async (
 /** The organizations one request can act on, as it names them. */
 export type SsoRequestLookup = Omit<
   SessionSsoLookup,
-  "organizationId" | "session"
+  "organizationId" | "session" | "authority"
 > & {
   /** Named by id, including the session's active organization. */
   organizationIds: readonly SafeId<"organization">[];

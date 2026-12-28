@@ -139,6 +139,7 @@ import {
   admitsWorkspaceStatus,
   type WorkspaceStatusAccess,
 } from "@/api/lib/auth/accessible-workspace";
+import { isAccountScope } from "@/api/lib/auth/account-export-policy";
 import {
   dispatchAccountSecurityAlert,
   organizationRoleElevationAlertEvent,
@@ -2109,6 +2110,7 @@ export const createAuth = (
         .reader()
         .select({
           organizationId: authSession.activeOrganizationId,
+          ...sessionScopeColumns,
           heldId: oauthConsent.id,
           heldScopes: oauthConsent.scopes,
         })
@@ -2127,6 +2129,8 @@ export const createAuth = (
         return false;
       }
       consent.remember({
+        signInScope: storedSessionScope(row),
+        sessionId: lookup.sessionId,
         userId: lookup.userId,
         organizationId: row.organizationId,
         held:
@@ -2250,7 +2254,7 @@ export const createAuth = (
             );
             if (
               answer &&
-              answer.declinedScopes.length > 0 &&
+              (answer.independent || answer.declinedScopes.length > 0) &&
               args.data["referenceId"] === answer.referenceId
             ) {
               return await writeAnsweredOAuthGrant(
@@ -2288,7 +2292,7 @@ export const createAuth = (
               ENFORCED_GRANT_RULES,
             );
           }
-          return await rootDb.transaction(async (tx) => {
+          return await withAggregateTransaction(rootDb, async (tx) => {
             // The provider writes each token on its own; the fence makes an
             // account reset either delete the token or refuse it.
             if (
@@ -2301,7 +2305,17 @@ export const createAuth = (
               });
             }
             if (grant !== undefined && grant.organizationId !== null) {
+              const tokenBody = tryGetCurrentAuthEndpointContext()?.body;
+              const refresh =
+                isRecord(tokenBody) &&
+                tokenBody["grant_type"] === "refresh_token";
+              const requested = args.data["scopes"];
+              const target =
+                Array.isArray(requested) && requested.some(isAccountScope)
+                  ? "account"
+                  : "organization";
               await refuseTokenUnlessSsoAdmits(tx, {
+                authority: refresh ? "refresh" : target,
                 organizationId: grant.organizationId,
                 userId: grant.userId,
                 sessionId: grant.sessionId,
@@ -3581,11 +3595,18 @@ export const createAuth = (
                       organizationId: grantLookup.organizationId,
                       userId: grantLookup.userId,
                     });
+                    const target = input.scopes.some(isAccountScope)
+                      ? "account"
+                      : "organization";
                     switch (rules.kind) {
                       case "enforced":
-                        await refuseSignedAccessTokenUnlessSsoAdmits(
-                          grantLookup,
-                        );
+                        await refuseSignedAccessTokenUnlessSsoAdmits({
+                          ...grantLookup,
+                          authority:
+                            input.grantType !== "authorization_code"
+                              ? "service"
+                              : target,
+                        });
                         break;
                       case "auto_connect_exempt":
                         autoConnectClaims = {
@@ -3753,7 +3774,12 @@ export const createAuth = (
                 userId: brandPersistedUserId(session.userId),
                 sessionId: session.id,
               };
-              await refuseConsentUnlessSsoAdmits(consentLookup);
+              await refuseConsentUnlessSsoAdmits({
+                ...consentLookup,
+                authority: scopes.some(isAccountScope)
+                  ? "account"
+                  : "organization",
+              });
               await refuseConsentUnlessOrganizationAdmits(
                 consentLookup,
                 tryGetCurrentAuthEndpointContext()?.request ?? null,

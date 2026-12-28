@@ -10,10 +10,16 @@ import {
   reachesStella,
 } from "@stll/api-contract/oauth-consent-scopes";
 
+import { isAccountScope } from "@/api/lib/auth/account-export-policy";
 import {
   getOAuthConsentInfo,
   getVerifiedOAuthOrigins,
 } from "@/api/lib/auth/oauth-consent-info";
+import {
+  admitsOrganization,
+  ORGANIZATION_SCOPE_REFUSAL,
+  type SessionScope,
+} from "@/api/lib/auth/session-scope";
 import {
   type HeldOAuthGrant,
   isCoveredBy,
@@ -73,6 +79,8 @@ const acceptedConsent = (body: unknown): AcceptedConsent | null => {
 };
 
 type ConsentSnapshot = {
+  signInScope: SessionScope;
+  sessionId: string;
   clientId: string;
   userId: string;
   organizationId: string | null;
@@ -103,6 +111,7 @@ export const consentSessionLookup = (ctx: {
       const held = heldBefore.get(request);
       return held !== undefined &&
         held.userId === active?.user.id &&
+        held.sessionId === active.session.id &&
         held.organizationId === (active.session["activeOrganizationId"] ?? null)
         ? Result.ok(undefined)
         : Result.err(new APIError("UNAUTHORIZED", { message: "Unauthorized" }));
@@ -136,7 +145,13 @@ export const consentGrantForWrite = (
   const kept = new Set(scopes);
   return {
     clientId: snapshot.clientId,
-    declinedScopes: snapshot.requested.filter((scope) => !kept.has(scope)),
+    // Filtering a company approval does not revoke a separate independent approval.
+    declinedScopes: snapshot.requested.filter(
+      (scope) =>
+        !kept.has(scope) &&
+        (snapshot.signInScope.kind === "independent" || !isAccountScope(scope)),
+    ),
+    independent: snapshot.signInScope.kind === "independent",
     held: snapshot.held,
     keptScopes: scopes,
     referenceId: brandPersistedOrganizationId(snapshot.organizationId),
@@ -174,9 +189,31 @@ export const createOAuthConsentAnswerPlugin = (
             }
             const { clientId, scopes } = answer;
             const { held } = snapshot;
+            const select = (selection: string[]) => {
+              const allowed =
+                snapshot.signInScope.kind === "independent"
+                  ? selection
+                  : selection.filter((scope) => !isAccountScope(scope));
+              valueOrThrow(checkConsentSelection(scopes, allowed));
+              return { context: { body: { scope: allowed.join(" ") } } };
+            };
+            if (
+              snapshot.signInScope.kind !== "independent" &&
+              (!snapshot.organizationId ||
+                !admitsOrganization(
+                  snapshot.signInScope,
+                  brandPersistedOrganizationId(snapshot.organizationId),
+                ) ||
+                !reachesStella(scopes))
+            ) {
+              return valueOrThrow(
+                Result.err(
+                  new APIError("FORBIDDEN", ORGANIZATION_SCOPE_REFUSAL),
+                ),
+              );
+            }
             if (answer.keptScopes !== null) {
-              valueOrThrow(checkConsentSelection(scopes, answer.keptScopes));
-              return undefined;
+              return select(answer.keptScopes);
             }
             const client = await ctx.context.adapter.findOne<SchemaClient>({
               model: "oauthClient",
@@ -198,8 +235,7 @@ export const createOAuthConsentAnswerPlugin = (
                 verified,
               }),
             );
-            valueOrThrow(checkConsentSelection(scopes, kept));
-            return { context: { body: { scope: kept.join(" ") } } };
+            return select(kept);
           }),
         },
       ],
