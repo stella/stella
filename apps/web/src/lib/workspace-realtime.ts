@@ -319,6 +319,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     // overview included, refresh.
     changedEntity: "entityId",
   },
+  createTaskLink: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
   // A comment's readers refresh with its task's.
   createTaskComment: {
     resources: [RESOURCE_TYPE.ENTITY],

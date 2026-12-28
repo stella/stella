@@ -157,7 +157,7 @@ export const useLinkTask = (workspaceId: string, taskId: string) => {
   const analytics = useAnalytics();
   const t = useTranslations();
   const linkTask = resourceMutation({
-    mutation: "updateTask",
+    mutation: "createTaskLink",
     queryClient,
     mutationFn: async (
       { targetId }: { workspaceId: string; entityId: string; targetId: string },

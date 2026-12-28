@@ -279,15 +279,13 @@ const TaskDetailPanelContent = ({
     queryClient,
     mutationFn: async ({
       update,
+      expectedUpdatedAt,
     }: {
       update: TaskUpdate;
+      expectedUpdatedAt: string;
       workspaceId: string;
       entityId: string;
     }) => {
-      const expectedUpdatedAt = await versionForEdit(update);
-      if (expectedUpdatedAt === null) {
-        return null;
-      }
       const response = await api
         .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .patch({
@@ -299,8 +297,18 @@ const TaskDetailPanelContent = ({
     },
   });
   const updateMutation = useMutation({
-    mutationFn: async (update: TaskUpdate) =>
-      await saveTask({ update, workspaceId, entityId: update.taskId }),
+    mutationFn: async (update: TaskUpdate) => {
+      const expectedUpdatedAt = await versionForEdit(update);
+      if (expectedUpdatedAt === null) {
+        return null;
+      }
+      return await saveTask({
+        update,
+        workspaceId,
+        entityId: update.taskId,
+        expectedUpdatedAt,
+      });
+    },
     meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: async (_data, _variables, submitted) => {
