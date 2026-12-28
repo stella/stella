@@ -1144,7 +1144,7 @@ describe("invoice payments", () => {
     });
   });
 
-  test("a cash refund on a sibling credit leaves the draft preview unavailable", async () => {
+  test("a draft credit shows only the excess left after sibling refunds", async () => {
     const originalInvoiceId = await seedInvoice({
       status: INVOICE_STATUS.SENT,
     });
@@ -1170,7 +1170,54 @@ describe("invoice payments", () => {
         },
       },
     });
+    const partial = paymentIdOf(await record(issued, { amount: 500 }));
+    const previewAfterRefund = async (remaining: number) => {
+      const before = await readDetail(originalInvoiceId);
+      expect(await readDetail(draft)).toMatchObject({
+        originalInvoice: {
+          creditPreview: {
+            current: { outstandingAmount: 0, excessAmount: remaining },
+            projected: { outstandingAmount: 0, excessAmount: remaining + 1000 },
+          },
+        },
+      });
+      expect(await readDetail(originalInvoiceId)).toEqual(before);
+      expect(await storedPayments(draft)).toEqual([]);
+    };
+    await previewAfterRefund(500);
     await record(issued, { amount: 500 });
+    await previewAfterRefund(0);
+    await voidPayment(issued, partial);
+    await previewAfterRefund(500);
+    expect(
+      await run(readInvoiceById, {
+        params: { invoiceId: draft },
+        route: "/v1/invoices/:workspaceId/:invoiceId",
+        workspaceId: ids.wsA2,
+        userId: ids.userA2,
+      }),
+    ).toMatchObject({ code: 404 });
+  });
+
+  test("an old paid mark on a sibling credit cannot prove a refund", async () => {
+    const originalInvoiceId = await seedInvoice({
+      status: INVOICE_STATUS.SENT,
+    });
+    await record(originalInvoiceId, { amount: 10_000 });
+    const credit = {
+      documentType: "credit_note",
+      originalInvoiceId,
+      totalAmount: -1000,
+    } as const;
+    await seedInvoice({
+      ...credit,
+      status: INVOICE_STATUS.PAID,
+      legacy: { paidAt: new Date("2026-06-24T09:00:00Z") },
+    });
+    const draft = await seedInvoice({
+      ...credit,
+      status: INVOICE_STATUS.DRAFT,
+    });
     expect(await readDetail(draft)).toMatchObject({
       originalInvoice: { creditPreview: null },
     });

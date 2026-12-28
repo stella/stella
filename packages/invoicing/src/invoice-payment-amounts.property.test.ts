@@ -282,6 +282,87 @@ test("a draft credit reduces the original balance before adding to its excess", 
   );
 });
 
+test("a refund uses up excess without restoring credit capacity", () => {
+  assertProperty(
+    "a refund uses up excess without restoring credit capacity",
+    fc.property(
+      fc.integer({ min: 1, max: 10_000_000 }),
+      fc.integer({ min: 1, max: 10_000_000 }),
+      nonNegativeCentsArb,
+      nonNegativeCentsArb,
+      nonNegativeCentsArb,
+      (refund, draft, unpaid, unreturned, rest) => {
+        const gross = unpaid + refund + unreturned;
+        const totalAmount = gross + draft + rest;
+        const paidAmount = totalAmount - unpaid;
+        const original = {
+          status: "paid",
+          totalAmount,
+          paidAmount,
+          creditedAmount: gross - refund,
+          refundedAmount: refund,
+          grossCreditedAmount: gross,
+        } as const;
+        const preview = invoiceCreditPreview({
+          original,
+          creditAmount: -draft,
+        });
+        expect(preview?.current.settlement).toEqual(
+          unreturned === 0
+            ? { kind: "paid" }
+            : { kind: "overpaid", refundAmount: cents(unreturned) },
+        );
+        expect(preview?.projected.settlement).toEqual({
+          kind: "overpaid",
+          refundAmount: cents(unreturned + draft),
+        });
+        expect(preview?.projected.paidAmount).toBe(cents(paidAmount));
+        expect(
+          invoiceCreditPreview({
+            original,
+            creditAmount: -(draft + rest + 1),
+          }),
+        ).toBeNull();
+      },
+    ),
+  );
+});
+
+test("refunds require matching gross credits and actual receipts", () => {
+  const original = {
+    totalAmount: 100,
+    paidAmount: 90,
+    creditedAmount: 10,
+    refundedAmount: 20,
+    grossCreditedAmount: 30,
+    status: "sent",
+  } as const;
+  expect(
+    invoiceCreditPreview({ original, creditAmount: -70 })?.projected.settlement,
+  ).toEqual({
+    kind: "overpaid",
+    refundAmount: cents(70),
+  });
+  for (const unsupported of [
+    { grossCreditedAmount: null },
+    { grossCreditedAmount: 29 },
+    { grossCreditedAmount: 30.1 },
+    { grossCreditedAmount: 101 },
+    { paidAmount: 89 },
+    { paidAmount: 101 },
+    { creditedAmount: 11 },
+    { refundedAmount: 20.5, grossCreditedAmount: 30.5 },
+    { refundedAmount: -1, grossCreditedAmount: 9 },
+  ]) {
+    expect(
+      invoiceCreditPreview({
+        original: { ...original, ...unsupported },
+        creditAmount: -1,
+      }),
+    ).toBeNull();
+  }
+});
+
 test("a credit preview requires an issued, evidenced original and a bounded negative credit", () => {
   const original = {
     totalAmount: Number.MAX_SAFE_INTEGER,

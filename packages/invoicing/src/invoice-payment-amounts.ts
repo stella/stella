@@ -231,32 +231,54 @@ export const invoiceReceivableTotals = (
 
 /**
  * The original's position if this signed draft were its next issued credit.
- * After refunds an effective credit can include a historical adjustment. It
- * is no longer safe to add a draft to that figure. A legacy paid mark alone
- * also supplies no payment amount to project from.
+ * A refund reduces the excess but never releases the original credit's
+ * share of the invoice. Do not recover the gross by adding the refund back:
+ * the effective credit can include an adjustment for historical payments.
  */
 export const invoiceCreditPreview = ({
   original,
   creditAmount,
 }: {
-  original: InvoiceSettlementInput & { refundedAmount: number };
+  original: InvoiceSettlementInput & {
+    refundedAmount: number;
+    /** Issued credits before refunds. Required after any refund. */
+    grossCreditedAmount?: number | null;
+  };
   creditAmount: number;
 }) => {
-  const { status, totalAmount, creditedAmount, paidAmount, refundedAmount } =
-    original;
+  const {
+    status,
+    totalAmount,
+    creditedAmount,
+    paidAmount,
+    refundedAmount,
+    grossCreditedAmount = refundedAmount === 0 ? creditedAmount : null,
+  } = original;
   if (
     (status !== INVOICE_STATUS.FINALIZED &&
       status !== INVOICE_STATUS.SENT &&
       status !== INVOICE_STATUS.PAID) ||
-    ![totalAmount, paidAmount, creditedAmount, creditAmount].every(
-      Number.isSafeInteger,
-    ) ||
+    grossCreditedAmount === null ||
+    ![
+      totalAmount,
+      paidAmount,
+      creditedAmount,
+      creditAmount,
+      refundedAmount,
+      grossCreditedAmount,
+    ].every(Number.isSafeInteger) ||
     totalAmount <= 0 ||
     paidAmount < 0 ||
     creditedAmount < 0 ||
-    refundedAmount !== 0 ||
+    refundedAmount < 0 ||
+    grossCreditedAmount > totalAmount ||
+    grossCreditedAmount < refundedAmount ||
+    creditedAmount !== grossCreditedAmount - refundedAmount ||
+    (refundedAmount > 0 &&
+      (paidAmount > totalAmount ||
+        refundedAmount > paidAmount - (totalAmount - grossCreditedAmount))) ||
     creditAmount >= 0 ||
-    -creditAmount > totalAmount - creditedAmount ||
+    -creditAmount > totalAmount - grossCreditedAmount ||
     (status === INVOICE_STATUS.PAID &&
       (paidAmount === 0 || paidAmount < totalAmount - creditedAmount))
   ) {
