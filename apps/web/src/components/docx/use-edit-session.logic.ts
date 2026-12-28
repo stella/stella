@@ -6,6 +6,8 @@
 
 import { panic } from "better-result";
 
+import { mayHaveReachedServer } from "@stll/api-contract/request-delivery";
+
 import type { APIError } from "@/lib/errors/api";
 
 import type { DocxDraft } from "./docx-draft-suggestions";
@@ -22,9 +24,10 @@ export type CheckpointOutcome =
   | { type: "unreachable"; error: unknown };
 
 export const resolveCheckpointFailure = (error: APIError) => {
-  // The client resolves a failed transport with status zero. Only an HTTP
-  // response can refuse the checkpoint or establish that the lease was lost.
-  if (error.status === 0) {
+  // The client resolves a failed transport with status zero, and a server that
+  // broke off may have stored the checkpoint. Only an answer of the server can
+  // refuse it or establish that the lease was lost.
+  if (mayHaveReachedServer(error.status)) {
     return { type: "unreachable", error } as const;
   }
   if (

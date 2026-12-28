@@ -30,6 +30,8 @@ export type FinishAfterCheckpoints = (
 export type CheckpointConnection = {
   generation: number;
   retryAfter: number | null;
+  /** Saves in a row whose text no server confirmed; they space the retries. */
+  failures: number;
 };
 
 type CheckpointWriterOptions = {
@@ -103,6 +105,9 @@ export const prepareSnapshot = ({
         }
         if (checkpoint.type === "unreachable") {
           owner.retryAfter = generation;
+          owner.failures += 1;
+        } else {
+          owner.failures = 0;
         }
         return checkpoint;
       },
@@ -113,6 +118,7 @@ export const prepareSnapshot = ({
     }
     if (result.type === "unwritten" && result.text.type === "onScreen") {
       owner.retryAfter = generation;
+      owner.failures += 1;
     }
     return result;
   };

@@ -162,6 +162,7 @@ const answerToLeaving = (
 const connect = (): CheckpointConnection => ({
   generation: 0,
   retryAfter: null,
+  failures: 0,
 });
 
 const open = () => {

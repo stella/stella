@@ -68,11 +68,15 @@ describe("checkpoint API failures", () => {
   });
 
   test.each([
+    { status: 408, expected: "unreachable" },
+    { status: 500, expected: "unreachable" },
+    { status: 503, expected: "unreachable" },
+    { status: 401, expected: "refused" },
     { status: 403, expected: "refused" },
-    { status: 503, expected: "refused" },
+    { status: 413, expected: "refused" },
     { status: 404, expected: "recover" },
     { status: 409, expected: "recover" },
-  ])("HTTP $status does not arm a reconnect", async ({ status, expected }) => {
+  ])("HTTP $status is $expected", async ({ status, expected }) => {
     const failure = await checkpointFailure(async () =>
       Response.json({ message: "Checkpoint not accepted" }, { status }),
     );

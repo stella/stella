@@ -1,7 +1,15 @@
 import { type Ref, useImperativeHandle, useRef } from "react";
 
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  jest,
+  mock,
+  test,
+} from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
@@ -15,10 +23,12 @@ import {
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { sha256Hex } from "@stll/sha256/browser";
 
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
+import { SAVE_RETRY_MAX_MS } from "./checkpoint-retry.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import type { SnapshotEditor } from "./editor-snapshot";
 import {
@@ -1408,6 +1418,133 @@ test("a save that fails as a leave waits is sent again before the document close
   });
   expect((await sentTexts()).at(-1)).toBe(`${EARLIER}${LATE}`);
   expect(server.finalizedRequests).toHaveLength(1);
+});
+
+const serverError = () =>
+  Response.json({ message: "Unexpected" }, { status: 500 });
+
+const CLOCK_STEP_MS = 1000;
+
+/** Lets time pass; the digest lets the answers of each step arrive. */
+const passTime = async (ms: number) => {
+  for (let elapsed = 0; elapsed < ms; elapsed += CLOCK_STEP_MS) {
+    await act(async () => {
+      jest.advanceTimersByTime(CLOCK_STEP_MS);
+      await sha256Hex(new Uint8Array(1));
+    });
+  }
+};
+
+describe("a save the server ended with an error", () => {
+  afterEach(() => restoreRealTimers());
+
+  /** The page asks once more at once, so both have to fail. */
+  const failedSave = async () => {
+    const editor = await openLateEditor();
+    jest.useFakeTimers();
+    const { server, session, type } = editor;
+    type(EARLIER);
+    server.checkpointAnswers.push(serverError(), serverError());
+    await act(async () => await session().flushPendingChanges());
+    expect(server.autosaveStatuses.at(-1)).toBe("failed");
+    expect(asksBeforeClosing()).toBe(true);
+    return editor;
+  };
+
+  test("is sent again without another edit", async () => {
+    const { sentTexts, server, session } = await failedSave();
+    // Whether the first one was stored only the server knows: it answers the
+    // same bytes under the same token as the save they were.
+    server.checkpointAnswers.push(confirmed("recovered"));
+    await passTime(SAVE_RETRY_MAX_MS);
+
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+    expect(asksBeforeClosing()).toBe(false);
+    expect(session().conflict).toBeNull();
+    expect(new Set(await sentTexts())).toEqual(new Set([EARLIER]));
+    expect((await sentCheckpoints(server)).map(([token]) => token)).toEqual([
+      "session-token",
+      "session-token",
+      "session-token",
+      "recovered",
+    ]);
+
+    const sent = server.checkpoints.length;
+    await passTime(10 * SAVE_RETRY_MAX_MS);
+    expect(server.checkpoints).toHaveLength(sent);
+  });
+
+  test("is followed by what was typed since", async () => {
+    const { sentTexts, server, type } = await failedSave();
+    type(LATE);
+    await passTime(SAVE_RETRY_MAX_MS);
+    expect((await sentTexts()).slice(2)).toEqual([
+      EARLIER,
+      `${EARLIER}${LATE}`,
+    ]);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+  });
+
+  test("is tried for as long as the document is open", async () => {
+    const { server, leavePage } = await failedSave();
+    server.checkpointAnswers.push(
+      ...Array.from({ length: 1000 }, () => serverError()),
+    );
+    for (let minute = 0; minute < 10; minute++) {
+      const sent = server.checkpoints.length;
+      await passTime(SAVE_RETRY_MAX_MS);
+      expect(server.checkpoints.length).toBeGreaterThan(sent);
+      expect(server.autosaveStatuses.at(-1)).toBe("failed");
+    }
+    leavePage();
+    const sent = server.checkpoints.length;
+    await passTime(10 * SAVE_RETRY_MAX_MS);
+    expect(server.checkpoints).toHaveLength(sent);
+  });
+
+  test("is sent again after a leave it stopped", async () => {
+    const { sentTexts, server, session, type } = await openLateEditor();
+    type(LATE);
+    jest.useFakeTimers();
+    server.checkpointAnswers.push(
+      ...Array.from({ length: 4 }, () => serverError()),
+    );
+    await act(async () => {
+      expect(await session().handleFinalize()).toBe(false);
+    });
+    expect(server.autosaveStatuses.at(-1)).toBe("failed");
+    expect(server.releases).toEqual([]);
+    server.checkpointAnswers.length = 0;
+
+    await passTime(SAVE_RETRY_MAX_MS);
+    expect((await sentTexts()).at(-1)).toBe(LATE);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+    // Leaving again stays the person's decision.
+    expect(server.releases).toEqual([]);
+  });
+
+  test.each([
+    { status: 401, requests: 1 },
+    { status: 403, requests: 1 },
+    { status: 404, requests: 1 },
+    { status: 409, requests: 1 },
+    // Too large says nothing about the newest text, which is asked about once.
+    { status: 413, requests: 2 },
+  ])(
+    "is not tried again once the server refuses it ($status)",
+    async ({ status, requests }) => {
+      const { server } = await failedSave();
+      server.checkpointAnswers.push(
+        ...Array.from({ length: 10 }, () =>
+          Response.json({ message: "Refused" }, { status }),
+        ),
+      );
+      await passTime(11 * SAVE_RETRY_MAX_MS);
+      expect(server.checkpoints).toHaveLength(2 + requests);
+      expect(server.autosaveStatuses.at(-1)).toBe("failed");
+      expect(asksBeforeClosing()).toBe(true);
+    },
+  );
 });
 
 test("text whose save failed before a leave is sent as the leave begins", async () => {
