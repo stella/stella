@@ -7,16 +7,16 @@ import { useTranslations } from "use-intl";
 
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
-import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
+import { useDetailTextAlign } from "@/components/detail-field-row";
 import { DictateButton } from "@/components/dictate-button";
 import { screenStyles } from "@/components/empty-state-screen";
 import {
   linkedFormAction,
   useLinkedScreen,
 } from "@/components/linked-screen-header";
-import { MatterPicker } from "@/components/matter-picker";
+import { MatterChoice } from "@/components/matter-picker";
 import { useDictationField } from "@/components/use-dictation-field";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
@@ -39,6 +39,7 @@ const NewTimerScreen = () => {
 
 const NewTimerForm = ({ source }: { source: AccessTokenSource }) => {
   const t = useTranslations("timers");
+  const textAlign = useDetailTextAlign();
   const words = useTranslations("timerActivity");
   const { end } = useSession();
   const changed = useChanged();
@@ -55,16 +56,18 @@ const NewTimerForm = ({ source }: { source: AccessTokenSource }) => {
   // Starting waits for a dictation to land in the description: closing the
   // form drops it.
   const [dictating, setDictating] = useState(false);
-  const [matters] = useState(async () => {
+  const [choosingMatter, setChoosingMatter] = useState(false);
+  const loadMatters = async () => {
     const result = await listMatters({ fetch, source });
     if (Result.isError(result) && result.error._tag === "SignedOutError") {
       end(source);
     }
     return result;
-  });
+  };
+  const [matters, setMatters] = useState(loadMatters);
 
   const start = () => {
-    if (dictating) {
+    if (dictating || starting) {
       return;
     }
     const learned = field.learnOnceSent(description.trim());
@@ -110,28 +113,46 @@ const NewTimerForm = ({ source }: { source: AccessTokenSource }) => {
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
       >
-        <Input
-          accessibilityLabel={t("description")}
-          {...field.inputProps}
-          placeholder={t("description")}
-          value={description}
-        />
-        <DictateButton
-          field="timer"
-          matterId={matterId ?? undefined}
-          onBusyChange={setDictating}
-          onText={field.insert}
-        />
-        <WriteFailureNotice failure={failure} message={t("startFailed")} />
-        <View className="gap-2">
-          <View className="px-1">
-            <Text variant="section">{t("matterTitle")}</Text>
+        <View className="flex-row flex-wrap items-center gap-2">
+          <View className="grow basis-48">
+            <Input
+              unstyled
+              style={{ textAlign, fontSize: 21, lineHeight: 28 }}
+              className="min-h-12"
+              disabled={starting}
+              accessibilityLabel={t("description")}
+              {...field.inputProps}
+              placeholder={t("description")}
+              value={description}
+            />
           </View>
+          <DictateButton
+            atEdge
+            field="timer"
+            disabled={starting}
+            matterId={matterId ?? undefined}
+            onBusyChange={setDictating}
+            onText={field.insert}
+          />
+        </View>
+        <WriteFailureNotice failure={failure} message={t("startFailed")} />
+        <View className="border-border border-y">
           <Suspense fallback={<Loader />}>
-            <MatterPicker
+            <MatterChoice
+              label={t("matterTitle")}
               matters={matters}
               noneLabel={words("noMatter")}
-              onSelect={setMatterId}
+              expanded={choosingMatter}
+              disabled={starting}
+              onPress={() => setChoosingMatter((open) => !open)}
+              onRetry={() => {
+                setChoosingMatter(true);
+                setMatters(loadMatters());
+              }}
+              onSelect={(id) => {
+                setChoosingMatter(false);
+                setMatterId(id);
+              }}
               selected={matterId}
             />
           </Suspense>

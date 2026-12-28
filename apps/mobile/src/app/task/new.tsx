@@ -1,4 +1,4 @@
-import { Suspense, use, useState, useTransition } from "react";
+import { Suspense, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
@@ -6,7 +6,6 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { Platform, ScrollView, View } from "react-native";
 import { useFormatter, useTimeZone, useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
@@ -21,8 +20,7 @@ import {
   linkedFormAction,
   useLinkedScreen,
 } from "@/components/linked-screen-header";
-import { MatterPicker } from "@/components/matter-picker";
-import { MatterTile } from "@/components/matter-tile";
+import { MatterChoice } from "@/components/matter-picker";
 import { PeopleChecklist } from "@/components/task-assignees";
 import { useDictationField } from "@/components/use-dictation-field";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
@@ -189,6 +187,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
             />
           </View>
           <DictateButton
+            atEdge
             field="task"
             matterId={matterId ?? undefined}
             onBusyChange={setDictating}
@@ -257,6 +256,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
           <View className="border-border border-t">
             <Suspense fallback={<Loader />}>
               <MatterChoice
+                label={t("matterTitle")}
                 matters={matters}
                 selected={matterId}
                 onRetry={() => {
@@ -303,58 +303,6 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
           </View>
         )}
       </ScrollView>
-    </>
-  );
-};
-
-const MatterChoice = ({
-  matters,
-  selected,
-  expanded,
-  onRetry,
-  onSelect,
-  onPress,
-  disabled,
-}: {
-  matters: ReturnType<typeof listMatters>;
-  selected: string | null;
-  expanded: boolean;
-  onRetry: () => void;
-  onSelect: (id: string | null) => void;
-  onPress: () => void;
-  disabled: boolean;
-}) => {
-  const t = useTranslations("tasks");
-  const result = use(matters);
-  if (Result.isError(result)) {
-    return (
-      <View className="gap-2 py-2">
-        <Text variant="error">{t("mattersFailed")}</Text>
-        <Button variant="outline" onPress={onRetry}>
-          {t("retry")}
-        </Button>
-      </View>
-    );
-  }
-  const chosen = result.value.find((m) => m.id === selected);
-  return (
-    <>
-      <DetailFieldRow
-        label={t("matterTitle")}
-        empty={!chosen}
-        media={chosen ? <MatterTile matter={chosen} size={22} /> : null}
-        value={chosen?.name ?? t("chooseMatter")}
-        expanded={expanded}
-        onPress={onPress}
-        disabled={disabled}
-      />
-      {expanded ? (
-        <MatterPicker
-          matters={matters}
-          onSelect={onSelect}
-          selected={selected}
-        />
-      ) : null}
     </>
   );
 };

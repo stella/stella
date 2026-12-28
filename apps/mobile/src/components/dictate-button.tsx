@@ -33,6 +33,7 @@ import { useUiColors } from "@/theme";
  * mid-dictation drops the recording.
  */
 export const DictateButton = ({
+  atEdge = false,
   disabled = false,
   field,
   matterId,
@@ -40,6 +41,7 @@ export const DictateButton = ({
   onText,
 }: {
   disabled?: boolean;
+  atEdge?: boolean;
   field: DictationField;
   matterId?: string | undefined;
   onBusyChange?: ((busy: boolean) => void) | undefined;
@@ -91,6 +93,7 @@ export const DictateButton = ({
             the microphone is still the same press when recording starts. */}
         {dictation.phase === "idle" ? (
           <Button
+            className={atEdge ? "justify-end" : ""}
             accessibilityHint={t("dictateHoldHint")}
             accessibilityLabel={t("dictate")}
             delayLongPress={HOLD_TO_TALK_MS}
