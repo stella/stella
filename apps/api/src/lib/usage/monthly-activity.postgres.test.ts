@@ -125,10 +125,10 @@ if (!databaseUrl || !runPostgres) {
               moreMatters: false,
               contributors: 1,
               uses: 4,
-              purposes: [{ purpose: "chat", uses: 4 }],
             } as const;
             expect(await readMonthlyActivity(tx, open)).toEqual({
               ...firmTotal,
+              purposes: [{ purpose: "chat", uses: 4 }],
               otherUses: 1,
               matters: [{ name: "Appeal", uses: 3 }],
             });
@@ -139,6 +139,7 @@ if (!databaseUrl || !runPostgres) {
               }),
             ).toEqual({
               ...firmTotal,
+              purposes: [{ purpose: "chat", uses: 4 }],
               otherUses: 4,
               matters: [],
             });

@@ -533,6 +533,8 @@ type PendingTextMessageKey =
   | "settings.menu.vocabulary"
   | "settings.menu.whereFilesLive"
   | "settings.menu.yourFirm"
+  | "settings.organization.activity.firm"
+  | "settings.organization.activity.own"
   | "settings.organization.aiPage.addKey"
   | "settings.organization.aiPage.behaviour"
   | "settings.organization.aiPage.runs"

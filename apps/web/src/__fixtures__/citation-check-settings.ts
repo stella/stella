@@ -19,6 +19,7 @@ export const citationCheckSettings = (status: "enabled" | "hidden") =>
     myCitationStyle: null,
     matterNumberPadding: 3,
     matterNumberingEnabled: false,
+    protectAiActivity: false,
     notificationDetailsHidden: false,
     practiceJurisdictions: [],
     promptCachingEnabled: true,

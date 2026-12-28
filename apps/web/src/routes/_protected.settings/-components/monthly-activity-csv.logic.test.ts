@@ -17,5 +17,5 @@ test("formula-like labels stay text and round-trip through the shared reader", (
   const rows = [[" =1", "\t+1", "-1", "@A"]];
   const csv = activityCsv(rows);
   expect(csv).toBe('\uFEFF"\t =1","\t\t+1","\t-1","\t@A"\r\n');
-  expect(parseCSV(csv.slice(1)).rows).toEqual(rows);
+  expect(parseCSV(csv.slice(1))).toEqual({ status: "success", rows });
 });
