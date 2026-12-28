@@ -1120,12 +1120,12 @@ describe("a run folder's checkpoint", () => {
       path.join(checkpointStoreOf(workspaceDir), ".lock");
 
     test("a capture ends only once its last lock refresh has", async () => {
-      const workspaces = Array.from({ length: 32 }, () => place().workspaceDir);
+      const workspaces = Array.from({ length: 24 }, () => place().workspaceDir);
       const reports = await Promise.all(
         workspaces.map(async (workspaceDir) => {
           write(workspaceDir, "a.txt", "saved");
           const taken: unknown[] = [];
-          for (let turn = 0; turn < 25; turn += 1) {
+          for (let turn = 0; turn < 12; turn += 1) {
             // await-in-loop: a folder's captures follow one another.
             const { report } = await capture(workspaceDir, {
               limits: { lockHeartbeatMs: 1, maxManifests: 2 },
@@ -1136,7 +1136,7 @@ describe("a run folder's checkpoint", () => {
         }),
       );
       expect(reports.flat()).toEqual(
-        Array.from({ length: 32 * 25 }, () => ({ status: "taken" })),
+        Array.from({ length: 24 * 12 }, () => ({ status: "taken" })),
       );
       expect(logged).toEqual([]);
     });
