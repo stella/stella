@@ -5101,6 +5101,69 @@ mod tests {
   }
 
   #[tokio::test]
+  async fn a_save_the_server_ended_with_an_error_stays_here_and_is_sent_again() {
+    for edited in [false, true] {
+      let (manager, fs, _) = idle_test_manager();
+      let failed = || Some((500, serde_json::json!({"message": "unexpected"})));
+      let saved = || {
+        Some((
+          200,
+          serde_json::json!({
+            "checkpointedAt": "2026-01-01T00:00:00Z",
+            "noop": false,
+          }),
+        ))
+      };
+      let (base_url, sent, server) =
+        upload_server(vec![failed(), failed(), saved(), saved()]).await;
+      let (path, token) = {
+        let mut mgr = manager.lock().await;
+        let session = mgr.sessions.get_mut("idle-0").unwrap();
+        session.api_base_url = base_url;
+        let found = (session.file_path.clone(), session.session_token.clone());
+        drop(mgr);
+        found
+      };
+      crate::local_store::create_private_dir(Path::new(&path).parent().unwrap())
+        .unwrap();
+      fs.put(&path, b"first edit", 2);
+      let upload = UnansweredUpload::beside(Path::new(&path), &token);
+      for _ in 0..2 {
+        retry_session(Arc::clone(&manager), "idle-0").await;
+        assert!(upload.is_waiting().await);
+        let mgr = manager.lock().await;
+        let session = &mgr.sessions["idle-0"];
+        assert_eq!(session.phase.status(), SessionStatus::Error);
+        assert_eq!(session.last_error.as_deref(), Some("unexpected"));
+        drop(mgr);
+      }
+
+      if edited {
+        fs.put(&path, b"second edit", 3);
+      }
+      for _ in 0..3 {
+        retry_session(Arc::clone(&manager), "idle-0").await;
+      }
+      let mut expected = vec![(token.clone(), b"first edit".to_vec()); 3];
+      if edited {
+        expected.push((token.clone(), b"second edit".to_vec()));
+      }
+      assert_eq!(*sent.lock().unwrap(), expected);
+      assert!(!upload.is_waiting().await);
+      let mgr = manager.lock().await;
+      let session = &mgr.sessions["idle-0"];
+      assert_eq!(session.phase.status(), SessionStatus::Ready);
+      assert_eq!(session.last_error, None);
+      let newest = &expected.last().unwrap().1;
+      assert_eq!(session.last_checkpoint_sha, Some(hash_bytes(newest)));
+      let root = mgr.store_path.parent().unwrap().to_path_buf();
+      drop(mgr);
+      server.abort();
+      std::fs::remove_dir_all(root).unwrap();
+    }
+  }
+
+  #[tokio::test]
   async fn an_undone_edit_still_settles_the_unanswered_upload() {
     let (manager, fs, _) = idle_test_manager();
     let (base_url, sent, server) =
