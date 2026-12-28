@@ -56,8 +56,7 @@
         "revokedAddress": "Indirizzo email revocato",
         "unauthorizedSender": "Mittente non autorizzato",
         "unknownRecipient": "Destinatario sconosciuto"
-      },
-      "title": "Email non archiviate"
+      }
     },
     "emptyDescription": "Le email inviate a questa pratica restano qui con i loro allegati, così nessuno deve cercarle in una casella.",
     "filers": "Archiviato da",

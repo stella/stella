@@ -56,8 +56,7 @@
         "revokedAddress": "El. pašto adresas panaikintas",
         "unauthorizedSender": "Siuntėjas neturi leidimo",
         "unknownRecipient": "Nežinomas gavėjas"
-      },
-      "title": "Neišsaugoti el. laiškai"
+      }
     },
     "emptyDescription": "Į šią bylą siųsti el. laiškai su priedais laikomi čia, todėl niekam nereikia ieškoti pašto dėžutėje.",
     "filers": "Pateikėjai",

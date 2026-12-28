@@ -56,8 +56,7 @@
         "revokedAddress": "E-pasta adrese ir atsaukta",
         "unauthorizedSender": "Sūtītājam nav atļaujas",
         "unknownRecipient": "Nezināms saņēmējs"
-      },
-      "title": "Nesaglabātie e-pasti"
+      }
     },
     "emptyDescription": "Uz šo lietu sūtītie e-pasti ar pielikumiem glabājas šeit, tāpēc nevienam nav jāmeklē pastkastē.",
     "filers": "Iesniedzēji",

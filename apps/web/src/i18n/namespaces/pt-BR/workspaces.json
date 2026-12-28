@@ -56,8 +56,7 @@
         "revokedAddress": "Endereço de e-mail revogado",
         "unauthorizedSender": "Remetente não autorizado",
         "unknownRecipient": "Destinatário desconhecido"
-      },
-      "title": "E-mails não arquivados"
+      }
     },
     "emptyDescription": "Os e-mails enviados a este caso ficam aqui com os anexos, para que ninguém precise procurar em uma caixa de entrada.",
     "filers": "Remetentes",

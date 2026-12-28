@@ -56,8 +56,7 @@
         "revokedAddress": "Dirección de correo revocada",
         "unauthorizedSender": "Remitente no autorizado",
         "unknownRecipient": "Destinatario desconocido"
-      },
-      "title": "Correos no archivados"
+      }
     },
     "emptyDescription": "Los correos enviados a este asunto se guardan aquí con sus adjuntos, para que nadie tenga que buscar en un buzón.",
     "filers": "Remitentes",

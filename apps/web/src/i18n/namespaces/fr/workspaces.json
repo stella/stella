@@ -56,8 +56,7 @@
         "revokedAddress": "Adresse e-mail révoquée",
         "unauthorizedSender": "Expéditeur non autorisé",
         "unknownRecipient": "Destinataire inconnu"
-      },
-      "title": "E-mails non classés"
+      }
     },
     "emptyDescription": "Les e-mails envoyés à ce dossier sont conservés ici avec leurs pièces jointes : plus besoin de chercher dans une messagerie.",
     "filers": "Déposants",

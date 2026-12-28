@@ -56,8 +56,7 @@
         "revokedAddress": "Adres e-mail został unieważniony",
         "unauthorizedSender": "Nadawca nie ma uprawnień",
         "unknownRecipient": "Nieznany odbiorca"
-      },
-      "title": "Niezapisane e-maile"
+      }
     },
     "emptyDescription": "E-maile wysłane do tej sprawy są przechowywane tutaj wraz z załącznikami, więc nikt nie musi szukać w skrzynce.",
     "filers": "Nadawcy",

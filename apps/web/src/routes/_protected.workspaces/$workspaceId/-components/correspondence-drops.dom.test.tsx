@@ -187,7 +187,8 @@ for (const [locale, messages] of Object.entries(catalogs)) {
       failRead(scenario.error);
       await show({ locale, messages });
       const trigger = await screen.findByRole("button", {
-        name: messages.correspondence.drops.title,
+        name: messages.notifications.preferences.kinds.inboundEmailRefused
+          .title,
       });
       await act(async () => {
         fireEvent.click(trigger);

@@ -56,8 +56,7 @@
         "revokedAddress": "Visszavont e-mail-cím",
         "unauthorizedSender": "Nem jogosult feladó",
         "unknownRecipient": "Ismeretlen címzett"
-      },
-      "title": "Nem iktatott e-mailek"
+      }
     },
     "emptyDescription": "Az ügynek küldött e-mailek a mellékletekkel együtt itt maradnak, így senkinek sem kell a postafiókban keresnie.",
     "filers": "Benyújtók",

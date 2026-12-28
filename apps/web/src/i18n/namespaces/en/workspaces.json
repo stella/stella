@@ -56,8 +56,7 @@
         "revokedAddress": "Email address revoked",
         "unauthorizedSender": "Sender not authorized",
         "unknownRecipient": "Unknown recipient"
-      },
-      "title": "Emails not filed"
+      }
     },
     "emptyDescription": "Emails sent to this matter are kept here with their attachments, so nobody has to search a mailbox.",
     "filers": "Filers",

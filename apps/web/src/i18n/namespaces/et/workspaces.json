@@ -56,8 +56,7 @@
         "revokedAddress": "E-posti aadress tühistatud",
         "unauthorizedSender": "Saatjal puudub luba",
         "unknownRecipient": "Tundmatu saaja"
-      },
-      "title": "Salvestamata e-kirjad"
+      }
     },
     "emptyDescription": "Sellesse toimikusse saadetud e-kirjad on siin koos manustega, nii et keegi ei pea postkastist otsima.",
     "filers": "Esitajad",

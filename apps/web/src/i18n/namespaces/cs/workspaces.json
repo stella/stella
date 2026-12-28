@@ -56,8 +56,7 @@
         "revokedAddress": "E-mailová adresa byla zrušena",
         "unauthorizedSender": "Odesílatel nemá oprávnění",
         "unknownRecipient": "Neznámý příjemce"
-      },
-      "title": "Neuložené e-maily"
+      }
     },
     "emptyDescription": "E-maily poslané do tohoto spisu zůstávají zde i s přílohami, takže je nikdo nemusí hledat ve schránce.",
     "filers": "Podavatelé",

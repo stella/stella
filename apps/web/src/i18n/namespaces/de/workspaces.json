@@ -56,8 +56,7 @@
         "revokedAddress": "E-Mail-Adresse widerrufen",
         "unauthorizedSender": "Absender nicht berechtigt",
         "unknownRecipient": "Unbekannter Empfänger"
-      },
-      "title": "Nicht abgelegte E-Mails"
+      }
     },
     "emptyDescription": "An diese Akte gesendete E-Mails liegen hier samt Anhängen, sodass niemand ein Postfach durchsuchen muss.",
     "filers": "Einreicher",

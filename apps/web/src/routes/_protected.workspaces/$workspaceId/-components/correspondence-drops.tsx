@@ -90,7 +90,7 @@ export const CorrespondenceDrops = ({
       >
         <span className="flex min-h-11 w-full items-center justify-between gap-4 py-4 text-sm font-medium">
           <span>
-            {t("correspondence.drops.title")}
+            {t("notifications.preferences.kinds.inboundEmailRefused.title")}
             {count > 0 && (
               <>
                 {" "}

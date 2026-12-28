@@ -174,7 +174,9 @@ test("opened rejected deliveries stay open when the first message arrives", asyn
   hold([]);
   await show(client);
   const rejected = () =>
-    screen.getByRole("button", { name: en.correspondence.drops.title });
+    screen.getByRole("button", {
+      name: en.notifications.preferences.kinds.inboundEmailRefused.title,
+    });
   fireEvent.click(rejected());
   expect(rejected().getAttribute("aria-expanded")).toBe("true");
 
