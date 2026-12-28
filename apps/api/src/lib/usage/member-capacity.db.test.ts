@@ -8,7 +8,6 @@ import { Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -995,14 +994,10 @@ describe("the free floor", () => {
         organizationId,
         kind: "invitation",
       });
-      expect(Result.isError(admission)).toBe(true);
-      const refused = await rejectionOf(
-        tx.transaction(
-          async (savepoint) =>
-            await insertMember(savepoint, organizationId, await insertUser(tx)),
-        ),
+      expect(Result.isError(admission) && admission.error.code).toBe(
+        MEMBER_CAPACITY_REACHED_ERROR_CODE,
       );
-      expect(refused).toBeInstanceOf(Error);
+      expect(await tryAddMember(tx, organizationId)).toBe("refused");
       expect(
         (
           await tx
