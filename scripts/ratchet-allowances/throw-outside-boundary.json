@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 3,
+  "reason": "rolls back the whole citation graph transaction; no typed rollback decision exists for aggregate savepoints yet (F102)"
+}

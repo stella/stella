@@ -215,6 +215,7 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     "4100013", // another source's row stored before publisher ids holds its docket
     "4100014", // a row of the source with a publisher id holds its docket
     "4100015", // an older id of a retired twin, moved by its link
+    "4100016", // every slug of its ladder is held or was given up by another decision
   ].map(recordFor);
   const byDocument = (id: string) =>
     records.find(({ record }) => record.sourceDocumentId === id) ??
@@ -296,6 +297,16 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     sourceId: SOURCE_ID,
     sourceDocumentId: "4100015",
   });
+  for (const [index, slug] of slugsOf(byDocument("4100016")).entries()) {
+    await storeDecision(160 + index, { slug });
+    if (index % 2 === 0) {
+      // Moving off the slug retires it, held by no row.
+      await db
+        .update(caseLawDecisions)
+        .set({ slug: `${slug}-moved` })
+        .where(eq(caseLawDecisions.id, decisionId(160 + index)));
+    }
+  }
 
   const checked = (await precheck(records)).unwrap("the chunk is valid");
 
@@ -309,6 +320,7 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     { line: 9, sourceDocumentId: "4100010", kind: "redacted" },
     { line: 10, sourceDocumentId: "4100011", kind: "identity-legacy" },
     { line: 14, sourceDocumentId: "4100015", kind: "identity-retired" },
+    { line: 15, sourceDocumentId: "4100016", kind: "slugs-exhausted" },
   ]);
   expect(checked.loadable.map(({ record }) => record.sourceDocumentId)).toEqual(
     ["4100007", "4100008", "4100009", "4100012", "4100013", "4100014"],

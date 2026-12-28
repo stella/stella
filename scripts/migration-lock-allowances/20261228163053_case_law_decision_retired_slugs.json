@@ -1,0 +1,6 @@
+{
+  "create-table-references": "The new case_law_decision_retired_slugs table references case_law_decisions; the foreign key is created with the empty table under lock_timeout 1s, a catalog step with no row scan.",
+  "row-level-security": "Enables and forces RLS on the newly created, empty case_law_decision_retired_slugs table in the same migration.",
+  "create-policy": "Creates the corpus read and ingestion write policies on the newly created, empty case_law_decision_retired_slugs table in the same migration.",
+  "create-trigger": "Attaches the two slug-retirement row triggers to case_law_decisions under lock_timeout 1s; a catalog step with no table rewrite or scan, and existing rows are not touched."
+}

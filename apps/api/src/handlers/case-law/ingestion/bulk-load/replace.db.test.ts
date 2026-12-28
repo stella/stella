@@ -4,6 +4,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
+import { createCaseLawDecisionSlug } from "@stll/api-contract/case-law-decision-route";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import {
   RTF_RESIDUE_RULE_ID,
@@ -41,6 +42,7 @@ import {
   corpusIndexProjectionStates,
   relations,
 } from "@/api/db/schema";
+import { caseLawDecisionSlugNeedsRefresh } from "@/api/handlers/case-law/decisions/slug";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import type { BulkLoadWriteDoor } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import {
@@ -87,7 +89,7 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 /**
  * What a replacement must prove: a stored decision whose record says
  * something else becomes what an insert of that record would store, under
- * its own id and slug, with what others hold on to (citations into it,
+ * its own id and old links, with what others hold on to (citations into it,
  * anchors, identifiers they declared) still pointing at it; a decision that
  * already says the same is not written at all; one that is held, or not
  * stored, is left alone and named; a run stopped anywhere resumes; a second
@@ -506,7 +508,9 @@ test("a replacement that changes what a decision answers to leaves its incoming 
   expect(loadedSummary(await load(part, "replace"))).toMatchObject({
     replaced: 1,
   });
-  expect((await rowOf(1)).caseNumber).not.toBe(cited.caseNumber);
+  const changed = await rowOf(1);
+  expect(changed.caseNumber).not.toBe(cited.caseNumber);
+  expect(changed.slug).toBe(createCaseLawDecisionSlug(changed.caseNumber));
 
   expect(
     await db
@@ -728,7 +732,11 @@ test("a stored decision the transform leaves out keeps its text, and nothing is 
   const leftOutSha256 = leftOutListSha256(part);
   expect(
     loadedSummary(await load(part, "replace", { leftOutSha256 })),
-  ).toMatchObject({ inserted: 0, replaced: 1, unchanged: 0 });
+  ).toMatchObject({
+    inserted: 0,
+    replaced: 1,
+    unchanged: 0,
+  });
   // Not written at all: the same row version, read from the same file.
   expect(await rowOf(1)).toEqual(before);
   expect(payloadAt((await rowOf(1)).textS3Key)).toBe(text);
@@ -1227,7 +1235,12 @@ test("a decision whose stored files readers refuse is stored anew, not kept at t
     loadedSummary(
       await load(await transform(corpus, "run-replace"), "replace"),
     ),
-  ).toEqual({ inserted: 0, replaced: 2, unchanged: 0, excepted: 0 });
+  ).toEqual({
+    inserted: 0,
+    replaced: 2,
+    unchanged: 0,
+    excepted: 0,
+  });
 
   expect((await rowOf(1)).id).toBe(refused.id);
   expect(await servesEveryFile(1)).toBe(true);
@@ -1391,9 +1404,7 @@ test(
         await clear();
         await insertAll(before);
         const stored = await contentByDocument();
-        const addressed = (rows: Awaited<ReturnType<typeof rowsByDocument>>) =>
-          new Map([...rows.values()].map(({ id, slug }) => [id, slug]));
-        const addresses = addressed(await rowsByDocument());
+        const original = await rowsByDocument();
         const expected = new Map(
           [...after].map(([n, says]) => [
             clusterId(n),
@@ -1427,7 +1438,16 @@ test(
           ),
         );
         const replaced = await rowsByDocument();
-        expect(addressed(replaced)).toEqual(addresses);
+        for (const [document, row] of replaced) {
+          const prior = original.get(document) ?? expect.unreachable();
+          expect(row.id).toBe(prior.id);
+          if (row.caseNumber === prior.caseNumber) {
+            expect(row.slug).toBe(prior.slug);
+          } else {
+            expect(row.slug).not.toBeNull();
+            expect(caseLawDecisionSlugNeedsRefresh(row)).toBe(false);
+          }
+        }
 
         expect(
           loadedSummary(

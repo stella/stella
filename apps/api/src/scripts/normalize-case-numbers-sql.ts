@@ -10,11 +10,12 @@
  * where a database test can execute it, is what closes that gap.
  */
 
-import { and, isNotNull, sql } from "drizzle-orm";
+import { and, inArray, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { refreshCaseLawDecisionSlugsTx } from "@/api/handlers/case-law/decisions/slug-backfill";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   writeDecisionResolution,
@@ -101,6 +102,20 @@ export const normalizeSheetNumbersTx = async (
         ),
       );
       const rows = batch.filter((id) => returned.has(id)).map((id) => ({ id }));
+      const normalized = await rowTx
+        .select({
+          id: caseLawDecisions.id,
+          caseNumber: caseLawDecisions.caseNumber,
+          slug: caseLawDecisions.slug,
+        })
+        .from(caseLawDecisions)
+        .where(
+          inArray(
+            caseLawDecisions.id,
+            rows.map(({ id }) => id),
+          ),
+        );
+      await refreshCaseLawDecisionSlugsTx(rowTx, normalized);
       return { value: rows.length, written: writtenDecisions(rows) };
     },
     { countedInputs: "kept" },

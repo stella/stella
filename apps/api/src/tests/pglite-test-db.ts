@@ -28,7 +28,6 @@ import {
   CASE_LAW_DECISION_PENDING_VIEW_COLUMNS,
   CASE_LAW_DECISION_VIEWS,
   CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
-  CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION,
   CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
   caseLawDecisionViewGrantStatement,
   CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
@@ -75,6 +74,7 @@ import {
   installPgliteCaseLawRankingSignalChanges,
   installPgliteCaseLawRereadTriggers,
   installPgliteCaseLawRetiredDecisions,
+  installPgliteCaseLawRetiredSlugs,
   installPgliteCaseLawSitemapChanges,
   installPgliteCaseLawSourceAttempts,
   installPgliteCaseLawSourceRedistribution,
@@ -424,7 +424,6 @@ const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
     [
       CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
-      CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
       LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION,
       LEGISLATION_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
@@ -676,6 +675,10 @@ export const ROLE_GRANT_STATEMENTS = [
       "case_law_decision_citation_stats_state",
       "case_law_decision_anchor_redirects",
       "case_law_withdrawal_holds"
+    TO stella_ingestion
+  `,
+  `
+    GRANT SELECT, INSERT, DELETE ON TABLE "case_law_decision_retired_slugs"
     TO stella_ingestion
   `,
   `
@@ -1184,6 +1187,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawPopulationCounts(db);
   await installPgliteCaseLawRetiredDecisions(db);
   await installPgliteCaseLawMarkedRowRules(db);
+  await installPgliteCaseLawRetiredSlugs(db);
   await installPgliteCaseLawMatterLinkExists(db);
   await installPgliteCaseLawSourceAttempts(db);
   await installPgliteCorpusIndexSeedingLifecycle(db);

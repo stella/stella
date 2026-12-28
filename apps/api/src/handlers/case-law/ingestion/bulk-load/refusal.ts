@@ -44,6 +44,11 @@ export type BulkLoadRefusal =
   | { type: "upload-held"; decisions: number; forMs: number }
   /** An online write reserved a publisher document the chunk was writing. */
   | { type: "identity-raced"; sourceDocumentIds: readonly string[] }
+  /**
+   * A decision gave up a slug a chunk row was taking while the chunk ran;
+   * the next attempt reads it as retired and skips it.
+   */
+  | { type: "slug-raced" }
   /** A stored decision changed between its comparison and its replacement. */
   | { type: "stored-moved"; decisions: number }
   /** What the chunk was about to write over could not be saved; try it again. */
@@ -69,6 +74,7 @@ const RERUN_MAY_PASS = {
   "payloads-unstaged": true,
   "upload-held": true,
   "identity-raced": true,
+  "slug-raced": true,
   "stored-moved": true,
   "prior-unsaved": true,
   "prior-refused": false,

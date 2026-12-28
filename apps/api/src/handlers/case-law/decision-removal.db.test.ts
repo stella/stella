@@ -36,6 +36,7 @@ import {
   caseLawDecisionFallbackIdentities,
   caseLawDecisionJudges,
   caseLawDecisionMassime,
+  caseLawDecisionRetiredSlugs,
   caseLawDecisionReviews,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
@@ -61,6 +62,7 @@ import {
 import type { CaseLawErasureReason } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { removeErasedCaseLawDecisionTx } from "@/api/handlers/case-law/decision-removal";
+import { backfillCaseLawSlugs } from "@/api/handlers/case-law/decisions/slug-backfill";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { decisionMatterLinkExistsSql } from "@/api/handlers/case-law/matter-links/decision-reference";
 import { deleteMatterLinkHandler } from "@/api/handlers/case-law/matter-links/delete";
@@ -90,7 +92,7 @@ import {
   WITHDRAWAL_HOLD_OWNER,
   WITHDRAWAL_HOLD_STATE,
 } from "@/api/lib/legal-search/withdrawal-hold-state";
-import { getPgErrorCode } from "@/api/lib/pg-error";
+import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -413,6 +415,43 @@ test("removal waits until the projection erasure has settled", async () => {
   await settleProjectionErasure();
   expect(await remove()).toEqual({ type: "removed" });
   expect(await rowExists(DECISION_ID)).toBe(false);
+});
+
+test("erasure removes every slug and a later backfill cannot restore it", async () => {
+  await db
+    .update(caseLawDecisions)
+    .set({ slug: "old-docket" })
+    .where(eq(caseLawDecisions.id, DECISION_ID));
+  await db
+    .update(caseLawDecisions)
+    .set({ slug: "new-docket" })
+    .where(eq(caseLawDecisions.id, DECISION_ID));
+  const retired = () =>
+    db
+      .select({ slug: caseLawDecisionRetiredSlugs.slug })
+      .from(caseLawDecisionRetiredSlugs)
+      .where(eq(caseLawDecisionRetiredSlugs.decisionId, DECISION_ID));
+  expect(await retired()).toEqual([{ slug: "old-docket" }]);
+  await erase();
+  expect(await retired()).toEqual([]);
+  const refused = await rejectionOf(
+    db
+      .update(caseLawDecisions)
+      .set({ slug: "old-docket" })
+      .where(eq(caseLawDecisions.id, DECISION_ID))
+      .execute(),
+  );
+  expect(getPgErrorCode(refused)).toBe(PG_ERROR.CHECK_VIOLATION);
+  // Only the other decision still needs a slug.
+  expect(await backfillCaseLawSlugs(scopedDb)).toEqual({
+    written: 1,
+    failed: 0,
+  });
+  expect(await backfillCaseLawSlugs(scopedDb, "refresh-stale")).toEqual({
+    written: 0,
+    failed: 0,
+  });
+  expect(await retired()).toEqual([]);
 });
 
 test("removal takes the decision's identities and leaves every other row", async () => {
@@ -1937,6 +1976,10 @@ const retainedColumns: Record<string, readonly [string, string]> = {
   ],
 };
 const withdrawalColumns: typeof retainedColumns = {
+  case_law_decision_retired_slugs: [
+    "slug",
+    "Old links still resolve to the published bibliographic entry.",
+  ],
   case_law_decision_judges: [
     "name_as_printed name_key role",
     "Judicial attribution stays with the published record.",

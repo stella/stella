@@ -160,6 +160,12 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
       "Deleted here: a fallback key left pointing at a missing row would conflict with a later import's row for the same key.",
   },
   {
+    table: "case_law_decision_retired_slugs",
+    type: "cleared-by-erasure",
+    reason:
+      "The slug trigger clears the history at redaction. Physical removal also cascades.",
+  },
+  {
     table: "case_law_decision_aliases",
     type: "refused-while-present",
     reason:
@@ -407,7 +413,10 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
 
 const refused = (
   reason: CaseLawDecisionRemovalRefusal,
-): CaseLawDecisionRemoval => ({ type: "refused", reason });
+): CaseLawDecisionRemoval => ({
+  type: "refused",
+  reason,
+});
 
 const exists = (query: SQLWrapper) => sql<boolean>`EXISTS (${query})`;
 

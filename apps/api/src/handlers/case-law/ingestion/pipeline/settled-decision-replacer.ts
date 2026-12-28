@@ -13,6 +13,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { refreshIdentifiersOfHostsTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
+import { refreshCaseLawDecisionSlugsTx } from "@/api/handlers/case-law/decisions/slug-backfill";
 import {
   type DecisionDocketColumns,
   decisionDocketColumns,
@@ -354,7 +355,12 @@ const replaceRowsTx = async (
         storedObservationPrecedes({ order: column("sourceObservationOrder") }),
       ),
     )
-    .returning({ id: caseLawDecisions.id });
+    .returning({
+      id: caseLawDecisions.id,
+      caseNumber: caseLawDecisions.caseNumber,
+      slug: caseLawDecisions.slug,
+    });
+  await refreshCaseLawDecisionSlugsTx(tx, replaced);
   return new Set(replaced.map(({ id }) => id));
 };
 
@@ -439,7 +445,7 @@ const recordProofsTx = async (
  * (`lockCaseLawDecisionRowsForRemoval`): the document and every column its
  * parser wrote, the identifiers and judges that differ, the anchors the
  * old document held, the desired states and the parse proof. What others
- * hold on to stays: the row's id and slug, the citations and links into it,
+ * hold on to stays: the row's id, old links, the citations and links into it,
  * and identifiers declared by anyone but this source.
  *
  * A new document is staged under an active reservation for its stored id;
