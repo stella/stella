@@ -1247,14 +1247,13 @@ const ClipboardDialog = ({
           }}
         >
           <DialogPopup
-            backdropClassName="bg-background/50 backdrop-blur-xl"
             mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
-            className="bg-popover/92 max-w-none rounded-none border-0 shadow-2xl backdrop-blur-3xl"
+            className="bg-popover/92 max-w-none border-0 shadow-2xl backdrop-blur-3xl"
             showCloseButton={false}
-            viewportClassName="grid-rows-[1fr_auto_1fr] px-0 py-3"
+            viewportClassName="grid-rows-[1fr_auto_1fr]"
           >
             <DialogTitle className="sr-only">{t("createGroup")}</DialogTitle>
-            <DialogPanel className="px-5 pt-3 pb-6" scrollFade={false}>
+            <DialogPanel className="px-1 pt-3 pb-6" scrollFade={false}>
               <NewGroupRow
                 groups={groups}
                 color={dialog.color}
