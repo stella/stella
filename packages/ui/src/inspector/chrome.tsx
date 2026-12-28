@@ -124,12 +124,6 @@ export const InspectorRailIconButton = ({
   />
 );
 
-/**
- * A rail tab: one full-width row, bordered like every other rail cell, so
- * the stack reads as boxes in every dock. The active tab carries a 2px spine
- * on the rail's inline-start edge — the same affordance the workspace rail
- * uses to say "this pane is showing that tab".
- */
 export const InspectorRailTab = ({
   active = false,
   className,
@@ -141,7 +135,7 @@ export const InspectorRailTab = ({
       "group/tab relative flex w-full shrink-0 items-center justify-center border-b",
       TOOLBAR_ROW_HEIGHT,
       active
-        ? "bg-background text-foreground before:bg-primary before:absolute before:inset-y-0 before:inset-s-0 before:w-0.5"
+        ? "bg-accent text-accent-foreground"
         : "text-muted-foreground hover:bg-accent hover:text-foreground",
       className,
     )}

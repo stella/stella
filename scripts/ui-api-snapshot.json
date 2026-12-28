@@ -312,6 +312,7 @@
       "PreviewCardTrigger",
       "PreviewPane",
       "Prose",
+      "Quote",
       "ResizeSeparator",
       "ResourceCalendar",
       "ReviewAuthorAvatar",
@@ -1977,7 +1978,7 @@
       "PreviewCardTrigger"
     ],
     "./preview-pane": ["MenuPreviewLayout", "PreviewPane"],
-    "./prose": ["LEGAL_TEXT_CLASS_NAME", "Prose"],
+    "./prose": ["LEGAL_TEXT_CLASS_NAME", "Prose", "Quote"],
     "./resource-calendar": ["ResourceCalendar"],
     "./resource-calendar.logic": [
       "assertConsecutiveCalendarDates",
@@ -2650,6 +2651,18 @@
     "PreviewPane.size": ["default", "thumbnail"],
     "Prose.size": ["default", "lede", "sm"],
     "Prose.tone": ["default", "muted"],
+    "Quote.variant": [
+      "annotation",
+      "answer",
+      "citation",
+      "confirmation",
+      "evidence",
+      "excerpt",
+      "finding",
+      "history",
+      "passage",
+      "review"
+    ],
     "ReviewCommentNote.presence": ["dimmed", "highlighted", "normal"],
     "ReviewDecisionActions.emphasis": ["primary", "quiet"],
     "ReviewDecisionActions.size": ["sm", "xs"],

@@ -202,8 +202,8 @@ const LineNumber = ({ value }: { value: number | null }) => (
 const OneColumnLine = ({ current, line }: LineProps) => (
   <div
     className={cn(
-      "flex border-s-2 py-px text-sm",
-      line.change !== "none" ? "border-foreground/30" : "border-transparent",
+      "flex py-px text-sm",
+      line.change !== "none" && "bg-muted/40",
       current && "bg-accent",
     )}
   >
@@ -220,8 +220,8 @@ const OneColumnLine = ({ current, line }: LineProps) => (
 const TwoColumnLine = ({ current, line }: LineProps) => (
   <div
     className={cn(
-      "grid grid-cols-2 divide-x border-s-2 text-sm",
-      line.change !== "none" ? "border-foreground/30" : "border-transparent",
+      "grid grid-cols-2 divide-x text-sm",
+      line.change !== "none" && "bg-muted/40",
       current && "bg-accent",
     )}
   >

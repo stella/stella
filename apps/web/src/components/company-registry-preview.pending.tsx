@@ -55,7 +55,7 @@ export const CompanySpecificationCard = ({
   action !== undefined ? (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-1">{controls}</div>
-      <div className="border-s-2 ps-5">{children}</div>
+      <div className="ps-5">{children}</div>
       <div className="flex justify-end">{action}</div>
     </div>
   ) : (

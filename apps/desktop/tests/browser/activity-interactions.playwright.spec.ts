@@ -1152,6 +1152,54 @@ test("only Accept sends the edited billing fields and the suggestion becomes a d
   ).toHaveCount(1);
 });
 
+test("the calendar shows the saved matter colour and worked time over the recorded range", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: {
+      ...SNAPSHOT,
+      draftedEntries: [
+        {
+          entryId: "moved",
+          start: "2026-10-07T09:00:00Z",
+          end: "2026-10-07T09:30:00Z",
+        },
+      ],
+    },
+    dayEntries: [
+      {
+        id: "moved",
+        matterId: "matter-2",
+        matterName: "Second matter",
+        matterReference: "S/2",
+        narrative: "Reviewed agreement",
+        durationMinutes: 45,
+        billedMinutes: 45,
+        splitFrom: null,
+      },
+    ],
+  });
+  const entry = page.locator(
+    '[data-column-id="entries"] [data-slot="day-calendar-block"][data-state="final"]',
+  );
+  await expect(entry).toHaveAttribute(
+    "aria-label",
+    /Second matter, Entered 45 min/u,
+  );
+  await expect(entry.getByText("45 min", { exact: true })).toBeVisible();
+  await expect(entry.locator('[data-slot="matter-tile"] rect')).toHaveAttribute(
+    "fill",
+    "var(--option-violet-soft)",
+  );
+  await expect(entry).toHaveCSS(
+    "--day-calendar-tone",
+    await entry.evaluate((el) =>
+      getComputedStyle(el).getPropertyValue("--option-violet"),
+    ),
+  );
+});
+
 test("a rejected acceptance stays editable and the next acceptance uses a new batch key", async ({
   page,
 }) => {
@@ -3036,13 +3084,9 @@ for (const motion of ["no-preference", "reduce"] as const) {
     );
     await expect(matterSegments).toHaveCount(previewApps.length);
     for (const segment of await matterSegments.all()) {
-      expect(
-        await segment.evaluate((element) =>
-          element instanceof HTMLElement
-            ? element.style.borderInlineStartColor
-            : null,
-        ),
-      ).toBe("var(--option-teal)");
+      await expect(
+        segment.locator('[data-slot="matter-tile"] rect'),
+      ).toHaveAttribute("fill", "var(--option-teal-soft)");
     }
     const proposed = preview.locator("[data-activity-preview-matter]");
     if (motion === "reduce") {
@@ -3213,13 +3257,14 @@ test("call recording is on by default and changes only on explicit choice", asyn
   );
 });
 
-test("suggestions render as dashed blocks and the day is triaged from the keyboard", async ({
+test("suggestions have a solid outline and the day is triaged from the keyboard", async ({
   page,
 }) => {
   await installNativeBoundary({ page, snapshot: TRIAGE_SNAPSHOT });
   const suggestions = page.locator(SUGGESTION_BLOCKS);
   await expect(suggestions).toHaveCount(4);
-  await expect(suggestions.first()).toHaveClass(/border-dashed/u);
+  await expect(suggestions.first()).toHaveCSS("border-top-style", "solid");
+  await expect(suggestions.first()).toHaveCSS("border-top-width", "1px");
   await openSuggestion(page, "Example matter");
   await pressCardShortcut(page, "Enter");
   await expect(suggestionCard(page, "Second matter")).toBeFocused();

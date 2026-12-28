@@ -540,7 +540,7 @@ const EntityMetadataContent = ({
             </span>
           </Button>
           {isActive && activeJustification && fileFieldId !== null && (
-            <div className="mx-2 mb-2 max-h-48 overflow-y-auto border-s-2 ps-3">
+            <div className="mx-2 mb-2 max-h-48 overflow-y-auto ps-3">
               <div className="text-muted-foreground mb-1 text-xs font-medium">
                 {t("workspaces.justification")}
               </div>

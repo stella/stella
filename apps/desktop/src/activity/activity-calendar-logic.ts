@@ -1115,37 +1115,58 @@ function shareOf(durationMs: number, totalMs: number) {
   return totalMs > 0 ? Math.min(1, durationMs / totalMs) : 0;
 }
 
-type DraftedBlock = DayCalendarRange & {
+type SavedTime = { matterId: string; durationMinutes: number };
+export type DraftedRange = {
+  start: string;
+  end: string;
   entryId: string;
-  matter: DesktopTimeEntryMatterCandidate | null;
+  saved?: SavedTime;
 };
 
-/** Created drafts in the Time entries column: one block per contiguous
- * stretch of each entry, named after the matter its time was matched to. */
+type DraftedBlock = DayCalendarRange & {
+  entryId: string;
+  matter: { id: string; name: string; color: string | null } | null;
+  durationMinutes: number | null;
+};
+
+/** The range locates a block. Only the saved entry knows its matter and
+ * worked minutes, both of which can change independently of the range. */
 export const draftedBlocks = (
-  draftedEntries: readonly { start: string; end: string; entryId: string }[],
-  segments: readonly MatchedSegment[],
+  draftedEntries: readonly DraftedRange[],
+  entries: readonly (SavedTime & { id: string; matterName: string })[],
+  matters: ReadonlyMap<string, DesktopTimeEntryMatterCandidate>,
 ): DraftedBlock[] => {
   const byEntry = new Map<string, DayCalendarRange[]>();
-  for (const { start, end, entryId } of draftedEntries) {
+  const receipts = new Map<string, SavedTime>();
+  for (const { start, end, entryId, saved } of draftedEntries) {
     const ranges = byEntry.get(entryId) ?? [];
     ranges.push({
       endMs: Temporal.Instant.from(end).epochMilliseconds,
       startMs: Temporal.Instant.from(start).epochMilliseconds,
     });
     byEntry.set(entryId, ranges);
+    if (saved) {
+      receipts.set(entryId, saved);
+    }
   }
+  const current = new Map(entries.map((entry) => [entry.id, entry]));
   return [...byEntry].flatMap(([entryId, ranges]) => {
-    const matter =
-      segments.find(
-        (segment) =>
-          segment.matter !== null &&
-          ranges.some(
-            ({ startMs, endMs }) =>
-              segment.startMs >= startMs && segment.endMs <= endMs,
-          ),
-      )?.matter ?? null;
-    return contiguousRuns(ranges).map((run) => ({ ...run, entryId, matter }));
+    const entry = current.get(entryId);
+    const saved = entry ?? receipts.get(entryId);
+    const known = saved && matters.get(saved.matterId);
+    const matter = entry
+      ? {
+          id: entry.matterId,
+          name: entry.matterName,
+          color: known?.color ?? null,
+        }
+      : (known ?? null);
+    return contiguousRuns(ranges).map((run) => ({
+      ...run,
+      entryId,
+      matter,
+      durationMinutes: saved?.durationMinutes ?? null,
+    }));
   });
 };
 

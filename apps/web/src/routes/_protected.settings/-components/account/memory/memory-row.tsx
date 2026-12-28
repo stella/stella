@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { ArchiveRestoreIcon, PinIcon } from "@stll/ui/icons";
+import { Quote } from "@stll/ui/prose";
 import { ItemRow, RowsPanel } from "@stll/ui/rows";
 import type { ItemRowProps, RowAction } from "@stll/ui/rows";
 import { Textarea } from "@stll/ui/textarea";
@@ -327,12 +328,9 @@ export const MemoryRow = ({
             <DialogDescription>{t("everywhere.description")}</DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <blockquote
-              className="border-s-2 ps-3 text-sm whitespace-pre-wrap"
-              dir="auto"
-            >
+            <Quote variant="confirmation" dir="auto">
               {confirmingContent}
-            </blockquote>
+            </Quote>
           </DialogPanel>
           <DialogFooter>
             <DialogClose

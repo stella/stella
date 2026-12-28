@@ -726,7 +726,7 @@ const GestureInsertPreview = ({ kind }: { kind: GestureInsertKind }) => {
         )}
 
         {kind === "if" && (
-          <div className="border-foreground-disabled bg-accent/50 rounded-sm border-s-[3px] py-1.5 ps-3 pe-2">
+          <div className="bg-accent/50 rounded-sm py-1.5 ps-3 pe-2">
             <FillReveal
               className="block"
               filled={
@@ -746,7 +746,7 @@ const GestureInsertPreview = ({ kind }: { kind: GestureInsertKind }) => {
         )}
 
         {kind === "for" && (
-          <div className="border-success/40 bg-success/10 rounded-sm border-s-[3px] py-1.5 ps-3 pe-2">
+          <div className="bg-success/10 rounded-sm py-1.5 ps-3 pe-2">
             <FillReveal
               className="block"
               filled={

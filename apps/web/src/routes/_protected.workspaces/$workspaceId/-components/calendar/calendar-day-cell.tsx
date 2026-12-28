@@ -125,7 +125,7 @@ export const CalendarDayCell = ({
             !day.isCurrentMonth && "bg-muted/30",
             day.monthTone === "muted" && "bg-muted/10",
             day.isWeekend && day.isCurrentMonth && "bg-muted/15",
-            day.startsMonth && "border-s-foreground/35 border-s-2",
+            day.startsMonth && "border-s",
             mode === "week" && "min-h-[300px]",
             isDropTarget && "bg-primary/10",
           )}

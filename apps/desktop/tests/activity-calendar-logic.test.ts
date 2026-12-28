@@ -1028,10 +1028,24 @@ describe("suggestions", () => {
     expect(
       draftedBlocks(
         [{ start: at(0), end: at(20), entryId: "entry-1" }],
-        drafted.segments,
+        [
+          {
+            id: "entry-1",
+            matterId: LEASE.id,
+            matterName: LEASE.name,
+            durationMinutes: 45,
+          },
+        ],
+        drafted.openMatters,
       ),
     ).toEqual([
-      { startMs: ms(0), endMs: ms(20), entryId: "entry-1", matter: SERVICES },
+      {
+        startMs: ms(0),
+        endMs: ms(20),
+        entryId: "entry-1",
+        durationMinutes: 45,
+        matter: { id: LEASE.id, name: LEASE.name, color: LEASE.color },
+      },
     ]);
   });
 

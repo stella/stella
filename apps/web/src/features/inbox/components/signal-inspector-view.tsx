@@ -11,6 +11,7 @@ import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { Heading } from "@stll/ui/heading";
 import { AlertCircleIcon } from "@stll/ui/icons";
+import { Quote } from "@stll/ui/prose";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
@@ -259,9 +260,9 @@ export const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
             />
           </DetailsItem>
           <DetailsItem label={t("inbox.evidence.quote")} span="wide">
-            <blockquote className="border-s-2 ps-3 text-pretty italic">
+            <Quote variant="evidence">
               <UserText>{evidence.quote}</UserText>
-            </blockquote>
+            </Quote>
           </DetailsItem>
         </DetailsGrid>
       );
@@ -309,9 +310,9 @@ export const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
                       <UserText>{finding.title}</UserText>
                     </span>
                     {finding.quote.length > 0 && (
-                      <blockquote className="text-muted-foreground border-s-2 ps-3 text-xs text-pretty italic">
+                      <Quote variant="finding">
                         <UserText>{finding.quote}</UserText>
-                      </blockquote>
+                      </Quote>
                     )}
                   </li>
                 ))}

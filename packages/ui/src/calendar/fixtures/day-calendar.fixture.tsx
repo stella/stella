@@ -45,13 +45,11 @@ const at = (hour: number, minute = 0) =>
 const NOW = at(11, 40);
 
 const SERVICE_AGREEMENT = {
-  color: "--option-teal",
-  matterId: "matter-service-agreement",
+  matter: {color: "--option-teal", id: "matter-service-agreement", name: "Service agreement"},
   type: "matter",
 } as const;
 const LEASE_RENEWAL = {
-  color: "--option-violet",
-  matterId: "matter-lease-renewal",
+  matter: {color: "--option-violet", id: "matter-lease-renewal", name: "Lease renewal"},
   type: "matter",
 } as const;
 
@@ -113,7 +111,7 @@ const activityBlocks = mergeShortSegments(ACTIVITY, {
 
 const entryBlocks: DayCalendarBlock[] = [
   {
-    accessibleLabel: "Service agreement review, draft",
+    accessibleLabel: "Service agreement review, left to enter",
     caption: "Review of the draft service agreement",
     endMs: at(9, 5),
     id: "e1",
@@ -124,7 +122,7 @@ const entryBlocks: DayCalendarBlock[] = [
     tone: SERVICE_AGREEMENT,
   },
   {
-    accessibleLabel: "Lease renewal call",
+    accessibleLabel: "Lease renewal call, entered",
     caption: "Call with the landlord",
     endMs: at(11, 40),
     id: "e2",

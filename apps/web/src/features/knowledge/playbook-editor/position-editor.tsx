@@ -1103,7 +1103,7 @@ const IdealEditor = ({
 }) => {
   const t = useTranslations();
   return (
-    <div className="border-border space-y-2 border-s-2 ps-3">
+    <div className="space-y-2 ps-3">
       <div className="flex items-center gap-2">
         <span className="text-muted-foreground text-2xs shrink-0">
           {t("knowledge.playbooks.idealLanguage")}

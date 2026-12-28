@@ -34,7 +34,7 @@ export const TableEndFiller = <TRow extends TableRowData>({
     />
     {addPropertyColumn && (
       <WorkspaceGridCell
-        className="border-s-2 border-e-2 border-b-0 p-0"
+        className="border-x-2 border-b-0 p-0"
         data-add-property-surface
         style={{
           ...getGridPinningStyles(addPropertyColumn),
@@ -68,7 +68,7 @@ export const AddPropertyCell = <TRow extends TableRowData>({
           addPropertyColumn: cell.column,
         }).addPropertyColumnIndex
       }
-      className="border-s-2 border-e-2 p-0"
+      className="border-x-2 p-0"
       data-add-property-surface
       data-state={selected ? "selected" : undefined}
       style={{
@@ -88,7 +88,7 @@ export const AddPropertyRailSpacer = ({
   height,
 }: AddPropertyRailSpacerProps) => (
   <WorkspaceGridCell
-    className="border-s-2 border-e-2 border-b-0 p-0"
+    className="border-x-2 border-b-0 p-0"
     data-add-property-surface
     style={{
       gridColumn: "-2 / -1",

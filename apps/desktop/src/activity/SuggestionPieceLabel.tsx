@@ -1,3 +1,4 @@
+import { BidiText } from "@stll/ui/bidi-text";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 /**
@@ -20,7 +21,11 @@ export const SuggestionPieceLabel = ({
     {/* The block carries the whole label as its accessible name, and the
         calendar shows the piece in full on hover, so a cut matter adds no
         hint. */}
-    <TruncatedText data-part="matter" hint={false} render={<bdi />}>
+    <TruncatedText
+      data-part="matter"
+      hint={false}
+      render={<BidiText as="span" />}
+    >
       {matter}
     </TruncatedText>
     <span className="shrink-0 whitespace-nowrap tabular-nums" data-part="time">

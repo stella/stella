@@ -9,6 +9,7 @@ import {
 } from "@stll/ui/accordion";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Quote } from "@stll/ui/prose";
 import { cn } from "@stll/ui/utils";
 
 import { PermanentMarkDeleteButton } from "@/components/legal-reader/annotations/permanent-mark-delete-button";
@@ -104,12 +105,9 @@ export const OrphanedAnnotationsNotice = ({
               {orphaned.map(({ annotation }) => (
                 <li className="flex items-start gap-3" key={annotation.id}>
                   <div className="min-w-0 flex-1 space-y-1">
-                    <blockquote
-                      className="text-foreground border-s-2 ps-2 wrap-break-word"
-                      dir="auto"
-                    >
+                    <Quote variant="annotation" dir="auto">
                       {annotation.quote}
-                    </blockquote>
+                    </Quote>
                     {annotation.body !== null && (
                       <UserText as="p" className="wrap-break-word">
                         {annotation.body}

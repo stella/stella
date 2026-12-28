@@ -71,7 +71,7 @@ export const WorkspaceTableSkeletonRows = ({
         />
         {addPropertyColumn && (
           <WorkspaceGridCell
-            className="border-s-2 border-e-2 p-0"
+            className="border-x-2 p-0"
             data-add-property-surface
             role="presentation"
             style={getGridPinningStyles(addPropertyColumn)}
@@ -128,7 +128,7 @@ export const WorkspaceTableSkeletonHeader = ({
     />
     {addPropertyColumn && (
       <WorkspaceGridHead
-        className="relative border-s-2 border-e-2"
+        className="relative border-x-2"
         data-add-property-surface
         role="presentation"
         style={getGridPinningStyles(addPropertyColumn)}

@@ -123,10 +123,7 @@ export const SelectionCommentComposer = ({
     <div className={position.className} style={position.style}>
       <Form layout="sections" onSubmit={submission.submit}>
         <BlockingFields pending={submission.pending}>
-          <div
-            className="flex flex-col gap-1.5 border-s-[3px] py-1 ps-2.5 pe-2"
-            style={{ borderInlineStartColor: "var(--option-sky)" }}
-          >
+          <div className="flex flex-col gap-1.5 px-2 py-1">
             <Textarea
               aria-label={words.label}
               autoFocus

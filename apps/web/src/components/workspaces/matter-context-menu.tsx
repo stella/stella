@@ -30,7 +30,7 @@ import {
   Trash2Icon,
   UserPlusIcon,
 } from "@stll/ui/icons";
-import { resolveMatterColor } from "@stll/ui/matter-colors";
+import { MatterIcon } from "@stll/ui/matter-icon";
 import {
   Menu,
   MenuAnchor,
@@ -173,7 +173,7 @@ type MatterMenuHeaderProps = {
 };
 
 /**
- * The name + client + colour-bar header shown above the menu items.
+ * The matter tile, name and client header shown above the menu items.
  * Rendered in every surface's popup so the menu looks identical
  * everywhere.
  */
@@ -186,22 +186,22 @@ export const MatterMenuHeader = ({
   const t = useTranslations();
 
   return (
-    <div
-      className="max-w-48 border-s-2 px-2 py-1.5"
-      style={{ borderColor: resolveMatterColor(id, color) }}
-    >
-      <TruncatedText
-        className="text-xs font-medium"
-        render={<BidiText as="div" />}
-      >
-        {name}
-      </TruncatedText>
-      <TruncatedText
-        className="text-muted-foreground text-xs"
-        render={<BidiText as="div" />}
-      >
-        {clientName ?? t("workspaces.parties.personalLabel")}
-      </TruncatedText>
+    <div className="flex max-w-48 items-center gap-2 px-2 py-1.5">
+      <MatterIcon matter={{ id, name, color }} className="size-5 shrink-0" />
+      <div className="min-w-0">
+        <TruncatedText
+          className="text-xs font-medium"
+          render={<BidiText as="div" />}
+        >
+          {name}
+        </TruncatedText>
+        <TruncatedText
+          className="text-muted-foreground text-xs"
+          render={<BidiText as="div" />}
+        >
+          {clientName ?? t("workspaces.parties.personalLabel")}
+        </TruncatedText>
+      </div>
     </div>
   );
 };

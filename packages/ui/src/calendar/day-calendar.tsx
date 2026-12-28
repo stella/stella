@@ -11,6 +11,8 @@ import type {
 import { panic } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
+import { BidiText } from "../components/bidi-text";
+import { MatterIcon, type MatterIdentity } from "../components/matter-icon";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/popover";
 import { Skeleton } from "../components/skeleton";
 import {
@@ -44,21 +46,15 @@ import type {
 } from "./day-calendar.logic";
 import { getTopicColor } from "./topic-colors";
 
-/**
- * A block paints in its matter's colour, with the matter's edge; in a topic's
- * colour, from the separate low-chroma topic set keyed by a stable topic key
- * and without an edge, so it never reads as a matter; or in the neutral
- * surface tone.
- */
+/** A matter tile and its surface share the same swatch. */
 export type DayCalendarTone =
-  | { color: string | null; matterId: string; type: "matter" }
+  | { matter: MatterIdentity; type: "matter" }
   | { key: string; type: "topic" }
   | { type: "neutral" };
 
 /**
- * Whether an entry is final, still provisional (dashed), or only proposed:
- * a suggestion is not an entry yet, so it is drawn lighter, dashed, and is a
- * button the caller acts on.
+ * Whether an entry is final, still provisional (outlined), or only proposed:
+ * a suggestion is an outlined button the caller acts on.
  */
 export type DayCalendarEntryState = "draft" | "final" | "suggestion";
 
@@ -650,7 +646,7 @@ function isWithinColumn({
 }
 
 /** Below this height a block puts its title and caption on one line. */
-const TWO_LINE_BLOCK_MIN_PX = 40;
+const TWO_LINE_BLOCK_MIN_PX = 44;
 
 /** A brief block paints at least this tall, unless the grid ends sooner. */
 const BLOCK_MIN_PX = 6;
@@ -665,10 +661,10 @@ const BLOCK_KIND_CLASSES = {
 } as const satisfies Record<DayCalendarBlock["kind"], string>;
 
 const ENTRY_STATE_CLASSES = {
-  draft: "border border-dashed border-current/40",
+  draft: "border border-solid border-current/40",
   final: "",
   suggestion:
-    "border border-dashed border-current/45 outline-none hover:ring-1 hover:ring-ring/50 focus-visible:ring-2 focus-visible:ring-ring",
+    "border border-solid border-current/45 outline-none hover:ring-1 hover:ring-ring/50 focus-visible:ring-2 focus-visible:ring-ring",
 } as const satisfies Record<DayCalendarEntryState, string>;
 
 /** Where a block of `range` is drawn: at least {@link BLOCK_MIN_PX} tall,
@@ -704,14 +700,10 @@ const DayCalendarBlockView = ({
   } satisfies CSSProperties;
   const oneLine = blockSize < TWO_LINE_BLOCK_MIN_PX;
   const className = cn(
-    // A size container: the block's width is set by its placement, never by
-    // its content, so a label can adapt to it with a container query.
-    "text-foreground @container flex h-full w-full min-w-0 overflow-hidden rounded-md px-2.5 text-start text-xs",
-    oneLine ? "flex-row items-center gap-2" : "flex-col gap-0.5 py-1",
+    "text-foreground flex h-full w-full min-w-0 gap-1.5 overflow-hidden rounded-md px-2.5 text-start text-xs",
+    oneLine ? "items-center" : "py-1",
     BLOCK_KIND_CLASSES[block.kind],
     block.kind === "entry" && ENTRY_STATE_CLASSES[block.state],
-    block.tone.type === "matter" && "border-s-[3px]",
-    block.tone.type === "neutral" && "bg-muted",
   );
   // The block carries its whole text as its accessible name, so a cut line
   // adds no hint.
@@ -719,6 +711,7 @@ const DayCalendarBlockView = ({
     <TruncatedText
       className={cn("font-medium", oneLine ? "shrink" : "shrink-0")}
       hint={false}
+      render={<BidiText as="span" />}
     >
       {block.title}
     </TruncatedText>
@@ -728,30 +721,38 @@ const DayCalendarBlockView = ({
       <TruncatedText
         className="text-muted-foreground tabular-nums"
         hint={false}
+        render={<BidiText as="span" />}
       >
         {block.caption}
       </TruncatedText>
     );
-  let content: ReactNode = null;
-  if (blockSize >= DAY_CALENDAR_ONE_LINE_BLOCK_MIN_PX) {
-    content = oneLine ? (
-      // One line tall and wrapping: a caption that does not fit whole beside
-      // the title wraps out of sight rather than showing a cut fragment, and
-      // the title alone ends in an ellipsis at the block's edge.
-      <div
-        className="flex h-[1lh] min-w-0 flex-1 flex-wrap items-center gap-x-2 overflow-hidden"
-        data-slot="day-calendar-block-line"
-      >
-        {title}
-        {caption}
-      </div>
-    ) : (
-      <>
-        {title}
-        {caption}
-      </>
-    );
-  }
+  // The label measures only the space left after the tile. A short
+  // suggestion drops its range before its duration would be clipped.
+  const content = (
+    <>
+      {block.tone.type === "matter" && (
+        <MatterIcon
+          matter={block.tone.matter}
+          className="size-3.5 max-h-full shrink-0"
+        />
+      )}
+      {blockSize >= DAY_CALENDAR_ONE_LINE_BLOCK_MIN_PX && (
+        <div
+          className={cn(
+            "@container flex min-w-0 flex-1 overflow-hidden",
+            // On a single line an oversized caption wraps out of sight.
+            oneLine
+              ? "h-[1lh] flex-wrap items-center gap-x-2"
+              : "flex-col gap-0.5",
+          )}
+          data-slot={oneLine ? "day-calendar-block-line" : undefined}
+        >
+          {title}
+          {caption}
+        </div>
+      )}
+    </>
+  );
   const shared = {
     "aria-label": block.accessibleLabel,
     className,
@@ -764,7 +765,11 @@ const DayCalendarBlockView = ({
   return (
     <div
       className={cn(
-        "absolute px-1.5 py-px",
+        "absolute px-1.5",
+        // Keep a gap without taking the label away from a short block.
+        blockSize >= DAY_CALENDAR_ONE_LINE_BLOCK_MIN_PX + 4
+          ? "py-0.5"
+          : "py-px",
         block.tooltip === undefined &&
           !(block.kind === "entry" && block.state === "suggestion") &&
           "pointer-events-none",
@@ -887,14 +892,7 @@ const BlockSurface = ({ block, content, shared }: BlockSurfaceProps) => {
   );
 };
 
-/** A suggestion's tint is half an entry's, so proposed time reads lighter. */
-const TONE_TINT_PERCENT = {
-  entry: 16,
-  suggestion: 8,
-} as const;
-
-/** A topic swatch is already muted, so it mixes in stronger than a matter's
- * to stay visible; the result is still far less saturated. */
+/** Mix over the opaque card so hour lines stay behind the blocks. */
 const TOPIC_TINT_PERCENT = 30;
 
 /** A block's surface. Its tone's colour is a custom property the tint reads,
@@ -903,30 +901,34 @@ type BlockSurfaceStyle = CSSProperties & { "--day-calendar-tone"?: string };
 
 function blockSurfaceStyle(block: DayCalendarBlock): BlockSurfaceStyle {
   const tone = block.tone;
-  const suggestion = block.kind === "entry" && block.state === "suggestion";
+  if (block.kind === "entry" && block.state !== "final") {
+    return { backgroundColor: "var(--card)" };
+  }
   switch (tone.type) {
-    case "neutral": {
+    case "matter": {
       return {
+        "--day-calendar-tone": resolveMatterColor(
+          tone.matter.id,
+          tone.matter.color,
+        ),
         backgroundColor:
-          suggestion || block.kind === "scheduled" ? "transparent" : undefined,
+          "color-mix(in srgb, var(--day-calendar-tone) 16%, var(--card))",
+      };
+    }
+    case "neutral": {
+      if (block.kind === "scheduled") {
+        return { backgroundColor: "transparent" };
+      }
+      return {
+        "--day-calendar-tone": "var(--foreground)",
+        backgroundColor:
+          "color-mix(in srgb, var(--day-calendar-tone) 6%, var(--card))",
       };
     }
     case "topic": {
       return {
         "--day-calendar-tone": getTopicColor(tone.key),
         backgroundColor: `color-mix(in srgb, var(--day-calendar-tone) ${String(TOPIC_TINT_PERCENT)}%, var(--card))`,
-      };
-    }
-    case "matter": {
-      const color = resolveMatterColor(tone.matterId, tone.color);
-      const tint = suggestion
-        ? TONE_TINT_PERCENT.suggestion
-        : TONE_TINT_PERCENT.entry;
-      return {
-        "--day-calendar-tone": color,
-        backgroundColor: `color-mix(in srgb, var(--day-calendar-tone) ${String(tint)}%, var(--card))`,
-        borderColor: suggestion ? color : undefined,
-        borderInlineStartColor: color,
       };
     }
     default: {

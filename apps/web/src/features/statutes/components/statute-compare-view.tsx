@@ -1085,9 +1085,11 @@ const CompareCell = ({
     return (
       <div className="min-w-0">
         <VersionName version={version} />
-        <div className={cn(row.move !== null && "border-s-2 ps-3")}>
+        <div>
           {row.move === null ? null : (
-            <span className="sr-only">{t("statutes.compareMoved")}</span>
+            <span className="text-muted-foreground text-xs">
+              {t("statutes.compareMoved")}
+            </span>
           )}
           <ReaderBlocks
             language={frame.language}
