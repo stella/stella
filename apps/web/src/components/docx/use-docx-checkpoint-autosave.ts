@@ -72,7 +72,12 @@ const useCheckpointConnection = (
     if (draft === null) {
       return undefined;
     }
-    connectionRef.current = { generation: 0, retryAfter: null, failures: 0 };
+    connectionRef.current = {
+      generation: 0,
+      retryAfter: null,
+      failures: 0,
+      askedWaitMs: null,
+    };
     return () => {
       connectionRef.current = null;
     };
@@ -84,7 +89,8 @@ const useCheckpointConnection = (
   );
   const onReconnect = useLatestCallback(() => {
     const owner = connectionRef.current;
-    if (!owner) {
+    // A server that wants a pause gets it, whatever the connection does.
+    if (!owner || owner.askedWaitMs !== null) {
       return false;
     }
     owner.generation += 1;
@@ -364,12 +370,12 @@ const useCheckpointWriter = ({
     }
   });
   // A close takes the last snapshot itself.
-  const failuresToRetry = useLatestCallback(() =>
-    needsRetry() && !ownClose() ? (connection.current?.failures ?? null) : null,
+  const waitingSave = useLatestCallback(() =>
+    needsRetry() && !ownClose() ? connection.current : null,
   );
   const [retry] = useState(() =>
     createSaveRetry({
-      failuresToRetry,
+      waitingSave,
       random: Math.random,
       save: saveLatest,
     }),

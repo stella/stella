@@ -32,6 +32,11 @@ export type CheckpointConnection = {
   retryAfter: number | null;
   /** Saves in a row whose text no server confirmed; they space the retries. */
   failures: number;
+  /**
+   * How long the server wants to be left alone after it turned the last save
+   * away, zero when it named no time; null when it did not turn one away.
+   */
+  askedWaitMs: number | null;
 };
 
 type CheckpointWriterOptions = {
@@ -69,6 +74,7 @@ export const prepareSnapshot = ({
   // retry until the upload actually starts.
   if (mode === "autosave") {
     owner.retryAfter = null;
+    owner.askedWaitMs = null;
   }
   return async (editor) => {
     const taken: { copy: DraftCapture | null } = { copy: null };
@@ -96,6 +102,7 @@ export const prepareSnapshot = ({
           setAutosaveStatus("syncing");
         }
         owner.retryAfter = null;
+        owner.askedWaitMs = null;
         const checkpoint = await saveCheckpoint(buffer, suggestions);
         if (checkpoint.type === "saved") {
           noteStored();
@@ -105,6 +112,11 @@ export const prepareSnapshot = ({
         }
         if (checkpoint.type === "unreachable") {
           owner.retryAfter = generation;
+          owner.failures += 1;
+        } else if (checkpoint.type === "busy") {
+          // The server was reached, so a reconnect meanwhile changes nothing.
+          owner.retryAfter = owner.generation;
+          owner.askedWaitMs = checkpoint.retryAfterMs ?? 0;
           owner.failures += 1;
         } else {
           owner.failures = 0;

@@ -1547,6 +1547,78 @@ describe("a save the server ended with an error", () => {
   );
 });
 
+describe("a save turned away for too many requests", () => {
+  afterEach(() => restoreRealTimers());
+
+  /** The answer of the API's limiter, which refuses before the save is read. */
+  const tooMany = (retryAfter?: string) =>
+    new Response("rate-limit reached", {
+      status: 429,
+      headers: {
+        "content-type": "text/plain",
+        ...(retryAfter !== undefined && { "retry-after": retryAfter }),
+      },
+    });
+
+  const reconnect = () => {
+    window.dispatchEvent(new Event("online"));
+  };
+
+  test("waits its time out also when the connection comes back", async () => {
+    const { server, session, type } = await openLateEditor();
+    type(EARLIER);
+    jest.useFakeTimers();
+    const answer = Promise.withResolvers<Response>();
+    server.checkpointAnswers.push(answer.promise);
+    await act(async () => {
+      const flushed = session().flushPendingChanges();
+      reconnect();
+      answer.resolve(tooMany("40"));
+      await flushed;
+    });
+    expect(server.checkpoints).toHaveLength(1);
+    await passTime(1000);
+    act(reconnect);
+    await passTime(38_000);
+    expect(server.checkpoints).toHaveLength(1);
+    await passTime(6000);
+    expect(server.checkpoints).toHaveLength(2);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+  });
+
+  // Up to five seconds later than asked, and never earlier.
+  test.each([
+    { retryAfter: "40", quietMs: 39_000, spreadMs: 6000 },
+    { retryAfter: undefined, quietMs: 1000, spreadMs: 4000 },
+    { retryAfter: "soon", quietMs: 1000, spreadMs: 4000 },
+  ])(
+    "is sent again once, when the server allows it (Retry-After: $retryAfter)",
+    async ({ retryAfter, quietMs, spreadMs }) => {
+      const { sentTexts, server, session, type } = await openLateEditor();
+      type(EARLIER);
+      jest.useFakeTimers();
+      server.checkpointAnswers.push(tooMany(retryAfter));
+      await act(async () => await session().flushPendingChanges());
+      expect(server.checkpoints).toHaveLength(1);
+      expect(server.autosaveStatuses.at(-1)).toBe("failed");
+      expect(asksBeforeClosing()).toBe(true);
+
+      await passTime(quietMs);
+      expect(server.checkpoints).toHaveLength(1);
+      expect(server.autosaveStatuses.at(-1)).toBe("failed");
+
+      await passTime(spreadMs);
+      expect(await sentTexts()).toEqual([EARLIER, EARLIER]);
+      expect((await sentCheckpoints(server)).map(([token]) => token)).toEqual([
+        "session-token",
+        "session-token",
+      ]);
+      expect(server.autosaveStatuses.at(-1)).toBe("synced");
+      expect(asksBeforeClosing()).toBe(false);
+    },
+  );
+});
+
 test("text whose save failed before a leave is sent as the leave begins", async () => {
   const { leavePage, sentTexts, server, session, type } =
     await openLateEditor();

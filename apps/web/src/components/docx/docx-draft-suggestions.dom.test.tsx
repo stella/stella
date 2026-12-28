@@ -303,7 +303,12 @@ test("only a saved answer stores the edits of the copy it is for", async () => {
   const { draft, editor, replace } = await mountEditor();
   const record = createDocumentRecord(() => undefined);
   record.begin();
-  const owner = { generation: 1, retryAfter: null, failures: 0 };
+  const owner = {
+    generation: 1,
+    retryAfter: null,
+    failures: 0,
+    askedWaitMs: null,
+  };
   const save = async (checkpoint: CheckpointOutcome) => {
     const store = prepareSnapshot({
       owner,

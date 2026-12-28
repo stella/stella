@@ -163,6 +163,7 @@ const connect = (): CheckpointConnection => ({
   generation: 0,
   retryAfter: null,
   failures: 0,
+  askedWaitMs: null,
 });
 
 const open = () => {
