@@ -190,6 +190,7 @@ import { ChatError } from "@/api/handlers/chat/errors";
 import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import {
   chatMessageExistsForThread,
+  readThreadRestorations,
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
 import type { TruncationTarget } from "@/api/handlers/chat/history-window";
@@ -274,10 +275,7 @@ import {
   streamChat,
 } from "@/api/handlers/chat/stream-chat";
 import type { StoredHistory } from "@/api/handlers/chat/stream-message-identity";
-import {
-  createChatThirdPartyBoundary,
-  storedRestorationsOf,
-} from "@/api/handlers/chat/third-party-boundary";
+import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import {
   createToolReadScopeRecorder,
   recordToolReadScope,
@@ -2484,12 +2482,25 @@ const prepareValidatedIncomingMessage = async ({
       accessibleWorkspaceIds,
     });
 
+    const threadRestorations =
+      body.sendMode === CHAT_SEND_MODE.anonymized
+        ? yield* Result.await(
+            readThreadRestorations({
+              history: {
+                messages: thread.data.messages,
+                snapshot: thread.data.historySnapshot,
+              },
+              safeDb,
+              threadId: thread.data.id,
+            }),
+          )
+        : [];
     const thirdPartyBoundary = createChatThirdPartyBoundary({
       anonymizationScopeId: workspaceId ?? body.threadId,
       organizationId,
       scopedDb,
       sendMode: body.sendMode,
-      threadRestorations: storedRestorationsOf(thread.data.messages),
+      threadRestorations,
       workspaceId: workspaceId ?? undefined,
     });
 

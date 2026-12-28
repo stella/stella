@@ -2611,6 +2611,93 @@ const anonymizeWhen =
     );
   };
 
+describe("stored turns that gave one placeholder to several values", () => {
+  const send = async (
+    threadRestorations: readonly { original: string; placeholder: string }[],
+    text: string,
+  ) => {
+    const boundary = createChatThirdPartyBoundary({
+      anonymizeFields: anonymizeWhen(false),
+      anonymizationScopeId: "workspace-A",
+      organizationId: toSafeId<"organization">(
+        "11111111-1111-4111-8111-111111111111",
+      ),
+      scopedDb: createScopedDbMock({}).scopedDb,
+      sendMode: CHAT_SEND_MODE.anonymized,
+      threadRestorations,
+    });
+    const sent = Result.unwrap(
+      await prepareTextForThirdParty({ boundary, text }),
+    );
+    return {
+      restored: deanonymizeFromBoundary({ boundary, text: sent }),
+      sent,
+    };
+  };
+
+  test("the earliest value keeps it and the others get the next numbers", async () => {
+    const { sent } = await send(
+      [
+        { placeholder: "[PERSON_1]", original: "Tomáš Vrbický" },
+        { placeholder: "[PERSON_2]", original: "Harbourline" },
+        { placeholder: "[PERSON_1]", original: "Klára Hollensteiner" },
+      ],
+      "Klára Hollensteiner, Harbourline, Tomáš Vrbický",
+    );
+
+    expect(sent).toBe("[PERSON_3], [PERSON_2], [PERSON_1]");
+  });
+
+  test("a number past the last safe one is refused, not given twice", async () => {
+    const refusal = await rejectionOf(
+      send(
+        [
+          { placeholder: "[PERSON_9007199254740992]", original: "Klára" },
+          { placeholder: "[PERSON_9007199254740991]", original: "Harbourline" },
+          { placeholder: "[PERSON_1]", original: "Tomáš Vrbický" },
+          { placeholder: "[PERSON_1]", original: "Klára Hollensteiner" },
+        ],
+        "Klára",
+      ),
+    );
+    expect(String(refusal)).toContain("safe integer range");
+  });
+
+  test("every value of a thread has one placeholder of its own", async () => {
+    await assertProperty(
+      "every value of a thread has one placeholder of its own",
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            original: fc.constantFrom(...PEOPLE),
+            placeholder: fc.constantFrom(
+              "[PERSON_1]",
+              "[PERSON_2]",
+              "[PERSON_7]",
+              "[ORGANIZATION_1]",
+            ),
+          }),
+          { minLength: 1, maxLength: 8 },
+        ),
+        async (stored) => {
+          const known = [...new Set(stored.map(({ original }) => original))];
+          const text = known.join("; ");
+          const { restored, sent } = await send(stored, text);
+          const placeholders = sent.split("; ");
+
+          expect(placeholders).toHaveLength(known.length);
+          expect(new Set(placeholders).size).toBe(known.length);
+          for (const placeholder of placeholders) {
+            expect(placeholder).toMatch(/^\[[A-Z]+_\d+\]$/u);
+          }
+          expect(restored).toBe(text);
+        },
+      ),
+      { numRuns: 200, seed: propertySeed() },
+    );
+  });
+});
+
 describe("the sources of a request", () => {
   const STORED = { placeholder: "[PERSON_1]", original: "Alice" };
 
