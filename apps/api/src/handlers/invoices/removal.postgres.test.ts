@@ -57,6 +57,7 @@ import {
 } from "@/api/tests/helpers/issuing-seller";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 // timeout: each scenario seeds an organization and the property test runs
 // several concurrent finalize and delete rounds against the real engine
@@ -1438,34 +1439,49 @@ if (!databaseUrl || !runPostgres) {
         })
       )?.status;
 
-    test("issuing both documents of a correction at once never issues the replacement alone", async () => {
+    test("a replacement waits for a credit note that is being issued", async () => {
+      const work = await seedCorrectedWork();
+      const { scenario, creditNoteId, replacementInvoiceId } = work;
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        await Promise.all(
-          Array.from({ length: RACES }, async () => {
-            const work = await seedCorrectedWork();
-            const { scenario, creditNoteId, replacementInvoiceId } = work;
-            const [credited, replaced] = await Promise.all([
-              transition(scenario, creditNoteId, "finalize", {
-                connection: openClient().db,
-              }),
+        const observer = openClient().sql;
+        const holder = openClient();
+        const issuer = openClient();
+        const pidOf = async (client: typeof holder) =>
+          (
+            await client.sql<{ pid: number }[]>`select pg_backend_pid() as pid`
+          ).at(0)?.pid ?? panic("The session has no process id");
+        const pair = {
+          waitingPid: await pidOf(issuer),
+          holdingPid: await pidOf(holder),
+        };
+        const pending: Promise<unknown>[] = [];
+        try {
+          await holder.db.transaction(async (tx) => {
+            await tx
+              .update(invoices)
+              .set({
+                status: INVOICE_STATUS.FINALIZED,
+                invoiceNumber: `CN-${creditNoteId}`,
+                finalizedAt: new Date(testClock.now()),
+              })
+              .where(eq(invoices.id, creditNoteId));
+            pending.push(
               transition(scenario, replacementInvoiceId, "finalize", {
-                connection: openClient().db,
+                connection: issuer.db,
               }),
-            ]);
-            expect(credited).toEqual({ id: creditNoteId });
-            if (
-              (await issuedState(replacementInvoiceId)) === INVOICE_STATUS.DRAFT
-            ) {
-              expect(replaced).toMatchObject({
-                code: 409,
-                response: { code: "correction_credit_note_first" },
-              });
-              return;
-            }
-            expect(replaced).toEqual({ id: replacementInvoiceId });
-          }),
-        );
+            );
+            await waitForBlockedPid(observer, pair);
+          });
+          expect(await Promise.all(pending)).toEqual([
+            { id: replacementInvoiceId },
+          ]);
+        } finally {
+          await Promise.allSettled(pending);
+        }
       });
+      expect(await issuedState(replacementInvoiceId)).toBe(
+        INVOICE_STATUS.FINALIZED,
+      );
     });
 
     test("issuing the replacement while its credit note is voided lets only one through", async () => {

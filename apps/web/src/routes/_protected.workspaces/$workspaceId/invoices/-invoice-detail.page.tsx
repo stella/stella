@@ -45,7 +45,10 @@ import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-docum
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { PageBackBar } from "@/components/page-back";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { CorrectedInvoiceLink } from "@/features/billing/invoice-removal-action";
+import {
+  CorrectedInvoiceLink,
+  CorrectionNextStep,
+} from "@/features/billing/invoice-removal-action";
 import {
   InvoiceActionButton,
   InvoiceActionGate,
@@ -619,6 +622,7 @@ const InvoiceLead = ({
         corrected={invoice.correctedInvoice}
         workspaceId={workspaceId}
       />
+      <CorrectionNextStep invoice={invoice} workspaceId={workspaceId} />
       {invoice.refundedAmount > 0 && (
         <p className="text-muted-foreground text-sm">
           {t("billing.refunds.summary", {

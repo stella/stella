@@ -29,8 +29,8 @@ import {
   createInvoiceInput,
 } from "@/api/lib/billing/invoice-create-operation";
 import {
-  creditedWorkStaysBilled,
   LIVE_REPLACEMENT_STEP,
+  readCreditedInvoiceWork,
   readLiveReplacement,
   readReplacedEntryIds,
   releaseReplacedWork,
@@ -84,6 +84,12 @@ const NEXT_STEPS = {
     "Delete the draft credit note that references this invoice first.",
   issued_credit_note:
     "A credit note already corrects this invoice, so it stays on record. Bill any further change on a new invoice.",
+  voided_replacement:
+    "The invoice that replaced this one was voided, so it cannot be corrected this way again. Issue a credit note with invoices.create that credits whole lines (type full), which makes their work billable again, then bill a new invoice.",
+  credit_note_keeps_work:
+    "The invoice that replaced this one was voided, but its credit note leaves the time entries and expenses billed here. Void the credit note that credits an amount (not whole lines) with invoices.transition (a step in your accounts, not an edit), after voiding any refund recorded on it, and issue one with invoices.create that credits whole lines (type full); that makes the work billable again. A client who has the voided credit note must be told that the new one takes its place.",
+  credited_work_kept:
+    "A credit note that can no longer be voided credits some of this invoice's time entries or expenses by their whole amount. The client owes nothing for them, but they stay billed on this invoice. If that work is still to be billed, write it by hand as a line of a new invoice.",
   live_replacement: LIVE_REPLACEMENT_STEP,
   advance_deducted:
     "A final invoice deducts this advance. While that invoice is a draft, take the advance off it (invoices.update) or delete the draft, then try again; once it is issued, the advance stays on record.",
@@ -106,8 +112,8 @@ const NEXT_STEPS = {
 /**
  * Steps for an `issued_credit_note` whose work is not where the general one
  * expects it: still billed here with no replacement, or beside a voided
- * document. Voiding a credit note is an accounting step, so it is named only
- * for one the client does not have.
+ * document. Voiding a credit note is an accounting step, so without a voided
+ * replacement it is named only for one the client does not have.
  */
 const CREDIT_NOTE_STEPS = {
   unsent_note_keeps_work:
@@ -118,8 +124,6 @@ const CREDIT_NOTE_STEPS = {
     "A voided credit note still names this invoice, so it cannot be deleted. Void this invoice with invoices.transition instead, after voiding its payments; its time entries and expenses return to unbilled.",
   voided_note_on_voided_invoice:
     "A voided credit note still names this voided invoice, so both stay on record; nothing more is needed.",
-  voided_replacement:
-    "The invoice that replaced this one was voided, so it cannot be corrected this way again. Issue a credit note with invoices.create that credits whole lines (type full), which makes their work billable again, then bill a new invoice.",
 } as const;
 
 const blocked = (
@@ -305,31 +309,53 @@ const readCreditNoteState = async (
     : { type: "draft" as const };
 };
 
-/** What to do about an invoice that issued credit notes credit. */
-const issuedCreditStep = async (
+/** An invoice that issued credit notes credit stays; this says what to do. */
+const issuedCreditBlock = async (
   tx: Transaction,
   invoice: RemovalSubject,
   /** The issued credit note when there is just one, null when several. */
   onlyNote: Pick<RemovalSubject, "id" | "status" | "sentAt"> | null,
-): Promise<string> => {
+): Promise<InvoiceRemoval> => {
   const replacement = await readReplacement(
     tx,
     invoice.organizationId,
     invoice.id,
   );
-  if (
-    (replacement !== null && replacement.status !== INVOICE_STATUS.VOID) ||
-    !(await creditedWorkStaysBilled(tx, invoice.id))
-  ) {
-    return NEXT_STEPS.issued_credit_note;
+  if (replacement !== null && replacement.status !== INVOICE_STATUS.VOID) {
+    return blocked("issued_credit_note");
   }
-  return onlyNote === null ||
-    (await invoiceReachedClient(tx, {
-      ...onlyNote,
-      organizationId: invoice.organizationId,
-    }))
-    ? CREDIT_NOTE_STEPS.notes_keep_work
-    : CREDIT_NOTE_STEPS.unsent_note_keeps_work;
+  const { creditedInFull, uncredited } = await readCreditedInvoiceWork(
+    tx,
+    invoice.id,
+  );
+  // Without a voided replacement, uncredited work is rightly billed here.
+  if (replacement !== null && creditedInFull !== "voidable" && uncredited) {
+    return blocked("voided_replacement");
+  }
+  switch (creditedInFull) {
+    case "none":
+      return blocked("issued_credit_note");
+    case "final":
+      return blocked("credited_work_kept");
+    case "voidable":
+      break;
+    default:
+      creditedInFull satisfies never;
+      return panic("Unknown credited work");
+  }
+  if (replacement !== null) {
+    return blocked("credit_note_keeps_work");
+  }
+  return blocked(
+    "issued_credit_note",
+    onlyNote === null ||
+      (await invoiceReachedClient(tx, {
+        ...onlyNote,
+        organizationId: invoice.organizationId,
+      }))
+      ? CREDIT_NOTE_STEPS.notes_keep_work
+      : CREDIT_NOTE_STEPS.unsent_note_keeps_work,
+  );
 };
 
 const removableNumber = async (
@@ -509,10 +535,7 @@ export const readInvoiceRemoval = async (
     case "draft":
       return blocked("draft_credit_note");
     case "issued":
-      return blocked(
-        "issued_credit_note",
-        await issuedCreditStep(tx, invoice, credit.onlyNote),
-      );
+      return await issuedCreditBlock(tx, invoice, credit.onlyNote);
     default:
       credit satisfies never;
       return panic("Unknown credit note state");
@@ -565,7 +588,7 @@ export const readInvoiceRemoval = async (
         invoice.id,
       );
       return replacement?.status === INVOICE_STATUS.VOID
-        ? blocked("issued_credit_note", CREDIT_NOTE_STEPS.voided_replacement)
+        ? blocked("voided_replacement")
         : { type: "correct-only" };
     }
     default: {

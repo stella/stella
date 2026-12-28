@@ -29,6 +29,13 @@ type CorrectionReplacement = Pick<
   "id" | "documentType" | "finalizedAt" | "correctsInvoiceId"
 >;
 
+/** A total stored before invoices had lines states no net amount and no VAT. */
+const netOf = ({
+  netAmount,
+  totalAmount,
+}: Pick<typeof invoices.$inferSelect, "netAmount" | "totalAmount">) =>
+  Math.abs(netAmount ?? totalAmount);
+
 /**
  * Whether a replacement may be issued. Null for an invoice the order does not
  * concern: one that replaces nothing, and one issued before, which a return to
@@ -51,7 +58,11 @@ export const readReplacementIssue = async (
     return null;
   }
   const [original] = await tx
-    .select({ status: invoices.status, netAmount: invoices.netAmount })
+    .select({
+      status: invoices.status,
+      netAmount: invoices.netAmount,
+      totalAmount: invoices.totalAmount,
+    })
     .from(invoices)
     .where(eq(invoices.id, correctsInvoiceId))
     .limit(1);
@@ -67,6 +78,7 @@ export const readReplacementIssue = async (
         id: invoices.id,
         status: invoices.status,
         netAmount: invoices.netAmount,
+        totalAmount: invoices.totalAmount,
       })
       .from(invoices)
       .where(
@@ -86,14 +98,14 @@ export const readReplacementIssue = async (
   let issued = 0;
   let drafted = 0;
   for (const note of read.rows) {
-    const credited = Math.abs(note.netAmount);
+    const credited = netOf(note);
     if (ISSUED_CREDIT_STATUSES.some((status) => status === note.status)) {
       issued += credited;
     } else {
       drafted += credited;
     }
   }
-  const due = Math.abs(original.netAmount);
+  const due = netOf(original);
   if (issued >= due) {
     return { type: "ready" };
   }
@@ -130,7 +142,7 @@ export const replacementIssueRefusal = async (
     message: "The invoice this one corrects is not credited in full yet",
     hint:
       issue.type === "issue_credit_note"
-        ? `Finalize credit note ${issue.creditNoteId} with invoices.transition, then finalize this invoice.`
+        ? `Finalize credit note ${issue.creditNoteId} with invoices.transition first. Finalize this invoice once its original is credited in full.`
         : `Create a credit note for the rest with invoices.create (originalInvoiceId ${issue.invoiceId}), finalize it, then finalize this invoice.`,
   });
 };
@@ -145,7 +157,9 @@ const readReplacementOf = async (
       id: invoices.id,
       invoiceNumber: invoices.invoiceNumber,
       status: invoices.status,
+      documentType: invoices.documentType,
       finalizedAt: invoices.finalizedAt,
+      correctsInvoiceId: invoices.correctsInvoiceId,
     })
     .from(invoices)
     .where(
@@ -178,13 +192,18 @@ export const readCreditNoteReplacement = async (
     return null;
   }
   const replacement = await readReplacementOf(tx, originalInvoiceId);
-  return replacement === null
-    ? null
-    : {
-        type: wasIssued(replacement) ? "issued" : "waiting",
-        invoiceId: replacement.id,
-        invoiceNumber: replacement.invoiceNumber,
-      };
+  if (replacement === null) {
+    return null;
+  }
+  const named = {
+    invoiceId: replacement.id,
+    invoiceNumber: replacement.invoiceNumber,
+  };
+  if (wasIssued(replacement)) {
+    return { type: "issued", ...named };
+  }
+  const issue = await readReplacementIssue(tx, replacement);
+  return { type: issue?.type === "ready" ? "ready" : "waiting", ...named };
 };
 
 /** Refuses to take back a credit note that an issued replacement relies on. */

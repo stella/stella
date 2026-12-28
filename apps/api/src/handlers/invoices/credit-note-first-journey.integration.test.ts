@@ -23,7 +23,7 @@ beforeAll(() => {
 });
 
 describe("a corrected invoice is credited before its replacement is issued", () => {
-  const { act, remove, correct, issuedEarlier, sentInvoice, owed } =
+  const { act, read, remove, correct, issuedEarlier, sentInvoice, owed } =
     openCorrectionJourneys(journeys);
 
   const stored = async (invoiceId: SafeId<"invoice">) =>
@@ -103,17 +103,50 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     );
     await issue(part);
     await expectCreditFirst(replacementInvoiceId, original);
+    expect((await read(part)).creditNoteReplacement).toMatchObject({
+      type: "waiting",
+      invoiceId: replacementInvoiceId,
+    });
 
+    // Two drafts credit the rest together, so neither is enough alone.
+    const second = await creditNote(
+      original,
+      lines.map(({ id }) => ({ lineId: id, netAmountMinor: 5000 })),
+    );
     const rest = await creditNote(
       original,
       lines.map(({ id, netAmount }) => ({
         lineId: id,
-        netAmountMinor: Number(netAmount) - 5000,
+        netAmountMinor: Number(netAmount) - 10_000,
       })),
     );
+    await expectCreditFirst(replacementInvoiceId, second);
+    await issue(second);
     await expectCreditFirst(replacementInvoiceId, rest);
     await issue(rest);
+    expect((await read(part)).creditNoteReplacement).toMatchObject({
+      type: "ready",
+    });
     await issue(replacementInvoiceId);
+    expect((await read(part)).creditNoteReplacement).toMatchObject({
+      type: "issued",
+    });
+  });
+
+  test("an original without a stored net amount is credited by its total", async () => {
+    const { original } = await sentInvoice();
+    const { creditNoteId, replacementInvoiceId } = await correct(original);
+    // Stored before invoices had lines: the total alone, without VAT.
+    await testDb
+      .update(invoices)
+      .set({ netAmount: null })
+      .where(eq(invoices.id, original));
+    await expectCreditFirst(replacementInvoiceId, original);
+    await testDb
+      .update(invoices)
+      .set({ netAmount: null })
+      .where(eq(invoices.id, creditNoteId));
+    await expectCreditFirst(replacementInvoiceId, creditNoteId);
   });
 
   test("a credit note with lines written by hand counts by its amount", async () => {

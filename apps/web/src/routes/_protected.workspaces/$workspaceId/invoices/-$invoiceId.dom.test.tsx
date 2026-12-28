@@ -122,6 +122,8 @@ const invoice = {
   deductedBy: { type: "complete", rows: [] },
   removal: { type: "correct-only" },
   workOnRemoval: { type: "freed" },
+  replacementIssue: null,
+  creditNoteReplacement: null,
   sentAt: "2026-01-15T10:00:00.000Z",
   paidAt: null,
   finalizedAt: "2026-01-15T10:00:00.000Z",
@@ -1745,6 +1747,112 @@ test.each([
     }
   },
 );
+
+const removalMessages = messages.billing.invoices.removal;
+
+test.each([
+  {
+    waits: "a replacement for its credit note",
+    text: removalMessages.replacementAfterCreditNote,
+    shown: {
+      status: "draft",
+      finalizedAt: null,
+      replacementIssue: {
+        type: "issue_credit_note",
+        creditNoteId: FOLLOW_UP_ID,
+      },
+    },
+  },
+  {
+    waits: "a replacement for the rest of the credit",
+    text: removalMessages.replacementAfterRest,
+    shown: {
+      status: "draft",
+      finalizedAt: null,
+      replacementIssue: { type: "credit_the_rest", invoiceId: FOLLOW_UP_ID },
+    },
+  },
+  {
+    waits: "an issued credit note for the replacement",
+    text: removalMessages.replacementNext,
+    shown: {
+      documentType: "credit_note",
+      creditNoteReplacement: {
+        type: "ready",
+        invoiceId: FOLLOW_UP_ID,
+        invoiceNumber: null,
+      },
+    },
+  },
+  {
+    waits: "nothing beside an issued replacement",
+    text: removalMessages.replacementNumber.replace("{number}", "INV-2"),
+    shown: {
+      documentType: "credit_note",
+      creditNoteReplacement: {
+        type: "issued",
+        invoiceId: FOLLOW_UP_ID,
+        invoiceNumber: "INV-2",
+      },
+    },
+  },
+] satisfies readonly {
+  waits: string;
+  text: string;
+  shown: Partial<Invoice>;
+}[])("$waits: the page leads there", async ({ text, shown }) => {
+  const { view } = await mountInvoice("member", true, true, [], {
+    ...invoice,
+    ...shown,
+  });
+  expect(view.getByRole("link", { name: text }).getAttribute("href")).toBe(
+    `/workspaces/${WORKSPACE_ID}/invoices/${FOLLOW_UP_ID}`,
+  );
+  expect(
+    view.queryByRole("button", { name: messages.billing.invoices.finalize }),
+  ).toBeNull();
+});
+
+test("a credit note for a part asks for the rest before the replacement", async () => {
+  const { view } = await mountInvoice("member", true, true, [], {
+    ...invoice,
+    documentType: "credit_note",
+    creditNoteReplacement: {
+      type: "waiting",
+      invoiceId: FOLLOW_UP_ID,
+      invoiceNumber: null,
+    },
+  });
+  expect(view.getByText(removalMessages.replacementAfterRest)).toBeTruthy();
+  expect(view.queryByText(removalMessages.replacementNext)).toBeNull();
+});
+
+test.each([
+  ["voided_replacement", removalMessages.replacementVoided],
+  ["credit_note_keeps_work", removalMessages.replacementVoidedCreditNote],
+  ["credited_work_kept", removalMessages.creditedWorkKept],
+] as const)(
+  "an invoice blocked by %s names the way on",
+  async (reason, text) => {
+    const { view } = await mountInvoice("member", true, true, [], {
+      ...invoice,
+      removal: { type: "blocked", reason, nextStep: "" },
+    });
+    expect(view.getByText(text)).toBeDefined();
+  },
+);
+
+test("an ordinary credited invoice gives no advice about voiding", async () => {
+  const { view } = await mountInvoice("member", true, true, [], {
+    ...invoice,
+    removal: { type: "blocked", reason: "issued_credit_note", nextStep: "" },
+  });
+  expect(view.queryByText(removalMessages.replacementVoided)).toBeNull();
+  expect(
+    view.queryByText(removalMessages.replacementVoidedCreditNote),
+  ).toBeNull();
+  expect(view.queryByText(removalMessages.creditedWorkKept)).toBeNull();
+});
 
 test("a correction still running cannot be sent again from a reopened dialog", async () => {
   const start = messages.billing.invoices.removal.correctInvoice;

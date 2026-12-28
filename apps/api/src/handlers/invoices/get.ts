@@ -160,7 +160,8 @@ const readInvoiceById = createSafeHandler(
       "(finalize creditNoteId first) or credit_the_rest (invoiceId is not " +
       "credited in full); null for any other invoice. On a credit note " +
       "creditNoteReplacement names the invoice that replaces the credited " +
-      "one: waiting (issue it next) or issued. An invoice from " +
+      "one: waiting (that one is not credited in full yet), ready (issue " +
+      "it next) or issued. An invoice from " +
       "before invoice lines lists no lines for its attached entries until " +
       "its first line edit; its totals still count them. Use " +
       "invoices.list for a paginated summary without lines.",

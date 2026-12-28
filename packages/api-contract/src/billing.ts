@@ -371,6 +371,14 @@ export const INVOICE_REMOVAL_BLOCKERS = [
   "active_payments",
   "draft_credit_note",
   "issued_credit_note",
+  // The replacement was voided, and the invoice may be credited in full.
+  "voided_replacement",
+  // The replacement was voided, and credit notes that can be voided credit
+  // the invoice without making its work billable again.
+  "credit_note_keeps_work",
+  // A credit note that cannot be voided credits recorded work by its whole
+  // amount: the client owes nothing for it, and it stays billed here for good.
+  "credited_work_kept",
   "live_replacement",
   "advance_deducted",
   "credit_note_document",
@@ -484,12 +492,13 @@ export type InvoiceReplacementIssue =
 
 /**
  * The invoice that replaces the one a credit note credits, voided ones aside.
- * - `waiting`: never issued; it waits for the original to be credited.
+ * - `waiting`: never issued; the original is not credited in full yet.
+ * - `ready`: never issued; it is issued next.
  * - `issued`: issued, perhaps back in draft since, and it holds the credit
  *   note where it is until it is voided.
  */
 export type CreditNoteReplacement = {
-  type: "waiting" | "issued";
+  type: "waiting" | "ready" | "issued";
   invoiceId: string;
   invoiceNumber: string | null;
 };

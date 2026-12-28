@@ -343,10 +343,16 @@ export const releaseCreditedWork = async (
 };
 
 /**
- * Whether an issued credit note can no longer be taken back. One that credits
- * a whole line cannot: a line is credited in full once for good. Nor can one
- * that credits a line released since, whose work could be billed twice.
+ * What makes an issued credit note final. One that credits a whole line is: a
+ * line is credited in full once for good. So is one that credits a line
+ * released since, whose work could be billed twice.
  */
+const finalCredit = or(
+  isNotNull(invoiceLines.creditedLineId),
+  isNotNull(originalLine.releasedAt),
+);
+
+/** Whether an issued credit note can no longer be taken back. */
 export const creditNoteIsFinal = async (
   tx: Transaction,
   creditNoteId: SafeId<"invoice">,
@@ -356,15 +362,7 @@ export const creditNoteIsFinal = async (
       .select({ id: invoiceLines.id })
       .from(invoiceLines)
       .innerJoin(originalLine, creditsOriginalLine)
-      .where(
-        and(
-          eq(invoiceLines.invoiceId, creditNoteId),
-          or(
-            isNotNull(invoiceLines.creditedLineId),
-            isNotNull(originalLine.releasedAt),
-          ),
-        ),
-      )
+      .where(and(eq(invoiceLines.invoiceId, creditNoteId), finalCredit))
       .limit(1)
   ).length > 0;
 
@@ -373,6 +371,49 @@ export const ISSUED_CREDIT_STATUSES = [
   INVOICE_STATUS.SENT,
   INVOICE_STATUS.PAID,
 ];
+
+/** The original's lines that credit notes credit, in full or in part. */
+const readCreditedLines = async (
+  tx: Transaction,
+  originalInvoiceId: SafeId<"invoice">,
+  creditNotes: "not void" | "final",
+): Promise<ReadonlySet<SafeId<"invoiceLine">>> => {
+  const finalNotes = tx
+    .select({ id: invoiceLines.invoiceId })
+    .from(invoices)
+    .innerJoin(invoiceLines, eq(invoiceLines.invoiceId, invoices.id))
+    .innerJoin(originalLine, creditsOriginalLine)
+    .where(
+      and(
+        eq(invoices.originalInvoiceId, originalInvoiceId),
+        inArray(invoices.status, ISSUED_CREDIT_STATUSES),
+        finalCredit,
+      ),
+    );
+  const read = await readBounded(
+    tx
+      .selectDistinct({ id: originalLine.id })
+      .from(invoices)
+      .innerJoin(invoiceLines, eq(invoiceLines.invoiceId, invoices.id))
+      .innerJoin(
+        originalLine,
+        and(eq(originalLine.invoiceId, originalInvoiceId), creditsOriginalLine),
+      )
+      .where(
+        and(
+          eq(invoices.originalInvoiceId, originalInvoiceId),
+          ne(invoices.status, INVOICE_STATUS.VOID),
+          creditNotes === "final"
+            ? inArray(invoices.id, finalNotes)
+            : undefined,
+        ),
+      ),
+    LIMITS.invoiceLinesPerInvoice,
+  );
+  return read.type === "overflow"
+    ? panic("An invoice holds more lines than the line limit")
+    : new Set(read.rows.map((line) => line.id));
+};
 
 /** The original's lines whose work was not released, also those at no charge. */
 const readBillingLines = async (
@@ -583,14 +624,42 @@ const readWorkWithoutReplacement = async (
   return { credited, owed, convertible };
 };
 
-/** Whether issued credit notes credit a line in full that still bills its work. */
-export const creditedWorkStaysBilled = async (
+type CreditedInvoiceWork = {
+  /**
+   * Work that issued credit notes credit by its whole amount while it stays
+   * billed: `voidable` when the credit notes of some of it can all be voided,
+   * so that it can be credited as a whole line instead; `final` when none can.
+   */
+  creditedInFull: "none" | "voidable" | "final";
+  /** Whether some work is on no credit note yet, so a whole line can credit it. */
+  uncredited: boolean;
+};
+
+/** How the recorded work that a credited invoice still bills can be freed. */
+export const readCreditedInvoiceWork = async (
   tx: Transaction,
   originalInvoiceId: SafeId<"invoice">,
-) => {
-  const billing = await readBillingLines(tx, originalInvoiceId);
+): Promise<CreditedInvoiceWork> => {
+  const billing = (await readBillingLines(tx, originalInvoiceId)).filter(
+    billsRecordedWork,
+  );
+  if (billing.length === 0) {
+    return { creditedInFull: "none", uncredited: false };
+  }
   const fullyCredited = await readFullyCredited(tx, originalInvoiceId);
-  return billing.some((line) => fullyCredited.has(line.id));
+  const credited = await readCreditedLines(tx, originalInvoiceId, "not void");
+  const uncredited = billing.some((line) => !credited.has(line.id));
+  const held = billing.filter((line) => fullyCredited.has(line.id));
+  if (held.length === 0) {
+    return { creditedInFull: "none", uncredited };
+  }
+  const final = await readCreditedLines(tx, originalInvoiceId, "final");
+  return {
+    creditedInFull: held.some((line) => !final.has(line.id))
+      ? "voidable"
+      : "final",
+    uncredited,
+  };
 };
 
 /** Original lines that a draft credit note already credits as whole lines. */

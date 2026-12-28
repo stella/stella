@@ -1,5 +1,10 @@
 import { panic } from "better-result";
 
+import type {
+  CreditNoteReplacement,
+  InvoiceReplacementIssue,
+} from "@stll/api-contract";
+
 import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 
@@ -72,6 +77,7 @@ type IssuedInvoice = {
   creditNotes: LinkedInvoices;
   deductedBy: LinkedInvoices;
   lines: readonly { creditedLineId: string | null }[];
+  creditNoteReplacement: Pick<CreditNoteReplacement, "type"> | null;
 };
 
 const someStand = (linked: LinkedInvoices) =>
@@ -89,8 +95,11 @@ export const canTakeInvoiceBack = ({
   creditNotes,
   deductedBy,
   lines,
+  creditNoteReplacement,
 }: IssuedInvoice): boolean =>
   ISSUED[status] &&
+  // The invoice issued in place of the credited one relies on this credit.
+  creditNoteReplacement?.type !== "issued" &&
   payments.every(({ voidedAt }) => voidedAt !== null) &&
   !someStand(creditNotes) &&
   !someStand(deductedBy) &&
@@ -104,7 +113,7 @@ type InvoiceStepOptions = {
   invoice: Pick<
     InvoiceAmounts,
     "documentType" | "outstandingAmount" | "refundLimit" | "status"
-  >;
+  > & { replacementIssue: Pick<InvoiceReplacementIssue, "type"> | null };
   canUpdate: boolean;
   /** Whether stella can email the invoice. */
   canSend: boolean;
@@ -121,7 +130,11 @@ export const nextInvoiceStep = ({
   }
   switch (invoice.status) {
     case "draft":
-      return "finalize";
+      // A replacement waits until the invoice it corrects is credited.
+      return invoice.replacementIssue === null ||
+        invoice.replacementIssue.type === "ready"
+        ? "finalize"
+        : null;
     case "finalized":
       return canSend ? "send" : "mark_sent";
     case "sent":

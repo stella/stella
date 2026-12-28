@@ -21,6 +21,7 @@ import deleteInvoice from "@/api/handlers/invoices/delete";
 import addEntries from "@/api/handlers/invoices/entries/add";
 import removeEntries from "@/api/handlers/invoices/entries/remove";
 import getInvoice from "@/api/handlers/invoices/get";
+import createLine from "@/api/handlers/invoices/lines/create";
 import updateLine from "@/api/handlers/invoices/lines/update";
 import recordPayment from "@/api/handlers/invoices/payments/create";
 import voidPaymentHandler from "@/api/handlers/invoices/payments/void";
@@ -54,6 +55,7 @@ const ROUTES = new Map<unknown, ApiRoutePath>([
   [createInvoice.handler, "/v1/invoices/:workspaceId"],
   [addEntries.handler, "/v1/invoices/:workspaceId/:invoiceId/entries"],
   [removeEntries.handler, "/v1/invoices/:workspaceId/:invoiceId/entries"],
+  [createLine.handler, "/v1/invoices/:workspaceId/:invoiceId/lines"],
   [updateLine.handler, "/v1/invoices/:workspaceId/:invoiceId/lines/:lineId"],
   [
     transitionInvoice.handler,
