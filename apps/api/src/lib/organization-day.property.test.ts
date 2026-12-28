@@ -208,6 +208,7 @@ describe("organization day (properties)", () => {
             ).toEqual([{ locked: closed ? lockedThrough.toString() : null }]);
           },
         ),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -227,6 +228,7 @@ describe("organization day (properties)", () => {
           const invoiceDate = ledes.split("\n").at(2)?.split("|").at(0);
           expect(invoiceDate).toBe(oracle.replaceAll("-", ""));
         }),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -247,6 +249,7 @@ describe("organization day (properties)", () => {
             `Generated: ${oracle}`,
           );
         }),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -269,6 +272,7 @@ describe("organization day (properties)", () => {
           });
           expect(asOf.unwrap()).toBe(oracle);
         }),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -290,6 +294,7 @@ describe("organization day (properties)", () => {
             expect(daysUntilDate({ date, now, zone })).toBe(shift);
           },
         ),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -325,6 +330,7 @@ describe("organization day (properties)", () => {
             );
           },
         ),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
