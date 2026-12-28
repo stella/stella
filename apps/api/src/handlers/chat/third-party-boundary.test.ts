@@ -1587,9 +1587,9 @@ describe("chat third-party anonymization boundary", () => {
     expect(inputSchema).toEqual({
       type: "object",
       properties: {
-        "[LITERAL_PLACEHOLDER_2]": {
+        "[LITERAL_PLACEHOLDER_1]": {
           description:
-            "Enter [PERSON_1] or preserve literal [LITERAL_PLACEHOLDER_3] in the example.",
+            "Enter [PERSON_1] or preserve literal [LITERAL_PLACEHOLDER_1] in the example.",
           type: "string",
         },
         "[PERSON_1]": {
@@ -1803,7 +1803,7 @@ describe("chat third-party anonymization boundary", () => {
       text: "[LITERAL_PLACEHOLDER_2] [LITERAL_PLACEHOLDER_1]",
     });
     expect(second).toEqual({
-      text: "[LITERAL_PLACEHOLDER_3] [LITERAL_PLACEHOLDER_4]",
+      text: "[LITERAL_PLACEHOLDER_2] [LITERAL_PLACEHOLDER_3]",
     });
     expect(deanonymizeUnknownStringsFromBoundary(boundary, first)).toEqual({
       text: "[PERSON_1] [LITERAL_PLACEHOLDER_1]",
@@ -2853,13 +2853,82 @@ describe("a text that is spelled like a placeholder", () => {
       const prepared = await prepareTextForThirdParty({ boundary, text });
 
       expect(prepared.unwrap()).toBe(
-        "Keep [LITERAL_PLACEHOLDER_2] and [LITERAL_PLACEHOLDER_1] for [PERSON_1]",
+        "Keep [LITERAL_PLACEHOLDER_1] and [LITERAL_PLACEHOLDER_2] for [PERSON_1]",
       );
       expect(
         deanonymizeFromBoundary({ boundary, text: prepared.unwrap() }),
       ).toBe(text);
     },
   );
+
+  test("has one alias, whichever source writes it", async () => {
+    const boundary = createThreadBoundary([
+      { placeholder: "[PERSON_1]", original: "Alice" },
+    ]);
+    const written = String.raw`[PERSON\_1]`;
+
+    for (const text of [`Alice ${written}`, `${written} ${written}`]) {
+      const prepared = await prepareTextForThirdParty({ boundary, text });
+      expect(prepared.unwrap()).toBe(
+        text
+          .replace("Alice", "[PERSON_1]")
+          .replaceAll(written, () => "[LITERAL_PLACEHOLDER_1]"),
+      );
+    }
+  });
+
+  test.each([
+    "LITERAL_PLACEHOLDER_1",
+    String.raw`[\PERSON_1]`,
+    String.raw`files\PERSON_1`,
+  ])("leaves %s of a later source to tool input as text", async (later) => {
+    const boundary = createThreadBoundary([
+      { placeholder: "[PERSON_1]", original: "Alice" },
+    ]);
+    const texts = [String.raw`Alice [PERSON\_1]`, later];
+
+    for (const text of texts) {
+      const prepared = await prepareTextForThirdParty({ boundary, text });
+      expect(
+        deanonymizeUnknownStringsFromBoundary(
+          boundary,
+          prepared.unwrap(),
+          "lenient",
+        ),
+      ).toBe(text);
+    }
+  });
+
+  test("is found at the same cost in each length it is written in", async () => {
+    const slicesFor = async (count: number): Promise<number> => {
+      const boundary = createThreadBoundary([
+        { placeholder: "[PERSON_1]", original: "Alice" },
+      ]);
+      const text = [
+        "[PE ".repeat(20 * count),
+        ...Array.from(
+          { length: count },
+          (_, index) => `[PERSON_1${"\\".repeat(index + 1)}]`,
+        ),
+      ].join(" ");
+      const slices = spyOn(String.prototype, "slice");
+      try {
+        const prepared = await prepareTextForThirdParty({ boundary, text });
+        const sliced = slices.mock.calls.length;
+        expect(
+          deanonymizeFromBoundary({ boundary, text: prepared.unwrap() }),
+        ).toBe(text);
+        return sliced;
+      } finally {
+        slices.mockRestore();
+      }
+    };
+
+    const few = await slicesFor(8);
+
+    expect(few).toBeGreaterThan(0);
+    expect(await slicesFor(32)).toBeLessThanOrEqual(4 * few);
+  });
 
   test("has aliases whose numbers are looked for once", async () => {
     const lookupsFor = async (count: number): Promise<number> => {
@@ -2898,8 +2967,12 @@ describe("a text that is spelled like a placeholder", () => {
   });
 
   test("comes back as it was written beside the names it looks like", async () => {
+    const BARE_NAME = /^[A-Z_]+_\d+$/u;
     const backslashes = fc
-      .integer({ min: 0, max: 3 })
+      .oneof(
+        { weight: 9, arbitrary: fc.integer({ min: 0, max: 3 }) },
+        { weight: 1, arbitrary: fc.integer({ min: 30, max: 60 }) },
+      )
       .map((n) => "\\".repeat(n));
     const spelled = fc
       .tuple(
@@ -2924,6 +2997,8 @@ describe("a text that is spelled like a placeholder", () => {
         "PERSON_1",
         "ŽPERSON_1č",
         "PERSON_1č",
+        String.raw`[\CUSTOM_1]`,
+        String.raw`\CUSTOM_1`,
         "ŽCUSTOM_1",
         "CUSTOM_1\u0301",
         String.raw`PERSON\_2`,
@@ -2940,36 +3015,65 @@ describe("a text that is spelled like a placeholder", () => {
     await assertProperty(
       "comes back as it was written beside the names it looks like",
       fc.asyncProperty(
-        fc.array(word, { minLength: 1, maxLength: 10 }),
+        fc.array(fc.array(word, { minLength: 1, maxLength: 6 }), {
+          minLength: 1,
+          maxLength: 4,
+        }),
         fc.constantFrom(" ", ", ", "\n"),
-        async (words, separator) => {
+        async (sources, separator) => {
           const boundary = createThreadBoundary([KNOWN]);
-          const text = words.join(separator);
-
-          const prepared = (
-            await prepareTextForThirdParty({ boundary, text })
-          ).unwrap();
-
-          expect(prepared).not.toMatch(/\b(?:NOVAK|Alice|Bob)\b/u);
-          expect(
-            deanonymizeUnknownStringsFromBoundary(boundary, prepared, "strict"),
-          ).toBe(text);
-          // A source's bare name keeps its number from new values only: where
-          // the thread has sent it for a value, tool input reads that value.
-          const bareValue = prepared.includes(KNOWN.placeholder)
-            ? KNOWN.original
-            : "CUSTOM_1";
-          expect(
-            deanonymizeUnknownStringsFromBoundary(
+          if (boundary.type !== "anonymized") {
+            throw new TypeError("Expected an anonymized boundary");
+          }
+          const unnamed = new Set<string>();
+          const sent: { prepared: string; words: string[] }[] = [];
+          for (const words of sources) {
+            for (const name of words.flatMap((written) => written.split(" "))) {
+              if (
+                BARE_NAME.test(name) &&
+                `[${name}]` !== KNOWN.placeholder &&
+                !boundary.redactionMap.has(`[${name}]`)
+              ) {
+                unnamed.add(`[${name}]`);
+              }
+            }
+            const prepared = await prepareTextForThirdParty({
               boundary,
-              prepared,
-              "lenient",
-            ),
-          ).toBe(
-            words
-              .map((written) => (written === "CUSTOM_1" ? bareValue : written))
-              .join(separator),
-          );
+              text: words.join(separator),
+            });
+            sent.push({ prepared: prepared.unwrap(), words });
+          }
+
+          // A source's bare name keeps its number from new values.
+          for (const placeholder of unnamed) {
+            expect(boundary.redactionMap.has(placeholder)).toBe(false);
+          }
+          for (const { prepared, words } of sent) {
+            expect(prepared).not.toMatch(/\b(?:NOVAK|Alice|Bob)\b/u);
+            expect(
+              deanonymizeUnknownStringsFromBoundary(
+                boundary,
+                prepared,
+                "strict",
+              ),
+            ).toBe(words.join(separator));
+            expect(
+              deanonymizeUnknownStringsFromBoundary(
+                boundary,
+                prepared,
+                "lenient",
+              ),
+            ).toBe(
+              words
+                // Where the thread has sent the name for a value, tool input
+                // reads that value.
+                .map(
+                  (written) =>
+                    boundary.redactionMap.get(`[${written}]`) ?? written,
+                )
+                .join(separator),
+            );
+          }
         },
       ),
       { numRuns: 300 },
