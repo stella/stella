@@ -194,6 +194,18 @@ export const continueInOwnChat = async ({
 const shareRoleSchema = v.picklist(CHAT_THREAD_PARTICIPANT_ROLES);
 
 const threadSharesSchema = v.object({
+  requiredMatters: v.optional(
+    v.object({
+      visible: v.array(
+        v.object({
+          id: v.string(),
+          name: v.string(),
+          color: v.nullable(v.string()),
+        }),
+      ),
+      unavailableCount: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    }),
+  ),
   participants: v.array(
     v.object({
       userId: v.pipe(v.string(), v.minLength(1)),
