@@ -112,9 +112,11 @@ export const openSavedView = async (
   // measurement can replace the menu with the requested tab.
   await drawnSavedViewTab(page, name).or(moreViews(page)).first().click();
   const item = page.getByRole("menuitem", { exact: true, name });
-  await expect(item.or(tab).first()).toBeVisible(within(options.timeout));
-  if (await item.isVisible()) {
-    await item.click();
+  // Opening the menu can itself move the view back into the strip.
+  const choice = item.or(drawnSavedViewTab(page, name)).first();
+  await expect(choice).toBeVisible(within(options.timeout));
+  if (!(await selectedTab.isVisible())) {
+    await choice.click();
   }
   const anyTab = viewStrip(page).getByRole("tab");
   const measuredCopy = viewStrip(page).locator(
