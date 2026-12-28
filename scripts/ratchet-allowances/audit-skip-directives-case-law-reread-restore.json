@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 2,
-  "reason": "The restore path inserts the audit receipt itself and records the decision replay in that same transaction."
-}
