@@ -55,7 +55,7 @@
     "exportAsCsv": "Exportovať ako CSV",
     "exportAsJson": "Exportovať ako JSON",
     "exportFailed": "Export ustanovení sa nepodaril",
-    "formattingPreviewHint": "Číslovanie a formátovanie je tu len náhľad. Vygenerovaný dokument použije vlastné formátovanie zoznamov, čísla preto nepíšte ručne.",
+    "formattingPreviewHint": "Dokument zoznam očísluje automaticky. Namiesto ručného zadávania čísel použite tlačidlo číslovaného zoznamu.",
     "importFailed": "Import ustanovení sa nepodaril",
     "importResult": "{created, plural, one {# vytvorená} few {# vytvorené} other {# vytvorených} many {# vytvorené}}, {skipped, plural, one {# preskočená} few {# preskočené} other {# preskočených} many {# preskočené}}",
     "importSuccess": "{count, plural, one {# ustanovenie importované} few {# ustanovenia importované} other {# ustanovení importovaných} many {# ustanovenia importované}}",

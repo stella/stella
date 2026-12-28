@@ -55,7 +55,7 @@
     "exportAsCsv": "Exportar como CSV",
     "exportAsJson": "Exportar como JSON",
     "exportFailed": "Error al exportar cláusulas",
-    "formattingPreviewHint": "La numeración y el formato aquí son una vista previa. El documento generado aplica su propio formato de lista, así que no escribas los números a mano.",
+    "formattingPreviewHint": "El documento numera la lista automáticamente. Usa el botón de lista en vez de escribir los números.",
     "importFailed": "Error al importar cláusulas",
     "importResult": "{created, plural, one {# creada} other {# creadas} many {# creadas}}, {skipped, plural, one {# omitida} other {# omitidas} many {# omitidas}}",
     "importSuccess": "{count, plural, one {# cláusula importada} other {# cláusulas importadas} many {# cláusulas importadas}}",

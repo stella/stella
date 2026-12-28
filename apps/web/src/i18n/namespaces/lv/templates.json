@@ -55,7 +55,7 @@
     "exportAsCsv": "Eksportēt CSV formātā",
     "exportAsJson": "Eksportēt JSON formātā",
     "exportFailed": "Neizdevās eksportēt klauzulas",
-    "formattingPreviewHint": "Numerācija un formatējums šeit ir priekšskatījums. Ģenerētais dokuments piemēro savu sarakstu formatējumu, tāpēc neievadiet numurus manuāli.",
+    "formattingPreviewHint": "Dokumentā saraksts tiek numurēts automātiski. Tā vietā, lai rakstītu numurus, izmantojiet saraksta pogu.",
     "importFailed": "Neizdevās importēt klauzulas",
     "importResult": "{created, plural, zero {# izveidotu} one {# izveidota} other {# izveidotas}}, {skipped, plural, zero {# izlaisto} one {# izlaista} other {# izlaistas}}",
     "importSuccess": "{count, plural, zero {# klauzulu importētas} one {# klauzula importēta} other {# klauzulas importētas}}",

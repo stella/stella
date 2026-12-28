@@ -33,13 +33,12 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
-  ChevronUpIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
-  StarIcon,
   Trash2Icon,
+  XIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -50,6 +49,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@stll/ui/menu";
+import { ReorderHandle, ReorderList } from "@stll/ui/reorder-handle";
 import {
   Select,
   SelectItem,
@@ -61,6 +61,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { EditConflict } from "@/components/edit-conflict";
 import { InlineEdit } from "@/components/inline-edit";
@@ -68,6 +69,8 @@ import type { ClauseParagraph } from "@/components/templates/clause-editor-types
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimedSave } from "@/hooks/use-timed-save";
 import { useFormatter } from "@/i18n/formatting-context";
+import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
+import { useMessageLocale } from "@/i18n/message-locale";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -280,6 +283,8 @@ export const ClauseDetailView = ({
           categories={categories}
           clauseId={clauseId}
           detail={detail}
+          detailRevision={detailQuery.dataUpdatedAt}
+          refreshFailed={detailQuery.isError}
           organizationId={organizationId}
           key={clauseId}
           onBack={onBack}
@@ -347,6 +352,8 @@ export type ClauseDetailTransport = {
 };
 
 export const DetailContent = ({
+  detailRevision = 0,
+  refreshFailed = false,
   detail,
   organizationId,
   transport,
@@ -357,6 +364,8 @@ export const DetailContent = ({
   onBack,
   onDeleted,
 }: {
+  detailRevision?: number;
+  refreshFailed?: boolean;
   detail: ClauseDetail;
   organizationId: string;
   transport?: ClauseDetailTransport;
@@ -368,7 +377,7 @@ export const DetailContent = ({
   onDeleted: () => void;
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const [notesOpen, setNotesOpen] = useState(false);
   const queryClient = useQueryClient();
   const options = clauseDetailOptions(organizationId, clauseId);
   const [directiveRefusal, setDirectiveRefusal] = useState(false);
@@ -442,11 +451,6 @@ export const DetailContent = ({
         return head;
       },
     }),
-  });
-  const updateClause = useUpdateClause(clauseId, version);
-  const shownLanguage = useSubmittedValue(detail.language, {
-    scopeId: clauseFieldsScopeId(clauseId),
-    field: "language",
   });
   const reportBodyError = (error: unknown) => {
     if (APIError.is(error) && error.code === CLAUSE_DIRECTIVES_INVALID_CODE) {
@@ -525,22 +529,8 @@ export const DetailContent = ({
     );
   };
 
-  // The clause language autosaves on pick; clearing it saves `null`.
-  const saveLanguage = async (language: string | null) => {
-    const saved = await Result.tryPromise(
-      async () => await updateClause.mutateAsync({ language }),
-    );
-    if (saved.isErr()) {
-      notifyUserError(saved.error.cause, t("clauses.saveFailed"), {
-        description: userErrorFromThrown(
-          saved.error,
-          t("common.unexpectedError"),
-        ),
-      });
-    }
-  };
   return (
-    <div className="mx-auto w-full max-w-2xl p-6">
+    <div className="mx-auto w-full max-w-3xl p-4 sm:p-6">
       <ClauseHeader
         version={version}
         canDelete={canDelete}
@@ -581,42 +571,8 @@ export const DetailContent = ({
         />
       )}
 
-      <p className="text-muted-foreground mt-2 text-sm">
-        {t("common.versionLabel", {
-          version: String(detail.currentVersion),
-        })}
-        {" \u00b7 "}
-        {format.dateTime(new Date(detail.createdAt), {
-          dateStyle: "medium",
-        })}
-      </p>
-
-      <div className="mt-3 grid gap-3">
-        <ClauseInlineTextField
-          version={version}
-          canEdit={canEdit}
-          clauseId={clauseId}
-          field="description"
-          label={t("common.description")}
-          placeholder={t("clauses.descriptionPlaceholder")}
-          value={detail.description}
-        />
-        <ClauseLanguageField
-          canEdit={canEdit}
-          onSave={(language) => {
-            detached(saveLanguage(language), "clause-detail.save");
-          }}
-          value={shownLanguage}
-        />
-      </div>
-
-      <Tabs className="mt-6" defaultValue="body">
-        <TabsList variant="underline">
-          <TabsTab value="body">{t("clauses.body")}</TabsTab>
-          <TabsTab value="variants">{t("clauses.variants")}</TabsTab>
-          <TabsTab value="history">{t("common.history")}</TabsTab>
-        </TabsList>
-
+      <Tabs className="mt-3" defaultValue="body">
+        <ClauseTabs />
         <TabsPanel keepMounted value="body">
           <ClauseBodyEditor
             canEdit={canEdit}
@@ -629,16 +585,41 @@ export const DetailContent = ({
               {t("clauses.directivesInvalid")}
             </p>
           )}
-          <ClauseUsageNotesField
-            version={version}
-            canEdit={canEdit}
-            clauseId={clauseId}
-            value={detail.usageNotes}
-          />
+          {(canEdit || detail.usageNotes) && (
+            <div className="mt-6 border-t pt-3">
+              <Button
+                aria-expanded={notesOpen}
+                size="inline"
+                variant="muted"
+                onClick={() => setNotesOpen(!notesOpen)}
+              >
+                <ChevronDownIcon
+                  className={cn(
+                    "size-3.5",
+                    !notesOpen && "-rotate-90 rtl:rotate-90",
+                  )}
+                />
+                {t("clauses.usageNotes")}
+              </Button>
+              <div hidden={!notesOpen}>
+                <ClauseUsageNotesField
+                  version={version}
+                  canEdit={canEdit}
+                  clauseId={clauseId}
+                  value={detail.usageNotes}
+                />
+              </div>
+            </div>
+          )}
         </TabsPanel>
 
         <TabsPanel value="variants">
           <VariantsTab
+            organizationId={organizationId}
+            detailRevision={detailRevision}
+            refreshFailed={refreshFailed}
+            canEdit={canEdit}
+            canDelete={canDelete}
             clauseId={clauseId}
             onPromote={promoteBody}
             variants={detail.variants}
@@ -756,7 +737,7 @@ const ClauseTitleText = ({
   title: string;
 }) => {
   const text = (
-    <TruncatedText className="text-lg font-semibold whitespace-pre">
+    <TruncatedText className="text-2xl font-medium whitespace-pre">
       {title}
     </TruncatedText>
   );
@@ -769,16 +750,132 @@ const ClauseTitleText = ({
   }
   return (
     <Button
-      className="min-w-0 flex-1 shrink"
+      className="inline-flex max-w-full min-w-0 items-center gap-1"
       dir="auto"
       onClick={onEdit}
       variant="plain"
     >
       {text}
+      <PencilIcon className="text-muted-foreground size-3.5" />
     </Button>
   );
 };
 
+const ClauseTabs = () => {
+  const t = useTranslations();
+  return (
+    <div className="border-b">
+      <TabsList
+        variant="underline"
+        className="gap-x-5 [&_[data-slot=tab-indicator]]:hidden"
+      >
+        <TabsTab
+          className="rounded-none border-0 px-0 text-sm data-active:underline data-active:decoration-2 data-active:underline-offset-8"
+          value="body"
+        >
+          {t("clauses.body")}
+        </TabsTab>
+        <TabsTab
+          className="rounded-none border-0 px-0 text-sm data-active:underline data-active:decoration-2 data-active:underline-offset-8"
+          value="variants"
+        >
+          {t("clauses.variants")}
+        </TabsTab>
+        <TabsTab
+          className="rounded-none border-0 px-0 text-sm data-active:underline data-active:decoration-2 data-active:underline-offset-8"
+          value="history"
+        >
+          {t("common.history")}
+        </TabsTab>
+      </TabsList>
+    </div>
+  );
+};
+const useClauseDetails = ({
+  version,
+  detail,
+  clauseId,
+  canEdit,
+}: {
+  version: ClauseVersion;
+  detail: ClauseDetail;
+  clauseId: string;
+  canEdit: boolean;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const locale = useMessageLocale();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const updateClause = useUpdateClause(clauseId, version);
+  const shownLanguage = useSubmittedValue(detail.language, {
+    scopeId: clauseFieldsScopeId(clauseId),
+    field: "language",
+  });
+  // The clause language autosaves on pick; clearing it saves `null`.
+  const saveLanguage = async (language: string | null) => {
+    const saved = await Result.tryPromise(
+      async () => await updateClause.mutateAsync({ language }),
+    );
+    if (saved.isErr()) {
+      notifyUserError(saved.error.cause, t("clauses.saveFailed"), {
+        description: userErrorFromThrown(
+          saved.error,
+          t("common.unexpectedError"),
+        ),
+      });
+    }
+  };
+  return {
+    detailsOpen,
+    summary: (
+      <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-1 text-xs">
+        {t("common.versionLabel", {
+          version: format.number(detail.currentVersion),
+        })}
+        {shownLanguage && <> · {languagePickerLabel(shownLanguage, locale)}</>}
+        {" · "}
+        <Button
+          aria-expanded={detailsOpen}
+          variant="muted"
+          size="inline"
+          onClick={() => setDetailsOpen(!detailsOpen)}
+        >
+          {t("common.details")}
+          <ChevronDownIcon
+            className={cn("size-3.5", detailsOpen && "rotate-180")}
+          />
+        </Button>
+      </div>
+    ),
+    details: (
+      <>
+        <div className="mt-3 grid gap-3">
+          <ClauseInlineTextField
+            version={version}
+            canEdit={canEdit}
+            clauseId={clauseId}
+            field="description"
+            label={t("common.description")}
+            placeholder={t("clauses.descriptionPlaceholder")}
+            value={detail.description}
+          />
+          <ClauseLanguageField
+            canEdit={canEdit}
+            onSave={(language) => {
+              detached(saveLanguage(language), "clause-detail.save");
+            }}
+            value={shownLanguage}
+          />
+        </div>
+        <p className="text-muted-foreground text-xs">
+          {format.dateTime(new Date(detail.createdAt), {
+            dateStyle: "medium",
+          })}
+        </p>
+      </>
+    ),
+  };
+};
 const ClauseHeader = ({
   version,
   detail,
@@ -809,6 +906,12 @@ const ClauseHeader = ({
   const t = useTranslations();
   const queryClient = useQueryClient();
   const updateClause = useUpdateClause(clauseId, version);
+  const { summary, details, detailsOpen } = useClauseDetails({
+    version,
+    detail,
+    clauseId,
+    canEdit,
+  });
   const [editingTitle, setEditingTitle] = useState(false);
   const scopeId = clauseFieldsScopeId(clauseId);
   const title =
@@ -961,7 +1064,7 @@ const ClauseHeader = ({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="flex min-w-0 basis-full sm:flex-1">
+      <div className="min-w-0 basis-full sm:flex-1">
         {editingTitle && canEdit ? (
           <InlineEdit
             inputAriaLabel={t("common.name")}
@@ -984,84 +1087,99 @@ const ClauseHeader = ({
             title={title}
           />
         )}
+        {summary}
       </div>
-      {canEdit && (
-        <Select
-          disabled={!canEdit}
-          onValueChange={(val) => {
-            detached(saveCategory(val ?? ""), "clause-detail.save-category");
-          }}
-          value={category ?? ""}
-        >
-          <SelectTrigger
-            aria-label={t("common.category")}
-            className="h-8 w-40 min-w-32 flex-1 text-sm sm:flex-none"
+      <div hidden={!detailsOpen} className="order-last basis-full space-y-3">
+        {details}
+        {canEdit && (
+          <Select
+            disabled={!canEdit}
+            onValueChange={(val) => {
+              detached(saveCategory(val ?? ""), "clause-detail.save-category");
+            }}
+            value={category ?? ""}
           >
-            <SelectValue placeholder={t("common.uncategorized")} />
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="">{t("common.uncategorized")}</SelectItem>
-            {categories.map((cat) => (
-              <SelectItem dir="auto" key={cat.id} value={cat.id}>
-                {cat.name}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      )}
-
-      {canEdit && (
-        <Button
-          disabled={
-            !dirtySinceVersion || savingVersion || reviewStatus !== "resolved"
-          }
-          disabledReason={resolveClauseVersionSaveDisabledReason()}
-          onClick={() => {
-            detached(saveVersion(), "clause-detail.save-version");
-          }}
-          size="sm"
-          variant="outline"
-        >
-          {t("clauses.saveAsVersion")}
-        </Button>
-      )}
-
-      {canDelete && (
-        <AlertDialog onOpenChange={setDeleteOpen} open={deleteOpen}>
+            <SelectTrigger
+              aria-label={t("common.category")}
+              className="h-8 w-40 min-w-32 flex-1 text-sm sm:flex-none"
+            >
+              <SelectValue placeholder={t("common.uncategorized")} />
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="">{t("common.uncategorized")}</SelectItem>
+              {categories.map((cat) => (
+                <SelectItem dir="auto" key={cat.id} value={cat.id}>
+                  {cat.name}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        )}
+      </div>
+      <div className="ms-auto flex items-center gap-2">
+        {canEdit && (
           <Button
-            aria-label={t("clauses.deleteClause")}
-            onClick={() => setDeleteOpen(true)}
-            size="icon-sm"
-            variant="ghost"
+            disabled={
+              !dirtySinceVersion || savingVersion || reviewStatus !== "resolved"
+            }
+            disabledReason={resolveClauseVersionSaveDisabledReason()}
+            onClick={() => {
+              detached(saveVersion(), "clause-detail.save-version");
+            }}
+            size="sm"
           >
-            <Trash2Icon className="size-4" />
+            {t("clauses.saveAsVersion")}
           </Button>
-          <AlertDialogPopup>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t("clauses.deleteClause")}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t("clauses.confirmDeleteClause")}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="ghost" />}>
-                {t("common.cancel")}
-              </AlertDialogClose>
-              <Button
-                disabled={deleteClause.isPending}
-                disabledReason={t("common.deleting")}
-                onClick={() => {
-                  deleteClause.mutate();
-                }}
-                variant="destructive"
-              >
-                {t("common.delete")}
-              </Button>
-            </AlertDialogFooter>
-          </AlertDialogPopup>
-        </AlertDialog>
-      )}
+        )}
 
+        {canDelete && (
+          <AlertDialog onOpenChange={setDeleteOpen} open={deleteOpen}>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    aria-label={t("common.actions")}
+                    size="icon-sm"
+                    variant="ghost"
+                    className="order-first"
+                  />
+                }
+              >
+                <MoreHorizontalIcon />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem onClick={() => setDeleteOpen(true)}>
+                  <Trash2Icon />
+                  {t("clauses.deleteClause")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <AlertDialogPopup>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("clauses.deleteClause")}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("clauses.confirmDeleteClause")}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogClose render={<Button variant="ghost" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+                <Button
+                  disabled={deleteClause.isPending}
+                  disabledReason={t("common.deleting")}
+                  onClick={() => {
+                    deleteClause.mutate();
+                  }}
+                  variant="destructive"
+                >
+                  {t("common.delete")}
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogPopup>
+          </AlertDialog>
+        )}
+      </div>
       <ClauseLeaveDialog
         leaveDialog={leaveDialog}
         savingVersion={savingVersion}
@@ -1211,9 +1329,6 @@ const ClauseUsageNotesField = ({
     }
     return (
       <div className="mt-3">
-        <p className="text-muted-foreground text-xs font-medium">
-          {t("clauses.usageNotes")}
-        </p>
         <p className="text-muted-foreground mt-1 text-sm">{value}</p>
       </div>
     );
@@ -1221,7 +1336,9 @@ const ClauseUsageNotesField = ({
 
   return (
     <div className="mt-3 grid gap-1.5">
-      <Label htmlFor="clause-usage-notes">{t("clauses.usageNotes")}</Label>
+      <Label className="sr-only" htmlFor="clause-usage-notes">
+        {t("clauses.usageNotes")}
+      </Label>
       <Textarea
         className="min-h-[60px]"
         id="clause-usage-notes"
@@ -1243,56 +1360,146 @@ const ClauseUsageNotesField = ({
 // ── Variants Tab ─────────────────────────────────────
 
 const VariantsTab = ({
+  organizationId,
+  detailRevision,
+  refreshFailed,
+  canEdit,
+  canDelete,
   clauseId,
   variants,
   onPromote,
 }: {
   clauseId: string;
+  organizationId: string;
+  detailRevision: number;
+  refreshFailed: boolean;
   variants: VariantItem[];
+  canEdit: boolean;
+  canDelete: boolean;
   onPromote: (body: ClauseParagraph[]) => Promise<boolean>;
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const queryClient = useQueryClient();
+  const canCreate = usePermissions({ clause: ["create"] });
   const [addOpen, setAddOpen] = useState(false);
+  const options = clauseDetailOptions(organizationId, clauseId);
+  const snapshot = () => queryClient.getQueryState(options.queryKey);
+  const storeMove = resourceMutation({
+    mutation: "moveClauseVariant",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({
+      variant,
+      place,
+    }: {
+      variant: VariantItem;
+      place: number;
+    }) => {
+      unwrapApiResponse(
+        await invokeCapability("clauses.variants.update", async (request) =>
+          api
+            .clauses({ clauseId })
+            .variants({ variantId: variant.id })
+            .post(
+              { sortOrder: place, expectedUpdatedAt: variant.updatedAt },
+              request,
+            ),
+        ),
+      );
+      // A background read can finish while the POST is in flight. Snapshot
+      // the detail only after the save, before invalidating it.
+      const current = snapshot();
+      return {
+        itemId: variant.id,
+        place,
+        revision: current?.dataUpdatedAt ?? detailRevision,
+        reads: current?.dataUpdateCount ?? 0,
+      };
+    },
+  });
+  const moveVariant = useMutation({
+    mutationFn: storeMove,
+    onError: (error) => {
+      notifyUserError(error, t("clauses.saveFailed"), {
+        description: userErrorFromThrown(error, t("common.unexpectedError")),
+      });
+    },
+  });
+
+  // The write resolves before the detail refresh. Only announce the rank
+  // once it is on screen, and discard a superseded move.
+  const savedMove = moveVariant.data;
+  const readsSinceSave = savedMove
+    ? (snapshot()?.dataUpdateCount ?? 0) - savedMove.reads
+    : 0;
+  const confirmedMove =
+    savedMove &&
+    readsSinceSave <= 1 &&
+    variants[savedMove.place]?.id === savedMove.itemId
+      ? savedMove
+      : null;
+  const awaitingRefresh =
+    savedMove?.revision === detailRevision &&
+    !confirmedMove &&
+    readsSinceSave === 0;
+  const moveDisabled =
+    moveVariant.isPending || awaitingRefresh || refreshFailed;
 
   return (
     <div className="mt-4">
-      <div className="mb-3 flex items-center justify-between">
-        <span className="text-muted-foreground text-sm">
-          {format.number(variants.length)}
-        </span>
-        <Button onClick={() => setAddOpen(true)} size="sm" variant="outline">
-          <PlusIcon />
-          {t("clauses.addVariant")}
-        </Button>
-      </div>
-
-      {variants.length === 0 && (
-        <p className="text-muted-foreground py-4 text-center text-sm">
-          {t("clauses.noVariants")}
-        </p>
+      {canCreate && (
+        <div className="flex justify-end">
+          <Button onClick={() => setAddOpen(true)} size="sm" variant="ghost">
+            <PlusIcon />
+            {t("clauses.addVariant")}
+          </Button>
+        </div>
       )}
 
       {variants.length > 0 && (
-        <ul className="divide-y rounded-lg border">
-          {variants.map((variant, index) => (
-            <VariantRow
-              clauseId={clauseId}
-              count={variants.length}
-              index={index}
-              key={variant.id}
-              onPromote={onPromote}
-              variant={variant}
-            />
-          ))}
-        </ul>
+        <ReorderList
+          itemIds={variants.map(({ id }) => id)}
+          confirmedMove={confirmedMove}
+          disabled={moveDisabled}
+          disabledReason={
+            refreshFailed ? t("clauses.loadFailed") : t("common.saving")
+          }
+          moveUpLabel={t("common.moveUp")}
+          moveDownLabel={t("common.moveDown")}
+          onMove={(from, to) => {
+            const variant = variants[from];
+            if (canEdit && variant && !moveDisabled) {
+              moveVariant.mutate({
+                variant,
+                place: to,
+              });
+            }
+          }}
+        >
+          <ul className="divide-y border-b">
+            {variants.map((variant, index) => (
+              <VariantRow
+                canEdit={canEdit}
+                canDelete={canDelete}
+                clauseId={clauseId}
+                count={variants.length}
+                index={index}
+                key={variant.id}
+                onPromote={onPromote}
+                variant={variant}
+              />
+            ))}
+          </ul>
+        </ReorderList>
       )}
 
-      <VariantFormDialog
-        clauseId={clauseId}
-        onOpenChange={setAddOpen}
-        open={addOpen}
-      />
+      {canCreate && (
+        <VariantFormDialog
+          clauseId={clauseId}
+          onOpenChange={setAddOpen}
+          open={addOpen}
+        />
+      )}
     </div>
   );
 };
@@ -1305,6 +1512,8 @@ const variantBodyToText = (body: unknown): string => {
 };
 
 const VariantRow = ({
+  canEdit,
+  canDelete,
   variant,
   count,
   index,
@@ -1315,6 +1524,8 @@ const VariantRow = ({
   count: number;
   index: number;
   clauseId: string;
+  canEdit: boolean;
+  canDelete: boolean;
   onPromote: (body: ClauseParagraph[]) => Promise<boolean>;
 }) => {
   const t = useTranslations();
@@ -1375,171 +1586,127 @@ const VariantRow = ({
     setPromoteOpen(false);
   };
 
-  const storeMove = resourceMutation({
-    mutation: "moveClauseVariant",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async (place: number) =>
-      unwrapApiResponse(
-        await invokeCapability("clauses.variants.update", async (request) =>
-          api
-            .clauses({ clauseId })
-            .variants({ variantId: variant.id })
-            .post(
-              { sortOrder: place, expectedUpdatedAt: variant.updatedAt },
-              request,
-            ),
-        ),
-      ),
-  });
-  const moveVariant = useMutation({
-    mutationFn: storeMove,
-    onError: (error) => {
-      notifyUserError(error, t("clauses.saveFailed"), {
-        description: userErrorFromThrown(error, t("common.unexpectedError")),
-      });
-    },
-  });
-  const reordering = moveVariant.isPending;
-
-  const handleReorder = (direction: "up" | "down") => {
-    moveVariant.mutate(direction === "up" ? index - 1 : index + 1);
-  };
-
+  const rowRef = useRef<HTMLLIElement>(null);
+  const format = useFormatter();
   const body = isClauseParagraphs(variant.body) ? variant.body : [];
-  const canMoveUp = index > 0;
-  const canMoveDown = index < count - 1;
-
   return (
-    <li className="px-4 py-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium">{variant.label}</span>
-        <div className="flex items-center gap-1">
-          <Button
-            aria-label={t("common.moveUp")}
-            disabled={!canMoveUp || reordering}
-            disabledReason={
-              reordering ? t("common.saving") : t("common.alreadyFirst")
-            }
-            onClick={() => {
-              handleReorder("up");
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <ChevronUpIcon />
-          </Button>
-          <Button
-            aria-label={t("common.moveDown")}
-            disabled={!canMoveDown || reordering}
-            disabledReason={
-              reordering ? t("common.saving") : t("common.alreadyLast")
-            }
-            onClick={() => {
-              handleReorder("down");
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <ChevronDownIcon />
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  aria-label={t("common.actions")}
-                  size="icon-xs"
-                  variant="ghost"
-                />
-              }
-            >
-              <MoreHorizontalIcon />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem onClick={() => setEditOpen(true)}>
-                <PencilIcon />
-                {t("common.edit")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setPromoteOpen(true)}>
-                <StarIcon />
-                {t("clauses.useAsMainBody")}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="text-destructive-foreground"
-                onClick={() => setDeleteOpen(true)}
-              >
-                <Trash2Icon />
-                {t("common.delete")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-      {body.length > 0 && (
-        <div className="bg-muted/30 mt-2 rounded-sm border p-3">
-          <ClauseBody paragraphs={body} />
-        </div>
+    <li ref={rowRef} className="flex items-start gap-2 py-4">
+      {canEdit && (
+        <ReorderHandle
+          itemId={variant.id}
+          rowRef={rowRef}
+          label={`${variant.label}, ${t("common.moveUp")} / ${t("common.moveDown")}`}
+          positionLabel={t("common.dragAndDrop.movedToPosition", {
+            itemName: variant.label,
+            position: format.number(index + 1),
+            total: format.number(count),
+          })}
+        />
       )}
-
-      <AlertDialog onOpenChange={setDeleteOpen} open={deleteOpen}>
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("common.delete")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("common.deleteConfirmDescription", {
-                name: variant.label,
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
+      <span className="text-muted-foreground w-7 shrink-0 text-center text-xs tabular-nums">
+        #{format.number(index + 1)}
+      </span>
+      <div className="min-w-0 flex-1 space-y-2 wrap-anywhere">
+        <span className="font-semibold" dir="auto">
+          {variant.label}
+        </span>
+        {body.length > 0 && <ClauseBody paragraphs={body} />}
+        {canEdit && (
+          <div className="text-muted-foreground flex flex-wrap gap-4 text-xs">
             <Button
-              disabled={deleteVariant.isPending}
-              disabledReason={t("common.deleting")}
-              onClick={() => {
-                deleteVariant.mutate();
-              }}
-              variant="destructive"
+              variant="muted"
+              size="inline"
+              onClick={() => setEditOpen(true)}
             >
-              {t("common.delete")}
+              {t("common.edit")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
-
-      <AlertDialog onOpenChange={setPromoteOpen} open={promoteOpen}>
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("clauses.useAsMainBody")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("clauses.confirmUseAsMainBody")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
             <Button
-              disabled={promoting}
-              disabledReason={t("common.saving")}
-              onClick={() => {
-                detached(handlePromote(), "clause-detail.promote");
-              }}
+              variant="muted"
+              size="inline"
+              onClick={() => setPromoteOpen(true)}
             >
               {t("clauses.useAsMainBody")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+          </div>
+        )}
+      </div>
+      {canDelete && (
+        <>
+          <Button
+            aria-label={t("common.delete")}
+            onClick={() => setDeleteOpen(true)}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <XIcon />
+          </Button>
+          <AlertDialog onOpenChange={setDeleteOpen} open={deleteOpen}>
+            <AlertDialogPopup>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("common.delete")}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("common.deleteConfirmDescription", {
+                    name: variant.label,
+                  })}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogClose render={<Button variant="ghost" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+                <Button
+                  disabled={deleteVariant.isPending}
+                  disabledReason={t("common.deleting")}
+                  onClick={() => {
+                    deleteVariant.mutate();
+                  }}
+                  variant="destructive"
+                >
+                  {t("common.delete")}
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogPopup>
+          </AlertDialog>
+        </>
+      )}
 
-      <VariantFormDialog
-        clauseId={clauseId}
-        onOpenChange={setEditOpen}
-        open={editOpen}
-        variant={variant}
-      />
+      {canEdit && (
+        <>
+          <AlertDialog onOpenChange={setPromoteOpen} open={promoteOpen}>
+            <AlertDialogPopup>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {t("clauses.useAsMainBody")}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("clauses.confirmUseAsMainBody")}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogClose render={<Button variant="ghost" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+                <Button
+                  disabled={promoting}
+                  disabledReason={t("common.saving")}
+                  onClick={() => {
+                    detached(handlePromote(), "clause-detail.promote");
+                  }}
+                >
+                  {t("clauses.useAsMainBody")}
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogPopup>
+          </AlertDialog>
+
+          <VariantFormDialog
+            clauseId={clauseId}
+            onOpenChange={setEditOpen}
+            open={editOpen}
+            variant={variant}
+          />
+        </>
+      )}
     </li>
   );
 };
@@ -1693,7 +1860,9 @@ const VariantFormDialogBody = ({
         <div className="grid gap-1.5">
           <Label htmlFor="variant-body">{t("clauses.body")}</Label>
           <Textarea
-            className="min-h-[100px]"
+            inline
+            rows={6}
+            className="border-input min-h-46 rounded-lg border p-4 sm:min-h-52"
             id="variant-body"
             onChange={(e) => setBodyText(e.target.value)}
             value={bodyText}
@@ -1784,18 +1953,10 @@ const HistoryTab = ({
   };
 
   if (versions.length === 0) {
-    return (
-      <p className="text-muted-foreground mt-4 py-4 text-center text-sm">
-        {t("common.noVersions")}
-      </p>
-    );
+    return null;
   }
-
   return (
     <div className="mt-4 space-y-4">
-      <p className="text-muted-foreground text-sm">
-        {t("clauses.selectVersionToCompare")}
-      </p>
       <div className="rounded-lg border">
         <ul className="divide-y">
           {versions.map((ver) => (

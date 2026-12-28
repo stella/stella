@@ -55,7 +55,7 @@
     "exportAsCsv": "Als CSV exportieren",
     "exportAsJson": "Als JSON exportieren",
     "exportFailed": "Export der Klauseln fehlgeschlagen",
-    "formattingPreviewHint": "Nummerierung und Formatierung sind hier nur eine Vorschau. Das erzeugte Dokument wendet seine eigene Listenformatierung an, geben Sie Nummern daher nicht von Hand ein.",
+    "formattingPreviewHint": "Das Dokument nummeriert die Liste automatisch. Verwenden Sie die Schaltfläche „Nummerierte Liste“, statt Zahlen einzutippen.",
     "importFailed": "Import der Klauseln fehlgeschlagen",
     "importResult": "{created, plural, one {# erstellt} other {# erstellt}}, {skipped, plural, one {# übersprungen} other {# übersprungen}}",
     "importSuccess": "{count, plural, one {# Klausel importiert} other {# Klauseln importiert}}",
