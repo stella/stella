@@ -4529,6 +4529,7 @@
   "inbox.personal.newHearing": "New hearing notice",
   "inbox.personal.nextDays": "Next 7 days",
   "inbox.personal.noDate": "No date",
+  "inbox.personal.openTask": "Open task",
   "inbox.personal.optionalDate": "Due date (optional)",
   "inbox.personal.passOn": "Pass on",
   "inbox.personal.passedBy": "Passed on by {name}",

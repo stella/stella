@@ -7,6 +7,7 @@ import { parsePlainDate } from "@stll/time";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { cn } from "@stll/ui/utils";
 
 import { DismissPopover } from "@/components/inbox/dismiss-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -54,15 +55,26 @@ const Recipients = ({
 
 type Props = ItemProps & {
   onOpen?: () => void;
+  taskPanel?: {
+    setFooter: (node: HTMLDivElement | null) => void;
+    inspectTask: () => void;
+    inMenu: boolean;
+  };
   chosen?: string | null;
   signal?: InboxSignalDetail;
 };
+
+const canDeferUntilTomorrow = (
+  day: ItemProps["row"]["day"],
+  tomorrow: string | undefined,
+) => Boolean(tomorrow && (!day || day >= tomorrow));
 
 export const ItemActions = ({
   row,
   today,
   view,
   onOpen,
+  taskPanel,
   chosen,
   signal,
 }: Props) => {
@@ -169,12 +181,15 @@ export const ItemActions = ({
   if (onOpen) {
     return action();
   }
-  if (delegated || (deferred && row.snoozedUntil)) {
+  if (!taskPanel && (delegated || (deferred && row.snoozedUntil))) {
     return null;
   }
-  const waiting = !done && !deferred;
+  const waiting = !done && !deferred && !delegated;
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t p-3">
+    <div
+      ref={taskPanel?.setFooter}
+      className="relative flex shrink-0 flex-wrap items-center justify-end gap-2 border-t p-3"
+    >
       {waiting && !task && canResolve && !hearing && (
         <div className="me-auto">
           <DismissPopover
@@ -185,7 +200,7 @@ export const ItemActions = ({
         </div>
       )}
 
-      {waiting && tomorrow && (!row.day || row.day >= tomorrow) && (
+      {waiting && canDeferUntilTomorrow(row.day, tomorrow) && (
         <DatePickerPopover
           day="organization"
           value={null}
@@ -203,9 +218,27 @@ export const ItemActions = ({
           }}
         />
       )}
+      {taskPanel && workspaceId && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={taskPanel.inspectTask}
+          className={cn(taskPanel.inMenu && "invisible absolute")}
+        >
+          {t("inbox.personal.openTask")}
+        </Button>
+      )}
       {waiting && canChange && row.signalKind !== SIGNAL_KIND.LAW_CHANGE && (
         <Menu>
-          <MenuTrigger render={<Button {...pending} variant="ghost" />}>
+          <MenuTrigger
+            render={
+              <Button
+                {...pending}
+                size={taskPanel ? "sm" : "default"}
+                variant="ghost"
+              />
+            }
+          >
             {t("inbox.personal.passOn")}
           </MenuTrigger>
           <MenuPopup>

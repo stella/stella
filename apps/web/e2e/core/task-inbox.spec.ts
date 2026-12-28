@@ -15,6 +15,7 @@ import { matterAgenda, matterAgendaHeading } from "../helpers/matter-page";
 import { readOrganizationSession } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
+import { nameSignedInUser } from "../helpers/sign-in";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -40,6 +41,7 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const colleagueSession = await readOrganizationSession(member.api);
     const secondColleagueApi = await ownOrganization.addMember("reviewer");
+    await nameSignedInUser(secondColleagueApi, "Alex Reviewer");
     const secondColleague = await readOrganizationSession(secondColleagueApi);
 
     const matter = await createTestWorkspace(request, "litigation-prep", {
@@ -149,12 +151,43 @@ test(
         exact: true,
       });
       await expect(finish).toBeVisible(ready);
+      const inspectorTitle = colleaguePage.locator(
+        '[data-slot="inspector-title"]:visible',
+      );
+      for (const viewport of [
+        { width: 390, height: 844 },
+        { width: 1440, height: 900 },
+      ]) {
+        await colleaguePage.setViewportSize(viewport);
+        await colleaguePane
+          .getByRole("button", { name: "Open task", exact: true })
+          .press("Enter", ready);
+        await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
+        await expect(colleaguePane).toBeHidden(ready);
+        await colleaguePage
+          .getByRole("button", { name: "Close", exact: true })
+          .click(ready);
+        await expect(inspectorTitle).toBeHidden(ready);
+        await row.press("Enter", ready);
+        await expect(finish).toBeVisible(ready);
+      }
+      await colleaguePane
+        .getByRole("button", { name: "Pass on", exact: true })
+        .click(ready);
       await expect(
-        colleaguePane.getByRole("button", {
-          name: "Open in side panel",
+        colleaguePage.getByRole("menuitem", {
+          name: secondColleague.user.name,
           exact: true,
         }),
       ).toBeVisible(ready);
+      await expect(
+        colleaguePage.getByRole("menuitem", {
+          name: colleagueSession.user.name,
+          exact: true,
+        }),
+      ).toHaveCount(0);
+      await colleaguePage.keyboard.press("Escape");
+      await expect(finish).toBeVisible(ready);
 
       // Interruption: owner reassigns the task to a second colleague while the
       // first colleague has it open in their inbox.

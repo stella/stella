@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import {
   INBOX_GROUP,
   INBOX_ITEM_TYPE,
@@ -15,9 +16,11 @@ import { SIGNAL_KIND, SUGGESTION_KIND } from "@stll/api-contract/signals";
 import { parsePlainDate } from "@stll/time";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useExternalSyncEffect, useMountLayoutEffect } from "@stll/ui/effects";
+import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import { Heading } from "@stll/ui/heading";
-import { XIcon } from "@stll/ui/icons";
+import { EllipsisIcon, XIcon } from "@stll/ui/icons";
 import {
   ListItem,
   ListItemActions,
@@ -26,6 +29,7 @@ import {
   ListItemTitle,
 } from "@stll/ui/list";
 import { MatterIcon } from "@stll/ui/matter-icon";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -227,42 +231,35 @@ export const ItemRow = ({
 const TaskDetails = ({
   workspaceId,
   taskId,
-  title,
 }: {
   workspaceId: string;
   taskId: string;
-  title: string;
 }) => {
-  const { activeOrganizationId: organizationId } = useAuthenticatedUser();
+  const { activeOrganizationId: organizationId, id } = useAuthenticatedUser();
   const t = useTranslations();
   const detail = queryView(
     useQuery(taskDetailOptions({ workspaceId, taskId, organizationId })),
   );
   useQueryViewError(detail, "InboxTask:query");
+  const people =
+    detail.type === "items"
+      ? detail.items.assignees.flatMap(({ user }) => (user ? [user] : []))
+      : [];
   return (
     <>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="self-start"
-        onClick={() =>
-          useInspectorTabsStore
-            .getState()
-            .openTask({ taskId, workspaceId, label: title })
-        }
-      >
-        {t("common.openInSidePanel")}
-      </Button>
       <QueryViewFeedback view={detail} />
       {detail.type === "items" && (
         <>
-          {detail.items.assignees.map(
-            (person) =>
-              person.user && (
-                <p key={person.user.id} className="text-sm">
-                  {t("tasks.assignees")} <UserText>{person.user.name}</UserText>
-                </p>
-              ),
+          {people.some((person) => person.id !== id) && (
+            <DetailsGrid variant="list" orientation="horizontal">
+              <DetailsItem label={t("tasks.assignees")}>
+                <div className="flex min-w-0 flex-col gap-1">
+                  {people.map((person) => (
+                    <UserText key={person.id}>{person.name}</UserText>
+                  ))}
+                </div>
+              </DetailsItem>
+            </DetailsGrid>
           )}
           {detail.items.children.map((child) => (
             <p key={child.id} className="text-sm">
@@ -301,6 +298,25 @@ export const Opened = (props: ItemProps & { onClose: () => void }) =>
     <Panel {...props} />
   );
 
+// Keep the quiet action measurable after it moves to the menu. The remaining
+// controls may wrap on their own, especially for a long acknowledgement.
+const taskActionsOverflow = (bar: HTMLDivElement) => {
+  const style = getComputedStyle(bar);
+  const pixels = (value: string) =>
+    parseDecimalToken(value.replace(/px$/u, "")).unwrapOr(0);
+  const controls = Array.from(bar.children).filter(
+    (child) => child.clientWidth > 0,
+  );
+  const width = controls.reduce(
+    (sum, child) => sum + child.getBoundingClientRect().width,
+    0,
+  );
+  return (
+    width + Math.max(controls.length - 1, 0) * pixels(style.columnGap) >
+    bar.clientWidth - pixels(style.paddingLeft) - pixels(style.paddingRight)
+  );
+};
+
 const Panel = ({
   onClose,
   signal,
@@ -321,6 +337,24 @@ const Panel = ({
   const { row } = props;
   const t = useTranslations();
   const panelRef = useRef<HTMLElement>(null);
+  const [footer, setFooter] = useState<HTMLDivElement | null>(null);
+  const inMenu = useLayoutMeasurement(
+    footer,
+    taskActionsOverflow,
+    [row, props.view, t],
+    false,
+  );
+  const inspectTask = () => {
+    if (!row.workspaceId) {
+      return;
+    }
+    onClose();
+    useInspectorTabsStore.getState().openTask({
+      taskId: row.id,
+      workspaceId: row.workspaceId,
+      label: row.title,
+    });
+  };
   useMountLayoutEffect(() => {
     panelRef.current?.focus({ preventScroll: true });
   });
@@ -349,6 +383,27 @@ const Panel = ({
         <span className="text-muted-foreground inline-flex min-w-0 items-center gap-1.5 text-sm">
           <Matter row={row} />
         </span>
+        {row.type === INBOX_ITEM_TYPE.TASK && row.workspaceId && inMenu && (
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  className="ms-auto"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={t("common.actions")}
+                />
+              }
+            >
+              <EllipsisIcon />
+            </MenuTrigger>
+            <MenuPopup>
+              <MenuItem onClick={inspectTask}>
+                {t("inbox.personal.openTask")}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        )}
         <Button
           aria-label={t("common.close")}
           onClick={onClose}
@@ -370,11 +425,7 @@ const Panel = ({
             </p>
           </div>
           {row.type === INBOX_ITEM_TYPE.TASK && row.workspaceId && (
-            <TaskDetails
-              workspaceId={row.workspaceId}
-              taskId={row.id}
-              title={row.title}
-            />
+            <TaskDetails workspaceId={row.workspaceId} taskId={row.id} />
           )}
           {feedback}
           {signal && (
@@ -410,7 +461,10 @@ const Panel = ({
         </div>
       </ScrollArea>
       {row.type === INBOX_ITEM_TYPE.TASK ? (
-        <ItemActions {...props} />
+        <ItemActions
+          {...props}
+          taskPanel={{ setFooter, inspectTask, inMenu }}
+        />
       ) : (
         signal && <ItemActions {...props} signal={signal} chosen={date} />
       )}
