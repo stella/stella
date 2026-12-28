@@ -521,15 +521,14 @@ export function runProperty<Ts>({
   // error, so the report replaces fast-check's own failure.
   const reportPlugin: fc.Plugin<Ts> = () => ({ onAllRunsComplete: report });
   const plugins = [
-    ...(params.plugins ?? []),
+    // Outermost, so that it also sees the failures of the caller's hooks.
     endShrinkingAfter<Ts>(propertyTestTimeout(SHRINK_TIME_LIMIT_MS), now),
+    ...(params.plugins ?? []),
     reportPlugin,
   ];
   const config = propertyConfig({ ...params, plugins });
-  const generated =
-    config.path === undefined || config.path === ""
-      ? config
-      : { ...config, examples: [] };
+  const followsPath = config.path !== undefined && config.path !== "";
+  const generated = followsPath ? { ...config, examples: [] } : config;
   const replayRuns = generated.numRuns ?? FAST_CHECK_DEFAULT_NUM_RUNS;
   // Pinned runs preserve their recorded path and cannot be truncated by a nightly time box.
   const replays = pinned.map(({ seed, path: replayPath }) => {
@@ -542,18 +541,18 @@ export function runProperty<Ts>({
       examples: [],
     };
   });
+  // A failing pin would hide the value a replay command asks for.
+  const runs = followsPath ? [generated, ...replays] : [...replays, generated];
   if (isSyncProperty(property)) {
-    for (const replay of replays) {
-      fc.assert(property, replay);
+    for (const run of runs) {
+      fc.assert(property, run);
     }
-    fc.assert(property, generated);
     return;
   }
   return (async () => {
-    for (const replay of replays) {
-      await fc.assert(property, replay);
+    for (const run of runs) {
+      await fc.assert(property, run);
     }
-    await fc.assert(property, generated);
   })();
 }
 
