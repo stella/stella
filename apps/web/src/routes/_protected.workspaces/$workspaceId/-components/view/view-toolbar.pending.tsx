@@ -445,8 +445,19 @@ export const ViewToolbarChipsFace = ({ view }: { view: WorkspaceView }) => {
   const groupByPropertyId =
     view.layout.type === "table" ? view.layout.groupByPropertyId : undefined;
   const grouped = groupByPropertyId !== undefined && groupByPropertyId !== "";
-  return filters.length > 0 || sorts.length > 0 || grouped ? (
+  const unknown = (view.unknownFilterCount ?? 0) > 0;
+  return unknown || filters.length > 0 || sorts.length > 0 || grouped ? (
     <ViewToolbarChips aria-hidden="true">
+      {unknown && (
+        <ViewToolbarChip>
+          <span className="inline-flex h-7 items-center px-2 text-sm font-medium sm:h-6 sm:text-xs">
+            <PendingText
+              barClassName="w-24"
+              id="workspaces.views.unknownFilter"
+            />
+          </span>
+        </ViewToolbarChip>
+      )}
       <FilterChipsFace addFilter="elsewhere" filters={filters} />
       <SortChipsFace addSort="elsewhere" sorts={sorts} />
       {grouped && <TableGroupChipFace groupByPropertyId={groupByPropertyId} />}

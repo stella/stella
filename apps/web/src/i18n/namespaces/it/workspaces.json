@@ -1742,6 +1742,8 @@
         "startDate": "Data di inizio",
         "week": "Settimana"
       },
+      "unknownFilter": "Filtro sconosciuto",
+      "unknownFilterDetail": "Non applicato. È stato salvato con una versione più recente di stella.",
       "useTemplate": "Usa preimpostazione…",
       "view": "Vista",
       "viewSettings": "Impostazioni della vista",

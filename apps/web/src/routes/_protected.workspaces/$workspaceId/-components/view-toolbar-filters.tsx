@@ -102,6 +102,7 @@ type FilterChipsProps = {
 };
 
 type FilterControlsOptions = FilterChipsProps & {
+  unknownFilterCount?: number;
   /** The button that opens the list of fields. */
   addButton: (disabled: boolean) => React.ReactElement;
   /** Whether a chip carries its own button to remove the filter. */
@@ -115,6 +116,7 @@ type FilterControlsOptions = FilterChipsProps & {
 export const useFilterControls = ({
   addButton,
   removable,
+  unknownFilterCount = 0,
   filters,
   properties,
   facetContext,
@@ -176,7 +178,7 @@ export const useFilterControls = ({
     : offeredFields;
   // The backend caps a layout's top-level filters; disable the add trigger at
   // the cap so a view cannot be edited into a layout the server rejects.
-  const atFilterCap = filters.length >= VIEW_FILTERS_MAX;
+  const atFilterCap = filters.length + unknownFilterCount >= VIEW_FILTERS_MAX;
 
   // The seeded group lands at the current end, so open the chip at that index.
   const addAdvanced = () => {

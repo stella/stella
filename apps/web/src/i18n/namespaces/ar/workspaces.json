@@ -1742,6 +1742,8 @@
         "startDate": "تاريخ البدء",
         "week": "الأسبوع"
       },
+      "unknownFilter": "عامل تصفية غير معروف",
+      "unknownFilterDetail": "لم يُطبَّق. حفظه إصدار أحدث من stella.",
       "useTemplate": "استخدام الإعداد المسبق…",
       "view": "العرض",
       "viewSettings": "إعدادات العرض",

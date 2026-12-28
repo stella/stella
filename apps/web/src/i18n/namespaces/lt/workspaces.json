@@ -1742,6 +1742,8 @@
         "startDate": "Pradžios data",
         "week": "Savaitė"
       },
+      "unknownFilter": "Nežinomas filtras",
+      "unknownFilterDetail": "Nepritaikytas. Jį išsaugojo naujesnė „stella“ versija.",
       "useTemplate": "Naudoti išankstinį nustatymą…",
       "view": "Rodinys",
       "viewSettings": "Rodinio nustatymai",

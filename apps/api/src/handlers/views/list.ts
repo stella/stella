@@ -16,7 +16,10 @@ import {
   localizeDefaultViewName,
   normalizeDefaultViewLayout,
 } from "@/api/lib/views";
-import { parseViewLayoutSafe } from "@/api/lib/views-schema";
+import {
+  parseViewLayoutSafe,
+  unknownFilterCount,
+} from "@/api/lib/views-schema";
 import { cleanStalePropertyIds } from "@/api/lib/views/utils";
 
 const config = {
@@ -57,7 +60,9 @@ const toViewResponse = (
     name: view.name,
   });
 
+  const count = unknownFilterCount(view.layout);
   return {
+    ...(count > 0 && { unknownFilterCount: count }),
     version: 1 as const,
     id: view.id,
     name: localizeDefaultViewName({

@@ -11,6 +11,7 @@ import { VIEW_FILTERS_MAX } from "@stll/api-contract";
 import type { AIActionKind } from "@stll/api-contract/organization-ai-availability";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { Button } from "@stll/ui/button";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import {
   AiActionIcon,
   CalendarIcon,
@@ -59,7 +60,7 @@ import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
 import { getInternalPropertyId } from "@/components/workspaces/entity-utils";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
 import type { ColumnToggleGroup } from "@/components/workspaces/table/column-toggle";
-import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -145,6 +146,25 @@ type ViewToolbarProps = {
   workspaceId: string;
 };
 
+const UnknownFilterChip = ({ count }: { count: number }) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const label = t("workspaces.views.unknownFilter");
+  return (
+    <ViewToolbarChip>
+      <span className="inline-flex h-7 items-center gap-1.5 px-2 text-sm font-medium whitespace-nowrap sm:h-6 sm:text-xs">
+        <DottedDetail
+          title={label}
+          detail={t("workspaces.views.unknownFilterDetail")}
+        >
+          {label}
+          {count > 1 && <> {format.number(count)}</>}
+        </DottedDetail>
+      </span>
+    </ViewToolbarChip>
+  );
+};
+
 function useViewActions(view: WorkspaceView, workspaceId: string) {
   const propertiesQuery = useQuery(
     resourceQueryOptions(propertiesOptions(workspaceId), {
@@ -191,7 +211,9 @@ export const ViewToolbar = ({
   };
   const columnToggleGroups = useMatterColumnToggleGroups(properties);
   const t = useTranslations();
+  const unknownFilterCount = view.unknownFilterCount ?? 0;
   const { addFilter, chips: filterChips } = useFilterControls({
+    unknownFilterCount,
     addButton: (disabled) => (
       <Button
         aria-label={t("workspaces.views.filter")}
@@ -221,11 +243,17 @@ export const ViewToolbar = ({
     properties,
   );
   const hasChips =
-    filters.length > 0 || sorts.length > 0 || groupLabel !== null;
+    unknownFilterCount > 0 ||
+    filters.length > 0 ||
+    sorts.length > 0 ||
+    groupLabel !== null;
   return (
     <>
       {hasChips && (
         <ViewToolbarChips>
+          {unknownFilterCount > 0 && (
+            <UnknownFilterChip count={unknownFilterCount} />
+          )}
           {filterChips}
           <SortChips
             onUpdate={(updatedSorts) =>

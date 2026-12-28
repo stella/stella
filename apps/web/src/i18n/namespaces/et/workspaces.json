@@ -1742,6 +1742,8 @@
         "startDate": "Alguskuupäev",
         "week": "Nädal"
       },
+      "unknownFilter": "Tundmatu filter",
+      "unknownFilterDetail": "Filtrit ei rakendatud. See salvestati stella uuemas versioonis.",
       "useTemplate": "Kasuta eelseadet…",
       "view": "Vaade",
       "viewSettings": "Vaate seaded",

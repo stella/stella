@@ -245,6 +245,7 @@ export type WorkspaceView<T extends ViewLayoutType = ViewLayoutType> = {
   id: string;
   name: string;
   layout: Extract<ViewLayout, { type: T }>;
+  unknownFilterCount?: number | undefined;
   position: number;
   createdAt: string;
 };

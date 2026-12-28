@@ -1,7 +1,11 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
-import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import {
+  RESOURCE_TYPE,
+  resourceRef,
+  VIEW_FILTERS_MAX,
+} from "@stll/api-contract";
 
 import { resultTx } from "@/api/db/safe-db";
 import { workspaceViews } from "@/api/db/schema";
@@ -27,7 +31,9 @@ import type { ViewLayout } from "@/api/lib/views-schema";
 import {
   applyViewLayoutPatch,
   parseStoredViewLayout,
+  preserveUnknownFilters,
   tUpdateViewBodySchema,
+  unknownFilterCount,
 } from "@/api/lib/views-schema";
 import { resolveTemplateProperties } from "@/api/lib/views/template-properties";
 import {
@@ -120,6 +126,20 @@ const updateView = createSafeHandler(
             // view are in the layout this patch applies to.
             parsedLayout = applyViewLayoutPatch(existingLayout, body.layout);
 
+            if (
+              body.layout.filters !== undefined &&
+              parsedLayout.filters.length +
+                unknownFilterCount(existing.layout) >
+                VIEW_FILTERS_MAX
+            ) {
+              return Result.err(
+                new HandlerError({
+                  status: 400,
+                  code: "validation_error",
+                  message: "Too many view filters",
+                }),
+              );
+            }
             if (hasDuplicateSorts(parsedLayout.sorts)) {
               return Result.err(
                 new HandlerError({
@@ -189,7 +209,17 @@ const updateView = createSafeHandler(
 
           await tx
             .update(workspaceViews)
-            .set(updates)
+            .set(
+              updates.layout === undefined
+                ? updates
+                : {
+                    ...updates,
+                    layout: preserveUnknownFilters(
+                      existing.layout,
+                      updates.layout,
+                    ),
+                  },
+            )
             .where(
               and(
                 eq(workspaceViews.id, viewId),

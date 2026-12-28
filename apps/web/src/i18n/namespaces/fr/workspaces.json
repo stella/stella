@@ -1742,6 +1742,8 @@
         "startDate": "Date de début",
         "week": "Semaine"
       },
+      "unknownFilter": "Filtre inconnu",
+      "unknownFilterDetail": "Non appliqué. Il a été enregistré avec une version plus récente de stella.",
       "useTemplate": "Utiliser le préréglage…",
       "view": "Affichage",
       "viewSettings": "Paramètres de la vue",

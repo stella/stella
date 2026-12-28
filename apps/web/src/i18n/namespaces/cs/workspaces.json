@@ -1742,6 +1742,8 @@
         "startDate": "Datum zahájení",
         "week": "Týden"
       },
+      "unknownFilter": "Neznámý filtr",
+      "unknownFilterDetail": "Filtr se nepoužil. Uložila ho novější verze stella.",
       "useTemplate": "Použít předvolbu…",
       "view": "Zobrazení",
       "viewSettings": "Nastavení zobrazení",

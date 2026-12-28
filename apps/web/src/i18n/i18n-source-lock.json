@@ -9531,6 +9531,8 @@
   "workspaces.views.timeline.quarter": "Quarter",
   "workspaces.views.timeline.startDate": "Start date",
   "workspaces.views.timeline.week": "Week",
+  "workspaces.views.unknownFilter": "Unknown filter",
+  "workspaces.views.unknownFilterDetail": "Not applied. It was saved by a newer version of stella.",
   "workspaces.views.useTemplate": "Use preset…",
   "workspaces.views.view": "View",
   "workspaces.views.viewSettings": "View settings",

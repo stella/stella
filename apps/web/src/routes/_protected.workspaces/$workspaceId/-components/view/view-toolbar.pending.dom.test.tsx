@@ -625,6 +625,24 @@ for (const { title, grouped, presses, sent } of TABLE_CHANGES) {
   });
 }
 
+test("one detail explains all unapplied filters even when no known chips remain", async () => {
+  const container = await renderInApp(
+    <ViewToolbar
+      paneRef={{ current: null }}
+      view={{ ...plainTable(), unknownFilterCount: 2 }}
+      workspaceId={WORKSPACE_ID}
+    />,
+  );
+  expect(toolbarOf(container, "view-toolbar-chips").children).toHaveLength(1);
+  const button = testing.screen.getByRole("button", {
+    name: `${messages.workspaces.views.unknownFilter} 2`,
+  });
+  testing.fireEvent.click(button);
+  await testing.screen.findByText(
+    messages.workspaces.views.unknownFilterDetail,
+  );
+});
+
 test("a table with nothing active shows no chips, and one button adds a column", async () => {
   const container = await renderInApp(
     <ViewToolbar

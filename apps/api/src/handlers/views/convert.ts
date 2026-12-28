@@ -28,7 +28,11 @@ import {
 } from "@/api/lib/lists/verification/view-layout";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { normalizeDefaultViewLayout } from "@/api/lib/views";
-import { parseStoredViewLayout } from "@/api/lib/views-schema";
+import {
+  parseStoredViewLayout,
+  preserveUnknownFilters,
+  unknownFilterCount,
+} from "@/api/lib/views-schema";
 import { convertLayout } from "@/api/lib/views/utils";
 
 const config = {
@@ -119,7 +123,7 @@ const convertView = createSafeHandler(
 
         const converted = await tx
           .update(workspaceViews)
-          .set({ layout: newLayout })
+          .set({ layout: preserveUnknownFilters(existing.layout, newLayout) })
           .where(
             and(
               eq(workspaceViews.id, viewId),
@@ -141,7 +145,9 @@ const convertView = createSafeHandler(
           metadata: { reason: "convert" },
         });
 
+        const count = unknownFilterCount(existing.layout);
         return Result.ok({
+          ...(count > 0 && { unknownFilterCount: count }),
           version: 1 as const,
           id: existing.id,
           name: existing.name,

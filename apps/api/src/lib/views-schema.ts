@@ -174,6 +174,38 @@ true satisfies Exclude<
 const hasFiltersField = (value: unknown): value is { filters: unknown } =>
   typeof value === "object" && value !== null && "filters" in value;
 
+// The database can contain tagged nodes written by a later version. Keep
+// each unrecognised root opaque, including the whole group if a child is
+// unfamiliar. Untagged legacy rows still follow the pre-AST recovery below.
+const unknownFilter = (node: unknown) =>
+  typeof node === "object" &&
+  node !== null &&
+  "type" in node &&
+  typeof node.type === "string" &&
+  !v.is(conditionNodeSchema, node);
+
+export const unknownFilterCount = (layout: unknown) =>
+  hasFiltersField(layout) && Array.isArray(layout.filters)
+    ? layout.filters.filter(unknownFilter).length
+    : 0;
+
+/** Only at the database write boundary, after validation and cleanup.
+ * Read the originals from the locked row, never from a client or cache. */
+export const preserveUnknownFilters = (
+  locked: ViewLayout,
+  next: ViewLayout,
+): ViewLayout => {
+  const filters = [...next.filters];
+  if (Array.isArray(locked.filters)) {
+    for (const [index, node] of locked.filters.entries()) {
+      if (unknownFilter(node)) {
+        filters.splice(index, 0, node);
+      }
+    }
+  }
+  return { ...next, filters };
+};
+
 /**
  * Stored filters are validated leniently: any node that does not parse as the
  * canonical condition AST is dropped, so a stray pre-AST row resets to an empty

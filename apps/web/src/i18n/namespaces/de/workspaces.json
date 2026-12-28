@@ -1742,6 +1742,8 @@
         "startDate": "Startdatum",
         "week": "Woche"
       },
+      "unknownFilter": "Unbekannter Filter",
+      "unknownFilterDetail": "Nicht angewendet. Eine neuere Version von stella hat diesen Filter gespeichert.",
       "useTemplate": "Voreinstellung verwenden…",
       "view": "Ansicht",
       "viewSettings": "Ansichtseinstellungen",

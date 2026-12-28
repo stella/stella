@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { VIEW_FILTERS_MAX } from "@stll/api-contract";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
@@ -233,6 +234,75 @@ test("edits of different layout parts by two people both stay", async () => {
     code: 400,
     response: { message: "Cannot change view type" },
   });
+});
+
+test("two simultaneous edits and a conversion retain an unfamiliar group only in storage", async () => {
+  const viewId = createSafeId<"workspaceView">();
+  seededIds.push(viewId);
+  const params = { workspaceId: ids.wsA1, viewId };
+  const leaf = {
+    type: "predicate" as const,
+    operand: { type: "kind" as const },
+    op: "is_empty" as const,
+  };
+  const extra = { ...leaf, futureSetting: "later" };
+  const group = {
+    type: "group" as const,
+    combinator: "or" as const,
+    children: [leaf, extra],
+  };
+  await testDb.insert(workspaceViews).values({
+    id: viewId,
+    workspaceId: ids.wsA1,
+    name: "Grouped",
+    layout: { ...layout("filesystem"), filters: [group] },
+    position: 0,
+  });
+  type Context = Parameters<typeof updateView.handler>[0];
+  const edit = async (change: Context["body"]["layout"]) =>
+    await updateView.handler(
+      createTestHandlerContext<Context>({
+        ...context(),
+        params,
+        body: { layout: change },
+      }),
+    );
+  const sorts = [{ propertyId: "_name", desc: true }];
+  expect(
+    await Promise.all([
+      edit({ type: "filesystem", filters: [leaf] }),
+      edit({ type: "filesystem", sorts }),
+    ]),
+  ).toEqual([{}, {}]);
+  expect(
+    await edit({
+      type: "filesystem",
+      filters: Array.from({ length: VIEW_FILTERS_MAX }, () => leaf),
+    }),
+  ).toMatchObject({ code: 400, response: { code: "validation_error" } });
+  const converted = await convertView.handler(
+    createTestHandlerContext<Parameters<typeof convertView.handler>[0]>({
+      ...context(),
+      params,
+      body: { targetType: "table" },
+    }),
+  );
+  expect(converted).toMatchObject({
+    unknownFilterCount: 1,
+    layout: { filters: [leaf], sorts },
+  });
+  const stored = await testDb.query.workspaceViews.findFirst({
+    where: { id: { eq: viewId } },
+  });
+  expect(stored?.layout.filters).toEqual([group, leaf]);
+  const views = await listViews.handler(
+    createTestHandlerContext<Parameters<typeof listViews.handler>[0]>(
+      context(),
+    ),
+  );
+  expect(
+    Array.isArray(views) && views.find((view) => view.id === viewId),
+  ).toMatchObject({ unknownFilterCount: 1, layout: { filters: [leaf] } });
 });
 
 describe("AVT views follow the current access grant", () => {

@@ -665,6 +665,7 @@ type PendingTextMessageKey =
   | "workspaces.views.timeline.quarter"
   | "workspaces.views.timeline.startDate"
   | "workspaces.views.timeline.week"
+  | "workspaces.views.unknownFilter"
   | "workspaces.views.view";
 
 // Messages whose label is their text before one placeholder: a column called

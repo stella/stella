@@ -1742,6 +1742,8 @@
         "startDate": "Kezdő dátum",
         "week": "Hét"
       },
+      "unknownFilter": "Ismeretlen szűrő",
+      "unknownFilterDetail": "Nem alkalmazható. A stella újabb verziója mentette.",
       "useTemplate": "Előbeállítás használata…",
       "view": "Nézet",
       "viewSettings": "Nézetbeállítások",
