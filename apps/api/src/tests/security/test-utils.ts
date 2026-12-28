@@ -106,9 +106,12 @@ export const releaseTestDb = async (): Promise<void> => {
   dbRefCount = 0;
   const closePromise = dbClosePromise.then(async () => {
     const testDb = await closingDbPromise;
-    // While the database is still open: a run may be storing its outcome.
-    await chatRuns.end();
-    await testDb.$client.close();
+    try {
+      // While the database is still open: a run may be storing its outcome.
+      await chatRuns.end();
+    } finally {
+      await testDb.$client.close();
+    }
     return undefined;
   });
   // Preserve the failure for this release call, but recover the shared chain
