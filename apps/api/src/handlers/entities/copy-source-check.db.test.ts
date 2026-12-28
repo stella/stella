@@ -1153,6 +1153,76 @@ const keepRecoveryDraft = async (
   return { ...draft, closedAt, objectKey };
 };
 
+test.each([
+  {
+    meanwhile: "an edit is saved and ended",
+    before: async () => undefined,
+    during: async (f: Fixture) => {
+      await keepRecoveryDraft(f);
+    },
+  },
+  {
+    meanwhile: "a kept draft gets another file",
+    before: async (f: Fixture) => {
+      await keepRecoveryDraft(f);
+    },
+    during: async (f: Fixture) => {
+      const checkpointFileId = createSafeId<"userFile">();
+      const objectKey = createFileKey({
+        fileId: checkpointFileId,
+        mimeType: DOCX_MIME_TYPE,
+        organizationId: f.organizationId,
+        workspaceId: f.sourceWorkspaceId,
+      });
+      f.fake.put(envBase.S3_BUCKET, objectKey, KEPT_TEXT, DOCX_MIME_TYPE);
+      await db
+        .update(desktopEditSessions)
+        .set({ checkpointFileId })
+        .where(eq(desktopEditSessions.workspaceId, f.sourceWorkspaceId));
+    },
+  },
+])(
+  "a move starts over when $meanwhile while the files are copied, and then takes that text along",
+  async ({ before, during }) => {
+    const f = await seed(false);
+    await before(f);
+    const hold = f.fake.holdNext({
+      method: "COPY",
+      keyIncludes: f.targetWorkspaceId,
+    });
+    const moving = f.run(true);
+    try {
+      await Promise.race([
+        hold.reached,
+        moving.then(() => panic("The move ended before its files were copied")),
+      ]);
+      await during(f);
+      hold.release();
+      expect(await moving).toMatchObject({
+        code: 409,
+        response: { code: "entity_transfer_source_changed", retryable: true },
+      });
+
+      expect(await f.run(true)).toHaveProperty("entityId");
+      const [carried] = await db
+        .select({ fileId: desktopEditSessions.checkpointFileId })
+        .from(desktopEditSessions)
+        .where(eq(desktopEditSessions.workspaceId, f.targetWorkspaceId));
+      const key = createFileKey({
+        fileId: carried?.fileId ?? panic("The kept draft did not travel"),
+        mimeType: DOCX_MIME_TYPE,
+        organizationId: f.organizationId,
+        workspaceId: f.targetWorkspaceId,
+      });
+      expect(f.fake.objects.has(`${envBase.S3_BUCKET}/${key}`)).toBe(true);
+    } finally {
+      hold.release();
+      await moving;
+      f.fake.stop();
+    }
+  },
+);
+
 test.each([false, true])(
   "a draft kept for recovery travels with its document and ends on the same day (folder: %p)",
   async (folder) => {

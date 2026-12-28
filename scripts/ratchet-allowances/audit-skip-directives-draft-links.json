@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "Opening an edit, which is audited, also notes on the edit until when the download link it gives out is good. The note only decides when a replaced draft file may be removed; it changes nothing a person sees or decides."
+}

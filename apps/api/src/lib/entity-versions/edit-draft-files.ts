@@ -1,6 +1,8 @@
-import { Result, UnhandledException } from "better-result";
+import { Result, TaggedError, UnhandledException } from "better-result";
+import { inArray, sql } from "drizzle-orm";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import { bufferObjectCleanupIntents } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -12,8 +14,9 @@ import {
   retirePublishedObjectCleanupIntentsInTransaction,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
+import { objectNeededByEdit } from "@/api/lib/entities/retained-drafts";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
-import { insertOwedObjectDeletion } from "@/api/lib/files/object-cleanup-intent-fence";
+import { insertReplacedDraftRemoval } from "@/api/lib/files/object-cleanup-intent-fence";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
 import { createFileKey, isDelayedByLegalHold } from "@/api/lib/files/utils";
@@ -69,19 +72,47 @@ export type OwedDraftFile = {
 
 type RemoveOwedDraftFileOptions = OwedDraftFile & {
   organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
   safeDb: SafeDb;
 };
 
 /**
  * Removes the file now, once the transaction that recorded its removal has
- * committed. Whatever stops it here, the recorded removal is tried again.
+ * committed. Whatever stops it here, the recorded removal is tried again. An
+ * edit is asked about right before, a hold by the deletion itself; a version
+ * never names a draft's file, because finishing copies it to a new one.
  */
 export const removeOwedDraftFile = async ({
   objectKey,
   intentIds,
   organizationId,
+  workspaceId,
   safeDb,
 }: RemoveOwedDraftFileOptions): Promise<void> => {
+  const owed = await safeDb(
+    async (tx) =>
+      await tx
+        .select({
+          isNeeded: objectNeededByEdit({
+            objectKey: sql`${objectKey}::text`,
+            workspaceId: sql`${workspaceId}::uuid`,
+          }),
+        })
+        .from(bufferObjectCleanupIntents)
+        .where(inArray(bufferObjectCleanupIntents.id, [...intentIds]))
+        .limit(intentIds.length),
+  );
+  if (Result.isError(owed)) {
+    observeFailure(owed.error, {
+      sink: REMOVAL_FAILED,
+      ctx: { organizationId },
+    });
+    return;
+  }
+  // Without a record the cleanup has removed the file already.
+  if (owed.value.length === 0 || owed.value.some(({ isNeeded }) => isNeeded)) {
+    return;
+  }
   if (!(await removeObject({ objectKey, organizationId }))) {
     return;
   }
@@ -102,13 +133,20 @@ type DraftFileScope = {
   mimeType: string;
 };
 
-/** A file of its own for one save, before any edit names it. */
+/**
+ * A file of its own for one save, before any edit names it. No upload of it is
+ * still on its way: one that arrived after a later save removed the file would
+ * bring it back for good.
+ */
 export type NewDraftFile = {
   fileId: SafeId<"userFile">;
   objectKey: string;
   intentId: SafeId<"pendingUpload">;
-  writeState: S3ObjectWriteCertainty;
 };
+
+class DraftUploadUncertainError extends TaggedError(
+  "DraftUploadUncertainError",
+)<{ message: string }> {}
 
 type StoreDraftFileOptions = DraftFileScope & {
   bytes: Uint8Array;
@@ -126,7 +164,7 @@ const writeDraftObject = async (
     sha256Hex,
     replacesSavedText,
   }: StoreDraftFileOptions,
-  { objectKey, intentId }: Pick<NewDraftFile, "objectKey" | "intentId">,
+  { objectKey, intentId }: NewDraftFile,
 ): Promise<
   Result<
     S3ObjectWriteCertainty,
@@ -161,18 +199,16 @@ const writeDraftObject = async (
   });
 };
 
-/**
- * Stores the bytes in a new file, whose removal is recorded first: until an
- * edit names it, the file goes by itself, whatever happens to this process.
- */
-export const storeDraftFile = async (
+type StoreDraftFileError =
+  | SafeDbError
+  | OrganizationFileUsageError
+  | UnhandledException
+  | DraftUploadUncertainError;
+
+/** One upload under a new name. Null when an attempt may still arrive. */
+const uploadDraftFile = async (
   options: StoreDraftFileOptions,
-): Promise<
-  Result<
-    NewDraftFile,
-    SafeDbError | OrganizationFileUsageError | UnhandledException
-  >
-> => {
+): Promise<Result<NewDraftFile | null, StoreDraftFileError>> => {
   const { organizationId, workspaceId, mimeType, safeDb } = options;
   const fileId = createSafeId<"userFile">();
   const objectKey = createFileKey({
@@ -192,32 +228,63 @@ export const storeDraftFile = async (
   }
   const file = { fileId, objectKey, intentId: reserved.value };
   const written = await writeDraftObject(options, file);
-  if (Result.isError(written)) {
-    await discardDraftFile({
-      file: { ...file, writeState: S3_OBJECT_WRITE_CERTAINTY.UNCERTAIN },
-      organizationId,
-      safeDb,
-    });
-    return Result.err(written.error);
+  if (
+    Result.isOk(written) &&
+    written.value === S3_OBJECT_WRITE_CERTAINTY.CONFIRMED
+  ) {
+    return Result.ok(file);
   }
-  return Result.ok({ ...file, writeState: written.value });
+  await discardDraftFile({
+    file,
+    organizationId,
+    safeDb,
+    writeState: S3_OBJECT_WRITE_CERTAINTY.UNCERTAIN,
+  });
+  return written.map(() => null);
+};
+
+/**
+ * Stores the bytes in a new file, whose removal is recorded first: until an
+ * edit names it, the file goes by itself, whatever happens to this process.
+ * An upload that succeeded only when repeated is made once more, under another
+ * name.
+ */
+export const storeDraftFile = async (
+  options: StoreDraftFileOptions,
+): Promise<Result<NewDraftFile, StoreDraftFileError>> => {
+  const first = await uploadDraftFile(options);
+  const uploaded =
+    Result.isOk(first) && first.value === null
+      ? await uploadDraftFile(options)
+      : first;
+  return Result.andThen(uploaded, (file) =>
+    file === null
+      ? Result.err(
+          new DraftUploadUncertainError({
+            message: "No upload of the draft was certain to be complete",
+          }),
+        )
+      : Result.ok(file),
+  );
 };
 
 type DiscardDraftFileOptions = {
   file: NewDraftFile;
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
+  writeState?: S3ObjectWriteCertainty;
 };
 
 /**
- * Removes a file no edit took over. One that an edit names stays, also when
- * its transaction committed and only the answer was lost: its recorded removal
- * went with that commit.
+ * Removes a file whose save was refused. After an upload that may still
+ * arrive, the recorded removal stays and is repeated for hours, far longer
+ * than an upload can take.
  */
 export const discardDraftFile = async ({
-  file: { objectKey, intentId, writeState },
+  file: { objectKey, intentId },
   organizationId,
   safeDb,
+  writeState = S3_OBJECT_WRITE_CERTAINTY.CONFIRMED,
 }: DiscardDraftFileOptions): Promise<void> => {
   const settled = await cleanupObjectAfterWriter({
     deleteObject: async () => await removeObject({ objectKey, organizationId }),
@@ -235,14 +302,21 @@ export const discardDraftFile = async ({
 
 type TakeOverDraftFileOptions = DraftFileScope & {
   file: NewDraftFile;
-  /** The file the edit named until now, and whether a text was saved in it. */
-  replaced: { fileId: SafeId<"userFile">; sizeBytes: number | null };
+  replaced: {
+    /** The file the edit named until now. */
+    fileId: SafeId<"userFile">;
+    /** Null when no text was saved in it. */
+    sizeBytes: number | null;
+    /** Until when a link given out for it is good; null when none is. */
+    linkedUntil: Date | null;
+  };
 };
 
 /**
  * In the transaction in which the edit names the new file: its removal is
  * withdrawn, and the older file's is recorded. Fails when the cleanup already
- * took the new file, so that no edit names a file that is going.
+ * took the new file, so that no edit names a file that is going. Answers the
+ * older file if it can go at once; one with a good link is left to the cleanup.
  */
 export const takeOverDraftFile = async (
   tx: Transaction,
@@ -258,11 +332,12 @@ export const takeOverDraftFile = async (
   }
   const id = createSafeId<"pendingUpload">();
   const objectKey = createFileKey({ ...scope, fileId: replaced.fileId });
-  await insertOwedObjectDeletion(tx, {
+  await insertReplacedDraftRemoval(tx, {
     id,
+    nextAttemptAt: replaced.linkedUntil ?? undefined,
     objectKey,
     organizationId: scope.organizationId,
     workspaceId: scope.workspaceId,
   });
-  return { objectKey, intentIds: [id] };
+  return replaced.linkedUntil ? null : { objectKey, intentIds: [id] };
 };

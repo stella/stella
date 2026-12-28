@@ -1,28 +1,31 @@
 import { panic, Result } from "better-result";
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { compareCodeUnit } from "@stll/collation";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { sha256Hex } from "@stll/sha256/node";
+import { dbClock } from "@stll/test-kit/db";
+import { createTestState } from "@stll/test-state";
 
-import { rootDb } from "@/api/db/root";
+import { rlsDb, rootDb } from "@/api/db/root";
 import {
   bufferObjectCleanupIntents,
   desktopEditSessions,
+  legalHolds,
+  usageEntitlements,
+  usagePolicies,
+  usageSeatAssignments,
 } from "@/api/db/schema";
+import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import downloadMatterDraft from "@/api/handlers/entities/recovery-drafts/matter/download";
 import { isHttpStatusResponse } from "@/api/http/status";
+import { createSafeId } from "@/api/lib/branded-types";
 import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
+import { removeOwedDraftFile } from "@/api/lib/entity-versions/edit-draft-files";
+import { insertOwedObjectDeletion } from "@/api/lib/files/object-cleanup-intent-fence";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { prepareEditSession } from "@/api/tests/helpers/desktop-edit-session";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -35,6 +38,9 @@ import {
 import { deleteEntitiesHandler } from "./delete";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+const testState = createTestState({ file: import.meta.path, config: env });
+const baseState = testState.forConfig(envBase);
 
 const draft = async (text: string) =>
   new Uint8Array(
@@ -55,7 +61,7 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
   let analytics: ReturnType<typeof installRecordingAnalytics>;
   let logs: ReturnType<typeof installRecordingLogger>;
 
-  beforeAll(async () => {
+  testState.beforeAll(async () => {
     base = await draft("Original terms.");
     first = await draft("First revision.");
     second = await draft("Second revision.");
@@ -164,8 +170,20 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
       catch: (cause) => cause,
     });
 
-  const wasRefused = (answer: Awaited<ReturnType<typeof trySend>>) =>
-    Result.isError(answer) || isHttpStatusResponse(answer.value);
+  /** The status a save was refused with, or that it failed or was stored. */
+  const outcomeOf = (answer: Awaited<ReturnType<typeof trySend>>) => {
+    if (Result.isError(answer)) {
+      return "failed";
+    }
+    return isHttpStatusResponse(answer.value) ? answer.value.code : "stored";
+  };
+
+  const textAt = async (link: string) => {
+    const downloaded = await fetch(link);
+    return downloaded.ok
+      ? textOf(new Uint8Array(await downloaded.arrayBuffer()))
+      : downloaded.status;
+  };
 
   const owedRemovals = async () =>
     await rootDb
@@ -173,10 +191,19 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
         id: bufferObjectCleanupIntents.id,
         objectKey: bufferObjectCleanupIntents.objectKey,
         status: bufferObjectCleanupIntents.status,
+        nextAttemptAt: bufferObjectCleanupIntents.nextAttemptAt,
       })
       .from(bufferObjectCleanupIntents)
       .where(eq(bufferObjectCleanupIntents.workspaceId, fixture.f.workspaceId))
       .orderBy(bufferObjectCleanupIntents.id);
+
+  const cleanUpWhatIsDue = async () => {
+    await reconcileBufferObjectCleanupIntents({
+      safeDb: async (run) =>
+        Result.ok(await rootDb.transaction(async (tx) => await run(tx))),
+      limit: 100,
+    });
+  };
 
   /** Runs the cleanup as if every removal this matter owes were due. */
   const cleanUpEverythingOwed = async () => {
@@ -184,11 +211,69 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
       .update(bufferObjectCleanupIntents)
       .set({ nextAttemptAt: new Date(0) })
       .where(eq(bufferObjectCleanupIntents.workspaceId, fixture.f.workspaceId));
-    await reconcileBufferObjectCleanupIntents({
-      safeDb: async (run) =>
-        Result.ok(await rootDb.transaction(async (tx) => await run(tx))),
-      limit: 100,
+    await cleanUpWhatIsDue();
+  };
+
+  /** Runs the step while the commit that saves these bytes is not answered. */
+  const whileCommitAnswerIsLost = async <T>(
+    bytes: Uint8Array,
+    step: () => Promise<T>,
+  ) => {
+    const { transaction } = rlsDb;
+    const spy = spyOn(rlsDb, "transaction").mockImplementation(
+      async (...args) => {
+        const answer = await transaction(...args);
+        const { session } = await fixture.read();
+        if (session.checkpointSha256Hex === sha256Hex(bytes)) {
+          spy.mockRestore();
+          return panic("The connection was lost after the commit");
+        }
+        return answer;
+      },
+    );
+    try {
+      return await step();
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  /** Gives the organization a plan with room for this many bytes. */
+  const limitStorage = async (bytes: number) => {
+    testState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
+    baseState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
+    const { organizationId, userId } = fixture.f;
+    const usagePolicyId = createSafeId<"usagePolicy">();
+    await rootDb.insert(usagePolicies).values({
+      id: usagePolicyId,
+      policyKey: `file-per-save-${usagePolicyId}`.slice(0, 64),
+      displayName: "One file per save",
+      monthlyUsageUnits: 0,
+      storageBytesPerAssignment: BigInt(bytes),
     });
+    await rootDb.insert(usageEntitlements).values({
+      id: createSafeId<"usageEntitlement">(),
+      organizationId,
+      usagePolicyId,
+      status: "active",
+      seats: 1,
+      currentPeriodStart: dbClock.ago(60_000),
+      currentPeriodEnd: dbClock.fromNow(3_600_000),
+      source: "manual",
+    });
+    await rootDb.insert(usageSeatAssignments).values({
+      id: createSafeId<"usageSeatAssignment">(),
+      organizationId,
+      userId,
+    });
+    return {
+      makeRoom: async (room: number) => {
+        await rootDb
+          .update(usagePolicies)
+          .set({ storageBytesPerAssignment: BigInt(room) })
+          .where(eq(usagePolicies.id, usagePolicyId));
+      },
+    };
   };
 
   /** Runs the step while the database refuses to record the bytes as saved. */
@@ -229,7 +314,9 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
       second,
       async () => await trySend(opened, second, rotatedSessionToken),
     );
-    expect(wasRefused(failed)).toBe(true);
+    expect(outcomeOf(failed)).toBe("failed");
+    // An error does not say what was committed, so the new file stays owed.
+    expect(storedTexts()).toEqual(["first", "second"]);
     await deleteDocument();
 
     expect(textOf(await downloadKeptDraft(opened.sessionId))).toBe("first");
@@ -274,7 +361,7 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
       left.owed.map(({ objectKey }) => left.stored.get(objectKey)),
     ).toEqual(["second"]);
     expect(left.afterCleanup).toEqual(["first"]);
-    expect(wasRefused(late)).toBe(true);
+    expect(outcomeOf(late)).toBe("failed");
     expect((await fixture.read()).session).toEqual(before.session);
     expect(await savedText()).toBe("first");
     // The edit goes on with the token it had.
@@ -290,8 +377,10 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
       trySend(opened, second, rotatedSessionToken),
       trySend(opened, third, rotatedSessionToken),
     ]);
-    expect(answers.filter(wasRefused)).toHaveLength(1);
-    const kept = wasRefused(answers[0]) ? "third" : "second";
+    const outcomes = answers.map(outcomeOf);
+    expect(outcomes).toContain("stored");
+    expect(outcomes).toContain(409);
+    const kept = outcomes[0] === "stored" ? "second" : "third";
 
     expect(await savedText()).toBe(kept);
     expect(storedTexts()).toEqual([kept]);
@@ -354,15 +443,241 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
     const reopened = await openBrowser();
     expect(reopened.resumedFromCheckpoint).toBe(true);
 
-    expect(wasRefused(await trySend(opened, second, rotatedSessionToken))).toBe(
-      true,
+    expect(outcomeOf(await trySend(opened, second, rotatedSessionToken))).toBe(
+      409,
     );
     expect(storedTexts()).toEqual(["first"]);
     expect(await owedRemovals()).toEqual([]);
-    const downloaded = await fetch(reopened.downloadUrl);
-    expect(textOf(new Uint8Array(await downloaded.arrayBuffer()))).toBe(
-      "first",
+    expect(await textAt(reopened.downloadUrl)).toBe("first");
+  });
+
+  test("the text an opening was given stays while its link is good, though a later opening saved", async () => {
+    const opened = await openBrowser();
+    await fixture.save(opened, first);
+    const waiting = await openBrowser();
+    const later = await openBrowser();
+    const saved = await fixture.save(later, second);
+    await fixture.save(later, third, saved.rotatedSessionToken);
+
+    await cleanUpWhatIsDue();
+    expect(await textAt(waiting.downloadUrl)).toBe("first");
+    // Only the file a link was given out for waits, not one for each save.
+    expect(storedTexts()).toEqual(["first", "third"]);
+
+    // The time of the link has passed.
+    await cleanUpEverythingOwed();
+    expect(storedTexts()).toEqual(["third"]);
+    expect(await owedRemovals()).toEqual([]);
+  });
+
+  describe.each(["matter", "entity"] as const)("a hold on the %s", (scope) => {
+    const placeHold = async () => {
+      const { document, f } = fixture;
+      await rootDb.insert(legalHolds).values({
+        id: createSafeId<"legalHold">(),
+        organizationId: f.organizationId,
+        scopeType: scope,
+        ...(scope === "matter"
+          ? { workspaceId: f.workspaceId }
+          : { entityId: document.entityId }),
+        placedBy: f.userId,
+        reason: "Preserve matter evidence",
+      });
+    };
+    const releaseHolds = async () => {
+      await rootDb
+        .delete(legalHolds)
+        .where(eq(legalHolds.organizationId, fixture.f.organizationId));
+    };
+    const versionIsStored = () =>
+      fixture.store.objects.has(`${envBase.S3_BUCKET}/${fixture.document.key}`);
+
+    test("keeps the newest save and the versions, not the saves it replaced", async () => {
+      const opened = await openBrowser();
+      await placeHold();
+      try {
+        let token = opened.sessionToken;
+        for (const text of [first, second, third]) {
+          // db-await-in-loop: each save takes the token of the one before
+          const saved = await fixture.save(opened, text, token);
+          token = saved.rotatedSessionToken;
+        }
+        expect(storedTexts()).toEqual(["third"]);
+        await cleanUpEverythingOwed();
+        expect(await savedText()).toBe("third");
+        expect(versionIsStored()).toBe(true);
+        expect(await owedRemovals()).toEqual([]);
+      } finally {
+        await releaseHolds();
+      }
+    });
+
+    test("set between a save and the removal still lets the replaced save go", async () => {
+      const opened = await openBrowser();
+      await fixture.save(opened, first);
+      const waiting = await openBrowser();
+      await fixture.save(waiting, second);
+      expect(storedTexts()).toEqual(["first", "second"]);
+      await placeHold();
+      try {
+        await cleanUpEverythingOwed();
+        expect(storedTexts()).toEqual(["second"]);
+        expect(await savedText()).toBe("second");
+        expect(versionIsStored()).toBe(true);
+        expect(await owedRemovals()).toEqual([]);
+      } finally {
+        await releaseHolds();
+      }
+    });
+  });
+
+  test("of two openings the later link decides how long the file waits", async () => {
+    const opened = await openBrowser();
+    await fixture.save(opened, first);
+    const linkedUntil = async () =>
+      (await fixture.read()).session.checkpointLinkExpiresAt;
+    expect(await linkedUntil()).toBeNull();
+    await openBrowser();
+    const once = (await linkedUntil()) ?? panic("No link was recorded");
+    const later = await openBrowser();
+    const twice = (await linkedUntil()) ?? panic("No link was recorded");
+    expect(twice.getTime()).toBeGreaterThan(once.getTime());
+
+    // A link that is good for longer than a new one is never cut short.
+    const farther = new Date(twice.getTime() + 3_600_000);
+    await rootDb
+      .update(desktopEditSessions)
+      .set({ checkpointLinkExpiresAt: farther })
+      .where(eq(desktopEditSessions.id, opened.sessionId));
+    const last = await openBrowser();
+    expect(await linkedUntil()).toEqual(farther);
+    expect(last.sessionToken).not.toBe(later.sessionToken);
+
+    await fixture.save(last, second);
+    expect(await linkedUntil()).toBeNull();
+    const [owed] = await owedRemovals();
+    expect(owed?.nextAttemptAt).toEqual(farther);
+  });
+
+  test("a save whose commit is not answered keeps its text, and removes nothing itself", async () => {
+    const opened = await openBrowser();
+    const { rotatedSessionToken } = await fixture.save(opened, first);
+    const answer = await whileCommitAnswerIsLost(
+      second,
+      async () => await trySend(opened, second, rotatedSessionToken),
     );
+
+    expect(outcomeOf(answer)).toBe("failed");
+    expect(await savedText()).toBe("second");
+    expect(storedTexts()).toEqual(["first", "second"]);
+    await cleanUpWhatIsDue();
+    expect(storedTexts()).toEqual(["second"]);
+    expect(await savedText()).toBe("second");
+  });
+
+  test("an upload that arrives after its file was removed is gone in the end", async () => {
+    const opened = await openBrowser();
+    const { rotatedSessionToken } = await fixture.save(opened, first);
+    const lost = fixture.store.failNext({
+      method: "PUT",
+      code: "InternalError",
+      status: 500,
+      keyIncludes: fixture.f.workspaceId,
+    });
+    await fixture.save(opened, second, rotatedSessionToken);
+    expect(lost.triggered).toBe(true);
+    expect(await savedText()).toBe("second");
+    const [uncertain, ...others] = await owedRemovals();
+    expect(others).toEqual([]);
+    const { objectKey } = uncertain ?? panic("The first upload is not owed");
+    expect((await fixture.read()).session.checkpointFileId).not.toBe(
+      objectKey.split("/").at(-1)?.split(".").at(0),
+    );
+
+    // The removal finds nothing, and the upload arrives after it.
+    await cleanUpEverythingOwed();
+    fixture.store.put(envBase.S3_BUCKET, objectKey, second);
+    expect(await owedRemovals()).toHaveLength(1);
+    await cleanUpEverythingOwed();
+    expect([...storedDrafts().keys()]).not.toContain(objectKey);
+    expect(await savedText()).toBe("second");
+  });
+
+  test("a removal owed for a file that an edit names is not carried out", async () => {
+    const opened = await openBrowser();
+    await fixture.save(opened, first);
+    const [[objectKey] = panic("The text was not stored")] = storedDrafts();
+    const { organizationId, workspaceId, safeDb } = fixture.f;
+    const id = createSafeId<"pendingUpload">();
+    await rootDb.transaction(async (tx) => {
+      await insertOwedObjectDeletion(tx, {
+        id,
+        objectKey,
+        organizationId,
+        workspaceId,
+      });
+    });
+    await removeOwedDraftFile({
+      objectKey,
+      intentIds: [id],
+      organizationId,
+      workspaceId,
+      safeDb,
+    });
+
+    expect(await savedText()).toBe("first");
+    expect(await owedRemovals()).toHaveLength(1);
+  });
+
+  test("finishing on a full plan is refused, keeps the text, and works once there is room", async () => {
+    const opened = await openBrowser();
+    const { rotatedSessionToken } = await fixture.save(opened, first);
+    const plan = await limitStorage(0);
+
+    const refused = await fixture.finish(opened, rotatedSessionToken);
+    expect(refused).toMatchObject({ code: 413 });
+    expect((await fixture.read()).session.status).toBe("open");
+    await cleanUpEverythingOwed();
+    expect(await savedText()).toBe("first");
+    // Another text still replaces the saved one.
+    const { rotatedSessionToken: next } = await fixture.save(
+      opened,
+      second,
+      rotatedSessionToken,
+    );
+    expect(await savedText()).toBe("second");
+
+    await plan.makeRoom(1_000_000);
+    expect(await fixture.finish(opened, next)).toMatchObject({
+      outcome: "finalized",
+    });
+  });
+
+  test("a first save finds no room while the same one is being stored, and is answered once it was", async () => {
+    const opened = await openBrowser();
+    const plan = await limitStorage(0);
+    const full = {
+      code: 413,
+      response: { code: "FILE_USAGE_CAPACITY_EXCEEDED" },
+    };
+    expect(await fixture.send(opened, first)).toMatchObject(full);
+    expect(storedTexts()).toEqual([]);
+
+    await plan.makeRoom(first.byteLength);
+    const upload = fixture.store.holdNext({
+      method: "PUT",
+      keyIncludes: fixture.f.workspaceId,
+    });
+    const storing = fixture.save(opened, first);
+    await upload.reached;
+    // The code tells a client that this says nothing about the other request.
+    expect(await fixture.send(opened, first)).toMatchObject(full);
+    upload.release();
+    const stored = await storing;
+    expect((await fixture.save(opened, first)).rotatedSessionToken).toBe(
+      stored.rotatedSessionToken,
+    );
+    expect(storedTexts()).toEqual(["first"]);
   });
 
   test("a save whose file arrives after the edit finished changes nothing, and its file goes", async () => {
@@ -379,7 +694,7 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
     const late = await saving;
 
     expect(finished).toMatchObject({ outcome: "finalized" });
-    expect(wasRefused(late)).toBe(true);
+    expect(outcomeOf(late)).toBe(404);
     expect(await owedRemovals()).toEqual([]);
     expect(storedTexts()).not.toContain("second");
     expect((await fixture.read()).session.checkpointSha256Hex).toBe(

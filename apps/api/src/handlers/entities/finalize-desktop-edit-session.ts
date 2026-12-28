@@ -368,6 +368,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     await removeOwedDraftFile({
       ...checkpoint,
       organizationId: authorizedSession.value.organizationId,
+      workspaceId: authorizedSession.value.workspaceId,
       safeDb,
     });
   };

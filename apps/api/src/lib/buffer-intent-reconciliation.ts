@@ -550,6 +550,14 @@ export const retirePublishedObjectCleanupIntentsInTransaction = async ({
     tx,
   });
 
+/** Records of objects no upload can bring back: one removal settles them. */
+const WRITER_FREE_STATUSES: ReadonlySet<
+  (typeof bufferObjectCleanupIntents.$inferSelect)["status"]
+> = new Set([
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS.REPLACED_DRAFT,
+]);
+
 /**
  * Retire the writer-free cleanup an object owed, once the object is gone. By
  * id: the request role may not read the keys or owners of these rows.
@@ -564,10 +572,7 @@ export const retireOwedObjectDeletionsInTransaction = async ({
   await retireObjectCleanupIntents(
     tx,
     inArray(bufferObjectCleanupIntents.id, [...intentIds]),
-    eq(
-      bufferObjectCleanupIntents.status,
-      BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
-    ),
+    inArray(bufferObjectCleanupIntents.status, [...WRITER_FREE_STATUSES]),
   );
 };
 
@@ -1184,7 +1189,7 @@ export const reconcileBufferObjectCleanupIntents = async ({
         return { type: "failed", error: deleted.error } as const;
       }
       if (
-        row.status === BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED ||
+        WRITER_FREE_STATUSES.has(row.status) ||
         (row.status === BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING &&
           row.attemptCount >= BUFFER_INTENT_RECOVERY_RETIRE_AFTER_ATTEMPTS)
       ) {

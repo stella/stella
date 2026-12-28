@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
@@ -397,7 +397,9 @@ const storeCheckpointFile = async (
     ? observedStatus(
         { sink: CHECKPOINT_WRITE_FAILED, cause: error },
         organizationFileUsageResponseStatus(error.reason),
-        { message: error.message },
+        // Refused before the token was judged: the same bytes, sent before,
+        // may be stored. The code tells this from bytes that are refused.
+        { code: error.code, message: error.message },
       )
     : observedStatus({ sink: CHECKPOINT_WRITE_FAILED, cause: error }, 503, {
         message: "The draft could not be stored. Try again.",
@@ -493,6 +495,7 @@ const storeCheckpoint = async ({
     .update(desktopEditSessions)
     .set({
       checkpointFileId: newFile.fileId,
+      checkpointLinkExpiresAt: null,
       checkpointScanWarnings: inspected?.scanWarnings ?? null,
       checkpointSha256Hex: sha256Hex,
       checkpointSizeBytes: buffer.byteLength,
@@ -511,9 +514,12 @@ const storeCheckpoint = async ({
         ),
       ),
     )
-    .returning({ id: desktopEditSessions.id });
+    .returning({
+      isLinkGood: sql<boolean>`COALESCE(old.checkpoint_link_expires_at > clock_timestamp(), false)`,
+    });
 
-  if (!updatedSessions.at(0)) {
+  const updated = updatedSessions.at(0);
+  if (!updated) {
     const latestSessions = await tx
       .select({
         sessionTokenHash: desktopEditSessions.sessionTokenHash,
@@ -553,6 +559,9 @@ const storeCheckpoint = async ({
     replaced: {
       fileId: existingSession.checkpointFileId,
       sizeBytes: existingSession.checkpointSizeBytes,
+      linkedUntil: updated.isLinkGood
+        ? existingSession.checkpointLinkExpiresAt
+        : null,
     },
     workspaceId: authorizedSession.value.workspaceId,
   });
@@ -691,7 +700,6 @@ export const checkpointDesktopEditSessionHandler = async ({
   }
 
   let propertyId: SafeId<"property"> | undefined;
-  let isFileNamed = false;
   const recordCheckpoint = async () =>
     await scopedDb(async (tx) => {
       const locked = await lockCheckpointSession(tx, checkpoint);
@@ -725,24 +733,27 @@ export const checkpointDesktopEditSessionHandler = async ({
             recordAuditEvent,
           });
     });
-  let recorded: Awaited<ReturnType<typeof recordCheckpoint>>;
-  try {
-    recorded = await recordCheckpoint();
-    isFileNamed = "noop" in recorded && !recorded.noop;
-  } finally {
-    if (file && !isFileNamed) {
-      await discardDraftFile({ file, organizationId, safeDb });
-    }
+  // An error does not say whether the edit names the new file, so it removes
+  // nothing: the removal recorded before the upload does that where it is due.
+  const recorded = await recordCheckpoint();
+  const isFileNamed = !isHttpStatusResponse(recorded) && !recorded.noop;
+  if (file && !isFileNamed) {
+    await discardDraftFile({ file, organizationId, safeDb });
   }
   if (isHttpStatusResponse(recorded)) {
     return recorded;
   }
   const { replaced, ...result } = recorded;
-  // Nobody reads the older file any more: everything else that reads an open
-  // edit's file waits for the edit's row, and the link given out on opening is
-  // used before its holder can save, since opening replaces the token.
+  // Nobody reads the older file any more: everything that reads an open edit's
+  // file holds the edit's row, except a link, and one that is still good has
+  // left the removal to the cleanup.
   if (replaced) {
-    await removeOwedDraftFile({ ...replaced, organizationId, safeDb });
+    await removeOwedDraftFile({
+      ...replaced,
+      organizationId,
+      workspaceId: authorizedSession.value.workspaceId,
+      safeDb,
+    });
   }
 
   // Cleanup has a separate commit. Its failure leaves an extra copy and
