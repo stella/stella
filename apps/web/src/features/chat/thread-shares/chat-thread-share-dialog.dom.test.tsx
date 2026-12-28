@@ -45,10 +45,15 @@ type Participant = {
   createdAt: string;
 };
 type ServerShares = {
+  requiredMatters?: {
+    visible: { id: string; name: string; color: null }[];
+    unavailableCount: number;
+  };
+
   participants: Participant[];
   matterShare: {
     workspaceId: string;
-    role: "view";
+    role: "view" | "cowork";
     invitedByUserId: string;
     createdAt: string;
   } | null;
@@ -73,6 +78,7 @@ type Refusal = {
 
 /** The API's state for one thread, and every write the dialog sent it. */
 const server: {
+  failRead?: boolean;
   shares: ServerShares;
   /** The refusal the next share answers with, as the API sends one. */
   refuseNextShare: Refusal | null;
@@ -107,6 +113,9 @@ globalThis.fetch = Object.assign(
     }
     const rest = pathname.slice(sharesPath.length);
     if (request.method === "GET" && rest === "") {
+      if (server.failRead === true) {
+        return Response.json(null, { status: 503 });
+      }
       return Response.json(server.shares);
     }
     server.writes.push(`${request.method} ${rest || "/"}`);
@@ -128,17 +137,25 @@ globalThis.fetch = Object.assign(
           { status: refusal.status },
         );
       }
-      const sharedUserId = sharedUserIdOf(await request.json());
+      const body: unknown = await request.json();
+      const sharedUserId = sharedUserIdOf(body);
+      const role =
+        typeof body === "object" &&
+        body !== null &&
+        "role" in body &&
+        body.role === "cowork"
+          ? "cowork"
+          : "view";
       const member = [ASSOCIATE, PARALEGAL].find(
         ({ userId }) => userId === sharedUserId,
       );
       if (member === undefined) {
         return Response.json(null, { status: 400 });
       }
-      server.shares.participants.push(participantOf(member));
+      server.shares.participants.push({ ...participantOf(member), role });
       return Response.json({
         userId: member.userId,
-        role: "view",
+        role,
         createdAt: CREATED_AT,
       });
     }
@@ -177,13 +194,22 @@ globalThis.fetch = Object.assign(
       return Response.json({ removed: true });
     }
     if (request.method === "PUT" && rest === "/matter") {
+      const body: unknown = await request.json();
+      if (
+        typeof body !== "object" ||
+        body === null ||
+        !("role" in body) ||
+        (body.role !== "view" && body.role !== "cowork")
+      ) {
+        return Response.json(null, { status: 400 });
+      }
       server.shares.matterShare = {
         workspaceId: MATTER_ID,
-        role: "view",
+        role: body.role,
         invitedByUserId: OWNER.userId,
         createdAt: CREATED_AT,
       };
-      return Response.json({ workspaceId: MATTER_ID, role: "view" });
+      return Response.json({ workspaceId: MATTER_ID, role: body.role });
     }
     return Response.json(null, { status: 404 });
   },
@@ -291,7 +317,7 @@ const dialogText = () => document.body.textContent;
 
 const pickColleague = async (name: string) => {
   const input = await testing.screen.findByRole("combobox", {
-    name: share.addPerson,
+    name: share.addPeople,
   });
   if (!(input instanceof HTMLInputElement)) {
     throw new TypeError("Expected the colleague picker input");
@@ -330,12 +356,38 @@ afterEach(async () => {
   server.refuseNextRoleChange = null;
   server.holdShare = null;
   server.writes = [];
+  server.failRead = false;
 });
 
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
+
+const chooseRole = async (
+  trigger: HTMLElement,
+  label: string = share.roleCowork,
+) => {
+  await testing.act(async () => {
+    testing.fireEvent.mouseDown(trigger, { button: 0 });
+  });
+  const option = (await testing.screen.findAllByRole("option")).find(
+    (candidate) =>
+      testing.within(candidate).queryByText(label, {
+        exact: true,
+      }) !== null,
+  );
+  if (option === undefined) {
+    throw new Error("Expected the co-work option");
+  }
+  await testing.act(async () => {
+    testing.fireEvent.pointerDown(option, {
+      pointerType: "mouse",
+      button: 0,
+    });
+    testing.fireEvent.click(option);
+  });
+};
 
 describe("an organization of one", () => {
   test.each([
@@ -346,11 +398,11 @@ describe("an organization of one", () => {
     await testing.screen.findByText(messages.workspaces.members.noOneLeftToAdd);
     await testing.waitFor(() => expect(dialogText()).toContain(share.onlyYou));
     expect(
-      testing.screen.queryAllByRole("button", { name: share.shareWithMatter }),
+      testing.screen.queryAllByRole("combobox", { name: share.roleForMatter }),
     ).toHaveLength(controls);
     expect(
       testing.screen.queryAllByRole("combobox", { name: share.newShareRole }),
-    ).toHaveLength(controls);
+    ).toHaveLength(0);
   });
 });
 
@@ -358,8 +410,9 @@ describe("sharing a private chat", () => {
   test("the invite role uses the member field's desktop and mobile metrics", async () => {
     renderDialog(GLOBAL_THREAD);
     const member = await testing.screen.findByRole("combobox", {
-      name: share.addPerson,
+      name: share.addPeople,
     });
+    await pickColleague(ASSOCIATE.user.name);
     const role = testing.screen.getByRole("combobox", {
       name: share.newShareRole,
     });
@@ -393,11 +446,8 @@ describe("sharing a private chat", () => {
     await testing.waitFor(() => expect(server.writes).toEqual(["POST /"]));
     await testing.waitFor(() =>
       expect(
-        testing.screen.getByRole("button", {
-          name: share.removeAccessFor.replace(
-            "{name}",
-            () => ASSOCIATE.user.name,
-          ),
+        testing.screen.getByRole("combobox", {
+          name: share.roleFor.replace("{name}", () => ASSOCIATE.user.name),
         }),
       ).toBeDefined(),
     );
@@ -411,6 +461,32 @@ describe("sharing a private chat", () => {
     );
     expect(testing.screen.queryByText(share.confirmTitle)).toBeNull();
     queryClient.clear();
+  });
+
+  test("distinguishes namesakes and describes writing before granting co-worker access", async () => {
+    renderDialog(GLOBAL_THREAD, [
+      { ...OWNER, user: { ...OWNER.user, name: ASSOCIATE.user.name } },
+      ASSOCIATE,
+    ]);
+    await pickColleague(ASSOCIATE.user.name);
+    await chooseRole(
+      testing.screen.getByRole("combobox", { name: share.newShareRole }),
+    );
+    await click(share.action);
+    await testing.screen.findByText(share.confirmTitle);
+    expect(dialogText()).toContain(
+      share.confirmMemberCowork.replace(
+        "{name}",
+        () => `${ASSOCIATE.user.name} (${ASSOCIATE.user.email})`,
+      ),
+    );
+    expect(server.writes).toEqual([]);
+    await click(share.action);
+    await testing.screen.findByRole("combobox", {
+      name: share.roleFor.replace("{name}", () => ASSOCIATE.user.email),
+    });
+    expect(server.shares.participants[0]?.role).toBe("cowork");
+    expect(dialogText()).toContain(ASSOCIATE.user.email);
   });
 
   test("going back from the confirmation sends nothing", async () => {
@@ -466,7 +542,7 @@ describe("refusals", () => {
     await pickColleague(ASSOCIATE.user.name);
     await click(share.action);
     const picker = () =>
-      testing.screen.getByRole("combobox", { name: share.addPerson });
+      testing.screen.getByRole("combobox", { name: share.addPeople });
     try {
       await testing.waitFor(() => expect(server.writes).toEqual(["POST /"]));
       await testing.waitFor(() =>
@@ -513,26 +589,77 @@ describe("matter share", () => {
     renderDialog(GLOBAL_THREAD);
     await testing.waitFor(() => expect(dialogText()).toContain(share.onlyYou));
     expect(
-      testing.screen.queryByRole("button", { name: share.shareWithMatter }),
+      testing.screen.queryByRole("combobox", { name: share.roleForMatter }),
     ).toBeNull();
   });
 
   test("shares with everyone in the matter after one confirmation and lists it", async () => {
+    server.shares.requiredMatters = {
+      visible: [{ id: MATTER_ID, name: "Lease", color: null }],
+      unavailableCount: 0,
+    };
     renderDialog(MATTER_THREAD);
-    await testing.screen.findByRole("button", { name: share.shareWithMatter });
-
-    await click(share.shareWithMatter);
+    const role = () =>
+      testing.screen.getByRole("combobox", { name: share.roleForMatter });
+    await testing.screen.findByText(share.everyoneInMatter);
+    expect(role().textContent).toContain(messages.tasks.noAccess);
+    await chooseRole(role(), share.roleView);
     await testing.screen.findByText(share.confirmMatter);
+    await testing.screen.findByText("Lease");
+    expect(server.writes).toEqual([]);
     await click(share.action);
-
     await testing.waitFor(() => expect(server.writes).toEqual(["PUT /matter"]));
     await testing.screen.findByText(share.everyoneInMatter);
-    expect(
-      testing.screen.queryByRole("button", { name: share.shareWithMatter }),
-    ).toBeNull();
-    expect(
-      testing.screen.getByRole("button", { name: share.stopSharingWithMatter }),
-    ).toBeDefined();
+    await testing.waitFor(() =>
+      expect(role().textContent).toContain(share.roleView),
+    );
+    await chooseRole(role());
+    await testing.screen.findByText(share.confirmMatterCowork);
+    expect(server.writes).toEqual(["PUT /matter"]);
+    await click(share.action);
+    await testing.waitFor(() =>
+      expect(server.writes).toEqual(["PUT /matter", "PUT /matter"]),
+    );
+    await testing.waitFor(() =>
+      expect(role().textContent).toContain(share.roleCowork),
+    );
+    expect(server.shares.matterShare?.role).toBe("cowork");
+  });
+
+  test("a failed read needs a retry and a changed audience needs a new confirmation", async () => {
+    server.shares.participants = [participantOf(ASSOCIATE)];
+    renderDialog(MATTER_THREAD);
+    const role = await testing.screen.findByRole("combobox", {
+      name: share.roleForMatter,
+    });
+    server.failRead = true;
+    await chooseRole(role, share.roleView);
+    await testing.screen.findByText(share.mattersFailed);
+    expect(server.writes).toEqual([]);
+    server.failRead = false;
+    await click(messages.common.tryAgain);
+    await testing.screen.findByText(share.confirmAllMatters);
+    server.failRead = true;
+    await click(share.action);
+    await testing.screen.findByText(share.mattersFailed);
+    expect(server.writes).toEqual([]);
+    server.failRead = false;
+    server.shares.requiredMatters = {
+      visible: [
+        { id: MATTER_ID, name: "Lease", color: null },
+        { id: OTHER_MATTER_ID, name: "Archive", color: null },
+      ],
+      unavailableCount: 1,
+    };
+    await click(messages.common.tryAgain);
+    await testing.screen.findByText(share.mattersChanged);
+    await testing.screen.findByText(share.confirmMatters);
+    await testing.screen.findByText("Lease");
+    await testing.screen.findByText("Archive");
+    await testing.screen.findByText("One more matter that you cannot open");
+    expect(server.writes).toEqual([]);
+    await click(share.action);
+    await testing.waitFor(() => expect(server.writes).toEqual(["PUT /matter"]));
   });
 });
 
@@ -540,13 +667,11 @@ describe("removing access", () => {
   test("removes a colleague from the list", async () => {
     server.shares.participants = [participantOf(ASSOCIATE)];
     renderDialog(GLOBAL_THREAD);
-    const remove = share.removeAccessFor.replace(
-      "{name}",
-      () => ASSOCIATE.user.name,
+    const remove = share.roleFor.replace("{name}", () => ASSOCIATE.user.name);
+    await chooseRole(
+      await testing.screen.findByRole("combobox", { name: remove }),
+      messages.common.removeAccess,
     );
-    await testing.screen.findByRole("button", { name: remove });
-
-    await click(remove);
     await testing.waitFor(() =>
       expect(server.writes).toEqual([`DELETE /members/${ASSOCIATE.userId}`]),
     );
@@ -560,28 +685,6 @@ describe("roles", () => {
 
   // The role picker opens on a press and picks on a pointer press, as the
   // members page's tests drive it.
-  const chooseCowork = async (trigger: HTMLElement) => {
-    await testing.act(async () => {
-      testing.fireEvent.mouseDown(trigger, { button: 0 });
-    });
-    const option = (await testing.screen.findAllByRole("option")).find(
-      (candidate) =>
-        testing.within(candidate).queryByText(share.roleCowork, {
-          exact: true,
-        }) !== null,
-    );
-    if (option === undefined) {
-      throw new Error("Expected the co-work option");
-    }
-    await testing.act(async () => {
-      testing.fireEvent.pointerDown(option, {
-        pointerType: "mouse",
-        button: 0,
-      });
-      testing.fireEvent.click(option);
-    });
-  };
-
   test("lets a colleague co-work in the chat", async () => {
     server.shares.participants = [participantOf(ASSOCIATE)];
     renderDialog(GLOBAL_THREAD);
@@ -589,7 +692,7 @@ describe("roles", () => {
       name: roleFor(),
     });
 
-    await chooseCowork(trigger);
+    await chooseRole(trigger);
 
     await testing.waitFor(() =>
       expect(server.writes).toEqual([
@@ -611,7 +714,7 @@ describe("roles", () => {
       message: "This chat runs on a computer.",
     };
     renderDialog(GLOBAL_THREAD);
-    await chooseCowork(
+    await chooseRole(
       await testing.screen.findByRole("combobox", { name: roleFor() }),
     );
 

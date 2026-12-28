@@ -137,7 +137,7 @@ test(
           .getByRole("button", { name: "Share", exact: true })
           .click(ready);
         const picker = dialog.getByRole("combobox", {
-          name: "Add a colleague",
+          name: "Add people",
         });
         await picker.click(ready);
         await picker.fill(COLLEAGUE);
