@@ -304,3 +304,91 @@ test("two refused moves returning to the starting position stay silent", () => {
   expect(view.queryByText("A at 1")).toBeNull();
   expect(view.queryByText("A at 2")).toBeNull();
 });
+
+for (const exit of [
+  "release",
+  "Escape",
+  "blur",
+  "window blur",
+  "lost capture",
+  "cancel",
+] as const) {
+  test(`a lifted row restores its surface on ${exit}`, () => {
+    const { grip, view } = renderList();
+    const a = grip("A");
+    const row = view.getAllByRole("listitem").at(0);
+    if (!row) {
+      return panic("Missing row");
+    }
+    Object.defineProperty(a, "setPointerCapture", { value: () => undefined });
+    for (const fill of ["", "teal"]) {
+      row.style.backgroundColor = fill;
+      const before = row.style.cssText;
+      const point = {
+        pointerType: "mouse",
+        pointerId: 1,
+        isPrimary: true,
+        button: 0,
+        clientX: 12,
+      };
+      a.focus();
+      fireEvent.pointerDown(a, { ...point, clientY: 20 });
+      fireEvent.pointerMove(a, { ...point, clientY: 58 });
+      expect(row.style.translate).not.toBe("");
+      expect(row.style.backgroundColor).toBe(fill || "var(--card)");
+      switch (exit) {
+        case "release":
+          fireEvent.pointerUp(a, point);
+          break;
+        case "Escape":
+          fireEvent.keyDown(a, { key: "Escape" });
+          break;
+        case "blur":
+          fireEvent.blur(a);
+          break;
+        case "window blur":
+          fireEvent(window, new Event("blur"));
+          break;
+        case "lost capture":
+          fireEvent.lostPointerCapture(a, point);
+          break;
+        case "cancel":
+          fireEvent.pointerCancel(a, point);
+          break;
+      }
+      expect(row.style.cssText).toBe(before);
+    }
+  });
+}
+
+test("a translucent tint and its image keep their inline priorities", () => {
+  const { grip, view } = renderList();
+  const handle = grip("A");
+  const row = view.getAllByRole("listitem").at(0);
+  if (!row) {
+    return panic("Missing row");
+  }
+  Object.defineProperty(handle, "setPointerCapture", {
+    value: () => undefined,
+  });
+  row.style.setProperty("background-color", "rgba(0, 0, 0, 0.25)", "important");
+  row.style.setProperty(
+    "background-image",
+    "linear-gradient(teal, transparent)",
+    "important",
+  );
+  const original = row.style.cssText;
+  const point = {
+    pointerType: "mouse",
+    pointerId: 1,
+    isPrimary: true,
+    button: 0,
+    clientX: 12,
+  };
+  fireEvent.pointerDown(handle, { ...point, clientY: 20 });
+  fireEvent.pointerMove(handle, { ...point, clientY: 58 });
+  expect(row.style.backgroundColor).toBe("var(--card)");
+  expect(row.style.backgroundImage).toContain("teal");
+  fireEvent.pointerCancel(handle, point);
+  expect(row.style.cssText).toBe(original);
+});

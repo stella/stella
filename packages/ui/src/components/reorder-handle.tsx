@@ -188,7 +188,7 @@ const Handle = ({
     suppressClick.current = false;
     button.current = event.currentTarget;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = beginGesture(event, row);
+    drag.current = beginGesture(event, row, cancel);
   };
   const update = (event: PointerEvent<HTMLButtonElement>) => {
     const current = drag.current;
@@ -243,6 +243,7 @@ const Handle = ({
             move(index + (event.key === "ArrowUp" ? -1 : 1));
           }
         }}
+        onBlur={cancel}
         onPointerDown={start}
         onPointerMove={update}
         onLostPointerCapture={(event) => {
@@ -327,9 +328,15 @@ type Gesture = {
 const beginGesture = (
   event: PointerEvent<HTMLButtonElement>,
   row: HTMLElement,
+  cancel: () => void,
 ): Gesture => {
   const { pointerId, clientY: origin } = event;
   const { translate, zIndex, position, boxShadow } = row.style;
+  const view = row.ownerDocument.defaultView;
+  view?.addEventListener("blur", cancel);
+  // A row normally shows its list through it. While lifted it needs its own
+  // surface. Leave solid fills alone and keep any translucent tint over it.
+  let restoreSurface: (() => void) | undefined;
   let clearTarget: (() => void) | undefined;
   const state: Gesture = {
     pointerId,
@@ -339,6 +346,7 @@ const beginGesture = (
     draw: (point, order, from) => {
       clearTarget?.();
       state.destination = null;
+      restoreSurface ??= liftSurface(row);
       Object.assign(row.style, {
         position: "relative",
         zIndex: "1",
@@ -372,6 +380,8 @@ const beginGesture = (
       }
     },
     restore: () => {
+      view?.removeEventListener("blur", cancel);
+      restoreSurface?.();
       clearTarget?.();
       if (state.active) {
         Object.assign(row.style, { translate, zIndex, position, boxShadow });
@@ -379,4 +389,34 @@ const beginGesture = (
     },
   };
   return state;
+};
+
+const liftSurface = (row: HTMLElement) => {
+  const { style } = row;
+  const { backgroundColor, backgroundImage } = style;
+  const colorPriority = style.getPropertyPriority("background-color");
+  const imagePriority = style.getPropertyPriority("background-image");
+  const computed = getComputedStyle(row);
+  const color = computed.backgroundColor;
+  const clear =
+    !color ||
+    color === "transparent" ||
+    (color.startsWith("rgba(") && color.endsWith(", 0)")) ||
+    color.endsWith(" / 0)");
+  if (!clear && !color.startsWith("rgba(") && !color.includes(" / ")) {
+    return () => undefined;
+  }
+  if (!clear) {
+    const layers = computed.backgroundImage;
+    const tint = `linear-gradient(${color}, ${color})`;
+    row.style.backgroundImage =
+      layers && layers !== "none" ? `${layers}, ${tint}` : tint;
+  }
+  row.style.backgroundColor = "var(--card)";
+  return () => {
+    style.setProperty("background-color", backgroundColor, colorPriority);
+    if (!clear) {
+      style.setProperty("background-image", backgroundImage, imagePriority);
+    }
+  };
 };
