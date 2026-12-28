@@ -4,8 +4,8 @@ import { useTranslations } from "use-intl";
 
 import { ENTITY_NAME_MAX_LENGTH } from "@stll/api-contract";
 import { useMountEffect } from "@stll/ui/effects";
-import { InlineRenameInput } from "@stll/ui/inline-rename";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
+import { Textarea } from "@stll/ui/textarea";
 
 import { InspectorTitle } from "@/components/inspector/inspector-title";
 import { useInlineRename } from "@/hooks/use-inline-rename";
@@ -25,6 +25,11 @@ type TaskNameFieldProps = {
     showError: (message: string) => boolean,
     expectedUpdatedAt: string,
   ) => void;
+};
+
+const selectTitle = (field: HTMLTextAreaElement | null) => {
+  field?.focus();
+  field?.select();
 };
 
 export const TaskNameField = ({
@@ -53,6 +58,7 @@ export const TaskNameField = ({
     return (
       <InspectorTitle
         isEmpty={name === ""}
+        wrap
         onEdit={() => {
           opened.current = updatedAt;
           rename.startEditing();
@@ -64,15 +70,37 @@ export const TaskNameField = ({
   }
 
   const { draft, error } = rename.state;
+  const commit = () => detached(rename.commit(), "task-name-field.rename");
   return (
-    <span className="block min-w-0 text-base font-semibold">
-      <InlineRenameInput
+    // Inline fields extend one unit before the text and include both insets.
+    <span className="-me-2 grid min-w-0 text-base font-medium">
+      <Textarea
+        inline
+        rows={1}
+        ref={selectTitle}
+        enterKeyHint="done"
         aria-label={t("common.name")}
         aria-invalid={error !== undefined}
         maxLength={ENTITY_NAME_MAX_LENGTH}
-        onCancel={rename.cancel}
-        onCommit={() => detached(rename.commit(), "task-name-field.rename")}
-        onValueChange={rename.setDraft}
+        onBlur={commit}
+        onChange={(event) =>
+          rename.setDraft(
+            event.currentTarget.value.replace(/[\r\n\u2028\u2029]+/gu, " "),
+          )
+        }
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.nativeEvent.isComposing) {
+            return;
+          }
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            rename.cancel();
+          }
+        }}
         placeholder={placeholder}
         value={draft}
       />

@@ -840,7 +840,7 @@ const TaskDetailPanelContent = ({
               onRename={handleRename}
             />
           ) : (
-            <TaskName name={task.name} />
+            <TaskName className="wrap-anywhere" name={task.name} />
           )}
         </div>
 

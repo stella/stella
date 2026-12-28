@@ -8,6 +8,59 @@ import {
 for (const width of [390, 1440]) {
   test.describe(`at ${width}px`, () => {
     test.use({ viewport: { width, height: 844 } });
+    test(`the full task title wraps in view and edit mode at ${width}px`, async ({
+      page,
+    }, testInfo) => {
+      await page.goto("/dev?visual=task-add-menu", { waitUntil: "commit" });
+      const panel = page.locator('[data-playground-section="task-add-menu"]');
+      const heading = panel.locator('[data-slot="inspector-title"]');
+      const rtl = testInfo.project.use.locale === "ar";
+      await expect(heading).toHaveCSS("direction", rtl ? "rtl" : "ltr");
+      await expect(heading).toContainText(rtl ? "مراجعة" : "Review");
+      const original = await heading.innerText();
+      const facts = panel.locator('[data-slot="task-fact"]');
+      const before = await stableBoundingBox(page, facts);
+      const title = await stableBoundingBox(page, heading);
+      expect(title.height).toBeGreaterThan(32);
+      await heading.getByRole("button").click();
+      const input = panel.getByRole("textbox");
+      await expect(input).toHaveValue(original);
+      await expect(input).toBeFocused();
+      const initial = await stableBoundingBox(page, input);
+      const inset = await input.evaluate((field) => {
+        const style = getComputedStyle(field);
+        return (
+          Number.parseFloat(style.paddingLeft) +
+          Number.parseFloat(style.paddingRight)
+        );
+      });
+      expectGeometry(initial.width - inset, title.width, 1);
+      expectGeometry(initial.height, title.height, 1);
+      expectGeometry((await stableBoundingBox(page, facts)).y, before.y, 1);
+      const longer = `${original} ${original}`;
+      await input.fill(longer);
+      const expanded = await stableBoundingBox(page, input);
+      expect(expanded.height).toBeGreaterThan(initial.height);
+      expect(
+        await input.evaluate(
+          (field) =>
+            field.scrollWidth <= field.clientWidth + 1 &&
+            field.scrollHeight <= field.clientHeight + 1,
+        ),
+      ).toBe(true);
+      await input.press("Enter");
+      await expect(heading).toHaveText(longer);
+      const saved = await stableBoundingBox(page, heading);
+      expectGeometry(saved.height, expanded.height, 1);
+      expect(
+        await heading.evaluate(
+          (field) =>
+            field.scrollWidth <= field.clientWidth + 1 &&
+            field.scrollHeight <= field.clientHeight + 1,
+        ),
+      ).toBe(true);
+    });
+
     test(`the task Add menu opens below its button on the facts edge at ${width}px`, async ({
       page,
     }, testInfo) => {

@@ -105,9 +105,10 @@ test(
     });
     const theirs = colleague.page;
     try {
-      const nameField = paneOf(theirs).locator(
-        '[data-slot="inline-rename-input"]',
-      );
+      const nameField = paneOf(theirs).getByRole("textbox", {
+        name: "Name",
+        exact: true,
+      });
       const startRename = async (from: string, to: string) => {
         await paneOf(theirs)
           .locator('[data-slot="inspector-title"]')
