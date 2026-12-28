@@ -37,12 +37,13 @@ const METADATA_COLUMNS = [
  * A matter's toggleable columns: its metadata, the properties someone fills
  * in, and the ones AI answers.
  *
- * Verdict properties render as a badge inside their ASK column rather than a
+ * In Table, verdict properties render as a badge inside their ASK column rather than a
  * column of their own, so they are omitted: toggling one would target a
- * column that does not exist. Their visibility follows the ASK column.
+ * column that does not exist. Files shows these separately.
  */
 export const useMatterColumnToggleGroups = (
   properties: WorkspaceProperty[],
+  includeVerdicts = false,
 ): ColumnToggleGroup[] => {
   const t = useTranslations();
   const displayName = usePropertyDisplayName();
@@ -78,7 +79,10 @@ export const useMatterColumnToggleGroups = (
           {t("workspaces.views.aiGenerated")}
         </>
       ),
-      columns: propertyColumns("ai-model"),
+      columns: [
+        ...propertyColumns("ai-model"),
+        ...(includeVerdicts ? propertyColumns("playbook-verdict") : []),
+      ],
     },
   ];
 };

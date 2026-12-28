@@ -53,6 +53,7 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { AiColumnSelectionAction } from "@/components/workspaces/ai-column-run-controls";
 import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { sessionFetch } from "@/lib/account/session-fetch";
@@ -181,7 +182,12 @@ export const ViewToolbar = ({
   const allowAssigneeGrouping = admitsOnlyTaskKind(filters);
 
   const layoutType = view.layout.type;
+  const mayUpdate = usePermissions({ view: ["update"] });
+  const readOnlyFiles = layoutType === "filesystem" && !mayUpdate;
   const handleUpdate = (layout: ViewLayoutPatch) => {
+    if (readOnlyFiles) {
+      return;
+    }
     updateView.mutate({ viewId: view.id, layout });
   };
   const columnToggleGroups = useMatterColumnToggleGroups(properties);
@@ -220,37 +226,39 @@ export const ViewToolbar = ({
   return (
     <>
       {hasChips && (
-        <ViewToolbarChips>
-          {filterChips}
-          <SortChips
-            onUpdate={(updatedSorts) =>
-              handleUpdate({ type: layoutType, sorts: updatedSorts })
-            }
-            properties={properties}
-            sorts={sorts}
-          />
-          {groupLabel !== null && (
-            <ViewToolbarChip>
-              <span className={TOOLBAR_GROUP_CHIP_CLASS}>
-                <ListTreeIcon className="text-muted-foreground size-3.5" />
-                <span className="text-muted-foreground font-normal">
-                  {t("workspaces.views.groupBy")}
+        <fieldset className="contents" disabled={readOnlyFiles}>
+          <ViewToolbarChips>
+            {filterChips}
+            <SortChips
+              onUpdate={(updatedSorts) =>
+                handleUpdate({ type: layoutType, sorts: updatedSorts })
+              }
+              properties={properties}
+              sorts={sorts}
+            />
+            {groupLabel !== null && (
+              <ViewToolbarChip>
+                <span className={TOOLBAR_GROUP_CHIP_CLASS}>
+                  <ListTreeIcon className="text-muted-foreground size-3.5" />
+                  <span className="text-muted-foreground font-normal">
+                    {t("workspaces.views.groupBy")}
+                  </span>
+                  {groupLabel}
                 </span>
-                {groupLabel}
-              </span>
-              <Button
-                aria-label={`${t("common.remove")} ${t("workspaces.views.groupBy")} ${groupLabel}`}
-                onClick={() =>
-                  handleUpdate({ type: "table", groupByPropertyId: null })
-                }
-                size="icon-xs"
-                variant="ghost"
-              >
-                <XIcon />
-              </Button>
-            </ViewToolbarChip>
-          )}
-        </ViewToolbarChips>
+                <Button
+                  aria-label={`${t("common.remove")} ${t("workspaces.views.groupBy")} ${groupLabel}`}
+                  onClick={() =>
+                    handleUpdate({ type: "table", groupByPropertyId: null })
+                  }
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <XIcon />
+                </Button>
+              </ViewToolbarChip>
+            )}
+          </ViewToolbarChips>
+        </fieldset>
       )}
 
       <ViewToolbarChrome data-slot="workspace-view-toolbar">
@@ -276,14 +284,18 @@ export const ViewToolbar = ({
           />
         )}
 
-        {addFilter}
-        <ViewMenu
-          columnGroups={columnToggleGroups}
-          onUpdate={handleUpdate}
-          properties={properties}
-          view={view}
-          workspaceId={workspaceId}
-        />
+        {!readOnlyFiles && (
+          <>
+            {addFilter}
+            <ViewMenu
+              columnGroups={columnToggleGroups}
+              onUpdate={handleUpdate}
+              properties={properties}
+              view={view}
+              workspaceId={workspaceId}
+            />
+          </>
+        )}
 
         {view.layout.type === "kanban" && (
           <>

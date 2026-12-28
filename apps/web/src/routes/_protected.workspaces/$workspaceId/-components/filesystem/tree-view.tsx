@@ -136,7 +136,7 @@ import { UploadDocumentsFirstUseScreen } from "@/routes/_protected.workspaces/$w
 import { VersionOrNewFileDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/version-or-new-file-dialog";
 import { useVersionOrNewFileDrop } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-version-or-new-file-drop";
 
-import { FilesColumnsMenu } from "./files-columns-menu";
+import { useFilesColumnsMenu } from "./files-columns-menu";
 import { useColumnWidths } from "./use-column-widths";
 
 const FILESYSTEM_ROW_OVERSCAN = 16;
@@ -582,23 +582,43 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
 
   useMountEffect(() => clearFilesystemSelectedIds);
 
+  const columnsMenu = useFilesColumnsMenu({ properties, view, workspaceId });
+
+  if (
+    data.length === 0 &&
+    !canEditView &&
+    filesystemQueryInput.filters.length > 0
+  ) {
+    return (
+      <p className="text-muted-foreground p-4 text-center text-sm">
+        {t("workspaces.views.noFilterResults")}
+      </p>
+    );
+  }
   if (data.length === 0) {
     return (
-      <CollectionEmpty
-        filters={{
-          // The filters `data` was read with, not ones still in flight.
-          active: filesystemQueryInput.filters.length > 0,
-          onClear: () =>
-            updateView.mutate({
-              viewId: view.id,
-              layout: { type: view.layout.type, filters: [] },
-            }),
-        }}
-        elsewhere={null}
-        layout="page"
-        noRecords={<UploadDocumentsFirstUseScreen workspaceId={workspaceId} />}
-        search={null}
-      />
+      <div className={FILESYSTEM_VIEW_CLASS}>
+        {canEditView && (
+          <div className="flex justify-end px-2">{columnsMenu}</div>
+        )}
+        <CollectionEmpty
+          filters={{
+            // The filters `data` was read with, not ones still in flight.
+            active: filesystemQueryInput.filters.length > 0,
+            onClear: () =>
+              updateView.mutate({
+                viewId: view.id,
+                layout: { type: view.layout.type, filters: [] },
+              }),
+          }}
+          elsewhere={null}
+          layout="page"
+          noRecords={
+            <UploadDocumentsFirstUseScreen workspaceId={workspaceId} />
+          }
+          search={null}
+        />
+      </div>
     );
   }
 
@@ -719,7 +739,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
               className={FILESYSTEM_COLUMN_HEADER_CLASS}
               style={{ gridTemplateColumns: gridTemplate }}
             >
-              <div className="bg-background sticky start-0 z-10 min-w-0">
+              <div className="bg-background sticky start-0 z-10 -ms-2 min-w-0 ps-2">
                 <ColumnHeaderCell
                   activeSort={primarySort}
                   currentWidth={columnWidths[NAME_COL_ID]}
@@ -755,15 +775,8 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                     propertyId={col.id}
                   />
                 ))}
-              <div className="bg-background sticky end-0 z-10 flex justify-end">
-                {canEditView && (
-                  <FilesColumnsMenu
-                    key={view.id}
-                    properties={properties}
-                    view={view}
-                    workspaceId={workspaceId}
-                  />
-                )}
+              <div className="bg-background sticky end-0 z-10 -me-2 flex justify-end pe-2">
+                {canEditView && columnsMenu}
               </div>
             </div>
             <div
@@ -1057,12 +1070,12 @@ const fileRowLayout = ({
 }) => {
   const summary = compact && !isFolder;
   const active = isSelected || isFolderDropTarget || isExternalDropTarget;
-  const background = isFolder ? "bg-muted" : "bg-background";
+
   return {
     height: summary
       ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX
       : FILESYSTEM_ROW_HEIGHT_PX,
-    background: active ? "bg-accent" : background,
+    background: active ? "before:bg-accent" : isFolder && "before:bg-muted",
     depth: Math.min(depth, compact ? 3 : 6),
     summary: summary && (!isSelected || isBulkSelected),
     details: summary && isSelected && !isBulkSelected && !isEditing,
@@ -1288,78 +1301,81 @@ export const FilesystemRow = ({
     isFolderDropTarget,
     isExternalDropTarget,
   });
+  // An opaque base masks the scrolling cells beneath the translucent row tint.
+  const pinned = cn(
+    "bg-background group-hover/row:before:bg-muted sticky z-1 flex h-full min-w-0 items-center before:pointer-events-none before:absolute before:inset-0 before:-z-1",
+    layout.background,
+  );
   const nameCell = (
-    <FileTreeNameCell
-      className={cn(
-        "group-hover/row:bg-muted sticky start-0 z-1",
-        layout.background,
-      )}
-      depth={layout.depth}
-      expanded={expanded}
-      icon={(() => {
-        if (isFolder) {
-          return (
-            <EntityKindIcon
-              className="text-muted-foreground size-4 shrink-0"
-              folderState={expanded ? "expanded" : "collapsed"}
-              kind="folder"
-            />
-          );
-        }
-        if (file) {
-          return (
-            <DocumentIcon
-              className="size-4 shrink-0"
-              fileName={file.fileName}
-              mimeType={file.mimeType}
-              thumbnail={{
-                fieldId: file.fieldId,
-                hasThumbnail: file.hasThumbnail,
-                workspaceId,
-              }}
-            />
-          );
-        }
-        return <FileIcon className="text-muted-foreground size-4 shrink-0" />;
-      })()}
-      isFolder={isFolder}
-    >
-      {isEditing ? (
-        <EntryNameEditor
-          className="max-w-full min-w-0"
-          name={baseName}
-          onClose={() => onStartEditing(null)}
-          onRename={commitRename}
-          suffix={
-            ext ? (
-              <span className="text-muted-foreground text-sm">{ext}</span>
-            ) : undefined
+    <span className={cn(pinned, "start-0 -ms-2 ps-2")}>
+      <FileTreeNameCell
+        depth={layout.depth}
+        expanded={expanded}
+        icon={(() => {
+          if (isFolder) {
+            return (
+              <EntityKindIcon
+                className="text-muted-foreground size-4 shrink-0"
+                folderState={expanded ? "expanded" : "collapsed"}
+                kind="folder"
+              />
+            );
           }
-        />
-      ) : (
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <EntryName kind={node.kind} name={name} />
-            {layout.summary && (
-              <FileSummary columns={extraColumns} node={node} />
+          if (file) {
+            return (
+              <DocumentIcon
+                className="size-4 shrink-0"
+                fileName={file.fileName}
+                mimeType={file.mimeType}
+                thumbnail={{
+                  fieldId: file.fieldId,
+                  hasThumbnail: file.hasThumbnail,
+                  workspaceId,
+                }}
+              />
+            );
+          }
+          return <FileIcon className="text-muted-foreground size-4 shrink-0" />;
+        })()}
+        isFolder={isFolder}
+      >
+        {isEditing ? (
+          <EntryNameEditor
+            className="max-w-full min-w-0"
+            name={baseName}
+            onClose={() => onStartEditing(null)}
+            onRename={commitRename}
+            suffix={
+              ext ? (
+                <span className="text-muted-foreground text-sm">{ext}</span>
+              ) : undefined
+            }
+          />
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <EntryName kind={node.kind} name={name} />
+              {layout.summary && (
+                <FileSummary columns={extraColumns} node={node} />
+              )}
+            </span>
+            {folderStatistics && (
+              <FolderSummary
+                folderStatistics={folderStatistics}
+                isFiltered={isFiltered}
+              />
+            )}
+            {node.activeEditBy && (
+              <ActiveEditBadge
+                className="shrink-0"
+                image={node.activeEditBy.image}
+                name={node.activeEditBy.name}
+              />
             )}
           </span>
-          {folderStatistics && (
-            <FolderSummary
-              folderStatistics={folderStatistics}
-              isFiltered={isFiltered}
-            />
-          )}
-          {node.activeEditBy && (
-            <ActiveEditBadge
-              className="shrink-0"
-              image={node.activeEditBy.image}
-              name={node.activeEditBy.name}
-            />
-          )}
-        </span>
-      )}
-    </FileTreeNameCell>
+        )}
+      </FileTreeNameCell>
+    </span>
   );
 
   const extraCells = compact
@@ -1408,12 +1424,7 @@ export const FilesystemRow = ({
   };
 
   const rowActionsNode = (
-    <span
-      className={cn(
-        "group-hover/row:bg-muted sticky end-0 z-1 flex justify-end",
-        layout.background,
-      )}
-    >
+    <span className={cn(pinned, "end-0 -me-2 justify-end pe-2")}>
       <RowActions
         anchor={contextAnchor}
         duplicatePresentation="primary"
@@ -1553,7 +1564,16 @@ export const FilesystemRow = ({
                   </DetailsItem>
                 ))}
               </DetailsGrid>
-              <Button variant="muted" size="sm" onClick={openInInspector}>
+              <Button
+                variant="muted"
+                size="inline"
+                disabled={optimisticRename !== null}
+                disabledReason={t("common.saving")}
+                onClick={() => {
+                  dblClickSelectionRef.current = undefined;
+                  openInInspector();
+                }}
+              >
                 {t("common.open")}
               </Button>
             </div>
@@ -1596,7 +1616,11 @@ const ExtraColumnCell = ({ column, entity }: ExtraColumnCellProps) => {
   if (column.type === "metadata") {
     switch (column.id) {
       case FILESYSTEM_CREATED_BY_ID:
-        return <AuthorCell entity={entity} />;
+        return (
+          <span className="flex w-fit max-w-full min-w-0">
+            <AuthorCell entity={entity} />
+          </span>
+        );
       case FILESYSTEM_UPDATED_AT_ID:
         return <LastUpdatedCell entity={entity} />;
       case FILESYSTEM_VERSION_ID:
@@ -1604,6 +1628,10 @@ const ExtraColumnCell = ({ column, entity }: ExtraColumnCellProps) => {
       default:
         return null;
     }
+  }
+
+  if (entity.kind === "folder") {
+    return null;
   }
 
   // Regular property

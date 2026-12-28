@@ -28,16 +28,27 @@ type Props = {
   properties: WorkspaceProperty[];
 };
 
-export const FilesColumnsMenu = ({ workspaceId, view, properties }: Props) => {
+// Keep the undo snapshot in the tree when the menu moves between the
+// empty view and the populated header (e.g. after clearing a filter).
+export const useFilesColumnsMenu = ({
+  workspaceId,
+  view,
+  properties,
+}: Props) => {
   const t = useTranslations();
   const allowed = usePermissions({ property: ["create"] });
   const atLimit = usePropertiesCountLimit(workspaceId);
   const canAdd = allowed && !atLimit;
   const [adding, setAdding] = useState(false);
-  const [previous, setPrevious] = useState<string[] | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    viewId: string;
+    hidden: string[];
+  } | null>(null);
+  const previous = snapshot?.viewId === view.id ? snapshot.hidden : null;
   const update = useUpdateView(workspaceId);
   const groups = useMatterColumnToggleGroups(
     properties.filter((property) => property.content.type !== "file"),
+    true,
   );
   const hidden = view.layout.hiddenProperties;
   const standard = standardFilesHiddenProperties(properties);
@@ -50,12 +61,15 @@ export const FilesColumnsMenu = ({ workspaceId, view, properties }: Props) => {
     }
     update.mutate(
       { viewId: view.id, layout: { type: "filesystem", hiddenProperties } },
-      { onSuccess: () => setPrevious(undo) },
+      {
+        onSuccess: () =>
+          setSnapshot(undo ? { viewId: view.id, hidden: undo } : null),
+      },
     );
   };
   return (
     <>
-      <Menu>
+      <Menu key={view.id}>
         <MenuTrigger
           aria-label={t("common.columns")}
           render={<Button size="icon-xs" variant="ghost" />}
