@@ -407,6 +407,7 @@ export type StructuralApiRefusalCode =
   | "correction_credit_note_first"
   | "credit_note_released_work"
   | "credit_note_replacement_issued"
+  | "credit_note_replacement_reopened"
   | "credited_line_amount_fixed"
   | "current_version_changed"
   | "current_version_not_found"

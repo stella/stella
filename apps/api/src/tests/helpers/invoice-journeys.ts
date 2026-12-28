@@ -500,6 +500,78 @@ export const openCorrectionJourneys = ({
     return { hour, other, original };
   };
 
+  /** Lines written by hand, at the standard rate or exempt from VAT. */
+  type HandwrittenLine = { net: number; vat: "standard" | "exempt" };
+  const writeLines = async (
+    invoiceId: SafeId<"invoice">,
+    lines: readonly HandwrittenLine[],
+  ) => {
+    for (const { net, vat } of lines) {
+      expect(
+        await createLine.handler(
+          contextFor(
+            createLine.handler,
+            {
+              source: {
+                type: "manual",
+                description: "Translation",
+                quantity: 1,
+                unit: null,
+                unitPriceMinor: net,
+              },
+              ...(vat === "standard"
+                ? { vatRateBps: 1900, vatTreatment: "domestic_vat" }
+                : {
+                    vatRateBps: 0,
+                    vatTreatment: "exempt",
+                    exemptionReason: "§ 4 Nr. 11 UStG",
+                  }),
+            },
+            { invoiceId },
+          ),
+        ),
+      ).not.toHaveProperty("code");
+    }
+    return invoiceId;
+  };
+
+  /** An invoice of these lines that the client has. */
+  const sentLines = async (lines: readonly HandwrittenLine[]) => {
+    const original = await writeLines(
+      await invoice({
+        currency: "EUR",
+        invoiceNumber: undefined,
+        sellerProfileId: vatSellerId,
+        taxableSupplyDate: "2026-09-30",
+      }),
+      lines,
+    );
+    await testDb
+      .update(invoices)
+      .set(ISSUABLE_BUYER_PARTICULARS)
+      .where(eq(invoices.id, original));
+    await issue(original);
+    expect(await act(original, "send")).toEqual({ id: original });
+    return original;
+  };
+
+  /** A draft credit note whose lines name no line of the original. */
+  const creditByHand = async (
+    original: SafeId<"invoice">,
+    lines: readonly HandwrittenLine[],
+  ) =>
+    await writeLines(
+      await invoice({
+        documentType: "credit_note",
+        originalInvoiceId: original,
+        currency: "EUR",
+        invoiceNumber: undefined,
+        invoiceDate: "2026-10-05",
+        taxableSupplyDate: "2026-10-05",
+      }),
+      lines,
+    );
+
   /** The issued documents that still stand: neither drafts nor voided. */
   const owed = async (documents: readonly SafeId<"invoice">[]) => {
     const rows = await testDb
@@ -522,6 +594,8 @@ export const openCorrectionJourneys = ({
     voidedEarlier,
     pay,
     sentInvoice,
+    sentLines,
+    creditByHand,
     owed,
   };
 };

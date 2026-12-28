@@ -116,6 +116,8 @@ const NEXT_STEPS = {
  * replacement it is named only for one the client does not have.
  */
 const CREDIT_NOTE_STEPS = {
+  handwritten_note_keeps_work:
+    "The invoice that replaced this one was voided, but a credit note with lines written by hand uses up the amount while the time entries and expenses stay billed here. Void that credit note with invoices.transition (a step in your accounts, not an edit), after voiding any refund recorded on it, and issue one with invoices.create that credits whole lines (type full); that makes the work billable again. A client who has the voided credit note must be told that the new one takes its place.",
   unsent_note_keeps_work:
     "A credit note credits this invoice, but its time entries and expenses stay billed here. If the client does not have that credit note, void it with invoices.transition (a step in your accounts, not an edit) and issue one with invoices.create that credits whole lines (type full); that makes the work billable again.",
   notes_keep_work:
@@ -329,8 +331,23 @@ const issuedCreditBlock = async (
     invoice.id,
   );
   // Without a voided replacement, uncredited work is rightly billed here.
-  if (replacement !== null && creditedInFull !== "voidable" && uncredited) {
-    return blocked("voided_replacement");
+  if (replacement !== null && creditedInFull !== "voidable") {
+    switch (uncredited) {
+      case "creditable":
+        return blocked("voided_replacement");
+      case "handwritten_credit":
+        return blocked(
+          "credit_note_keeps_work",
+          CREDIT_NOTE_STEPS.handwritten_note_keeps_work,
+        );
+      case "kept":
+        return blocked("credited_work_kept");
+      case "none":
+        break;
+      default:
+        uncredited satisfies never;
+        return panic("Unknown uncredited work");
+    }
   }
   switch (creditedInFull) {
     case "none":

@@ -772,6 +772,8 @@ const CODE_ERROR_KEYS = {
   correction_credit_note_first:
     "billing.invoices.removal.replacementAfterCreditNote",
   credit_note_replacement_issued: "billing.invoices.removal.replacementIssued",
+  credit_note_replacement_reopened:
+    "billing.invoices.removal.replacementReopened",
   invoice_refund_unavailable: "billing.refunds.unavailable",
   invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:

@@ -1774,6 +1774,15 @@ test.each([
     },
   },
   {
+    waits: "a replacement for a credit note with the right VAT",
+    text: removalMessages.replacementAfterVat,
+    shown: {
+      status: "draft",
+      finalizedAt: null,
+      replacementIssue: { type: "correct_the_vat", invoiceId: FOLLOW_UP_ID },
+    },
+  },
+  {
     waits: "an issued credit note for the replacement",
     text: removalMessages.replacementNext,
     shown: {
@@ -1814,19 +1823,25 @@ test.each([
   ).toBeNull();
 });
 
-test("a credit note for a part asks for the rest before the replacement", async () => {
-  const { view } = await mountInvoice("member", true, true, [], {
-    ...invoice,
-    documentType: "credit_note",
-    creditNoteReplacement: {
-      type: "waiting",
-      invoiceId: FOLLOW_UP_ID,
-      invoiceNumber: null,
-    },
-  });
-  expect(view.getByText(removalMessages.replacementAfterRest)).toBeTruthy();
-  expect(view.queryByText(removalMessages.replacementNext)).toBeNull();
-});
+test.each([
+  ["waiting", removalMessages.replacementAfterRest],
+  ["waiting_for_vat", removalMessages.replacementAfterVat],
+] as const)(
+  "a credit note whose replacement is %s says what comes before it",
+  async (type, text) => {
+    const { view } = await mountInvoice("member", true, true, [], {
+      ...invoice,
+      documentType: "credit_note",
+      creditNoteReplacement: {
+        type,
+        invoiceId: FOLLOW_UP_ID,
+        invoiceNumber: null,
+      },
+    });
+    expect(view.getByText(text)).toBeTruthy();
+    expect(view.queryByText(removalMessages.replacementNext)).toBeNull();
+  },
+);
 
 test.each([
   ["voided_replacement", removalMessages.replacementVoided],

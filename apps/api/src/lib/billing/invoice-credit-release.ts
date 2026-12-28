@@ -634,8 +634,78 @@ type CreditedInvoiceWork = {
    * so that it can be credited as a whole line instead; `final` when none can.
    */
   creditedInFull: "none" | "voidable" | "final";
-  /** Whether some work is on no credit note yet, so a whole line can credit it. */
-  uncredited: boolean;
+  uncredited: UncreditedWork;
+};
+
+/**
+ * Work on no credit note yet: `creditable` as whole lines, or waiting until
+ * `handwritten_credit`, notes with lines written by hand that use up the
+ * amount, is voided; `kept` when voiding those would not leave enough.
+ */
+type UncreditedWork = "none" | "creditable" | "handwritten_credit" | "kept";
+
+const readUncreditedWork = async (
+  tx: Transaction,
+  originalInvoiceId: SafeId<"invoice">,
+  lines: readonly Pick<BillingLine, "netAmount" | "vatAmount">[],
+): Promise<UncreditedWork> => {
+  if (lines.length === 0) {
+    return "none";
+  }
+  const [original] = await tx
+    .select({ totalAmount: invoices.totalAmount })
+    .from(invoices)
+    .where(eq(invoices.id, originalInvoiceId))
+    .limit(1);
+  if (original === undefined) {
+    return panic("A credited invoice disappeared");
+  }
+  const notes = await readBounded(
+    tx
+      .select({ id: invoices.id, totalAmount: invoices.totalAmount })
+      .from(invoices)
+      .where(
+        and(eq(invoices.originalInvoiceId, originalInvoiceId), issuedCredit),
+      ),
+    LIMITS.invoicesPerWorkspace,
+  );
+  if (notes.type === "overflow") {
+    return panic(
+      "An invoice has more credit notes than a matter holds invoices",
+    );
+  }
+  const creditOf = (credits: typeof notes.rows) =>
+    credits.reduce((sum, note) => sum + Math.abs(note.totalAmount), 0);
+  const total = Math.abs(original.totalAmount);
+  const left = total - creditOf(notes.rows);
+  // Beside a discount line the work can come to more than the invoice does.
+  const needed = Math.min(
+    total,
+    lines.reduce((sum, line) => sum + line.netAmount + line.vatAmount, 0),
+  );
+  if (needed <= left) {
+    return "creditable";
+  }
+  const noteIds = notes.rows.map(({ id }) => id);
+  const final = await readFinalCreditNotes(tx, noteIds);
+  const handwritten = new Set(
+    (
+      await tx
+        .selectDistinct({ invoiceId: invoiceLines.invoiceId })
+        .from(invoiceLines)
+        .where(
+          and(
+            inArray(invoiceLines.invoiceId, noteIds),
+            isNull(invoiceLines.creditedLineId),
+            isNull(invoiceLines.amountCreditedLineId),
+          ),
+        )
+    ).map(({ invoiceId }) => invoiceId),
+  );
+  const freed = creditOf(
+    notes.rows.filter(({ id }) => handwritten.has(id) && !final.has(id)),
+  );
+  return needed <= left + freed ? "handwritten_credit" : "kept";
 };
 
 /** How the recorded work that a credited invoice still bills can be freed. */
@@ -647,11 +717,15 @@ export const readCreditedInvoiceWork = async (
     billsRecordedWork,
   );
   if (billing.length === 0) {
-    return { creditedInFull: "none", uncredited: false };
+    return { creditedInFull: "none", uncredited: "none" };
   }
   const fullyCredited = await readFullyCredited(tx, originalInvoiceId);
   const credited = await readCreditedLines(tx, originalInvoiceId, "not void");
-  const uncredited = billing.some((line) => !credited.has(line.id));
+  const uncredited = await readUncreditedWork(
+    tx,
+    originalInvoiceId,
+    billing.filter((line) => !credited.has(line.id)),
+  );
   const held = billing.filter((line) => fullyCredited.has(line.id));
   if (held.length === 0) {
     return { creditedInFull: "none", uncredited };

@@ -259,6 +259,16 @@ export const CorrectionNextStep = ({
       </CorrectionStepLink>
     );
   }
+  if (replacementIssue?.type === "correct_the_vat") {
+    return (
+      <CorrectionStepLink
+        invoiceId={replacementIssue.invoiceId}
+        workspaceId={workspaceId}
+      >
+        {t("replacementAfterVat")}
+      </CorrectionStepLink>
+    );
+  }
   // A credit note that is a draft or voided credits nothing yet.
   if (
     creditNoteReplacement === null ||
@@ -269,6 +279,9 @@ export const CorrectionNextStep = ({
   }
   if (creditNoteReplacement.type === "waiting") {
     return <CorrectionNote>{t("replacementAfterRest")}</CorrectionNote>;
+  }
+  if (creditNoteReplacement.type === "waiting_for_vat") {
+    return <CorrectionNote>{t("replacementAfterVat")}</CorrectionNote>;
   }
   return (
     <CorrectionStepLink

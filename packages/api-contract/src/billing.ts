@@ -484,21 +484,26 @@ export type InvoiceWorkOnRemoval =
  * - `issue_credit_note`: this draft credit note is issued first.
  * - `credit_the_rest`: the drafts would not credit the original in full, so
  *   another credit note is needed for what is left of it.
+ * - `correct_the_vat`: the credit notes state other VAT than the original, so
+ *   one of them is voided and issued again.
  */
 export type InvoiceReplacementIssue =
   | { type: "ready" }
   | { type: "issue_credit_note"; creditNoteId: string }
-  | { type: "credit_the_rest"; invoiceId: string };
+  | { type: "credit_the_rest"; invoiceId: string }
+  | { type: "correct_the_vat"; invoiceId: string };
 
 /**
  * The invoice that replaces the one a credit note credits, voided ones aside.
  * - `waiting`: never issued; the original is not credited in full yet.
+ * - `waiting_for_vat`: never issued; the credit notes state other VAT than the
+ *   original, so one of them is voided and issued again.
  * - `ready`: never issued; it is issued next.
  * - `issued`: issued, perhaps back in draft since, and it holds the credit
  *   note where it is until it is voided.
  */
 export type CreditNoteReplacement = {
-  type: "waiting" | "ready" | "issued";
+  type: "waiting" | "waiting_for_vat" | "ready" | "issued";
   invoiceId: string;
   invoiceNumber: string | null;
 };

@@ -1,12 +1,12 @@
 import { panic } from "better-result";
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, gt, ne } from "drizzle-orm";
 
 import type {
   CreditNoteReplacement,
   InvoiceReplacementIssue,
 } from "@stll/api-contract";
 
-import { INVOICE_STATUS, invoices } from "@/api/db/schema";
+import { INVOICE_STATUS, invoiceLines, invoices } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { ISSUED_CREDIT_STATUSES } from "@/api/lib/billing/invoice-credit-release";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -29,18 +29,60 @@ type CorrectionReplacement = Pick<
   "id" | "documentType" | "finalizedAt" | "correctsInvoiceId"
 >;
 
-/** A total stored before invoices had lines states no net amount and no VAT. */
-const netOf = ({
-  netAmount,
-  totalAmount,
-}: Pick<typeof invoices.$inferSelect, "netAmount" | "totalAmount">) =>
-  Math.abs(netAmount ?? totalAmount);
+type StoredTotals = Pick<
+  typeof invoices.$inferSelect,
+  "netAmount" | "totalAmount"
+>;
+
+type CreditSum = {
+  net: number;
+  total: number;
+  /** Lines stating VAT, which is rounded on each of them. */
+  vatLines: number;
+};
+
+/**
+ * How far credit notes may miss their original's amount, for each of their
+ * lines with VAT: rounding moves the VAT of an original line and of each line
+ * crediting it by at most half a smallest unit, and every credited line has a
+ * credit line.
+ */
+const VAT_ROUNDING_PER_LINE = 1;
+
+/**
+ * - `rest`: something is left that another credit note can credit.
+ * - `vat`: the notes state other VAT than the original, so no further note
+ *   makes up the difference: the net or the total is used up, or less of the
+ *   total is left than of the net.
+ */
+type Coverage = "covered" | "rest" | "vat";
+
+/**
+ * Whether credit notes take back an original in full, its VAT included. An
+ * original stored before invoices had lines states its total alone.
+ */
+const coverageOf = (original: StoredTotals, credit: CreditSum): Coverage => {
+  const rounding = credit.vatLines * VAT_ROUNDING_PER_LINE;
+  const totalLeft = Math.abs(original.totalAmount) - credit.total;
+  if (original.netAmount === null) {
+    return totalLeft <= rounding ? "covered" : "rest";
+  }
+  const netLeft = Math.abs(original.netAmount) - credit.net;
+  if (netLeft <= 0) {
+    return totalLeft <= rounding ? "covered" : "vat";
+  }
+  // VAT rounded up uses up the total before the net.
+  if (totalLeft <= 0) {
+    return netLeft <= rounding ? "covered" : "vat";
+  }
+  return totalLeft + rounding < netLeft ? "vat" : "rest";
+};
 
 /**
  * Whether a replacement may be issued. Null for an invoice the order does not
  * concern: one that replaces nothing, and one issued before, which a return to
- * draft does not withdraw. The net totals decide, so a credit note whose lines
- * were written by hand counts, and VAT rounded over several notes never blocks.
+ * draft does not withdraw. The notes' totals decide, so one whose lines were
+ * written by hand counts.
  */
 export const readReplacementIssue = async (
   tx: Transaction,
@@ -79,6 +121,13 @@ export const readReplacementIssue = async (
         status: invoices.status,
         netAmount: invoices.netAmount,
         totalAmount: invoices.totalAmount,
+        vatLines: tx.$count(
+          invoiceLines,
+          and(
+            eq(invoiceLines.invoiceId, invoices.id),
+            gt(invoiceLines.vatRateBps, 0),
+          ),
+        ),
       })
       .from(invoices)
       .where(
@@ -95,24 +144,52 @@ export const readReplacementIssue = async (
       "An invoice has more credit notes than a matter holds invoices",
     );
   }
-  let issued = 0;
-  let drafted = 0;
-  for (const note of read.rows) {
-    const credited = netOf(note);
-    if (ISSUED_CREDIT_STATUSES.some((status) => status === note.status)) {
-      issued += credited;
-    } else {
-      drafted += credited;
+  const sumOf = (notes: typeof read.rows): CreditSum => {
+    const sum = { net: 0, total: 0, vatLines: 0 };
+    for (const note of notes) {
+      sum.net += Math.abs(note.netAmount ?? note.totalAmount);
+      sum.total += Math.abs(note.totalAmount);
+      sum.vatLines += note.vatLines;
     }
-  }
-  const due = netOf(original);
-  if (issued >= due) {
+    return sum;
+  };
+  const issued = coverageOf(
+    original,
+    sumOf(
+      read.rows.filter((note) =>
+        ISSUED_CREDIT_STATUSES.some((status) => status === note.status),
+      ),
+    ),
+  );
+  if (issued === "covered") {
     return { type: "ready" };
   }
+  // What the drafts would add once they are issued as well.
+  const drafted = coverageOf(original, sumOf(read.rows));
   const draft = read.rows.find((note) => note.status === INVOICE_STATUS.DRAFT);
-  return draft !== undefined && issued + drafted >= due
-    ? { type: "issue_credit_note", creditNoteId: draft.id }
-    : { type: "credit_the_rest", invoiceId: correctsInvoiceId };
+  if (draft !== undefined && drafted === "covered") {
+    return { type: "issue_credit_note", creditNoteId: draft.id };
+  }
+  return {
+    type: drafted === "vat" ? "correct_the_vat" : "credit_the_rest",
+    invoiceId: correctsInvoiceId,
+  };
+};
+
+const issueFirstHint = (
+  issue: Exclude<InvoiceReplacementIssue, { type: "ready" }>,
+) => {
+  switch (issue.type) {
+    case "issue_credit_note":
+      return `Finalize credit note ${issue.creditNoteId} with invoices.transition first. Finalize this invoice once its original is credited in full.`;
+    case "credit_the_rest":
+      return `Create a credit note for the rest with invoices.create (originalInvoiceId ${issue.invoiceId}), finalize it, then finalize this invoice.`;
+    case "correct_the_vat":
+      return `The credit notes of invoice ${issue.invoiceId} do not state its VAT. Void the one with the wrong VAT with invoices.transition (delete it if it is a draft), after voiding any refund recorded on it, issue one with the original's VAT, then finalize this invoice.`;
+    default:
+      issue satisfies never;
+      return panic("Unknown replacement issue");
+  }
 };
 
 /**
@@ -140,10 +217,7 @@ export const replacementIssueRefusal = async (
     status: 409,
     code: "correction_credit_note_first",
     message: "The invoice this one corrects is not credited in full yet",
-    hint:
-      issue.type === "issue_credit_note"
-        ? `Finalize credit note ${issue.creditNoteId} with invoices.transition first. Finalize this invoice once its original is credited in full.`
-        : `Create a credit note for the rest with invoices.create (originalInvoiceId ${issue.invoiceId}), finalize it, then finalize this invoice.`,
+    hint: issueFirstHint(issue),
   });
 };
 
@@ -203,7 +277,19 @@ export const readCreditNoteReplacement = async (
     return { type: "issued", ...named };
   }
   const issue = await readReplacementIssue(tx, replacement);
-  return { type: issue?.type === "ready" ? "ready" : "waiting", ...named };
+  switch (issue?.type) {
+    case "ready":
+      return { type: "ready", ...named };
+    case "correct_the_vat":
+      return { type: "waiting_for_vat", ...named };
+    case "issue_credit_note":
+    case "credit_the_rest":
+    case undefined:
+      return { type: "waiting", ...named };
+    default:
+      issue satisfies never;
+      return panic("Unknown replacement issue");
+  }
 };
 
 /** Refuses to take back a credit note that an issued replacement relies on. */
@@ -225,13 +311,15 @@ export const creditNoteReplacedRefusal = async (
     return null;
   }
   const name = replacement.invoiceNumber ?? replacement.id;
+  const reopened = replacement.status === INVOICE_STATUS.DRAFT;
   return new HandlerError({
     status: 409,
-    code: "credit_note_replacement_issued",
+    code: reopened
+      ? "credit_note_replacement_reopened"
+      : "credit_note_replacement_issued",
     message: `Invoice ${name} replaces the credited one and was issued, so this credit note cannot be ${action === "void" ? "voided" : "reverted to draft"}`,
-    hint:
-      replacement.status === INVOICE_STATUS.DRAFT
-        ? `Finalize invoice ${replacement.id} again and void it with invoices.transition first.`
-        : `Void invoice ${replacement.id} with invoices.transition first.`,
+    hint: reopened
+      ? `Finalize invoice ${replacement.id} again and void it with invoices.transition first.`
+      : `Void invoice ${replacement.id} with invoices.transition first.`,
   });
 };
