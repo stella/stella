@@ -118,6 +118,7 @@ test.each(NEW_WORK)(
       id: entityId,
       kind: "task",
       name: "File the response",
+      status: taskStatus,
       workspaceId: ids.wsA1,
     });
 
@@ -156,5 +157,9 @@ test.each(NEW_WORK)(
       ),
     ).toEqual(new Map(Object.entries(events)));
     expect(stored).toHaveLength(Object.keys(events).length);
+    // Whoever owns the work, its creator did all of this.
+    expect([...new Set(stored.map(({ actorUserId }) => actorUserId))]).toEqual([
+      ids.userA1,
+    ]);
   },
 );

@@ -12,14 +12,22 @@ import { eq } from "drizzle-orm";
 import { sha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
 
-import { entities } from "@/api/db/schema";
+import {
+  entities,
+  fields,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { envBase } from "@/api/env-base";
 import { makeM4aAudioBytes } from "@/api/handlers/dictation/audio-fixtures.test-helper";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
+import { createFileKey } from "@/api/lib/files/utils";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import {
   authorizedMemberRole,
@@ -128,7 +136,7 @@ const uploadRecording = async ({
 
 type Caller = { emailVerified?: boolean; readOnly?: boolean };
 
-/** The endpoint for member A1's linked desktop, which is on matter A1 only. */
+/** The endpoint for member A1's linked desktop, let into matter A1 only. */
 const desktopOf = async ({
   emailVerified = true,
   readOnly = false,
@@ -194,10 +202,12 @@ const desktopOf = async ({
 const recordings = async () =>
   await database
     .select({
+      content: fields.content,
       createdBy: entities.createdBy,
       workspaceId: entities.workspaceId,
     })
     .from(entities)
+    .innerJoin(fields, eq(fields.entityVersionId, entities.currentVersionId))
     .where(eq(entities.name, FILE_NAME));
 
 test("the desktop files the recording it uploaded as a document of the matter, once", async () => {
@@ -214,15 +224,35 @@ test("the desktop files the recording it uploaded as a document of the matter, o
     status: 200,
   });
 
-  expect(await recordings()).toEqual([
-    { createdBy: ids.userA1, workspaceId: ids.wsA1 },
-  ]);
+  const [recording, ...others] = await recordings();
+  expect(others).toEqual([]);
+  expect(recording).toMatchObject({
+    content: { fileName: FILE_NAME, mimeType: MIME_TYPE, type: "file" },
+    createdBy: ids.userA1,
+    workspaceId: ids.wsA1,
+  });
+  // The document's file is the recording, not a key nothing is stored under.
+  if (recording?.content.type !== "file") {
+    panic("The recording has no file");
+  }
+  const key = createFileKey({
+    fileId: recording.content.id,
+    mimeType: MIME_TYPE,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+  });
+  expect(store.objects.get(`${envBase.S3_BUCKET}/${key}`)?.bytes).toEqual(
+    makeM4aAudioBytes(),
+  );
 });
 
 type Refusal = {
   asked: string;
   caller?: Caller;
   matterId?: () => SafeId<"workspace">;
+  /** What happened between the upload and the request. */
+  meanwhile?: () => Promise<unknown>;
+  message: string;
   status: number;
   uploaded?: () => Uploaded;
 };
@@ -231,35 +261,56 @@ const REFUSALS: Refusal[] = [
   {
     asked: "a member who may only read the matter",
     caller: { readOnly: true },
+    message: "Forbidden",
     status: 403,
   },
   {
     asked: "an account whose email is unverified, so without dictation",
     caller: { emailVerified: false },
+    message: "Recording transcription is unavailable",
     status: 403,
   },
   {
     asked: "an upload that would replace a document",
+    message: "Upload not found",
     status: 404,
     uploaded: () => ({ purpose: "entity_version" }),
   },
   {
-    asked: "a colleague's upload",
+    asked: "a colleague's upload to the same matter",
+    message: "Upload not found",
     status: 404,
     uploaded: () => ({ userId: ids.userA2 }),
   },
   {
-    asked: "a matter the member is not on",
+    asked: "a matter the member's session does not reach",
     matterId: () => ids.wsB1,
+    message: "Matter not found or not accessible",
     status: 404,
+  },
+  {
+    asked: "a matter that was archived after the upload",
+    meanwhile: async () =>
+      await database
+        .update(workspaces)
+        .set({ status: "archived" })
+        .where(eq(workspaces.id, ids.wsA1)),
+    message: "The document's matter is archived or unavailable",
+    status: 409,
   },
 ];
 
 describe("nothing is filed for", () => {
   test.each(REFUSALS)(
     "$asked",
-    async ({ caller, matterId, status, uploaded }) => {
+    async ({ caller, matterId, meanwhile, message, status, uploaded }) => {
+      await database.insert(workspaceMembers).values({
+        id: createSafeId<"workspaceMember">(),
+        userId: ids.userA2,
+        workspaceId: ids.wsA1,
+      });
       const uploadId = await uploadRecording(uploaded?.());
+      await meanwhile?.();
       const finalize = await desktopOf(caller);
       const sent = store.requests.length;
 
@@ -268,7 +319,7 @@ describe("nothing is filed for", () => {
           await finalize({ matterId: matterId?.() ?? ids.wsA1, uploadId }),
       });
 
-      expect(result.status).toBe(status);
+      expect(result).toMatchObject({ answer: { message }, status });
       expect(changes).toEqual({});
       expect(store.requests).toHaveLength(sent);
     },
