@@ -352,6 +352,7 @@
         "title": "Platby",
         "unconfirmed": "Platba už může být zaevidovaná. Než ji zadáte znovu, zkontrolujte platby u této faktury.",
         "void": "Stornovat platbu",
+        "voidPreview": "Po stornování této platby · {balance}.",
         "voidTitle": "Stornovat platbu {amount}?",
         "voided": "Stornováno"
       },

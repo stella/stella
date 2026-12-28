@@ -352,6 +352,7 @@
         "title": "Maksājumi",
         "unconfirmed": "Šis maksājums, iespējams, jau ir reģistrēts. Pirms mēģināt vēlreiz, pārbaudiet šī rēķina maksājumus.",
         "void": "Anulēt maksājumu",
+        "voidPreview": "Pēc šī maksājuma anulēšanas · {balance}.",
         "voidTitle": "Vai anulēt maksājumu {amount} apmērā?",
         "voided": "Anulēts"
       },

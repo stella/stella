@@ -16,6 +16,7 @@ import {
   invoicePaymentAmounts,
   invoicePaymentBreakdown,
   invoicePaymentRemainder,
+  invoicePaymentReversal,
   invoicePaymentState,
   invoiceReceivableTotals,
   invoiceSettlement,
@@ -564,4 +565,72 @@ test("incomplete or inexact shares never produce a balance", () => {
       shares: [{ id: "a", amount: available }],
     }),
   ).toEqual({ kind: "remaining", amount: cents(0) });
+});
+
+test("removing one receipt agrees with settlement from the remaining receipts and issued credits", () => {
+  assertProperty(
+    "removing one receipt agrees with settlement from the remaining receipts and issued credits",
+    fc.property(
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      fc.integer({ min: 0, max: Number.MAX_SAFE_INTEGER }),
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      (total, received, credited, selected) => {
+        const paidAmount = received;
+        const amount = Math.min(selected, paidAmount);
+        const invoice = {
+          status: "sent",
+          totalAmount: total,
+          creditedAmount: Math.min(total, credited),
+        } as const;
+        const before = invoicePaymentAmounts({ ...invoice, paidAmount });
+        const expected = invoicePaymentAmounts({
+          ...invoice,
+          paidAmount: paidAmount - amount,
+        });
+        expect(invoicePaymentReversal({ ...before, amount })).toEqual({
+          paidAmount: expected.paidAmount,
+          outstandingAmount: expected.outstandingAmount,
+          excessAmount:
+            expected.settlement.kind === "overpaid"
+              ? expected.settlement.refundAmount
+              : cents(0),
+        });
+      },
+    ),
+  );
+});
+
+test("void previews require a coherent receipt and balance in safe minor units", () => {
+  const paid = {
+    paidAmount: 100,
+    amount: 50,
+    outstandingAmount: 0,
+    settlement: { kind: "paid" },
+  } as const;
+  for (const amount of [
+    0,
+    -1,
+    0.5,
+    101,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+  ]) {
+    expect(invoicePaymentReversal({ ...paid, amount })).toBeNull();
+  }
+  for (const snapshot of [
+    { ...paid, settlement: { kind: "open" } },
+    { ...paid, settlement: { kind: "credited" } },
+    { ...paid, settlement: { kind: "overpaid", refundAmount: cents(101) } },
+    { ...paid, settlement: { kind: "overpaid", refundAmount: cents(0) } },
+    { ...paid, outstandingAmount: 1 },
+    { ...paid, outstandingAmount: -1, settlement: { kind: "open" } },
+    {
+      ...paid,
+      outstandingAmount: Number.MAX_SAFE_INTEGER,
+      settlement: { kind: "open" },
+    },
+  ] as const) {
+    expect(invoicePaymentReversal(snapshot)).toBeNull();
+  }
 });

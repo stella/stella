@@ -352,6 +352,7 @@
         "title": "Pagos",
         "unconfirmed": "Es posible que el pago ya se haya registrado. Revisa los pagos de esta factura antes de volver a intentarlo.",
         "void": "Anular pago",
+        "voidPreview": "Tras anular este pago · {balance}.",
         "voidTitle": "¿Anular el pago de {amount}?",
         "voided": "Anulado"
       },

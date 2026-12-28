@@ -315,6 +315,45 @@ export const invoicePaymentRemainder = ({
     ? cents(available - amount)
     : null;
 
+/**
+ * Removing a receipt reduces any excess first. Only the rest becomes due.
+ * Work from the displayed balance so issued credits stay in effect. This
+ * projects no refund, status transition or permission to void.
+ */
+export const invoicePaymentReversal = ({
+  paidAmount,
+  outstandingAmount,
+  settlement,
+  amount,
+}: {
+  paidAmount: number;
+  outstandingAmount: number;
+  settlement: InvoiceSettlement;
+  amount: number;
+}) => {
+  const after = invoicePaymentRemainder({ available: paidAmount, amount });
+  const excess = settlement.kind === "overpaid" ? settlement.refundAmount : 0;
+  if (
+    after === null ||
+    !Number.isSafeInteger(outstandingAmount) ||
+    !Number.isSafeInteger(excess) ||
+    !Number.isSafeInteger(paidAmount + outstandingAmount) ||
+    outstandingAmount < 0 ||
+    excess < 0 ||
+    excess > paidAmount ||
+    settlement.kind === "credited" ||
+    (settlement.kind === "open") !== outstandingAmount > 0 ||
+    (settlement.kind === "overpaid") !== excess > 0
+  ) {
+    return null;
+  }
+  return {
+    paidAmount: after,
+    outstandingAmount: cents(outstandingAmount + Math.max(0, amount - excess)),
+    excessAmount: cents(Math.max(0, excess - amount)),
+  };
+};
+
 type AllocationShare = { id: string; amount: number };
 
 const allocationTotal = (shares: readonly AllocationShare[]) => {

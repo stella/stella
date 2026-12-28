@@ -352,6 +352,7 @@
         "title": "Mokėjimai",
         "unconfirmed": "Šis mokėjimas jau gali būti užregistruotas. Prieš bandydami dar kartą patikrinkite šios sąskaitos mokėjimus.",
         "void": "Anuliuoti mokėjimą",
+        "voidPreview": "Anuliavus šį mokėjimą · {balance}.",
         "voidTitle": "Anuliuoti {amount} mokėjimą?",
         "voided": "Anuliuotas"
       },

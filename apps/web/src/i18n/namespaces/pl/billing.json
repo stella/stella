@@ -352,6 +352,7 @@
         "title": "Płatności",
         "unconfirmed": "Płatność mogła już zostać zarejestrowana. Przed ponowną próbą sprawdź płatności za tę fakturę.",
         "void": "Anuluj płatność",
+        "voidPreview": "Po anulowaniu tej płatności · {balance}.",
         "voidTitle": "Anulować płatność w kwocie {amount}?",
         "voided": "Anulowana"
       },
