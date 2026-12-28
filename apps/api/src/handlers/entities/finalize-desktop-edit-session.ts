@@ -77,7 +77,10 @@ import {
   planCellCompanions,
 } from "@/api/lib/entity-versions/cell-companions";
 import { findDesktopEditableFileForProperty } from "@/api/lib/entity-versions/desktop-edit-session-utils";
-import { removeOwedDraftFile } from "@/api/lib/entity-versions/edit-draft-files";
+import {
+  keepWhileLinked,
+  removeOwedDraftFile,
+} from "@/api/lib/entity-versions/edit-draft-files";
 import type { OwedDraftFile } from "@/api/lib/entity-versions/edit-draft-files";
 import { CARRIED_FIELD_COLUMNS } from "@/api/lib/entity-versions/field-clone-policy";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
@@ -745,7 +748,10 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
               : DIVERGED_BY[sharedEdit].closeReason,
         });
         if (conflict === "discard") {
-          checkpointToDelete = { objectKey: checkpointKey, intentIds };
+          checkpointToDelete = await keepWhileLinked(tx, {
+            sessionId: editSession.id,
+            file: { objectKey: checkpointKey, intentIds },
+          });
           return noChangesReply();
         }
 
@@ -773,7 +779,10 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           reason: "checkpoint_matches_base",
         });
 
-        checkpointToDelete = { objectKey: checkpointKey, intentIds };
+        checkpointToDelete = await keepWhileLinked(tx, {
+          sessionId: editSession.id,
+          file: { objectKey: checkpointKey, intentIds },
+        });
 
         return noChangesReply();
       }
@@ -885,6 +894,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         if (Result.isError(fileWrite)) {
           return {
             error: {
+              code: fileWrite.error.code,
               message: fileWrite.error.message,
               statusCode: organizationFileUsageResponseStatus(
                 fileWrite.error.reason,
@@ -1114,10 +1124,13 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         tx,
         intentIds: [intentId],
       });
-      checkpointToDelete = {
-        objectKey: checkpointKey,
-        intentIds: await leaveCheckpointCleanup(tx, editSession, new Date()),
-      };
+      checkpointToDelete = await keepWhileLinked(tx, {
+        sessionId: editSession.id,
+        file: {
+          objectKey: checkpointKey,
+          intentIds: await leaveCheckpointCleanup(tx, editSession, new Date()),
+        },
+      });
 
       return finalizedReply({
         entityId: editSession.entityId,

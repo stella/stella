@@ -643,13 +643,15 @@ const Page = ({ createWords, ref }: PageProps) => {
     entityId: ENTITY_ID,
     fieldId: FIELD_ID,
     finalizedBufferRef,
-    onClose: () => undefined,
-    onSaved: undefined,
+    host: {
+      onClose: () => undefined,
+      sharepoint: { pushPublishedVersion: () => undefined },
+    },
     optimisticPreviewRef: { current: null },
     preservedLoadedBufferRef: { current: null },
     previewFile: null,
     propertyId: uuid(3),
-    sharepoint: { pushPublishedVersion: () => undefined },
+    setAutosaveStatus: () => undefined,
     workspaceId: "matter",
   });
   const { state } = editSession;

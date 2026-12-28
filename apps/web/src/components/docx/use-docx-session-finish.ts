@@ -52,19 +52,22 @@ type UseDocxEditSessionOptions = {
   entityId: string;
   fieldId: string;
   finalizedBufferRef: RefObject<ArrayBuffer | null>;
-  onClose: () => void;
-  /** The edit ended in this version; told instead of `onClose`. */
-  onSaved: ((fieldId: string) => void) | undefined;
+  host: {
+    onClose: () => void;
+    /** The edit ended in this version; told instead of `onClose`. */
+    onSaved?: ((fieldId: string) => void) | undefined;
+    /**
+     * Writes each saved version to the document's SharePoint file, as a
+     * co-editing room's published version is. Required, so an editor cannot
+     * leave a saved version behind.
+     */
+    sharepoint: Pick<SharepointPublishSync, "pushPublishedVersion">;
+  };
   optimisticPreviewRef: RefObject<OptimisticPreviewFile | null>;
   preservedLoadedBufferRef: RefObject<PreservedLoadedBuffer | null>;
   previewFile: DocxPreviewFile | null;
   propertyId: string;
-  /**
-   * Writes each saved version to the document's SharePoint file, as a
-   * co-editing room's published version is. Required, so an editor cannot
-   * leave a saved version behind.
-   */
-  sharepoint: Pick<SharepointPublishSync, "pushPublishedVersion">;
+  setAutosaveStatus: (status: AutosaveStatus) => void;
   workspaceId: string;
 };
 
@@ -77,13 +80,12 @@ export const useDocxEditSession = ({
   entityId,
   fieldId,
   finalizedBufferRef,
-  onClose,
-  onSaved,
+  host: { onClose, onSaved, sharepoint },
   optimisticPreviewRef,
   preservedLoadedBufferRef,
   previewFile,
   propertyId,
-  sharepoint,
+  setAutosaveStatus,
   workspaceId,
 }: UseDocxEditSessionOptions) =>
   useEditSession({
@@ -124,6 +126,7 @@ export const useDocxEditSession = ({
         onClose();
       }
     },
+    onStorageFull: () => setAutosaveStatus("storageFull"),
   });
 
 export type UseDocxSessionFinishOptions = {

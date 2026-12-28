@@ -1,8 +1,11 @@
 import { Result, TaggedError, UnhandledException } from "better-result";
-import { inArray, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import { bufferObjectCleanupIntents } from "@/api/db/schema";
+import {
+  bufferObjectCleanupIntents,
+  desktopEditSessions,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -68,6 +71,35 @@ const removeObject = async ({
 export type OwedDraftFile = {
   objectKey: string;
   intentIds: readonly SafeId<"pendingUpload">[];
+};
+
+type KeepWhileLinkedOptions = {
+  sessionId: SafeId<"desktopEditSession">;
+  file: OwedDraftFile;
+};
+
+/**
+ * In the transaction that ends an edit: answers its file if it can go at once.
+ * With a good link its recorded removal is moved to when the link runs out.
+ */
+export const keepWhileLinked = async (
+  tx: Transaction,
+  { sessionId, file }: KeepWhileLinkedOptions,
+): Promise<OwedDraftFile | null> => {
+  // audit: skip - the audited end of the edit owns the removal of its file.
+  const waiting = await tx
+    .update(bufferObjectCleanupIntents)
+    .set({ nextAttemptAt: desktopEditSessions.checkpointLinkExpiresAt })
+    .from(desktopEditSessions)
+    .where(
+      and(
+        inArray(bufferObjectCleanupIntents.id, [...file.intentIds]),
+        eq(desktopEditSessions.id, sessionId),
+        gt(desktopEditSessions.checkpointLinkExpiresAt, sql`clock_timestamp()`),
+      ),
+    )
+    .returning({ id: bufferObjectCleanupIntents.id });
+  return waiting.length === 0 ? file : null;
 };
 
 type RemoveOwedDraftFileOptions = OwedDraftFile & {

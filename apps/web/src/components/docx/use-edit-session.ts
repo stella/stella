@@ -16,6 +16,7 @@ import type { PageMember } from "@stll/api-contract/page-member";
 import {
   checkpointNeverStored,
   mayHaveReachedServer,
+  STORAGE_FULL_CODE,
 } from "@stll/api-contract/request-delivery";
 import { fetchWithTimeout } from "@stll/fetch";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
@@ -100,6 +101,8 @@ type UseEditSessionOptions = {
   initialBuffer?: ArrayBuffer | undefined;
   /** Called after finalize succeeds (new version created). */
   onFinalized?: (result: FinalizeEditSessionResult) => void;
+  /** The text is stored, and the plan has no room for a version of it. */
+  onStorageFull: () => void;
 };
 
 /** Text that only the open editor has. */
@@ -279,6 +282,7 @@ export const useEditSession = ({
   propertyId,
   initialBuffer,
   onFinalized,
+  onStorageFull,
 }: UseEditSessionOptions) => {
   const queryClient = useQueryClient();
   const format = useFormatter();
@@ -975,7 +979,15 @@ export const useEditSession = ({
         showKeptCopies();
         setState(released);
       } else {
-        notifyUserError(error, getTranslator()("folio.editSaveFailedTitle"));
+        const t = getTranslator();
+        if (error.code === STORAGE_FULL_CODE) {
+          onStorageFull();
+          notifyUserError(error, t("folio.notSavedStorageFull"), {
+            description: t("folio.storageFullVersionDescription"),
+          });
+        } else {
+          notifyUserError(error, t("folio.editSaveFailedTitle"));
+        }
         restore();
       }
       return false;

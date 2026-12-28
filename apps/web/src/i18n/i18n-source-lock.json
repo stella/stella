@@ -4477,6 +4477,7 @@
   "folio.showDetails": "Show details",
   "folio.somethingWentWrong": "Something went wrong. Try again, or reload the page if it keeps happening.",
   "folio.storageFullDescription": "Your organization has no storage left in stella, so your latest changes are only in this window. Keep it open. Once there is room, your next change saves everything.",
+  "folio.storageFullVersionDescription": "Your changes are saved in stella as a draft, but your organization has no storage left for a new version. Once there is room, finish editing again.",
   "folio.synced": "Synced",
   "folio.syncing": "Syncing",
   "folio.tableBordersAll": "All borders",

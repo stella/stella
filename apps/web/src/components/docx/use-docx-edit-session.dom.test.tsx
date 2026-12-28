@@ -159,13 +159,12 @@ const Editor = ({
     entityId: ENTITY_ID,
     fieldId: "019a0000-0000-7000-8000-000000000006",
     finalizedBufferRef: { current: null },
-    onClose,
-    onSaved,
+    host: { onClose, onSaved, sharepoint },
     optimisticPreviewRef: { current: null },
     preservedLoadedBufferRef: { current: null },
     previewFile: null,
     propertyId: "019a0000-0000-7000-8000-000000000007",
-    sharepoint,
+    setAutosaveStatus,
     workspaceId: WORKSPACE_ID,
   });
   useEndedSession(editSession, leave);
@@ -284,7 +283,7 @@ const mount = (
   const copies: Request[] = [];
   const copyAnswers: (Response | Error | Promise<Response>)[] = [];
   const autosaveStatuses: AutosaveStatus[] = [];
-  const finalizeFailures: Error[] = [];
+  const finalizeFailures: (Response | Error)[] = [];
   const releases: string[] = [];
   const finalizedRequests: {
     request: Request;
@@ -351,9 +350,12 @@ const mount = (
         if (holdFinalize) {
           await answerFinalize.promise;
         }
-        const lost = finalizeFailures.shift();
-        if (lost) {
-          throw lost;
+        const failure = finalizeFailures.shift();
+        if (failure instanceof Error) {
+          throw failure;
+        }
+        if (failure) {
+          return failure;
         }
         if (finalized.outcome === "diverged") {
           return finalizedRequests.length === 1
@@ -2077,6 +2079,51 @@ test("a leave whose finish fails answers everyone who asked, and can be asked ag
   });
   expect(server.finalizedRequests).toHaveLength(3);
   expect(server.onClose).toHaveBeenCalledTimes(1);
+});
+
+test("a leave with no room for the version stays and says why, each time it is asked", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  type(EARLIER);
+  // The second leave has nothing new to save.
+  for (const attempt of [1, 2]) {
+    const addToast = jest.spyOn(stellaToast, "add");
+    try {
+      server.finalizeFailures.push(
+        Response.json(
+          { message: "Full.", code: "FILE_USAGE_CAPACITY_EXCEEDED" },
+          { status: 413 },
+        ),
+      );
+      // db-await-in-loop: the second leave follows the refusal of the first
+      const refused = await startLeave(session);
+      await act(async () => {
+        expect(await refused.finished).toBe(false);
+      });
+      expect(server.finalizedRequests).toHaveLength(attempt);
+      expect(server.onClose).not.toHaveBeenCalled();
+      expect(session().state.status).toBe("editing");
+      expect(server.autosaveStatuses.at(-1)).toBe("storageFull");
+      // The text is stored: only the version is missing.
+      expect(await sentTexts()).toEqual([EARLIER]);
+      expect(addToast.mock.calls.map(([toast]) => toast)).toEqual([
+        expect.objectContaining({
+          title: messages.folio.notSavedStorageFull,
+          description: messages.folio.storageFullVersionDescription,
+          type: "error",
+        }),
+      ]);
+    } finally {
+      addToast.mockRestore();
+    }
+  }
+
+  type(LATE);
+  const finished = await startLeave(session);
+  await act(async () => {
+    expect(await finished.finished).toBe(true);
+  });
+  expect(server.onClose).toHaveBeenCalledTimes(1);
+  expect(await sentTexts()).toEqual([EARLIER, `${EARLIER}${LATE}`]);
 });
 
 test("each save of a leave names the acceptances whose text it holds", async () => {

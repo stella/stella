@@ -13,6 +13,8 @@ import { rlsDb, rootDb } from "@/api/db/root";
 import {
   bufferObjectCleanupIntents,
   desktopEditSessions,
+  entities,
+  entityVersions,
   legalHolds,
   usageEntitlements,
   usagePolicies,
@@ -470,6 +472,87 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
     expect(await owedRemovals()).toEqual([]);
   });
 
+  /** Gives the document a version the open edit did not begin with. */
+  const addNewerVersion = async () => {
+    const { document, f } = fixture;
+    const newer = createSafeId<"entityVersion">();
+    await rootDb.insert(entityVersions).values({
+      id: newer,
+      entityId: document.entityId,
+      workspaceId: f.workspaceId,
+      versionNumber: 2,
+    });
+    await rootDb
+      .update(entities)
+      .set({ currentVersionId: newer })
+      .where(eq(entities.id, document.entityId));
+  };
+
+  test.each([
+    { ending: "finishing", text: "first", outcome: "finalized" },
+    { ending: "finishing unchanged", text: "base", outcome: "no_changes" },
+    { ending: "discarding", text: "first", outcome: "no_changes" },
+  ] as const)(
+    "$ending an edit leaves its file while a link to it is good",
+    async ({ ending, text, outcome }) => {
+      const opened = await openBrowser();
+      await fixture.save(opened, text === "base" ? base : first);
+      const waiting = await openBrowser();
+      const { checkpointFileId, checkpointLinkExpiresAt } = (
+        await fixture.read()
+      ).session;
+      const isStored = () =>
+        [...storedDrafts().keys()].some((key) =>
+          key.includes(checkpointFileId),
+        );
+      if (ending === "discarding") {
+        await addNewerVersion();
+      }
+
+      expect(
+        await fixture.finish(
+          waiting,
+          waiting.sessionToken,
+          ending === "discarding" ? "discard" : undefined,
+        ),
+      ).toMatchObject({ outcome });
+      await cleanUpWhatIsDue();
+      expect(await textAt(waiting.downloadUrl)).toBe(text);
+      const [owed, ...others] = await owedRemovals();
+      expect(others).toEqual([]);
+      expect(owed?.objectKey).toContain(checkpointFileId);
+      expect(owed?.nextAttemptAt).toEqual(
+        checkpointLinkExpiresAt ?? panic("No link was recorded"),
+      );
+
+      // The time of the link has passed.
+      await cleanUpEverythingOwed();
+      expect(isStored()).toBe(false);
+      expect(await owedRemovals()).toEqual([]);
+    },
+  );
+
+  test("finishing removes the file at once when its last link has run out", async () => {
+    const opened = await openBrowser();
+    await fixture.save(opened, first);
+    const waiting = await openBrowser();
+    await rootDb
+      .update(desktopEditSessions)
+      .set({ checkpointLinkExpiresAt: dbClock.ago(1000) })
+      .where(eq(desktopEditSessions.id, opened.sessionId));
+    const { checkpointFileId } = (await fixture.read()).session;
+
+    expect(await fixture.finish(waiting)).toMatchObject({
+      outcome: "finalized",
+    });
+    expect(
+      [...storedDrafts().keys()].filter((key) =>
+        key.includes(checkpointFileId),
+      ),
+    ).toEqual([]);
+    expect(await owedRemovals()).toEqual([]);
+  });
+
   describe.each(["matter", "entity"] as const)("a hold on the %s", (scope) => {
     const placeHold = async () => {
       const { document, f } = fixture;
@@ -635,7 +718,10 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
     const plan = await limitStorage(0);
 
     const refused = await fixture.finish(opened, rotatedSessionToken);
-    expect(refused).toMatchObject({ code: 413 });
+    expect(refused).toMatchObject({
+      code: 413,
+      response: { code: "FILE_USAGE_CAPACITY_EXCEEDED" },
+    });
     expect((await fixture.read()).session.status).toBe("open");
     await cleanUpEverythingOwed();
     expect(await savedText()).toBe("first");

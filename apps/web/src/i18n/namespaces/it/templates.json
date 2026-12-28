@@ -370,6 +370,7 @@
     "showDetails": "Mostra dettagli",
     "somethingWentWrong": "Qualcosa è andato storto. Riprova, oppure ricarica la pagina se il problema persiste.",
     "storageFullDescription": "La sua organizzazione non ha più spazio di archiviazione in stella, quindi le ultime modifiche sono solo in questa finestra. La tenga aperta. Quando ci sarà spazio, la prossima modifica salverà tutto.",
+    "storageFullVersionDescription": "Le sue modifiche sono salvate in stella come bozza, ma la sua organizzazione non ha più spazio di archiviazione per una nuova versione. Quando ci sarà spazio, termini di nuovo la modifica.",
     "synced": "Sincronizzato",
     "syncing": "Sincronizzazione",
     "tableBordersAll": "Tutti i bordi",

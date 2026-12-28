@@ -7,6 +7,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { APIError } from "@/lib/errors/api";
 
+import { SAVE_RETRY_MAX_MS } from "./checkpoint-retry.logic";
 import type { DocxDraft, DraftApply } from "./docx-draft-suggestions";
 import type { SnapshotEditor, UnwrittenText } from "./editor-snapshot";
 import { neverUnwritten, UNWATCHED } from "./editor-snapshot.test-fixtures";
@@ -528,6 +529,7 @@ test("a replacement session cannot inherit a pending reconnect or late failure",
 });
 
 test("full storage is named as the reason, and only a new change is saved again", async () => {
+  jest.useFakeTimers();
   let isFull = true;
   const setAutosaveStatus = mock(() => {});
   const saveCheckpoint = mock(async (): Promise<CheckpointOutcome> =>
@@ -563,6 +565,8 @@ test("full storage is named as the reason, and only a new change is saved again"
   expect(setAutosaveStatus).toHaveBeenLastCalledWith("storageFull");
   await act(async () => {
     window.dispatchEvent(new Event("online"));
+    // Longer than any wait between two tries of a save that failed.
+    jest.advanceTimersByTime(10 * SAVE_RETRY_MAX_MS);
   });
   expect(saveCheckpoint).toHaveBeenCalledTimes(1);
 

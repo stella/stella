@@ -370,6 +370,7 @@
     "showDetails": "Pokaż szczegóły",
     "somethingWentWrong": "Coś poszło nie tak. Spróbuj ponownie lub odśwież stronę, jeśli problem się powtarza.",
     "storageFullDescription": "Twoja organizacja nie ma już wolnego miejsca w stella, więc ostatnie zmiany są tylko w tym oknie. Pozostaw je otwarte. Gdy miejsce się zwolni, następna zmiana zapisze wszystko.",
+    "storageFullVersionDescription": "Twoje zmiany są zapisane w stella jako wersja robocza, ale Twoja organizacja nie ma już miejsca na nową wersję dokumentu. Gdy miejsce się zwolni, zakończ edycję ponownie.",
     "synced": "Zsynchronizowano",
     "syncing": "Synchronizowanie",
     "tableBordersAll": "Wszystkie krawędzie",

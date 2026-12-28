@@ -370,6 +370,7 @@
     "showDetails": "Mostrar detalles",
     "somethingWentWrong": "Algo salió mal. Inténtalo de nuevo o recarga la página si vuelve a ocurrir.",
     "storageFullDescription": "Su organización no tiene más espacio de almacenamiento en stella, así que sus últimos cambios solo están en esta ventana. Manténgala abierta. Cuando haya espacio, su próximo cambio lo guardará todo.",
+    "storageFullVersionDescription": "Sus cambios están guardados en stella como borrador, pero su organización no tiene más espacio de almacenamiento para una nueva versión. Cuando haya espacio, vuelva a finalizar la edición.",
     "synced": "Sincronizado",
     "syncing": "Sincronizando",
     "tableBordersAll": "Todos los bordes",
