@@ -175,7 +175,7 @@ const listApprovalQueue = createSafeRootHandler(
     moneyResponse: timeEntryPageMoneyResponse,
     contract: "patch",
     description:
-      "List submitted time entries awaiting the signed-in user's approval, including internal work and accessible client matters; drafts a timekeeper has not submitted never appear. Owners/admins also see entries without an assigned approver. Optionally filter work dates (from/to, YYYY-MM-DD), timekeeper (member), and matter. Each item carries the timekeeper's and matter's names, logged durationMinutes separately from adjusted billedMinutes, the rate, the last return comment, and the updatedAt to send back in expectedVersions. pendingCount counts the matching entries up to 1000. Follow nextCursor for the next bounded page.",
+      "List submitted time entries awaiting the signed-in user's approval, including internal work and accessible client matters; drafts a timekeeper has not submitted never appear. Owners/admins also see entries without an approver who can decide them. Optionally filter work dates (from/to, YYYY-MM-DD), timekeeper (member), and matter. Each item carries the timekeeper's and matter's names, logged durationMinutes separately from adjusted billedMinutes, the rate, the last return comment, and the updatedAt to send back in expectedVersions. pendingCount counts the matching entries up to 1000. Follow nextCursor for the next bounded page.",
     permissions: { timeEntry: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },

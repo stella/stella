@@ -26,7 +26,7 @@
       "GET /v1/skills",
       "GET /v1/style-sets",
       "GET /v1/templates",
-      "GET /v1/time-entries/approval-queue",
+      "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/workspaces/navigation"
     ],
@@ -52,7 +52,7 @@
       "GET /v1/skills": 1,
       "GET /v1/style-sets": 1,
       "GET /v1/templates": 1,
-      "GET /v1/time-entries/approval-queue": 1,
+      "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/workspaces/navigation": 1
     },
@@ -77,7 +77,7 @@
       "GET /v1/skills": 5,
       "GET /v1/style-sets": 5,
       "GET /v1/templates": 5,
-      "GET /v1/time-entries/approval-queue": 10,
+      "GET /v1/time-entries/approval-queue/count": 9,
       "GET /v1/time-timers": 7,
       "GET /v1/workspaces/navigation": 7
     },
@@ -101,7 +101,7 @@
       "GET /v1/skills": 4096,
       "GET /v1/style-sets": 1024,
       "GET /v1/templates": 4096,
-      "GET /v1/time-entries/approval-queue": 1024,
+      "GET /v1/time-entries/approval-queue/count": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/workspaces/navigation": 20480
     },

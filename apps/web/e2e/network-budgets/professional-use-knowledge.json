@@ -1,6 +1,6 @@
 {
   "route": "/knowledge",
-  "reason": "Load professional-use acceptance before protected route data is requested. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. Intelligence opens as one library: it reads each kind's collection (skills, templates, style sets, clauses, playbooks, and internal library works) in bounded pages so the All view and Books tab can group and count them consistently, and the catalogue that the integrations row counts connected tools from, shared with the Tools page. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The preview replaces the signals badge with one shared personal Inbox count.",
+  "reason": "Load professional-use acceptance before protected route data is requested. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, the count alone); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. Intelligence opens as one library: it reads each kind's collection (skills, templates, style sets, clauses, playbooks, and internal library works) in bounded pages so the All view and Books tab can group and count them consistently, and the catalogue that the integrations row counts connected tools from, shared with the Tools page. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The preview replaces the signals badge with one shared personal Inbox count.",
   "budget": {
     "depth": 6,
     "requests": [
@@ -25,7 +25,7 @@
       "GET /v1/skills",
       "GET /v1/style-sets",
       "GET /v1/templates",
-      "GET /v1/time-entries/approval-queue",
+      "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/workspaces/navigation"
     ],
@@ -51,7 +51,7 @@
       "GET /v1/skills": 1,
       "GET /v1/style-sets": 1,
       "GET /v1/templates": 1,
-      "GET /v1/time-entries/approval-queue": 1,
+      "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/workspaces/navigation": 1
     },
@@ -76,7 +76,7 @@
       "GET /v1/skills": 5,
       "GET /v1/style-sets": 5,
       "GET /v1/templates": 5,
-      "GET /v1/time-entries/approval-queue": 10,
+      "GET /v1/time-entries/approval-queue/count": 9,
       "GET /v1/time-timers": 7,
       "GET /v1/workspaces/navigation": 7
     },
@@ -100,7 +100,7 @@
       "GET /v1/skills": 4096,
       "GET /v1/style-sets": 1024,
       "GET /v1/templates": 4096,
-      "GET /v1/time-entries/approval-queue": 1024,
+      "GET /v1/time-entries/approval-queue/count": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/workspaces/navigation": 20480
     },

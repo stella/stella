@@ -106,6 +106,13 @@ it before closing the connection.
   without it the last step is left out, and the nightly test runs it. `GLOBAL_SEARCH_SCORE_OUTPUT` names a
   directory for the measured numbers, with the time of each call beside them.
 
+- Owner's approval queue (`approval-queue.test.ts`): the first page and the
+  count an owner reads, as the two routes send them, under row security. One
+  firm has 300 matters, ten approvers and 1,000 submitted entries, ten of them
+  naming an approver outside the matter. Both reads stay within their budgets
+  beside 10,000 and 20,000 approved entries, read the same pages at both, and
+  resolve the matters of each approver once, not once for each entry.
+
 The corpus fixture uses 60,000-row generations and a 120,000-row twin (a 2x
 scale factor); equal reads at both sizes establish the bound independently of
 the total corpus size. The 10-second per-statement execution guard is below

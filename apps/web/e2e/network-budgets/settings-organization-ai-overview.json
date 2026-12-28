@@ -29,7 +29,7 @@
       "GET /v1/organization-settings/deployment-features",
       "GET /v1/organization-settings/dictation-vocabulary",
       "GET /v1/organization-settings/web-search-config",
-      "GET /v1/time-entries/approval-queue",
+      "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/workspaces/navigation",
       "POST /v1/organization-settings/ai-config/defaults-preview"
@@ -59,7 +59,7 @@
       "GET /v1/organization-settings/deployment-features": 1,
       "GET /v1/organization-settings/dictation-vocabulary": 1,
       "GET /v1/organization-settings/web-search-config": 1,
-      "GET /v1/time-entries/approval-queue": 1,
+      "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/workspaces/navigation": 1,
       "POST /v1/organization-settings/ai-config/defaults-preview": 1
@@ -89,7 +89,7 @@
       "GET /v1/organization-settings/deployment-features": 5,
       "GET /v1/organization-settings/dictation-vocabulary": 6,
       "GET /v1/organization-settings/web-search-config": 6,
-      "GET /v1/time-entries/approval-queue": 10,
+      "GET /v1/time-entries/approval-queue/count": 9,
       "GET /v1/time-timers": 7,
       "GET /v1/workspaces/navigation": 7,
       "POST /v1/organization-settings/ai-config/defaults-preview": 3
@@ -116,7 +116,7 @@
       "GET /v1/organization-settings/deepl-config": 4,
       "GET /v1/organization-settings/dictation-vocabulary": 4,
       "GET /v1/organization-settings/web-search-config": 4,
-      "GET /v1/time-entries/approval-queue": 4,
+      "GET /v1/time-entries/approval-queue/count": 4,
       "GET /v1/time-timers": 4,
       "GET /v1/workspaces/navigation": 4
     },
@@ -144,7 +144,7 @@
       "GET /v1/organization-settings/deployment-features": 1024,
       "GET /v1/organization-settings/dictation-vocabulary": 1024,
       "GET /v1/organization-settings/web-search-config": 1024,
-      "GET /v1/time-entries/approval-queue": 1024,
+      "GET /v1/time-entries/approval-queue/count": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/workspaces/navigation": 20480,
       "POST /v1/organization-settings/ai-config/defaults-preview": 1024

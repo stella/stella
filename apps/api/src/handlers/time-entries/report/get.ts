@@ -88,8 +88,7 @@ type SummaryColumnsOptions = Parameters<typeof timeEntryAwaitsDecisionOf>[0];
 /** The figures of one period, for the person who reads the report. */
 const summaryColumns = (viewer: SummaryColumnsOptions) => {
   const submitted = eq(timeEntries.status, BILLING_STATUS.SUBMITTED);
-  // `is not true`: an entry without an approver compares as null, and it waits
-  // for an owner or admin.
+  // `is not true`: an entry without an approver compares as null.
   const awaitsOthers = and(
     submitted,
     sql`(${timeEntryAwaitsDecisionOf(viewer)}) is not true`,
@@ -174,7 +173,7 @@ const getTimeReport = createSafeRootHandler(
         const summaries = await tx
           .select({
             current,
-            ...summaryColumns({ memberRole, userId: user.id }),
+            ...summaryColumns({ organizationId, memberRole, userId: user.id }),
           })
           .from(timeEntries)
           .leftJoin(workspaces, liveMatter)

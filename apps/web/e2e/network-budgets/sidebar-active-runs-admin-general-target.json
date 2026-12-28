@@ -21,7 +21,7 @@
       "GET /v1/organization-settings/correspondence/data-boxes",
       "GET /v1/organization-settings/letterhead",
       "GET /v1/organizations/audit-export",
-      "GET /v1/time-entries/approval-queue",
+      "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/workspaces/navigation"
     ],
@@ -43,7 +43,7 @@
       "GET /v1/organization-settings/correspondence/data-boxes": 1,
       "GET /v1/organization-settings/letterhead": 1,
       "GET /v1/organizations/audit-export": 1,
-      "GET /v1/time-entries/approval-queue": 1,
+      "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/workspaces/navigation": 1
     },
@@ -63,7 +63,7 @@
       "GET /v1/organization-settings/ai-availability": 3,
       "GET /v1/organization-settings/correspondence/data-boxes": 5,
       "GET /v1/organizations/audit-export": 8,
-      "GET /v1/time-entries/approval-queue": 6,
+      "GET /v1/time-entries/approval-queue/count": 5,
       "GET /v1/time-timers": 5,
       "GET /v1/workspaces/navigation": 5
     },
@@ -82,7 +82,7 @@
       "GET /v1/organization-settings/ai-availability": 1024,
       "GET /v1/organization-settings/correspondence/data-boxes": 1024,
       "GET /v1/organizations/audit-export": 1024,
-      "GET /v1/time-entries/approval-queue": 1024,
+      "GET /v1/time-entries/approval-queue/count": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/workspaces/navigation": 1024
     },

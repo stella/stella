@@ -1,6 +1,6 @@
 {
   "route": "/workspaces/$workspaceId/invoices/new",
-  "reason": "Load the invoice prefill with the matter data; like the other matter routes it waits for professional-use acceptance and the member role. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The preview replaces the signals badge with one shared personal Inbox count.",
+  "reason": "Load the invoice prefill with the matter data; like the other matter routes it waits for professional-use acceptance and the member role. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, the count alone); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The preview replaces the signals badge with one shared personal Inbox count.",
   "budget": {
     "depth": 6,
     "requests": [
@@ -20,7 +20,7 @@
       "GET /v1/organization-settings/ai-availability",
       "GET /v1/properties/:id",
       "GET /v1/time-entries/:id",
-      "GET /v1/time-entries/approval-queue",
+      "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/views/:id",
       "GET /v1/workspaces/:id",
@@ -47,7 +47,7 @@
       "GET /v1/organization-settings/ai-availability": 1,
       "GET /v1/properties/:id": 1,
       "GET /v1/time-entries/:id": 1,
-      "GET /v1/time-entries/approval-queue": 1,
+      "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/views/:id": 1,
       "GET /v1/workspaces/:id": 1,
@@ -73,7 +73,7 @@
       "GET /v1/organization-settings/ai-availability": 3,
       "GET /v1/properties/:id": 5,
       "GET /v1/time-entries/:id": 5,
-      "GET /v1/time-entries/approval-queue": 10,
+      "GET /v1/time-entries/approval-queue/count": 9,
       "GET /v1/time-timers": 5,
       "GET /v1/views/:id": 7,
       "GET /v1/workspaces/:id": 5,
@@ -98,7 +98,7 @@
       "GET /v1/organization-settings/ai-availability": 1024,
       "GET /v1/properties/:id": 1024,
       "GET /v1/time-entries/:id": 1024,
-      "GET /v1/time-entries/approval-queue": 1024,
+      "GET /v1/time-entries/approval-queue/count": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/views/:id": 2048,
       "GET /v1/workspaces/:id": 1024,
