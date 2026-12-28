@@ -68,6 +68,12 @@ export const clauses = p.pgTable(
     body: jsonb().$type<ClauseBody>().notNull(),
     metadata: jsonb().$type<ClauseMetadata | null>(),
     searchVector: tsvector("search_vector"),
+    // A rename also advances updatedBy. Only an edit of the working text
+    // changes this attribution. Leave pre-migration bodies unattributed.
+    bodyUpdatedBy: p
+      .text("body_updated_by")
+      .references(() => user.id, { onDelete: "set null" }),
+    bodyUpdatedAt: timestamptz("body_updated_at"),
     currentVersion: p.integer("current_version").notNull().default(1),
     createdBy: p
       .text("created_by")
@@ -127,6 +133,13 @@ export const clauseVersions = p.pgTable(
     id: pUuid<"clauseVersion">().primaryKey(),
     organizationId: safeOrganizationId("organization_id").notNull(),
     clauseId: safeUuid<"clause">("clause_id").notNull(),
+    // Published versions have positive numbers and no kind. Autosaves use
+    // negative keys in the same unique index, never a publication number.
+    kind: p.text().$type<"autosave">(),
+    bodyUpdatedBy: p
+      .text("body_updated_by")
+      .references(() => user.id, { onDelete: "set null" }),
+    bodyUpdatedAt: timestamptz("body_updated_at"),
     version: p.integer().notNull(),
     body: jsonb().$type<ClauseBody>().notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),

@@ -170,6 +170,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-clause-body-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-client-invoice-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -3452,6 +3457,11 @@
   },
   {
     "id": "repairs-citation-polarity-evidence",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-clause-body-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
   },

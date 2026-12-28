@@ -118,6 +118,7 @@ const restoreClauseVersion = createSafeRootHandler(
           tx.query.clauseVersions.findFirst({
             where: {
               id: { eq: versionId },
+              kind: { isNull: true },
               clauseId: { eq: clauseId },
               organizationId: { eq: organizationId },
             },
@@ -167,6 +168,8 @@ const restoreClauseVersion = createSafeRootHandler(
           .update(clauses)
           .set({
             body: restoredBody,
+            bodyUpdatedAt: null,
+            bodyUpdatedBy: null,
             currentVersion: newVersion,
             ...libraryEdit(user.id),
           })

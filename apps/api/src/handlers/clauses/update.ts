@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -8,6 +8,7 @@ import {
   RESOURCE_TYPE,
 } from "@stll/api-contract";
 import { CLAUSE_LANGUAGE_MAX_LENGTH } from "@stll/api-contract/limits";
+import { Temporal } from "@stll/time";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { clauses, clauseVersions } from "@/api/db/schema";
@@ -189,25 +190,37 @@ export const updateClauseHandler = async function* ({
       // Read history under the head lock so concurrent publications never
       // compute the same next version.
       let newVersion: number | null = null;
-      if (body.body !== undefined) {
+      if (
+        body.body !== undefined &&
+        !deepEquals(
+          normalizeClauseBody(locked.body),
+          normalizeClauseBody(body.body),
+        )
+      ) {
         updates.body = body.body;
       }
       if (body.snapshotVersion === true && body.body !== undefined) {
-        const [latest] = await tx
+        const [published] = await tx
           .select({ body: clauseVersions.body })
           .from(clauseVersions)
-          .where(eq(clauseVersions.clauseId, clauseId))
-          .orderBy(desc(clauseVersions.version))
+          .where(
+            and(
+              eq(clauseVersions.clauseId, clauseId),
+              eq(clauseVersions.version, locked.currentVersion),
+              eq(clauseVersions.organizationId, organizationId),
+            ),
+          )
           .limit(1);
+        const matchesPublished = (candidate: ClauseBody) =>
+          published !== undefined &&
+          deepEquals(
+            normalizeClauseBody(published.body),
+            normalizeClauseBody(candidate),
+          );
         const shouldSnapshot = planClauseVersionSnapshot({
           snapshotVersion: body.snapshotVersion,
           hasBody: true,
-          bodyEqualsLatestSnapshot:
-            latest !== undefined &&
-            deepEquals(
-              normalizeClauseBody(latest.body),
-              normalizeClauseBody(body.body),
-            ),
+          bodyEqualsLatestSnapshot: matchesPublished(body.body),
         });
         if (shouldSnapshot) {
           const versionCount = await tx.$count(
@@ -250,9 +263,24 @@ export const updateClauseHandler = async function* ({
         };
       }
 
+      const editedAt = new Date(
+        Math.max(
+          Temporal.Now.instant().epochMilliseconds,
+          locked.updatedAt.getTime() + 1,
+        ),
+      );
       const [row] = await tx
         .update(clauses)
-        .set({ ...updates, ...libraryEdit(editorId) })
+        .set({
+          ...updates,
+          ...(changes.has("body")
+            ? {
+                bodyUpdatedBy: editorId,
+                bodyUpdatedAt: editedAt,
+              }
+            : {}),
+          ...libraryEdit(editorId, editedAt),
+        })
         .where(
           and(
             eq(clauses.id, clauseId),
@@ -399,7 +427,7 @@ const config = {
     "new body is saved as the working copy without touching history. Pass " +
     "snapshotVersion true to also append a version snapshot and move the " +
     "current version forward: that is skipped when the body is identical to " +
-    "the latest snapshot, and refused when the clause is at its version " +
+    "the published snapshot, and refused when the clause is at its version " +
     "limit. Pass expectedBody from your last read to require the working " +
     "copy still matches; a changed body returns a conflict without writing.",
   permissions: { clause: ["update"] },

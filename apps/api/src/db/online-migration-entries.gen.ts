@@ -32,6 +32,7 @@ export { default as constraints_chat_queued_messages_computer_wait } from "./onl
 export { default as constraints_chat_turn_placed_approvals_constraints } from "./online-migration-entries/constraints-chat-turn-placed-approvals-constraints";
 export { default as constraints_chat_turns_handed_over_constraints } from "./online-migration-entries/constraints-chat-turns-handed-over-constraints";
 export { default as constraints_citation_polarity_evidence_constraints } from "./online-migration-entries/constraints-citation-polarity-evidence-constraints";
+export { default as constraints_clause_body_constraints } from "./online-migration-entries/constraints-clause-body-constraints";
 export { default as constraints_client_invoice_constraints } from "./online-migration-entries/constraints-client-invoice-constraints";
 export { default as constraints_comments_owed_work } from "./online-migration-entries/constraints-comments-owed-work";
 export { default as constraints_contact_vat_id_constraints } from "./online-migration-entries/constraints-contact-vat-id-constraints";
@@ -336,6 +337,7 @@ export { default as repairs_chat_turn_placed_approvals_constraint_validations } 
 export { default as repairs_chat_turns_handed_over_constraint_validations } from "./online-migration-entries/repairs-chat-turns-handed-over-constraint-validations";
 export { default as repairs_citation_identifier_match_key } from "./online-migration-entries/repairs-citation-identifier-match-key";
 export { default as repairs_citation_polarity_evidence } from "./online-migration-entries/repairs-citation-polarity-evidence";
+export { default as repairs_clause_body_constraint_validations } from "./online-migration-entries/repairs-clause-body-constraint-validations";
 export { default as repairs_client_invoice_backfill } from "./online-migration-entries/repairs-client-invoice-backfill";
 export { default as repairs_client_invoice_constraint_validations } from "./online-migration-entries/repairs-client-invoice-constraint-validations";
 export { default as repairs_client_invoice_tenant_key } from "./online-migration-entries/repairs-client-invoice-tenant-key";

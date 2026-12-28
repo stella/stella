@@ -89,6 +89,89 @@ const seedClause = async (body: ClauseBody = initialBody) => {
 };
 
 describe("clause body preconditions", () => {
+  test("an imported working text keeps its original fields and unknown author on a normalized replay", async () => {
+    const raw = [{ text: "Initial text", extra: "preserved" }];
+    const clauseId = await seedClause(raw);
+    const context = { safeDb, organizationId: ids.orgA, clauseId };
+    const save = async (
+      editorId: SafeId<"user">,
+      body: Parameters<typeof updateClauseHandler>[0]["body"],
+    ) =>
+      (
+        await Result.gen(() =>
+          updateClauseHandler({
+            ...context,
+            editorId,
+            body,
+            recordAuditEvent: async () => undefined,
+          }),
+        )
+      ).unwrap();
+    const read = async () =>
+      await testDb.query.clauses.findFirst({ where: { id: { eq: clauseId } } });
+    const unchanged = await save(ids.userA1, {
+      body: initialBody,
+      expectedUpdatedAt: opened.toISOString(),
+    });
+    expect(unchanged.updatedAt).toEqual(opened);
+    expect(await read()).toMatchObject({
+      body: raw,
+      bodyUpdatedBy: null,
+      bodyUpdatedAt: null,
+    });
+    const first = await save(ids.userA1, {
+      body: nextBody,
+      expectedUpdatedAt: opened.toISOString(),
+    });
+    await save(ids.userA2, {
+      title: "New title",
+      expectedUpdatedAt: first.updatedAt.toISOString(),
+    });
+    expect(await read()).toMatchObject({
+      body: nextBody,
+      bodyUpdatedBy: ids.userA1,
+      bodyUpdatedAt: first.updatedAt,
+    });
+  });
+
+  test("a historical autosave can be inspected but cannot be restored as a publication", async () => {
+    const clauseId = await seedClause();
+    const versionId = createSafeId<"clauseVersion">();
+    const context = { safeDb, organizationId: ids.orgA, clauseId };
+    await testDb
+      .insert(clauseVersions)
+      .values({
+        id: versionId,
+        organizationId: ids.orgA,
+        clauseId,
+        version: -1,
+        kind: "autosave",
+        body: nextBody,
+        bodyUpdatedBy: ids.userA1,
+        bodyUpdatedAt: opened,
+      });
+    const detail = (await Result.gen(() => getClauseHandler(context))).unwrap();
+    expect(detail.versions).toHaveLength(0);
+    expect(detail.autosaves?.[0]).toMatchObject({
+      id: versionId,
+      authorName: "User A1",
+      bodyUpdatedAt: opened,
+    });
+    const restore = await restoreClauseVersion.handler(
+      createTestHandlerContext<
+        Parameters<typeof restoreClauseVersion.handler>[0]
+      >({
+        scopedDb: NO_DB,
+        safeDb,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA2 },
+        params: { clauseId, versionId },
+        body: { expectedBody: initialBody },
+        audit: async () => undefined,
+      }),
+    );
+    expect(restore).toMatchObject({ code: 404 });
+  });
   test("restore honors its precondition and returns the audited server head", async () => {
     const clauseId = await seedClause();
     const versionId = createSafeId<"clauseVersion">();
