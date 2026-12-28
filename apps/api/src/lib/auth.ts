@@ -457,6 +457,7 @@ import {
 } from "@/api/lib/db/session-liveness";
 import {
   needsIndependentApproval,
+  sessionScopeAllowsOrganization,
   sessionScopeColumns,
   SSO_ACCESS_STATUS,
   ssoAccessColumn,
@@ -3765,12 +3766,24 @@ export const createAuth = (
               // Read the memberships directly: an internal call to the
               // organization list endpoint carries no request method, so the
               // account plugins' organization rules cannot tell it is a read.
-              // More than one membership always needs the picker.
+              // Only memberships the browser can open belong in the picker.
               const memberships = await readBounded(
                 rootDb
                   .select({ organizationId: member.organizationId })
                   .from(member)
-                  .where(eq(member.userId, user.id)),
+                  .innerJoin(
+                    authSession,
+                    and(
+                      eq(authSession.id, session.id),
+                      eq(authSession.userId, member.userId),
+                    ),
+                  )
+                  .where(
+                    and(
+                      eq(member.userId, user.id),
+                      sessionScopeAllowsOrganization(member.organizationId),
+                    ),
+                  ),
                 1,
               );
 

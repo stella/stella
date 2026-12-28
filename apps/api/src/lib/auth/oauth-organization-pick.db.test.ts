@@ -145,4 +145,6 @@ test("picking an organization during an authorization moves on to consent", asyn
     .set({ ssoProviderId: generation })
     .where(eq(sessions.userId, session.browser.userId));
   expect(await list()).toEqual({ organizations: [second.id], statements: 5 });
+  const company = await authorizeOAuthClient(session.browser, client);
+  expect(company.redirect.pathname).toBe(OAUTH_CONSENT_PAGE_PATH);
 });
