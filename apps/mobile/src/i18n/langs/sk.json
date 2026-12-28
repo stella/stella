@@ -41,7 +41,8 @@
     "accountFailure": {
       "billing": "{provider} hlási problém s platbou. Skontrolujte u poskytovateľa kredit a platobné údaje a skúste to znova.",
       "key": "{provider} neprijíma kľúč API. Vymeňte ho v nastaveniach AI.",
-      "openAICompatible": "Server kompatibilný s OpenAI"
+      "openAICompatible": "Server kompatibilný s OpenAI",
+      "whereToChange": "Nastavenia AI zmeníte v aplikácii stella na webe."
     },
     "alreadyAnswered": "Na toto už bolo odpovedané.",
     "answerAwaitingInput": "Táto odpoveď čaká na váš vstup.",
