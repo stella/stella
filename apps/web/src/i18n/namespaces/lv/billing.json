@@ -327,6 +327,12 @@
       "noNumberYet": "Vēl bez numura",
       "nothingOutstanding": "Nav neapmaksātu summu",
       "overdue": "Kavēts",
+      "overdueByAge": {
+        "over90": "Kavējums virs 90 dienām",
+        "through30": "Kavējums no 1 līdz 30 dienām",
+        "through60": "Kavējums no 31 līdz 60 dienām",
+        "through90": "Kavējums no 61 līdz 90 dienām"
+      },
       "overdueCount": "{count, plural, zero {# kavētu rēķinu} one {# kavēts rēķins} other {# kavēti rēķini}}",
       "paidAt": "Apmaksāts",
       "payments": {
@@ -570,6 +576,7 @@
     "refunds": {
       "confirmVoid": "Atmaksa paliks reģistrēta kā anulēta. Nauda netiks pārskaitīta.",
       "date": "Atmaksas datums",
+      "historical": "Izvēloties agrāku datumu, atmaksas limits ir atkarīgs no atlikuma attiecīgajā dienā un kopš tā laika reģistrētajām atmaksām.",
       "record": "Reģistrēt atmaksu",
       "remainingAfter": "Pēc šīs atmaksas vēl varētu atmaksāt līdz {amount}.",
       "summary": "Atmaksāts {amount}",

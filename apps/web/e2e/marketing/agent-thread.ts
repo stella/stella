@@ -179,7 +179,12 @@ export const settleMarketingAgentThread = async (
     page.getByText(markers.recapPrefix, { exact: false }).first(),
   ).toBeVisible();
 
-  await anchorMarketingAgentFinalTurn(page, locale);
+  // The heading has its own top padding. Keep the extra gap only for video.
+  await anchorMarketingAgentFinalTurn(
+    page,
+    locale,
+    frameBottom === undefined ? undefined : 0,
+  );
   if (frameBottom !== undefined) {
     // The iframe's parent is the view's bordered frame; boundingBox reports
     // nested-frame elements in the host page's pixels, so the guest's last
@@ -219,6 +224,7 @@ export const settleMarketingAgentThread = async (
 export const anchorMarketingAgentFinalTurn = async (
   page: Page,
   locale: MarketingLocale,
+  anchorGap = 8,
 ) => {
   const markers = MARKETING_LOCALE_MARKERS[locale].agent;
   const transcript = page
@@ -229,7 +235,6 @@ export const anchorMarketingAgentFinalTurn = async (
     .filter({ hasText: markers.questions[2] })
     .last();
   await expect(finalQuestion).toBeVisible();
-  const anchorGap = 8;
   // Distance from the turn's top to the viewport's top, or null once the
   // transcript cannot scroll further (a short final turn on a tall viewport).
   const misalignment = async () =>

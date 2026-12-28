@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 1,
+  "reason": "Compute invoice age in calendar days with the same @stll/time version as the matter view. The invoicing package needs PlainDate arithmetic across leap days and clock changes."
+}

@@ -1,5 +1,6 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import { chatTurns } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/handlers/chat/chat-turn-state";
@@ -21,7 +22,7 @@ export const hasActiveTurnOnTx = async ({
     .where(
       and(
         eq(chatTurns.threadId, threadId),
-        inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
+        lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
       ),
     )
     .limit(1);

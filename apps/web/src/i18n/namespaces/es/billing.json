@@ -327,6 +327,12 @@
       "noNumberYet": "Aún sin número",
       "nothingOutstanding": "Nada pendiente de cobro",
       "overdue": "Vencida",
+      "overdueByAge": {
+        "over90": "Más de 90 días de retraso",
+        "through30": "De 1 a 30 días de retraso",
+        "through60": "De 31 a 60 días de retraso",
+        "through90": "De 61 a 90 días de retraso"
+      },
       "overdueCount": "{count, plural, one {# factura vencida} many {# de facturas vencidas} other {# facturas vencidas}}",
       "paidAt": "Pagada el",
       "payments": {
@@ -570,6 +576,7 @@
     "refunds": {
       "confirmVoid": "El reembolso quedará registrado como anulado. No se transferirá dinero.",
       "date": "Fecha del reembolso",
+      "historical": "Si elige una fecha anterior, el límite de reembolso depende del saldo de ese día y de los reembolsos registrados desde entonces.",
       "record": "Registrar reembolso",
       "remainingAfter": "Tras este reembolso, aún se podrían devolver hasta {amount}.",
       "summary": "Reembolsado {amount}",

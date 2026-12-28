@@ -84,7 +84,7 @@ if (Result.isError(url)) {
 
 const db = openAnalysisDatabase(url.value);
 const tombstones = analysisTombstoneReader(db);
-const store = createDbAnalysisStore(db);
+const store = createDbAnalysisStore(db, { writer: "restricted-script" });
 await runScriptWithErrorOutput(async () => {
   await prepareCorpusReads();
 

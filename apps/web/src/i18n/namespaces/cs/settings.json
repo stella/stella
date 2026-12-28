@@ -682,7 +682,7 @@
       "integrationsOverLimit": "Je připojeno příliš mnoho služeb. AI používá nástroje jen prvních {max}; odpojte službu, kterou nepotřebujete, a uvolněte místo jiné.",
       "integrationsTitle": "Připojené služby",
       "mcpAnonymizedLabel": "Anonymizovaný koncový bod",
-      "mcpAnonymizedShortNote": "Stejné nástroje, osobní údaje jsou skryté.",
+      "mcpAnonymizedShortNote": "Stejné nástroje, osobní údaje jsou skryté. Přesnost není stoprocentní.",
       "mcpFullNote": "Plný přístup k vašim spisům a dokumentům.",
       "mcpLawLabel": "Koncový bod právního korpusu",
       "mcpLawShortNote": "Jen veřejná judikatura a legislativa, bez dat ze spisů.",

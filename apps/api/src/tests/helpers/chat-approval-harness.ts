@@ -1,7 +1,7 @@
 import { toolDefinition } from "@tanstack/ai";
 import type { UIMessage } from "@tanstack/ai-client";
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -14,6 +14,7 @@ import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnBudget } from "@stll/chat-limits";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 
+import { lifecycleIn, lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatMessages, chatTurns } from "@/api/db/schema";
 import {
@@ -993,7 +994,7 @@ export const createApprovalHarness = ({
       .where(
         and(
           eq(chatTurns.threadId, threadId),
-          inArray(chatTurns.status, [...LIVE_TURN_STATUSES]),
+          lifecycleIn(chatTurns.status, LIVE_TURN_STATUSES),
         ),
       );
 
@@ -1436,7 +1437,10 @@ export const createApprovalHarness = ({
         leaseExpiresAt: sql`${chatTurns.createdAt} + interval '1 millisecond'`,
       })
       .where(
-        and(eq(chatTurns.threadId, threadId), eq(chatTurns.status, "running")),
+        and(
+          eq(chatTurns.threadId, threadId),
+          lifecycleIs(chatTurns.status, "running"),
+        ),
       )
       .returning({ executionId: chatTurns.executionId });
     const crashedExecution = expired.at(0)?.executionId;
@@ -2204,6 +2208,7 @@ export const createApprovalHarness = ({
     interruptedRunId,
     messageId,
     parts,
+    sendMode,
     threadId,
   }: {
     /** Deny the call instead. */
@@ -2212,6 +2217,8 @@ export const createApprovalHarness = ({
     interruptedRunId: string;
     messageId: SafeId<"chatMessage">;
     parts: readonly ChatPart[];
+    /** As the interrupted send; raw by default. */
+    sendMode?: ChatSendMode | undefined;
     threadId: SafeId<"chatThread">;
   }): SendMessageCtx =>
     sendContext({
@@ -2239,6 +2246,7 @@ export const createApprovalHarness = ({
         ],
       },
       runId: `run-${Bun.randomUUIDv7()}`,
+      sendMode,
       threadId,
     });
 

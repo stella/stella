@@ -171,6 +171,13 @@ const candidatesOf = (...ids: string[]) => ids.map((id) => ({ id, score: 1 }));
 
 /** The registry as a request holds it, without a database to read it from. */
 const courtWeights = courtWeightMapFromSeed();
+const originalPayload = {
+  fulltext: "Synthetic decision text.",
+  metadata: { category: "A", legalSentence: "Právní věta." },
+  textS3Key: null,
+  normalizedS3Key: null,
+  astS3Key: null,
+};
 
 beforeAll(
   async () => {
@@ -256,11 +263,10 @@ beforeAll(
         language: "cs",
         languageGroupKey: "hydration-group",
         contentHash: "hash-cze",
-        fulltext: "Synthetic decision text.",
+        ...originalPayload,
         decisionType: "nález",
         citationAuthority: 2,
         citationCount: 7,
-        metadata: { category: "A", legalSentence: "Právní věta." },
       },
       {
         id: slovakId,
@@ -4043,6 +4049,10 @@ test.each([
           ?.textAvailability,
       ).toBe(expected);
     } finally {
+      await db
+        .update(caseLawDecisions)
+        .set(originalPayload)
+        .where(eq(caseLawDecisions.id, czechId));
       resetPublicCaseLawConfigForTesting();
     }
   },

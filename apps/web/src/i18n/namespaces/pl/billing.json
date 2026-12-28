@@ -327,6 +327,12 @@
       "noNumberYet": "Jeszcze bez numeru",
       "nothingOutstanding": "Brak kwot do zapłaty",
       "overdue": "Po terminie",
+      "overdueByAge": {
+        "over90": "Ponad 90 dni po terminie",
+        "through30": "Od 1 do 30 dni po terminie",
+        "through60": "Od 31 do 60 dni po terminie",
+        "through90": "Od 61 do 90 dni po terminie"
+      },
       "overdueCount": "{count, plural, one {# faktura po terminie} few {# faktury po terminie} many {# faktur po terminie} other {# faktury po terminie}}",
       "paidAt": "Zapłacono",
       "payments": {
@@ -570,6 +576,7 @@
     "refunds": {
       "confirmVoid": "Zwrot pozostanie w ewidencji jako anulowany. Środki nie zostaną przelane.",
       "date": "Data zwrotu",
+      "historical": "Dla wcześniejszej daty limit zwrotu zależy od salda z tego dnia i wszystkich późniejszych zwrotów.",
       "record": "Zarejestruj zwrot",
       "remainingAfter": "Po tym zwrocie można by jeszcze zwrócić maksymalnie {amount}.",
       "summary": "Zwrócono {amount}",

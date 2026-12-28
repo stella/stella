@@ -327,6 +327,12 @@
       "noNumberYet": "Még nincs száma",
       "nothingOutstanding": "Nincs hátralék",
       "overdue": "Lejárt",
+      "overdueByAge": {
+        "over90": "Több mint 90 napos késés",
+        "through30": "1–30 napos késés",
+        "through60": "31–60 napos késés",
+        "through90": "61–90 napos késés"
+      },
       "overdueCount": "{count, plural, one {# lejárt számla} other {# lejárt számla}}",
       "paidAt": "Fizetve",
       "payments": {
@@ -570,6 +576,7 @@
     "refunds": {
       "confirmVoid": "A visszatérítés érvénytelenítve marad a nyilvántartásban. Pénzmozgás nem történik.",
       "date": "Visszatérítés dátuma",
+      "historical": "Korábbi dátum esetén a visszatérítés felső határa az aznapi egyenlegtől és az azóta rögzített visszatérítésektől függ.",
       "record": "Visszatérítés rögzítése",
       "remainingAfter": "A visszatérítés után még legfeljebb {amount} lenne visszatéríthető.",
       "summary": "Visszatérítve {amount}",

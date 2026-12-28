@@ -1001,6 +1001,19 @@
     "registryCredentialUserAgentHint": "Zadajte názov organizácie a kontaktný e-mail. Údaje sa bezpečne uložia pre všetkých kolegov v organizácii.",
     "registryDetails": {
       "actingClause": "Spôsob konania",
+      "companiesHouseStatus": {
+        "administration": "Pod správou insolvenčného správcu",
+        "closed": "Uzavretá",
+        "convertedClosed": "Premenená alebo uzavretá",
+        "dissolved": "Zaniknutá",
+        "insolvencyProceedings": "V insolvenčnom konaní",
+        "liquidation": "V likvidácii",
+        "receivership": "Pod nútenou správou",
+        "registered": "Zapísaná",
+        "removed": "Vymazaná z registra",
+        "unknown": "Neznámy stav",
+        "voluntaryArrangement": "Dobrovoľné vyrovnanie"
+      },
       "companyDetails": "Údaje o spoločnosti",
       "copyWording": "Kopírovať znenie",
       "courtFile": "Spisová značka",

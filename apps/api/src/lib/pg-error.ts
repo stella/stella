@@ -76,6 +76,7 @@ export const isTransientPgConnectionError = (error: unknown): boolean =>
   );
 
 export const PG_ERROR = {
+  CASE_LAW_MARKED_DECISION: "CL001",
   SYNTAX_ERROR: "42601",
   DEADLOCK_DETECTED: "40P01",
   /** A statement gave up waiting for a lock it asked for with `lock_timeout`. */

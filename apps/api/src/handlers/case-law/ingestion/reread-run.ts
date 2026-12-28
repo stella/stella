@@ -7,6 +7,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions as d } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import {
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawAst,
@@ -127,6 +128,7 @@ async function readInput(
     async (tx) =>
       await tx
         .select({
+          loadable: loadableDecisionSql(),
           identity: replacementIdentity,
           reader: readerContextColumns,
           mirror: d.corpusMirrorStatus,
@@ -141,7 +143,7 @@ async function readInput(
     return "not_in_source";
   }
   const { identity: row } = stored;
-  if (row.redactedAt || row.retiredAt || row.withdrawnAt) {
+  if (row.redactedAt || !stored.loadable || row.withdrawnAt) {
     return "decision_not_live";
   }
   if (stored.mirror !== "settled" || stored.uploading) {

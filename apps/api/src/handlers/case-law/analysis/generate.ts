@@ -25,7 +25,7 @@ import type {
 } from "@stll/legal-ast/analysis";
 import { analysisHeadingInputSchema } from "@stll/legal-ast/analysis";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   type OrgAIConfig,
   resolveCaching,
@@ -70,6 +70,7 @@ import {
 } from "@/api/lib/errors/redacted-provider-diagnostic";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { logger } from "@/api/lib/observability/logger";
 import {
   createDetachedModelActionStarter,
   createModelActionAdmitter,
@@ -92,6 +93,7 @@ import { isRecord } from "@/api/lib/type-guards";
 import { noMatter, uncountedUsage } from "@/api/lib/usage/usage-attribution";
 
 import {
+  type AnalysisDecisionRead,
   type AnalysisInputResolution,
   analysisTextShownNow,
   resolveAnalysisInput,
@@ -461,6 +463,14 @@ export const runGeneration = async ({
     organizationId,
   });
 
+  const run = { decisionId, reader, sentinel, store };
+  const onFailure = async (error: unknown) =>
+    await handleGenerationFailure({ ...run, aiAnalytics, error });
+  const publication = { hidden: false };
+  const onHidden = async () => {
+    publication.hidden = true;
+    await settleHiddenRun(run);
+  };
   let analysis: DecisionAnalysis;
   try {
     const { modelId } =
@@ -509,7 +519,9 @@ export const runGeneration = async ({
       // Attempts are paced too: a superseded run's refused writes must not
       // turn into a write per streamed token.
       lastPublishedAt = now;
-      if (await store.savePartial({ decisionId, partialTree, sentinel })) {
+      if (
+        await store.savePartial({ decisionId, partialTree, sentinel, onHidden })
+      ) {
         unpublished = false;
       }
     };
@@ -566,12 +578,18 @@ export const runGeneration = async ({
               }
               processedCount = Math.max(processedCount, completeCount);
               await publishIfDue();
+              if (publication.hidden) {
+                return undefined;
+              }
             }
             return undefined;
           },
         ),
       catch: (error) => error,
     });
+    if (publication.hidden) {
+      return;
+    }
     if (Result.isOk(streamed)) {
       result = streamed.value;
     } else {
@@ -617,14 +635,7 @@ export const runGeneration = async ({
         count: 1,
       });
     }
-    await handleGenerationFailure({
-      aiAnalytics,
-      decisionId,
-      error,
-      reader,
-      sentinel,
-      store,
-    });
+    await onFailure(error);
     return;
   }
 
@@ -633,16 +644,33 @@ export const runGeneration = async ({
     contentHash,
     decisionId,
     persistence: store,
+    onHidden,
     sentinel,
-    onFailure: async (error) =>
-      await handleGenerationFailure({
-        aiAnalytics,
-        decisionId,
-        error,
-        reader,
-        sentinel,
-        store,
-      }),
+    onFailure,
+  });
+};
+
+const settleHiddenRun = async (
+  run: Pick<
+    RunGenerationOptions,
+    "decisionId" | "reader" | "sentinel" | "store"
+  >,
+) => {
+  const { decisionId, reader, sentinel } = run;
+  logger.info("case_law.analysis.save_refused", {
+    decisionId,
+    runId: sentinel.runId,
+    reason: "decision_not_public",
+  });
+  await recordFailedRun({
+    ...run,
+    keyTag: analysisFailureKeyTag(reader, decisionId),
+    failure: analysisFailureRecord({
+      code: "failed",
+      fingerprint: sentinel.inputFingerprint,
+      now: new Date(),
+      reader,
+    }),
   });
 };
 
@@ -739,14 +767,12 @@ const recordFailedRun = async ({
   );
 };
 
-type GenerateAnalysisOptions = {
+type GenerateAnalysisOptions = AnalysisDecisionRead & {
   /** Admits a background significance refresh. */
   admitModelAction: ModelActionAdmitter;
   /** Admits a new generation, held until it settles after the response. */
   startModelAction: DetachedModelActionStarter;
-  decisionId: SafeId<"caseLawDecision">;
   safeDb: SafeDb;
-  scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
   orgAIConfigStatus: OrgAIConfigStatus;
@@ -824,8 +850,8 @@ export const generateAnalysis = async ({
   admitModelAction,
   startModelAction,
   decisionId,
+  caseLawDb,
   safeDb,
-  scopedDb,
   organizationId,
   orgAIConfig,
   orgAIConfigStatus,
@@ -840,7 +866,7 @@ export const generateAnalysis = async ({
   Result<GenerateAnalysisResponse, ActionAdmissionError | HandlerError>
 > => {
   // audit: skip — background AI analysis output
-  const resolved = await resolveAnalysisInput({ decisionId, scopedDb });
+  const resolved = await resolveAnalysisInput({ decisionId, caseLawDb });
   if (Result.isError(resolved)) {
     return Result.err(
       new HandlerError({
@@ -1012,7 +1038,7 @@ export const generateAnalysis = async ({
         return;
       }
       const sentinel = claimed.value;
-      if (!(await analysisTextShownNow({ decisionId, scopedDb }))) {
+      if (!(await analysisTextShownNow({ decisionId, caseLawDb }))) {
         await store.clear({ decisionId, sentinel });
         return;
       }
@@ -1134,7 +1160,6 @@ const generateDecisionAnalysis = createSafeRootHandler(
             }),
             decisionId,
             safeDb,
-            scopedDb,
             organizationId: session.activeOrganizationId,
             orgAIConfig,
             orgAIConfigStatus,

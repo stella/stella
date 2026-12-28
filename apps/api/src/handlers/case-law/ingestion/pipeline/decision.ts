@@ -130,7 +130,7 @@ import { assertDecisionLanguageIdentity } from "@/api/lib/legal-search/decision-
 import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/decision-storage-fields";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
-import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
+import { isPgConstraintError, isPgError, PG_ERROR } from "@/api/lib/pg-error";
 
 /** Complete without a write: the decision was taken down or struck off. */
 const COMPLETE_TAKEN_DOWN = {
@@ -1171,7 +1171,13 @@ const runDecisionAttempt = async <
 
   if (Result.isError(rowWrite)) {
     await abandonRawWrite();
-    if (isConcurrentIdentityInsert(rowWrite.error)) {
+    if (isPgError(rowWrite.error, PG_ERROR.CASE_LAW_MARKED_DECISION)) {
+      return Result.ok(COMPLETE_TAKEN_DOWN);
+    }
+    if (
+      isPgError(rowWrite.error, PG_ERROR.LOCK_NOT_AVAILABLE) ||
+      isConcurrentIdentityInsert(rowWrite.error)
+    ) {
       return Result.ok(RECONCILE_CONTENTION);
     }
     return Result.err(rowWrite.error);

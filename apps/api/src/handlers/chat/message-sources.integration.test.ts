@@ -164,6 +164,27 @@ describe("a value named in several turns of an anonymized chat", () => {
     await harness.close();
   });
 
+  test("is found by a call that names it without brackets after an answer did", async () => {
+    const { harness, send, threadId } = createThread();
+    const bare = PLACEHOLDER.slice(1, -1);
+
+    await send(`Write to ${ADDRESS}`, answer(`I wrote to ${bare}.`));
+    await send("Write again", {
+      type: "tool-call",
+      toolCallId: "call-ask",
+      toolName: ASK_USER_TOOL_NAME,
+      arguments: JSON.stringify({
+        analysis: "One address.",
+        questions: [{ question: `Is it ${bare}?`, reason: "To be sure." }],
+      }),
+    });
+
+    const rows = await harness.readThreadMessages(threadId);
+    expect(JSON.stringify(rows.at(1)?.parts)).toContain(`I wrote to ${bare}.`);
+    expect(JSON.stringify(rows.at(3)?.parts)).toContain(`Is it ${ADDRESS}?`);
+    await harness.close();
+  });
+
   test("leaves the field names of an answer to a question as they are", async () => {
     // The thread knows a value spelled like a field of the answer.
     const { harness, prompts, threadId } = createThread(async ({ fields }) => {

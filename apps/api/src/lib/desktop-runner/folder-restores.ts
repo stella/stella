@@ -8,7 +8,6 @@ import {
   isNotNull,
   isNull,
   ne,
-  notInArray,
   or,
   type SQL,
   sql,
@@ -31,6 +30,7 @@ import {
   type DesktopRunnerFolderRestoreOutcome,
 } from "@stll/api-contract/desktop-runner";
 
+import { lifecycleNotIn } from "@/api/db/literal-comparison";
 import {
   chatMessages,
   chatTurns,
@@ -220,7 +220,7 @@ const readThreadBusy = async (
     .where(
       and(
         eq(chatTurns.threadId, threadId),
-        notInArray(chatTurns.status, CHAT_TURN_RUN_ENDING_STATUSES),
+        lifecycleNotIn(chatTurns.status, CHAT_TURN_RUN_ENDING_STATUSES),
       ),
     )
     .limit(1);

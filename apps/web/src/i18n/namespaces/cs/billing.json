@@ -327,6 +327,12 @@
       "noNumberYet": "Zatím bez čísla",
       "nothingOutstanding": "Nic k úhradě",
       "overdue": "Po splatnosti",
+      "overdueByAge": {
+        "over90": "Více než 90 dní po splatnosti",
+        "through30": "1 až 30 dní po splatnosti",
+        "through60": "31 až 60 dní po splatnosti",
+        "through90": "61 až 90 dní po splatnosti"
+      },
       "overdueCount": "{count, plural, one {# faktura po splatnosti} few {# faktury po splatnosti} many {# faktury po splatnosti} other {# faktur po splatnosti}}",
       "paidAt": "Zaplaceno dne",
       "payments": {
@@ -570,6 +576,7 @@
     "refunds": {
       "confirmVoid": "Vratka zůstane v evidenci jako stornovaná. Peníze se nepřevedou.",
       "date": "Datum vrácení",
+      "historical": "U dřívějšího data závisí limit vratky na tehdejším zůstatku a na všech později zaznamenaných vratkách.",
       "record": "Zaznamenat vratku",
       "remainingAfter": "Po této vratce by bylo možné vrátit ještě nejvýše {amount}.",
       "summary": "Vráceno {amount}",

@@ -7,6 +7,7 @@ import {
   unscannedContentReasons,
 } from "@stll/api-contract/file-scan-warnings";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { desktopEditSessions, entityVersions, fields } from "@/api/db/schema";
@@ -196,7 +197,7 @@ export const readVersionsHandler = async function* ({
           and(
             eq(desktopEditSessions.entityId, entityId),
             eq(desktopEditSessions.workspaceId, workspaceId),
-            eq(desktopEditSessions.status, "finalized"),
+            lifecycleIs(desktopEditSessions.status, "finalized"),
             inArray(desktopEditSessions.finalizedVersionId, pageVersionIds),
           ),
         );

@@ -327,6 +327,12 @@
       "noNumberYet": "Ancora senza numero",
       "nothingOutstanding": "Nessun importo in sospeso",
       "overdue": "Scaduta",
+      "overdueByAge": {
+        "over90": "Oltre 90 giorni di ritardo",
+        "through30": "Da 1 a 30 giorni di ritardo",
+        "through60": "Da 31 a 60 giorni di ritardo",
+        "through90": "Da 61 a 90 giorni di ritardo"
+      },
       "overdueCount": "{count, plural, one {# fattura scaduta} many {# di fatture scadute} other {# fatture scadute}}",
       "paidAt": "Pagata il",
       "payments": {
@@ -570,6 +576,7 @@
     "refunds": {
       "confirmVoid": "Il rimborso resterà registrato come annullato. Non verrà trasferito denaro.",
       "date": "Data del rimborso",
+      "historical": "Per una data precedente, il limite di rimborso dipende dal saldo di quel giorno e dai rimborsi registrati in seguito.",
       "record": "Registra rimborso",
       "remainingAfter": "Dopo questo rimborso si potrebbero ancora rimborsare fino a {amount}.",
       "summary": "Rimborsato {amount}",

@@ -15641,14 +15641,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/style-sets/storage-integrity.test.ts": {
-      "peakMb": 347,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/style-sets/storage.db.test.ts": {
       "peakMb": 808,
       "baselineMb": 218,
@@ -18231,14 +18223,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-3"
-      }
-    },
-    "src/lib/auth/organization-create.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-1"
       }
     },
     "src/lib/auth/organization-grant-guard.test.ts": {
