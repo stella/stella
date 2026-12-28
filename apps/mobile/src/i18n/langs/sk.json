@@ -38,6 +38,11 @@
     "statedInFile": "Ako je uvedené v súbore"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} hlási problém s platbou. Skontrolujte u poskytovateľa kredit a platobné údaje a skúste to znova.",
+      "key": "{provider} neprijíma kľúč API. Vymeňte ho v nastaveniach AI.",
+      "openAICompatible": "Server kompatibilný s OpenAI"
+    },
     "alreadyAnswered": "Na toto už bolo odpovedané.",
     "answerAwaitingInput": "Táto odpoveď čaká na váš vstup.",
     "answerFailed": "Odpoveď sa nepodarilo dokončiť.",

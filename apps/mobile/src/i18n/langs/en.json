@@ -38,6 +38,11 @@
     "statedInFile": "As stated in the file"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} reports a billing problem. Check your credit and payment details with the provider, then try again.",
+      "key": "{provider} doesn't accept the API key. Replace it in AI settings.",
+      "openAICompatible": "OpenAI-compatible server"
+    },
     "alreadyAnswered": "This was already answered.",
     "answerAwaitingInput": "This answer needs your input.",
     "answerFailed": "The answer could not be completed.",

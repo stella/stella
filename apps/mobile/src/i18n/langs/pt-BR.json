@@ -38,6 +38,11 @@
     "statedInFile": "Conforme consta no arquivo"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} informa um problema de faturamento. Confira os créditos e os dados de pagamento na conta do provedor e tente novamente.",
+      "key": "{provider} não aceita a chave de API. Substitua-a nas configurações de IA.",
+      "openAICompatible": "Servidor compatível com OpenAI"
+    },
     "alreadyAnswered": "Isso já foi respondido.",
     "answerAwaitingInput": "Esta resposta precisa da sua ação.",
     "answerFailed": "Não foi possível concluir a resposta.",

@@ -38,6 +38,11 @@
     "statedInFile": "A fájlban szereplő adatok szerint"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "A(z) {provider} számlázási problémát jelez. Ellenőrizze a szolgáltatónál az egyenleget és a fizetési adatokat, majd próbálja újra.",
+      "key": "A(z) {provider} nem fogadja el az API-kulcsot. Cserélje ki az AI-beállításokban.",
+      "openAICompatible": "OpenAI-kompatibilis szerver"
+    },
     "alreadyAnswered": "Erre már válaszoltak.",
     "answerAwaitingInput": "Ez a válasz az Ön közreműködésére vár.",
     "answerFailed": "A választ nem sikerült befejezni.",

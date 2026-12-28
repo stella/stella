@@ -38,6 +38,11 @@
     "statedInFile": "Tel qu’indiqué dans le fichier"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} signale un problème de facturation. Vérifiez vos crédits et vos informations de paiement auprès du fournisseur, puis réessayez.",
+      "key": "{provider} n’accepte pas la clé API. Remplacez-la dans les paramètres IA.",
+      "openAICompatible": "Serveur compatible OpenAI"
+    },
     "alreadyAnswered": "Une réponse a déjà été donnée.",
     "answerAwaitingInput": "Cette réponse attend votre intervention.",
     "answerFailed": "La réponse n’a pas pu être terminée.",

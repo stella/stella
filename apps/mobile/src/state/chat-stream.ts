@@ -77,7 +77,10 @@ import { attachmentParts } from "@/state/chat-attachments";
 import type { ReadyFile } from "@/state/chat-attachments";
 import { sayCommand } from "@/state/chat-commands";
 import type { RequestFailure } from "@/state/chat-commands";
-import { streamedTurnFailure } from "@/state/chat-failure";
+import {
+  streamedFailureProvider,
+  streamedTurnFailure,
+} from "@/state/chat-failure";
 import { contextNoticeIn, shownLocalRunNotices } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
 import { storedToolInput } from "@/state/chat-tool-input";
@@ -187,8 +190,13 @@ const chatEventSchema = v.union([
     type: v.literal("RUN_FINISHED"),
     outcome: v.optional(v.looseObject({ type: v.string() })),
   }),
-  // `code` names the failure, as the stored answer's outcome does.
-  v.object({ type: v.literal("RUN_ERROR"), code: v.optional(v.unknown()) }),
+  // `code` names the failure, as the stored answer's outcome does, and
+  // `metadata` the provider behind it.
+  v.object({
+    type: v.literal("RUN_ERROR"),
+    code: v.optional(v.unknown()),
+    metadata: v.optional(v.unknown()),
+  }),
   // What became of a message steered into the turn (`steerChatTurn`).
   v.object({
     type: v.literal("CUSTOM"),
@@ -292,6 +300,8 @@ export type StreamedAnswer = {
   readonly localRunSilent: boolean;
   /** Why the run failed, once its error event said. */
   readonly failure?: AIErrorKind;
+  /** The provider the failure names, if it names one. */
+  readonly failureProvider?: string;
 };
 
 export const EMPTY_ANSWER: StreamedAnswer = {
@@ -510,10 +520,12 @@ export const applyChatEvent = (
       return { ...answer, status: finishedStatus(event.outcome?.type) };
     }
     case "RUN_ERROR": {
+      const failureProvider = streamedFailureProvider(event.metadata);
       return {
         ...answer,
         status: "failed",
         failure: streamedTurnFailure(event.code),
+        ...(failureProvider === undefined ? {} : { failureProvider }),
       };
     }
     // A steer's outcome and the turn's steering are the turn's to act on,

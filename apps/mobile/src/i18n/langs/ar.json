@@ -38,6 +38,11 @@
     "statedInFile": "كما هو مذكور في الملف"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "يُبلغ {provider} عن مشكلة في الفوترة. تحقّق من الرصيد وبيانات الدفع لدى المزوّد، ثم حاول مرة أخرى.",
+      "key": "لا يقبل {provider} مفتاح API. استبدله في إعدادات الذكاء الاصطناعي.",
+      "openAICompatible": "خادم متوافق مع OpenAI"
+    },
     "alreadyAnswered": "تمت الإجابة على هذا بالفعل.",
     "answerAwaitingInput": "تحتاج هذه الإجابة إلى إدخالك.",
     "answerFailed": "تعذّر إكمال الإجابة.",

@@ -67,6 +67,7 @@ import {
 import { ThreadDrafts, useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
+import { useChatFailureText } from "@/components/use-chat-failure-text";
 import { useAppReturn, useChatPlace } from "@/components/use-chat-place";
 import { useChatTurn } from "@/components/use-chat-turn";
 import type { LiveTurn } from "@/components/use-chat-turn";
@@ -81,7 +82,7 @@ import type { Load } from "@/state/api-request";
 import { steersDraft } from "@/state/chat-attachments";
 import type { ChatDraft, DraftSendMode } from "@/state/chat-attachments";
 import { shownBeforeEdit } from "@/state/chat-edit";
-import { CHAT_FAILURE_KEYS, chatFailureStepsKey } from "@/state/chat-failure";
+import { chatFailureStepsKey } from "@/state/chat-failure";
 import { createChatFileDocuments } from "@/state/chat-file-save";
 import {
   prependOlderPage,
@@ -1264,6 +1265,7 @@ const LiveTurnView = ({
 }) => {
   const colors = useAppColors();
   const t = useTranslations("chat");
+  const failureText = useChatFailureText();
   const answer: ChatEntry = answerEntry(turn.answer, turn.startedAt);
   const { status } = turn.answer;
   const note = {
@@ -1275,7 +1277,10 @@ const LiveTurnView = ({
     failed:
       turn.answer.failure === undefined
         ? t("answerFailed")
-        : t(`failure.${CHAT_FAILURE_KEYS[turn.answer.failure]}`),
+        : failureText({
+            failure: turn.answer.failure,
+            provider: turn.answer.failureProvider,
+          }),
   }[status];
   const steps =
     status === "failed" && turn.answer.failure !== undefined
