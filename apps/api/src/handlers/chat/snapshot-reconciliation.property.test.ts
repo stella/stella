@@ -70,6 +70,17 @@ const scheduleArbitrary = fc.record({
   schedule: fc.array(fc.nat({ max: 100 }), { minLength: 1, maxLength: 50 }),
 });
 
+const QUIET_SCHEDULE = {
+  token: " ",
+  textDelta: false,
+  thinkingDelta: false,
+  callDelta: false,
+  resultDelta: false,
+  approvalDelta: false,
+  approved: false,
+  schedule: [0],
+};
+
 const callEvents = (call: ToolCallPart): StreamChunk[] => [
   {
     type: EventType.TOOL_CALL_START,
@@ -513,7 +524,30 @@ test(
         // the deliberately stale active/approval-requested replays.
         expectTerminalMonotonicity(emitted);
       }),
-      { numRuns: 100 },
+      {
+        numRuns: 100,
+        examples: [
+          [{ ...QUIET_SCHEDULE, resultDelta: true, schedule: [0, 51] }],
+          [{ ...QUIET_SCHEDULE, textDelta: true, schedule: [0, 7] }],
+          [
+            {
+              ...QUIET_SCHEDULE,
+              textDelta: true,
+              callDelta: true,
+              schedule: [86, 0],
+            },
+          ],
+          [
+            {
+              ...QUIET_SCHEDULE,
+              textDelta: true,
+              thinkingDelta: true,
+              schedule: [71, 20, 75],
+            },
+          ],
+          [QUIET_SCHEDULE],
+        ],
+      },
     );
   },
   propertyTestTimeout(15_000),
@@ -1033,7 +1067,62 @@ test(
         }
         expectTerminalMonotonicity(emitted);
       }),
-      { numRuns: 100 },
+      {
+        numRuns: 100,
+        examples: [
+          [
+            {
+              text: ["A", "A"],
+              thinking: ["A", "A"],
+              updates: [
+                {
+                  kind: "text",
+                  type: "snapshot",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+                {
+                  kind: "text",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+              ],
+            },
+          ],
+          [
+            {
+              text: ["A", "A"],
+              thinking: ["A", "A"],
+              updates: [
+                {
+                  kind: "thinking",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+                {
+                  kind: "thinking",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+                {
+                  kind: "text",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+              ],
+            },
+          ],
+        ],
+      },
     );
   },
   propertyTestTimeout(15_000),
@@ -1574,7 +1663,21 @@ test(
           }
         }
       }),
-      { numRuns: 100 },
+      {
+        numRuns: 100,
+        examples: [
+          [
+            {
+              terminal: "complete",
+              output: "A",
+              updates: [
+                { state: "streaming", content: "A" },
+                { state: "streaming", content: "A" },
+              ],
+            },
+          ],
+        ],
+      },
     );
   },
   propertyTestTimeout(15_000),

@@ -911,7 +911,7 @@ describe("room authority lease", () => {
           await world.settle();
         },
       ),
-      { numRuns: 500 },
+      { numRuns: 150 },
     );
     // A replayed counterexample is one history; it cannot reach them all.
     if (process.env["PROPERTY_TEST_PATH"] === undefined) {

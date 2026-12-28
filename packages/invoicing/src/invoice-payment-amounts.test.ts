@@ -4,6 +4,7 @@ import { INVOICE_STATUSES } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 
 import {
+  invoiceOverpaymentTotals,
   invoicePaymentBreakdown,
   invoicePaymentDays,
   invoicePaymentState,
@@ -217,6 +218,31 @@ describe("how an issued invoice stands", () => {
       invoicePaymentState({ ...creditNote(0), documentType: "credit_note" }),
     ).toEqual({ status: "not_payable" });
   });
+});
+
+test("overpayments count only backed excess and refuse unsafe currency totals", () => {
+  const high = Number.MAX_SAFE_INTEGER;
+  const euro = { currency: "EUR", paidAmount: high, refundAmount: high };
+  const last = { currency: "EUR", paidAmount: 20, refundAmount: 1 };
+  expect(invoiceOverpaymentTotals([])).toEqual([]);
+  expect(
+    invoiceOverpaymentTotals([euro, { ...last, currency: "USD" }]),
+  ).toEqual([
+    { currency: "EUR", amountCents: cents(high) },
+    { currency: "USD", amountCents: cents(1) },
+  ]);
+  for (const invalid of [
+    [euro, last],
+    [last, euro],
+    [{ ...last, currency: "" }],
+    [{ ...last, paidAmount: high + 1 }],
+    [{ ...last, paidAmount: 0 }],
+    [{ ...last, refundAmount: 1.5 }],
+    [{ ...last, refundAmount: 0 }],
+    [{ ...last, refundAmount: -1 }],
+  ]) {
+    expect(invoiceOverpaymentTotals(invalid)).toBeNull();
+  }
 });
 
 test("receivables refuse invalid amounts and protect each currency at the safe integer limit", () => {

@@ -1283,14 +1283,6 @@ type RunLogOwnerOptions = Pick<
   tx: Transaction;
 };
 
-const assertRunLogOwner = async (options: RunLogOwnerOptions) => {
-  if (!(await holdsRunLogFence(options))) {
-    throw new ChatRunLogError({
-      message: CHAT_RUN_LOG_REFUSALS["fence-lost"],
-    });
-  }
-};
-
 /** Locks the turn row while this execution still owns the running turn. */
 const holdsRunLogFence = async ({
   tx,
@@ -1554,9 +1546,11 @@ export const createChatRunLog = ({
       }
     },
     // Settlement/recovery must close while holding the execution fence; the
-    // SDK's later close call may only acknowledge an already-closed log.
+    // SDK's later close call may only acknowledge an already-closed log. A log
+    // that went with its chat, or that another owner closes, refuses this one
+    // as it refuses an append.
     close: async () => {
-      await db(async (tx) => {
+      const outcome = await db(async (tx) => {
         const [closed] = await tx
           .select({
             turnId: chatRunLogs.turnId,
@@ -1571,9 +1565,13 @@ export const createChatRunLog = ({
           });
         }
         if (closed !== undefined && closed.closedAt !== null) {
-          return;
+          return "closed" as const;
         }
-        await assertRunLogOwner({ tx, execution, organizationId, runId });
+        if (
+          !(await holdsRunLogFence({ tx, execution, organizationId, runId }))
+        ) {
+          return "fence-lost" as const;
+        }
         const [log] = await tx
           .select({
             turnId: chatRunLogs.turnId,
@@ -1606,7 +1604,17 @@ export const createChatRunLog = ({
             .set({ closedAt: sql`now()` })
             .where(logKey(organizationId, runId));
         }
+        return "closed" as const;
       });
+      switch (outcome) {
+        case "closed":
+          return;
+        case "fence-lost":
+          throw refusal(outcome);
+        default:
+          outcome satisfies never;
+          panic("Unhandled chat run log close outcome");
+      }
     },
   };
 };

@@ -22,6 +22,15 @@ import { PropertyTestConfigError } from "./property-test-config-error";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
 
+// A generator with a stated maximum draws up to it. By default fast-check
+// stops near ten items whatever `maxLength` says, so a limit a test names is
+// never reached. Generators read this when they are built, so it is set as
+// this module loads, before a test file's own code runs.
+fc.configureGlobal({
+  ...fc.readConfigureGlobal(),
+  defaultSizeToMaxWhenMaxSpecified: true,
+});
+
 export { PropertyTestConfigError } from "./property-test-config-error";
 
 export { failureFingerprint } from "./failure-fingerprint";
@@ -378,6 +387,44 @@ const endReplayAfter =
     };
   };
 
+/** Below Bun's default test timeout, which would end a test without its report. */
+const SHRINK_TIME_LIMIT_MS = 2000;
+
+/**
+ * Shrinking a long value can outlast any test, so it ends `limitMs` after the
+ * first failure and reports the smallest value found by then. The reported
+ * path replays that value and shrinks on from it.
+ */
+const endShrinkingAfter =
+  <Ts>(limitMs: number, now: () => number): fc.Plugin<Ts> =>
+  () => {
+    let failedAt: number | undefined;
+    return {
+      decorateRun: (run) => async (value, context) => {
+        if (failedAt !== undefined && now() - failedAt >= limitMs) {
+          return new fc.PreconditionFailure(true);
+        }
+        const outcome = await run(value, context);
+        if (outcome !== null && !fc.PreconditionFailure.isFailure(outcome)) {
+          failedAt ??= now();
+        }
+        return outcome;
+      },
+    };
+  };
+
+const LISTED_FAILURES_MAX_CHARS = 10_000;
+
+/** The smallest of the failing values, as many as a run log can show. */
+const listedFailures = <Ts>(failures: readonly Ts[]): Ts[] => {
+  let chars = 0;
+  const cut = failures.findLastIndex((value) => {
+    chars += fc.stringify(value).length;
+    return chars > LISTED_FAILURES_MAX_CHARS;
+  });
+  return failures.slice(cut + 1);
+};
+
 type FailedInput =
   /** One of the test's own examples, counted from one. */
   | { type: "example"; position: number }
@@ -409,6 +456,7 @@ type PropertyRunOptions<Ts extends Drawn> = {
   property: fc.Property<Ts>;
   params: PropertyParameters<Ts>;
   pinned: readonly PinnedSeed[];
+  now?: () => number;
 };
 
 /** Internal seam: identity and pins are supplied by the public boundary. */
@@ -418,6 +466,7 @@ export const runProperty = async <Ts extends Drawn>({
   property,
   params,
   pinned,
+  now = () => performance.now(),
 }: PropertyRunOptions<Ts>): Promise<void> => {
   const report = async (details: fc.RunDetails<Ts>): Promise<void> => {
     // A time limit that ends a run before its first case has checked nothing.
@@ -474,30 +523,41 @@ export const runProperty = async <Ts extends Drawn>({
       : await failureReport(
           details.counterexamplePath === null
             ? details
-            : { ...details, counterexamplePath: replayPath },
+            : {
+                ...details,
+                counterexamplePath: replayPath,
+                failures: listedFailures(details.failures),
+              },
         );
     const lasting =
       input.type === "example"
         ? `Example ${input.position} of the test's own fails: every run starts with it, so there is nothing to pin`
         : `Pin: ${JSON.stringify(hint)} in ${PROPERTY_SEEDS_FILE}`;
+    const cutShort =
+      details.interrupted && details.counterexample !== null
+        ? " (shrinking ran out of time, so this value may not be the smallest)"
+        : "";
     throw new PropertyAssertionError(
-      `${message}\n\nReplay: ${replay}\n${lasting}`,
+      `${message}\n\n${lasting}\nReplay${cutShort}: ${replay}`,
       { cause: failure },
     );
   };
   // fast-check runs completion hooks inside the check and rethrows the first
   // error, so the report replaces fast-check's own failure.
   const reportPlugin: fc.Plugin<Ts> = () => ({ onAllRunsComplete: report });
-  const plugins = [...(params.plugins ?? []), reportPlugin];
+  const plugins = [
+    // Outermost, so that it also sees the failures of the caller's hooks.
+    endShrinkingAfter<Ts>(propertyTestTimeout(SHRINK_TIME_LIMIT_MS), now),
+    ...(params.plugins ?? []),
+    reportPlugin,
+  ];
   const config = propertyConfig<Ts>({
     ...params,
     noDefaultPlugins: true,
     plugins,
   });
-  const generated =
-    config.path === undefined || config.path === ""
-      ? config
-      : { ...config, examples: [] };
+  const followsPath = config.path !== undefined && config.path !== "";
+  const generated = followsPath ? { ...config, examples: [] } : config;
   const replayRuns = generated.numRuns ?? FAST_CHECK_DEFAULT_NUM_RUNS;
   // Pinned runs preserve their recorded path and cannot be truncated by a nightly time box.
   const replays = pinned.map(({ seed, path: replayPath }) => {
@@ -510,10 +570,11 @@ export const runProperty = async <Ts extends Drawn>({
       examples: [],
     };
   });
-  for (const replay of replays) {
-    await fc.assert(property, replay);
+  // A failing pin would hide the value a replay command asks for.
+  const runs = followsPath ? [generated, ...replays] : [...replays, generated];
+  for (const run of runs) {
+    await fc.assert(property, run);
   }
-  await fc.assert(property, generated);
 };
 
 export const assertProperty = async <Ts extends Drawn>(

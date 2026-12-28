@@ -1,5 +1,5 @@
 import { APIError } from "better-auth/api";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -131,29 +131,46 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               if (tried.length > 1) {
                 return await createOrganizationInTransaction(input);
               }
-              // Another firm takes the address in its own session.
-              const { creating } = await rootDb.transaction(async (holder) => {
-                await holder.insert(organization).values({
-                  id: mintAuthProviderId<"organization">(),
-                  name: "Another firm",
-                  slug: input.body.slug,
-                  createdAt: new Date("2026-10-30T12:00:00Z"),
+              // Held as a result: the refusal can arrive before it is awaited.
+              const attempt = async () =>
+                await Result.tryPromise({
+                  try: async () => await createOrganizationInTransaction(input),
+                  catch: (cause) =>
+                    cause instanceof Error
+                      ? cause
+                      : panic("The creation failed without an error", cause),
                 });
-                if (!takenDuringInsert) {
-                  return { creating: null };
-                }
-                // The check cannot see it yet; the insert has to wait for it.
-                const attempt = createOrganizationInTransaction(input);
-                await waitForExternalState({
-                  description: "the insert waits for the other firm's",
-                  read: async () =>
-                    (await countHeldLockWaiters(
-                      async (text) => await holder.execute(sql.raw(text)),
-                    )) > 0,
+              const attempts: ReturnType<typeof attempt>[] = [];
+              try {
+                // Another firm takes the address in its own session.
+                await rootDb.transaction(async (holder) => {
+                  await holder.insert(organization).values({
+                    id: mintAuthProviderId<"organization">(),
+                    name: "Another firm",
+                    slug: input.body.slug,
+                    createdAt: new Date("2026-10-30T12:00:00Z"),
+                  });
+                  if (!takenDuringInsert) {
+                    return;
+                  }
+                  // The check cannot see it yet; the insert has to wait for it.
+                  attempts.push(attempt());
+                  await waitForExternalState({
+                    description: "the insert waits for the other firm's",
+                    read: async () =>
+                      (await countHeldLockWaiters(
+                        async (text) => await holder.execute(sql.raw(text)),
+                      )) > 0,
+                  });
                 });
-                return { creating: attempt };
-              });
-              return await (creating ?? createOrganizationInTransaction(input));
+              } finally {
+                // It ends with the holder, also when the wait above failed.
+                await Promise.all(attempts);
+              }
+              const outcome = await (attempts.at(0) ?? attempt());
+              return outcome.isOk()
+                ? outcome.value
+                : await Promise.reject(outcome.error);
             },
           },
         );

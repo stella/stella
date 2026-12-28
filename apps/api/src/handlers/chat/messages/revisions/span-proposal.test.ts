@@ -143,7 +143,19 @@ describe("Markdown replacement boundaries", () => {
       fc.property(edits, (options) => {
         expect(isSpanReplacementBalanced(options)).toBe(true);
       }),
-      { numRuns: 140 },
+      {
+        numRuns: 140,
+        examples: [
+          [
+            {
+              source: "##>|c> #``c|",
+              start: 10,
+              end: 12,
+              replacement: "_`_xy|",
+            },
+          ],
+        ],
+      },
     );
   });
   test.each([

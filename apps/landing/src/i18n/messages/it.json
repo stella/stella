@@ -256,11 +256,11 @@
           "title": "Funziona in chat e in revisione"
         },
         "2": {
-          "body": "Aggiungi i termini e gli elenchi di nomi della tua organizzazione, così i nomi che contano per te vengono sempre individuati.",
+          "body": "Aggiungi i nomi e le parole che stella deve sempre cercare.",
           "title": "Con i tuoi termini"
         },
         "3": {
-          "body": "Mostra il documento anonimizzato nel suo contesto, così confermi ciò che esce dalla pratica.",
+          "body": "Puoi rivedere il documento anonimizzato prima di inviarlo. La precisione non è del 100%.",
           "title": "Risultato verificabile"
         }
       },

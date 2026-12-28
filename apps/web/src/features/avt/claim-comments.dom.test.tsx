@@ -15,6 +15,7 @@ import {
   RESOURCE_TYPE,
   resourceSetUpdatedRealtimeEvent,
 } from "@stll/api-contract";
+import { READER_ANNOTATION_VISIBILITIES } from "@stll/api-contract/legal-reader-annotations";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { toSafeId } from "@/lib/safe-id";
@@ -282,6 +283,62 @@ test("a refused creation preserves the draft through rollback and retry", async 
   expect(requests.at(2)?.body).toEqual(requests.at(0)?.body);
   expect(screen.getAllByText(stored.body)).toHaveLength(1);
 });
+
+test.each([...READER_ANNOTATION_VISIBILITIES])(
+  "a verification draft can stay private after a %s update",
+  async (visibility) => {
+    const original = comment({ id: "old", body: "Initial", mine: true });
+    const client = mount([original]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages.legalReader.annotations.editComment,
+      }),
+    );
+    fireEvent.change(
+      screen.getByRole("textbox", { name: messages.folio.comment }),
+      { target: { value: "Private copy" } },
+    );
+    const latest = {
+      ...original,
+      body: "Later",
+      updatedAt: "2026-10-20T09:05:00.000Z",
+      visibility,
+    };
+    client.setQueryData(
+      claimCommentsOptions({
+        claimId: claim.id,
+        runId,
+        viewer: { organizationId, userId: me.id },
+        workspaceId,
+      }).queryKey,
+      [latest],
+    );
+    const button = await screen.findByRole("button", {
+      name: messages.clauses.savePrivateComment,
+    });
+    expect(
+      screen.queryByRole("button", { name: messages.clauses.keepMyText }),
+    ).toBeNull();
+    if (visibility === "shared") {
+      expect(screen.getByRole("alert").textContent).toContain(
+        messages.clauses.commentNowMatter,
+      );
+    }
+    const added = comment({ id: "new", body: "Private copy", mine: true });
+    answers.push(
+      Response.json({ groupId: null, id: added.id, ids: [added.id] }),
+      page([latest, added]),
+    );
+    fireEvent.click(button);
+    await waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests.map((r) => r.method)).toEqual(["POST", "GET"]);
+    expect(requests.at(0)?.body).toMatchObject({
+      body: "Private copy",
+      visibility: "private",
+      claimId: claim.id,
+    });
+  },
+);
 
 test("a reviewer adds, edits and deletes a comment on the selected claim", async () => {
   mount([]);

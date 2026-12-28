@@ -234,7 +234,7 @@ test("statute sitemap index bounds serialized Unicode shard metadata", async () 
         nextCursor: null,
       }),
     ),
-    { numRuns: 30 },
+    { numRuns: 30, examples: [["ě"]] },
   );
 });
 
@@ -255,6 +255,6 @@ test("statute sitemap shard bounds serialized Unicode URL segments", async () =>
         nextCursor: null,
       }),
     ),
-    { numRuns: 30 },
+    { numRuns: 30, examples: [["ě"]] },
   );
 });

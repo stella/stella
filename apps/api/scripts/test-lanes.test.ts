@@ -391,6 +391,41 @@ describe("orderBatchesForLanes", () => {
           expect(outcomes.every(({ exitCode }) => exitCode === 0)).toBe(true);
         },
       ),
+      {
+        examples: [
+          [
+            {
+              batches: [
+                {
+                  kind: TEST_BATCH_KIND.db,
+                  name: "batch-0",
+                  testFiles: ["0-0.test.ts"],
+                  seconds: 0,
+                },
+                {
+                  kind: TEST_BATCH_KIND.heavyDb,
+                  name: "batch-1",
+                  testFiles: ["1-0.test.ts"],
+                  seconds: 1,
+                },
+                {
+                  kind: TEST_BATCH_KIND.heavyDb,
+                  name: "batch-2",
+                  testFiles: ["2-0.test.ts"],
+                  seconds: 1,
+                },
+              ],
+              durations: {
+                "0-0.test.ts": 0,
+                "1-0.test.ts": 1,
+                "2-0.test.ts": 1,
+              },
+            },
+            2,
+            2,
+          ],
+        ],
+      },
     );
   });
 });

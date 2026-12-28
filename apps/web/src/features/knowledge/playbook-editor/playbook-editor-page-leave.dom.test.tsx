@@ -23,6 +23,8 @@ const LIST_TEXT = "The playbook list";
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
 const savedAt = "2026-10-08T08:01:00.000Z";
+let creations = 0;
+let creation: ReturnType<typeof Promise.withResolvers<Response>> | null = null;
 let stored: PlaybookDetailData | null = null;
 const originalFetch = globalThis.fetch;
 // The playbook's own address only: a save answers with its new stamp, and a
@@ -33,6 +35,10 @@ globalThis.fetch = Object.assign(
     const url = new URL(address, "http://localhost:3000");
     const method =
       init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (creation && method === "POST" && url.pathname.endsWith("/playbooks")) {
+      creations += 1;
+      return creation.promise;
+    }
     if (url.pathname.endsWith(`/playbooks/${PLAYBOOK_ID}`) && stored) {
       if (method === "PUT") {
         let body = "";
@@ -94,7 +100,10 @@ const detail = (): PlaybookDetailData => ({
 
 /** The Knowledge page's shape: the open playbook is the address's, so
  *  leaving the editor is a navigation back to the list. */
-const mountPage = async ({ edited = true }: { edited?: boolean } = {}) => {
+const mountPage = async ({
+  edited = true,
+  creating = false,
+}: { edited?: boolean; creating?: boolean } = {}) => {
   stored = detail();
   const client = new QueryClient({
     defaultOptions: {
@@ -128,7 +137,7 @@ const mountPage = async ({ edited = true }: { edited?: boolean } = {}) => {
           tourAnchors: { back: () => ({}), basics: {}, addPosition: {} },
         }}
         organizationId={ORGANIZATION_ID}
-        playbookId={PLAYBOOK_ID}
+        playbookId={creating ? null : PLAYBOOK_ID}
       />
     ),
   });
@@ -151,9 +160,13 @@ const mountPage = async ({ edited = true }: { edited?: boolean } = {}) => {
       </FormattingProvider>
     </IntlProvider>,
   );
-  await waitFor(() =>
-    expect(view.getByDisplayValue(detail().name)).toBeDefined(),
-  );
+  if (creating) {
+    await view.findByLabelText(messages.common.name);
+  } else {
+    await waitFor(() =>
+      expect(view.getByDisplayValue(detail().name)).toBeDefined(),
+    );
+  }
   if (edited) {
     await act(async () => {
       fireEvent.change(view.getByLabelText(messages.common.name), {
@@ -167,10 +180,58 @@ const mountPage = async ({ edited = true }: { edited?: boolean } = {}) => {
 afterEach(() => {
   cleanup();
   stored = null;
+  creation = null;
+  creations = 0;
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
+});
+
+test("a new playbook accepts no more edits between creation and leaving", async () => {
+  creation = Promise.withResolvers<Response>();
+  const { view, client } = await mountPage({ creating: true });
+  const name = view.getByLabelText(messages.common.name);
+  expect(name.closest("[inert]")).toBeNull();
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  });
+  const busy = name.closest("[inert]") !== null;
+  await act(async () => {
+    creation?.resolve(Response.json({ id: PLAYBOOK_ID, outcome: "created" }));
+  });
+  expect(busy).toBe(true);
+  expect(creations).toBe(1);
+  expect(await view.findByText(LIST_TEXT)).toBeDefined();
+  client.clear();
+});
+
+test("a refused creation leaves the same editable draft and selection", async () => {
+  const pending = Promise.withResolvers<Response>();
+  creation = pending;
+  const { view, client } = await mountPage({ creating: true });
+  const name = view.getByLabelText(messages.common.name);
+  if (!(name instanceof HTMLInputElement)) {
+    throw new TypeError("Expected name input");
+  }
+  const button = view.getByRole("button", { name: messages.common.save });
+  name.focus();
+  name.setSelectionRange(3, 6);
+  await act(async () => {
+    button.focus();
+    fireEvent.click(button);
+  });
+  button.blur();
+  await act(async () => {
+    pending.resolve(Response.json({ message: "Refused" }, { status: 400 }));
+  });
+  expect(name.ownerDocument.activeElement === name).toBe(true);
+  expect([name.selectionStart, name.selectionEnd]).toEqual([3, 6]);
+  expect(name.value).toBe("Edited playbook");
+  expect(name.closest("[inert]")).toBeNull();
+  fireEvent.change(name, { target: { value: "Edited again" } });
+  expect(name.value).toBe("Edited again");
+  client.clear();
 });
 
 test("Back on an unedited playbook shows the list without asking", async () => {
