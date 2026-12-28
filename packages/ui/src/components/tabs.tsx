@@ -19,7 +19,10 @@ import {
 } from "./tabs-classes";
 import type { TabsSize } from "./tabs-classes";
 
-type TabsVariant = "default" | "underline";
+type TabsVariant = "default" | "underline" | "flush";
+
+// Flush labels align with the content edge and carry their own underline.
+const FlushTabsContext = createContext(false);
 
 /** The size the strip gives its tabs. */
 const TabsSizeContext = createContext<TabsSize>("default");
@@ -117,6 +120,7 @@ const TabsList = ({
         variant === "default"
           ? TABS_LIST_DEFAULT_CLASS
           : "*:data-[slot=tabs-tab]:hover:bg-accent data-[orientation=horizontal]:py-1 data-[orientation=vertical]:px-1",
+        variant === "flush" && "gap-x-5",
         className,
       )}
       data-size={size}
@@ -126,16 +130,22 @@ const TabsList = ({
       {...SIDEWAYS_SCROLLER_PROPS}
       {...props}
     >
-      <TabsSizeContext value={size}>{children}</TabsSizeContext>
-      <TabsPrimitive.Indicator
-        className={cn(
-          "absolute bottom-0 left-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom) transition-[width,translate] duration-100 ease-out motion-reduce:transition-none",
-          variant === "underline"
-            ? "bg-primary z-10 data-[orientation=horizontal]:h-0.5 data-[orientation=vertical]:w-0.5 data-[orientation=vertical]:-translate-x-px"
-            : TABS_INDICATOR_DEFAULT_CLASS,
-        )}
-        data-slot="tab-indicator"
-      />
+      <TabsSizeContext value={size}>
+        <FlushTabsContext value={variant === "flush"}>
+          {children}
+        </FlushTabsContext>
+      </TabsSizeContext>
+      {variant !== "flush" && (
+        <TabsPrimitive.Indicator
+          className={cn(
+            "absolute bottom-0 left-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom) transition-[width,translate] duration-100 ease-out motion-reduce:transition-none",
+            variant === "underline"
+              ? "bg-primary z-10 data-[orientation=horizontal]:h-0.5 data-[orientation=vertical]:w-0.5 data-[orientation=vertical]:-translate-x-px"
+              : TABS_INDICATOR_DEFAULT_CLASS,
+          )}
+          data-slot="tab-indicator"
+        />
+      )}
     </TabsPrimitive.List>
   );
 };
@@ -146,9 +156,16 @@ const TabsList = ({
 // that survives whatever padding a consumer gives the list.
 const TabsTab = ({ className, ...props }: TabsPrimitive.Tab.Props) => {
   const size = useContext(TabsSizeContext);
+  const flush = useContext(FlushTabsContext);
   return (
     <TabsPrimitive.Tab
-      className={cn(TABS_TAB_CLASS, TABS_TAB_SIZE_CLASS[size], className)}
+      className={cn(
+        TABS_TAB_CLASS,
+        TABS_TAB_SIZE_CLASS[size],
+        flush &&
+          "rounded-none border-0 px-0 text-sm data-active:underline data-active:decoration-2 data-active:underline-offset-8",
+        className,
+      )}
       data-slot="tabs-tab"
       {...props}
     />

@@ -755,13 +755,13 @@ const ClauseTitleText = ({
   }
   return (
     <Button
-      className="inline-flex max-w-full min-w-0 items-center gap-1"
+      className="inline-flex max-w-full min-w-0 items-center"
       dir="auto"
       onClick={onEdit}
       variant="plain"
     >
       {text}
-      <PencilIcon className="text-muted-foreground size-3.5" />
+      <PencilIcon className="text-muted-foreground ms-1 size-3.5" />
     </Button>
   );
 };
@@ -770,28 +770,10 @@ const ClauseTabs = () => {
   const t = useTranslations();
   return (
     <div className="border-b">
-      <TabsList
-        variant="underline"
-        className="gap-x-5 [&_[data-slot=tab-indicator]]:hidden"
-      >
-        <TabsTab
-          className="rounded-none border-0 px-0 text-sm data-active:underline data-active:decoration-2 data-active:underline-offset-8"
-          value="body"
-        >
-          {t("clauses.body")}
-        </TabsTab>
-        <TabsTab
-          className="rounded-none border-0 px-0 text-sm data-active:underline data-active:decoration-2 data-active:underline-offset-8"
-          value="variants"
-        >
-          {t("clauses.variants")}
-        </TabsTab>
-        <TabsTab
-          className="rounded-none border-0 px-0 text-sm data-active:underline data-active:decoration-2 data-active:underline-offset-8"
-          value="history"
-        >
-          {t("common.history")}
-        </TabsTab>
+      <TabsList variant="flush">
+        <TabsTab value="body">{t("clauses.body")}</TabsTab>
+        <TabsTab value="variants">{t("clauses.variants")}</TabsTab>
+        <TabsTab value="history">{t("common.history")}</TabsTab>
       </TabsList>
     </div>
   );
@@ -1106,7 +1088,7 @@ const ClauseHeader = ({
           >
             <SelectTrigger
               aria-label={t("common.category")}
-              className="h-8 w-40 min-w-32 flex-1 text-sm sm:flex-none"
+              className="h-8 w-40 min-w-32 flex-1 sm:flex-none"
             >
               <SelectValue placeholder={t("common.uncategorized")} />
             </SelectTrigger>
@@ -1857,14 +1839,16 @@ const VariantFormDialogBody = ({
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="variant-body">{t("clauses.body")}</Label>
-          <Textarea
-            inline
-            rows={6}
-            className="border-input min-h-46 rounded-lg border p-4 sm:min-h-52"
-            id="variant-body"
-            onChange={(e) => setBodyText(e.target.value)}
-            value={bodyText}
-          />
+          <div className="border-input rounded-lg border p-4">
+            <Textarea
+              inline
+              rows={6}
+              className="min-h-38 sm:min-h-44"
+              id="variant-body"
+              onChange={(e) => setBodyText(e.target.value)}
+              value={bodyText}
+            />
+          </div>
         </div>
       </DialogPanel>
       <DialogFooter>

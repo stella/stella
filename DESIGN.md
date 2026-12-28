@@ -547,7 +547,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `TableChart` `kind`: `bar`, `line`, `pie`, `scatter`
 - `TableChart` `xMode`: `category`, `numeric`
 - `TableHeader` `surface`: `muted`, `plain`
-- `TabsList` `variant`: `default`, `underline`
+- `TabsList` `variant`: `default`, `flush`, `underline`
 - `TaskName`, `Text` `variant`: `badge`, `body`, `button`, `caption`, `display`, `error`, `headline`, `label`, `link`, `meta`, `rowTitle`, `section`, `title`
 - `TextFieldRow` `dir`: `auto`, `ltr`
 - `TextMark` `state`: `active`, `matched`, `rest`
