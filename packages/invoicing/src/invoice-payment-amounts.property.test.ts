@@ -13,6 +13,7 @@ import {
   invoiceAllocationBalance,
   invoiceAmountDue,
   invoiceCreditPreview,
+  invoiceOverpaymentTotals,
   invoicePaymentAmounts,
   invoicePaymentBreakdown,
   invoicePaymentDays,
@@ -235,6 +236,15 @@ test("open and overdue amounts reconcile per currency in any invoice order", () 
           overdueAmounts: totals(overdue),
           overdueCount: overdue.length,
         };
+        const refunds = items.map(({ currency, outstandingAmount }) => ({
+          currency,
+          paidAmount: outstandingAmount + 100,
+          refundAmount: outstandingAmount,
+        }));
+        expect(invoiceOverpaymentTotals(refunds)).toEqual(expected.amounts);
+        expect(invoiceOverpaymentTotals(refunds.toReversed())).toEqual(
+          expected.amounts,
+        );
         expect(invoiceReceivableTotals(items, today)).toEqual(expected);
         expect(invoiceReceivableTotals(items.toReversed(), today)).toEqual(
           expected,
