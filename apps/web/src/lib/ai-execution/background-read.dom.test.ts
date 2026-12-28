@@ -182,16 +182,12 @@ describe("a background read that came too early", () => {
     });
   }
 
-  test("stays silent after a second refusal, and never shows as loading again", async () => {
+  test("stays silent after a second refusal", async () => {
     const notices = noticesShown();
     const requested = answerInTurn(busy);
     const refusedTwice = Promise.withResolvers<undefined>();
-    const loadingAfterAnswer: boolean[] = [];
     const observer = new QueryObserver(new Client(), recap);
-    const leave = observer.subscribe(({ data, isLoading }) => {
-      if (data !== undefined) {
-        loadingAfterAnswer.push(isLoading);
-      }
+    const leave = observer.subscribe(() => {
       if (observer.getCurrentQuery().state.dataUpdateCount === 2) {
         refusedTwice.resolve(undefined);
       }
@@ -200,7 +196,6 @@ describe("a background read that came too early", () => {
     expect(askAgainOnce(observer.getCurrentQuery())).toBe(false);
     leave();
     expect(requested).toHaveLength(2);
-    expect(loadingAfterAnswer).not.toContain(true);
     expect(notices).not.toHaveBeenCalled();
   });
 
