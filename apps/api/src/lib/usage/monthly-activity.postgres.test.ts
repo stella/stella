@@ -117,12 +117,19 @@ if (!databaseUrl || !runPostgres) {
               ...scope,
               audience: { type: "organization", protectIndividuals: false },
             } as const;
-            expect(await readMonthlyActivity(tx, open)).toMatchObject({
+            // One or several inaccessible matters contribute only a single sum.
+            const firmTotal = {
               type: "activity",
+              audience: "organization",
+              scope: "shared_matters",
+              moreMatters: false,
               contributors: 1,
               uses: 4,
-              otherUses: 1,
               purposes: [{ purpose: "chat", uses: 4 }],
+            } as const;
+            expect(await readMonthlyActivity(tx, open)).toEqual({
+              ...firmTotal,
+              otherUses: 1,
               matters: [{ name: "Appeal", uses: 3 }],
             });
             expect(
@@ -130,10 +137,8 @@ if (!databaseUrl || !runPostgres) {
                 ...open,
                 activeWorkspaceIds: [],
               }),
-            ).toMatchObject({
-              type: "activity",
-              contributors: 1,
-              uses: 4,
+            ).toEqual({
+              ...firmTotal,
               otherUses: 4,
               matters: [],
             });
