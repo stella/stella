@@ -50,6 +50,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { importHandler } from "./import";
 import { getClauseHandler } from "./read";
 import updateClause, { updateClauseHandler } from "./update";
+import getClauseVersion from "./versions/get";
 import restoreClauseVersion from "./versions/restore";
 
 let testDb: TestDatabase;
@@ -154,6 +155,41 @@ describe("clause body preconditions", () => {
       bodyUpdatedBy: null,
       bodyUpdatedAt: null,
     });
+  });
+
+  test("only a saved draft adds a kind to the version response", async () => {
+    const clauseId = await seedClause();
+    const read = async (versionId: SafeId<"clauseVersion">) =>
+      await getClauseVersion.handler(
+        createTestHandlerContext<
+          Parameters<typeof getClauseVersion.handler>[0]
+        >({
+          scopedDb: NO_DB,
+          safeDb,
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1 },
+          params: { clauseId, versionId },
+        }),
+      );
+    const publication = {
+      id: createSafeId<"clauseVersion">(),
+      version: 1,
+      body: initialBody,
+      createdAt: opened,
+    };
+    const autosave = {
+      id: createSafeId<"clauseVersion">(),
+      version: -1,
+      kind: "autosave" as const,
+      body: nextBody,
+      createdAt: opened,
+    };
+    await testDb.insert(clauseVersions).values([
+      { ...publication, organizationId: ids.orgA, clauseId },
+      { ...autosave, organizationId: ids.orgA, clauseId },
+    ]);
+    expect(await read(publication.id)).toStrictEqual(publication);
+    expect(await read(autosave.id)).toStrictEqual(autosave);
   });
 
   test("a historical autosave can be inspected but cannot be restored as a publication", async () => {

@@ -29,12 +29,15 @@ const config = {
 const getClauseVersion = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, params }) {
-    return yield* getClauseVersionHandler({
+    const result = yield* getClauseVersionHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
       clauseId: params.clauseId,
       versionId: params.versionId,
     });
+    return result.map(({ kind, ...version }) =>
+      kind === null ? version : { ...version, kind },
+    );
   },
 );
 
