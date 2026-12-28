@@ -1677,6 +1677,7 @@
         "src/shared/generated/contracts.d.ts",
         "src/shared/generated/style.css",
         "src/generated/runtime.js.txt",
+        ".cache/generated-records/mcp-apps.json",
         "src/generated/runtime.css.txt",
         "src/generated/bundles.ts"
       ]

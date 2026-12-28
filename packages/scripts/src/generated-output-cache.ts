@@ -94,6 +94,11 @@ type OutputGenerator =
        * readable meanwhile, and only files that differ are replaced.
        */
       generateInto: (outputRoot: string) => Promise<void>;
+      /** Generates in place while one of these files is absent. */
+      whenAbsent?: {
+        files: readonly string[];
+        generate: () => Promise<void>;
+      };
     };
 
 type GeneratedOutputCacheOptions = {
@@ -197,9 +202,20 @@ const outputFiles = ({
       )
     );
   };
+  const generatorInPlace = (generator: OutputGenerator) => {
+    if ("generate" in generator) {
+      return generator.generate;
+    }
+    const { whenAbsent } = generator;
+    const absent = whenAbsent?.files.some(
+      (file) => !existsSync(path.join(root, file)),
+    );
+    return absent === true ? whenAbsent?.generate : undefined;
+  };
   /** Returns the root that holds the new outputs. */
   const runGenerator = async (generator: OutputGenerator) => {
-    if ("generateInto" in generator) {
+    const inPlace = generatorInPlace(generator);
+    if (inPlace === undefined && "generateInto" in generator) {
       const outputRoot = path.join(staging, "outputs");
       await generator.generateInto(outputRoot);
       return outputRoot;
@@ -207,7 +223,7 @@ const outputFiles = ({
     for (const file of scanOutputs()) {
       rmSync(path.join(root, file));
     }
-    await generator.generate();
+    await inPlace?.();
     return root;
   };
   return { install, recordHolds, runGenerator, writeRecord };

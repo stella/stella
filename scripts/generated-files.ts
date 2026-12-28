@@ -596,6 +596,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "mcp-app-contracts": [
     "scripts/mcp-app-build-inputs.ts",
+    "packages/scripts/src/generation-output.ts",
     "packages/scripts/src/generation-reads.ts",
     "packages/scripts/src/input-hash-memo.ts",
     "apps/api/package.json",

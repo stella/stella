@@ -352,6 +352,53 @@ test("current outputs stay readable until new ones replace what differs", async 
   }
 });
 
+test("generation in place applies only while an expected output is absent", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "generated-absent-"));
+  const at = (file: string) => path.join(root, file);
+  const ways: string[] = [];
+  const write = async (outputRoot: string) => {
+    await mkdir(path.join(outputRoot, "generated"), { recursive: true });
+    for (const file of ["one.txt", "two.txt"]) {
+      await writeFile(path.join(outputRoot, "generated", file), file);
+    }
+  };
+  const run = async () =>
+    withGeneratedOutputCache({
+      root,
+      name: "fixture",
+      environment: "test",
+      inputs: ["input.txt"],
+      outputs: ["generated/*.txt"],
+      generateInto: async (outputRoot) => {
+        ways.push("beside");
+        await write(outputRoot);
+      },
+      whenAbsent: {
+        files: ["generated/one.txt", "generated/two.txt"],
+        generate: async () => {
+          ways.push("in place");
+          await write(root);
+        },
+      },
+    });
+  try {
+    for (const input of ["first", "second", "third"]) {
+      await writeFile(at("input.txt"), input);
+      if (input === "third") {
+        await rm(at("generated/two.txt"));
+      }
+      await run();
+      expect((await readdir(at("generated"))).toSorted()).toEqual([
+        "one.txt",
+        "two.txt",
+      ]);
+    }
+    expect(ways).toEqual(["in place", "beside", "in place"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a restored record keeps its outputs without generating or writing", async () => {
   const { forgetStore, inode, record, root, run, seen } = await besideFixture();
   try {
