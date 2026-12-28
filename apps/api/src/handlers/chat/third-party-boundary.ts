@@ -128,6 +128,28 @@ export const storedRestorationsOf = (
     arrayOrEmpty(content.metadata?.anonRestorations?.pairs),
   );
 
+/** The next number under `label` that is not taken, which `offsets` then
+ *  counts from. */
+const nextFreePlaceholder = (
+  offsets: Map<string, number>,
+  {
+    isTaken,
+    label,
+  }: { isTaken: (placeholder: string) => boolean; label: string },
+): string => {
+  let index = offsets.get(label) ?? 0;
+  let placeholder: string;
+  do {
+    index += 1;
+    if (!Number.isSafeInteger(index)) {
+      panic("placeholder index exceeds the safe integer range");
+    }
+    placeholder = `[${label}_${String(index)}]`;
+  } while (isTaken(placeholder));
+  offsets.set(label, index);
+  return placeholder;
+};
+
 /**
  * The placeholder maps a boundary starts from: every placeholder the history
  * it reads already sent, each naming the original it named then, and the
@@ -136,14 +158,17 @@ export const storedRestorationsOf = (
  * original under the placeholder earlier requests gave it and gives a new
  * original an index none of them used, so one placeholder spelling never
  * names two values across that history (or in a message a continuation
- * finishes). Where stored turns already disagree, the earliest meaning wins.
+ * finishes). Where stored turns already disagree, the earliest value keeps the
+ * placeholder and each other one gets the next number nothing has.
  */
 const threadPlaceholderMaps = (
   restorations: readonly ChatAnonRestoration[],
 ) => {
   const historicalRedactionMap = new Map<string, string>();
   const placeholderOffsets = new Map<string, number>();
-  for (const { original, placeholder } of restorations) {
+  const displaced: ChatAnonRestoration[] = [];
+  for (const restoration of restorations) {
+    const { original, placeholder } = restoration;
     const parsed = parseIndexedPlaceholder(placeholder);
     if (parsed !== null) {
       placeholderOffsets.set(
@@ -151,9 +176,24 @@ const threadPlaceholderMaps = (
         Math.max(placeholderOffsets.get(parsed.label) ?? 0, parsed.index),
       );
     }
-    if (!historicalRedactionMap.has(placeholder)) {
+    const named = historicalRedactionMap.get(placeholder);
+    if (named === undefined) {
       historicalRedactionMap.set(placeholder, original);
+    } else if (named !== original) {
+      displaced.push(restoration);
     }
+  }
+  const originals = new Set(historicalRedactionMap.values());
+  for (const { original, placeholder } of displaced) {
+    if (originals.has(original)) {
+      continue;
+    }
+    originals.add(original);
+    const next = nextFreePlaceholder(placeholderOffsets, {
+      isTaken: (candidate) => historicalRedactionMap.has(candidate),
+      label: parseIndexedPlaceholder(placeholder)?.label ?? PERSON_LABEL,
+    });
+    historicalRedactionMap.set(next, original);
   }
   return { historicalRedactionMap, placeholderOffsets };
 };
@@ -489,24 +529,15 @@ const protectBoundaryPlaceholders = (
 const allocatePlaceholder = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   { batch, label }: { batch: ReadonlyMap<string, unknown>; label: string },
-): string => {
-  let index = boundary.placeholderOffsets.get(label) ?? 0;
-  let placeholder: string;
-  do {
-    index += 1;
-    if (!Number.isSafeInteger(index)) {
-      panic("placeholder index exceeds the safe integer range");
-    }
-    placeholder = `[${label}_${String(index)}]`;
-  } while (
-    boundary.sourcePlaceholders.has(placeholder) ||
-    boundary.redactionMap.has(placeholder) ||
-    boundary.historicalRedactionMap.has(placeholder) ||
-    batch.has(placeholder)
-  );
-  boundary.placeholderOffsets.set(label, index);
-  return placeholder;
-};
+): string =>
+  nextFreePlaceholder(boundary.placeholderOffsets, {
+    isTaken: (placeholder) =>
+      boundary.sourcePlaceholders.has(placeholder) ||
+      boundary.redactionMap.has(placeholder) ||
+      boundary.historicalRedactionMap.has(placeholder) ||
+      batch.has(placeholder),
+    label,
+  });
 
 const rewriteBoundaryPlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
