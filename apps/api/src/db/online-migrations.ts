@@ -1606,6 +1606,36 @@ const processOnlineRepairAt = async ({
     return await next();
   }
 
+  const outcome = await processOnlineRepair({
+    connection,
+    mode,
+    repair,
+    log,
+    observeRepair,
+    read,
+    settled,
+  });
+  return outcome.type === "deferred" ? outcome : await next();
+};
+
+type ProcessOnlineRepairOptions = Omit<
+  OnlineRepairWalkOptions,
+  "repairs" | "offset"
+> & { repair: OnlineRepair };
+
+/** Reads one repair's completion, and walks it when that does not hold. */
+const processOnlineRepair = async ({
+  connection,
+  mode,
+  repair,
+  log,
+  observeRepair,
+  read,
+  settled,
+}: ProcessOnlineRepairOptions): Promise<
+  | Exclude<OnlineRepairCompletion, { type: "incomplete" }>
+  | Extract<OnlineMigrationOutcome, { type: "deferred" }>
+> => {
   const probe =
     read?.repair === repair.name
       ? ({ type: "read", completion: read.completion } as const)
@@ -1651,7 +1681,7 @@ const processOnlineRepairAt = async ({
       result satisfies never;
       return panic(`Online repair ${repair.name}: unexpected completion`);
   }
-  return await next();
+  return result;
 };
 
 /**
