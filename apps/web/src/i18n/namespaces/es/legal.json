@@ -578,7 +578,7 @@
             "when": "Actívalo cuando el texto contenga datos personales y la pregunta no dependa de quiénes son las partes. Déjalo apagado cuando lo que importa es la identidad, por ejemplo en una comprobación de conflictos: los marcadores quitan justo aquello por lo que preguntas."
           },
           "attach": {
-            "body": "Sube un archivo desde este dispositivo a la conversación. Se lee solo para este hilo y no queda archivado en un asunto.",
+            "body": "Sube un archivo de este dispositivo al chat. El archivo se lee solo para este chat y no se guarda en ningún asunto.",
             "title": "Adjuntar un archivo",
             "when": "Ideal para un documento puntual que no necesitas conservar: un borrador recién llegado por correo, un escaneo, una hoja de cálculo de la que solo quieres un resumen."
           },
@@ -613,7 +613,7 @@
             "when": "Activa uno cuando la respuesta necesite datos actualizados de fuera del espacio de trabajo. Deja el resto apagado: cuantas menos herramientas en juego, más acotada y previsible es la respuesta."
           },
           "models": {
-            "body": "Cambia el modelo solo en esta conversación. El resto de hilos mantiene el modelo predeterminado de tu espacio de trabajo.",
+            "body": "Cambia el modelo solo en este chat. El resto de chats mantiene el modelo predeterminado de tu espacio de trabajo.",
             "title": "Qué modelo"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "«Subir» abre el selector de archivos; también puedes arrastrarlos al asunto. Cada archivo se convierte en un documento de este asunto, donde tu equipo puede encontrarlo y stella puede utilizarlo en la revisión.",
             "title": "Archiva un documento en el asunto",
-            "when": "Sube aquí el archivo cuando pertenezca al asunto y deba seguir disponible. Adjúntalo directamente en el chat solo si sirve como contexto temporal para una única conversación."
+            "when": "Sube aquí el archivo cuando pertenezca al asunto y deba seguir disponible. Adjúntalo directamente en el chat solo si sirve como contexto temporal para un único chat."
           }
         },
         "title": "Trabaja con documentos"
@@ -1697,7 +1697,7 @@
       "optionsLabel": "Opciones",
       "outline": "Esquema",
       "pendingPane": {
-        "description": "Responde a las preguntas del chat. Cuando apruebes el primer guardado, el playbook se abrirá aquí y podrás editarlo junto a la conversación.",
+        "description": "Responde a las preguntas del chat. Cuando apruebes el primer guardado, el playbook se abrirá aquí y podrás editarlo junto al chat.",
         "title": "Tu playbook aparecerá aquí"
       },
       "positionOfTotal": "Posición {index} de {total}",

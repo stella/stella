@@ -306,7 +306,7 @@
     "noMatchesDescription": "Aucun titre de conversation ni dossier ne contient « {search} ».",
     "noMatchesTitle": "Aucune conversation correspondante",
     "openChatWeb": "Ouvrir la conversation sur le Web",
-    "pickDescription": "Choisissez un fil dans la liste ou démarrez-en un avec +.",
+    "pickDescription": "Choisissez une conversation dans la liste ou démarrez-en une avec +.",
     "pickFailed": "Impossible d’ouvrir le sélecteur de fichiers. Réessayez.",
     "pickTitle": "Choisissez une conversation",
     "pin": "Épingler",
@@ -488,7 +488,6 @@
     "submitAnswers": "Envoyer les réponses",
     "takePhoto": "Prendre une photo",
     "threadLoadFailed": "Cette conversation n’a pas pu être chargée.",
-    "threadTitle": "Conversation",
     "tool": {
       "add_comment": "Ajout d’un commentaire",
       "add_matter_member": "Ajouter un membre au dossier",

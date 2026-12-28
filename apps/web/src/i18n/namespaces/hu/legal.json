@@ -578,7 +578,7 @@
             "when": "Akkor kapcsolja be, ha a szöveg személyes adatot tartalmaz, és a kérdés nem azon múlik, kik a felek. Hagyja kikapcsolva, ha éppen a személyazonosság a lényeg, például összeférhetetlenségi vizsgálatnál: a helyőrzők pontosan azt tüntetik el, amire rákérdez."
           },
           "attach": {
-            "body": "Feltölt egy fájlt erről az eszközről a beszélgetésbe. Csak ehhez a szálhoz olvassa be, és nem kerül be egy ügybe.",
+            "body": "Feltölt egy fájlt erről az eszközről a csevegésbe. Csak ehhez a csevegéshez olvassa be, és nem kerül be egy ügybe.",
             "title": "Fájl csatolása",
             "when": "Egyszeri dokumentumhoz való, amelyet nem kell megőriznie: épp e-mailben érkezett tervezethez, beolvasott irathoz, táblázathoz, amelyből csak összefoglalót kér."
           },
@@ -613,7 +613,7 @@
             "when": "Akkor kapcsoljon be egyet, ha a válaszhoz a munkaterületen kívüli friss adat kell. A többit hagyja kikapcsolva: minél kevesebb eszköz van játékban, annál szűkebb és kiszámíthatóbb a válasz."
           },
           "models": {
-            "body": "Csak ebben a beszélgetésben vált modellt. A többi szál megtartja a munkaterülethez beállított alapértelmezést.",
+            "body": "Csak ebben a csevegésben vált modellt. A többi csevegés megtartja a munkaterülethez beállított alapértelmezést.",
             "title": "Melyik modell"
           },
           "plusMenu": {
@@ -1697,7 +1697,7 @@
       "optionsLabel": "Lehetőségek",
       "outline": "Vázlat",
       "pendingPane": {
-        "description": "Válaszoljon a kérdésekre a csevegésben. Miután jóváhagyta az első mentést, a playbook itt nyílik meg, és a beszélgetés mellett szerkesztheti.",
+        "description": "Válaszoljon a kérdésekre a csevegésben. Miután jóváhagyta az első mentést, a playbook itt nyílik meg, és a csevegés mellett szerkesztheti.",
         "title": "A playbook itt fog megjelenni"
       },
       "positionOfTotal": "{index}. álláspont, összesen {total}",

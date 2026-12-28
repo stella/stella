@@ -350,9 +350,9 @@
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} caracteres",
-      "description": "Estas instrucciones se aplican a todas las conversaciones con IA de tu organización y tienen prioridad sobre las preferencias personales. Los cambios se aplican a partir del siguiente mensaje. Úsalas para reglas de cumplimiento, tratamiento de datos y normas de formato.",
+      "description": "Estas instrucciones se aplican a todos los chats con IA de tu organización y tienen prioridad sobre las preferencias personales. Los cambios se aplican a partir del siguiente mensaje. Úsalas para reglas de cumplimiento, tratamiento de datos y normas de formato.",
       "placeholder": "Por ejemplo: Cita siempre la disposición exacta. No incluyas nombres de clientes en los borradores.",
-      "summary": "Se aplican a todas las conversaciones con IA y tienen prioridad sobre las preferencias personales.",
+      "summary": "Se aplican a todos los chats con IA y tienen prioridad sobre las preferencias personales.",
       "title": "Instrucciones de la organización",
       "tooLong": "Las instrucciones deben tener como máximo {maxLength} caracteres."
     },
@@ -896,7 +896,7 @@
         "chat_file": "archivo del chat",
         "chat_local_folder_approval": "aprobación de carpeta local",
         "chat_message": "mensaje del chat",
-        "chat_thread": "conversación",
+        "chat_thread": "chat con IA",
         "chat_tool_execution": "ejecución de herramienta del chat",
         "chat_tool_grant": "permiso de herramienta del chat",
         "clause": "cláusula",
@@ -977,9 +977,9 @@
         "agentSkillUpdate": "Se modificó una habilidad",
         "auditLogAccess": "Se abrió el registro de actividad",
         "auditLogDownload": "Se descargó el registro de actividad",
-        "chatThreadCreate": "Se creó una conversación",
-        "chatThreadDelete": "Se eliminó una conversación",
-        "chatThreadUpdate": "Se modificó una conversación",
+        "chatThreadCreate": "Se creó un chat",
+        "chatThreadDelete": "Se eliminó un chat",
+        "chatThreadUpdate": "Se modificó un chat",
         "clauseCreate": "Se creó una cláusula",
         "clauseCreateNamed": "Se creó la cláusula <item>{name}</item>",
         "clauseDelete": "Se eliminó una cláusula",
@@ -1182,7 +1182,7 @@
       "logoInvalid": "Elige una imagen PNG, JPEG o WebP de hasta 5 MB.",
       "matterNumbering": "Numeración de asuntos",
       "memoryExtraction": {
-        "description": "Cuando está activado, stella revisa en segundo plano los hilos de chat resumidos y propone memorias que una persona debe confirmar antes de que influyan en el asistente. Esto se ejecuta con la propia clave del proveedor de IA de su equipo, así que déjelo desactivado a menos que quiera que ese uso de IA en segundo plano se facture a su clave.",
+        "description": "Cuando está activado, stella revisa en segundo plano los resúmenes de los chats y propone memorias que una persona debe confirmar antes de que influyan en el asistente. Esto se ejecuta con la propia clave del proveedor de IA de su equipo, así que déjelo desactivado a menos que quiera que ese uso de IA en segundo plano se facture a su clave.",
         "summary": "Propone memorias a partir de chats anteriores para que una persona las confirme. Se factura a tu propia clave del proveedor.",
         "title": "Extracción de memoria"
       },
@@ -1198,7 +1198,7 @@
       "practiceJurisdictionsDescription": "El principal aparece primero.",
       "privacyAndDetails": "Privacidad y datos",
       "promptCaching": {
-        "description": "Esto se conoce como caché de prompts. Cuando está activado, stella añade marcadores de caché para que las solicitudes de IA repetidas sobre el mismo documento o hilo cuesten ~10× menos y terminen más rápido. Los prompts en caché permanecen con el proveedor de IA hasta 5 minutos, limitados a tu organización. Al desactivarlo, stella deja de enviar marcadores de caché, pero los proveedores pueden seguir cacheando oportunísticamente; solo un contrato de Zero Data Retention con el proveedor desactiva por completo el cacheo del lado del servidor.",
+        "description": "Esto se conoce como caché de prompts. Cuando está activado, stella añade marcadores de caché para que las solicitudes de IA repetidas sobre el mismo documento o chat cuesten ~10× menos y terminen más rápido. Los prompts en caché permanecen con el proveedor de IA hasta 5 minutos, limitados a tu organización. Al desactivarlo, stella deja de enviar marcadores de caché, pero los proveedores pueden seguir cacheando oportunísticamente; solo un contrato de Zero Data Retention con el proveedor desactiva por completo el cacheo del lado del servidor.",
         "summary": "Las preguntas repetidas sobre un mismo documento cuestan menos y terminan antes. Tu proveedor de IA conserva el contexto hasta 5 minutos.",
         "title": "Reutilizar el contexto reciente"
       },

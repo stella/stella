@@ -50,7 +50,7 @@
     "answerSendFailed": "Nie udało się wysłać odpowiedzi. Spróbuj ponownie.",
     "answerStopped": "Zatrzymano.",
     "answerWorking": "Pracuję…",
-    "approvalAllowInConversation": "Zezwól w tej rozmowie",
+    "approvalAllowInConversation": "Zezwól w tym czacie",
     "approvalAllowOnce": "Zezwól raz",
     "approvalAlwaysAllow": "Zawsze zezwalaj",
     "approvalBrowserNote": "Po zezwoleniu uruchomi się w Twojej przeglądarce na komputerze, przez rozszerzenie stella.",
@@ -144,7 +144,7 @@
       "refusedTargetMissing": "Tej wiadomości nie ma już w czacie, więc nie można jej edytować.",
       "title": "Edytuj wiadomość"
     },
-    "elsewhereBrowser": "Ten krok działa w Twojej przeglądarce na komputerze, przez rozszerzenie stella. Otwórz tam tę rozmowę w aplikacji stella, aby go dokończyć.",
+    "elsewhereBrowser": "Ten krok działa w Twojej przeglądarce na komputerze, przez rozszerzenie stella. Otwórz tam ten czat w aplikacji stella, aby go dokończyć.",
     "elsewhereComputer": "Ten krok pochodzi z uruchomienia na Twoim komputerze, które już się zakończyło, więc nie można na niego odpowiedzieć. Zatrzymaj go, a potem wyślij nową wiadomość.",
     "elsewhereConnector": "Ten krok łączy aplikację. Ze względów bezpieczeństwa aplikacje łączy się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
     "elsewhereReview": "Sprawdź proponowane zmiany w edytorze dokumentów. Następnie wróć tutaj i odśwież czat.",
@@ -178,7 +178,7 @@
       "refusalNoComputer": "Żaden z Twoich komputerów nie jest połączony.",
       "refusalPermissionUnavailable": "Agent programistyczny na Twoim komputerze nie może działać z tymi uprawnieniami. Wybierz inną opcję w menu Uprawnienia.",
       "refusalReasoningEffortUnavailable": "Agent programistyczny na Twoim komputerze nie oferuje tego poziomu rozumowania dla modelu. Wybierz inny w menu Poziom rozumowania.",
-      "refusalTooLarge": "Ta rozmowa jest zbyt długa, by przekazać ją do Twojego komputera. Rozpocznij nowy czat, aby uruchomić go tam.",
+      "refusalTooLarge": "Ten czat jest zbyt długi, by przekazać go do Twojego komputera. Rozpocznij nowy czat, aby uruchomić go tam.",
       "sendErrorEmptyCompletion": "AI zwróciła pustą odpowiedź. Spróbuj ponownie lub przeformułuj wiadomość.",
       "sendErrorLoopDetected": "Odpowiedź AI powtórzyła się zbyt wiele razy. Spróbuj ponownie z węższą prośbą.",
       "sendErrorModelUnavailable": "Skonfigurowany model AI nie jest już dostępny. Poproś administratora obszaru roboczego o zaktualizowanie modelu w ustawieniach organizacji.",
@@ -193,17 +193,17 @@
     "grantFailed": "Nie udało się zapisać zgody. Spróbuj ponownie.",
     "greeting": "Nad czym chcesz pracować?",
     "greetingSubtitle": "Zacznij od sprawy, dokumentu albo prostego pytania.",
-    "historyTrimmed": "Nie udało się podsumować wcześniejszych wiadomości, dlatego ta odpowiedź uwzględnia tylko najnowszą część rozmowy.",
+    "historyTrimmed": "Nie udało się podsumować wcześniejszych wiadomości, dlatego ta odpowiedź uwzględnia tylko najnowszą część czatu.",
     "inputEmpty": "Puste",
     "inputRequest": "Dane wejściowe",
     "limitReminderFailed": "Nie udało się zapisać zmiany. Spróbuj ponownie.",
-    "loadFailed": "Nie udało się wczytać Twoich rozmów.",
+    "loadFailed": "Nie udało się wczytać Twoich czatów.",
     "loadMoreFailed": "Wczytaj więcej",
     "loadOlderFailed": "Wczytaj wcześniejsze wiadomości",
     "localRun": {
       "approvalAgentRemembers": "O tym, co zapamięta z tej odpowiedzi, decyduje agent na Twoim komputerze.",
       "approvalAlsoAllows": "Zezwolenie obejmuje także:",
-      "approvalAlsoAllowsInConversation": "Zezwolenie w tej rozmowie obejmuje także, bez ponownego pytania:",
+      "approvalAlsoAllowsInConversation": "Zezwolenie na tym czacie obejmuje także, bez ponownego pytania:",
       "approvalChangeAdd": "Utwórz plik",
       "approvalChangeDelete": "Usuń plik",
       "approvalChangeMove": "Przenieś plik",
@@ -248,7 +248,7 @@
       "output": {
         "arriving": "Wciąż napływa z komputera, na którym uruchomiono ten krok",
         "command": "Wynik",
-        "conversation": "Rozmowa subagenta",
+        "conversation": "Czat subagenta",
         "conversationPrompt": "Zadanie",
         "conversationReport": "Raport",
         "cut": "Wyświetlono pierwsze {kept} z {total}",
@@ -298,19 +298,19 @@
     },
     "lookupCount": "{count, plural, one {# zapytanie} few {# zapytania} many {# zapytań} other {# zapytania}}",
     "markRead": "Przeczytane",
-    "markReadFailed": "Nie udało się oznaczyć rozmowy jako przeczytanej.",
+    "markReadFailed": "Nie udało się oznaczyć czatu jako przeczytanego.",
     "markUnread": "Nieprzeczytane",
-    "markUnreadFailed": "Nie udało się oznaczyć rozmowy jako nieprzeczytanej.",
+    "markUnreadFailed": "Nie udało się oznaczyć czatu jako nieprzeczytanego.",
     "maxAttachmentsReached": "Maksymalnie {count} plików na wiadomość",
-    "newChat": "Nowa rozmowa",
+    "newChat": "Nowy czat",
     "noMatchesDescription": "Żaden tytuł czatu ani sprawa nie zawiera „{search}”.",
     "noMatchesTitle": "Brak pasujących czatów",
     "openChatWeb": "Otwórz czat w przeglądarce",
-    "pickDescription": "Wybierz wątek z listy lub rozpocznij nowy przyciskiem +.",
+    "pickDescription": "Wybierz czat z listy lub rozpocznij nowy przyciskiem +.",
     "pickFailed": "Nie udało się otworzyć wyboru plików. Spróbuj ponownie.",
-    "pickTitle": "Wybierz rozmowę",
+    "pickTitle": "Wybierz czat",
     "pin": "Przypnij",
-    "pinFailed": "Nie udało się przypiąć rozmowy.",
+    "pinFailed": "Nie udało się przypiąć czatu.",
     "processSummary": {
       "changesSaved": "{count, plural, one {# zapisana zmiana} few {# zapisane zmiany} many {# zapisanych zmian} other {# zapisanej zmiany}}",
       "checkedRegisters": "Sprawdzono rejestry publiczne",
@@ -366,7 +366,7 @@
     "refreshChat": "Odśwież czat",
     "removeAttachment": "Usuń {name}",
     "replyKept": {
-      "answerUnconfirmed": "Twoja odpowiedź mogła dotrzeć. Sprawdź rozmowę, zanim wyślesz ją ponownie.",
+      "answerUnconfirmed": "Twoja odpowiedź mogła dotrzeć. Sprawdź czat, zanim wyślesz ją ponownie.",
       "notSent": "Odpowiedź nie została wysłana. Spróbuj ponownie.",
       "partialNotTaken": "Ta wersja stella desktop przyjmuje tylko odpowiedzi na wszystkie pytania naraz. Zaktualizuj stella desktop lub odpowiedz na każde pytanie na karcie.",
       "questionClosed": "To pytanie nie jest już otwarte, więc odpowiedź nie została wysłana.",
@@ -378,7 +378,7 @@
     "runBanner": {
       "finished": "Zakończono",
       "needsYou": "Czeka na Ciebie",
-      "openHint": "Otwiera rozmowę"
+      "openHint": "Otwiera czat"
     },
     "runOn": {
       "checkFailed": "Nie udało się sprawdzić Twojego komputera",
@@ -388,7 +388,7 @@
       "startedInCloud": "Nowy czat uruchomiono w chmurze, ponieważ {harness} na Twoim komputerze jest niedostępny ({state})",
       "startedInCloudCheckFailed": "Nowy czat uruchomiono w chmurze, ponieważ nie udało się sprawdzić Twojego komputera"
     },
-    "runsLoadFailed": "Nie udało się sprawdzić, które rozmowy czekają na Ciebie.",
+    "runsLoadFailed": "Nie udało się sprawdzić, które czaty czekają na Ciebie.",
     "scanDocument": "Zeskanuj dokument",
     "search": "Szukaj czatów",
     "secretAnswer": "Odpowiedź ukryta",
@@ -404,9 +404,9 @@
     },
     "send": "Wyślij",
     "sendFailed": "Nie udało się wysłać wiadomości. Spróbuj ponownie.",
-    "sendFileNotAnonymizable": "Ta rozmowa jest anonimizowana, a stella nie mogła zanonimizować jednego z plików, więc nic nie wysłano. Usuń plik i spróbuj ponownie.",
+    "sendFileNotAnonymizable": "Ten czat jest anonimizowany, a stella nie mogła zanonimizować jednego z plików, więc nic nie wysłano. Usuń plik i spróbuj ponownie.",
     "sendFileRefused": "Nie udało się wysłać pliku, więc wiadomość nie została wysłana. Usuń plik i spróbuj ponownie.",
-    "sendLocalRunNotAnonymizable": "Ta rozmowa jest anonimizowana, a agent programistyczny na Twoim komputerze odczytuje Twoje dokumenty w oryginalnej postaci, więc nic do niego nie wysłano.",
+    "sendLocalRunNotAnonymizable": "Ten czat jest anonimizowany, a agent programistyczny na Twoim komputerze odczytuje Twoje dokumenty w oryginalnej postaci, więc nic do niego nie wysłano.",
     "sendWithoutAnonymization": "Wyślij bez anonimizacji",
     "share": {
       "addPerson": "Dodaj współpracownika",
@@ -487,8 +487,7 @@
     "stopFailed": "Nie udało się zatrzymać odpowiedzi. Spróbuj ponownie.",
     "submitAnswers": "Wyślij odpowiedzi",
     "takePhoto": "Zrób zdjęcie",
-    "threadLoadFailed": "Nie udało się wczytać tej rozmowy.",
-    "threadTitle": "Rozmowa",
+    "threadLoadFailed": "Nie udało się wczytać tego czatu.",
     "tool": {
       "add_comment": "Dodawanie komentarza",
       "add_matter_member": "Dodaj członka sprawy",
@@ -612,10 +611,10 @@
       "legislationAndCaseLaw": "Przeszukiwanie przepisów i orzecznictwa"
     },
     "unpin": "Odepnij",
-    "unpinFailed": "Nie udało się odpiąć rozmowy.",
+    "unpinFailed": "Nie udało się odpiąć czatu.",
     "unread": "Nieprzeczytana",
     "unsupportedFileType": "Nieobsługiwany typ pliku",
-    "untitled": "Rozmowa bez tytułu",
+    "untitled": "Czat bez tytułu",
     "uploadFailed": "Przetwarzanie pliku nie powiodło się",
     "waitingForYou": "{count, plural, one {# czat czeka na Ciebie} few {# czaty czekają na Ciebie} many {# czatów czeka na Ciebie} other {# czatu czeka na Ciebie}}"
   },
@@ -1208,7 +1207,7 @@
   },
   "palette": {
     "noResults": "Nic nie pasuje do „{query}”",
-    "placeholder": "Szukaj spraw i rozmów lub uruchom polecenie"
+    "placeholder": "Szukaj spraw i czatów lub uruchom polecenie"
   },
   "pane": {
     "hideList": "Ukryj listę",
@@ -1286,7 +1285,7 @@
     "clear": "Wyczyść wyszukiwanie",
     "clearRecent": "Wyczyść",
     "filters": "Filtry",
-    "hint": "Szukaj w sprawach, dokumentach, zadaniach, rozmowach i orzecznictwie.",
+    "hint": "Szukaj w sprawach, dokumentach, zadaniach, czatach i orzecznictwie.",
     "loadFailed": "Nie udało się wykonać wyszukiwania.",
     "noResults": "Nic nie pasuje do „{query}”. Spróbuj innych słów lub usuń filtr.",
     "noResultsTitle": "Brak wyników",
@@ -1295,7 +1294,7 @@
     "retry": "Spróbuj ponownie",
     "type": {
       "caseLaw": "Orzecznictwo",
-      "chat": "Rozmowy",
+      "chat": "Czaty",
       "document": "Dokumenty",
       "folder": "Foldery",
       "link": "Linki",

@@ -578,7 +578,7 @@
             "when": "Włącz, gdy tekst zawiera dane osobowe, a pytanie nie zależy od tego, kim są strony. Zostaw wyłączone, gdy chodzi właśnie o tożsamość, na przykład przy badaniu konfliktu interesów: symbole zastępcze zabierają dokładnie to, o co pytasz."
           },
           "attach": {
-            "body": "Przesyła plik z tego urządzenia do rozmowy. Jest czytany tylko na potrzeby tego wątku i nie trafia do sprawy.",
+            "body": "Przesyła plik z tego urządzenia do czatu. Plik jest odczytywany tylko na potrzeby tego czatu i nie jest zapisywany w sprawie.",
             "title": "Załącz plik",
             "when": "Najlepsze do jednorazowego dokumentu, którego nie musisz zachowywać: projektu, który właśnie przyszedł mailem, skanu albo arkusza, z którego chcesz tylko streszczenie."
           },
@@ -613,7 +613,7 @@
             "when": "Włącz, gdy odpowiedź wymaga aktualnych danych spoza obszaru roboczego. Resztę zostaw wyłączoną: im mniej narzędzi w grze, tym węższa i bardziej przewidywalna odpowiedź."
           },
           "models": {
-            "body": "Zmienia model tylko w tej rozmowie. Pozostałe wątki zachowują model domyślny ustawiony dla twojego obszaru roboczego.",
+            "body": "Zmienia model tylko na tym czacie. Pozostałe czaty zachowują model domyślny ustawiony dla twojego obszaru roboczego.",
             "title": "Który model"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "Przycisk Prześlij otwiera selektor plików; możesz też przeciągać pliki do sprawy. Każdy plik staje się dokumentem w tej sprawie, dzięki czemu zespół może go znaleźć, a stella może wykorzystać podczas przeglądu.",
             "title": "Dodaj dokument do sprawy",
-            "when": "Prześlij plik tutaj, jeśli należy do sprawy i powinien pozostać dostępny. Dołącz go bezpośrednio w czacie tylko wtedy, gdy stanowi tymczasowy kontekst jednej rozmowy."
+            "when": "Prześlij plik tutaj, jeśli należy do sprawy i powinien pozostać dostępny. Dołącz go bezpośrednio na czacie tylko wtedy, gdy stanowi tymczasowy kontekst jednego czatu."
           }
         },
         "title": "Praca z dokumentami"
@@ -1697,7 +1697,7 @@
       "optionsLabel": "Opcje",
       "outline": "Spis treści",
       "pendingPane": {
-        "description": "Odpowiedz na pytania na czacie. Gdy zatwierdzisz pierwszy zapis, playbook otworzy się tutaj i będzie można go edytować obok rozmowy.",
+        "description": "Odpowiedz na pytania na czacie. Gdy zatwierdzisz pierwszy zapis, playbook otworzy się tutaj i będzie można go edytować obok czatu.",
         "title": "Twój playbook pojawi się tutaj"
       },
       "positionOfTotal": "Stanowisko {index} z {total}",

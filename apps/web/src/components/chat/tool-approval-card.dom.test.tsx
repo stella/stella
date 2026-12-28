@@ -1257,7 +1257,7 @@ test("what an answer allows beyond the action is listed under that answer", () =
   ).toBe("Everything in the folder/elsewhere");
   expect(
     view.getByRole("list", {
-      name: "Allowing this in the conversation also allows, without asking again:",
+      name: "Allowing this in the chat also allows, without asking again:",
     }).textContent,
   ).toBe(
     "Every action matching the ruleBash(git push:*)Every use of the toolWebSearch",

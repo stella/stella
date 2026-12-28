@@ -71,16 +71,12 @@
   },
   "chat": {
     "acceptAllCount": "Alle übernehmen ({count})",
-    "actionExpand": {
-      "toastDescription": "Der ganzseitige Chat mit dauerhaft gespeicherten Konversationen kommt bald.",
-      "toastTitle": "Vollansicht noch nicht verfügbar"
-    },
     "activity": {
       "newerVersion": "Dieser Inhalt wird in einer neueren Version angezeigt.",
       "review": "Aktualisierung zur Prüfung"
     },
     "aiPrompt": "KI-Nachrichtenfeld",
-    "aiThread": "KI-Konversation",
+    "aiThread": "KI-Chat",
     "alreadyInNewChat": "Sie befinden sich bereits in einem neuen Chat.",
     "analyzingSources": "Quellen werden analysiert",
     "anonymizationPreview": {
@@ -163,7 +159,7 @@
       "tracked": "Ja, mit Änderungsverfolgung"
     },
     "approval": {
-      "allowInConversation": "In dieser Unterhaltung erlauben",
+      "allowInConversation": "In diesem Chat erlauben",
       "allowOnce": "Einmal erlauben",
       "allowed": "Erlaubt",
       "alwaysAllow": "Immer erlauben",
@@ -215,7 +211,7 @@
       "answerRequired": "Beantworten Sie die erforderlichen Fragen.",
       "custom": "Eigene Antwort",
       "edit": "Antworten bearbeiten",
-      "editWarning": "Bei der Neuausführung werden die nachfolgenden Antworten in diesem Gespräch verworfen.",
+      "editWarning": "Bei der Neuausführung werden die nachfolgenden Antworten in diesem Chat verworfen.",
       "noAnswer": "Keine Antwort",
       "noOptionsSelected": "Es sind keine Optionen ausgewählt, deren Auswahl aufgehoben werden kann.",
       "placeholder": "Ihre Antwort",
@@ -322,7 +318,7 @@
     "connectConnector": {
       "checkAction": "Verbindung prüfen",
       "continuing": "Chat wird fortgesetzt…",
-      "description": "Der Assistent bittet darum, {connector} zu verbinden, um dessen Tools in dieser Unterhaltung zu nutzen.",
+      "description": "Der Assistent bittet darum, {connector} zu verbinden, um dessen Tools in diesem Chat zu nutzen.",
       "error": "Die Verbindung konnte nicht gestartet werden. Versuchen Sie es erneut.",
       "notConnected": "Noch nicht verbunden. Schließen Sie die Anmeldung ab und prüfen Sie die Verbindung dann erneut.",
       "openTools": "Tools öffnen",
@@ -358,9 +354,9 @@
     "contextMeter": {
       "attachments": "Angehängte Dokumente",
       "autoCompact": "Bei 100 % fasst stella ältere Nachrichten automatisch zusammen, um Platz zu schaffen.",
-      "cache": "Schnelle Rückfragen nutzen die zwischengespeicherte bisherige Unterhaltung. Der feste Teil (Systemanweisungen, Tools) ist immer zwischengespeichert.",
+      "cache": "Schnelle Rückfragen nutzen den bisherigen Chat aus dem Zwischenspeicher. Der feste Teil (Systemanweisungen, Tools) ist immer zwischengespeichert.",
       "cached": "zwischengespeichert",
-      "conversation": "Unterhaltung",
+      "conversation": "Chatnachrichten",
       "full": "{percent} % voll",
       "instructions": "Systemanweisungen",
       "percent": "{percent} %",
@@ -368,10 +364,10 @@
       "reportedTokens": "{used} / {total} Tokens",
       "summary": "Zusammenfassung älterer Nachrichten",
       "summaryWithCount": "Zusammenfassung von {count, plural, one {# älteren Nachricht} other {# älteren Nachrichten}}",
-      "title": "Kontext der Unterhaltung",
+      "title": "Chatkontext",
       "tokens": "~{used} / {total} Tokens",
       "tools": "Tools",
-      "triggerLabel": "Kontext der Unterhaltung: {percent} % voll"
+      "triggerLabel": "Chatkontext: {percent} % voll"
     },
     "contextPlaceholder": "Chat über {context}, / für Skills, @ für Kontext",
     "createDocument": {
@@ -397,9 +393,9 @@
     "credentialPasteRequest": "Bitte fordere diese Zugangsdaten über eine private Karte an.",
     "credentialPasteTitle": "Einfügen von Zugangsdaten angehalten",
     "credentialSendAction": "Trotzdem senden",
-    "credentialSendDescription": "Senden Sie sie nur, wenn Sie diesen Wert in der Unterhaltung teilen möchten.",
+    "credentialSendDescription": "Senden Sie sie nur, wenn Sie diesen Wert im Chat teilen möchten.",
     "credentialSendTitle": "Diese Nachricht könnte Zugangsdaten enthalten",
-    "deleteThread": "Konversation löschen",
+    "deleteThread": "Chat löschen",
     "describeWork": "Beschreiben Sie die Aufgabe",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop auf Ihrem Computer fragt auf jeder Website nach, auch auf denen, die Sie immer erlauben, bis es aktualisiert ist."
@@ -436,7 +432,7 @@
     "editableFilePlaceholderAction": "Chatten oder bearbeiten",
     "editorLoading": "Editor wird geladen…",
     "emptyThreadDescription": "Fragen Sie zu dieser Akte, entwerfen Sie Text oder bitten Sie um eine kurze Recherche.",
-    "emptyThreadTitle": "Konversation starten",
+    "emptyThreadTitle": "Chat starten",
     "enterAuthorName": "Geben Sie den Namen für nachverfolgte Änderungen ein.",
     "extractingContent": "Inhalt wird extrahiert…",
     "fileThreadRebound": "Der Chat zu dieser Datei wurde bereits in einer anderen Sitzung gestartet. Ihre Nachricht wurde beibehalten; senden Sie sie erneut.",
@@ -475,7 +471,7 @@
     "generatedViewDrill": "Suche Entscheidungen mit dem Gerichtsfilter {court} und dem Jahr {year}.",
     "greeting": "Woran möchten Sie arbeiten?",
     "greetingSubtitle": "Beginnen Sie mit einer Akte, einem Dokument oder einer einfachen Frage.",
-    "hideThread": "Konversation ausblenden",
+    "hideThread": "Chat ausblenden",
     "history": {
       "matterUnavailable": "Diese Akte ist nicht verfügbar",
       "older": "Älter",
@@ -486,7 +482,7 @@
       "overflow": "+{count, number}",
       "unnamed": "{count, plural, one {# weiteres} other {# weitere}}"
     },
-    "historyTrimmed": "Ältere Nachrichten konnten nicht zusammengefasst werden. Diese Antwort berücksichtigt daher nur den jüngsten Teil der Unterhaltung.",
+    "historyTrimmed": "Ältere Nachrichten konnten nicht zusammengefasst werden. Diese Antwort berücksichtigt daher nur den jüngsten Teil des Chats.",
     "improvePrompt": "Prompt verbessern",
     "improvePromptDraftChanged": "Der Entwurf wurde geändert, daher wurde die Verbesserung nicht übernommen.",
     "improvePromptEmpty": "Geben Sie einen Prompt ein, um ihn zu verbessern.",
@@ -541,7 +537,7 @@
     "localRun": {
       "approvalAgentRemembers": "Was der Agent auf Ihrem Computer sich von dieser Antwort merkt, entscheidet er selbst.",
       "approvalAlsoAllows": "Mit der Freigabe erlauben Sie außerdem:",
-      "approvalAlsoAllowsInConversation": "Mit der Freigabe für diese Unterhaltung erlauben Sie außerdem ohne weitere Rückfrage:",
+      "approvalAlsoAllowsInConversation": "Mit der Freigabe für diesen Chat erlauben Sie außerdem ohne weitere Rückfrage:",
       "approvalChangeAdd": "Datei erstellen",
       "approvalChangeMove": "Datei verschieben",
       "approvalChangeUpdate": "Datei bearbeiten",
@@ -627,7 +623,7 @@
       "refusalPermissionAboveLimit": "Ihre Organisation erlaubt diese Berechtigungen nicht. Wählen Sie unter „Berechtigungen“ eine andere Option.",
       "refusalPermissionUnavailable": "Der Coding-Agent auf Ihrem Computer kann mit diesen Berechtigungen nicht laufen. Wählen Sie unter „Berechtigungen“ eine andere Option.",
       "refusalReasoningEffortUnavailable": "Der Coding-Agent auf Ihrem Computer bietet diesen Denkaufwand für das Modell nicht an. Wählen Sie unter „Denkaufwand“ einen anderen.",
-      "refusalTooLarge": "Diese Unterhaltung ist zu lang, um sie an Ihren Computer zu übergeben. Starten Sie einen neuen Chat, um sie dort auszuführen.",
+      "refusalTooLarge": "Dieser Chat ist zu lang, um ihn an Ihren Computer zu übergeben. Starten Sie einen neuen Chat, um ihn dort auszuführen.",
       "refusalUnavailable": "Chats auf Ihrem Computer auszuführen ist für Ihr Konto nicht verfügbar.",
       "request": {
         "cancelled": "Nicht beantwortet: Diese Antwort wurde angehalten.",
@@ -657,11 +653,11 @@
       "secretPlaceholder": "Ihre Antwort bleibt verborgen"
     },
     "makeSkill": {
-      "command": "Skill aus dieser Konversation erstellen",
+      "command": "Skill aus diesem Chat erstellen",
       "drafted": "Der Skill-Entwurf ist fertig. Prüfen Sie ihn und veröffentlichen Sie ihn dann.",
-      "drafting": "Skill-Entwurf aus dieser Konversation wird erstellt…",
-      "emptyThread": "Zuerst eine Nachricht senden, dann kann aus der Konversation ein Skill erstellt werden.",
-      "failed": "Aus dieser Konversation konnte kein Skill erstellt werden",
+      "drafting": "Skill-Entwurf aus diesem Chat wird erstellt…",
+      "emptyThread": "Zuerst eine Nachricht senden, dann kann aus dem Chat ein Skill erstellt werden.",
+      "failed": "Aus diesem Chat konnte kein Skill erstellt werden",
       "review": {
         "description": "Der Skill-Entwurf enthält diese Namen. Jeder mit Zugriff auf diesen Skill kann sie sehen.",
         "replaceHint": "Entfernen Sie das Häkchen bei einem Namen, um ihn durch einen allgemeinen Platzhalter zu ersetzen.",
@@ -747,10 +743,9 @@
     "newChatRequiresMessage": "Senden Sie zuerst eine Nachricht in diesem Chat.",
     "nextSteps": "Nächste Schritte",
     "noPromptPresetOnly": "Keine Nachricht, nur Vorlage",
-    "noThreads": "Noch keine Konversationen",
+    "noThreads": "Noch keine Chats",
     "officeCitationUnavailable": "Diese Fundstelle ist nicht mehr verfügbar.",
     "openCitation": "Fundstelle {label} öffnen",
-    "openThread": "Konversation öffnen",
     "openingChat": "Chat wird geöffnet…",
     "overlayLoadFailed": "Der Dokumentchat konnte nicht geladen werden.",
     "overlayUpdated": "stella wurde aktualisiert. Laden Sie die Seite neu, um den Dokumentchat zu verwenden.",
@@ -824,12 +819,12 @@
     "ranOnModel": "Ausgeführt mit {model}",
     "reasoning": "Argumentation",
     "reasoningTokens": "{count, plural, one {# Argumentations-Token} other {# Argumentations-Tokens}}",
-    "recapLoading": "Unterhaltung wird zusammengefasst…",
+    "recapLoading": "Chat wird zusammengefasst…",
     "removeSuggestion": "(entfernen)",
-    "renameThread": "Konversation umbenennen",
-    "renameUnavailableEmptyThread": "Zuerst eine Nachricht senden, dann kann die Konversation umbenannt werden.",
+    "renameThread": "Chat umbenennen",
+    "renameUnavailableEmptyThread": "Zuerst eine Nachricht senden, dann kann der Chat umbenannt werden.",
     "replyKept": {
-      "answerUnconfirmed": "Ihre Antwort ist möglicherweise angekommen. Prüfen Sie die Unterhaltung, bevor Sie sie erneut senden.",
+      "answerUnconfirmed": "Ihre Antwort ist möglicherweise angekommen. Prüfen Sie den Chat, bevor Sie sie erneut senden.",
       "messageRefused": "Ihre Auswahl wurde gesendet, Ihre Nachricht aber nicht",
       "messageUnconfirmed": "Der Agent hat Ihre Nachricht möglicherweise nicht erhalten. Prüfen Sie seine Antwort, bevor Sie sie erneut senden.",
       "notSent": "Ihre Antwort wurde nicht gesendet. Versuchen Sie es erneut.",
@@ -866,7 +861,7 @@
       "valueLabel": "Zugangsdaten"
     },
     "resend": "Erneut senden",
-    "resizeThread": "Konversation vergrößern oder verkleinern",
+    "resizeThread": "Chat vergrößern oder verkleinern",
     "richContentLoading": "Interaktiver Inhalt wird geladen…",
     "richContentTitle": "Interaktiver Inhalt",
     "richContentUnavailable": "Dieser Inhalt kann nicht sicher angezeigt werden.",
@@ -933,7 +928,7 @@
     "sendErrorLoopDetected": "Die KI-Antwort hat sich zu oft wiederholt. Versuchen Sie es mit einer enger gefassten Anfrage erneut.",
     "sendErrorMessageEmpty": "Diese Nachricht enthält keinen Text zum Senden. Geben Sie Ihre Frage ein oder hängen Sie eine Datei an und senden Sie die Nachricht dann.",
     "sendErrorModelUnavailable": "Das konfigurierte KI-Modell ist nicht mehr verfügbar. Bitten Sie Ihren Arbeitsbereichs-Admin, das Modell in den Organisationseinstellungen zu aktualisieren.",
-    "sendErrorNotStarted": "Die Unterhaltung ist noch beschäftigt. Warten Sie einen Moment und versuchen Sie es erneut.",
+    "sendErrorNotStarted": "Der Chat ist noch beschäftigt. Warten Sie einen Moment und versuchen Sie es erneut.",
     "sendErrorPdfHiddenText": "Ein PDF enthält Text, den Sie nicht sehen können, und stella konnte ihn nicht weglassen. Bitten Sie um eine bereinigte Kopie oder senden Sie Ihre Nachricht ohne die Datei.",
     "sendErrorPreparationFailed": "Ihre Nachricht konnte nicht vorbereitet werden. Öffnen Sie den Chat erneut und versuchen Sie es noch einmal.",
     "sendErrorProviderBilling": "Der KI-Anbieter hat ein Abrechnungsproblem gemeldet. Wenden Sie sich an Ihren Arbeitsbereichs-Admin.",
@@ -1067,7 +1062,7 @@
       }
     },
     "suggestTitle": "Titel vorschlagen",
-    "suggestTitleUnavailableAnonymized": "Für anonymisierte Konversationen sind keine Titelvorschläge verfügbar.",
+    "suggestTitleUnavailableAnonymized": "Für anonymisierte Chats sind keine Titelvorschläge verfügbar.",
     "suggestingTitle": "Titel wird vorgeschlagen…",
     "suggestionSeverity": {
       "style": "Stil",
@@ -1237,7 +1232,7 @@
       "interrupted": "Vor Abschluss unterbrochen",
       "localOutput": {
         "arriving": "Wird noch vom Computer übertragen, auf dem der Schritt lief",
-        "conversation": "Unterhaltung des Subagenten",
+        "conversation": "Chat des Subagenten",
         "conversationPrompt": "Aufgabe",
         "conversationReport": "Bericht",
         "cut": "Die ersten {kept} von {total} werden angezeigt",
@@ -1296,7 +1291,7 @@
       "answerDisclaimer": "Zusammengefasst aus den öffentlichen Webergebnissen unten. Bitte anhand der verlinkten Quellen überprüfen.",
       "fetchedFrom": "von {source}",
       "sources": "Quellen",
-      "toggleDescription": "Dem Modell erlauben, in dieser Unterhaltung im öffentlichen Web zu suchen und Seiten zu lesen.",
+      "toggleDescription": "Dem Modell erlauben, in diesem Chat im öffentlichen Web zu suchen und Seiten zu lesen.",
       "toggleOff": "Websuche ausschalten",
       "toggleOn": "Websuche einschalten"
     },

@@ -578,7 +578,7 @@
             "when": "Ieslēdziet, kad tekstā ir personas dati un atbilde nav atkarīga no tā, kas ir puses. Atstājiet izslēgtu, kad svarīga ir tieši identitāte, piemēram, interešu konflikta pārbaudē: vietturi aizvāc tieši to, par ko jautājat."
           },
           "attach": {
-            "body": "Augšupielādē failu no šīs ierīces sarunā. To izlasa tikai šai sarakstei, un tas netiek iekļauts lietā.",
+            "body": "Augšupielādē failu no šīs ierīces tērzēšanā. To izlasa tikai šai tērzēšanai, un tas netiek iekļauts lietā.",
             "title": "Pievienot failu",
             "when": "Der vienreizējam dokumentam, kas nav jāsaglabā: tikko pa e-pastu saņemtam projektam, skenējumam vai izklājlapai, no kuras vēlaties tikai kopsavilkumu."
           },
@@ -613,7 +613,7 @@
             "when": "Ieslēdziet, kad atbildei vajadzīgi aktuāli dati no ārpuses. Pārējos atstājiet izslēgtus: jo mazāk rīku spēlē, jo šaurāka un paredzamāka atbilde."
           },
           "models": {
-            "body": "Maina modeli tikai šajā sarunā. Visas pārējās sarakstes paliek pie jūsu darbvietas noklusējuma modeļa.",
+            "body": "Maina modeli tikai šajā tērzēšanā. Visas pārējās tērzēšanas paliek pie jūsu darbvietas noklusējuma modeļa.",
             "title": "Kurš modelis"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "Nospiežot Augšupielādēt, tiek atvērts failu atlasītājs; failus varat arī ievilkt lietā. Katrs fails kļūst par šīs lietas dokumentu, ko jūsu komanda var atrast un stella var izmantot pārskatīšanā.",
             "title": "Pievienot dokumentu lietai",
-            "when": "Augšupielādējiet šeit, ja fails pieder pie lietas un tam jāpaliek pieejamam. Pievienojiet to tieši tērzēšanā tikai tad, ja tas ir pagaidu konteksts vienai sarunai."
+            "when": "Augšupielādējiet šeit, ja fails pieder pie lietas un tam jāpaliek pieejamam. Pievienojiet to tieši tērzēšanā tikai tad, ja tas ir pagaidu konteksts vienai tērzēšanai."
           }
         },
         "title": "Darbs ar dokumentiem"
@@ -1697,7 +1697,7 @@
       "optionsLabel": "Iespējas",
       "outline": "Struktūra",
       "pendingPane": {
-        "description": "Atbildiet uz jautājumiem tērzēšanā. Kad apstiprināsiet pirmo saglabāšanu, pārbaudes ceļvedis tiks atvērts šeit, un to varēsiet rediģēt līdzās sarunai.",
+        "description": "Atbildiet uz jautājumiem tērzēšanā. Kad apstiprināsiet pirmo saglabāšanu, pārbaudes ceļvedis tiks atvērts šeit, un to varēsiet rediģēt līdzās tērzēšanai.",
         "title": "Jūsu pārbaudes ceļvedis parādīsies šeit"
       },
       "positionOfTotal": "Pozīcija {index} no {total}",

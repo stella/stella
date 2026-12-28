@@ -578,7 +578,7 @@
             "when": "Schalten Sie es an, wenn der Text personenbezogene Daten enthält und die Frage nicht davon abhängt, wer die Parteien sind. Lassen Sie es aus, wenn es gerade um die Identität geht, etwa bei einer Interessenkollisionsprüfung: Platzhalter nehmen genau das weg, wonach Sie fragen."
           },
           "attach": {
-            "body": "Lädt eine Datei von diesem Gerät in das Gespräch. Sie wird nur für diesen Verlauf gelesen und nicht in einer Akte abgelegt.",
+            "body": "Lädt eine Datei von diesem Gerät in den Chat hoch. Sie wird nur für diesen Chat gelesen und nicht in einer Akte abgelegt.",
             "title": "Datei anhängen",
             "when": "Ideal für ein einmaliges Dokument, das Sie nicht aufbewahren müssen: einen gerade per E-Mail eingegangenen Entwurf, einen Scan, eine Tabelle, von der Sie nur eine Zusammenfassung wollen."
           },
@@ -613,7 +613,7 @@
             "when": "Schalten Sie eines an, wenn die Antwort aktuelle Daten von außerhalb des Arbeitsbereichs braucht. Lassen Sie den Rest aus: Je weniger Werkzeuge im Spiel sind, desto enger und vorhersehbarer die Antwort."
           },
           "models": {
-            "body": "Wechselt das Modell nur für dieses Gespräch. Alle anderen Verläufe behalten die Voreinstellung Ihres Arbeitsbereichs.",
+            "body": "Wechselt das Modell nur für diesen Chat. Alle anderen Chats behalten die Voreinstellung Ihres Arbeitsbereichs.",
             "title": "Welches Modell"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "Über „Hochladen“ öffnen Sie die Dateiauswahl; Sie können Dateien auch auf die Akte ziehen. Jede Datei wird zu einem Dokument in dieser Akte, das Ihr Team wiederfinden und stella für die Prüfung verwenden kann.",
             "title": "Dokument in der Akte ablegen",
-            "when": "Laden Sie eine Datei hier hoch, wenn sie zur Akte gehört und dauerhaft verfügbar bleiben soll. Hängen Sie sie nur dann direkt an einen Chat an, wenn sie als vorübergehender Kontext für ein einzelnes Gespräch dient."
+            "when": "Laden Sie eine Datei hier hoch, wenn sie zur Akte gehört und dauerhaft verfügbar bleiben soll. Hängen Sie sie nur dann direkt an einen Chat an, wenn sie als vorübergehender Kontext für einen einzelnen Chat dient."
           }
         },
         "title": "Mit Dokumenten arbeiten"
@@ -1697,7 +1697,7 @@
       "optionsLabel": "Optionen",
       "outline": "Gliederung",
       "pendingPane": {
-        "description": "Beantworten Sie die Fragen im Chat. Sobald Sie das erste Speichern freigeben, öffnet sich das Playbook hier, und Sie können es neben der Unterhaltung bearbeiten.",
+        "description": "Beantworten Sie die Fragen im Chat. Sobald Sie das erste Speichern freigeben, öffnet sich das Playbook hier, und Sie können es neben dem Chat bearbeiten.",
         "title": "Ihr Playbook erscheint hier"
       },
       "positionOfTotal": "Standpunkt {index} von {total}",
