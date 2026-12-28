@@ -1,7 +1,8 @@
 import { useTranslations } from "use-intl";
 
 import { renderDocumentName } from "@stll/api-contract/document-name";
-import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
+import { DottedDetail } from "@stll/ui/dotted-detail";
+import { Field, FieldDescription } from "@stll/ui/field";
 import { Input } from "@stll/ui/input";
 
 import { MatterNumberPreview } from "@/components/matter-number-preview.pending";
@@ -27,6 +28,7 @@ export const DocumentNamePatternField = ({
   value,
 }: DocumentNamePatternFieldProps) => {
   const t = useTranslations();
+  const label = t("organization.documentNaming.pattern");
   const sample =
     value === "" || problem !== null
       ? null
@@ -44,8 +46,16 @@ export const DocumentNamePatternField = ({
   return (
     <>
       <Field>
-        <FieldLabel>{t("organization.documentNaming.pattern")}</FieldLabel>
+        <div className="text-sm font-medium">
+          <DottedDetail
+            title={label}
+            detail={t("organization.documentNaming.tokenHelp")}
+          >
+            {label}
+          </DottedDetail>
+        </div>
         <Input
+          aria-label={label}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
           placeholder={EXAMPLE_PATTERN}
@@ -54,9 +64,6 @@ export const DocumentNamePatternField = ({
         <FieldDescription>
           {t("organization.documentNaming.description")}
         </FieldDescription>
-        <p className="text-muted-foreground text-xs">
-          {t("organization.documentNaming.tokenHelp")}
-        </p>
       </Field>
       {problem !== null && (
         <p role="alert" className="text-destructive text-xs">
