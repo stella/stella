@@ -42,7 +42,7 @@ export const CorrespondenceDetailShell = ({
           {actions}
         </div>
         {title !== undefined && (
-          <Heading level={1} variant="display">
+          <Heading level={1} variant="display" className="wrap-anywhere">
             {title}
           </Heading>
         )}

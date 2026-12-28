@@ -513,7 +513,6 @@ const CorrespondenceBar = ({
         className="text-muted-foreground hover:text-foreground flex items-center gap-2 text-sm"
         params={{ workspaceId, viewId }}
         to="/workspaces/$workspaceId/$viewId"
-        aria-label={t("correspondence.backToList")}
       >
         <PageBackIcon />
         {t("correspondence.allMessages")}

@@ -67,6 +67,7 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { bookSearchFailureMessage } from "@/features/library/book-search-failure";
 import { bookInSentence } from "@/features/library/components/book-copy-menu";
 import type { CopiedPassage } from "@/features/library/components/book-copy-menu";
+import { ChapterHeadings } from "@/features/library/components/chapter-headings";
 import {
   LibraryReaderInspector,
   type ReaderInspectorTab,
@@ -217,12 +218,14 @@ type TocNode = {
 const TocTreeBranch = ({
   nodes,
   activeSectionId,
+  headings,
   sectionIdByIndex,
   onSelectSection,
   depth = 0,
 }: {
   nodes: readonly TocNode[];
   activeSectionId: string | null;
+  headings: ReactElement | null;
   sectionIdByIndex: ReadonlyMap<number, string>;
   onSelectSection: (sectionId: string) => void;
   depth?: number;
@@ -291,9 +294,11 @@ const TocTreeBranch = ({
                 <TruncatedText lines={2}>{node.title}</TruncatedText>
               </Button>
             </div>
+            {isActive && headings}
             {hasChildren && !isCollapsed ? (
               <TocTreeBranch
                 activeSectionId={activeSectionId}
+                headings={headings}
                 depth={depth + 1}
                 nodes={children}
                 onSelectSection={onSelectSection}
@@ -317,6 +322,7 @@ const LibraryReaderLeftRail = ({
   selectedJumpTarget,
   tocNodes,
   activeSectionId,
+  headings,
   sectionIdByIndex,
   onSelectSection,
   searchInput,
@@ -338,6 +344,7 @@ const LibraryReaderLeftRail = ({
   selectedJumpTarget: { id: string; title: string } | undefined;
   tocNodes: readonly TocNode[];
   activeSectionId: string | null;
+  headings: ReactElement | null;
   sectionIdByIndex: ReadonlyMap<number, string>;
   onSelectSection: (sectionId: string) => void;
   searchInput: string;
@@ -395,6 +402,7 @@ const LibraryReaderLeftRail = ({
               {jumpQuery.trim().length === 0 && tocNodes.length > 0 ? (
                 <TocTreeBranch
                   activeSectionId={activeSectionId}
+                  headings={headings}
                   nodes={tocNodes}
                   onSelectSection={onSelectSection}
                   sectionIdByIndex={sectionIdByIndex}
@@ -418,6 +426,9 @@ const LibraryReaderLeftRail = ({
                       >
                         <TruncatedText>{section.title}</TruncatedText>
                       </Button>
+                      {section.id === activeSectionId &&
+                        !jumpQuery.trim() &&
+                        headings}
                     </li>
                   ))}
                 </ul>
@@ -1204,8 +1215,16 @@ const useReaderSearchText = () => {
   };
 };
 
-const MemberLibraryReaderPage = () => {
+const EditionFeedback = ({ view }: { view: ReturnType<typeof queryView> }) => {
   const t = useTranslations();
+  return (
+    <div className="p-6">
+      <QueryViewFeedback message={t("common.unexpectedError")} view={view} />
+    </div>
+  );
+};
+
+const MemberLibraryReaderPage = () => {
   const copyControl = useCopyControl({ confirmation: "toast" });
   const user = useAuthenticatedUser();
   const organizationId = user.activeOrganizationId;
@@ -1327,14 +1346,7 @@ const MemberLibraryReaderPage = () => {
   }
 
   if (editionView.type !== "items" || !editionQuery.data) {
-    return (
-      <div className="p-6">
-        <QueryViewFeedback
-          message={t("common.unexpectedError")}
-          view={editionView}
-        />
-      </div>
-    );
+    return <EditionFeedback view={editionView} />;
   }
 
   const { work, edition, revision } = editionQuery.data;
@@ -1401,6 +1413,16 @@ const MemberLibraryReaderPage = () => {
           onClose={closeDrawer}
         >
           <LibraryReaderLeftRail
+            headings={
+              sectionQuery.data ? (
+                <ChapterHeadings
+                  key={activeSectionId}
+                  articleRef={readerArticleRef}
+                  blocks={sectionQuery.data.blocks}
+                  onJump={closeDrawer}
+                />
+              ) : null
+            }
             activeSectionId={activeSectionId}
             clampedMatchIndex={clampedMatchIndex}
             jumpIndex={jumpIndex}

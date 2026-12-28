@@ -184,8 +184,8 @@ const CompanySpecificationEditor = ({
           <>
             <CompanyFormatPicker library={library} />
             <Button
-              aria-label={t("templates.fieldLookupFormats")}
-              title={t("templates.fieldLookupFormats")}
+              aria-label={page ? undefined : t("templates.fieldLookupFormats")}
+              title={page ? undefined : t("templates.fieldLookupFormats")}
               aria-controls={settingsId}
               aria-expanded={settingsVisibility === "open"}
               size={page ? "sm" : "icon-sm"}
