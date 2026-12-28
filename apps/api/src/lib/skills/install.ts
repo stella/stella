@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { sha256Hex } from "@stll/sha256/bun";
 import { isSkillIcon } from "@stll/ui/skill-icon";
@@ -41,6 +42,7 @@ import {
   lockSkillCapacity,
   withAggregateSavepoint,
 } from "@/api/lib/db/aggregate-lock";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   DatabaseError,
   HandlerError,
@@ -117,6 +119,30 @@ export const SKILL_INSTALL_ERROR_CODE = {
 type SkillCapacityRefusal =
   { type: "limit-reached" } | { type: "team-limit-reached" };
 
+/** Counts include skills the caller cannot see. Only the decision leaves
+ * the database. Repeat under the capacity lock before committing a write. */
+export const skillCapacity = async (
+  tx: Transaction,
+  slug: string | null = null,
+  command: string | null = null,
+) => {
+  const result = await tx.execute(sql`
+   SELECT user_full, team_full, taken FROM public.agent_skill_capacity(
+   ${LIMITS.agentSkillsPerUser},${LIMITS.agentSkillsTeamPerOrganization},${slug},${command})
+ `);
+  const [decision] = v.parse(
+    v.array(
+      v.object({
+        user_full: v.boolean(),
+        team_full: v.boolean(),
+        taken: v.boolean(),
+      }),
+    ),
+    executedRows(result),
+  );
+  return decision ?? { user_full: true, team_full: true, taken: false };
+};
+
 /** The transaction must insert the new skill before releasing these locks. */
 export const checkSkillCapacityForInsert = async (
   tx: Transaction,
@@ -131,33 +157,13 @@ export const checkSkillCapacityForInsert = async (
     userId: user.id,
     scope,
   });
-  const userCount = await tx.$count(
-    agentSkills,
-    and(
-      eq(agentSkills.organizationId, session.activeOrganizationId),
-      eq(agentSkills.userId, user.id),
-    ),
-  );
-  if (userCount >= LIMITS.agentSkillsPerUser) {
+  const capacity = await skillCapacity(tx);
+  if (capacity.user_full) {
     return { type: "limit-reached" };
   }
-
-  // Team skills are org-wide visible in the chat skill catalogue; cap
-  // them per-org too (not just per-user) so the catalogue cannot grow
-  // past agentSkillsChatMetadataMax and silently hide skills.
-  if (scope === "team") {
-    const teamCount = await tx.$count(
-      agentSkills,
-      and(
-        eq(agentSkills.organizationId, session.activeOrganizationId),
-        eq(agentSkills.scope, "team"),
-      ),
-    );
-    if (teamCount >= LIMITS.agentSkillsTeamPerOrganization) {
-      return { type: "team-limit-reached" };
-    }
+  if (scope === "team" && capacity.team_full) {
+    return { type: "team-limit-reached" };
   }
-
   return undefined;
 };
 
@@ -199,50 +205,31 @@ export const preflightSkillInstall = async ({
   }
 
   const preflight = await safeDb(async (tx) => {
-    const duplicateWhere =
+    const capacity = await skillCapacity(tx, scope === "team" ? slug : null);
+    const duplicate =
       scope === "team"
-        ? and(
-            eq(agentSkills.organizationId, session.activeOrganizationId),
-            eq(agentSkills.scope, "team"),
-            eq(agentSkills.slug, slug),
-          )
-        : and(
-            eq(agentSkills.organizationId, session.activeOrganizationId),
-            eq(agentSkills.userId, user.id),
-            eq(agentSkills.scope, "private"),
-            eq(agentSkills.slug, slug),
-          );
-    const [duplicates, userCount, teamCount] = await Promise.all([
-      tx
-        .select({ id: agentSkills.id })
-        .from(agentSkills)
-        .where(duplicateWhere)
-        .limit(1),
-      tx.$count(
-        agentSkills,
-        and(
-          eq(agentSkills.organizationId, session.activeOrganizationId),
-          eq(agentSkills.userId, user.id),
-        ),
-      ),
-      scope === "team"
-        ? tx.$count(
-            agentSkills,
-            and(
-              eq(agentSkills.organizationId, session.activeOrganizationId),
-              eq(agentSkills.scope, "team"),
-            ),
-          )
-        : Promise.resolve(0),
-    ]);
-
-    if (duplicates.length > 0) {
+        ? capacity.taken
+        : (
+            await tx
+              .select({ id: agentSkills.id })
+              .from(agentSkills)
+              .where(
+                and(
+                  eq(agentSkills.organizationId, session.activeOrganizationId),
+                  eq(agentSkills.userId, user.id),
+                  eq(agentSkills.scope, "private"),
+                  eq(agentSkills.slug, slug),
+                ),
+              )
+              .limit(1)
+          ).length > 0;
+    if (duplicate) {
       return { type: "duplicate" } satisfies SkillInstallPreflightResult;
     }
-    if (userCount >= LIMITS.agentSkillsPerUser) {
+    if (capacity.user_full) {
       return { type: "limit-reached" } satisfies SkillInstallPreflightResult;
     }
-    if (teamCount >= LIMITS.agentSkillsTeamPerOrganization) {
+    if (scope === "team" && capacity.team_full) {
       return {
         type: "team-limit-reached",
       } satisfies SkillInstallPreflightResult;

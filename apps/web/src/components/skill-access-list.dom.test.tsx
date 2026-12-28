@@ -54,6 +54,7 @@ const mount = ({
   mode = "skill",
   canAdmin = true,
   staged = false,
+  implicitAdmin = false,
   organizationManager = false,
 }: {
   grants: (SkillGrant &
@@ -61,6 +62,7 @@ const mount = ({
   mode?: "group" | "skill";
   canAdmin?: boolean;
   staged?: boolean;
+  implicitAdmin?: boolean;
   organizationManager?: boolean;
 }) => {
   const commands: GrantCommand[] = [];
@@ -85,6 +87,7 @@ const mount = ({
                   { target: group, name: groupName },
                   {
                     target: person,
+                    implicitAdmin,
                     name: "Lucie Vlčková",
                     description: "lucie@advokati.example",
                   },
@@ -203,6 +206,25 @@ test("the sharing menu shows effective access and edits the direct level", async
       { ...group, tier: "admin" },
       { ...person, tier: "edit" },
     ],
+  });
+  const trigger = screen.getByRole("button", { name: "Lucie Vlčková" });
+  expect(trigger.textContent).toContain(messages.organization.roles.admin);
+  fireEvent.click(trigger);
+  const option = await screen.findByRole("menuitemradio", {
+    name: /Can edit/u,
+  });
+  expect(option.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: messages.common.removeAccess }),
+  );
+  expect(commands).toEqual([{ type: "remove", target: person }]);
+});
+test("a manager keeps implicit Admin when the explicit grant is removed", async () => {
+  const commands = mount({
+    staged: true,
+    implicitAdmin: true,
+    organizationManager: true,
+    grants: [{ ...person, tier: "edit" }],
   });
   const trigger = screen.getByRole("button", { name: "Lucie Vlčková" });
   expect(trigger.textContent).toContain(messages.organization.roles.admin);

@@ -252,9 +252,8 @@ const ShareContent = ({
                         userId === memberId
                           ? t("common.you")
                           : user.name || user.email,
-                      fixed:
-                        (first && userId === memberId) ||
-                        hasOrganizationManagementAccess(role),
+                      fixed: first && userId === memberId,
+                      implicitAdmin: hasOrganizationManagementAccess(role),
                       description: user.email,
                       image: user.image,
                     }),

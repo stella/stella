@@ -599,6 +599,12 @@ export const installPgliteAgentSkillRevisionTrigger = async (
     await db.execute(sql.raw(statement));
   }
   for (const prefix of [
+    "CREATE OR REPLACE FUNCTION public.agent_skill_capacity(",
+    "REVOKE ALL ON FUNCTION public.agent_skill_capacity(",
+    "GRANT EXECUTE ON FUNCTION public.agent_skill_capacity(",
+    "CREATE OR REPLACE FUNCTION public.agent_skill_admin_reachable(",
+    "REVOKE ALL ON FUNCTION public.agent_skill_admin_reachable(",
+    "GRANT EXECUTE ON FUNCTION public.agent_skill_admin_reachable(",
     "CREATE OR REPLACE FUNCTION public.seed_agent_skill_grants(",
     "REVOKE ALL ON FUNCTION public.agent_skill_sharing_source(",
     "GRANT EXECUTE ON FUNCTION public.agent_skill_sharing_source(",

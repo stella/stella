@@ -1,12 +1,10 @@
 import { Result } from "better-result";
-import { and, eq, or } from "drizzle-orm";
 import * as v from "valibot";
 
 import { SKILL_NAME_TAKEN_CODE } from "@stll/api-contract";
 import { reducesSkillAccess } from "@stll/api-contract/skill-access";
 
 import { resultTx } from "@/api/db/safe-db";
-import { agentSkills } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { shareRecipient } from "@/api/handlers/skills/access/common";
@@ -34,7 +32,10 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { SKILL_INSTALL_ERROR_CODE } from "@/api/lib/skills/install";
+import {
+  SKILL_INSTALL_ERROR_CODE,
+  skillCapacity,
+} from "@/api/lib/skills/install";
 
 const config = {
   effect: "write",
@@ -62,14 +63,12 @@ const available = async (
   tx: Transaction,
   skill: WorkingSkillFolder["published"],
 ) => {
-  const match = and(
-    eq(agentSkills.organizationId, skill.organizationId),
-    eq(agentSkills.scope, "team"),
+  const { team_full: full, taken } = await skillCapacity(
+    tx,
+    skill.slug,
+    skill.command,
   );
-  if (
-    (await tx.$count(agentSkills, match)) >=
-    LIMITS.agentSkillsTeamPerOrganization
-  ) {
+  if (full) {
     return Result.err(
       new HandlerError({
         status: 400,
@@ -78,21 +77,6 @@ const available = async (
       }),
     );
   }
-  const [taken] = await tx
-    .select({ id: agentSkills.id })
-    .from(agentSkills)
-    .where(
-      and(
-        match,
-        or(
-          eq(agentSkills.slug, skill.slug),
-          skill.command === null
-            ? undefined
-            : eq(agentSkills.command, skill.command),
-        ),
-      ),
-    )
-    .limit(1);
   return taken
     ? Result.err(
         new HandlerError({

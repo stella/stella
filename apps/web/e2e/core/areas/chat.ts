@@ -114,10 +114,11 @@ export const chatArea = {
       "send",
       "skill-access",
       "skill",
-      "set-skill-access",
-      "set-skill-access",
+      "save-skill-access",
       "skill-grants",
-      "remove-skill-access",
+      "save-skill-access",
+      "skill-grants",
+      "save-skill-access",
       "skill-grants",
     ],
     [tags.chat]: ["rename-chat", "title"],
@@ -282,15 +283,23 @@ export const chatArea = {
       pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/publish$/u,
       domain: "skills",
     },
-    "set-skill-access": {
-      pattern: /^POST \/v1\/skills\/access\/set$/u,
+    "save-skill-access": {
+      pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/share$/u,
       domain: "skills",
-      body: v.object({ skillId: identifier }),
-    },
-    "remove-skill-access": {
-      pattern: /^POST \/v1\/skills\/access\/remove$/u,
-      domain: "skills",
-      body: v.object({ skillId: identifier }),
+      body: v.pipe(
+        v.object({
+          changes: v.tuple([
+            v.object({
+              granteeType: v.literal("user"),
+              granteeUserId: identifier,
+              tier: v.nullable(v.picklist(["view", "edit"])),
+            }),
+          ]),
+        }),
+        v.transform(({ changes }) => ({
+          granteeUserId: changes[0].granteeUserId,
+        })),
+      ),
     },
     send: { pattern: /^POST \/v1\/chat$/u, domain: "chat" },
     "rename-chat": {

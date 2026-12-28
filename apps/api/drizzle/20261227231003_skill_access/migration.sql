@@ -31,6 +31,40 @@ DO $check$ BEGIN
   END IF;
 END $check$;--> statement-breakpoint
 
+-- stella-migration-safety: reviewed security-definer - only limit and collision decisions for a member in the active organization, without returning skill rows
+CREATE OR REPLACE FUNCTION public.agent_skill_capacity(p_user_limit integer, p_team_limit integer, p_slug text, p_command text)
+RETURNS TABLE(user_full boolean, team_full boolean, taken boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT
+    (SELECT count(*) FROM public.agent_skills s WHERE s.organization_id = m.organization_id
+       AND s.user_id = m.user_id) >= p_user_limit,
+    (SELECT count(*) FROM public.agent_skills s WHERE s.organization_id = m.organization_id
+       AND s.scope = 'team') >= p_team_limit,
+    EXISTS (SELECT 1 FROM public.agent_skills s WHERE s.organization_id = m.organization_id
+       AND s.scope = 'team' AND (s.slug = p_slug OR s.command = p_command))
+  FROM public.member m WHERE m.organization_id = current_setting('app.organization_id', true)
+    AND m.user_id = current_setting('app.user_id', true)
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.agent_skill_capacity(integer, integer, text, text) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.agent_skill_capacity(integer, integer, text, text) TO stella;--> statement-breakpoint
+-- stella-migration-safety: reviewed security-definer - an administrator checking a handoff sees only whether a recipient can reach the same binding, even through a different matter for the client
+CREATE OR REPLACE FUNCTION public.agent_skill_admin_reachable(p_skill_id uuid, p_member text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.agent_skills s
+    WHERE s.id = p_skill_id AND s.scope = 'team'
+      AND s.organization_id = current_setting('app.organization_id', true)
+      AND public.agent_skill_has_tier(s.organization_id, s.id, 'admin')
+      AND (s.bound_workspace_id IS NULL OR public.stella_workspace_access(s.organization_id, p_member, s.bound_workspace_id))
+      AND (s.bound_client_id IS NULL OR EXISTS (
+        SELECT 1 FROM public.workspaces w
+        WHERE w.organization_id = s.organization_id AND w.client_id = s.bound_client_id
+          AND public.stella_workspace_access(s.organization_id, p_member, w.id)
+      ))
+  )
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.agent_skill_admin_reachable(uuid, text) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.agent_skill_admin_reachable(uuid, text) TO stella;--> statement-breakpoint
 -- stella-migration-safety: reviewed security-definer - checks only the caller's own published private row by primary key in the active organization, without re-entering the select policy
 CREATE OR REPLACE FUNCTION public.agent_skill_sharing_source(p_skill_id uuid, p_workspace_id uuid, p_client_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$

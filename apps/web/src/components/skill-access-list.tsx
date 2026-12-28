@@ -67,6 +67,7 @@ type AccessOption = {
   name: string;
   description?: string | undefined;
   fixed?: boolean;
+  implicitAdmin?: boolean;
   image?: string | null | undefined;
 };
 type Management = {
@@ -409,7 +410,10 @@ export const SkillAccessList = ({
       .map((grant) => optionKey(grant, mode)),
   );
   const available = options.filter(
-    (option) => !option.fixed && !assigned.has(optionKey(option.target, mode)),
+    (option) =>
+      !option.fixed &&
+      !option.implicitAdmin &&
+      !assigned.has(optionKey(option.target, mode)),
   );
   // On a skill, whoever administers it comes first: they are the ones to ask.
   // In a group, the grant on all skills comes before the single ones.
@@ -454,7 +458,9 @@ export const SkillAccessList = ({
             const effective = mode === "skill" ? display(grant) : undefined;
             const via = effective?.source;
             let source = null;
-            if (via?.kind === "group") {
+            if (option?.implicitAdmin && !readOnly) {
+              source = t("knowledge.agentSkills.accessOwners");
+            } else if (via?.kind === "group") {
               source = via.name;
             } else if (via?.kind === "organization") {
               source = t("knowledge.skills.form.scopeTeam");
@@ -483,7 +489,9 @@ export const SkillAccessList = ({
                 <AccessControl
                   name={name}
                   grant={{ ...target, tier }}
-                  effective={effective?.tier ?? tier}
+                  effective={
+                    option?.implicitAdmin ? "admin" : (effective?.tier ?? tier)
+                  }
                   management={readOnly ? null : management}
                 />
               </SkillAccessRow>

@@ -38,10 +38,12 @@ import {
   type AuditRecorder,
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { LIMITS } from "@/api/lib/limits";
 import {
   authorizedMemberRole,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
+import { skillCapacity } from "@/api/lib/skills/install";
 import {
   handlerFailure,
   insertTestSkill,
@@ -80,7 +82,7 @@ const reviewer = {
   userId: ids.userA1,
   memberRole: sessionMemberRole("member"),
 };
-type Actor = typeof owner;
+type Actor = typeof owner & { workspaces?: (typeof ids.wsA1)[] };
 type SkillId = typeof agentSkills.$inferSelect.id;
 let db: TestDatabase;
 let skillId: SkillId;
@@ -136,11 +138,11 @@ beforeEach(async () => {
   skillId = await teamSkill();
 });
 
-const context = ({ userId, memberRole }: Actor) => ({
+const context = ({ userId, memberRole, workspaces = [] }: Actor) => ({
   user: { id: userId },
   session: { activeOrganizationId: organizationId },
   memberRole,
-  safeDb: createSafeDb(db, [], organizationId, userId),
+  safeDb: createSafeDb(db, workspaces, organizationId, userId),
   scopedDb: NO_DB,
   audit: recorded.recorder,
 });
@@ -1131,3 +1133,135 @@ test("a changed file requires another review even when the name stays the same",
     await db.$count(agentSkillGrants, eq(agentSkillGrants.skillId, id)),
   ).toBe(1);
 });
+
+test.each(["direct", "group"] as const)(
+  "a %s administrator can hand off and withdraw another grant in one save",
+  async (kind) => {
+    const mine = kind === "direct" ? person : committee;
+    const colleague = { ...person, granteeUserId: admin.userId };
+    for (const target of [mine, colleague]) {
+      expect(
+        handlerFailure(await set(owner, { ...target, skillId }, "admin")),
+      ).toBeNull();
+    }
+    const { reviewId } = await review(skillId, reviewer);
+    const result = await share(reviewer, skillId, {
+      reviewId,
+      acknowledged: [],
+      changes: [
+        { ...mine, previous: "admin", tier: null },
+        { ...colleague, previous: "admin", tier: null },
+        {
+          ...person,
+          granteeUserId: owner.userId,
+          previous: null,
+          tier: "admin",
+        },
+      ],
+    });
+    expect(handlerFailure(result)).toBeNull();
+    const rows = await db
+      .select({ userId: agentSkillGrants.granteeUserId })
+      .from(agentSkillGrants)
+      .where(
+        and(
+          eq(agentSkillGrants.skillId, skillId),
+          eq(agentSkillGrants.tier, "admin"),
+        ),
+      );
+    expect(rows).toEqual([{ userId: owner.userId }]);
+  },
+);
+
+test("sharing checks team names even when a member cannot see the earlier skill", async () => {
+  const slug = "sample-terms";
+  const existing = await insertTestSkill(db, {
+    organizationId,
+    userId: owner.userId,
+    scope: "team",
+    slug,
+  });
+  expect(
+    handlerFailure(await remove(owner, { ...organization, skillId: existing })),
+  ).toBeNull();
+  expect(
+    handlerFailure(await list(reviewer, { skillId: existing }))?.code,
+  ).toBe(404);
+  const id = await insertTestSkill(db, {
+    organizationId,
+    userId: reviewer.userId,
+    slug,
+  });
+  const { reviewId } = await review(id, reviewer);
+  const result = await share(reviewer, id, {
+    reviewId,
+    acknowledged: [],
+    changes: [{ ...organization, previous: null, tier: "view" }],
+  });
+  expect(handlerFailure(result)?.code).toBe(409);
+  expect((await review(id, reviewer)).reviewId).toBe(reviewId);
+});
+
+test("the team limit includes skills outside the caller's grants", async () => {
+  expect(
+    handlerFailure(await remove(owner, { ...organization, skillId })),
+  ).toBeNull();
+  for (let i = 1; i < LIMITS.agentSkillsTeamPerOrganization; i++) {
+    await insertTestSkill(db, {
+      organizationId,
+      userId: owner.userId,
+      scope: "team",
+      slug: `terms-${i}`,
+    });
+  }
+  await reviewerDb()(async (tx) => {
+    expect(await tx.$count(agentSkills)).toBe(
+      LIMITS.agentSkillsTeamPerOrganization - 1,
+    );
+    expect((await skillCapacity(tx)).team_full).toBe(true);
+  });
+});
+
+test.each(["matter", "client"] as const)(
+  "a remaining administrator must be able to open the %s",
+  async (kind) => {
+    const binding =
+      kind === "matter"
+        ? { boundWorkspaceId: ids.wsA1, boundClientId: null }
+        : { boundWorkspaceId: null, boundClientId: ids.contactA };
+    const id = await insertTestSkill(db, {
+      organizationId,
+      userId: reviewer.userId,
+      scope: "team",
+      binding,
+    });
+    const mine = { ...person, skillId: id };
+    const workspaces = [ids.wsA1];
+    await db
+      .update(member)
+      .set({ role: "member" })
+      .where(eq(member.id, ids.memberA2org));
+    try {
+      expect(
+        handlerFailure(await set({ ...owner, workspaces }, mine, "admin")),
+      ).toBeNull();
+      expect(
+        handlerFailure(
+          await set(
+            { ...owner, workspaces },
+            { ...mine, granteeUserId: ids.userA2 },
+            "admin",
+          ),
+        ),
+      ).toBeNull();
+      expect(
+        handlerFailure(await remove({ ...reviewer, workspaces }, mine)),
+      ).toMatchObject(refused409(SKILL_ACCESS_ERROR.lastAdmin));
+    } finally {
+      await db
+        .update(member)
+        .set({ role: "admin" })
+        .where(eq(member.id, ids.memberA2org));
+    }
+  },
+);

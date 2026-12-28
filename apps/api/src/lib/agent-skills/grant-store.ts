@@ -384,9 +384,6 @@ const anotherAdminRemains = async (
   organizationId: SafeId<"organization">,
   target: Target & { skillId: SafeId<"agentSkill"> },
 ) => {
-  const mayAdminister = (candidate: typeof member) =>
-    inArray(candidate.role, SKILL_ADMIN_ROLES);
-  // sql-perf-allow: index agent_skill_grants_org_skill_idx narrows to one skill's grants; each probe seeks a member or group key
   const [other] = await tx
     .select({ tier: grants.tier })
     .from(grants)
@@ -395,47 +392,34 @@ const anotherAdminRemains = async (
         eq(grants.organizationId, organizationId),
         or(eq(grants.skillId, target.skillId), isNull(grants.skillId)),
         eq(grants.tier, "admin"),
-        // Unknown for a grant on all skills, which is another grant.
         sql`(${sameTarget(organizationId, target)}) IS NOT TRUE`,
-        or(
-          eq(grants.granteeType, "organization"),
-          exists(
-            tx
-              .select({ id: member.id })
-              .from(member)
-              .where(
-                and(
-                  eq(member.organizationId, grants.organizationId),
+        exists(
+          tx
+            .select({ id: member.id })
+            .from(member)
+            .leftJoin(
+              organizationGroupMembers,
+              and(
+                eq(
+                  organizationGroupMembers.organizationId,
+                  member.organizationId,
+                ),
+                eq(organizationGroupMembers.userId, member.userId),
+                eq(organizationGroupMembers.groupId, grants.granteeGroupId),
+              ),
+            )
+            .where(
+              and(
+                eq(member.organizationId, grants.organizationId),
+                inArray(member.role, SKILL_ADMIN_ROLES),
+                or(
+                  eq(grants.granteeType, "organization"),
                   eq(member.userId, grants.granteeUserId),
-                  mayAdminister(member),
-                ),
-              ),
-          ),
-          exists(
-            tx
-              .select({ id: member.id })
-              .from(organizationGroupMembers)
-              .innerJoin(
-                member,
-                and(
-                  eq(
-                    member.organizationId,
-                    organizationGroupMembers.organizationId,
-                  ),
-                  eq(member.userId, organizationGroupMembers.userId),
-                ),
-              )
-              .where(
-                and(
-                  eq(
-                    organizationGroupMembers.organizationId,
-                    grants.organizationId,
-                  ),
                   eq(organizationGroupMembers.groupId, grants.granteeGroupId),
-                  mayAdminister(member),
                 ),
+                sql`public.agent_skill_admin_reachable(${target.skillId},${member.userId})`,
               ),
-          ),
+            ),
         ),
       ),
     )
@@ -699,9 +683,15 @@ const changeLockedGrant = async (
     if (Result.isError(open)) {
       return open;
     }
-    await tx.delete(grants).where(sameTarget(organizationId, target));
+    const removed = await tx
+      .delete(grants)
+      .where(sameTarget(organizationId, target))
+      .returning({ tier: grants.tier });
+    if (removed.length !== 1) {
+      return Result.err(shareRefusal());
+    }
   } else {
-    await tx
+    const written = await tx
       .insert(grants)
       .values({ ...target, tier, organizationId, createdBy: userId })
       .onConflictDoUpdate({
@@ -713,7 +703,11 @@ const changeLockedGrant = async (
           grants.granteeUserId,
         ],
         set: { tier },
-      });
+      })
+      .returning({ tier: grants.tier });
+    if (written.length !== 1 || written[0]?.tier !== tier) {
+      return Result.err(shareRefusal());
+    }
   }
   if (!seeded || tier !== null) {
     await recordAuditEvent(
@@ -796,11 +790,40 @@ export const applySkillAccessChanges = async (
     }
   }
   // Give the next administrator access before handing the previous one off.
+  const reductions = edits.filter(
+    (change) => change.previous === "admin" && change.tier !== "admin",
+  );
+  const groups = reductions.flatMap((change) =>
+    change.granteeGroupId ? [change.granteeGroupId] : [],
+  );
+  const memberships =
+    groups.length && reductions.length > 1
+      ? await tx
+          .select({ id: organizationGroupMembers.groupId })
+          .from(organizationGroupMembers)
+          .where(
+            and(
+              eq(
+                organizationGroupMembers.organizationId,
+                caller.organizationId,
+              ),
+              eq(organizationGroupMembers.userId, caller.userId),
+              inArray(organizationGroupMembers.groupId, groups),
+            ),
+          )
+      : [];
   const rank = (change: RecipientChange) => {
     if (change.tier === "admin") {
       return 0;
     }
-    return change.previous === "admin" ? 2 : 1;
+    if (change.previous !== "admin") {
+      return 1;
+    }
+    return change.granteeUserId === caller.userId ||
+      change.granteeType === "organization" ||
+      memberships.some(({ id }) => id === change.granteeGroupId)
+      ? 3
+      : 2;
   };
   for (const { tier, previous, ...recipient } of edits.toSorted(
     (a, b) => rank(a) - rank(b),
