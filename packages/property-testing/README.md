@@ -43,6 +43,12 @@ seed in PR CI and `undefined` during the nightly sweep, so fast-check draws
 its own. Callers do not need to pass `propertySeed()` themselves. An explicitly
 supplied seed is preserved.
 
+A generator with a stated maximum (`maxLength`, `maxKeys`, `maxDepth`) draws up
+to it, so state the length the code has to cope with and no more. Without a
+maximum fast-check keeps values short. A run with `PROPERTY_TEST_NUM_RUNS_FACTOR`
+draws equally long values from a new seed, more of them; a limit found that way
+belongs in the test as an example.
+
 `PROPERTY_TEST_SEED` controls the default seed in every environment, sweep or
 not. A non-integer value throws rather than being silently ignored. A seed
 explicitly supplied by the caller takes precedence over this default.
@@ -95,8 +101,11 @@ nothing to pin: every run starts with it. PR and merge-queue runs use the fixed 
 The private nightly tier uses factor 10 and an explicit exploratory seed (or
 fast-check's random seed when none is supplied).
 
-Failures throw fast-check's report followed by a shell-quoted `Replay:` command
-(run it from the repository root) and a `Pin:` JSON hint (fill its date after the fix merges). For example:
+Failures throw fast-check's report followed by a `Pin:` JSON hint (fill its date
+after the fix merges) and, as the last line, a shell-quoted `Replay:` command (run
+it from the repository root). Shrinking ends two seconds after the first failure,
+times the run factor. The last line then says that the value may not be the
+smallest; its replay starts at that value and shrinks on. For example:
 
 ```sh
 PROPERTY_TEST_SEED=1234 PROPERTY_TEST_PATH='0:1' bun run --cwd 'packages/example' test:property './src/normalize.property.test.ts' -t 'normalization is idempotent'

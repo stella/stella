@@ -505,8 +505,12 @@ export function runProperty<Ts>({
       input.type === "example"
         ? `Example ${input.position} of the test's own fails: every run starts with it, so there is nothing to pin`
         : `Pin: ${JSON.stringify(hint)} in ${PROPERTY_SEEDS_FILE}`;
+    const cutShort =
+      details.interrupted && details.counterexample !== null
+        ? " (shrinking ran out of time, so this value may not be the smallest)"
+        : "";
     throw new PropertyAssertionError(
-      `${message}\n\nReplay: ${replay}\n${lasting}`,
+      `${message}\n\n${lasting}\nReplay${cutShort}: ${replay}`,
       { cause: details.errorInstance },
     );
   };

@@ -241,7 +241,7 @@ test("a long failing value ends its shrinking in time and still replays", async 
       let failing = true;
       let values: string[] = [];
       const predicate = (value: string): boolean => {
-        clock += 100;
+        clock += 400;
         values.push(value);
         return !(failing && value.length > 20_000);
       };
@@ -261,8 +261,8 @@ test("a long failing value ends its shrinking in time and still replays", async 
         })(),
       );
       const first = values.findIndex((value) => value.length > 20_000);
-      // Each run takes 100 ms, so 20 runs after the first failure fill 2 s.
-      expect(values).toHaveLength(first + 21);
+      // Each run takes 400 ms, so five runs after the first failure fill 2 s.
+      expect(values).toHaveLength(first + 6);
       const smallest = values.findLast((value) => value.length > 20_000);
       const pin = offeredPin(failure);
       if (smallest === undefined || pin === undefined) {
@@ -271,6 +271,20 @@ test("a long failing value ends its shrinking in time and still replays", async 
       expect(String(failure)).toContain(fc.stringify(smallest));
       // The list of failing values stays out; the value itself is there once.
       expect(String(failure).length).toBeLessThan(2 * smallest.length);
+      expect(String(failure).split("\n").at(-1)).toStartWith(
+        `Replay (shrinking ran out of time, so this value may not be the smallest): PROPERTY_TEST_SEED=${pin.seed} PROPERTY_TEST_PATH='${pin.path}'`,
+      );
+
+      values = [];
+      const again = await rejectionOf(
+        (async () => {
+          await runProperty({ ...options, pinned: [{ ...PIN, ...pin }] });
+        })(),
+      );
+      const smaller = values.findLast((value) => value.length > 20_000);
+      // The replay starts at the reported value and shrinks on from there.
+      expect(offeredPin(again)?.path).toStartWith(`${pin.path}:`);
+      expect(smaller?.length ?? 0).toBeLessThan(smallest.length);
 
       failing = false;
       values = [];
