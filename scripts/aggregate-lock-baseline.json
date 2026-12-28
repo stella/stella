@@ -1788,15 +1788,15 @@
   },
   {
     "file": "apps/api/src/lib/email/inbound/store.ts",
-    "fingerprint": "51e6bc10398fb3d6888aeae9d37cacc10e16a29c6c823a85d32742607852f52d",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: the transaction also settles the matter's list of unfiled emails and its one notification; the matter and address rows are locked first, in the same order as before."
-  },
-  {
-    "file": "apps/api/src/lib/email/inbound/store.ts",
     "fingerprint": "8fc95bf8bc594a4d43ab9055e6056d838495754d404712ecab54d8d8cdbf20a9",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/email/inbound/store.ts: the address row's lock also reads who created it; same row, lock and order."
+  },
+  {
+    "file": "apps/api/src/lib/email/inbound/store.ts",
+    "fingerprint": "b550d323cb6a5e1d9dbc6ae43218e5c3ce781f2c4532044497482e28c6ff4799",
+    "count": 1,
+    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: the transaction also settles the matter's list of unfiled emails and its one notification; the matter and address rows are locked first, in the same order as before."
   },
   {
     "file": "apps/api/src/lib/entities/validate-parent-id.ts",

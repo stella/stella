@@ -81,8 +81,10 @@ unauthenticated or unauthorized sender causes no notification.
 An email no check could answer for is listed as `check_unavailable` and kept. Once
 a repair files it, its entry and its notification go in the same transaction; a
 repair that refuses it settles the entry's reason without telling anyone again. An
-email whose record exists is never listed: it is kept until its attachments are
-complete. Authentication failures include
+email whose record exists in the matter is kept, not listed, since the record may
+still wait for attachments; where its sender or address has lost the right to file,
+only if that same sender had filed it. A second copy of an email filed since loses
+its entry on its next delivery. Authentication failures include
 `configure_sender_spf_dkim_dmarc` as a setup hint. No subject or body is stored in
 this log. Unknown tokens have no matter in which to retain a log.
 Oversized provider objects stop streaming at the limit and become terminal
@@ -115,7 +117,9 @@ timeout ends and reach the dead-letter queue after the redrive limit, where
 they remain for operator repair. `INBOUND_MAIL_RECEIVES` must equal the queue's
 `maxReceiveCount`: on that receive a check without an answer ends as `kept`, which
 also leaves the message to the redrive and its source in the bucket. Sending it back
-from the dead-letter queue repeats the filing. A failed or cancelled delete leaves a filed
+from the dead-letter queue repeats the filing. That helps where our attachment
+scanner or signature check gave no answer; the provider's own verdicts are part of
+the notification and stay the same. A failed or cancelled delete leaves a filed
 message on the queue; its redelivery converges as a duplicate. Logs carry the
 queue message id, receive count and outcome, never subjects, bodies, addresses
 or tokens.

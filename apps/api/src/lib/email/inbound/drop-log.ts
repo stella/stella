@@ -49,9 +49,9 @@ type RecordInboundDropOptions = InboundMatter & {
  * Lists an unfiled email once. A redelivery changes the entry only while it
  * says that a check gave no answer. The caller holds the matter's row lock.
  *
- * `isUntold` says whether its sender is still to be told: a refusal already
- * settled, or told of before, is not told again to somebody whose access or
- * role changed since.
+ * Returns the key of the notice that covers it, for the caller to see that
+ * somebody has it; null where nobody may be told, or a refusal was settled
+ * before.
  */
 export const recordInboundDrop = async ({
   tx,
@@ -63,7 +63,7 @@ export const recordInboundDrop = async ({
   reason,
   attachmentName,
   noticeKey,
-}: RecordInboundDropOptions): Promise<{ isUntold: boolean }> => {
+}: RecordInboundDropOptions): Promise<string | null> => {
   // audit: skip - Mail intake bookkeeping; the entry is itself the record of the refusal.
   const recorded = await tx
     .insert(correspondenceDropLogs)
@@ -80,7 +80,7 @@ export const recordInboundDrop = async ({
     .onConflictDoNothing({ target: correspondenceDropLogs.id })
     .returning({ id: correspondenceDropLogs.id });
   if (recorded.length > 0) {
-    return { isUntold: noticeKey !== null };
+    return noticeKey;
   }
   const isOpen = and(
     eq(correspondenceDropLogs.id, dropId),
@@ -94,14 +94,15 @@ export const recordInboundDrop = async ({
     .limit(1);
   const entry = open.at(0);
   if (!entry) {
-    return { isUntold: false };
+    return null;
   }
+  const coveredBy = entry.noticeKey ?? noticeKey;
   // audit: skip - Mail intake bookkeeping; the entry is itself the record of the refusal.
   await tx
     .update(correspondenceDropLogs)
-    .set({ reason, attachmentName, noticeKey: entry.noticeKey ?? noticeKey })
+    .set({ reason, attachmentName, noticeKey: coveredBy })
     .where(isOpen);
-  return { isUntold: entry.noticeKey === null && noticeKey !== null };
+  return coveredBy;
 };
 
 type CloseInboundDropOptions = InboundMatter & {

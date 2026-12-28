@@ -107,6 +107,29 @@ const messageWithAttachment = (from: string, messageId: string, name: string) =>
     ].join("\r\n"),
   );
 
+/** `original`, forwarded by `from` as an attachment. */
+const forwarded = (from: string, messageId: string, original: Uint8Array) =>
+  new TextEncoder().encode(
+    [
+      `From: ${from}`,
+      "To: Matter <matter@example.test>",
+      "Subject: Fwd: Status update",
+      "Date: Sat, 26 Sep 2026 12:00:00 +0000",
+      `Message-ID: <${messageId}@example.test>`,
+      "MIME-Version: 1.0",
+      "Content-Type: multipart/mixed; boundary=outer",
+      "",
+      "--outer",
+      "Content-Type: message/rfc822",
+      'Content-Disposition: attachment; filename="original.eml"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      original.toBase64(),
+      "--outer--",
+      "",
+    ].join("\r\n"),
+  );
+
 type SesStatus = "PASS" | "FAIL" | "GRAY" | "PROCESSING_FAILED";
 type NotificationOptions = {
   deliveryId: string;
@@ -695,11 +718,13 @@ if (!databaseUrl || !runPostgresTests) {
         expect((await drain()).unwrap()).toMatchObject({ retry: 1 });
         expect(await records()).toHaveLength(1);
         state.scanner = scanner;
-        for (let receive = 2; receive <= INBOUND_MAIL_RECEIVES; receive += 1) {
+        for (let receive = 2; receive < INBOUND_MAIL_RECEIVES; receive += 1) {
           queue.expireLeases();
           // db-await-in-loop: each redelivery follows the one before
           expect((await drain()).unwrap()).toMatchObject({ dropped: 0 });
         }
+        queue.expireLeases();
+        expect((await drain()).unwrap()).toMatchObject({ dropped: 0, kept: 1 });
         expect(queue.remaining()).toHaveLength(1);
         expect(isRawKept("incomplete")).toBe(true);
         expect([await drops(), await notices()]).toEqual([[], []]);
@@ -715,6 +740,147 @@ if (!databaseUrl || !runPostgresTests) {
         expect(isRawKept("incomplete")).toBe(false);
       },
     );
+
+    /** Files `original` as `from` forwards it, and leaves it incomplete. */
+    const fileIncomplete = async () => {
+      const { state, stored, ports } = attachmentPorts({
+        scanner: "up",
+        storage: "down",
+      });
+      const original = messageWithAttachment(
+        "client@outside.test",
+        "original",
+        "contract.txt",
+      );
+      const harness = drainHarness(ports);
+      const forward = (deliveryId: string, from: string) => {
+        s3.put(
+          bucket,
+          `${keyPrefix}${deliveryId}`,
+          forwarded(from, deliveryId, original),
+        );
+        harness.queue.enqueue(notification({ deliveryId, from }));
+      };
+      forward("incomplete", "member@example.test");
+      expect((await harness.drain()).unwrap()).toMatchObject({ retry: 1 });
+      expect(await records()).toHaveLength(1);
+      return { state, stored, ports, forward, ...harness };
+    };
+
+    test.each([
+      [
+        "its sender leaves the matter",
+        async () => {
+          await db
+            .delete(workspaceMembers)
+            .where(eq(workspaceMembers.workspaceId, workspaceId));
+          return async () => {
+            await db.insert(workspaceMembers).values({
+              id: createSafeId<"workspaceMember">(),
+              workspaceId,
+              userId: memberId,
+            });
+          };
+        },
+      ],
+      [
+        "its address is revoked",
+        async () => {
+          const setRevokedAt = async (revokedAt: Date | null) => {
+            await fixtureScoped()(
+              async (tx) =>
+                await tx
+                  .update(matterInboundAddresses)
+                  .set({ revokedAt })
+                  .where(eq(matterInboundAddresses.token, token)),
+            );
+          };
+          await setRevokedAt(new Date("2026-09-26T13:00:00.000Z"));
+          return async () => await setRevokedAt(null);
+        },
+      ],
+    ] as const)(
+      "a filed email that waits for its attachments is kept when %s",
+      async (_change, withdraw) => {
+        const { state, stored, ports, queue, drain } = await fileIncomplete();
+        const restore = await withdraw();
+        try {
+          state.storage = "up";
+          queue.expireLeases();
+          expect((await drain()).unwrap()).toMatchObject({
+            kept: 1,
+            dropped: 0,
+          });
+          expect(isRawKept("incomplete")).toBe(true);
+          expect(stored).toEqual([]);
+          expect([await drops(), await notices()]).toEqual([[], []]);
+        } finally {
+          await restore();
+        }
+        expect(await repair("incomplete", ports)).toMatchObject({
+          drained: { duplicate: 1 },
+          isAcknowledged: true,
+        });
+        expect(stored).toEqual(["contract.txt"]);
+        expect(await records()).toHaveLength(1);
+      },
+    );
+
+    test("a stranger's copy of a filed email is refused, not kept", async () => {
+      const { forward, queue, drain } = await fileIncomplete();
+      forward("copy", "outsider@outside.test");
+      expect((await drain()).unwrap()).toMatchObject({ dropped: 1, kept: 0 });
+      expect(queue.remaining()).toHaveLength(1);
+      expect(isRawKept("copy")).toBe(false);
+      expect(await drops()).toMatchObject([
+        {
+          senderAddress: "outsider@outside.test",
+          reason: "unauthorized_sender",
+        },
+      ]);
+      expect(await notices()).toEqual([]);
+    });
+
+    test("an unchecked email leaves the list once another copy of it is filed", async () => {
+      const { state, ports } = attachmentPorts({
+        scanner: "down",
+        storage: "up",
+      });
+      const original = messageWithAttachment(
+        "client@outside.test",
+        "twice-forwarded",
+        "contract.txt",
+      );
+      const forward = (deliveryId: string) =>
+        s3.put(
+          bucket,
+          `${keyPrefix}${deliveryId}`,
+          forwarded("member@example.test", deliveryId, original),
+        );
+      forward("first-copy");
+      const { queue, drain } = drainHarness(ports);
+      queue.enqueue(notification({ deliveryId: "first-copy" }));
+      for (let receive = 1; receive <= INBOUND_MAIL_RECEIVES; receive += 1) {
+        // db-await-in-loop: each redelivery follows the one before
+        await drain();
+        queue.expireLeases();
+      }
+      expect([await drops(), await notices()]).toMatchObject([
+        [{ reason: "check_unavailable" }],
+        [{ userId: memberId }],
+      ]);
+
+      state.scanner = "up";
+      forward("second-copy");
+      expect(await repair("second-copy", ports)).toMatchObject({
+        drained: { filed: 1 },
+      });
+      state.scanner = "down";
+      queue.expireLeases();
+      expect((await drain()).unwrap()).toMatchObject({ kept: 1, dropped: 0 });
+      expect(await records()).toHaveLength(1);
+      expect([await drops(), await notices()]).toEqual([[], []]);
+    });
 
     test("an email of a sender who may not file is never kept", async () => {
       const { state, stored, ports } = attachmentPorts({

@@ -1,5 +1,12 @@
 import { Result } from "better-result";
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -892,6 +899,83 @@ if (!databaseUrl || !runPostgresTests) {
 
       await setAddressCreator(null);
       await setLead(null);
+    });
+
+    describe("a shared mailbox whose people change", () => {
+      const sender = "shared-matter@example.test";
+      const setPeople = async ({
+        createdBy,
+        leadUserId,
+      }: {
+        createdBy: string | null;
+        leadUserId: string | null;
+      }) => {
+        await fixtureScoped()(
+          async (tx) =>
+            await tx
+              .update(matterInboundAddresses)
+              .set({ createdBy })
+              .where(eq(matterInboundAddresses.token, tokenA1)),
+        );
+        await db
+          .update(workspaces)
+          .set({ leadUserId })
+          .where(eq(workspaces.id, wsA1));
+      };
+      const leaveUnchecked = async (deliveryKey: string) =>
+        (
+          await persist({
+            attempt: "last",
+            token: tokenA1,
+            deliveryKey,
+            receivedAt,
+            delivery: {
+              status: "unchecked",
+              sender,
+              attachmentName: null,
+              authentication: candidate(sender).authentication,
+              recordKey: null,
+            },
+          })
+        ).unwrap();
+      const told = async () => (await notices()).map(({ userId }) => userId);
+
+      afterEach(async () => {
+        await setPeople({ createdBy: null, leadUserId: null });
+      });
+
+      test("one person is told within the hour, whoever comes first later", async () => {
+        await setPeople({ createdBy: memberA, leadUserId: aliasOwner });
+        await refuse({ sender });
+        expect(await told()).toEqual([memberA]);
+        await db
+          .delete(workspaceMembers)
+          .where(eq(workspaceMembers.id, memberAWorkspaceId));
+        await refuse({ sender });
+        expect(await told()).toEqual([memberA]);
+      });
+
+      test("the notice goes with its email although another lead was named since", async () => {
+        const deliveryKey = Bun.randomUUIDv7();
+        await setPeople({ createdBy: null, leadUserId: aliasOwner });
+        expect(await leaveUnchecked(deliveryKey)).toEqual({ status: "kept" });
+        expect(await told()).toEqual([aliasOwner]);
+        await setPeople({ createdBy: null, leadUserId: memberA });
+        expect(await deliver({ sender, deliveryKey })).toMatchObject({
+          status: "filed",
+        });
+        expect(await told()).toEqual([]);
+      });
+
+      test("an email nobody could be told of is told of once somebody can open the matter", async () => {
+        const deliveryKey = Bun.randomUUIDv7();
+        await leaveUnchecked(deliveryKey);
+        expect(await told()).toEqual([]);
+        await setPeople({ createdBy: null, leadUserId: aliasOwner });
+        await leaveUnchecked(deliveryKey);
+        await leaveUnchecked(deliveryKey);
+        expect(await told()).toEqual([aliasOwner]);
+      });
     });
 
     test("drop logs are isolated by matter and organization under RLS", async () => {

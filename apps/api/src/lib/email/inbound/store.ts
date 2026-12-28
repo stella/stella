@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import {
@@ -16,7 +16,9 @@ import {
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { transactionRole } from "@/api/lib/db/aggregate-lock";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { announceCorrespondenceChanged } from "@/api/lib/email/correspondence/realtime";
+import { deliveredCorrespondenceKey } from "@/api/lib/email/correspondence/uploaded-content";
 import {
   evaluateInboundAcceptance,
   type InboundFiler,
@@ -42,6 +44,7 @@ import {
   brandDerivedCorrespondenceDropId,
   brandNullablePersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { isRecord } from "@/api/lib/type-guards";
 
 export type FileInboundCandidateOptions<
   TTransaction extends InboundTransaction,
@@ -74,11 +77,24 @@ type CreateInboundStoreOptions<TTransaction extends InboundTransaction> = {
   notices: InboundRefusalNotices<TTransaction>;
 };
 
+type AuthenticatedDelivery = Extract<
+  PersistInboundDeliveryOptions["delivery"],
+  { status: "refused" | "unchecked" | "candidate" }
+>;
+
+/** The key of the record this email has if an earlier attempt filed it. */
+const recordKeyOf = (delivery: AuthenticatedDelivery) =>
+  delivery.status === "candidate"
+    ? deliveredCorrespondenceKey(delivery.message)
+    : delivery.recordKey;
+
 type IsRecordFiledOptions = {
   tx: InboundTransaction;
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
-  recordKey: string;
+  recordKey: string | null;
+  /** Only a record this address had filed; null for anybody's. */
+  filedBy: string | null;
 };
 
 const isRecordFiled = async ({
@@ -86,7 +102,11 @@ const isRecordFiled = async ({
   workspaceId,
   organizationId,
   recordKey,
+  filedBy,
 }: IsRecordFiledOptions) => {
+  if (recordKey === null) {
+    return false;
+  }
   const records = await tx
     .select({ id: correspondence.id })
     .from(correspondence)
@@ -95,14 +115,38 @@ const isRecordFiled = async ({
         eq(correspondence.workspaceId, workspaceId),
         eq(correspondence.organizationId, organizationId),
         eq(correspondence.dedupKey, recordKey),
+        filedBy === null
+          ? undefined
+          : eq(correspondence.authenticatedSenderAddress, filedBy),
       ),
     )
     .limit(1);
   return records.length > 0;
 };
 
+type SettleListedEmailOptions<TTransaction extends InboundTransaction> = {
+  tx: TTransaction;
+  workerRole: string;
+  workspaceId: SafeId<"workspace">;
+  organizationId: SafeId<"organization">;
+  dropId: SafeId<"correspondenceDropLog">;
+  notices: InboundRefusalNotices<TTransaction>;
+};
+
+/** Removes the entry of an email that has a record, and its notice. */
+const settleListedEmail = async <TTransaction extends InboundTransaction>({
+  notices,
+  ...email
+}: SettleListedEmailOptions<TTransaction>) => {
+  const outdated = await closeInboundDrop(email);
+  if (outdated) {
+    await notices.withdraw({ ...email, ...outdated });
+  }
+};
+
 type SettleUnfiledEmailOptions<TTransaction extends InboundTransaction> = {
   tx: TTransaction;
+  workerRole: string;
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
   filer: InboundFiler;
@@ -125,24 +169,30 @@ const settleUnfiledEmail = async <TTransaction extends InboundTransaction>({
   notices,
   ...people
 }: SettleUnfiledEmailOptions<TTransaction>): Promise<InboundDeliveryOutcome> => {
-  const { tx, workspaceId, organizationId, filer } = people;
-  // An earlier attempt filed it and still owes it attachments: it is no refused
-  // email, and only this message can complete it. Known only here, past the
-  // sender check, so that nobody else can have a message kept by sending a
-  // filed one again.
+  const { tx, workerRole, workspaceId, organizationId, filer } = people;
+  // It has a record, which may still wait for attachments only this message
+  // holds: it is no refused email.
   if (
-    delivery.recordKey !== null &&
-    (await isRecordFiled({
+    await isRecordFiled({
       tx,
       workspaceId,
       organizationId,
       recordKey: delivery.recordKey,
-    }))
+      filedBy: null,
+    })
   ) {
+    await settleListedEmail({
+      tx,
+      workerRole,
+      workspaceId,
+      organizationId,
+      dropId,
+      notices,
+    });
+    announceCorrespondenceChanged(workspaceId);
     return { status: "kept" };
   }
-  const noticeKey = inboundNoticeKey({ workspaceId, filer, receivedAt });
-  const { isUntold } = await recordInboundDrop({
+  const noticeKey = await recordInboundDrop({
     tx,
     dropId,
     workspaceId,
@@ -152,15 +202,37 @@ const settleUnfiledEmail = async <TTransaction extends InboundTransaction>({
     reason:
       delivery.status === "refused" ? delivery.reason : "check_unavailable",
     attachmentName: delivery.attachmentName,
-    noticeKey,
+    noticeKey: inboundNoticeKey({ workspaceId, filer, receivedAt }),
   });
   announceCorrespondenceChanged(workspaceId);
-  if (isUntold) {
+  if (noticeKey !== null) {
     await notices.tell({ ...people, dropId, noticeKey });
   }
   return delivery.status === "refused"
     ? { status: "dropped", reason: delivery.reason }
     : { status: "kept" };
+};
+
+/** The matter a token names, read in the worker's own role. */
+const openTokenLookup = async (tx: InboundTransaction, token: string) => {
+  const session = executedRows(
+    await tx.execute(
+      sql`select set_config('app.inbound_token', ${token}, true), current_user as role`,
+    ),
+  ).at(0);
+  const workerRole = isRecord(session) ? session["role"] : null;
+  if (typeof workerRole !== "string") {
+    return panic("The receiving worker has no role");
+  }
+  const hints = await tx
+    .select({
+      workspaceId: matterInboundAddresses.workspaceId,
+      organizationId: matterInboundAddresses.organizationId,
+    })
+    .from(matterInboundAddresses)
+    .where(eq(matterInboundAddresses.token, token))
+    .limit(1);
+  return { workerRole, hint: hints.at(0) ?? null };
 };
 
 // Only the receiving worker owns this connection. A token resolves its tenant;
@@ -177,18 +249,7 @@ export const createInboundMailStore =
       try: async () =>
         await database.transaction(
           async (tx): Promise<InboundDeliveryOutcome> => {
-            await tx.execute(
-              sql`select set_config('app.inbound_token', ${token}, true)`,
-            );
-            const hints = await tx
-              .select({
-                workspaceId: matterInboundAddresses.workspaceId,
-                organizationId: matterInboundAddresses.organizationId,
-              })
-              .from(matterInboundAddresses)
-              .where(eq(matterInboundAddresses.token, token))
-              .limit(1);
-            const hint = hints.at(0);
+            const { workerRole, hint } = await openTokenLookup(tx, token);
             if (!hint) {
               return { status: "dropped", reason: "unknown_recipient" };
             }
@@ -278,8 +339,27 @@ export const createInboundMailStore =
               announceCorrespondenceChanged(matter.id);
               return { status: "dropped", reason } as const;
             };
+            // An email this sender had filed before they, or the address, lost
+            // the right to: its record may still wait for attachments only
+            // this message holds. A stranger who sends the same one is refused.
+            const dropUnlessFiled = async (
+              authenticated: AuthenticatedDelivery,
+              reason: "revoked_address" | "unauthorized_sender",
+            ) =>
+              (await isRecordFiled({
+                tx,
+                workspaceId: matter.id,
+                organizationId: matter.organizationId,
+                recordKey: recordKeyOf(authenticated),
+                filedBy: authenticated.sender,
+              }))
+                ? ({ status: "kept" } as const)
+                : await drop(reason);
             if (address.revokedAt || matter.status !== "active") {
-              return await drop("revoked_address");
+              return delivery.status === "drop" ||
+                delivery.status === "unverified"
+                ? await drop("revoked_address")
+                : await dropUnlessFiled(delivery, "revoked_address");
             }
             if (delivery.status === "drop") {
               return await drop(delivery.reason);
@@ -310,26 +390,24 @@ export const createInboundMailStore =
               scan: "pass",
             });
             if (accepted.status === "drop") {
-              return await drop(
-                accepted.reason === "sender-not-authorized"
-                  ? "unauthorized_sender"
-                  : "authentication_failed",
-              );
+              return accepted.reason === "sender-not-authorized"
+                ? await dropUnlessFiled(delivery, "unauthorized_sender")
+                : await drop("authentication_failed");
             }
-            const people = {
-              tx,
-              workspaceId: matter.id,
-              organizationId: matter.organizationId,
-              filer: accepted.filer,
-              addressCreatedBy: brandNullablePersistedUserId(address.createdBy),
-              leadUserId: brandNullablePersistedUserId(matter.leadUserId),
-            };
             if (
               delivery.status === "refused" ||
               delivery.status === "unchecked"
             ) {
               return await settleUnfiledEmail({
-                ...people,
+                tx,
+                workerRole,
+                workspaceId: matter.id,
+                organizationId: matter.organizationId,
+                filer: accepted.filer,
+                addressCreatedBy: brandNullablePersistedUserId(
+                  address.createdBy,
+                ),
+                leadUserId: brandNullablePersistedUserId(matter.leadUserId),
                 delivery,
                 dropId,
                 receivedAt,
@@ -348,10 +426,7 @@ export const createInboundMailStore =
               return tx.rollback();
             }
             await setMatterContext();
-            const outdated = await closeInboundDrop(listed);
-            if (outdated) {
-              await notices.withdraw({ ...people, ...outdated });
-            }
+            await settleListedEmail({ ...listed, workerRole, notices });
             return filed.value;
           },
         ),

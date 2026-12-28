@@ -34,7 +34,7 @@ const DROP_COLUMNS = {
 const UNPROJECTED_DROP_COLUMNS = [
   "organizationId", // The authorized session determines the organization.
   "workspaceId", // The authorized route already identifies the matter.
-  "noticeKey", // Names who was told; only the mail intake reads it.
+  "noticeKey", // Joins the entry to its notification; only the mail intake reads it.
 ] as const satisfies readonly (keyof CorrespondenceDropRow)[];
 
 type MissingDropColumn = UnprojectedColumns<

@@ -548,11 +548,10 @@ if (!databaseUrl || !runPostgresTests) {
       for (const [index, raw] of deliveries.entries()) {
         const replay = await deliver(raw);
         expect(replay.isOk() && replay.value).toMatchObject(
-          index < 2
-            ? [{ status: "dropped", reason: "unauthorized_sender" }]
-            : [{ status: "duplicate" }],
+          index < 2 ? [{ status: "kept" }] : [{ status: "duplicate" }],
         );
       }
+      expect(await drops()).toEqual([]);
       expect(await filers()).toEqual(erasedFilers);
       expect(await approvalDisplay()).toEqual({ status: "deleted" });
     });
