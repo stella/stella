@@ -43,6 +43,10 @@ import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
 import { unsettledLastRunOn } from "@/features/chat/last-run-on";
 import { browserStateStorage } from "@/lib/account/browser-storage";
+import {
+  askAgainOnce,
+  refusedReadData,
+} from "@/lib/ai-execution/background-read";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
@@ -1359,6 +1363,7 @@ export const chatThreadOptions = ({
 
 type ChatThreadRecapFetched = {
   recap: string | null;
+  askAgainInMs?: number;
 };
 
 const fetchThreadRecap = async (
@@ -1376,11 +1381,12 @@ const fetchThreadRecap = async (
   if (response.error) {
     // A recap is a non-critical nicety: surface nothing on failure,
     // but keep the error in telemetry.
-    captureQueryError(toAPIError(response.error), {
+    const error = toAPIError(response.error);
+    captureQueryError(error, {
       fingerprintKey: "fetchThreadRecap:failure",
       scope: { type: "handler", handlerId: "fetchThreadRecap:failure" },
     });
-    return { recap: null };
+    return { recap: null, ...refusedReadData(error) };
   }
 
   return { recap: response.data.recap };
@@ -1403,8 +1409,10 @@ export const chatThreadRecapOptions = ({
     queryOptions({
       enabled,
       // A given message tail yields a stable recap (cached server-side),
-      // so never auto-refetch; a new message produces a new cache key.
+      // so only a refused read is sent again; a new message produces a new
+      // cache key.
       staleTime: Number.POSITIVE_INFINITY,
+      refetchInterval: askAgainOnce,
       gcTime: STALE_TIME.FIVETEEN.MINUTES,
       queryKey: chatKeys.recap(activeOrganizationId, threadRef, lastMessageId),
       queryFn: finishPaidRead(async () => await fetchThreadRecap(threadRef)),
@@ -1414,6 +1422,7 @@ export const chatThreadRecapOptions = ({
 
 type ChatThreadSuggestedPromptsFetched = {
   prompts: string[];
+  askAgainInMs?: number;
 };
 
 const fetchThreadSuggestedPrompts = async (
@@ -1431,14 +1440,15 @@ const fetchThreadSuggestedPrompts = async (
   });
 
   if (response.error) {
-    captureQueryError(toAPIError(response.error), {
+    const error = toAPIError(response.error);
+    captureQueryError(error, {
       fingerprintKey: "fetchThreadSuggestedPrompts:failure",
       scope: {
         type: "handler",
         handlerId: "fetchThreadSuggestedPrompts:failure",
       },
     });
-    return { prompts: [] };
+    return { prompts: [], ...refusedReadData(error) };
   }
 
   return { prompts: response.data.prompts };
@@ -1461,6 +1471,7 @@ export const chatThreadSuggestedPromptsOptions = ({
     queryOptions({
       enabled,
       staleTime: Number.POSITIVE_INFINITY,
+      refetchInterval: askAgainOnce,
       gcTime: STALE_TIME.FIVETEEN.MINUTES,
       queryKey: chatKeys.suggestedPrompts(
         activeOrganizationId,
