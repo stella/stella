@@ -171,6 +171,11 @@ export const IntegrationsGroup = ({
   });
 
   const link = useToolsLink({ kind: "mcp" });
+  const rank = (item: CatalogueMcp) =>
+    connectionBySlug.get(item.installedConnectorSlug ?? item.slug)?.status ===
+    "connected"
+      ? 0
+      : 1;
   const connectedCount = [...connectionBySlug.values()].filter(
     ({ suppliesTools }) => suppliesTools,
   ).length;
@@ -186,12 +191,7 @@ export const IntegrationsGroup = ({
       }
     >
       {visible
-        .toSorted((a, b) => {
-          const connected = (item: CatalogueMcp) =>
-            connectionBySlug.get(item.installedConnectorSlug ?? item.slug)
-              ?.status === "connected";
-          return Number(connected(b)) - Number(connected(a));
-        })
+        .toSorted((a, b) => rank(a) - rank(b))
         .map((entry) => {
           const connectorSlug = entry.installedConnectorSlug ?? entry.slug;
           const authorizationStatus =
