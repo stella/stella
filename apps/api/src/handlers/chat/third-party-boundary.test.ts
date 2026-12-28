@@ -1,5 +1,5 @@
 import { toolDefinition } from "@tanstack/ai";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import * as fc from "fast-check";
 import * as v from "valibot";
@@ -2317,6 +2317,7 @@ describe("chat third-party anonymization boundary", () => {
 // a different order number them differently unless the boundary starts from
 // the thread's names.
 const PEOPLE = ["Alice", "Bob", "Carol"] as const;
+const PLACEHOLDERS_WRITTEN_MAX = 10;
 
 const anonymizeInOrderOfAppearance = async ({
   fields,
@@ -2328,9 +2329,14 @@ const anonymizeInOrderOfAppearance = async ({
     const byAppearance = PEOPLE.filter((person) => field.includes(person))
       .map((person) => ({ at: field.indexOf(person), person }))
       .toSorted((a, b) => a.at - b.at);
+    // Like the pipeline, no number a field already writes.
+    const free = Array.from(
+      { length: byAppearance.length + PLACEHOLDERS_WRITTEN_MAX },
+      (_, index) => `[PERSON_${String(index + 1)}]`,
+    ).filter((placeholder) => !fields.join("\n").includes(placeholder));
     let next = field;
     for (const [index, { person }] of byAppearance.entries()) {
-      const placeholder = `[PERSON_${String(index + 1)}]`;
+      const placeholder = free[index] ?? panic("No free placeholder");
       next = next.replaceAll(person, () => placeholder);
       redactionMap.set(placeholder, person);
     }
@@ -2695,6 +2701,119 @@ describe("stored turns that gave one placeholder to several values", () => {
         },
       ),
       { numRuns: 200, seed: propertySeed() },
+    );
+  });
+});
+
+describe("a text that is spelled like a placeholder", () => {
+  // Only the thread's earlier mapping knows this name.
+  const KNOWN = { placeholder: "[CUSTOM_1]", original: "NOVAK" };
+
+  test("is a known name where a member writes one in brackets", async () => {
+    const boundary = createThreadBoundary([KNOWN]);
+    const text = "Viz [NOVAK], [NOVAK_1] a [SMLOUVA]";
+
+    const prepared = await prepareTextForThirdParty({ boundary, text });
+
+    expect(prepared.unwrap()).toBe("Viz [[CUSTOM_1]], [NOVAK_1] a [SMLOUVA]");
+    expect(deanonymizeFromBoundary({ boundary, text: prepared.unwrap() })).toBe(
+      text,
+    );
+  });
+
+  test.each(["PERSON_1", String.raw`PERSON\_1`, "［PERSON_1］"])(
+    "keeps its number from the values where a source writes %s",
+    async (written) => {
+      const boundary = createThreadBoundary([]);
+
+      const prepared = await prepareTextForThirdParty({
+        boundary,
+        text: `Field ${written} holds Alice`,
+      });
+
+      expect(prepared.unwrap()).toBe(`Field ${written} holds [PERSON_2]`);
+      expect(
+        deanonymizeUnknownStringsFromBoundary(
+          boundary,
+          { query: "PERSON_1 and PERSON_2" },
+          "lenient",
+        ),
+      ).toEqual({ query: "PERSON_1 and Alice" });
+    },
+  );
+
+  test("has a number without leading zeros where it is one", async () => {
+    const boundary = createThreadBoundary([
+      { placeholder: "[PERSON_1]", original: "PERSON_01" },
+    ]);
+
+    const prepared = await prepareTextForThirdParty({
+      boundary,
+      text: "[PERSON_01]",
+    });
+
+    expect(prepared.unwrap()).toBe("[[PERSON_1]]");
+  });
+
+  test.each(["PERSON_10", "XPERSON_1", "PERSON_1A", "person_1"])(
+    "takes no number where a source writes %s",
+    async (written) => {
+      const prepared = await prepareTextForThirdParty({
+        boundary: createThreadBoundary([]),
+        text: `Field ${written} holds Alice`,
+      });
+
+      expect(prepared.unwrap()).toBe(`Field ${written} holds [PERSON_1]`);
+    },
+  );
+
+  test("comes back as it was written beside the names it looks like", async () => {
+    await assertProperty(
+      "comes back as it was written beside the names it looks like",
+      fc.asyncProperty(
+        fc.array(
+          fc.constantFrom(
+            "NOVAK",
+            "[NOVAK]",
+            "[NOVAK_1]",
+            "Alice",
+            "[Alice]",
+            "Bob",
+            "PERSON_1",
+            String.raw`PERSON\_2`,
+            "[PERSON_2]",
+            "CUSTOM_1",
+            "CUSTOM_2",
+            "[SMLOUVA]",
+          ),
+          { minLength: 1, maxLength: 10 },
+        ),
+        async (words) => {
+          const boundary = createThreadBoundary([KNOWN]);
+          const text = words.join(" ");
+
+          const prepared = (
+            await prepareTextForThirdParty({ boundary, text })
+          ).unwrap();
+
+          expect(prepared).not.toMatch(/\b(?:NOVAK|Alice|Bob)\b/u);
+          expect(
+            deanonymizeUnknownStringsFromBoundary(boundary, prepared, "strict"),
+          ).toBe(text);
+          // The bare name of a number sent for a value is that value.
+          const bareValue = prepared.includes(KNOWN.placeholder)
+            ? KNOWN.original
+            : "CUSTOM_1";
+          expect(
+            deanonymizeUnknownStringsFromBoundary(
+              boundary,
+              prepared,
+              "lenient",
+            ),
+          ).toBe(text.replaceAll(/\bCUSTOM_1\b(?!\])/gu, () => bareValue));
+        },
+      ),
+      { numRuns: 100 },
     );
   });
 });
