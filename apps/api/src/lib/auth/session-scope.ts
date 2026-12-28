@@ -59,8 +59,11 @@ export const accountConfirmationPolicy = ({
   return Object.keys(socialProviders).length > 0 ? "social" : "company-only";
 };
 
+type UserUpdateInput = NonNullable<
+  Parameters<ReturnType<typeof getAuth>["api"]["updateUser"]>[0]
+>;
 type UserUpdateField =
-  | keyof Parameters<ReturnType<typeof getAuth>["api"]["updateUser"]>[0]["body"]
+  | keyof NonNullable<UserUpdateInput["body"]>
   | keyof typeof AUTH_USER_ADDITIONAL_FIELDS;
 
 const USER_UPDATE_FIELDS = {
