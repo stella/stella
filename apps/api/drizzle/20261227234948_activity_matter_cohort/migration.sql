@@ -11,6 +11,7 @@ BEGIN
   RETURN NEW;
 END;
 $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.remember_matter_group() FROM PUBLIC;--> statement-breakpoint
 CREATE TRIGGER remember_matter_group
 BEFORE UPDATE OF workspace_id ON public.usage_events
 FOR EACH ROW WHEN (OLD.workspace_id IS NOT NULL AND NEW.workspace_id IS NULL)
