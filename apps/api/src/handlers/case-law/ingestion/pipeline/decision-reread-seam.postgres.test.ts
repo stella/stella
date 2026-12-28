@@ -2,10 +2,12 @@ import { panic, Result } from "better-result";
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   and,
+  desc,
   eq,
   getColumns,
   inArray,
   isNotNull,
+  lt,
   sql,
   TransactionRollbackError,
 } from "drizzle-orm";
@@ -1682,6 +1684,16 @@ if (!databaseUrl || !runPostgresTests) {
         CASE_LAW_CITATION_EXTRACTION_VERSION,
       );
     };
+    // Earlier fixtures can fill an entire page before this decision.
+    const cursorBefore = async (id: DecisionId) => {
+      const [previous] = await db
+        .select({ id: decisions.id })
+        .from(decisions)
+        .where(and(eq(decisions.sourceId, sourceId), lt(decisions.id, id)))
+        .orderBy(desc(decisions.id))
+        .limit(1);
+      return previous?.id ?? null;
+    };
     const writeLayout = async ({ id, plan }: Replacement) => {
       const storage = startFakeS3();
       try {
@@ -1694,8 +1706,8 @@ if (!databaseUrl || !runPostgresTests) {
         await reconcileCaseLawRawLayoutPage({
           scopedDb,
           sourceId,
-          cursor: null,
-          limit: 1000,
+          cursor: await cursorBefore(id),
+          limit: 1,
           mode: RAW_LAYOUT_MODE.APPLY,
           signal: controls.signal,
         });
@@ -1741,10 +1753,10 @@ if (!databaseUrl || !runPostgresTests) {
         sourceId,
         epoch: Number(source?.epoch),
         writers: [],
-        after: null,
+        after: await cursorBefore(id),
       });
       await scopedDb(
-        async (tx) => await mirrorSourceRedistributionStep(tx, cursor, 1000),
+        async (tx) => await mirrorSourceRedistributionStep(tx, cursor, 1),
       );
       expect((await decisionRow(id)).sourceRedistribution).not.toBe(previous);
     };
@@ -2056,7 +2068,7 @@ if (!databaseUrl || !runPostgresTests) {
             const result = await ctx.corpus.transfer.writeObjects(input);
             await db
               .update(caseLawDecisions)
-              .set({ sourceHash: "e".repeat(64) })
+              .set({ metadata: { appeal: { deadline: 5 } } })
               .where(eq(caseLawDecisions.id, row.id));
             return result;
           },
@@ -2113,18 +2125,22 @@ if (!databaseUrl || !runPostgresTests) {
       });
     }
     test("restore accounts for each distinct selection including absent and unchanged IDs", async () => {
-      const { ctx, row } = await storedFixture();
+      const { ctx, row: moved } = await storedFixture();
       const absent = createSafeId<"caseLawDecision">();
-      const moved = (await storedFixture()).row.id;
       const { runId } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
             parserVersion,
-            entries: rereadFixtureEntries([moved]),
+            entries: rereadFixtureEntries([moved.id]),
           }),
       );
       expect(await runList(ctx, runId, controls)).toBe(0);
+      expect(await reportList(scopedDb, runId, false)).toMatchObject({
+        moved: 1,
+        attempts: 1,
+        stopReason: null,
+      });
       const lines: unknown[] = [];
       const options = {
         ...controls,
@@ -2136,19 +2152,20 @@ if (!databaseUrl || !runPostgresTests) {
       expect(
         await restoreList(ctx, runId, {
           ...options,
-          selection: [absent, moved, absent],
+          selection: [absent, moved.id, absent],
         }),
       ).toBe(1);
       expect(lines).toEqual([
-        { id: moved, reason: "not_changed" },
+        { id: moved.id, reason: "not_changed" },
         { id: absent, reason: "not_in_run" },
         { processed: 2, refused: 2, reason: "completed" },
       ]);
       expect(await restoreList(ctx, runId, options)).toBe(1);
-      const next = await seal(ctx, [row.id]);
-      expect(await runList(ctx, next.runId, controls)).toBe(0);
+      const { ctx: nextCtx, row } = await storedFixture();
+      const next = await seal(nextCtx, [row.id]);
+      expect(await runList(nextCtx, next.runId, controls)).toBe(0);
       expect(
-        await restoreList(ctx, next.runId, {
+        await restoreList(nextCtx, next.runId, {
           ...options,
           selection: [absent, row.id],
         }),

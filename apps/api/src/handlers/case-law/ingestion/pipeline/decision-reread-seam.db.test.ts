@@ -214,7 +214,11 @@ describe("stored replacement admission", () => {
     expect(gate.type).toBe("allow");
     const allColumns = currentRowSql(restoredColumns);
     const [before] = await db
-      .select({ original: sql<string>`${allColumns}::text` })
+      .select({
+        original: sql<string>`${allColumns}::text`,
+        sourceUrl: caseLawDecisions.sourceUrl,
+        documentUrl: caseLawDecisions.documentUrl,
+      })
       .from(caseLawDecisions)
       .where(eq(caseLawDecisions.id, row.id));
     if (!before) {
@@ -250,8 +254,8 @@ describe("stored replacement admission", () => {
     }
     expect(after.sheetNumber).toBe(input.sheetNumber);
     expect(after.metadata).not.toEqual(row.metadata);
-    expect(after.sourceUrl).toBe(row.sourceUrl);
-    expect(after.documentUrl).toBe(row.documentUrl);
+    expect(after.sourceUrl).toBe(before.sourceUrl);
+    expect(after.documentUrl).toBe(before.documentUrl);
     expect(after.differences).toEqual([]);
   });
 

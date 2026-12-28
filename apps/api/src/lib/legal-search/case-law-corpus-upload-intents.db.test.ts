@@ -31,6 +31,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { claimNext } from "@/api/lib/case-law/reread-ledger";
 import {
   clearExpiredRereadPriorStates,
   createSealedRereadRunTx,
@@ -232,6 +233,7 @@ const retain = async (written: WriteCorpusResult, expires: Date) => {
     .update(caseLawRereadItems)
     .set({
       state: "done",
+      settleNo: 1,
       completedAt: LONG_AGO,
       priorExpiresAt: expires,
       priorTextS3Key: written.textKey,
@@ -263,6 +265,11 @@ const retain = async (written: WriteCorpusResult, expires: Date) => {
       },
     })
     .where(eq(caseLawRereadItems.runId, runId));
+  await db
+    .update(caseLawRereadRuns)
+    .set({ settledCount: 1 })
+    .where(eq(caseLawRereadRuns.id, runId));
+  expect(await claimNext(scopedDb, runId, 1)).toBe(0);
 };
 
 test("cleanup consults every corpus owner before releasing standalone and packed reservations", async () => {

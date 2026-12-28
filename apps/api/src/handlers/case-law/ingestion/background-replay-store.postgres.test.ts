@@ -429,19 +429,29 @@ if (!databaseUrl || !enabled) {
         batches: await db
           .select()
           .from(caseLawReplayBatches)
-          .where(eq(caseLawReplayBatches.sourceId, source.id)),
+          .where(eq(caseLawReplayBatches.sourceId, source.id))
+          .orderBy(caseLawReplayBatches.id),
         audit: await db
           .select()
           .from(caseLawReplayAuditEvents)
-          .where(eq(caseLawReplayAuditEvents.sourceId, source.id)),
+          .where(eq(caseLawReplayAuditEvents.sourceId, source.id))
+          .orderBy(caseLawReplayAuditEvents.id),
         daily: await db
           .select()
           .from(caseLawReplayDailyRows)
-          .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
+          .where(eq(caseLawReplayDailyRows.sourceId, source.id))
+          .orderBy(
+            caseLawReplayDailyRows.batchId,
+            caseLawReplayDailyRows.budgetDay,
+          ),
         receipts: await db
           .select()
           .from(caseLawReplayBlocked)
-          .where(eq(caseLawReplayBlocked.sourceId, source.id)),
+          .where(eq(caseLawReplayBlocked.sourceId, source.id))
+          .orderBy(
+            caseLawReplayBlocked.decisionId,
+            caseLawReplayBlocked.parserVersionTo,
+          ),
         progress: await db
           .select()
           .from(caseLawReplaySourceProgress)
@@ -449,7 +459,8 @@ if (!databaseUrl || !enabled) {
         decisions: await db
           .select()
           .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.sourceId, source.id)),
+          .where(eq(caseLawDecisions.sourceId, source.id))
+          .orderBy(caseLawDecisions.id),
         checkpoint: await db
           .select()
           .from(databaseBackfillStates)
