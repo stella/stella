@@ -1,6 +1,5 @@
-import { useState } from "react";
-
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { useLocation } from "@tanstack/react-router";
 import {
   createColumnHelper,
   createCoreRowModel,
@@ -18,6 +17,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { useKeyedState } from "@stll/ui/effects";
 import { ChevronDownIcon } from "@stll/ui/icons";
 import {
   Table,
@@ -27,6 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from "@stll/ui/table";
+import { useIsMobile } from "@stll/ui/use-mobile";
 import { TableSkeletonRows } from "@stll/workspace-ui/table-skeleton-rows";
 
 import { ContactReadError } from "@/components/contact-read-error";
@@ -40,6 +41,7 @@ import {
   CORRESPONDENCE_DROP_REASON_LABELS,
   correspondenceDropsOptions,
 } from "@/lib/workspaces/queries/correspondence-drops";
+import { UNFILED_EMAILS_ANCHOR } from "@/lib/workspaces/view-layout";
 
 const dropTableFeatures = tableFeatures({ coreRowModel: createCoreRowModel() });
 const columnHelper = createColumnHelper<
@@ -54,7 +56,10 @@ export const CorrespondenceDrops = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const [expanded, setExpanded] = useState(false);
+  const isTarget = useLocation({
+    select: ({ hash }) => hash === UNFILED_EMAILS_ANCHOR,
+  });
+  const [expanded, setExpanded] = useKeyedState(isTarget, isTarget);
   // Read while closed too: its count is what says that something waits here.
   // A failed read shows no count; the opened table says that it failed.
   const drops = useInfiniteQuery(correspondenceDropsOptions(workspaceId));
@@ -64,8 +69,22 @@ export const CorrespondenceDrops = ({
     view.type === "items"
       ? view.items.pages.flatMap((page) => page.items).length
       : 0;
+  // The list is read after the navigation, so the router's own hash scroll
+  // comes too early. Stable once read, so a later refetch does not pull the
+  // reader back.
+  const hasArrived = isTarget && view.type !== "pending";
+  const scrollIntoViewOnArrival = (node: HTMLElement | null) => {
+    if (hasArrived) {
+      node?.scrollIntoView({ block: "start" });
+    }
+  };
   return (
-    <Collapsible onOpenChange={setExpanded} open={expanded}>
+    <Collapsible
+      id={UNFILED_EMAILS_ANCHOR}
+      onOpenChange={setExpanded}
+      open={expanded}
+      ref={scrollIntoViewOnArrival}
+    >
       <CollapsibleTrigger
         render={<Button className="w-full" variant="plain" />}
       >
@@ -111,26 +130,41 @@ const CorrespondenceDropsTable = ({ workspaceId }: { workspaceId: string }) => {
     hasNextPage,
     isFetching,
   } = useInfiniteQuery(correspondenceDropsOptions(workspaceId));
+  const isMobile = useIsMobile();
+  const receivedTime = (receivedAt: string) => (
+    <time className="tabular-nums" dateTime={receivedAt}>
+      {format.dateTime(new Date(receivedAt), MEDIUM_DATE_SHORT_TIME_FORMAT)}
+    </time>
+  );
+  const receivedColumn = columnHelper.accessor("receivedAt", {
+    header: t("correspondence.receivedAt"),
+    cell: ({ getValue }) => receivedTime(getValue()),
+  });
   const columns = columnHelper.columns([
     columnHelper.accessor("sender", {
       header: t("emailViewer.from"),
-      cell: ({ getValue }) => <bdi dir="ltr">{getValue()}</bdi>,
-    }),
-    columnHelper.accessor("receivedAt", {
-      header: t("correspondence.receivedAt"),
-      cell: ({ getValue }) => (
-        <time className="tabular-nums" dateTime={getValue()}>
-          {format.dateTime(new Date(getValue()), MEDIUM_DATE_SHORT_TIME_FORMAT)}
-        </time>
+      cell: ({ getValue, row }) => (
+        <div className="space-y-1 whitespace-normal">
+          <p className="wrap-anywhere">
+            <bdi dir="ltr">{getValue()}</bdi>
+          </p>
+          {isMobile && (
+            <p className="text-muted-foreground text-xs">
+              {receivedTime(row.original.receivedAt)}
+            </p>
+          )}
+        </div>
       ),
     }),
+    // On a phone the time stands under the sender, so the reason fits.
+    ...(isMobile ? [] : [receivedColumn]),
     columnHelper.accessor("reason", {
       header: t("common.reason"),
       cell: ({ getValue, row }) => (
         <div className="space-y-1 whitespace-normal">
           <p>{t(CORRESPONDENCE_DROP_REASON_LABELS[getValue()])}</p>
           {row.original.attachmentName !== null && (
-            <p className="text-muted-foreground text-xs wrap-break-word">
+            <p className="text-muted-foreground text-xs wrap-anywhere">
               <BidiText>{row.original.attachmentName}</BidiText>
             </p>
           )}

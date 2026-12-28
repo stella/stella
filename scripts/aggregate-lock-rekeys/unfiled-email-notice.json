@@ -2,7 +2,7 @@
   {
     "file": "apps/api/src/lib/email/inbound/store.ts",
     "from": "178d5d64bbc0c149bc7da1511aa96e59e470698993a8a4b3a5a96a6ded57aa3f",
-    "to": "b550d323cb6a5e1d9dbc6ae43218e5c3ce781f2c4532044497482e28c6ff4799",
+    "to": "c77d2331db82219da5d0d8b93d1b3d0366c70deccc79c93d28049116bf6798a6",
     "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: the transaction also settles the matter's list of unfiled emails and its one notification; the matter and address rows are locked first, in the same order as before."
   },
   {

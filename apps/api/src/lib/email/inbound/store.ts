@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, exists, isNotNull, or, sql } from "drizzle-orm";
 
 import {
   SETTING_ORGANIZATION_ID,
@@ -11,6 +11,8 @@ import {
 } from "@/api/db/rls";
 import {
   correspondence,
+  correspondenceAllowedSenders,
+  correspondenceFilers,
   matterInboundAddresses,
   workspaces,
 } from "@/api/db/schema";
@@ -88,6 +90,50 @@ const recordKeyOf = (delivery: AuthenticatedDelivery) =>
     ? deliveredCorrespondenceKey(delivery.message)
     : delivery.recordKey;
 
+type IsAmongFilersOptions = {
+  tx: InboundTransaction;
+  organizationId: SafeId<"organization">;
+  sender: string;
+};
+
+/**
+ * Whether an address filed the record, first or again: a member's own, their
+ * alias, or a shared mailbox. An approval revoked since still counts.
+ */
+const isAmongFilers = ({ tx, organizationId, sender }: IsAmongFilersOptions) =>
+  exists(
+    tx
+      .select({ id: correspondenceFilers.id })
+      .from(correspondenceFilers)
+      .leftJoin(
+        correspondenceAllowedSenders,
+        and(
+          eq(correspondenceAllowedSenders.organizationId, organizationId),
+          eq(correspondenceAllowedSenders.address, sender),
+          or(
+            eq(
+              correspondenceAllowedSenders.id,
+              correspondenceFilers.filedByAllowedSenderId,
+            ),
+            eq(
+              correspondenceAllowedSenders.ownerUserId,
+              correspondenceFilers.filedByUserId,
+            ),
+          ),
+        ),
+      )
+      .where(
+        and(
+          eq(correspondenceFilers.workspaceId, correspondence.workspaceId),
+          eq(correspondenceFilers.correspondenceId, correspondence.id),
+          or(
+            isNotNull(correspondenceAllowedSenders.id),
+            sql`lower(${correspondenceFilers.filedByDisplay}->>'email') = lower(${sender})`,
+          ),
+        ),
+      ),
+  );
+
 type IsRecordFiledOptions = {
   tx: InboundTransaction;
   workspaceId: SafeId<"workspace">;
@@ -107,6 +153,7 @@ const isRecordFiled = async ({
   if (recordKey === null) {
     return false;
   }
+  // sql-perf-allow: index correspondence_ws_dedup_uidx; bounded by the one record a key can have
   const records = await tx
     .select({ id: correspondence.id })
     .from(correspondence)
@@ -117,7 +164,10 @@ const isRecordFiled = async ({
         eq(correspondence.dedupKey, recordKey),
         filedBy === null
           ? undefined
-          : eq(correspondence.authenticatedSenderAddress, filedBy),
+          : or(
+              eq(correspondence.authenticatedSenderAddress, filedBy),
+              isAmongFilers({ tx, organizationId, sender: filedBy }),
+            ),
       ),
     )
     .limit(1);
@@ -142,6 +192,36 @@ const settleListedEmail = async <TTransaction extends InboundTransaction>({
   if (outdated) {
     await notices.withdraw({ ...email, ...outdated });
   }
+};
+
+type KeepIfFiledOptions<TTransaction extends InboundTransaction> =
+  SettleListedEmailOptions<TTransaction> &
+    Pick<IsRecordFiledOptions, "recordKey" | "filedBy">;
+
+/**
+ * Keeps an email that has a record, which may still wait for attachments only
+ * this message holds: it is no refused email. Null where it has none.
+ */
+const keepIfFiled = async <TTransaction extends InboundTransaction>({
+  recordKey,
+  filedBy,
+  ...listed
+}: KeepIfFiledOptions<TTransaction>) => {
+  const { tx, workspaceId, organizationId } = listed;
+  if (
+    !(await isRecordFiled({
+      tx,
+      workspaceId,
+      organizationId,
+      recordKey,
+      filedBy,
+    }))
+  ) {
+    return null;
+  }
+  await settleListedEmail(listed);
+  announceCorrespondenceChanged(workspaceId);
+  return { status: "kept" } as const;
 };
 
 type SettleUnfiledEmailOptions<TTransaction extends InboundTransaction> = {
@@ -170,27 +250,18 @@ const settleUnfiledEmail = async <TTransaction extends InboundTransaction>({
   ...people
 }: SettleUnfiledEmailOptions<TTransaction>): Promise<InboundDeliveryOutcome> => {
   const { tx, workerRole, workspaceId, organizationId, filer } = people;
-  // It has a record, which may still wait for attachments only this message
-  // holds: it is no refused email.
-  if (
-    await isRecordFiled({
-      tx,
-      workspaceId,
-      organizationId,
-      recordKey: delivery.recordKey,
-      filedBy: null,
-    })
-  ) {
-    await settleListedEmail({
-      tx,
-      workerRole,
-      workspaceId,
-      organizationId,
-      dropId,
-      notices,
-    });
-    announceCorrespondenceChanged(workspaceId);
-    return { status: "kept" };
+  const kept = await keepIfFiled({
+    tx,
+    workerRole,
+    workspaceId,
+    organizationId,
+    dropId,
+    notices,
+    recordKey: delivery.recordKey,
+    filedBy: null,
+  });
+  if (kept) {
+    return kept;
   }
   const noticeKey = await recordInboundDrop({
     tx,
@@ -340,21 +411,18 @@ export const createInboundMailStore =
               return { status: "dropped", reason } as const;
             };
             // An email this sender had filed before they, or the address, lost
-            // the right to: its record may still wait for attachments only
-            // this message holds. A stranger who sends the same one is refused.
+            // the right to is kept. A stranger who sends the same one is refused.
             const dropUnlessFiled = async (
               authenticated: AuthenticatedDelivery,
               reason: "revoked_address" | "unauthorized_sender",
             ) =>
-              (await isRecordFiled({
-                tx,
-                workspaceId: matter.id,
-                organizationId: matter.organizationId,
+              (await keepIfFiled({
+                ...listed,
+                workerRole,
+                notices,
                 recordKey: recordKeyOf(authenticated),
                 filedBy: authenticated.sender,
-              }))
-                ? ({ status: "kept" } as const)
-                : await drop(reason);
+              })) ?? (await drop(reason));
             if (address.revokedAt || matter.status !== "active") {
               return delivery.status === "drop" ||
                 delivery.status === "unverified"

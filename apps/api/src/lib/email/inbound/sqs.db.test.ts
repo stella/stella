@@ -8,7 +8,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
@@ -20,10 +20,12 @@ import {
   NOTIFICATION_KIND,
 } from "@stll/api-contract/notifications";
 import { compareCodeUnit } from "@stll/collation";
+import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
   correspondence,
+  correspondenceAllowedSenders,
   correspondenceDropLogs,
   matterInboundAddresses,
   notifications,
@@ -51,6 +53,7 @@ import {
   scanUpload,
 } from "@/api/lib/file-scan/scan-upload";
 import { logger } from "@/api/lib/observability/logger";
+import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import {
   type GatedTestDb,
   openGatedTestDatabase,
@@ -74,7 +77,10 @@ const keyPrefix = "mail/";
 const inboundDomain = "inbound.example.test";
 const organizationId = mintAuthProviderId<"organization">();
 const memberId = mintAuthProviderId<"user">();
+/** In the organization; a test gives them the matter. */
+const colleagueId = mintAuthProviderId<"user">();
 const workspaceId = createSafeId<"workspace">();
+const clock = createTestClock();
 const token = generateInboundAddressToken({ userId: null });
 
 const message = (from: string, messageId: string) =>
@@ -294,31 +300,45 @@ if (!databaseUrl || !runPostgresTests) {
     db = gated.db;
     gated.cleanUp(async () => {
       await deleteOrganizationsForTest(db, [organizationId]);
-      await db.delete(user).where(eq(user.id, memberId));
+      await db.delete(user).where(inArray(user.id, [memberId, colleagueId]));
     });
 
     beforeAll(async () => {
       s3 = startFakeS3();
       announcements = recordMatterAnnouncements(RESOURCE_TYPE.CORRESPONDENCE);
-      await db.insert(user).values({
-        id: memberId,
-        name: "Member",
-        email: "member@example.test",
-        emailVerified: true,
-      });
+      await db.insert(user).values([
+        {
+          id: memberId,
+          name: "Member",
+          email: "member@example.test",
+          emailVerified: true,
+        },
+        {
+          id: colleagueId,
+          name: "Colleague",
+          email: "colleague@example.test",
+          emailVerified: true,
+        },
+      ]);
       await db.insert(organization).values({
         id: organizationId,
         name: "Inbound queue",
         slug: `inbound-queue-${organizationId}`,
-        createdAt: new Date(),
+        createdAt: new Date(clock.now()),
       });
-      await db.insert(member).values({
-        id: mintAuthProviderIdValue(),
+      await recordNewOrganizationAccessState(db, {
         organizationId,
-        userId: memberId,
-        role: "member",
-        createdAt: new Date(),
+        now: new Date(clock.now()),
       });
+      await db.insert(member).values(
+        [memberId, colleagueId].map((userId) => ({
+          id: mintAuthProviderIdValue(),
+          organizationId,
+          userId,
+          role: "member",
+          createdAt: new Date(clock.now()),
+        })),
+      );
       await db.insert(workspaces).values({
         id: workspaceId,
         organizationId,
@@ -362,6 +382,14 @@ if (!databaseUrl || !runPostgresTests) {
           await tx
             .delete(correspondence)
             .where(eq(correspondence.organizationId, organizationId)),
+      );
+      await fixtureScoped()(
+        async (tx) =>
+          await tx
+            .delete(correspondenceAllowedSenders)
+            .where(
+              eq(correspondenceAllowedSenders.organizationId, organizationId),
+            ),
       );
     });
 
@@ -767,22 +795,22 @@ if (!databaseUrl || !runPostgresTests) {
       return { state, stored, ports, forward, ...harness };
     };
 
+    /** Takes the member's access to the matter; the result gives it back. */
+    const leaveMatter = async () => {
+      await db
+        .delete(workspaceMembers)
+        .where(eq(workspaceMembers.workspaceId, workspaceId));
+      return async () => {
+        await db.insert(workspaceMembers).values({
+          id: createSafeId<"workspaceMember">(),
+          workspaceId,
+          userId: memberId,
+        });
+      };
+    };
+
     test.each([
-      [
-        "its sender leaves the matter",
-        async () => {
-          await db
-            .delete(workspaceMembers)
-            .where(eq(workspaceMembers.workspaceId, workspaceId));
-          return async () => {
-            await db.insert(workspaceMembers).values({
-              id: createSafeId<"workspaceMember">(),
-              workspaceId,
-              userId: memberId,
-            });
-          };
-        },
-      ],
+      ["its sender leaves the matter", leaveMatter],
       [
         "its address is revoked",
         async () => {
@@ -826,6 +854,70 @@ if (!databaseUrl || !runPostgresTests) {
       },
     );
 
+    test.each([
+      ["a colleague", "colleague@example.test"],
+      ["a colleague's alias", "colleague-alias@example.test"],
+      ["a shared mailbox", "office@example.test"],
+    ])(
+      "an email filed again by %s is kept when they lose the right to file",
+      async (_sender, from) => {
+        const { forward, queue, drain } = await fileIncomplete();
+        const colleagueMembershipId = createSafeId<"workspaceMember">();
+        await db.insert(workspaceMembers).values({
+          id: colleagueMembershipId,
+          workspaceId,
+          userId: colleagueId,
+        });
+        await fixtureScoped()(
+          async (tx) =>
+            await tx.insert(correspondenceAllowedSenders).values([
+              {
+                organizationId,
+                address: "colleague-alias@example.test",
+                kind: "verified_alias",
+                scope: "organization",
+                ownerUserId: colleagueId,
+              },
+              {
+                organizationId,
+                address: "office@example.test",
+                kind: "shared_mailbox",
+                scope: "organization",
+                approvedBy: memberId,
+                approvedByDisplay: {
+                  status: "active",
+                  name: "Member",
+                  email: "member@example.test",
+                },
+              },
+            ]),
+        );
+        forward("filed-again", from);
+        expect((await drain()).unwrap()).toMatchObject({ retry: 1 });
+        await db
+          .delete(workspaceMembers)
+          .where(eq(workspaceMembers.id, colleagueMembershipId));
+        await fixtureScoped()(
+          async (tx) =>
+            await tx
+              .update(correspondenceAllowedSenders)
+              .set({ revokedAt: new Date("2026-09-26T13:00:00.000Z") })
+              .where(
+                eq(correspondenceAllowedSenders.organizationId, organizationId),
+              ),
+        );
+        queue.expireLeases();
+        expect((await drain()).unwrap()).toMatchObject({
+          kept: 1,
+          retry: 1,
+          dropped: 0,
+        });
+        expect(isRawKept("filed-again")).toBe(true);
+        expect(await records()).toHaveLength(1);
+        expect(await drops()).toEqual([]);
+      },
+    );
+
     test("a stranger's copy of a filed email is refused, not kept", async () => {
       const { forward, queue, drain } = await fileIncomplete();
       forward("copy", "outsider@outside.test");
@@ -841,46 +933,55 @@ if (!databaseUrl || !runPostgresTests) {
       expect(await notices()).toEqual([]);
     });
 
-    test("an unchecked email leaves the list once another copy of it is filed", async () => {
-      const { state, ports } = attachmentPorts({
-        scanner: "down",
-        storage: "up",
-      });
-      const original = messageWithAttachment(
-        "client@outside.test",
-        "twice-forwarded",
-        "contract.txt",
-      );
-      const forward = (deliveryId: string) =>
-        s3.put(
-          bucket,
-          `${keyPrefix}${deliveryId}`,
-          forwarded("member@example.test", deliveryId, original),
+    test.each([
+      ["may still file", async () => async () => {}],
+      ["has left the matter", leaveMatter],
+    ] as const)(
+      "an unchecked email leaves the list once another copy of it is filed and its sender %s",
+      async (_sender, change) => {
+        const { state, ports } = attachmentPorts({
+          scanner: "down",
+          storage: "up",
+        });
+        const original = messageWithAttachment(
+          "client@outside.test",
+          "twice-forwarded",
+          "contract.txt",
         );
-      forward("first-copy");
-      const { queue, drain } = drainHarness(ports);
-      queue.enqueue(notification({ deliveryId: "first-copy" }));
-      for (let receive = 1; receive <= INBOUND_MAIL_RECEIVES; receive += 1) {
-        // db-await-in-loop: each redelivery follows the one before
-        await drain();
-        queue.expireLeases();
-      }
-      expect([await drops(), await notices()]).toMatchObject([
-        [{ reason: "check_unavailable" }],
-        [{ userId: memberId }],
-      ]);
+        const forward = (deliveryId: string) =>
+          s3.put(
+            bucket,
+            `${keyPrefix}${deliveryId}`,
+            forwarded("member@example.test", deliveryId, original),
+          );
+        forward("first-copy");
+        const { queue, drain } = drainHarness(ports);
+        queue.enqueue(notification({ deliveryId: "first-copy" }));
+        for (let receive = 1; receive <= INBOUND_MAIL_RECEIVES; receive += 1) {
+          // db-await-in-loop: each redelivery follows the one before
+          await drain();
+          queue.expireLeases();
+        }
+        expect([await drops(), await notices()]).toMatchObject([
+          [{ reason: "check_unavailable" }],
+          [{ userId: memberId }],
+        ]);
 
-      state.scanner = "up";
-      forward("second-copy");
-      expect(await repair("second-copy", ports)).toMatchObject({
-        drained: { filed: 1 },
-      });
-      state.scanner = "down";
-      queue.expireLeases();
-      expect((await drain()).unwrap()).toMatchObject({ kept: 1, dropped: 0 });
-      expect(await records()).toHaveLength(1);
-      expect([await drops(), await notices()]).toEqual([[], []]);
-    });
+        state.scanner = "up";
+        forward("second-copy");
+        expect(await repair("second-copy", ports)).toMatchObject({
+          drained: { filed: 1 },
+        });
+        state.scanner = "down";
+        queue.expireLeases();
+        const restore = await change();
+        const drained = await drain();
+        await restore();
+        expect(drained.unwrap()).toMatchObject({ kept: 1, dropped: 0 });
+        expect(await records()).toHaveLength(1);
+        expect([await drops(), await notices()]).toEqual([[], []]);
+      },
+    );
 
     test("an email of a sender who may not file is never kept", async () => {
       const { state, stored, ports } = attachmentPorts({

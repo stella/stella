@@ -73,7 +73,8 @@ matter/source digest, and with the name of the attachment that caused it where t
 sender may file into the matter. Matter members can read these through the bounded
 endpoint `GET /workspaces/:workspaceId/correspondence/drops`.
 
-One person is told in stella, at most once per sender, matter and hour: the member
+One person is told in stella, with one notification standing per sender, matter and
+hour (one withdrawn since does not silence the next): the member
 who sent the email, or whoever approved its shared mailbox; where that person can
 no longer open the matter, whoever set up its address, then its lead. An
 unauthenticated or unauthorized sender causes no notification.

@@ -602,7 +602,7 @@ describe("news of an Inbox item", () => {
   );
 });
 
-test("an email that was not filed names its sender and links to a view of its matter", async () => {
+test("an email that was not filed names its sender and links to its matter's list of such emails", async () => {
   await showMention({
     entityId: DOCUMENT_ID,
     entityType: NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP,
@@ -615,7 +615,7 @@ test("an email that was not filed names its sender and links to a view of its ma
     "An email from Radek Hovorka was not filed",
   );
   expect(link?.getAttribute("href")).toBe(
-    `/workspaces/${TEST_MATTER_ID}/${TEST_FILES_VIEW_ID}`,
+    `/workspaces/${TEST_MATTER_ID}/${TEST_FILES_VIEW_ID}#unfiled-emails`,
   );
 });
 

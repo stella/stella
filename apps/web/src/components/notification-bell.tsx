@@ -81,7 +81,10 @@ import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { selectAvailableWorkspaceViews } from "@/lib/workspaces/queries/views.logic";
 import { navigateToWorkspaceReveal } from "@/lib/workspaces/reveal-navigation";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
-import { correspondenceViewId } from "@/lib/workspaces/view-layout";
+import {
+  correspondenceViewId,
+  UNFILED_EMAILS_ANCHOR,
+} from "@/lib/workspaces/view-layout";
 
 /**
  * Unread awareness for the signed-in person: mentions, task assignments,
@@ -634,6 +637,7 @@ const UnfiledEmailLink = ({
       render={
         <Link
           className={className}
+          hash={UNFILED_EMAILS_ANCHOR}
           onClick={onRead}
           params={{ viewId, workspaceId }}
           to="/workspaces/$workspaceId/$viewId"
