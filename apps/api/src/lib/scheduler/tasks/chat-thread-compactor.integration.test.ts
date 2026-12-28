@@ -37,6 +37,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import * as compactionBudget from "@/api/lib/chat/compaction-budget";
 import { ChatCompactionError } from "@/api/lib/chat/thread-compaction";
+import { callGivingWay } from "@/api/lib/db/advisory-lock-poll";
 import { AggregateLockBusy } from "@/api/lib/db/aggregate-lock";
 import { logger } from "@/api/lib/observability/logger";
 import type {
@@ -46,6 +47,10 @@ import type {
 } from "@/api/lib/scheduler/types";
 import * as modelTransport from "@/api/lib/tanstack-ai-generate";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
+import {
+  unwaitedEgressHold,
+  withFreeStoredContentEgress,
+} from "@/api/tests/helpers/stored-content-egress";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
@@ -61,16 +66,9 @@ import {
 setDefaultTimeout(120_000);
 
 const { testDb, ids } = await getRlsFixture();
-const withTestStoredContentEgress = async <T>({
-  work,
-}: {
-  signal: AbortSignal;
-  threadId: SafeId<"chatThread">;
-  work: () => Promise<T>;
-}): Promise<Result<T, never>> => Result.ok(await work());
 const compactChatThreads = createChatThreadCompactor({
   database: applicationRoleDatabase(testDb),
-  withStoredContentEgress: withTestStoredContentEgress,
+  withStoredContentEgress: withFreeStoredContentEgress,
 });
 
 const originalOrganizationMember = (
@@ -431,7 +429,7 @@ describe("chat thread compactor", () => {
         await testDb.delete(member).where(eq(member.id, ids.memberA1org));
       },
       database: applicationRoleDatabase(testDb),
-      withStoredContentEgress: withTestStoredContentEgress,
+      withStoredContentEgress: withFreeStoredContentEgress,
     });
 
     await runCompactor(task);
@@ -457,7 +455,7 @@ describe("chat thread compactor", () => {
           .where(eq(workspaceMembers.id, ids.memberA1wsA2));
       },
       database: applicationRoleDatabase(testDb),
-      withStoredContentEgress: withTestStoredContentEgress,
+      withStoredContentEgress: withFreeStoredContentEgress,
     });
 
     await runCompactor(task);
@@ -481,7 +479,7 @@ describe("chat thread compactor", () => {
         await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
       },
       database: applicationRoleDatabase(testDb),
-      withStoredContentEgress: withTestStoredContentEgress,
+      withStoredContentEgress: withFreeStoredContentEgress,
     });
 
     await runCompactor(task);
@@ -593,7 +591,7 @@ describe("chat thread compactor", () => {
       compactionTimeoutMs: 20,
       database: applicationRoleDatabase(testDb),
       withStoredContentEgress: async ({ signal, work }) => {
-        const value = await work();
+        const value = await work(unwaitedEgressHold);
         signal.throwIfAborted();
         return Result.ok(value);
       },
@@ -627,7 +625,7 @@ describe("chat thread compactor", () => {
     const task = createChatThreadCompactor({
       database: applicationRoleDatabase(testDb),
       withStoredContentEgress: async ({ signal, work }) => {
-        const value = await work();
+        const value = await work(unwaitedEgressHold);
         signal.throwIfAborted();
         return Result.ok(value);
       },
@@ -641,5 +639,85 @@ describe("chat thread compactor", () => {
     expect(readFailureBrand(captured[0])?.reason).toBe("work_cancelled");
     expect(await readCheckpoints(threadId)).toEqual([]);
     expect((await readThread(threadId))?.compactionScheduledAt).not.toBeNull();
+  });
+
+  describe("a run that makes way for a waiter", () => {
+    /** Runs the compactor while somebody waits once the model is writing. */
+    const runWithWaiter = async () => {
+      const writing = Promise.withResolvers<undefined>();
+      modelSpy.mockImplementation(async ({ abortSignal }) => {
+        const stopped = Promise.withResolvers<undefined>();
+        abortSignal?.addEventListener(
+          "abort",
+          () => {
+            stopped.resolve(undefined);
+          },
+          { once: true },
+        );
+        writing.resolve(undefined);
+        await stopped.promise;
+        abortSignal?.throwIfAborted();
+        return SUMMARY_MARKDOWN;
+      });
+      await runCompactor(
+        createChatThreadCompactor({
+          database: applicationRoleDatabase(testDb),
+          withStoredContentEgress: async ({ work }) =>
+            Result.ok(
+              await work({
+                giveWay: async (call) =>
+                  await callGivingWay({
+                    call,
+                    captureQuestionFailure: async () => await Promise.resolve(),
+                    isWaitedFor: async () => await Promise.resolve(true),
+                    pause: async () => {
+                      await writing.promise;
+                    },
+                  }),
+              }),
+            ),
+        }),
+      );
+      modelSpy.mockClear();
+      modelSpy.mockImplementation(async () => SUMMARY_MARKDOWN);
+    };
+
+    const readAttempts = async (threadId: SafeId<"chatThread">) =>
+      await testDb
+        .select({ attempts: chatThreads.compactionAttempts })
+        .from(chatThreads)
+        .where(eq(chatThreads.id, threadId));
+
+    test("keeps nothing, counts no failure and is summarized by the next run", async () => {
+      const threadId = await seedDueThread([ids.wsA1]);
+
+      await runWithWaiter();
+
+      expect(await readCheckpoints(threadId)).toEqual([]);
+      expect(await readAttempts(threadId)).toEqual([{ attempts: 0 }]);
+      expect(
+        logs
+          .at("INFO")
+          .find((record) => record.message === "scheduler.chat_compactor")
+          ?.attributes,
+      ).toMatchObject({ "thread.failed": 0, "thread.gave_way": 1 });
+
+      await runCompactor();
+
+      expect(promptsSentToModel()).toEqual([expect.stringContaining(threadId)]);
+      expect(await readCheckpoints(threadId)).toEqual([{ status: "active" }]);
+    });
+
+    test("is not summarized again once its owner was removed", async () => {
+      const threadId = await seedDueThread([ids.wsA1]);
+
+      await runWithWaiter();
+      await testDb.delete(member).where(eq(member.id, ids.memberA1org));
+      await runCompactor();
+
+      expect(modelSpy).not.toHaveBeenCalled();
+      expect(await readCheckpoints(threadId)).toEqual([]);
+      expect((await readThread(threadId))?.compactionScheduledAt).toBeNull();
+    });
   });
 });

@@ -105,6 +105,7 @@ import type {
   ProviderWireReplay,
   ReplayedRequest,
 } from "@/api/tests/helpers/provider-wire-replay";
+import { withFreeStoredContentEgress } from "@/api/tests/helpers/stored-content-egress";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   applicationRoleDatabase,
@@ -489,7 +490,7 @@ const TASK_REQUESTS = {
         threadId: await seedThread(),
         triggerTokens: 1,
         userId: ids.userA1,
-        withStoredContentEgress: async ({ work }) => Result.ok(await work()),
+        withStoredContentEgress: withFreeStoredContentEgress,
       });
     },
   },

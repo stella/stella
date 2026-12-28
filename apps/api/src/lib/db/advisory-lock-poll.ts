@@ -80,6 +80,77 @@ export const pollAdvisoryLock = async ({
   }
 };
 
+/** A call's own answer, or the news that it was stopped for a waiter. */
+export type GiveWayOutcome<T> =
+  { status: "settled"; value: T } | { status: "gave-way" };
+
+export type GiveWayOptions<T> = {
+  /** One question to the server: does somebody wait for the held lock? */
+  isWaitedFor: () => Promise<boolean>;
+  /** The long call. It settles soon after `stop` aborts. */
+  call: (stop: AbortSignal) => Promise<T>;
+  /** Pauses between two questions; ends early, without failing, on `ended`. */
+  pause: (ms: number, ended: AbortSignal) => Promise<void>;
+  /** Records the first question that failed; a failed one never stops the call. */
+  captureQuestionFailure: (error: unknown) => Promise<void>;
+  intervalMs?: number;
+};
+
+/**
+ * Runs a long call under a held lock and stops it once somebody waits for
+ * that lock. Returns only after the call has settled and no question is under
+ * way, so the holder can let go at once and nothing of the call outlives the
+ * lock. An answer that was complete before the stop reached it is kept.
+ */
+export const callGivingWay = async <T>({
+  isWaitedFor,
+  call,
+  pause,
+  captureQuestionFailure,
+  intervalMs = ADVISORY_LOCK_POLL_INTERVAL_MS,
+}: GiveWayOptions<T>): Promise<GiveWayOutcome<T>> => {
+  const stop = new AbortController();
+  const ended = new AbortController();
+  const watch = async () => {
+    let captured = false;
+    for (;;) {
+      await pause(intervalMs, ended.signal);
+      if (ended.signal.aborted) {
+        return;
+      }
+      const asked = await Result.tryPromise(isWaitedFor);
+      if (asked.isOk() && asked.value) {
+        stop.abort();
+        return;
+      }
+      if (asked.isErr() && !captured) {
+        captured = true;
+        await captureQuestionFailure(asked.error.cause);
+      }
+    }
+  };
+  const calling = async () => {
+    const settled = await Result.tryPromise(
+      async () => await call(stop.signal),
+    );
+    ended.abort();
+    return settled;
+  };
+  const [settled] = await Promise.all([
+    calling(),
+    // A failure to record a failed question must not cost the call's answer.
+    Result.tryPromise(watch),
+  ]);
+  if (settled.isOk()) {
+    return { status: "settled", value: settled.value };
+  }
+  if (stop.signal.aborted) {
+    return { status: "gave-way" };
+  }
+  const { cause } = settled.error;
+  return await Promise.reject(cause instanceof Error ? cause : settled.error);
+};
+
 /**
  * The line of waiters beside one lock: a waiter refused at its first try
  * holds a second key shared while it polls, and a first try is refused while
