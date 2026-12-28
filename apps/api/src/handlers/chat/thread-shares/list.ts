@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import {
   CHAT_THREAD_PARTICIPANTS_MAX,
@@ -10,16 +10,18 @@ import {
 
 import { member, user as authUser } from "@/api/db/auth-schema";
 import { abortableTx } from "@/api/db/safe-db";
-import { chatThreadShares } from "@/api/db/schema";
+import { chatThreadShares, workspaces } from "@/api/db/schema";
 import {
   matterShareOf,
   readOwnedThreadOnTx,
+  requiredShareMatterIds,
   threadParams,
 } from "@/api/handlers/chat/thread-shares/shared";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
+import { visibleWorkspaceSql } from "@/api/lib/workspaces/visible-workspace-sql";
 
 const config = {
   effect: "unverified",
@@ -40,9 +42,9 @@ const listChatThreadShares = createSafeRootHandler(
   config,
   async function* ({ params: { threadId }, safeDb, session, user }) {
     const organizationId = session.activeOrganizationId;
-    const { participants, matterShare } = yield* Result.await(
+    const { participants, matterShare, requiredMatters } = yield* Result.await(
       abortableTx(safeDb, async (tx) => {
-        await readOwnedThreadOnTx({
+        const owned = await readOwnedThreadOnTx({
           tx,
           threadId,
           organizationId,
@@ -96,7 +98,39 @@ const listChatThreadShares = createSafeRootHandler(
             .where(matterShareOf({ threadId, organizationId }))
             .limit(1)
         ).at(0);
-        return { participants: named.rows, matterShare: matter };
+        // The owner's transaction only returns matters they can still open.
+        // Count any missing ones without projecting their identifiers.
+        const ids = requiredShareMatterIds(owned);
+        const rows =
+          ids.length === 0
+            ? []
+            : await tx
+                .select({
+                  id: workspaces.id,
+                  name: workspaces.name,
+                  color: workspaces.color,
+                })
+                .from(workspaces)
+                .where(
+                  and(
+                    eq(workspaces.organizationId, organizationId),
+                    visibleWorkspaceSql(),
+                    inArray(workspaces.id, ids),
+                  ),
+                )
+                .limit(ids.length);
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        const visible = ids
+          .map((id) => byId.get(id))
+          .filter((row) => row !== undefined);
+        return {
+          participants: named.rows,
+          matterShare: matter,
+          requiredMatters: {
+            visible,
+            unavailableCount: ids.length - visible.length,
+          },
+        };
       }),
     );
     const projectParticipant = (row: (typeof participants)[number]) => {
@@ -126,6 +160,7 @@ const listChatThreadShares = createSafeRootHandler(
       >;
     };
     return Result.ok({
+      requiredMatters,
       participants: participants.map(projectParticipant),
       matterShare:
         matterShare === undefined ? null : projectMatterShare(matterShare),
