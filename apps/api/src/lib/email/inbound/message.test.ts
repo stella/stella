@@ -850,6 +850,13 @@ describe("inbound MIME normalization", () => {
       "not a ZIP",
       "application/octet-stream",
     ],
+    // Stored as `_docx`, a name that no longer says Word.
+    [
+      "application/octet-stream",
+      ".docx",
+      "PK\u0003\u0004",
+      "application/octet-stream",
+    ],
     // A specific statement stays as it is, for the scan to judge.
     ["application/pdf", "brief.txt", "not a PDF", "application/pdf"],
   ])(
@@ -864,18 +871,24 @@ describe("inbound MIME normalization", () => {
     },
   );
 
-  test.each([
-    ["text/html", "page.txt"],
-    ["application/octet-stream", "module.cjs"],
-  ])(
-    "refuses an attachment stated as %s and named %s",
-    async (stated, name) => {
-      const error = await parseInboundMessageError(
-        withAttachment(stated, name, "content"),
+  test.each(["cs.ts", "module.cjs", "view.jsx", "drawing.svgz"])(
+    "%s of a generic type is filed as stated",
+    async (name) => {
+      const parsed = await parseValidInboundMessage(
+        withAttachment("application/octet-stream", name, "content"),
       );
-      expect(error.reason).toBe("unsafeAttachment");
+      expect(parsed.message.attachments).toMatchObject([
+        { fileName: name, mimeType: "application/octet-stream" },
+      ]);
     },
   );
+
+  test("refuses an attachment stated as a web page", async () => {
+    const error = await parseInboundMessageError(
+      withAttachment("text/html", "page.txt", "content"),
+    );
+    expect(error.reason).toBe("unsafeAttachment");
+  });
 
   // The hash is stored with each filed message and recognizes it when it
   // arrives again, so this value may not change.

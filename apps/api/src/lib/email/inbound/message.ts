@@ -162,6 +162,7 @@ const UNSAFE_ATTACHMENT_EXTENSIONS = new Set([
   "vbs",
   "wasm",
   "wsf",
+  "xht",
   "xhtml",
 ]);
 const UNSAFE_ATTACHMENT_MIME_TYPES = new Set([
@@ -171,6 +172,7 @@ const UNSAFE_ATTACHMENT_MIME_TYPES = new Set([
   "application/x-msdos-program",
   "application/x-msi",
   "application/x-sh",
+  "application/xhtml+xml",
   "image/svg+xml",
   "text/html",
   "text/javascript",
@@ -482,16 +484,11 @@ const checkedAttachments = (
       attachment.mimeType.toLowerCase().split(";").at(0)?.trim() ?? "";
     const statedName = attachment.filename ?? "attachment";
     const fileName = sanitizeFilename(statedName);
-    const resolvedMimeType = resolveUploadMime({
-      declaredMime: statedMimeType,
-      statedName,
-    });
     if (
       storeEach &&
       (hasUnsafeExtension(statedName) ||
         hasUnsafeExtension(fileName) ||
-        UNSAFE_ATTACHMENT_MIME_TYPES.has(statedMimeType) ||
-        UNSAFE_ATTACHMENT_MIME_TYPES.has(resolvedMimeType))
+        UNSAFE_ATTACHMENT_MIME_TYPES.has(statedMimeType))
     ) {
       return fail("unsafeAttachment");
     }
@@ -511,12 +508,19 @@ const checkedAttachments = (
     if (storeEach && isExecutableContent(bytes)) {
       return fail("unsafeAttachment");
     }
-    // The scan refuses a type the bytes contradict, and with it the whole
-    // message; a name alone must not cause that.
+    // A refused attachment refuses the whole message, so a type read from the
+    // name never causes one: the statement stands where the resolved type is
+    // unsafe or the bytes contradict it. The type is read from the stored
+    // name, which is the one the scan reads.
+    const resolvedMimeType = resolveUploadMime({
+      declaredMime: statedMimeType,
+      statedName: fileName,
+    });
     const mimeType =
-      declaredTypeConflict(resolvedMimeType, bytes) === null
-        ? resolvedMimeType
-        : statedMimeType;
+      UNSAFE_ATTACHMENT_MIME_TYPES.has(resolvedMimeType) ||
+      declaredTypeConflict(resolvedMimeType, bytes) !== null
+        ? statedMimeType
+        : resolvedMimeType;
     attachments.push({ fileName, mimeType, statedMimeType, bytes });
   }
   // Content dedup ignores MIME part order, so ordinal attachment links must
