@@ -39,22 +39,22 @@ describe("createBusinessRegistryTools", () => {
   });
 
   test.each([
-    { picklist: ["CZ"], handlers: [BUSINESS_REGISTRY_DISPATCH.ares] },
+    { picklist: ["CZ"], registries: [BUSINESS_REGISTRY_DISPATCH.ares] },
     {
       picklist: ["CZ", "NO"],
-      handlers: [
+      registries: [
         BUSINESS_REGISTRY_DISPATCH.ares,
         BUSINESS_REGISTRY_DISPATCH.brreg,
       ],
     },
     // VIES answers for the EU as a pseudo-jurisdiction.
-    { picklist: ["EU"], handlers: [BUSINESS_REGISTRY_DISPATCH.vies] },
+    { picklist: ["EU"], registries: [BUSINESS_REGISTRY_DISPATCH.vies] },
   ])(
     "offers exactly the enabled jurisdictions: $picklist",
-    ({ handlers, picklist }) => {
+    ({ picklist, registries }) => {
       const tool = createBusinessRegistryTools({
         organizationId: toSafeId<"organization">("fixture-org"),
-        enabledHandlers: handlers,
+        enabledHandlers: registries,
       })[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME];
       const schema = tool
         ? convertSchemaToJsonSchema(tool.inputSchema)
