@@ -810,3 +810,49 @@ test("renaming an untitled child opens the name without assigning it", async () 
     useInspectorTabsStore.getState().closeTab(OTHER_TASK);
   }
 });
+
+test("cancelling a task sends the reason even after Details closes", async () => {
+  const writes: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === "PATCH") {
+        writes.push(await request.json());
+        return Response.json({});
+      }
+      if (new URL(request.url).pathname === `/v1/tasks/${WORKSPACE}/${TASK}`) {
+        return Response.json(taskIn(TASK, "open"));
+      }
+      return await new Promise<Response>(() => {});
+    },
+    { preconnect: () => undefined },
+  );
+  renderPanel(signedInClient());
+  await openDetails();
+  const reason = await screen.findByRole("textbox", {
+    name: messages.tasks.delegationReason,
+  });
+  fireEvent.change(reason, { target: { value: "  Superseded  " } });
+  await openDetails();
+  expect(
+    screen.queryByRole("textbox", { name: messages.tasks.delegationReason }),
+  ).toBeNull();
+  const control = screen.getByRole("combobox", { name: messages.tasks.status });
+  await act(async () => {
+    fireEvent.mouseDown(control, { button: 0 });
+  });
+  const choice = await screen.findByRole("option", {
+    name: messages.tasks.statusValues.cancelled,
+  });
+  await act(async () => {
+    fireEvent.pointerDown(choice, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(choice, { button: 0, pointerType: "mouse" });
+    fireEvent.click(choice, { button: 0, detail: 1 });
+  });
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    taskId: TASK,
+    status: "cancelled",
+    workflowReason: "Superseded",
+  });
+});

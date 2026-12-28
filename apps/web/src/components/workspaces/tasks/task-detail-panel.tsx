@@ -151,6 +151,7 @@ const TaskDueDate = ({
           disabled={disabled}
           day="organization"
           dateInputLabel={t("tasks.dueDate")}
+          yearlessDate="next"
           isOverdue={
             active &&
             date.length > 0 &&
@@ -589,11 +590,7 @@ const TaskDetailPanelContent = ({
       const saved = await Result.tryPromise(
         async () =>
           await updateMutation.mutateAsync(
-            getTaskStatusUpdate(
-              taskId,
-              value,
-              section === "details" ? workflowReason : "",
-            ),
+            getTaskStatusUpdate(taskId, value, workflowReason),
           ),
       );
       if (Result.isOk(saved)) {

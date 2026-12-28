@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
 import {
@@ -24,8 +24,8 @@ import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { cn } from "../lib/utils";
 import { getLocaleWeekInfo, getWeekendDays } from "../lib/week";
 import { Button, buttonVariants } from "./button";
-import { DateField } from "./date-field";
-import type { YearlessDate } from "./date-field.logic";
+import { DateField, dateInputProblem } from "./date-field";
+import { dateReader, type YearlessDate } from "./date-field.logic";
 import {
   type CalendarMonth,
   DATE_PICKER_MODE,
@@ -664,7 +664,6 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
     triggerRef,
     focusTriggerOnOpen = false,
     dateInputLabel,
-    outOfRangeLabel,
     onOpenChange,
     todayLabel: todayLabelProp,
     minDate,
@@ -740,7 +739,7 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
   };
   const dateDraft = useDatePickerDraft({
     value,
-    isDayDisabled,
+    picker: props,
     onChange: (next) => {
       if (props.fieldInput) {
         resetFieldNavigation();
@@ -1167,8 +1166,7 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
               mode={selection.mode}
               label={dateInputLabel}
               value={dateDraft.value}
-              invalid={dateDraft.invalid}
-              errorLabel={outOfRangeLabel}
+              errorLabel={dateDraft.error}
               onDraftChange={dateDraft.edit}
               onCommit={dateDraft.submit}
             />
@@ -1471,13 +1469,13 @@ const YearGrid = ({
 
 type DatePickerDraftOptions = {
   value: string;
-  isDayDisabled: (date: string) => boolean;
+  picker: DatePickerPopoverContentProps;
   onChange: (date: string | null) => void;
 };
 
 const useDatePickerDraft = ({
   value,
-  isDayDisabled,
+  picker,
   onChange,
 }: DatePickerDraftOptions) => {
   const [draft, setDraft] = useState<{
@@ -1488,15 +1486,16 @@ const useDatePickerDraft = ({
   const commitStatus = useRef<"pending" | "consumed">("consumed");
   const hasDraft = draft?.baseValue === value;
   const inputValue = hasDraft ? draft.value : value;
-  const parsed = Result.try(() => Temporal.PlainDate.from(inputValue));
-  // Only the user's own typing is judged: an applied value outside today's
-  // bounds is not an input error until the field is edited.
-  const invalid =
-    hasDraft &&
-    inputValue !== "" &&
-    (parsed.isErr() ||
-      parsed.value.toString() !== inputValue ||
-      isDayDisabled(inputValue));
+  // Construct the regional reader only when someone types into the popup.
+  const language = picker.fieldLabels?.language ?? picker.locale;
+  const reader = useMemo(
+    () => (hasDraft ? dateReader(picker.locale, language) : null),
+    [hasDraft, picker.locale, language],
+  );
+  const reading =
+    reader?.read(inputValue, picker.today, picker.yearlessDate) ?? null;
+  const error = dateInputProblem(reading, picker);
+  const nextDate = reading?.type === "date" ? reading.value : null;
   const discard = () => {
     commitStatus.current = "consumed";
     setDraft(null);
@@ -1506,14 +1505,18 @@ const useDatePickerDraft = ({
     onChange(next);
   };
   const commit = () => {
-    if (commitStatus.current !== "pending" || invalid || inputValue === value) {
+    if (commitStatus.current !== "pending" || error !== null || !hasDraft) {
       return;
     }
-    apply(inputValue || null);
+    if ((nextDate ?? "") === value) {
+      discard();
+      return;
+    }
+    apply(nextDate);
   };
   return {
     value: inputValue,
-    invalid,
+    error,
     edit: (next: string) => {
       commitStatus.current = "pending";
       setDraft({ baseValue: value, value: next });
@@ -1521,8 +1524,8 @@ const useDatePickerDraft = ({
     discard,
     apply,
     submit: () => {
-      if (!invalid) {
-        apply(inputValue || null);
+      if (error === null && hasDraft) {
+        apply(nextDate);
       }
     },
     handleBlur: (event: React.FocusEvent<HTMLDivElement>) => {
@@ -1538,8 +1541,7 @@ type TypedDateFieldProps = {
   mode: DatePickerMode;
   label: string | undefined;
   value: string;
-  invalid: boolean;
-  errorLabel: string | undefined;
+  errorLabel: string | null;
   onDraftChange: (date: string) => void;
   onCommit: () => void;
 };
@@ -1548,12 +1550,12 @@ const TypedDateField = ({
   mode,
   label,
   value,
-  invalid,
-  errorLabel = "Choose a date within the allowed range.",
+  errorLabel,
   onDraftChange,
   onCommit,
 }: TypedDateFieldProps) => {
   const id = useId();
+  const invalid = errorLabel !== null;
   if (!label || mode !== DATE_PICKER_MODE.date) {
     return null;
   }
