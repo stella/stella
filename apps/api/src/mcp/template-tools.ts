@@ -85,7 +85,11 @@ import {
   brandPersistedEntityId,
   brandPersistedTemplateId,
 } from "@/api/lib/safe-id-boundaries";
-import { DOCX_EXT_RE, sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  DOCX_EXT_RE,
+  fileNameWithExtension,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import type { FieldConfigurationIssue } from "@/api/lib/templates/configure-field-input";
 import {
   conditionReferencesOnlySelf,
@@ -2366,7 +2370,7 @@ const handleCreateTemplateTool: TypedMcpToolHandler<
       userId: context.userId,
       file: file ?? panic("create branch reached without a DOCX"),
       name,
-      fileName: `${name}.docx`,
+      fileName: fileNameWithExtension({ name, extension: ".docx" }),
       recordAuditEvent: context.recordAuditEvent,
     }),
   );
