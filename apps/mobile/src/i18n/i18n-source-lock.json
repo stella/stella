@@ -32,6 +32,7 @@
   "chat.accountFailure.billing": "{provider} reports a billing problem. Check your credit and payment details with the provider, then try again.",
   "chat.accountFailure.key": "{provider} doesn't accept the API key. Replace it in AI settings.",
   "chat.accountFailure.openAICompatible": "OpenAI-compatible server",
+  "chat.accountFailure.whereToChange": "You can change AI settings in stella on the web.",
   "chat.alreadyAnswered": "This was already answered.",
   "chat.answerAwaitingInput": "This answer needs your input.",
   "chat.answerFailed": "The answer could not be completed.",

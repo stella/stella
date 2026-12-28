@@ -1266,6 +1266,13 @@ const LiveTurnView = ({
   const colors = useAppColors();
   const t = useTranslations("chat");
   const failureText = useChatFailureText();
+  const failed =
+    turn.answer.failure === undefined
+      ? null
+      : failureText({
+          failure: turn.answer.failure,
+          provider: turn.answer.failureProvider,
+        });
   const answer: ChatEntry = answerEntry(turn.answer, turn.startedAt);
   const { status } = turn.answer;
   const note = {
@@ -1274,18 +1281,14 @@ const LiveTurnView = ({
     stopped: t("answerStopped"),
     // The stored thread is read next, and says what the turn waits for.
     "needs-input": t("answerAwaitingInput"),
-    failed:
-      turn.answer.failure === undefined
-        ? t("answerFailed")
-        : failureText({
-            failure: turn.answer.failure,
-            provider: turn.answer.failureProvider,
-          }),
+    failed: failed === null ? t("answerFailed") : failed.reason,
   }[status];
   const steps =
     status === "failed" && turn.answer.failure !== undefined
       ? chatFailureStepsKey(turn.answer.failure)
       : null;
+  const whereToChange =
+    status === "failed" && failed !== null ? failed.whereToChange : null;
   const uploading =
     !accepted &&
     status === "streaming" &&
@@ -1323,6 +1326,11 @@ const LiveTurnView = ({
       {steps === null ? null : (
         <Text style={[styles.notice, { color: colors.muted }]}>
           {t(`localRun.${steps}`)}
+        </Text>
+      )}
+      {whereToChange === null ? null : (
+        <Text style={[styles.notice, { color: colors.muted }]}>
+          {whereToChange}
         </Text>
       )}
     </View>

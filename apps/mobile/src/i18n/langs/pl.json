@@ -41,7 +41,8 @@
     "accountFailure": {
       "billing": "{provider} zgłasza problem z płatnością. Sprawdź u dostawcy saldo i dane płatności, a potem spróbuj ponownie.",
       "key": "{provider} nie przyjmuje klucza API. Zmień go w ustawieniach AI.",
-      "openAICompatible": "Serwer zgodny z OpenAI"
+      "openAICompatible": "Serwer zgodny z OpenAI",
+      "whereToChange": "Ustawienia AI zmienisz w stella w przeglądarce."
     },
     "alreadyAnswered": "Odpowiedź została już udzielona.",
     "answerAwaitingInput": "Ta odpowiedź wymaga Twojej decyzji.",

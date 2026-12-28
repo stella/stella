@@ -41,7 +41,8 @@
     "accountFailure": {
       "billing": "A(z) {provider} számlázási problémát jelez. Ellenőrizze a szolgáltatónál az egyenleget és a fizetési adatokat, majd próbálja újra.",
       "key": "A(z) {provider} nem fogadja el az API-kulcsot. Cserélje ki az AI-beállításokban.",
-      "openAICompatible": "OpenAI-kompatibilis szerver"
+      "openAICompatible": "OpenAI-kompatibilis szerver",
+      "whereToChange": "Az AI-beállításokat a stella webes felületén módosíthatja."
     },
     "alreadyAnswered": "Erre már válaszoltak.",
     "answerAwaitingInput": "Ez a válasz az Ön közreműködésére vár.",

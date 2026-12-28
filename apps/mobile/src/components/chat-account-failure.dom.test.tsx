@@ -253,6 +253,10 @@ for (const [arrival, chat] of [
           general: text.includes(general),
         }).toEqual({ named: says === named, general: says === general });
         expect(text).not.toContain(PROVIDER_WORDS);
+        // Only what is replaced in the AI settings says where they are.
+        expect(text.includes(accountFailure.whereToChange)).toBe(
+          says === named && kind === "provider_credentials_rejected",
+        );
       },
     );
   }
