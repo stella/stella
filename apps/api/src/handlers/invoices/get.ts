@@ -339,6 +339,7 @@ const readInvoiceById = createSafeHandler(
     const {
       creditedAmount,
       issuedSellerVatPayer: _issuedSellerVatPayer,
+      numberDuplicate: _numberDuplicate,
       ...detail
     } = invoice;
     const creditedBy = new Map(

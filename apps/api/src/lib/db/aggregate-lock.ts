@@ -111,6 +111,7 @@ import {
   libraryEditions,
   libraryRevisions,
   libraryWorks,
+  numberSeriesCounters,
   organizationDataExports,
   organizationFileUsage,
   organizationSettings,
@@ -6055,7 +6056,9 @@ export const lockOrganizationSettingsWrites = async ({
 /**
  * Holds the seller profile an invoice is issued under until the issuing
  * transaction ends, so what the issue reads of it (its VAT-payer status among
- * it) cannot change before the issue commits.
+ * it) cannot change before the issue commits. Issues under one seller wait for
+ * each other: a number read as free after this lock stays free until then.
+ * Drafts that only refer to the seller do not wait.
  */
 export const lockSellerProfileForIssue = async ({
   tx,
@@ -6075,8 +6078,34 @@ export const lockSellerProfileForIssue = async ({
         eq(sellerProfiles.organizationId, organizationId),
       ),
     )
-    .for("share");
+    .for("no key update");
 };
+
+/**
+ * A series' counter for one period, held until the transaction ends. The lock
+ * on the series orders its issues; a deletion steps the counter back without
+ * that lock, so the counter's own row is held too. Undefined before the
+ * period's first number.
+ */
+export const lockNumberSeriesCounter = async (
+  tx: Transaction,
+  {
+    seriesId,
+    periodKey,
+  }: { seriesId: SafeId<"numberSeries">; periodKey: string },
+) =>
+  (
+    await tx
+      .select({ lastValue: numberSeriesCounters.lastValue })
+      .from(numberSeriesCounters)
+      .where(
+        and(
+          eq(numberSeriesCounters.seriesId, seriesId),
+          eq(numberSeriesCounters.periodKey, periodKey),
+        ),
+      )
+      .for("update")
+  ).at(0);
 
 /** Capture the audit preimage under the same lock as the variant edit. */
 export const lockClauseVariantForEdit = async ({
