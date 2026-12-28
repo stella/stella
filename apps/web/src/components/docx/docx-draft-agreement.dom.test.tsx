@@ -427,7 +427,6 @@ const createServer = (gates: Gates) => {
       places.set(text, "free");
     },
     loseAcceptance: (text: Text) => lostAcceptances.add(text),
-    published: () => published,
   };
 };
 type Server = ReturnType<typeof createServer>;
@@ -955,7 +954,7 @@ const expectAgreement = (
     }
     const isAccepted =
       server.placeOf(text) === "accepted" ||
-      (content.includes(text) && !server.published().includes(text)) ||
+      content.includes(text) ||
       // Left behind in the person's own unfinished draft.
       (page === null && server.placeOf(text) === "held");
     const status = rowOf(text)?.status;
@@ -1326,6 +1325,19 @@ const ACCEPTED_ONCE_ITS_TEXT_IS_PUBLISHED: Step[] = [
   { do: "finish" },
 ];
 
+/** The next editor has the published text, and claims it for the suggestion
+ *  before any save of it. */
+const ACCEPTED_AGAIN_AND_NOT_SAVED: Step[] = [
+  { do: "accept", text: "venue", mode: "direct", isLost: false },
+  { do: "finish" },
+  { do: "arrive", which: 0 },
+  { do: "arrive", which: 0 },
+  { do: "arrive", which: 0 },
+  { do: "arrive", which: 0 },
+  { do: "replace" },
+  { do: "accept", text: "venue", mode: "direct", isLost: false },
+];
+
 /** The one order in which a text stays behind its rejection unannounced. */
 test("a text saved before its suggestion had a row stays unnoticed when that is rejected with the draft closed", async () => {
   expect(
@@ -1362,6 +1374,7 @@ test("a save names the suggestions in its bytes, and a version accepts the ones 
         [REJECTED_WHERE_ANOTHER_EDITOR_WROTE_IT],
         [ACCEPTED_AGAIN_IN_THE_NEXT_EDITOR],
         [ACCEPTED_ONCE_ITS_TEXT_IS_PUBLISHED],
+        [ACCEPTED_AGAIN_AND_NOT_SAVED],
       ],
     },
   );
