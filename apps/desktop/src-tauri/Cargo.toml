@@ -56,7 +56,7 @@ unused_self = "warn"
 used_underscore_binding = "warn"
 
 [lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "allow"
 
 # The raw AppKit/WebKit, Security.framework and CryptoAPI calls this crate
 # cannot express without `unsafe` live in the workspace members below, behind
@@ -262,6 +262,11 @@ required-features = ["allocation-tests"]
 
 [[test]]
 name = "allocation_session_gate"
+harness = false
+required-features = ["allocation-tests"]
+
+[[test]]
+name = "window_probe"
 harness = false
 required-features = ["allocation-tests"]
 

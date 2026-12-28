@@ -21,7 +21,7 @@ pub fn run(test: impl Fn(usize, &Profiles)) {
 /// creates it at the first wait; tokio's idle workers share it. Without this
 /// wait, a worker that a warm-up started creates it once it goes idle, which on
 /// a slow machine is after a profile has started.
-fn create_wait_table() {
+pub fn create_wait_table() {
   let lock = parking_lot::Mutex::new(());
   parking_lot::Condvar::new().wait_for(&mut lock.lock(), Duration::ZERO);
 }

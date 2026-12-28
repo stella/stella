@@ -109,6 +109,15 @@ impl Fixture {
   }
 
   pub fn retry(&self) {
+    match std::env::var("PLANT").as_deref() {
+      Ok("main") => drop(std::hint::black_box(vec![0u8; 1000])),
+      Ok("thread") => std::thread::spawn(|| {
+        drop(std::hint::black_box(vec![0u8; 1000]));
+      })
+      .join()
+      .unwrap(),
+      _ => {}
+    }
     // Pinned here, so the runtime never boxes the retry future: debug-build
     // Tokio boxes any future past its size threshold, which would count the
     // future's size rather than the retry's own allocations.

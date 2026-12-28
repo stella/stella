@@ -1,0 +1,61 @@
+name: Desktop allocation repeat
+
+on:
+  push:
+    branches: [test/desktop-allocation-repeat]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  repeat:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.100.1
+          targets: aarch64-apple-darwin
+      - name: Restore Rust dependencies and build artifacts
+        timeout-minutes: 10
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            apps/desktop/src-tauri/target
+          key: ${{ runner.os }}-desktop-rust-desktop-rust-tests-aarch64-apple-darwin-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-desktop-rust-desktop-rust-tests-aarch64-apple-darwin-
+      - name: Fetch Rust dependencies
+        timeout-minutes: 10
+        run: bash scripts/retry.sh cargo fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --target aarch64-apple-darwin
+      - name: Build the programs
+        timeout-minutes: 15
+        run: |
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml \
+            --test window_probe --test allocation_clipboard \
+            --test allocation_session_gate --test allocation_session_upload \
+            --features allocation-tests,dev-runner-stand-in \
+            --target aarch64-apple-darwin --frozen --no-run \
+            --message-format=json-diagnostic-rendered-ansi > build.json || {
+              jq -r 'select(.reason == "compiler-message") | .message.rendered' build.json
+              exit 1
+            }
+          jq -r 'select(.reason == "compiler-message") | .message.rendered' build.json
+          jq -r 'select(.executable != null and .target.kind == ["test"]) | "\(.target.name) \(.executable)"' build.json | tee programs.txt
+          test "$(wc -l < programs.txt)" -eq 4
+      - name: Prove the setup
+        timeout-minutes: 12
+        run: bash apps/desktop/src-tauri/tests/proof.sh programs.txt
