@@ -23,7 +23,7 @@ export const checkTransactionalEmailFrom = (
   }
   const address = readSenderAddress(fromAddress);
   // An "@" inside a quoted local part or a comment starts no second address.
-  const parts = address.replaceAll(/"[^"]*"|\([^)]*\)/gu, "_").split("@");
+  const parts = address.replaceAll(/"[^"]*"|\([^()]*\)/gu, "_").split("@");
   return parts.length === 2 &&
     parts.every((part) => part.trim() !== "") &&
     !/\p{Cc}/u.test(address)
