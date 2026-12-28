@@ -8,7 +8,7 @@ import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { InlineSkeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 
 import { InviteMemberTriggerFace } from "@/components/organization/invite-member-trigger.pending";
-import { PendingText } from "@/components/pending-text";
+import { PendingText, PendingTextBar } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
@@ -48,7 +48,7 @@ export const MembersShell = ({
   aiClientPolicy?: ReactNode;
   groups?: ReactNode;
   toolbar: ReactNode;
-  count: ReactNode;
+  count?: string;
   sort?: ReactNode;
   children: ReactNode;
   invitations: ReactNode;
@@ -60,7 +60,7 @@ export const MembersShell = ({
     <SettingsSection
       data-slot="member-directory"
       aria-busy={busy}
-      title={count}
+      title={count ?? <PendingTextBar className="w-24" />}
       action={sort}
     >
       {children}
@@ -103,7 +103,6 @@ export const MembersPending = framePendingView(() => {
     <SettingsPagePending area="organization">
       <MembersShell
         sort={<InlineSkeleton className="block size-8 sm:size-7" />}
-        count={<InlineSkeleton className="block h-5 w-24" />}
         busy
         invitations={<PendingInvitations />}
         toolbar={

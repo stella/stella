@@ -148,6 +148,7 @@ export const MembersPage = () => {
     : "manage";
   const cancelInvitation = useCancelInvitation();
   const timeBilling = useTimeBillingPreviewEnabled();
+  const billingHelp = t("organization.members.billingAccessDescription");
   const inviteMember = useInviteMember();
   // Only owners and admins may read who may connect AI assistants.
   const managesAiClients = hasOrganizationManagementAccess(currentUserRole);
@@ -309,9 +310,7 @@ export const MembersPage = () => {
                         title={
                           <DottedDetail
                             title={t("organization.members.billingAccess")}
-                            detail={t(
-                              "organization.members.billingAccessDescription",
-                            )}
+                            detail={billingHelp}
                           >
                             {t("organization.members.billingAccess")}
                           </DottedDetail>

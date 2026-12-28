@@ -56,6 +56,7 @@ export const AiClientPolicySection = ({
 }) => {
   const t = useTranslations();
   const ids = settingsRowIds(ROW_ID);
+  const policyHelp = t("settings.organization.aiClientsPolicyDescription");
   const policy = useUpdateAiClientPolicy();
   const [confirmingLimit, setConfirmingLimit] = useState(false);
   const modes = ORGANIZATION_AI_CLIENT_ACCESS_MODES.map((value) => ({
@@ -87,7 +88,7 @@ export const AiClientPolicySection = ({
           title={
             <DottedDetail
               title={t("settings.organization.aiClientsPolicy")}
-              detail={t("settings.organization.aiClientsPolicyDescription")}
+              detail={policyHelp}
             >
               {t("settings.organization.aiClientsPolicy")}
             </DottedDetail>

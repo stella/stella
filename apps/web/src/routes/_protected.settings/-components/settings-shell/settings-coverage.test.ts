@@ -22,7 +22,6 @@ const NOT_A_SETTING = {
   "a heading over settings that have their own names": [
     "common.documents",
     "navigation.chat",
-    "organization.members.aiClients",
     "settings.account.security.yourData",
     "settings.account.title",
     "settings.organization.aiPage.behaviour",
