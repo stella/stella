@@ -1396,7 +1396,6 @@
         "asIsWarning": "A teljes fájl meg lesz osztva.",
         "authors": "szerző neve",
         "changes": "{count, plural, one {# követett változás} other {# követett változás}}",
-        "checkNames": "Megosztás előtt ellenőrizze, szerepelnek-e ügyfélnevek a szövegben.",
         "clean": "Nincs megjegyzés vagy rejtett tartalom",
         "comments": "{count, plural, one {# megjegyzés} other {# megjegyzés}}",
         "embedded": "{count, plural, one {# beágyazott fájl} other {# beágyazott fájl}}",
@@ -1404,6 +1403,8 @@
         "hidden": "rejtett szöveg",
         "notes": "{count, plural, one {# jegyzet} other {# jegyzet}}",
         "properties": "dokumentumtulajdonságok",
+        "reviewAgain": "Valami megváltozott. Ellenőrizze újra a fájlokat.",
+        "reviewCount": "Előbb ellenőrizzen {count} fájlt",
         "title": "„{name}” megosztása",
         "unchecked": "A fájlt nem sikerült ellenőrizni."
       },

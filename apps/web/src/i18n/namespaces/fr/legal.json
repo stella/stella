@@ -1396,7 +1396,6 @@
         "asIsWarning": "Le fichier entier est partagé.",
         "authors": "nom de l’auteur",
         "changes": "{count, plural, one {# modification suivie} many {# modifications suivies} other {# modifications suivies}}",
-        "checkNames": "Avant le partage, vérifiez si le texte contient des noms de clients.",
         "clean": "Aucun commentaire ni contenu masqué",
         "comments": "{count, plural, one {# commentaire} many {# commentaires} other {# commentaires}}",
         "embedded": "{count, plural, one {# fichier intégré} many {# fichiers intégrés} other {# fichiers intégrés}}",
@@ -1404,6 +1403,8 @@
         "hidden": "texte masqué",
         "notes": "{count, plural, one {# note} many {# notes} other {# notes}}",
         "properties": "propriétés du document",
+        "reviewAgain": "Une modification a eu lieu. Vérifiez à nouveau les fichiers.",
+        "reviewCount": "Vérifiez d’abord {count, plural, one {# fichier} other {# fichiers}}",
         "title": "Partager « {name} »",
         "unchecked": "Impossible de vérifier ce fichier."
       },

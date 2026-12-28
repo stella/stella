@@ -10,7 +10,7 @@ import { GUIDE_ANCHORS } from "../../src/features/guides/guide-anchors";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiDelete, apiGet, apiPost, apiStatus } from "../helpers/api";
 import { readOrganizationSession, test } from "../helpers/member-test";
-import type { ApiOk } from "../helpers/route-mock";
+import { apiError, type ApiOk, respond } from "../helpers/route-mock";
 import { openSkillText } from "../helpers/skill-page";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect } from "../helpers/test";
@@ -588,6 +588,7 @@ test(
 );
 
 test("reviewing a file preserves the chosen recipient until the author shares", async ({
+  browserErrors,
   page,
   request,
   member: { api: memberApi },
@@ -653,6 +654,38 @@ test("reviewing a file preserves the chosen recipient until the author shares", 
     expect(await apiStatus(memberApi, skill)).toBe(404);
     await openShare();
     await expect(level).toContainText("Can edit");
+    await review.click();
+    await dialog
+      .getByRole("button", { name: "Share as it is", exact: true })
+      .click();
+    // Exercise the save conflict independently of live draft notifications.
+    browserErrors.expectCaptured(
+      /Failed to load resource:.*409.*skills\/[^/]+\/share/u,
+    );
+    await page.route(
+      `**/v1/skills/${id}/share`,
+      async (route) => {
+        expect(route.request().method()).toBe("POST");
+        await respond(
+          route,
+          apiError(409, {
+            code: "version_conflict",
+            message: "Review this version again.",
+          }),
+        );
+      },
+      { times: 1 },
+    );
+    await dialog.getByRole("button", share).click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "Review the files again. Something changed.",
+    );
+    await expect(
+      dialog.getByText("Review 1 file first").filter({ visible: true }),
+    ).toBeVisible();
+    await expect(dialog.getByRole("button", share)).toBeDisabled();
+    await expect(level).toContainText("Can edit");
+    expect(await apiStatus(memberApi, skill)).toBe(404);
     await review.click();
     await dialog
       .getByRole("button", { name: "Share as it is", exact: true })

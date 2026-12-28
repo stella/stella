@@ -1396,7 +1396,6 @@
         "asIsWarning": "Bendrinamas visas failas.",
         "authors": "autoriaus vardas",
         "changes": "{count, plural, one {# sekamas keitimas} few {# sekami keitimai} many {# sekamo keitimo} other {# sekamų keitimų}}",
-        "checkNames": "Prieš bendrindami patikrinkite, ar tekste nėra klientų vardų.",
         "clean": "Nėra komentarų ar paslėpto turinio",
         "comments": "{count, plural, one {# komentaras} few {# komentarai} many {# komentaro} other {# komentarų}}",
         "embedded": "{count, plural, one {# įdėtasis failas} few {# įdėtieji failai} many {# įdėtojo failo} other {# įdėtųjų failų}}",
@@ -1404,6 +1403,8 @@
         "hidden": "paslėptas tekstas",
         "notes": "{count, plural, one {# pastaba} few {# pastabos} many {# pastabos} other {# pastabų}}",
         "properties": "dokumento ypatybės",
+        "reviewAgain": "Kažkas pasikeitė. Dar kartą patikrinkite failus.",
+        "reviewCount": "Pirmiausia patikrinkite {count, plural, one {# failą} few {# failus} other {# failų}}",
         "title": "Bendrinti „{name}“",
         "unchecked": "Failo nepavyko patikrinti."
       },

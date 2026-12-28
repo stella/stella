@@ -1396,7 +1396,6 @@
         "asIsWarning": "Jagatakse kogu faili.",
         "authors": "autori nimi",
         "changes": "{count, plural, one {# jälitatud muudatus} other {# jälitatud muudatust}}",
-        "checkNames": "Enne jagamist kontrolli, kas tekstis on klientide nimesid.",
         "clean": "Kommentaare ega peidetud sisu pole",
         "comments": "{count, plural, one {# kommentaar} other {# kommentaari}}",
         "embedded": "{count, plural, one {# manustatud fail} other {# manustatud faili}}",
@@ -1404,6 +1403,8 @@
         "hidden": "peidetud tekst",
         "notes": "{count, plural, one {# märkus} other {# märkust}}",
         "properties": "dokumendi atribuudid",
+        "reviewAgain": "Midagi on muutunud. Kontrollige faile uuesti.",
+        "reviewCount": "Kontrollige esmalt {count, plural, one {# fail} other {# faili}}",
         "title": "Jaga „{name}“",
         "unchecked": "Faili ei saanud kontrollida."
       },

@@ -1396,7 +1396,6 @@
         "asIsWarning": "Si condivide l’intero file.",
         "authors": "nome dell’autore",
         "changes": "{count, plural, one {# revisione} many {# revisioni} other {# revisioni}}",
-        "checkNames": "Prima di condividere, verifica se nel testo compaiono nomi di clienti.",
         "clean": "Nessun commento o contenuto nascosto",
         "comments": "{count, plural, one {# commento} many {# commenti} other {# commenti}}",
         "embedded": "{count, plural, one {# file incorporato} many {# file incorporati} other {# file incorporati}}",
@@ -1404,6 +1403,8 @@
         "hidden": "testo nascosto",
         "notes": "{count, plural, one {# nota} many {# note} other {# note}}",
         "properties": "proprietà del documento",
+        "reviewAgain": "Qualcosa è cambiato. Controlla di nuovo i file.",
+        "reviewCount": "Controlla prima {count} file",
         "title": "Condividi «{name}»",
         "unchecked": "Non è stato possibile verificare il file."
       },

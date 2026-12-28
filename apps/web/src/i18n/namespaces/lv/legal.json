@@ -1396,7 +1396,6 @@
         "asIsWarning": "Tiks kopīgots viss fails.",
         "authors": "autora vārds",
         "changes": "{count, plural, zero {# reģistrēto izmaiņu} one {# reģistrēta izmaiņa} other {# reģistrētas izmaiņas}}",
-        "checkNames": "Pirms kopīgošanas pārbaudiet, vai tekstā ir klientu vārdi.",
         "clean": "Nav komentāru vai slēpta satura",
         "comments": "{count, plural, zero {# komentāru} one {# komentārs} other {# komentāri}}",
         "embedded": "{count, plural, zero {# iegulto failu} one {# iegults fails} other {# iegulti faili}}",
@@ -1404,6 +1403,8 @@
         "hidden": "slēpts teksts",
         "notes": "{count, plural, zero {# piezīmju} one {# piezīme} other {# piezīmes}}",
         "properties": "dokumenta rekvizīti",
+        "reviewAgain": "Kaut kas ir mainījies. Pārbaudiet failus vēlreiz.",
+        "reviewCount": "Vispirms pārbaudiet {count, plural, one {# failu} other {# failus}}",
         "title": "Kopīgot „{name}“",
         "unchecked": "Failu nevarēja pārbaudīt."
       },

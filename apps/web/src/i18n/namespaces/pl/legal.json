@@ -1396,7 +1396,6 @@
         "asIsWarning": "Udostępniony zostanie cały plik.",
         "authors": "nazwisko autora",
         "changes": "{count, plural, one {# śledzona zmiana} few {# śledzone zmiany} many {# śledzonych zmian} other {# śledzonej zmiany}}",
-        "checkNames": "Przed udostępnieniem sprawdź, czy w tekście są nazwiska klientów.",
         "clean": "Brak komentarzy i ukrytej treści",
         "comments": "{count, plural, one {# komentarz} few {# komentarze} many {# komentarzy} other {# komentarza}}",
         "embedded": "{count, plural, one {# osadzony plik} few {# osadzone pliki} many {# osadzonych plików} other {# osadzonego pliku}}",
@@ -1404,6 +1403,8 @@
         "hidden": "ukryty tekst",
         "notes": "{count, plural, one {# notatka} few {# notatki} many {# notatek} other {# notatki}}",
         "properties": "właściwości dokumentu",
+        "reviewAgain": "Coś się zmieniło. Sprawdź pliki ponownie.",
+        "reviewCount": "Najpierw sprawdź {count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
         "title": "Udostępnij „{name}”",
         "unchecked": "Nie udało się sprawdzić pliku."
       },

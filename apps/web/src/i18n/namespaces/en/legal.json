@@ -1396,7 +1396,6 @@
         "asIsWarning": "The whole file is shared.",
         "authors": "an author name",
         "changes": "{count, plural, one {# tracked change} other {# tracked changes}}",
-        "checkNames": "Check the text for client names before you share.",
         "clean": "No comments or hidden content",
         "comments": "{count, plural, one {# comment} other {# comments}}",
         "embedded": "{count, plural, one {# embedded file} other {# embedded files}}",
@@ -1404,6 +1403,8 @@
         "hidden": "hidden text",
         "notes": "{count, plural, one {# note} other {# notes}}",
         "properties": "document properties",
+        "reviewAgain": "Review the files again. Something changed.",
+        "reviewCount": "Review {count, plural, one {# file} other {# files}} first",
         "title": "Share “{name}”",
         "unchecked": "It couldn’t be checked."
       },

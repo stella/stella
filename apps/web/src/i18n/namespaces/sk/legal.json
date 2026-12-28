@@ -1396,7 +1396,6 @@
         "asIsWarning": "Zdieľa sa celý súbor.",
         "authors": "meno autora",
         "changes": "{count, plural, one {# sledovaná zmena} few {# sledované zmeny} many {# sledovanej zmeny} other {# sledovaných zmien}}",
-        "checkNames": "Pred zdieľaním skontrolujte, či text neobsahuje mená klientov.",
         "clean": "Bez komentárov a skrytého obsahu",
         "comments": "{count, plural, one {# komentár} few {# komentáre} many {# komentára} other {# komentárov}}",
         "embedded": "{count, plural, one {# vložený súbor} few {# vložené súbory} many {# vloženého súboru} other {# vložených súborov}}",
@@ -1404,6 +1403,8 @@
         "hidden": "skrytý text",
         "notes": "{count, plural, one {# poznámka} few {# poznámky} many {# poznámky} other {# poznámok}}",
         "properties": "vlastnosti dokumentu",
+        "reviewAgain": "Niečo sa zmenilo. Skontrolujte súbory znova.",
+        "reviewCount": "Najprv skontrolujte {count, plural, one {# súbor} few {# súbory} other {# súborov}}",
         "title": "Zdieľať „{name}“",
         "unchecked": "Súbor sa nepodarilo skontrolovať."
       },

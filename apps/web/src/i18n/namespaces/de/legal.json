@@ -1396,7 +1396,6 @@
         "asIsWarning": "Die ganze Datei wird geteilt.",
         "authors": "Autorenname",
         "changes": "{count, plural, one {# verfolgte Änderung} other {# verfolgte Änderungen}}",
-        "checkNames": "Prüfen Sie den Text vor dem Teilen auf Mandantennamen.",
         "clean": "Keine Kommentare oder ausgeblendeten Inhalte",
         "comments": "{count, plural, one {# Kommentar} other {# Kommentare}}",
         "embedded": "{count, plural, one {# eingebettete Datei} other {# eingebettete Dateien}}",
@@ -1404,6 +1403,8 @@
         "hidden": "ausgeblendeter Text",
         "notes": "{count, plural, one {# Notiz} other {# Notizen}}",
         "properties": "Dokumenteigenschaften",
+        "reviewAgain": "Etwas hat sich geändert. Prüfen Sie die Dateien erneut.",
+        "reviewCount": "Zuerst {count, plural, one {# Datei} other {# Dateien}} prüfen",
         "title": "„{name}“ teilen",
         "unchecked": "Die Datei konnte nicht geprüft werden."
       },

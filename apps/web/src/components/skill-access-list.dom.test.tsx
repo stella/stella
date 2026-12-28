@@ -56,6 +56,7 @@ const mount = ({
   staged = false,
   implicitAdmin = false,
   organizationManager = false,
+  currentUserId,
 }: {
   grants: (SkillGrant &
     Partial<Pick<ListedGrant, "granteeName" | "skillName">>)[];
@@ -64,6 +65,7 @@ const mount = ({
   staged?: boolean;
   implicitAdmin?: boolean;
   organizationManager?: boolean;
+  currentUserId?: string;
 }) => {
   const commands: GrantCommand[] = [];
   render(
@@ -71,6 +73,7 @@ const mount = ({
       <TooltipProvider>
         <SkillAccessList
           mode={mode}
+          {...(currentUserId ? { currentUserId } : {})}
           groups={[{ id: groupId, name: groupName, userIds: ["lucie"] }]}
           grants={grants.map((grant) => ({
             granteeName: null,
@@ -219,6 +222,33 @@ test("the sharing menu shows effective access and edits the direct level", async
   );
   expect(commands).toEqual([{ type: "remove", target: person }]);
 });
+test("the current person comes before a group with the same level", () => {
+  mount({
+    currentUserId: "lucie",
+    staged: true,
+    grants: [
+      { ...group, tier: "admin" },
+      { ...person, tier: "admin" },
+    ],
+  });
+  expect(screen.getAllByRole("listitem").at(0)?.textContent).toContain(
+    "Lucie Vlčková",
+  );
+});
+
+test("matching direct and inherited levels need no explanation", () => {
+  mount({
+    staged: true,
+    implicitAdmin: true,
+    organizationManager: true,
+    grants: [{ ...person, tier: "admin" }],
+  });
+  expect(screen.queryByText(/Own access:/u)).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Lucie Vlčková" }).textContent,
+  ).toContain(messages.organization.roles.admin);
+});
+
 test("a manager keeps implicit Admin when the explicit grant is removed", async () => {
   const commands = mount({
     staged: true,

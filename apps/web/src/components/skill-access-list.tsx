@@ -13,6 +13,7 @@ import {
 } from "@stll/ui/combobox";
 import {
   ChevronDownIcon,
+  SearchIcon,
   SharedWithOrganizationIcon,
   SkillIcon,
   UsersIcon,
@@ -39,7 +40,7 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
-import { SkillAccessRow } from "@/components/skill-access-row";
+import { SharingRows, SkillAccessRow } from "@/components/skill-access-row";
 import {
   type SkillAccessGroup,
   skillGrantLabels,
@@ -283,6 +284,8 @@ const AddAccess = ({
             placeholder={prompt}
             showClear={selected !== null}
             clearLabel={t("common.clearSelection")}
+            startAddon={management.staged ? <SearchIcon /> : undefined}
+            showTrigger={!management.staged}
             triggerLabel={t("common.showOptions")}
           />
           <ComboboxPopup>
@@ -389,7 +392,9 @@ export const SkillAccessList = ({
   groups = NO_GROUPS,
   options,
   management,
+  currentUserId,
 }: {
+  currentUserId?: string;
   mode: Mode;
   grants: readonly ListedGrant[];
   groups?: readonly SkillAccessGroup[];
@@ -418,7 +423,8 @@ export const SkillAccessList = ({
   // On a skill, whoever administers it comes first: they are the ones to ask.
   // In a group, the grant on all skills comes before the single ones.
   const place = (grant: SkillGrant) =>
-    mode === "group" && grant.skillId === null
+    (mode === "group" && grant.skillId === null) ||
+    (currentUserId !== undefined && grant.granteeUserId === currentUserId)
       ? -1
       : TIERS_FROM_HIGHEST.indexOf(grant.tier);
   const display = skillGrantLabels(grants, groups);
@@ -438,14 +444,16 @@ export const SkillAccessList = ({
     }
     return option?.description;
   };
+  const owners = currentUserId !== undefined;
+  const GrantList = owners ? SharingRows : List;
   const shown = grants.toSorted((a, b) => place(a) - place(b));
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-3">
       {management?.staged && available.length > 0 && (
         <AddAccess mode={mode} options={available} management={management} />
       )}
-      {shown.length > 0 && (
-        <List>
+      {(shown.length > 0 || owners) && (
+        <GrantList>
           {shown.map((grant) => {
             const { tier, granteeName, skillName, ...target } = grant;
             const key = optionKey(target, mode);
@@ -456,6 +464,9 @@ export const SkillAccessList = ({
               (mode === "group" ? skillName : granteeName) ||
               t("common.unknownUser");
             const effective = mode === "skill" ? display(grant) : undefined;
+            const level = option?.implicitAdmin
+              ? "admin"
+              : (effective?.tier ?? tier);
             const via = effective?.source;
             let source = null;
             if (option?.implicitAdmin && !readOnly) {
@@ -470,10 +481,11 @@ export const SkillAccessList = ({
             const detail = grantDetail(grant, option);
             return (
               <SkillAccessRow
+                flush={owners}
                 key={JSON.stringify([key, target.skillId])}
                 name={name}
                 detail={
-                  source
+                  source && level !== tier
                     ? t("knowledge.agentSkills.accessThrough", {
                         source,
                         level: t(TIER_LABELS[tier]),
@@ -489,15 +501,26 @@ export const SkillAccessList = ({
                 <AccessControl
                   name={name}
                   grant={{ ...target, tier }}
-                  effective={
-                    option?.implicitAdmin ? "admin" : (effective?.tier ?? tier)
-                  }
+                  effective={level}
                   management={readOnly ? null : management}
                 />
               </SkillAccessRow>
             );
           })}
-        </List>
+          {owners && (
+            <SkillAccessRow
+              flush
+              media={
+                <ListItemMedia>
+                  <UsersIcon />
+                </ListItemMedia>
+              }
+              name={t("knowledge.agentSkills.accessOwners")}
+            >
+              <span className="text-sm">{t("organization.roles.admin")}</span>
+            </SkillAccessRow>
+          )}
+        </GrantList>
       )}
       {management && !management.staged && available.length > 0 && (
         <AddAccess mode={mode} options={available} management={management} />
