@@ -50,13 +50,14 @@
       "reasons": {
         "attachmentRejected": "Anhang abgewiesen",
         "authenticationFailed": "Authentifizierung der Zustellung fehlgeschlagen",
+        "checkUnavailable": "Konnte noch nicht geprüft werden",
         "malformedMessage": "Nachricht konnte nicht gelesen werden",
         "messageTooLarge": "Nachricht zu groß",
         "revokedAddress": "E-Mail-Adresse widerrufen",
         "unauthorizedSender": "Absender nicht berechtigt",
         "unknownRecipient": "Unbekannter Empfänger"
       },
-      "title": "Abgewiesene Zustellungen"
+      "title": "Nicht abgelegte E-Mails"
     },
     "emptyDescription": "An diese Akte gesendete E-Mails liegen hier samt Anhängen, sodass niemand ein Postfach durchsuchen muss.",
     "filers": "Einreicher",

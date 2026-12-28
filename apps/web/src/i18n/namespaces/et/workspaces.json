@@ -50,13 +50,14 @@
       "reasons": {
         "attachmentRejected": "Manus lükati tagasi",
         "authenticationFailed": "Edastuse autentimine ebaõnnestus",
+        "checkUnavailable": "Veel ei õnnestunud kontrollida",
         "malformedMessage": "Sõnumit ei saanud lugeda",
         "messageTooLarge": "Sõnum on liiga suur",
         "revokedAddress": "E-posti aadress tühistatud",
         "unauthorizedSender": "Saatjal puudub luba",
         "unknownRecipient": "Tundmatu saaja"
       },
-      "title": "Tagasi lükatud sõnumid"
+      "title": "Salvestamata e-kirjad"
     },
     "emptyDescription": "Sellesse toimikusse saadetud e-kirjad on siin koos manustega, nii et keegi ei pea postkastist otsima.",
     "filers": "Esitajad",

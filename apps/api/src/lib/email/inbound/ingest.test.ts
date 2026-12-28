@@ -44,11 +44,21 @@ const memoryStore = () => {
       drops.set(`${input.token}:${input.deliveryKey}`, delivery.reason);
       return Result.ok({ status: "dropped" as const, reason: delivery.reason });
     }
+    if (delivery.status === "unverified") {
+      return Result.ok({ status: "kept" as const });
+    }
     if (!members.has(delivery.sender)) {
       return Result.ok({
         status: "dropped" as const,
         reason: "unauthorized_sender" as const,
       });
+    }
+    if (delivery.status === "refused") {
+      drops.set(`${input.token}:${input.deliveryKey}`, delivery.reason);
+      return Result.ok({ status: "dropped" as const, reason: delivery.reason });
+    }
+    if (delivery.status === "unchecked") {
+      return Result.ok({ status: "kept" as const });
     }
     // This fake models identity only; DB tests exercise correspondenceDedupKey.
     const key = JSON.stringify([
@@ -74,6 +84,7 @@ const memoryStore = () => {
 
 const ingest = async (raw: Uint8Array, persist: InboundDeliveryStore) =>
   await ingestInboundMail({
+    attempt: "retryable",
     raw,
     envelope,
     receivedAt,
@@ -164,6 +175,7 @@ describe("raw mail through the inbound filing boundary", () => {
       ].join("\r\n"),
     );
     const result = await ingestInboundMail({
+      attempt: "retryable",
       raw,
       envelope,
       receivedAt,
@@ -222,6 +234,7 @@ describe("raw mail through the inbound filing boundary", () => {
   test("domains without DMARC cannot file and the store sees only a minimal drop", async () => {
     const store = memoryStore();
     const result = await ingestInboundMail({
+      attempt: "retryable",
       raw: await fixture("member-cc.eml"),
       envelope,
       receivedAt,
@@ -259,6 +272,7 @@ describe("raw mail through the inbound filing boundary", () => {
   test("unknown recipient domains cause no parsing, authentication, or persistence", async () => {
     const store = memoryStore();
     const result = await ingestInboundMail({
+      attempt: "retryable",
       raw: new Uint8Array(),
       envelope: { ...envelope, recipients: [`${token}@other.test`] },
       receivedAt,
@@ -274,11 +288,16 @@ describe("raw mail through the inbound filing boundary", () => {
   });
 });
 
-test("unavailable authentication or scanning cannot become a terminal delivery", async () => {
+test("unavailable authentication or scanning reaches the store only on the last attempt, which keeps the email", async () => {
   const raw = await fixture("member-cc.eml");
-  for (const unavailable of ["spf", "dkim", "dmarc", "scan"] as const) {
+  const checks = ["spf", "dkim", "dmarc", "scan"] as const;
+  for (const [unavailable, attempt] of checks.flatMap((check) => [
+    [check, "retryable"] as const,
+    [check, "last"] as const,
+  ])) {
     const store = memoryStore();
     const result = await ingestInboundMail({
+      attempt,
       raw,
       envelope,
       receivedAt,
@@ -312,8 +331,16 @@ test("unavailable authentication or scanning cannot become a terminal delivery",
           )[unavailable],
         }),
     });
-    expect(result.isErr()).toBe(true);
-    expect(store.deliveries).toHaveLength(0);
     expect(store.records.size).toBe(0);
+    if (attempt === "retryable") {
+      expect(result.isErr()).toBe(true);
+      expect(store.deliveries).toHaveLength(0);
+      continue;
+    }
+    expect(result.unwrap()).toEqual([{ status: "kept" }]);
+    // A sender nothing vouched for is never the member: nobody is told.
+    expect(store.deliveries.at(0)?.delivery.status).toBe(
+      unavailable === "scan" ? "unchecked" : "unverified",
+    );
   }
 });

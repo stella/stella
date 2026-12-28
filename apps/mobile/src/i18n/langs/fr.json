@@ -1111,6 +1111,7 @@
       "chatComment": "<bdi>{actorName}</bdi> a commenté dans une conversation",
       "chatShared": "<bdi>{actorName}</bdi> a partagé une conversation avec vous",
       "comment": "<bdi>{actorName}</bdi> a commenté une tâche",
+      "inboundEmailRefused": "Un e-mail de <bdi>{actorName}</bdi> n’a pas été classé",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> vous a transmis un élément",
       "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
       "mention": "<bdi>{actorName}</bdi> vous a mentionné dans un commentaire",
@@ -1152,6 +1153,10 @@
         "comment": {
           "description": "Quand quelqu’un commente votre tâche ou une tâche que vous avez commentée.",
           "title": "Commentaires sur les tâches"
+        },
+        "inboundEmailRefused": {
+          "description": "Quand un e-mail envoyé à un dossier n’a pas été classé.",
+          "title": "E-mails non classés"
         },
         "inboxItemPassedOn": {
           "description": "Quand quelqu’un vous transmet un élément.",

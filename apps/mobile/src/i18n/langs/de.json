@@ -1111,6 +1111,7 @@
       "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
       "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
       "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
+      "inboundEmailRefused": "Eine E-Mail von <bdi>{actorName}</bdi> wurde nicht abgelegt",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> hat Ihnen einen Eintrag weitergegeben",
       "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
       "mention": "<bdi>{actorName}</bdi> hat Sie in einem Kommentar erwähnt",
@@ -1152,6 +1153,10 @@
         "comment": {
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
           "title": "Kommentare zu Aufgaben"
+        },
+        "inboundEmailRefused": {
+          "description": "Wenn eine an eine Akte gesendete E-Mail nicht abgelegt wurde.",
+          "title": "Nicht abgelegte E-Mails"
         },
         "inboxItemPassedOn": {
           "description": "Wenn Ihnen jemand einen Eintrag weitergibt.",

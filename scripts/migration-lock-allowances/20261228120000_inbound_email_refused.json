@@ -1,0 +1,3 @@
+{
+  "add-constraint": "correspondence_drop_logs_reason_check, notifications_kind_check and notifications_entity_type_check are added NOT VALID, so no row is scanned and the statements change only the catalog; online constraint entries validate them after deploy. Each lock is awaited up to 1s and each statement runs up to 5s."
+}

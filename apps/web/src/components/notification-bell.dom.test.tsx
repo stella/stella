@@ -602,6 +602,23 @@ describe("news of an Inbox item", () => {
   );
 });
 
+test("an email that was not filed names its sender and links to a view of its matter", async () => {
+  await showMention({
+    entityId: DOCUMENT_ID,
+    entityType: NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP,
+    item: { status: "available", name: null },
+    kind: NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED,
+    workspaceId: TEST_MATTER_ID,
+  });
+  const link = (await screen.findByText("Radek Hovorka")).closest("a");
+  expect(link?.textContent).toContain(
+    "An email from Radek Hovorka was not filed",
+  );
+  expect(link?.getAttribute("href")).toBe(
+    `/workspaces/${TEST_MATTER_ID}/${TEST_FILES_VIEW_ID}`,
+  );
+});
+
 describe("an item's row", () => {
   const TASK = {
     entityId: DOCUMENT_ID,

@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -69,10 +73,15 @@ import type { Notification } from "@/lib/notifications/notification-queries";
 import { useSetTaskMuteState } from "@/lib/notifications/task-mute";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
+import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useUnreadFaviconDot } from "@/lib/unread-favicon-dot";
+import { useQueryViewError } from "@/lib/use-query-view";
+import { viewsOptions } from "@/lib/workspaces/queries/views";
+import { selectAvailableWorkspaceViews } from "@/lib/workspaces/queries/views.logic";
 import { navigateToWorkspaceReveal } from "@/lib/workspaces/reveal-navigation";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
+import { correspondenceViewId } from "@/lib/workspaces/view-layout";
 
 /**
  * Unread awareness for the signed-in person: mentions, task assignments,
@@ -445,6 +454,10 @@ const NOTIFICATION_MARK = {
   [NOTIFICATION_KIND.CHAT_SHARED]: { icon: UsersIcon, tone: null },
   [NOTIFICATION_KIND.TASK_ASSIGNED]: { icon: SquareCheckIcon, tone: null },
   [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: { icon: InboxIcon, tone: null },
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: {
+    icon: TriangleAlertIcon,
+    tone: "text-destructive",
+  },
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: { icon: CircleCheckIcon, tone: null },
   [NOTIFICATION_KIND.REQUEST_DECLINED]: { icon: CircleOffIcon, tone: null },
   [NOTIFICATION_KIND.REQUEST_REOPENED]: { icon: RotateCcwIcon, tone: null },
@@ -574,6 +587,62 @@ type NotificationLinkProps = {
   commentId: string | null;
   onRead: () => void;
   target: NotificationTarget;
+};
+
+/**
+ * An email that was not filed: the matter's correspondence lists it. Until the
+ * matter's views are read, or where they cannot be, the matter itself opens.
+ */
+const UnfiledEmailLink = ({
+  children,
+  className,
+  onRead,
+  workspaceId,
+}: Pick<NotificationLinkProps, "children" | "className" | "onRead"> & {
+  workspaceId: string;
+}) => {
+  const navigate = useNavigate();
+  const viewIdQuery = useQuery({
+    ...viewsOptions(workspaceId),
+    select: (views) =>
+      correspondenceViewId(selectAvailableWorkspaceViews(views)),
+  });
+  const view = queryView(viewIdQuery);
+  useQueryViewError(view, "UnfiledEmailLink:query");
+  const viewId = view.type === "items" ? view.items : null;
+  if (viewId === null) {
+    return (
+      <PopoverClose
+        className="block w-full"
+        onClick={() => {
+          onRead();
+          detached(
+            navigate({
+              to: "/workspaces/$workspaceId",
+              params: { workspaceId },
+            }),
+            "notifications.open-unfiled-email",
+          );
+        }}
+      >
+        <span className={className}>{children}</span>
+      </PopoverClose>
+    );
+  }
+  return (
+    <PopoverClose
+      render={
+        <Link
+          className={className}
+          onClick={onRead}
+          params={{ viewId, workspaceId }}
+          to="/workspaces/$workspaceId/$viewId"
+        />
+      }
+    >
+      {children}
+    </PopoverClose>
+  );
 };
 
 /** A notification without an available destination can still be marked read. */
@@ -706,6 +775,16 @@ const NotificationLink = ({
           {children}
         </PopoverClose>
       );
+    case NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP:
+      return (
+        <UnfiledEmailLink
+          className={className}
+          onRead={onRead}
+          workspaceId={workspaceId}
+        >
+          {children}
+        </UnfiledEmailLink>
+      );
     case NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT:
       return (
         <PopoverClose
@@ -767,6 +846,8 @@ const NOTIFICATION_MESSAGE_KEY = {
   [NOTIFICATION_KIND.TASK_ASSIGNED]: "notifications.kind.taskAssigned",
   [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]:
     "notifications.kind.inboxItemPassedOn",
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]:
+    "notifications.kind.inboundEmailRefused",
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: "notifications.kind.requestAccepted",
   [NOTIFICATION_KIND.REQUEST_DECLINED]: "notifications.kind.requestDeclined",
   [NOTIFICATION_KIND.REQUEST_REOPENED]: "notifications.kind.requestReopened",
@@ -851,6 +932,11 @@ const NotificationMessage = ({
       });
     case NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON:
       return t.rich("notifications.kind.inboxItemPassedOn", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED:
+      return t.rich("notifications.kind.inboundEmailRefused", {
         actorName: parameter(metadata, "actorName"),
         bdi,
       });

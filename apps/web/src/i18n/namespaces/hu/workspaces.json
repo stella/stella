@@ -50,13 +50,14 @@
       "reasons": {
         "attachmentRejected": "Elutasított melléklet",
         "authenticationFailed": "A kézbesítés hitelesítése sikertelen",
+        "checkUnavailable": "Még nem sikerült ellenőrizni",
         "malformedMessage": "Az üzenet nem olvasható",
         "messageTooLarge": "Az üzenet túl nagy",
         "revokedAddress": "Visszavont e-mail-cím",
         "unauthorizedSender": "Nem jogosult feladó",
         "unknownRecipient": "Ismeretlen címzett"
       },
-      "title": "Elutasított kézbesítések"
+      "title": "Nem iktatott e-mailek"
     },
     "emptyDescription": "Az ügynek küldött e-mailek a mellékletekkel együtt itt maradnak, így senkinek sem kell a postafiókban keresnie.",
     "filers": "Benyújtók",

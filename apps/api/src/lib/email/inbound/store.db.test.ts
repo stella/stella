@@ -8,6 +8,7 @@ import {
   correspondenceAllowedSenders,
   correspondenceDropLogs,
   matterInboundAddresses,
+  notifications,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
@@ -20,7 +21,9 @@ import type {
   PersistInboundDeliveryOptions,
 } from "@/api/lib/email/inbound/ingest";
 import { InboundPersistenceError } from "@/api/lib/email/inbound/ingest";
+import { inboundRefusalNotices } from "@/api/lib/email/inbound/refusal-notice";
 import { createInboundMailStore } from "@/api/lib/email/inbound/store";
+import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import {
   type GatedTestDb,
@@ -131,12 +134,52 @@ const deliver = async ({
 }) =>
   (
     await persist({
+      attempt: "retryable",
       token,
       deliveryKey,
       receivedAt,
       delivery: candidate(sender),
     })
   ).unwrap();
+
+/** Refuses an email of `sender` for its attachment. */
+const refuse = async ({
+  sender,
+  token = tokenA1,
+  deliveryKey = Bun.randomUUIDv7(),
+  at = receivedAt,
+}: {
+  sender: string;
+  token?: string;
+  deliveryKey?: string;
+  at?: string;
+}) =>
+  (
+    await persist({
+      attempt: "retryable",
+      token,
+      deliveryKey,
+      receivedAt: at,
+      delivery: {
+        status: "refused",
+        sender,
+        reason: "attachment_rejected",
+        attachmentName: sanitizeFilename("setup.exe"),
+        authentication: candidate(sender).authentication,
+        recordKey: null,
+      },
+    })
+  ).unwrap();
+
+const notices = async () =>
+  await db
+    .select({
+      userId: notifications.userId,
+      workspaceId: notifications.workspaceId,
+      metadata: notifications.metadata,
+    })
+    .from(notifications)
+    .where(inArray(notifications.organizationId, [orgA, orgB]));
 
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("inbound delivery store", () => {
@@ -407,6 +450,7 @@ if (!databaseUrl || !runPostgresTests) {
       filings = [];
       persist = createInboundMailStore({
         database: db,
+        notices: inboundRefusalNotices,
         fileCandidate: async ({ workspaceId, organizationId, filer }) => {
           filings.push({ workspaceId, organizationId, filer });
           return Result.ok({ status: "filed" as const, correspondenceId });
@@ -416,6 +460,15 @@ if (!databaseUrl || !runPostgresTests) {
 
     beforeEach(async () => {
       filings = [];
+      await db
+        .delete(notifications)
+        .where(inArray(notifications.organizationId, [orgA, orgB]));
+      await fixtureScoped()(
+        async (tx) =>
+          await tx
+            .delete(correspondenceDropLogs)
+            .where(eq(correspondenceDropLogs.organizationId, orgA)),
+      );
       await db
         .update(user)
         .set({ emailVerified: true })
@@ -455,6 +508,7 @@ if (!databaseUrl || !runPostgresTests) {
       const insertedId = createSafeId<"correspondenceDropLog">();
       const failingStore = createInboundMailStore({
         database: db,
+        notices: inboundRefusalNotices,
         fileCandidate: async ({ tx, workspaceId, organizationId }) => {
           await createScopedDb(
             markRlsDatabase(tx),
@@ -478,6 +532,7 @@ if (!databaseUrl || !runPostgresTests) {
         },
       });
       const result = await failingStore({
+        attempt: "retryable",
         token: tokenA1,
         deliveryKey: Bun.randomUUIDv7(),
         receivedAt,
@@ -597,6 +652,21 @@ if (!databaseUrl || !runPostgresTests) {
         reason: "unauthorized_sender",
       });
       expect(filings).toHaveLength(1);
+      await db.insert(member).values({
+        id: aliasOwnerOrganizationMemberId,
+        organizationId: orgA,
+        userId: aliasOwner,
+        role: "member",
+        createdAt: new Date("2026-09-26T12:00:00.000Z"),
+      });
+      await db
+        .insert(workspaceMembers)
+        .values({
+          id: aliasOwnerWorkspaceId,
+          workspaceId: wsA1,
+          userId: aliasOwner,
+        })
+        .onConflictDoNothing();
     });
 
     test("an active shared-mailbox approval retains mailbox provenance over a matching primary user", async () => {
@@ -694,6 +764,134 @@ if (!databaseUrl || !runPostgresTests) {
       expect(rows).toHaveLength(1);
       expect(rows.at(0)?.reason).toBe("unauthorized_sender");
       expect(filings).toHaveLength(0);
+    });
+
+    test("a refused member is told once per matter and hour, under their own name", async () => {
+      const deliveryKey = Bun.randomUUIDv7();
+      const told = {
+        userId: memberA,
+        workspaceId: wsA1,
+        metadata: { actorName: "Member A" },
+      };
+      expect(
+        await refuse({ sender: "member@example.test", deliveryKey }),
+      ).toEqual({ status: "dropped", reason: "attachment_rejected" });
+      await refuse({ sender: "member@example.test", deliveryKey });
+      await refuse({ sender: "member@example.test" });
+      expect(await notices()).toEqual([told]);
+      await refuse({
+        sender: "member@example.test",
+        at: "2026-09-26T13:00:00.000Z",
+      });
+      expect(await notices()).toEqual([told, told]);
+      expect(filings).toHaveLength(0);
+    });
+
+    test("a refused alias tells its owner", async () => {
+      await refuse({ sender: "verified-alias@example.test" });
+      expect(await notices()).toEqual([
+        {
+          userId: aliasOwner,
+          workspaceId: wsA1,
+          metadata: { actorName: "Alias owner" },
+        },
+      ]);
+    });
+
+    test("nobody is told of an email whose sender may not file, and its attachment stays unnamed", async () => {
+      for (const sender of [
+        "outsider@outside.test",
+        "unverified@example.test",
+        "member@foreign.test",
+      ]) {
+        expect(await refuse({ sender })).toEqual({
+          status: "dropped",
+          reason: "unauthorized_sender",
+        });
+      }
+      expect(await notices()).toEqual([]);
+      const listed = await fixtureScoped()(
+        async (tx) =>
+          await tx
+            .select({ attachmentName: correspondenceDropLogs.attachmentName })
+            .from(correspondenceDropLogs)
+            .where(eq(correspondenceDropLogs.workspaceId, wsA1)),
+      );
+      expect(listed).toEqual([
+        { attachmentName: null },
+        { attachmentName: null },
+        { attachmentName: null },
+      ]);
+    });
+
+    test("a refused shared mailbox tells one person who can open the matter, and names the mailbox", async () => {
+      const sender = "shared-matter@example.test";
+      const deliveryKey = Bun.randomUUIDv7();
+      const told = async (work: () => Promise<unknown>) => {
+        await db
+          .delete(notifications)
+          .where(eq(notifications.organizationId, orgA));
+        await work();
+        return (await notices()).map(({ userId, metadata }) => [
+          userId,
+          metadata,
+        ]);
+      };
+      const metadata = { actorName: sender };
+      const setAddressCreator = async (createdBy: string | null) =>
+        await fixtureScoped()(
+          async (tx) =>
+            await tx
+              .update(matterInboundAddresses)
+              .set({ createdBy })
+              .where(eq(matterInboundAddresses.token, tokenA1)),
+        );
+      const setLead = async (leadUserId: string | null) =>
+        await db
+          .update(workspaces)
+          .set({ leadUserId })
+          .where(eq(workspaces.id, wsA1));
+      await setAddressCreator(memberA);
+      await setLead(aliasOwner);
+      await db.insert(workspaceMembers).values({
+        id: createSafeId<"workspaceMember">(),
+        workspaceId: wsA1,
+        userId: adminA,
+      });
+      expect(
+        await told(async () => await refuse({ sender, deliveryKey })),
+      ).toEqual([[adminA, metadata]]);
+
+      // The approver can no longer open the matter: whoever set up the address
+      // comes next.
+      await db
+        .delete(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.userId, adminA),
+            eq(workspaceMembers.workspaceId, wsA1),
+          ),
+        );
+      expect(await told(async () => await refuse({ sender }))).toEqual([
+        [memberA, metadata],
+      ]);
+      // The email already told of is not told again to somebody else.
+      expect(
+        await told(async () => await refuse({ sender, deliveryKey })),
+      ).toEqual([]);
+
+      await db
+        .delete(workspaceMembers)
+        .where(eq(workspaceMembers.id, memberAWorkspaceId));
+      expect(await told(async () => await refuse({ sender }))).toEqual([
+        [aliasOwner, metadata],
+      ]);
+
+      await setLead(memberA);
+      expect(await told(async () => await refuse({ sender }))).toEqual([]);
+
+      await setAddressCreator(null);
+      await setLead(null);
     });
 
     test("drop logs are isolated by matter and organization under RLS", async () => {

@@ -11,6 +11,7 @@ import {
 import { useTranslations } from "use-intl";
 
 import type { CorrespondenceDrop } from "@stll/api-contract/correspondence";
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   Collapsible,
@@ -31,7 +32,9 @@ import { TableSkeletonRows } from "@stll/workspace-ui/table-skeleton-rows";
 import { ContactReadError } from "@/components/contact-read-error";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
+import { useQueryViewError } from "@/lib/use-query-view";
 import {
   CORRESPONDENCE_DROP_HINT_LABELS,
   CORRESPONDENCE_DROP_REASON_LABELS,
@@ -50,16 +53,35 @@ export const CorrespondenceDrops = ({
   workspaceId: string;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
   const [expanded, setExpanded] = useState(false);
+  // Read while closed too: its count is what says that something waits here.
+  // A failed read shows no count; the opened table says that it failed.
+  const drops = useInfiniteQuery(correspondenceDropsOptions(workspaceId));
+  const view = queryView(drops);
+  useQueryViewError(view, "CorrespondenceDrops:query");
+  const count =
+    view.type === "items"
+      ? view.items.pages.flatMap((page) => page.items).length
+      : 0;
   return (
-    // One disclosure, so a Collapsible. The table mounts only once opened:
-    // it pages its own query, which a closed panel must not start.
     <Collapsible onOpenChange={setExpanded} open={expanded}>
       <CollapsibleTrigger
         render={<Button className="w-full" variant="plain" />}
       >
         <span className="flex min-h-11 w-full items-center justify-between gap-4 py-4 text-sm font-medium">
-          {t("correspondence.drops.title")}
+          <span>
+            {t("correspondence.drops.title")}
+            {count > 0 && (
+              <>
+                {" "}
+                <span className="text-muted-foreground tabular-nums">
+                  {/* Pages not read yet may hold more. */}
+                  {`${format.number(count)}${drops.hasNextPage ? "+" : ""}`}
+                </span>
+              </>
+            )}
+          </span>
           <ChevronDownIcon
             aria-hidden
             className="size-4 shrink-0 opacity-80 transition-transform duration-200 ease-in-out in-data-panel-open:rotate-180"
@@ -107,6 +129,11 @@ const CorrespondenceDropsTable = ({ workspaceId }: { workspaceId: string }) => {
       cell: ({ getValue, row }) => (
         <div className="space-y-1 whitespace-normal">
           <p>{t(CORRESPONDENCE_DROP_REASON_LABELS[getValue()])}</p>
+          {row.original.attachmentName !== null && (
+            <p className="text-muted-foreground text-xs wrap-break-word">
+              <BidiText>{row.original.attachmentName}</BidiText>
+            </p>
+          )}
           {row.original.setupHint !== null && (
             <p className="text-muted-foreground text-xs">
               {t.rich(CORRESPONDENCE_DROP_HINT_LABELS[row.original.setupHint], {

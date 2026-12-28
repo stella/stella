@@ -412,6 +412,7 @@ type PendingTextMessageKey =
   | "notifications.preferences.kinds.chatComment.title"
   | "notifications.preferences.kinds.chatShared.title"
   | "notifications.preferences.kinds.comment.title"
+  | "notifications.preferences.kinds.inboundEmailRefused.title"
   | "notifications.preferences.kinds.inboxItemPassedOn.title"
   | "notifications.preferences.kinds.localRunLimitReset.title"
   | "notifications.preferences.kinds.mention.title"

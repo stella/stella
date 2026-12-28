@@ -90,6 +90,7 @@
       "chatComment": "<bdi>{actorName}</bdi> megjegyzést írt egy csevegésben",
       "chatShared": "<bdi>{actorName}</bdi> megosztott Önnel egy csevegést",
       "comment": "<bdi>{actorName}</bdi> megjegyzést fűzött egy feladathoz",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: egy e-mail nem került iktatásra",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> továbbadott Önnek egy elemet",
       "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
       "mention": "<bdi>{actorName}</bdi> megemlítette Önt egy hozzászólásban",
@@ -129,6 +130,10 @@
         "comment": {
           "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",
           "title": "Megjegyzések feladatokhoz"
+        },
+        "inboundEmailRefused": {
+          "description": "Amikor egy ügynek küldött e-mail nem kerül iktatásra.",
+          "title": "Nem iktatott e-mailek"
         },
         "inboxItemPassedOn": {
           "description": "Amikor valaki továbbad Önnek egy elemet.",

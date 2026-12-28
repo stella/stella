@@ -50,13 +50,14 @@
       "reasons": {
         "attachmentRejected": "Archivo adjunto rechazado",
         "authenticationFailed": "Error de autenticación de la entrega",
+        "checkUnavailable": "Aún no se ha podido comprobar",
         "malformedMessage": "No se pudo leer el mensaje",
         "messageTooLarge": "Mensaje demasiado grande",
         "revokedAddress": "Dirección de correo revocada",
         "unauthorizedSender": "Remitente no autorizado",
         "unknownRecipient": "Destinatario desconocido"
       },
-      "title": "Entregas rechazadas"
+      "title": "Correos no archivados"
     },
     "emptyDescription": "Los correos enviados a este asunto se guardan aquí con sus adjuntos, para que nadie tenga que buscar en un buzón.",
     "filers": "Remitentes",

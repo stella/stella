@@ -1,0 +1,20 @@
+[
+  {
+    "file": "apps/api/src/lib/email/inbound/store.ts",
+    "from": "178d5d64bbc0c149bc7da1511aa96e59e470698993a8a4b3a5a96a6ded57aa3f",
+    "to": "51e6bc10398fb3d6888aeae9d37cacc10e16a29c6c823a85d32742607852f52d",
+    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: the transaction also settles the matter's list of unfiled emails and its one notification; the matter and address rows are locked first, in the same order as before."
+  },
+  {
+    "file": "apps/api/src/lib/email/inbound/store.ts",
+    "from": "8dcb7e1a2c760a5525a6e459121f902c37108e9c67ea63199b817b0ade516dee",
+    "to": "4e101f78b7baaae59556904ee215708bd798ad606e654ef7c8e1f025523eae13",
+    "reason": "builder-for in apps/api/src/lib/email/inbound/store.ts: the matter row's lock also reads its lead; same row, lock and order."
+  },
+  {
+    "file": "apps/api/src/lib/email/inbound/store.ts",
+    "from": "e7cb851cdfb7059390829b020c170026f7bf0f0cef778a6cd1efba1e8888eba8",
+    "to": "8fc95bf8bc594a4d43ab9055e6056d838495754d404712ecab54d8d8cdbf20a9",
+    "reason": "builder-for in apps/api/src/lib/email/inbound/store.ts: the address row's lock also reads who created it; same row, lock and order."
+  }
+]

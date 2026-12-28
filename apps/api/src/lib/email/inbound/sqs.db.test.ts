@@ -1,5 +1,5 @@
 import { S3Client } from "@aws-sdk/client-s3";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -10,14 +10,23 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
+import {
+  API_FILE_SECURITY_REJECTED_ERROR_CODE,
+  RESOURCE_TYPE,
+} from "@stll/api-contract";
 import { CORRESPONDENCE_DROP_REASONS } from "@stll/api-contract/correspondence";
+import {
+  NOTIFICATION_ENTITY_TYPE,
+  NOTIFICATION_KIND,
+} from "@stll/api-contract/notifications";
+import { compareCodeUnit } from "@stll/collation";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
   correspondence,
   correspondenceDropLogs,
   matterInboundAddresses,
+  notifications,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
@@ -31,7 +40,16 @@ import {
   receiveAndDeleteSesInboundMail,
   SesInboundError,
 } from "@/api/lib/email/inbound/ses";
-import { drainInboundMailQueue } from "@/api/lib/email/inbound/sqs";
+import {
+  drainInboundMailQueue,
+  INBOUND_MAIL_RECEIVES,
+} from "@/api/lib/email/inbound/sqs";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  FileScanFailedError,
+  FileScanRejectedError,
+  scanUpload,
+} from "@/api/lib/file-scan/scan-upload";
 import { logger } from "@/api/lib/observability/logger";
 import {
   type GatedTestDb,
@@ -62,6 +80,31 @@ const token = generateInboundAddressToken({ userId: null });
 const message = (from: string, messageId: string) =>
   new TextEncoder().encode(
     `From: ${from}\r\nTo: Counsel <counsel@outside.test>\r\nSubject: Status update\r\nDate: Sat, 26 Sep 2026 12:00:00 +0000\r\nMessage-ID: <${messageId}@example.test>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nThe signed document is ready.\r\n`,
+  );
+
+const messageWithAttachment = (from: string, messageId: string, name: string) =>
+  new TextEncoder().encode(
+    [
+      `From: ${from}`,
+      "To: Counsel <counsel@outside.test>",
+      "Subject: Status update",
+      "Date: Sat, 26 Sep 2026 12:00:00 +0000",
+      `Message-ID: <${messageId}@example.test>`,
+      "MIME-Version: 1.0",
+      "Content-Type: multipart/mixed; boundary=parts",
+      "",
+      "--parts",
+      "Content-Type: text/plain; charset=UTF-8",
+      "",
+      "The document is attached.",
+      "--parts",
+      `Content-Type: text/plain; name=${name}`,
+      `Content-Disposition: attachment; filename="${name}"`,
+      "",
+      "One",
+      "--parts--",
+      "",
+    ].join("\r\n"),
   );
 
 type SesStatus = "PASS" | "FAIL" | "GRAY" | "PROCESSING_FAILED";
@@ -127,16 +170,26 @@ const drops = async () =>
         .where(eq(correspondenceDropLogs.organizationId, organizationId)),
   );
 
+const notices = async () =>
+  await db
+    .select()
+    .from(notifications)
+    .where(eq(notifications.organizationId, organizationId));
+
 let announcements: ReturnType<typeof recordMatterAnnouncements>;
 
 type DrainHarnessOptions = {
   beforeDelete?: () => Promise<void>;
   abortCommit?: () => boolean;
-};
+} & Pick<
+  Parameters<typeof createInboundMailPersistence>[0],
+  "createDocument" | "scanAttachment"
+>;
 
 const drainHarness = ({
   beforeDelete,
   abortCommit,
+  ...attachmentPorts
 }: DrainHarnessOptions = {}) => {
   const queue = createFakeSqsQueue();
   const objectClient = new S3Client({
@@ -169,6 +222,7 @@ const drainHarness = ({
         scope.organizationId,
         scope.userId,
       ),
+    ...attachmentPorts,
   });
   const drain = async () =>
     await drainInboundMailQueue({
@@ -177,8 +231,9 @@ const drainHarness = ({
       topicArn,
       signal: new AbortController().signal,
       logger,
-      receive: async (event) =>
+      receive: async (event, attempt) =>
         await receiveAndDeleteSesInboundMail({
+          attempt,
           event,
           bucket,
           keyPrefix,
@@ -270,6 +325,9 @@ if (!databaseUrl || !runPostgresTests) {
 
     beforeEach(async () => {
       await announcements.take();
+      await db
+        .delete(notifications)
+        .where(eq(notifications.organizationId, organizationId));
       await fixtureScoped()(
         async (tx) =>
           await tx
@@ -395,6 +453,318 @@ if (!databaseUrl || !runPostgresTests) {
       );
       expect(await records()).toHaveLength(outcome === "filed" ? 1 : 0);
       expect(await drops()).toHaveLength(outcome === "dropped" ? 1 : 0);
+    });
+
+    test("a member is told once an hour that their emails were refused, an outsider never", async () => {
+      const { queue, drain } = drainHarness();
+      for (const [deliveryId, from] of [
+        ["blocked", "member@example.test"],
+        ["blocked-again", "member@example.test"],
+        ["blocked-outsider", "outsider@outside.test"],
+      ] as const) {
+        s3.put(
+          bucket,
+          `${keyPrefix}${deliveryId}`,
+          messageWithAttachment(from, deliveryId, "setup.exe"),
+        );
+        // SNS delivers at least once: the same notification can arrive twice.
+        queue.enqueue(notification({ deliveryId, from }));
+        queue.enqueue(notification({ deliveryId, from }));
+      }
+      expect((await drain()).unwrap()).toMatchObject({ dropped: 3, retry: 0 });
+      const listed = await drops();
+      expect(
+        listed
+          .map(({ senderAddress, reason, attachmentName }) => [
+            senderAddress,
+            reason,
+            attachmentName,
+          ])
+          .toSorted((left, right) =>
+            compareCodeUnit(left.join(" "), right.join(" ")),
+          ),
+      ).toEqual([
+        ["member@example.test", "attachment_rejected", "setup.exe"],
+        ["member@example.test", "attachment_rejected", "setup.exe"],
+        ["outsider@outside.test", "unauthorized_sender", null],
+      ]);
+      const told = await notices();
+      expect(told).toMatchObject([
+        {
+          userId: memberId,
+          kind: NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED,
+          metadata: { actorName: "Member" },
+          workspaceId,
+          entityType: NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP,
+        },
+      ]);
+      expect(
+        listed.find(({ id }) => id === told.at(0)?.entityId)?.senderAddress,
+      ).toBe("member@example.test");
+    });
+
+    type ScannerState = "down" | "rejecting" | "up";
+
+    /** Attachment ports whose state a test sets, and the documents stored. */
+    const attachmentPorts = (initial: {
+      scanner: ScannerState;
+      storage: "down" | "up";
+    }) => {
+      const state = { ...initial };
+      const stored: string[] = [];
+      const ports = {
+        scanAttachment: async (file) => {
+          switch (state.scanner) {
+            case "down":
+              return Result.err(
+                new FileScanFailedError({ message: "Scanner unavailable" }),
+              );
+            case "rejecting":
+              return Result.err(
+                new FileScanRejectedError({
+                  message: "File rejected",
+                  rejection: {
+                    code: API_FILE_SECURITY_REJECTED_ERROR_CODE,
+                    message: "File rejected",
+                    hint: "Send another file",
+                    issues: [],
+                  },
+                  inspectionFailures: [],
+                }),
+              );
+            case "up":
+              return await scanUpload(file);
+            default:
+              state.scanner satisfies never;
+              return panic("Unhandled scanner state");
+          }
+        },
+        createDocument: async ({ fileName }) => {
+          if (state.storage === "down") {
+            return await Promise.reject(
+              new HandlerError({ status: 500, message: "Storage unavailable" }),
+            );
+          }
+          stored.push(fileName);
+          return await Promise.resolve(
+            Result.ok({
+              entityId: createSafeId<"entity">(),
+              entityVersionId: createSafeId<"entityVersion">(),
+              fieldId: createSafeId<"field">(),
+              fileName,
+              renamed: false,
+            }),
+          );
+        },
+      } satisfies DrainHarnessOptions;
+      return { state, stored, ports };
+    };
+
+    const putMail = (deliveryId: string, from = "member@example.test") =>
+      s3.put(
+        bucket,
+        `${keyPrefix}${deliveryId}`,
+        messageWithAttachment(from, deliveryId, `${deliveryId}.txt`),
+      );
+    const isRawKept = (deliveryId: string) =>
+      s3.objects.has(`${bucket}/${keyPrefix}${deliveryId}`);
+
+    /**
+     * Offers each message until its last receive, after which the redrive
+     * moves it to the holding queue: a new harness and its fresh queue stand
+     * for sending it back from there.
+     */
+    const exhaust = async ({
+      deliveryIds,
+      ports,
+    }: {
+      deliveryIds: readonly string[];
+      ports: DrainHarnessOptions;
+    }) => {
+      const { queue, drain } = drainHarness(ports);
+      for (const deliveryId of deliveryIds) {
+        putMail(deliveryId);
+        queue.enqueue(notification({ deliveryId }));
+      }
+      for (let receive = 1; receive < INBOUND_MAIL_RECEIVES; receive += 1) {
+        // db-await-in-loop: each redelivery follows the one before
+        expect((await drain()).unwrap()).toMatchObject({
+          retry: deliveryIds.length,
+        });
+        // db-await-in-loop: nothing may be listed between two deliveries
+        expect([await drops(), await notices()]).toEqual([[], []]);
+        queue.expireLeases();
+      }
+      expect((await drain()).unwrap()).toMatchObject({
+        kept: deliveryIds.length,
+        retry: 0,
+        dropped: 0,
+      });
+      expect(queue.remaining()).toHaveLength(deliveryIds.length);
+      expect(deliveryIds.every(isRawKept)).toBe(true);
+    };
+    const repair = async (deliveryId: string, ports: DrainHarnessOptions) => {
+      const { queue, drain } = drainHarness(ports);
+      queue.enqueue(notification({ deliveryId }));
+      const drained = (await drain()).unwrap();
+      return { drained, isAcknowledged: queue.remaining().length === 0 };
+    };
+
+    test("an email nobody could check is kept and listed, and its repair files it and takes the notice back", async () => {
+      const { state, stored, ports } = attachmentPorts({
+        scanner: "down",
+        storage: "up",
+      });
+      await exhaust({ deliveryIds: ["unscanned"], ports });
+      expect(await records()).toEqual([]);
+      expect(await drops()).toMatchObject([
+        {
+          senderAddress: "member@example.test",
+          reason: "check_unavailable",
+          attachmentName: "unscanned.txt",
+        },
+      ]);
+      expect(await notices()).toMatchObject([{ userId: memberId }]);
+
+      state.scanner = "up";
+      expect(await repair("unscanned", ports)).toMatchObject({
+        drained: { filed: 1, kept: 0 },
+        isAcknowledged: true,
+      });
+      expect(await records()).toHaveLength(1);
+      expect(stored).toEqual(["unscanned.txt"]);
+      expect([await drops(), await notices()]).toEqual([[], []]);
+      expect(isRawKept("unscanned")).toBe(false);
+    });
+
+    test("a repair that finds the email itself refused settles its entry without telling again", async () => {
+      const { state, ports } = attachmentPorts({
+        scanner: "down",
+        storage: "up",
+      });
+      await exhaust({ deliveryIds: ["infected"], ports });
+      const told = await notices();
+      expect(told).toHaveLength(1);
+      state.scanner = "rejecting";
+      expect(await repair("infected", ports)).toMatchObject({
+        drained: { dropped: 1, kept: 0 },
+        isAcknowledged: true,
+      });
+      expect(await records()).toEqual([]);
+      expect(await drops()).toMatchObject([{ reason: "attachment_rejected" }]);
+      expect(await notices()).toEqual(told);
+      expect(isRawKept("infected")).toBe(false);
+    });
+
+    test("a notice outlives the first of two repaired emails and goes with the last", async () => {
+      const { state, ports } = attachmentPorts({
+        scanner: "down",
+        storage: "up",
+      });
+      await exhaust({ deliveryIds: ["first", "second"], ports });
+      state.scanner = "up";
+      for (const [deliveryId, left] of [
+        ["first", ["second.txt"]],
+        ["second", []],
+      ] as const) {
+        // db-await-in-loop: the two repairs follow each other
+        await repair(deliveryId, ports);
+        // db-await-in-loop: read after each repair
+        const listed = await drops();
+        expect(listed.map(({ attachmentName }) => attachmentName)).toEqual([
+          ...left,
+        ]);
+        // db-await-in-loop: read after each repair
+        expect((await notices()).map(({ entityId }) => entityId)).toEqual(
+          listed.map(({ id }) => id),
+        );
+      }
+      expect(await records()).toHaveLength(2);
+    });
+
+    test.each(["down", "rejecting"] as const)(
+      "a filed email that waits for its attachments is never listed as refused (scanner %s)",
+      async (scanner) => {
+        const { state, stored, ports } = attachmentPorts({
+          scanner: "up",
+          storage: "down",
+        });
+        const { queue, drain } = drainHarness(ports);
+        putMail("incomplete");
+        queue.enqueue(notification({ deliveryId: "incomplete" }));
+        expect((await drain()).unwrap()).toMatchObject({ retry: 1 });
+        expect(await records()).toHaveLength(1);
+        state.scanner = scanner;
+        for (let receive = 2; receive <= INBOUND_MAIL_RECEIVES; receive += 1) {
+          queue.expireLeases();
+          // db-await-in-loop: each redelivery follows the one before
+          expect((await drain()).unwrap()).toMatchObject({ dropped: 0 });
+        }
+        expect(queue.remaining()).toHaveLength(1);
+        expect(isRawKept("incomplete")).toBe(true);
+        expect([await drops(), await notices()]).toEqual([[], []]);
+
+        state.scanner = "up";
+        state.storage = "up";
+        expect(await repair("incomplete", ports)).toMatchObject({
+          drained: { duplicate: 1, kept: 0 },
+          isAcknowledged: true,
+        });
+        expect(await records()).toHaveLength(1);
+        expect(stored).toEqual(["incomplete.txt"]);
+        expect(isRawKept("incomplete")).toBe(false);
+      },
+    );
+
+    test("an email of a sender who may not file is never kept", async () => {
+      const { state, stored, ports } = attachmentPorts({
+        scanner: "up",
+        storage: "up",
+      });
+      const { queue, drain } = drainHarness(ports);
+      putMail("known");
+      queue.enqueue(notification({ deliveryId: "known" }));
+      expect((await drain()).unwrap()).toMatchObject({ filed: 1 });
+      expect(stored).toHaveLength(1);
+
+      state.scanner = "down";
+      const from = "outsider@outside.test";
+      putMail("stranger", from);
+      queue.enqueue(notification({ deliveryId: "stranger", from }));
+      for (let receive = 1; receive < INBOUND_MAIL_RECEIVES; receive += 1) {
+        // db-await-in-loop: each redelivery follows the one before
+        expect((await drain()).unwrap()).toMatchObject({ retry: 1 });
+        queue.expireLeases();
+      }
+      expect((await drain()).unwrap()).toMatchObject({ dropped: 1, kept: 0 });
+      expect(queue.remaining()).toEqual([]);
+      expect(isRawKept("stranger")).toBe(false);
+      expect(await drops()).toMatchObject([
+        { reason: "unauthorized_sender", attachmentName: null },
+      ]);
+      expect(await notices()).toEqual([]);
+    });
+
+    test("a check that answers on a later delivery files the email and tells nobody", async () => {
+      const { state, stored, ports } = attachmentPorts({
+        scanner: "down",
+        storage: "up",
+      });
+      const { queue, drain } = drainHarness(ports);
+      putMail("scanned-late");
+      queue.enqueue(notification({ deliveryId: "scanned-late" }));
+      expect((await drain()).unwrap()).toMatchObject({ retry: 1, filed: 0 });
+      state.scanner = "up";
+      queue.expireLeases();
+      // The answer to the delete is lost, so the filed email comes once more.
+      queue.failDeletes(1);
+      expect((await drain()).unwrap()).toMatchObject({ retry: 0, filed: 1 });
+      queue.expireLeases();
+      expect((await drain()).unwrap()).toMatchObject({ alreadyCompleted: 1 });
+      expect(queue.remaining()).toEqual([]);
+      expect(await records()).toHaveLength(1);
+      expect(stored).toHaveLength(1);
+      expect([await drops(), await notices()]).toEqual([[], []]);
     });
 
     test("an inconclusive scan retries until its drop transaction commits", async () => {
