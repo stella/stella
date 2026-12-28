@@ -5,9 +5,10 @@ import {
   describe,
   expect,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { AUDIT_PERFORMER_FILTER } from "@stll/api-contract/audit-log";
 
@@ -22,6 +23,7 @@ import {
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { logger } from "@/api/lib/observability/logger";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -153,28 +155,43 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-const readPage = async (query: ReadAuditLogsQuery, reader = safeDb) => {
-  const result = await Result.gen(() =>
+const queryPage = async (
+  query: ReadAuditLogsQuery,
+  { reader = safeDb, recordAuditEvent = noopAuditRecorder } = {},
+) =>
+  await Result.gen(() =>
     queryAuditLogPage({
       safeDb: reader,
       organizationId: ids.orgA,
       userId: ids.userA1,
       featureAccessSnapshot: undefined,
-      recordAuditEvent: noopAuditRecorder,
+      recordAuditEvent,
       query: { limit: 50, ...query },
     }),
   );
+
+const readPage = async (query: ReadAuditLogsQuery, reader = safeDb) => {
+  const result = await queryPage(query, { reader });
   if (Result.isError(result)) {
     throw result.error;
   }
   return result.value;
 };
 
-/** Only the entries this suite seeded; the fixture database is shared. */
-const seededIdsOf = (items: readonly { id: SafeId<"auditLog"> }[]) =>
-  items
-    .map((item) => item.id)
-    .filter((id) => seededAuditLogIds.some((seeded) => seeded === id));
+/**
+ * Only the entries every test starts from: the fixture database is shared,
+ * and other tests here leave entries of their own.
+ */
+const seededIdsOf = (items: readonly { id: SafeId<"auditLog"> }[]) => {
+  const seeded = new Set([
+    rowInWorkspaceA1,
+    rowInWorkspaceA2,
+    rowOrganizationLevel,
+    rowInOrganizationB,
+    rowWithForeignActor,
+  ]);
+  return items.map((item) => item.id).filter((id) => seeded.has(id));
+};
 
 describe("audit log compliance filter", () => {
   test("pages respect the reader's matter scope", async () => {
@@ -204,12 +221,13 @@ describe("audit log compliance filter", () => {
       status: "active",
     });
     seededWorkspaceIds.push(personalMatterId);
-    await seedAuditEntry({
+    const closedEntryId = await seedAuditEntry({
       organizationId: ids.orgA,
       workspaceId: personalMatterId,
       userId: ids.userA1,
     });
     const page = await readPage({}, reader);
+    expect(page.items.map(({ id }) => id)).not.toContain(closedEntryId);
     expect(seededIdsOf(page.items).toSorted()).toEqual(
       [
         rowInWorkspaceA1,
@@ -465,5 +483,165 @@ describe("audit log compliance filter", () => {
     for (const { name } of hiddenNames) {
       expect(response).not.toContain(name);
     }
+  });
+
+  test("an entry about an open matter carries the matter's name and colour", async () => {
+    const matterId = toSafeId<"workspace">(Bun.randomUUIDv7());
+    await testDb.insert(workspaces).values({
+      id: matterId,
+      organizationId: ids.orgA,
+      name: "Northwind acquisition",
+      reference: matterId,
+      color: "indigo",
+      status: "active",
+    });
+    seededWorkspaceIds.push(matterId);
+    const entryId = await seedAuditEntry({
+      organizationId: ids.orgA,
+      workspaceId: null,
+      userId: ids.userA1,
+    });
+    await testDb
+      .update(auditLogs)
+      .set({
+        resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+        resourceId: matterId,
+      })
+      .where(eq(auditLogs.id, entryId));
+
+    const reader = asTestRaw<SafeDb>(
+      createSafeDb(testDb, [matterId], ids.orgA, ids.userA1),
+    );
+    const page = await readPage({}, reader);
+
+    expect(page.items.find((item) => item.id === entryId)?.resource).toEqual({
+      kind: AUDIT_RESOURCE_TYPE.WORKSPACE,
+      id: matterId,
+      name: "Northwind acquisition",
+      color: "indigo",
+      available: true,
+    });
+  });
+
+  test("an entry of a kind no longer known stays listed and says that changes are withheld", async () => {
+    const rawKind = "retired_record_kind";
+    const warning = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const seedRetired = async (
+      changes: { status: { old: string; new: string } } | null,
+    ) => {
+      const id = await seedAuditEntry({
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        userId: ids.userA1,
+      });
+      await testDb
+        .update(auditLogs)
+        .set({ resourceType: rawKind, changes })
+        .where(eq(auditLogs.id, id));
+      return id;
+    };
+    const withoutChanges = await seedRetired(null);
+    const withChanges = await seedRetired({
+      status: { old: "active", new: "archived" },
+    });
+
+    try {
+      const page = await readPage({ workspaceId: ids.wsA1 });
+      const shown = (id: SafeId<"auditLog">) => {
+        const item = page.items.find((candidate) => candidate.id === id);
+        return {
+          resource: item?.resource,
+          changes: item?.changes,
+          changesStatus: item?.changesStatus,
+        };
+      };
+      const unknownResource = {
+        kind: "unknown",
+        rawKind,
+        id: expect.any(String),
+        name: null,
+        available: false,
+      };
+
+      const plain: unknown = shown(withoutChanges);
+      expect(plain).toEqual({
+        resource: unknownResource,
+        changes: null,
+        changesStatus: "visible",
+      });
+      const withheld: unknown = shown(withChanges);
+      expect(withheld).toEqual({
+        resource: unknownResource,
+        changes: null,
+        changesStatus: "unrecognized_resource",
+      });
+      expect(warning).toHaveBeenCalledWith(
+        "audit_log.stored_resource_kind_unknown",
+        { kind: rawKind, count: 2 },
+      );
+    } finally {
+      warning.mockRestore();
+      await testDb
+        .delete(auditLogs)
+        .where(inArray(auditLogs.id, [withoutChanges, withChanges]));
+    }
+  });
+});
+
+describe("reading the audit log is itself recorded", () => {
+  const recorderFor = (organizationId: SafeId<"organization">) =>
+    createBackgroundAuditRecorder({
+      organizationId,
+      workspaceId: null,
+      userId: ids.userA1,
+      execution: {
+        performer: { type: "user", id: ids.userA1 },
+        trigger: { type: "direct" },
+      },
+    });
+
+  const recordedReads = async () =>
+    await testDb
+      .select({
+        id: auditLogs.id,
+        organizationId: auditLogs.organizationId,
+        userId: auditLogs.userId,
+        action: auditLogs.action,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.AUDIT_LOG),
+          eq(auditLogs.resourceId, "organization-logs"),
+        ),
+      );
+
+  test("one page leaves one entry, and a page whose entry is refused is not handed out", async () => {
+    const before = new Set((await recordedReads()).map(({ id }) => id));
+    const added = async () =>
+      (await recordedReads()).filter(({ id }) => !before.has(id));
+
+    const refused = await queryPage(
+      {},
+      { recordAuditEvent: recorderFor(ids.orgB) },
+    );
+    expect(Result.isError(refused)).toBe(true);
+    expect(await added()).toEqual([]);
+
+    const page = await queryPage(
+      {},
+      { recordAuditEvent: recorderFor(ids.orgA) },
+    );
+    expect(seededIdsOf(page.unwrap().items)).toContain(rowOrganizationLevel);
+    const entries = await added();
+    seededAuditLogIds.push(...entries.map(({ id }) => id));
+    expect(entries).toHaveLength(1);
+    expect(entries).toMatchObject([
+      {
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        action: AUDIT_ACTION.ACCESS,
+      },
+    ]);
   });
 });

@@ -3465,14 +3465,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/audit-logs/read.test.ts": {
-      "peakMb": 233,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/audit-logs/resource-resolvers.test.ts": {
       "peakMb": 231,
       "baselineMb": 231,
@@ -10175,14 +10167,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-2"
-      }
-    },
-    "src/handlers/chat/tool-grants/create.test.ts": {
-      "peakMb": 348,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
       }
     },
     "src/handlers/chat/tool-grants/grants.db.test.ts": {
