@@ -38,7 +38,24 @@
     "organizationId": "ID",
     "organizationLeft": "Sie haben die Organisation verlassen.",
     "planAndUsage": "Tarif und Nutzung",
-    "toolsDescription": "Wo die KI für alle in dieser Organisation nachschlagen kann."
+    "toolHints": {
+      "ares": "Unternehmen nach Name oder Firmennummer",
+      "boe": "Gesetze, Amtsblätter und Firmenmitteilungen",
+      "companies": "Unternehmen nach Name oder Nummer",
+      "eru": "Inhaber nach Name, Nummer oder Ort",
+      "gcis": "Unternehmen nach Name oder Steuernummer",
+      "infosoud": "Verfahren nach Aktenzeichen, Gericht oder Partei",
+      "krs": "Organisationen nach KRS-Nummer",
+      "more": "{count} weitere in anderen Ländern",
+      "normattiva": "Gesetze zu einem Stichtag",
+      "orsr": "Handelsregister",
+      "other": "Weitere Werkzeuge",
+      "prh": "Unternehmen nach Name oder ID",
+      "rpo": "Gewerbetreibende, Vereine und öffentliche Stellen",
+      "search": "Alle Werkzeuge oder Länder durchsuchen",
+      "setByOrganization": "Von Ihrer Organisation festgelegt",
+      "vies": "Inhaber, falls verfügbar"
+    }
   },
   "appearance": {
     "calendar": "Kalender",

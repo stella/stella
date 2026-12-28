@@ -38,7 +38,24 @@
     "organizationId": "ID",
     "organizationLeft": "Opustili jste organizaci.",
     "planAndUsage": "Tarif a využití",
-    "toolsDescription": "Kde může AI vyhledávat pro všechny v této organizaci."
+    "toolHints": {
+      "ares": "Společnosti podle názvu nebo IČO",
+      "boe": "Zákony, věstníky a oznámení společností",
+      "companies": "Společnosti podle názvu nebo čísla",
+      "eru": "Držitelé podle názvu, čísla nebo místa",
+      "gcis": "Společnosti podle názvu nebo DIČ",
+      "infosoud": "Řízení podle spisové značky, soudu nebo účastníka",
+      "krs": "Organizace podle čísla KRS",
+      "more": "Další nástroje v jiných zemích ({count})",
+      "normattiva": "Zákony k určitému dni",
+      "orsr": "Obchodní rejstřík",
+      "other": "Další nástroje",
+      "prh": "Společnosti podle názvu nebo ID",
+      "rpo": "Podnikatelé, spolky a veřejné instituce",
+      "search": "Hledat nástroje nebo země",
+      "setByOrganization": "Nastavuje vaše organizace",
+      "vies": "Držitel, je-li uveden"
+    }
   },
   "appearance": {
     "calendar": "Kalendář",

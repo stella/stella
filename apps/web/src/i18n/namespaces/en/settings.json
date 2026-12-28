@@ -38,7 +38,24 @@
     "organizationId": "ID",
     "organizationLeft": "You have left the organization.",
     "planAndUsage": "Plan and usage",
-    "toolsDescription": "What the AI can look up for everyone in this organization."
+    "toolHints": {
+      "ares": "Companies by name or company number",
+      "boe": "Laws, gazettes and company notices",
+      "companies": "Companies by name or number",
+      "eru": "Holders by name, number or place",
+      "gcis": "Companies by name or tax number",
+      "infosoud": "Court cases by number, court or party",
+      "krs": "Organizations by KRS number",
+      "more": "{count} more in other countries",
+      "normattiva": "Laws on a given date",
+      "orsr": "Commercial register",
+      "other": "Other tools",
+      "prh": "Companies by name or ID",
+      "rpo": "Traders, associations and public bodies",
+      "search": "Search all tools or countries",
+      "setByOrganization": "Set by your organization",
+      "vies": "Holder where available"
+    }
   },
   "appearance": {
     "calendar": "Calendar",
