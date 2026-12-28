@@ -183,6 +183,8 @@
     "standingClauseKept": "To postanowienie jest już w dokumencie, dlatego nie zostało wstawione ponownie.",
     "standingClauseStays": "Tekst tej sugestii nadal jest w dokumencie. Jeśli go nie chcesz, usuń go tam.",
     "suggestionOutOfDate": "Tekst zmienił się po utworzeniu tej sugestii.",
+    "suggestionsNotSavable": "Tych sugestii nie można zapisać. To, co zostało zaakceptowane, jest w dokumencie; pozostałe są tylko w tym oknie.",
+    "suggestionsNotSavedYet": "Dopóki sugestie nie zostaną zapisane, są tylko w tym oknie.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Skomentuj akapit} other {Skomentuj akapit {label}}}",
       "commentOnSelection": "Skomentuj zaznaczony tekst",

@@ -52,8 +52,10 @@ import {
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
 import { APIError, apiRetryDelayMs, unwrapApiResponse } from "@/lib/errors/api";
+import { isUnauthorizedError } from "@/lib/errors/auth";
 import { createSubmitIntent } from "@/lib/idempotency/idempotent-submit.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { uploadFailureDisposition } from "@/lib/upload-queue";
 import { createUuid } from "@/lib/uuid";
 import {
   mayBeInOwnDraft,
@@ -136,7 +138,10 @@ type CreateDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
 export const CREATE_DOCX_SUGGESTIONS_ERROR = {
   pendingLimit: "pending-limit",
   uncertain: "uncertain",
+  /** Not stored; the same request may pass later. */
   failed: "failed",
+  /** Not stored, and the same request will not pass. */
+  refused: "refused",
 } as const;
 
 export type CreateDocxSuggestionsError =
@@ -145,7 +150,8 @@ export type CreateDocxSuggestionsError =
       cause: unknown;
     }
   | { type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.uncertain; cause: unknown }
-  | { type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.failed; cause: unknown };
+  | { type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.failed; cause: unknown }
+  | { type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.refused; cause: unknown };
 
 type CreatedDocxSuggestions = {
   /** Server id for each client ref. */
@@ -234,9 +240,21 @@ export const createDocxSuggestionsRequest = async ({
     const pendingLimit =
       APIError.is(result.error) &&
       result.error.code === DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE;
+    if (pendingLimit) {
+      return Result.err({
+        type: CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit,
+        cause: result.error,
+      });
+    }
+    // Only an answer refuses, and one that asks to sign in again does not.
+    const refused =
+      APIError.is(result.error) &&
+      result.error.status !== 0 &&
+      !isUnauthorizedError(result.error) &&
+      uploadFailureDisposition(result.error) === "permanent";
     return Result.err({
-      type: pendingLimit
-        ? CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit
+      type: refused
+        ? CREATE_DOCX_SUGGESTIONS_ERROR.refused
         : CREATE_DOCX_SUGGESTIONS_ERROR.failed,
       cause: result.error,
     });

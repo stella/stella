@@ -183,6 +183,8 @@
     "standingClauseKept": "Questa clausola è già presente nel documento, quindi non è stata inserita di nuovo.",
     "standingClauseStays": "Il testo di questo suggerimento è ancora nel documento. Se non lo vuoi, eliminalo da lì.",
     "suggestionOutOfDate": "Il testo è cambiato dopo la creazione di questo suggerimento.",
+    "suggestionsNotSavable": "Questi suggerimenti non possono essere salvati. Quello che hai accettato è nel documento; gli altri sono solo in questa finestra.",
+    "suggestionsNotSavedYet": "Finché non vengono salvati, i suggerimenti sono solo in questa finestra.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Commento a un paragrafo} other {Commento al paragrafo {label}}}",
       "commentOnSelection": "Commento al testo selezionato",
