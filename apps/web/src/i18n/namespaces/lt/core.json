@@ -1002,18 +1002,16 @@
     "registryDetails": {
       "actingClause": "Atstovavimo tvarka",
       "companiesHouseStatus": {
-        "active": "Veikianti",
         "administration": "Valdoma administratoriaus",
         "closed": "Uždaryta",
         "convertedClosed": "Pertvarkyta arba uždaryta",
         "dissolved": "Pasibaigusi",
         "insolvencyProceedings": "Vyksta nemokumo procesas",
         "liquidation": "Likviduojama",
-        "open": "Atidaryta",
         "receivership": "Valdoma kreditoriaus paskirto administratoriaus",
         "registered": "Įregistruota",
         "removed": "Išregistruota",
-        "unknown": "Nežinoma",
+        "unknown": "Būsena nežinoma",
         "voluntaryArrangement": "Savanoriškas susitarimas"
       },
       "companyDetails": "Įmonės duomenys",

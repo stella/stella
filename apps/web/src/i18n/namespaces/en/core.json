@@ -1002,18 +1002,16 @@
     "registryDetails": {
       "actingClause": "Who may act for it",
       "companiesHouseStatus": {
-        "active": "Active",
         "administration": "In administration",
         "closed": "Closed",
         "convertedClosed": "Converted or closed",
         "dissolved": "Dissolved",
         "insolvencyProceedings": "Insolvency proceedings",
         "liquidation": "In liquidation",
-        "open": "Open",
         "receivership": "In receivership",
         "registered": "Registered",
         "removed": "Removed from the register",
-        "unknown": "Unknown",
+        "unknown": "Status unknown",
         "voluntaryArrangement": "Voluntary arrangement"
       },
       "companyDetails": "Company details",

@@ -11,7 +11,7 @@ type CompaniesHouseRecord = Extract<
 >["company"];
 
 const COMPANIES_HOUSE_STATUS = {
-  active: "search.registryDetails.companiesHouseStatus.active",
+  active: "common.active",
   dissolved: "search.registryDetails.companiesHouseStatus.dissolved",
   liquidation: "search.registryDetails.companiesHouseStatus.liquidation",
   administration: "search.registryDetails.companiesHouseStatus.administration",
@@ -22,7 +22,7 @@ const COMPANIES_HOUSE_STATUS = {
     "search.registryDetails.companiesHouseStatus.insolvencyProceedings",
   "converted-closed":
     "search.registryDetails.companiesHouseStatus.convertedClosed",
-  open: "search.registryDetails.companiesHouseStatus.open",
+  open: "tasks.statusValues.open",
   closed: "search.registryDetails.companiesHouseStatus.closed",
   registered: "search.registryDetails.companiesHouseStatus.registered",
   removed: "search.registryDetails.companiesHouseStatus.removed",

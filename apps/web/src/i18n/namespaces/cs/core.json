@@ -1002,14 +1002,12 @@
     "registryDetails": {
       "actingClause": "Způsob jednání",
       "companiesHouseStatus": {
-        "active": "Aktivní",
         "administration": "Pod správou insolvenčního správce",
         "closed": "Uzavřená",
         "convertedClosed": "Přeměněná nebo uzavřená",
         "dissolved": "Zaniklá",
         "insolvencyProceedings": "V insolvenčním řízení",
         "liquidation": "V likvidaci",
-        "open": "Otevřená",
         "receivership": "Pod nucenou správou",
         "registered": "Zapsaná",
         "removed": "Vymazaná z rejstříku",

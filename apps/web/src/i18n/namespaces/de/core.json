@@ -1002,18 +1002,16 @@
     "registryDetails": {
       "actingClause": "Vertretungsregelung",
       "companiesHouseStatus": {
-        "active": "Aktiv",
         "administration": "Unter Insolvenzverwaltung",
         "closed": "Geschlossen",
         "convertedClosed": "Umgewandelt oder geschlossen",
         "dissolved": "Aufgelöst",
         "insolvencyProceedings": "Im Insolvenzverfahren",
         "liquidation": "In Liquidation",
-        "open": "Offen",
         "receivership": "Unter Zwangsverwaltung",
         "registered": "Eingetragen",
         "removed": "Aus dem Register gelöscht",
-        "unknown": "Unbekannt",
+        "unknown": "Status unbekannt",
         "voluntaryArrangement": "Freiwilliger Vergleich"
       },
       "companyDetails": "Unternehmensdaten",

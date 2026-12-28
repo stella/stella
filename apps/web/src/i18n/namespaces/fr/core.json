@@ -1002,18 +1002,16 @@
     "registryDetails": {
       "actingClause": "Pouvoir de représentation",
       "companiesHouseStatus": {
-        "active": "Active",
         "administration": "Sous administration judiciaire",
         "closed": "Fermée",
         "convertedClosed": "Transformée ou fermée",
         "dissolved": "Dissoute",
         "insolvencyProceedings": "En procédure d’insolvabilité",
         "liquidation": "En liquidation",
-        "open": "Ouverte",
         "receivership": "Sous séquestre",
         "registered": "Immatriculée",
         "removed": "Radiée du registre",
-        "unknown": "Inconnu",
+        "unknown": "Statut inconnu",
         "voluntaryArrangement": "Accord volontaire"
       },
       "companyDetails": "Informations sur la société",

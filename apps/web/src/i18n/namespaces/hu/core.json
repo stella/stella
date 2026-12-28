@@ -1002,18 +1002,16 @@
     "registryDetails": {
       "actingClause": "Képviselet módja",
       "companiesHouseStatus": {
-        "active": "Aktív",
         "administration": "Vagyonfelügyelő irányítása alatt",
         "closed": "Bezárt",
         "convertedClosed": "Átalakult vagy bezárt",
         "dissolved": "Megszűnt",
         "insolvencyProceedings": "Fizetésképtelenségi eljárás alatt",
         "liquidation": "Felszámolás alatt",
-        "open": "Nyitva",
         "receivership": "Gondnoki kezelés alatt",
         "registered": "Bejegyezve",
         "removed": "Törölve a nyilvántartásból",
-        "unknown": "Ismeretlen",
+        "unknown": "Ismeretlen állapot",
         "voluntaryArrangement": "Önkéntes egyezség"
       },
       "companyDetails": "Cégadatok",

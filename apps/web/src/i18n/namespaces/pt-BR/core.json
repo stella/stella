@@ -1002,18 +1002,16 @@
     "registryDetails": {
       "actingClause": "Forma de representação",
       "companiesHouseStatus": {
-        "active": "Ativa",
         "administration": "Sob administração judicial",
         "closed": "Encerrada",
         "convertedClosed": "Transformada ou encerrada",
         "dissolved": "Dissolvida",
         "insolvencyProceedings": "Em processo de insolvência",
         "liquidation": "Em liquidação",
-        "open": "Aberta",
         "receivership": "Sob intervenção de um administrador",
         "registered": "Registrada",
         "removed": "Excluída do registro",
-        "unknown": "Desconhecido",
+        "unknown": "Situação desconhecida",
         "voluntaryArrangement": "Acordo voluntário"
       },
       "companyDetails": "Dados da empresa",
