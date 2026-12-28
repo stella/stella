@@ -727,6 +727,7 @@ test("a server that gives no reason for a refusal is read without one", async ()
     });
     expect(rejected.unwrap()).toEqual({
       refused: [{ id: HELD_ID, reason: "decided" }],
+      landed: "synced",
     });
   } finally {
     fetch.mockRestore();
@@ -801,6 +802,7 @@ for (const { name, reason, text } of DRAFT_ENDS) {
       await endDraft();
       expect((await answer).unwrap()).toEqual({
         refused: [{ id: HELD_ID, reason }],
+        landed: "synced",
       });
       expect(server.bodies).toEqual([
         JSON.stringify({ suggestionIds: [OPEN_ID] }),
