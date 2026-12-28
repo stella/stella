@@ -163,7 +163,8 @@ const useShareReview = (
     accepted,
     setConsent,
     needsReview,
-    staleReview,
+    staleReview:
+      staleReview && preview.fetchStatus === "idle" && preview.isSuccess,
     hasDraft,
     draftMessage,
     disabledReason,
@@ -217,7 +218,7 @@ const ShareContent = ({
   } = useShareReview(organizationId, userId, skillId, reviewing);
   const ready =
     admin &&
-    (!reviewing || !preview.isFetching) &&
+    (!reviewing || preview.fetchStatus === "idle") &&
     [view, organization, groups, ...(reviewing ? [review] : [])].every(
       (item) => item.type === "items" && item.refetchError === undefined,
     );
