@@ -32,10 +32,12 @@ const { DocxEditor } = await import("@/components/docx/app-docx-editor");
 const { openDocxDraft, readDraftSuggestions } =
   await import("@/components/docx/docx-draft-suggestions");
 const { useDraftHistory } = await import("@/components/docx/use-draft-history");
-const { releaseUserStorage } =
+const { assignUserStorage, releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
 const { groupReviewChanges } = await import("./review-bar.logic");
 const { settleReviewSessionWrites } = await import("./review-session-writes");
+const { docxSuggestionsOptions } =
+  await import("@/lib/workspaces/queries/docx-suggestions");
 const { useReviewStore } = await import("./review-store");
 const { makeSuggestChanges, SUGGEST_CHANGES_CALLER } =
   await import("./suggest-changes-queue");
@@ -125,6 +127,12 @@ const holdStoreAnswer = (answers: StoreAnswer[]) => {
     decisions,
     letGo: () => answer.resolve(undefined),
     storedBatches: () => storedBatches.size,
+    storedRefs: () =>
+      [...storedBatches].flatMap((batch) =>
+        [...batch.matchAll(/"ref":"(?<ref>[^"]+)"/gu)].map(
+          ({ groups }) => groups?.["ref"],
+        ),
+      ),
     stores: () => stores,
   };
 };
@@ -155,6 +163,11 @@ const openProposal = async (answers: StoreAnswer[] = []) => {
     actions: null,
   };
   const queryClient = new QueryClient();
+  const { queryKey: pendingKey } = docxSuggestionsOptions({
+    workspaceId: "matter",
+    entityId: ENTITY_ID,
+  });
+  queryClient.setQueryData(pendingKey, { items: [] });
   const Review = () => {
     const actions = useReviewActions({
       entityId: ENTITY_ID,
@@ -264,6 +277,8 @@ const openProposal = async (answers: StoreAnswer[] = []) => {
     rows,
     server,
     named: () => readDraftSuggestions(draft).map(({ id }) => id),
+    /** The pending suggestions as last read from the server. */
+    pendingList: () => queryClient.getQueryState(pendingKey),
     settle: async () => {
       await act(async () => {
         await settleReviewSessionWrites(ENTITY_ID);
@@ -362,11 +377,8 @@ for (const { name, failure, requests } of [
 }
 
 test("a decision on the stored copy of a suggestion stands when the person tries again", async () => {
-  const { named, press, rows, server, settle } = await openProposal([
-    "lost",
-    "lost",
-    "lost",
-  ]);
+  const { named, pendingList, press, rows, server, settle } =
+    await openProposal(["lost", "lost", "lost"]);
   server.letGo();
   await settle();
   // The list is read again after a lost answer, and holds what was stored.
@@ -398,6 +410,11 @@ test("a decision on the stored copy of a suggestion stands when the person tries
   );
   expect(server.decisions).toHaveLength(1);
   expect(named()).toEqual([PAYMENT_ID]);
+  // What is pending now, only the server knows: it is asked, not guessed.
+  expect(pendingList()).toMatchObject({
+    data: { items: [] },
+    isInvalidated: true,
+  });
 });
 
 test("suggestions nobody has decided on yet are stored by trying again", async () => {
@@ -429,18 +446,70 @@ test("suggestions stella refuses are said to be unsaved, with no way to try agai
   expect(rows()).toMatchObject([{ status: "accepted" }, { status: "pending" }]);
 });
 
-test("trying again stores nothing once the suggestions have left the list", async () => {
-  const { server, settle } = await openProposal([500]);
+test("suggestions that may be stored already are not said to be only here", async () => {
+  const { server, settle } = await openProposal([
+    "lost",
+    "lost",
+    "lost",
+    500,
+    400,
+  ]);
   server.letGo();
   await settle();
+  for (const isLast of [false, true]) {
+    await pressTryAgain();
+    await settle();
+    expect(screen.getAllByText(NOT_SAVED)).toHaveLength(1);
+    expect(
+      screen.queryByText(messages.docxReview.suggestionsNotSavedYet),
+    ).toBeNull();
+    expect(
+      screen.queryByText(messages.docxReview.suggestionsNotSavable),
+    ).toBeNull();
+    expect(tryAgainButtons()).toHaveLength(isLast ? 0 : 1);
+  }
+});
+
+test("a suggestion that has left the list is not stored with the others", async () => {
+  const { rows, server, settle } = await openProposal([500]);
+  server.letGo();
+  await settle();
+  const [left = panic("Missing suggestion"), kept] = rows();
   act(() => {
-    useReviewStore.getState().resetSession(ENTITY_ID);
+    useReviewStore
+      .getState()
+      .replaceSuggestions(ENTITY_ID, (row) =>
+        row.id === left.id ? null : row,
+      );
   });
   await pressTryAgain();
   await settle();
 
-  expect(server.stores()).toBe(1);
+  expect(server.storedRefs()).toEqual([kept?.id]);
+  expect(rows()).toMatchObject([{ persisted: true, status: "pending" }]);
 });
+
+for (const { name, leave } of [
+  {
+    name: "the suggestions have left the list",
+    leave: () => useReviewStore.getState().resetSession(ENTITY_ID),
+  },
+  {
+    name: "somebody else has signed in",
+    leave: () => assignUserStorage("another-reader"),
+  },
+]) {
+  test(`trying again stores nothing once ${name}`, async () => {
+    const { server, settle } = await openProposal([500]);
+    server.letGo();
+    await settle();
+    act(leave);
+    await pressTryAgain();
+    await settle();
+
+    expect(server.stores()).toBe(1);
+  });
+}
 
 for (const { name, isAnsweredWhilePressed } of [
   { name: "after the decision", isAnsweredWhilePressed: false },
