@@ -3,10 +3,8 @@ import { and, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
-import {
-  CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
-  type HandlerErrorCreditLimit,
-} from "@stll/api-contract/handler-refusal";
+import type { HandlerErrorCreditLimit } from "@stll/api-contract/handler-refusal";
+import { CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE } from "@stll/api-contract/refusal-constants";
 import type { InvoiceDocumentType } from "@stll/invoicing";
 
 import { INVOICE_STATUS, invoiceLines, invoices } from "@/api/db/schema";

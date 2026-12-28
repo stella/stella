@@ -97,7 +97,6 @@ import type {
   FOLIO_COLLAB_RECORD_REFUSAL,
   FOLIO_COLLAB_SEED_PREPARING_CODE,
 } from "./folio-collab-codes";
-import type { CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE } from "./handler-refusal";
 import type { HOSTED_CHECKOUT_REFUSAL_CODE } from "./hosted-checkout";
 import type {
   LEGAL_HOLD_ACTIVE,
@@ -151,6 +150,7 @@ import type { RecordingTranscriptionRunErrorCode } from "./recording-transcripti
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   ChatLocalRunRefusal,
+  CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
   MEMBER_ACCESS_LOST_CODE,
   MEMBER_AI_REFUSAL_CODE,
   REQUEST_OUT_OF_TIME_CODE,

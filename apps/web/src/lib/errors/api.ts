@@ -59,10 +59,7 @@ import {
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "@stll/api-contract/error";
-import {
-  CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
-  creditLimitSchema,
-} from "@stll/api-contract/handler-refusal";
+import { creditLimitSchema } from "@stll/api-contract/handler-refusal";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import {
@@ -92,6 +89,7 @@ import {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunRefusal,
+  CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
   MEMBER_ACCESS_LOST_CODE,
   MEMBER_AI_REFUSAL_CODE,
   REQUEST_OUT_OF_TIME_CODE,

@@ -5,9 +5,9 @@ import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   CLAUSE_DIRECTIVES_INVALID_CODE,
 } from "@stll/api-contract";
-import { CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE } from "@stll/api-contract/handler-refusal";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { FILE_PROPERTY_TYPE_IMMUTABLE_CODE } from "@stll/api-contract/property-policy";
+import { CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE } from "@stll/api-contract/refusal-constants";
 
 import messages from "@/i18n/langs/en.json";
 

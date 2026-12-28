@@ -154,7 +154,6 @@ export const creditLimitSchema = v.object({
   currency: v.string(),
 });
 export type HandlerErrorCreditLimit = v.InferOutput<typeof creditLimitSchema>;
-export const CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE = "credit_note_exceeds_original";
 
 /** A rejected input and its field path. */
 export type HandlerErrorValidationIssue = {
