@@ -1,18 +1,29 @@
+/**
+ * What later courts made of a decision is stated only for the citations it was
+ * written from. For a decision nobody cites, a stored statement is taken off
+ * without asking a model; a reader never sees one that no longer applies.
+ */
+
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import type { DecisionAnalysisV4 } from "@stll/legal-ast/analysis";
-import {
-  analysisLayersOf,
-  isSignificanceCurrent,
-} from "@stll/legal-ast/analysis";
+import { isSignificanceCurrent } from "@stll/legal-ast/analysis";
 
+import type { SafeDb } from "@/api/db/safe-db";
+import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { toSafeId } from "@/api/lib/branded-types";
-import type { AnalysisStore } from "@/api/lib/case-law/analysis-store";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { createDbAnalysisStore } from "@/api/lib/case-law/analysis-store-core";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import type { CitationGraphFacts } from "./significance";
 import {
@@ -25,11 +36,12 @@ import {
   refreshSignificance,
 } from "./significance-run";
 
-// A finished current-format analysis with no significance yet: exactly what a
-// refresh would otherwise go on to write.
-const analysis = {
+const WRITTEN_AT = "2026-10-12T09:00:00.000Z";
+
+/** A finished analysis that states no significance. */
+const ANALYSIS = {
   version: 4,
-  generatedAt: "2026-10-12T09:00:00.000Z",
+  generatedAt: WRITTEN_AT,
   model: "test-model",
   inputFingerprint: "fingerprint",
   tree: [],
@@ -38,9 +50,20 @@ const analysis = {
   topics: [],
 } satisfies DecisionAnalysisV4;
 
-// A fast-role key, so nothing but the deployment's own setting stands
-// between this refresh and a model.
-const orgAIConfig = {
+const withStatement = (graphFingerprint: string) =>
+  ({
+    ...ANALYSIS,
+    significance: {
+      text: "Toto rozhodnutí nebylo dosud citováno.",
+      language: "cs",
+      graphFingerprint,
+      generatedAt: WRITTEN_AT,
+      model: "test-model",
+      promptVersion: SIGNIFICANCE_PROMPT_VERSION,
+    },
+  }) satisfies DecisionAnalysisV4;
+
+const OWN_KEY = {
   providers: [{ provider: "openai", apiKey: "test-api-key" }],
   overrideModels: {
     chat: { provider: "openai", modelId: "gpt-5.4-mini" },
@@ -51,201 +74,193 @@ const orgAIConfig = {
   decision: null,
 } satisfies OrgAIConfig;
 
-describe("refreshing a decision's significance", () => {
-  test("with derived AI off, asks no model", async () => {
-    const admitted: string[] = [];
+const sourceId = createSafeId<"caseLawSource">();
+const organizationId = mintAuthProviderId<"organization">();
 
-    await refreshSignificance({
-      safeDb: createScopedDbMock({}).safeDb,
-      admitModelAction: async () => {
-        admitted.push("admit");
-        return panic("A refresh with derived AI off must not admit a model");
-      },
-      analysis,
-      contentHash: null,
-      decisionId: toSafeId<"caseLawDecision">(
-        "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
-      ),
-      derivedAi: false,
-      organizationId: toSafeId<"organization">("org_test"),
-      orgAIConfig,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      promptCachingEnabled: false,
-    });
+let database: TestDatabase;
+let decisionId: SafeId<"caseLawDecision">;
 
-    expect(admitted).toEqual([]);
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+  await database
+    .insert(caseLawSources)
+    .values(caseLawSourceRow({ id: sourceId, adapterKey: sourceId }));
+}, 120_000);
+
+beforeEach(() => {
+  decisionId = createSafeId<"caseLawDecision">();
+});
+
+afterAll(async () => {
+  await database.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  await releaseTestDb();
+});
+
+/** The citations of a decision nobody cites. */
+const uncited = (): CitationGraphFacts => ({
+  recordedDecisions: recordedDecisionsOf([], false),
+  decisionId,
+  citedByCount: 0,
+  treatmentCounts: asTestRaw({}),
+  countsByCourtTier: [],
+  laterNegativeCount: 0,
+  reportedInCollection: false,
+  citingDecisionIds: [],
+});
+
+const storeDecision = async (analysis: DecisionAnalysisV4) => {
+  await database.insert(caseLawDecisions).values({
+    id: decisionId,
+    sourceId,
+    caseNumber: decisionId,
+    country: "CZE",
+    language: "cs",
+    court: "Nejvyšší soud",
+    analysis,
   });
+};
 
-  const decisionId = toSafeId<"caseLawDecision">(
-    "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
-  );
-  // No incoming link is recorded.
-  const uncited: CitationGraphFacts = {
-    recordedDecisions: recordedDecisionsOf([], false),
+const storedAnalysis = async () =>
+  (
+    await database
+      .select({ analysis: caseLawDecisions.analysis })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, decisionId))
+  ).at(0)?.analysis;
+
+type RefreshOptions = {
+  derivedAi?: boolean;
+  orgAIConfig?: OrgAIConfig | null;
+  /** Runs while the citations are read. */
+  whileReading?: () => Promise<void>;
+};
+
+/** Refreshes what a reader of `opened` was shown; no model may be asked. */
+const refresh = async (
+  opened: DecisionAnalysisV4,
+  {
+    derivedAi = true,
+    orgAIConfig = OWN_KEY,
+    whileReading,
+  }: RefreshOptions = {},
+) => {
+  await refreshSignificance({
+    safeDb: asTestRaw<SafeDb>(async () =>
+      panic("The refresh reads and writes only through its store"),
+    ),
+    admitModelAction: async () => panic("No model may be asked"),
+    analysis: opened,
+    contentHash: null,
     decisionId,
-    citedByCount: 0,
-    treatmentCounts: asTestRaw({}),
-    countsByCourtTier: [],
-    laterNegativeCount: 0,
-    reportedInCollection: false,
-    citingDecisionIds: [],
-  };
-  const uncitedFingerprint = graphFingerprintOf(uncited);
-  const refreshUncited = async (
-    stored: DecisionAnalysisV4,
-    facts: CitationGraphFacts = uncited,
-  ) => {
-    const saved: DecisionAnalysisV4[] = [];
-    await refreshSignificance({
-      safeDb: createScopedDbMock({}).safeDb,
-      admitModelAction: async () =>
-        panic("An uncited decision must not admit a model"),
-      analysis: stored,
-      contentHash: null,
-      decisionId,
-      derivedAi: true,
-      organizationId: toSafeId<"organization">("org_test"),
-      orgAIConfig,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      promptCachingEnabled: false,
-      readGraphFacts: async () => facts,
-      store: asTestRaw<AnalysisStore>({
-        save: async ({
-          analysis: written,
-        }: {
-          analysis: DecisionAnalysisV4;
-        }) => {
-          saved.push(written);
-          return true;
-        },
-      }),
+    derivedAi,
+    organizationId,
+    orgAIConfig,
+    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+    promptCachingEnabled: false,
+    readGraphFacts: async () => {
+      await whileReading?.();
+      return uncited();
+    },
+    store: createDbAnalysisStore(database),
+  });
+};
+
+test.each([
+  { reader: "with a model of its own", orgAIConfig: OWN_KEY },
+  { reader: "without any model", orgAIConfig: null },
+])(
+  "a statement about a decision nobody cites is taken off for an organization $reader",
+  async ({ orgAIConfig }) => {
+    // Written for these very citations, and still not theirs to state.
+    const opened = withStatement(graphFingerprintOf(uncited()));
+    await storeDecision(opened);
+    await refresh(opened, { orgAIConfig });
+    expect(await storedAnalysis()).toEqual(ANALYSIS);
+  },
+);
+
+const NONE = {
+  ...ANALYSIS,
+  significance: {
+    kind: "none",
+    graphFingerprint: "any",
+    generatedAt: WRITTEN_AT,
+  },
+} satisfies DecisionAnalysisV4;
+
+test.each([
+  { what: "no statement", opened: ANALYSIS, derivedAi: true },
+  { what: "a stored none", opened: NONE, derivedAi: true },
+  {
+    what: "a statement, where the server writes no such layers",
+    opened: withStatement("old"),
+    derivedAi: false,
+  },
+])(
+  "an analysis with $what is left as stored",
+  async ({ derivedAi, opened }) => {
+    await storeDecision(opened);
+    const { changes } = await changedRows(database, {
+      act: async () => {
+        await refresh(opened, { derivedAi });
+      },
     });
-    return saved;
-  };
+    expect(changes).toEqual({});
+  },
+);
 
-  test("an empty graph stores no significance and calls no model", async () => {
-    expect(await refreshUncited(analysis)).toEqual([]);
+test("a statement written since the reader opened the decision is kept", async () => {
+  const opened = withStatement("old");
+  const newer = withStatement("newer");
+  await storeDecision(opened);
+  await refresh(opened, {
+    whileReading: async () => {
+      await database
+        .update(caseLawDecisions)
+        .set({ analysis: newer })
+        .where(eq(caseLawDecisions.id, decisionId));
+    },
   });
+  expect(await storedAnalysis()).toEqual(newer);
+});
 
-  test("a graph timeout preserves the document without serving or clearing the statement", async () => {
-    const stored = {
-      ...analysis,
-      significance: {
-        text: "Later courts followed this ruling.",
-        language: "en",
-        graphFingerprint: "old",
-        generatedAt: analysis.generatedAt,
-        model: analysis.model,
-        promptVersion: SIGNIFICANCE_PROMPT_VERSION,
-      },
-    } satisfies DecisionAnalysisV4;
-    let reads = 0;
-    const result = await readAnalysisSignificance(
-      stored,
-      decisionId,
-      async () => {
-        reads += 1;
-        throw new DOMException("Graph read timed out", "TimeoutError");
-      },
-    );
-    expect(result.analysis).toEqual(analysis);
-    expect(await result.readGraphFacts(decisionId)).toBeNull();
-    expect(reads).toBe(1);
-  });
+test("a reader is shown no statement about a decision nobody cites", async () => {
+  const read = await readAnalysisSignificance(
+    withStatement(graphFingerprintOf(uncited())),
+    decisionId,
+    async () => await Promise.resolve(uncited()),
+  );
+  expect(read.analysis).toEqual(ANALYSIS);
+});
 
-  test("clears a stale statement when the graph becomes empty", async () => {
-    const filler = {
-      ...analysis,
-      significance: {
-        text: "Toto rozhodnutí nebylo dosud citováno.",
-        language: "cs",
-        graphFingerprint: "a-different-graph",
-        generatedAt: "2026-10-12T09:00:00.000Z",
-        model: "test-model",
-        promptVersion: SIGNIFICANCE_PROMPT_VERSION,
-      },
-    } satisfies DecisionAnalysisV4;
+test("citations that cannot be read in time hide the statement and allow no refresh from it", async () => {
+  let reads = 0;
+  const read = await readAnalysisSignificance(
+    withStatement("old"),
+    decisionId,
+    async () => {
+      reads += 1;
+      return await Promise.reject(
+        new DOMException("Graph read timed out", "TimeoutError"),
+      );
+    },
+  );
+  expect(read.analysis).toEqual(ANALYSIS);
+  expect(await read.readGraphFacts(decisionId)).toBeNull();
+  expect(reads).toBe(1);
+});
 
-    const read = await readAnalysisSignificance(
-      filler,
-      decisionId,
-      async () => uncited,
-    );
-    expect(read.analysis).toEqual(analysis);
-    const saved = await refreshUncited(filler);
-
-    expect(saved).toEqual([analysis]);
-  });
-
-  test("replaces a legacy statement when the organization has no classify model", async () => {
-    const filler = {
-      ...analysis,
-      significance: {
-        text: "Toto rozhodnutí nebylo dosud citováno.",
-        language: "cs",
-        graphFingerprint: uncitedFingerprint,
-        generatedAt: "2026-10-12T09:00:00.000Z",
-        model: "test-model",
-        promptVersion: SIGNIFICANCE_PROMPT_VERSION,
-      },
-    } satisfies DecisionAnalysisV4;
-    const saved: DecisionAnalysisV4[] = [];
-
-    await refreshSignificance({
-      safeDb: createScopedDbMock({}).safeDb,
-      admitModelAction: async () =>
-        panic("An uncited decision must not admit a model"),
-      analysis: filler,
-      contentHash: null,
-      decisionId,
-      derivedAi: true,
-      organizationId: toSafeId<"organization">("org_without_ai"),
-      orgAIConfig: null,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      promptCachingEnabled: false,
-      readGraphFacts: async () => uncited,
-      store: asTestRaw<AnalysisStore>({
-        save: async ({
-          analysis: written,
-        }: {
-          analysis: DecisionAnalysisV4;
-        }) => {
-          saved.push(written);
-          return true;
-        },
-      }),
-    });
-
-    expect(saved).toEqual([analysis]);
-  });
-
-  test("a stored none is absent on read and is not written again", async () => {
-    const none = {
-      ...analysis,
-      significance: {
-        kind: "none",
-        graphFingerprint: uncitedFingerprint,
-        generatedAt: "2026-10-12T09:00:00.000Z",
-      },
-    } satisfies DecisionAnalysisV4;
-
-    expect(await refreshUncited(none)).toEqual([]);
-    const read = await readAnalysisSignificance(none, decisionId);
-    expect(read.analysis).toEqual(analysis);
-    expect(analysisLayersOf(none).significance).toBeNull();
-    expect(
-      isSignificanceCurrent({
-        analysis: none,
-        graphFingerprint: uncitedFingerprint,
-        promptVersion: SIGNIFICANCE_PROMPT_VERSION,
-      }),
-    ).toBe(false);
-    expect(
-      isSignificanceCurrent({
-        analysis: none,
-        graphFingerprint: "a-citing-decision-arrived",
-        promptVersion: SIGNIFICANCE_PROMPT_VERSION,
-      }),
-    ).toBe(false);
-  });
+test("a stored none is shown as no statement and never counts as current", async () => {
+  const read = await readAnalysisSignificance(NONE, decisionId, async () =>
+    panic("A stored none needs no citations"),
+  );
+  expect(read.analysis).toEqual(ANALYSIS);
+  expect(
+    isSignificanceCurrent({
+      analysis: NONE,
+      graphFingerprint: NONE.significance.graphFingerprint,
+      promptVersion: SIGNIFICANCE_PROMPT_VERSION,
+    }),
+  ).toBe(false);
 });
