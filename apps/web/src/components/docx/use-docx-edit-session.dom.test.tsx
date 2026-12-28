@@ -2089,6 +2089,47 @@ test("after a takeover, signing back in keeps the latest text without writing th
   expect(server.finalizedRequests).toHaveLength(0);
 });
 
+test.each(["pagehide", "unmount"])(
+  "a held page leaving after an organization change skips %s finalization",
+  async (how) => {
+    const {
+      claimPage,
+      memberOfSession,
+      readSessionForPage,
+      setPageHost,
+      leaveHeldPage,
+      isDocumentEnding,
+    } = await import("@/lib/account/page-document");
+    const { testPageHost } =
+      await import("@/lib/account/page-document.test-fixtures");
+    setPageHost(testPageHost());
+    try {
+      claimPage(memberOfSession(MEMBER_SESSION));
+      const server = mount();
+      await server.opened();
+      const shown = await readSessionForPage({
+        read: async () => ({
+          ...MEMBER_SESSION,
+          session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
+        }),
+        shown: () => MEMBER_SESSION,
+      });
+      server.queryClient.setQueryData(sessionOptions.queryKey, shown);
+      leaveHeldPage();
+      expect(isDocumentEnding()).toBe(true);
+      if (how === "pagehide") {
+        window.dispatchEvent(new Event("pagehide"));
+      } else {
+        server.page.unmount();
+      }
+      await settled(server);
+      expect(server.finalizedRequests).toHaveLength(0);
+    } finally {
+      setPageHost(null);
+    }
+  },
+);
+
 test("a held page still shows the original organization but waits for its return before saving", async () => {
   const {
     claimPage,

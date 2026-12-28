@@ -233,20 +233,9 @@ export const useDocxSessionFinish = ({
   const isDirtyNow = useLatestCallback(() => isDirty);
 
   const finalize: FinishAfterDrain = async (prepare) => {
-    // Soft, non-blocking reminder: if AI suggestions are still pending
-    // for this entity, note it once before finalizing. Purely
-    // informational — finalize proceeds either way (the suggestions
-    // persist and can be reviewed after).
-    const pendingSuggestionCount =
-      useReviewStore
-        .getState()
-        .sessions[entityId]?.filter((s) => s.status === "pending").length ?? 0;
-    if (pendingSuggestionCount > 0) {
-      stellaToast.info(
-        t("docxReview.finalizePendingNote", {
-          count: pendingSuggestionCount,
-        }),
-      );
+    const count = pendingSuggestionCount(entityId);
+    if (count > 0) {
+      stellaToast.info(t("docxReview.finalizePendingNote", { count }));
     }
 
     if (isCollaborativeEditing) {
@@ -355,7 +344,9 @@ export const useDocxSessionFinish = ({
         onClose();
         return true;
       }
-      const decisions = waitForDecisions(entityId);
+      const decisions = hasReviewSessionWrites(entityId)
+        ? waitForDecisions(entityId)
+        : undefined;
       const draft = activeDraft(state);
       return await finishAfterCheckpoints(
         draft === null
@@ -395,21 +386,25 @@ const leaveConfirmedCopy = async (
   return await finishAfterCheckpoints(
     async () =>
       await finishDocxDraft(state.draft, async () => {
-        if (!leave()) {
-          return false;
+        const left = leave();
+        if (left) {
+          hasSessionChangesRef.current = false;
         }
-        hasSessionChangesRef.current = false;
-        return true;
+        return await Promise.resolve(left);
       }),
   );
 };
 
 // A refused decision can still change the document, so give pending writes
 // a moment to settle before the final snapshot.
-const waitForDecisions = (entityId: string) =>
-  hasReviewSessionWrites(entityId)
-    ? Promise.race([
-        settleReviewSessionWrites(entityId),
-        sleep(PENDING_DECISIONS_WAIT_MS),
-      ])
-    : undefined;
+const waitForDecisions = async (entityId: string) =>
+  await Promise.race([
+    settleReviewSessionWrites(entityId),
+    sleep(PENDING_DECISIONS_WAIT_MS),
+  ]);
+
+// Pending suggestions remain available after the document is closed.
+const pendingSuggestionCount = (entityId: string) =>
+  useReviewStore
+    .getState()
+    .sessions[entityId]?.filter((s) => s.status === "pending").length ?? 0;

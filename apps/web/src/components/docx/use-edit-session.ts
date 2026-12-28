@@ -160,7 +160,7 @@ const finishSession = async (
 
 /** A finish names one session and is answered again, so a lost reply is asked for once more. */
 const finishSessionReliably = async (
-  send: () => ReturnType<typeof finishSession> | null,
+  send: () => Promise<Awaited<ReturnType<typeof finishSession>> | null>,
 ) => {
   const first = await Result.tryPromise(async () => await send());
   return Result.isError(first) ||
@@ -238,18 +238,17 @@ export const useEditSession = ({
     const current = queryClient.getQueryData(sessionOptions.queryKey);
     return current ? memberOfSession(current) : null;
   };
-  const sameMember = ({ member }: Pick<OpenSession, "member">) => {
+  const stillOwns = ({ member }: Pick<OpenSession, "member">) => {
     const page = readPageMember();
     // A held page keeps showing the original member in the query cache.
     return (
       member !== null &&
       !isPageHeld() &&
+      !isDocumentEnding() &&
       isSameMember(member, currentMember()) &&
       (!page || isSameMember(page, member))
     );
   };
-  const stillOwns = (session: OpenSession) =>
-    !isDocumentEnding() && sameMember(session);
   const watchMember = (onReturn: () => void) => {
     const sessionHash = hashKey(sessionOptions.queryKey);
     return queryClient.getQueryCache().subscribe((event) => {
@@ -309,7 +308,7 @@ export const useEditSession = ({
     unanswered.current = null;
     finishing.current = false;
     const releaseEmptySession = async () => {
-      if (!resumedFromCheckpoint && sameMember({ member })) {
+      if (!resumedFromCheckpoint && stillOwns({ member })) {
         await finishDetachedSession({ sessionId, sessionToken });
       }
     };
@@ -755,7 +754,7 @@ export const useEditSession = ({
       if (
         event.persisted ||
         !session ||
-        !sameMember(session) ||
+        !stillOwns(session) ||
         finishing.current ||
         record.holdsUnsavedWork() ||
         pendingWrites.current > 0
@@ -790,7 +789,7 @@ export const useEditSession = ({
       // The server owns interrupted checkpoints, including an upload in flight.
       if (
         !session ||
-        !sameMember(session) ||
+        !stillOwns(session) ||
         hasDraft.current ||
         finishing.current ||
         pendingWrites.current > 0 ||
@@ -834,9 +833,9 @@ export const useEditSession = ({
   };
 
   const finishWithConflictDecision = async (session: OpenSession) => {
-    const send = (decision?: "discard") =>
+    const send = async (decision?: "discard") =>
       sessionRef.current?.draft === session.draft && stillOwns(session)
-        ? finishSession(session, decision)
+        ? await finishSession(session, decision)
         : null;
     const response = await finishSessionReliably(send);
     if (

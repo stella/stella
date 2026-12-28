@@ -212,11 +212,14 @@ test("a taken-over checkpoint keeps the finished file and waits for confirmation
     keep,
   );
   response.resolve({ type: "recover", recover: async () => false });
+  let saving = Promise.resolve();
+  act(() => {
+    saving = result.current.flushPendingChanges();
+  });
+  await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+  expect(keep).toHaveBeenCalledWith(await save.mock.results[0]?.value);
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("syncing");
   await act(async () => {
-    const saving = result.current.flushPendingChanges();
-    await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
-    expect(keep).toHaveBeenCalledWith(await save.mock.results[0]?.value);
-    expect(setAutosaveStatus).toHaveBeenLastCalledWith("syncing");
     confirm.resolve({ type: "kept", end: null });
     await saving;
   });

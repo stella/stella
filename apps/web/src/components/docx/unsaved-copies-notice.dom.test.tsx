@@ -257,7 +257,7 @@ test.each([true, false])(
       copyInHand: copy.id,
       opened: {
         revision: copy.revision,
-        leave: () => Promise.resolve(),
+        leave: async () => await Promise.resolve(),
         retry: null,
       },
       isMainFile,
@@ -280,7 +280,7 @@ test("a different revision is never offered as the copy on screen", async () => 
     copyInHand: copy.id,
     opened: {
       revision: copy.revision + 1,
-      leave: () => Promise.resolve(),
+      leave: async () => await Promise.resolve(),
       retry: null,
     },
   });
@@ -292,7 +292,7 @@ test("a different revision is never offered as the copy on screen", async () => 
 
 test("retry uses the open session without uploading a version", async () => {
   const retry = mock(async () => await Promise.resolve());
-  const leave = mock(() => Promise.resolve());
+  const leave = mock(async () => await Promise.resolve());
   const { button, view } = mount({
     copyInHand: copy.id,
     opened: { revision: copy.revision, retry, leave },
