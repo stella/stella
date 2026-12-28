@@ -123,9 +123,9 @@ const isOutputCeilingStop = (chunk: RunErrorChunk): boolean =>
 
 /**
  * The adapters' own run errors for a stream that ended with no finish
- * reason (`output-ceiling.test.ts` drives the real adapters to them). The
- * OpenRouter adapter's error for an `error` finish shares the code, so the
- * message tells the two apart.
+ * reason (`missing-finish-reason.test.ts` drives every real adapter to its
+ * own). The OpenRouter adapter's error for an `error` finish shares the code,
+ * so the message tells the two apart.
  */
 const NO_FINISH_REPORTS = [
   {
