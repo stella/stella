@@ -105,12 +105,15 @@ test.each(["eu", "standard"] as const)(
       expect(call.maxBytes).toBe(2 * 1024 * 1024);
       expect(call.timeout).toEqual({ type: "headers", ms: 10_000 });
     }
-    expect(JSON.parse(String(calls[0]?.body))).toMatchObject({
+    const bodies = calls.map(({ body }) =>
+      typeof body === "string" ? JSON.parse(body) : undefined,
+    );
+    expect(bodies[0]).toMatchObject({
       includeDomains: expect.arrayContaining(["europa.eu"]),
       numResults: 2,
       startPublishedDate: expect.any(String),
     });
-    expect(JSON.parse(String(calls[1]?.body))).toEqual({
+    expect(bodies[1]).toEqual({
       urls: [url],
       text: true,
     });
