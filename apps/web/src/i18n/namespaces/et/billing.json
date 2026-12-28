@@ -327,6 +327,12 @@
       "noNumberYet": "Number veel puudub",
       "nothingOutstanding": "Tasumata arveid ei ole",
       "overdue": "Tähtaja ületanud",
+      "overdueByAge": {
+        "over90": "Tähtaeg ületatud üle 90 päeva",
+        "through30": "Tähtaeg ületatud 1–30 päeva",
+        "through60": "Tähtaeg ületatud 31–60 päeva",
+        "through90": "Tähtaeg ületatud 61–90 päeva"
+      },
       "overdueCount": "{count, plural, one {# arve on üle tähtaja} other {# arvet on üle tähtaja}}",
       "paidAt": "Tasutud",
       "payments": {

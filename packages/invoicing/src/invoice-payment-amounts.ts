@@ -176,7 +176,7 @@ export const invoicePastDue = ({
   today: string;
 }) => dueDate !== null && dueDate < today;
 
-type OpenReceivable = {
+export type OpenReceivable = {
   currency: string;
   dueDate: string | null;
   outstandingAmount: number;

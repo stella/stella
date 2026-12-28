@@ -58,14 +58,9 @@ import { isPartiallyPaid } from "@/routes/_protected.workspaces/$workspaceId/-co
 import { InvoiceStatusText } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
 import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
-import {
-  BillingLead,
-  BillingListFooter,
-} from "./-components/billing/billing-page.pending";
-import {
-  isOverdue,
-  matterOutstanding,
-} from "./-components/billing/matter-outstanding.logic";
+import { BillingListFooter } from "./-components/billing/billing-page.pending";
+import { OutstandingLead } from "./-components/billing/matter-outstanding";
+import { isOverdue } from "./-components/billing/matter-outstanding.logic";
 import {
   INVOICE_COLUMNS,
   InvoiceCell,
@@ -329,58 +324,15 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
     );
   }
 
-  const outstanding = matterOutstanding(invoices, {
-    complete: !hasNextPage,
-    today,
-  });
   return (
     <>
-      {outstanding.type === "known" && (
-        <OutstandingLead
-          amounts={outstanding.amounts}
-          overdueAmounts={outstanding.overdueAmounts}
-          overdueCount={outstanding.overdueCount}
-        />
-      )}
+      <OutstandingLead
+        invoices={invoices}
+        complete={!hasNextPage}
+        today={today}
+      />
       <InvoicesList {...list} today={today} />
     </>
-  );
-};
-
-/** What the matter is still owed, whatever the filter leaves below. */
-type KnownOutstanding = Extract<
-  ReturnType<typeof matterOutstanding>,
-  { type: "known" }
->;
-
-const OutstandingLead = ({
-  amounts,
-  overdueAmounts,
-  overdueCount,
-}: Omit<KnownOutstanding, "type">) => {
-  const t = useTranslations("billing.invoices");
-  const format = useFormatter();
-  const formatAmounts = (entries: KnownOutstanding["amounts"]) =>
-    format.list(
-      entries.map(({ amountCents, currency }) =>
-        formatCurrencyAmount(amountCents, currency),
-      ),
-    );
-  return amounts.length === 0 ? (
-    <BillingLead>{t("nothingOutstanding")}</BillingLead>
-  ) : (
-    <BillingLead
-      detail={
-        overdueCount > 0 ? (
-          <>
-            {t("overdueCount", { count: overdueCount })} ·{" "}
-            {formatAmounts(overdueAmounts)}
-          </>
-        ) : undefined
-      }
-    >
-      {t("payments.outstandingAmount", { amount: formatAmounts(amounts) })}
-    </BillingLead>
   );
 };
 
