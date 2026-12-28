@@ -42,25 +42,25 @@ export const sessionScope = ({
 
 type ConfirmationMethod = "email-code" | "password" | AuthSocialProviderId;
 type AccountConfirmation =
-  | { kind: "company-only" }
+  | { kind: "no-mail" }
   | { kind: "confirm"; methods: readonly ConfirmationMethod[] };
 
 type InstallationSignInMethods = {
-  emailCode: boolean;
+  transactionalEmail: boolean;
   password: boolean;
   socialProviders: Readonly<Record<AuthSocialProviderId, boolean>>;
 };
 
 /** Offer every configured proof. Only a completed sign-in for this same user confirms. */
 export const accountConfirmationPolicy = ({
-  emailCode,
+  transactionalEmail,
   password,
   socialProviders,
 }: InstallationSignInMethods): AccountConfirmation => {
-  const methods: ConfirmationMethod[] = [];
-  if (emailCode) {
-    methods.push("email-code");
+  if (!transactionalEmail) {
+    return { kind: "no-mail" };
   }
+  const methods: ConfirmationMethod[] = ["email-code"];
   if (password) {
     methods.push("password");
   }
@@ -69,9 +69,7 @@ export const accountConfirmationPolicy = ({
       methods.push(id);
     }
   }
-  return methods.length === 0
-    ? { kind: "company-only" }
-    : { kind: "confirm", methods };
+  return { kind: "confirm", methods };
 };
 
 type UserUpdateInput = NonNullable<
@@ -291,6 +289,9 @@ export const authEndpointDecision = ({
       if (scope.kind === "unavailable") {
         return "sign-in-again";
       }
+      if (scope.kind === "handoff") {
+        return "handoff-policy";
+      }
       if (
         purpose === "profile" &&
         isRecord(body) &&
@@ -298,10 +299,7 @@ export const authEndpointDecision = ({
       ) {
         return "continue";
       }
-      if (scope.kind === "handoff") {
-        return "refuse";
-      }
-      return confirmation.kind === "company-only" ? "continue" : confirmation;
+      return confirmation.kind === "no-mail" ? "continue" : confirmation;
     default:
       purpose satisfies never;
       return panic("Unknown session purpose");

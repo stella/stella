@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
 import { getAuth } from "@/api/lib/auth";
+import { HANDOFF_AUTH_ENDPOINT_POLICY } from "@/api/lib/auth/handoff-auth-endpoint-policy";
+import { requiresHandoffStepUpForAuthPath } from "@/api/lib/auth/handoff-step-up-policy";
 import {
   accountConfirmationPolicy,
   AUTH_ENDPOINT_SCOPE,
@@ -13,11 +15,14 @@ const company = { kind: "company", organizationId: "linden" } as const;
 
 const disabled = { google: false, microsoft: false, apple: false } as const;
 const noAlternative = {
-  emailCode: false,
+  transactionalEmail: false,
   password: false,
   socialProviders: disabled,
 };
-const code = accountConfirmationPolicy({ ...noAlternative, emailCode: true });
+const code = accountConfirmationPolicy({
+  ...noAlternative,
+  transactionalEmail: true,
+});
 
 test("every mounted endpoint keeps its existing checks for independent sign-ins", () => {
   const paths = new Set(
@@ -34,6 +39,27 @@ test("every mounted endpoint keeps its existing checks for independent sign-ins"
         confirmation: code,
       }),
     ).toBe("continue");
+  }
+});
+
+test("in the consent organization a handoff keeps the existing decision on every mounted path", () => {
+  const scope = { kind: "handoff", organizationId: "birch" } as const;
+  const previous = new Map(Object.entries(HANDOFF_AUTH_ENDPOINT_POLICY));
+  for (const [path, purpose] of Object.entries(AUTH_ENDPOINT_SCOPE)) {
+    const decision = authEndpointDecision({
+      scope,
+      purpose,
+      confirmation: code,
+      body: { locale: "de" },
+    });
+    if (purpose === "profile" || purpose === "account") {
+      expect(decision, path).toBe("handoff-policy");
+    }
+    const blocked =
+      decision === "sign-in-again" ||
+      typeof decision === "object" ||
+      requiresHandoffStepUpForAuthPath(path);
+    expect(blocked, path).toBe(previous.get(path) === "refused");
   }
 });
 
@@ -68,6 +94,30 @@ test("only the generation recorded on the session establishes company sign-in", 
   ).toEqual({ kind: "handoff", organizationId: "birch" });
 });
 
+test("without mail delivery password and social settings alone do not gate account actions", () => {
+  for (const password of [false, true]) {
+    const confirmation = accountConfirmationPolicy({
+      transactionalEmail: false,
+      password,
+      socialProviders: { ...disabled, google: true },
+    });
+    expect(
+      authEndpointDecision({
+        scope: company,
+        purpose: AUTH_ENDPOINT_SCOPE["/list-sessions"],
+        confirmation,
+      }),
+    ).toBe("continue");
+    expect(
+      authEndpointDecision({
+        scope: company,
+        purpose: AUTH_ENDPOINT_SCOPE["/organization/list"],
+        confirmation,
+      }),
+    ).toBe("organization");
+  }
+});
+
 test("an installation with only company sign-in keeps account controls and still scopes organization choices", () => {
   const settings = noAlternative;
   const policy = accountConfirmationPolicy(settings);
@@ -86,14 +136,23 @@ test("an installation with only company sign-in keeps account controls and still
     }),
   ).toBe("organization");
   for (const [configured, methods] of [
-    [{ emailCode: true }, ["email-code"]],
-    [{ password: true }, ["password"]],
-    [{ socialProviders: { ...disabled, google: true } }, ["google"]],
+    [{ transactionalEmail: true }, ["email-code"]],
+    [{ transactionalEmail: true, password: true }, ["email-code", "password"]],
     [
-      { password: true, socialProviders: { ...disabled, apple: true } },
-      ["password", "apple"],
+      {
+        transactionalEmail: true,
+        socialProviders: { ...disabled, google: true },
+      },
+      ["email-code", "google"],
     ],
-    [{ emailCode: true, password: true }, ["email-code", "password"]],
+    [
+      {
+        transactionalEmail: true,
+        password: true,
+        socialProviders: { ...disabled, apple: true },
+      },
+      ["email-code", "password", "apple"],
+    ],
   ] as const) {
     const available = accountConfirmationPolicy({ ...settings, ...configured });
 
@@ -146,7 +205,7 @@ test("organization, grant and challenge requests retain their own target checks"
   }
 });
 
-test("recovery stays open without allowing account control from a handoff or a missing origin", () => {
+test("recovery stays open while account reads retain their origin checks", () => {
   for (const scope of [
     { kind: "unavailable" },
     { kind: "handoff", organizationId: "birch" },
@@ -158,7 +217,7 @@ test("recovery stays open without allowing account control from a handoff or a m
           purpose: AUTH_ENDPOINT_SCOPE["/list-accounts"],
           confirmation: policy,
         }),
-      ).toBe(scope.kind === "handoff" ? "refuse" : "sign-in-again");
+      ).toBe(scope.kind === "handoff" ? "handoff-policy" : "sign-in-again");
       expect(
         authEndpointDecision({
           scope,
