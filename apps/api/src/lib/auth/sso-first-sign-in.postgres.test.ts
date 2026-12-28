@@ -3,6 +3,8 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
+import { PROFESSIONAL_USE_STATEMENT_VERSION } from "@stll/api-contract/professional-use";
+
 import {
   account,
   member,
@@ -14,6 +16,7 @@ import {
 import { rootDb } from "@/api/db/root";
 import { workspaceMembers, workspaces } from "@/api/db/schema";
 import { env } from "@/api/env";
+import { meRoute } from "@/api/handlers/me/routes";
 import { workspaceEventsRoute } from "@/api/handlers/workspaces/events";
 import { workspacesRoute } from "@/api/handlers/workspaces/routes";
 import { createHttpApp } from "@/api/http/app";
@@ -162,15 +165,34 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         startSse(realtimeAuthorizers);
         const server = serveForTest(
           createHttpApp({
-            routes: [...workspaceEventsRoute, ...workspacesRoute],
+            routes: [...meRoute, ...workspaceEventsRoute, ...workspacesRoute],
             middleware: [errorBoundary],
           }),
         );
         try {
+          // The company's callback created the account before the person
+          // saw the statement for the first time.
+          const acceptance = await server.fetch(
+            "http://localhost/me/professional-use",
+            {
+              method: "POST",
+              headers: {
+                cookie: independent.cookieHeader(),
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({
+                statementVersion: PROFESSIONAL_USE_STATEMENT_VERSION,
+              }),
+            },
+          );
+          expect(acceptance.status, await acceptance.clone().text()).toBe(200);
           const read = async (cookie: string) => {
             const url = `http://localhost/workspaces/${workspaceId}`;
             const headers = { cookie };
             const matter = await server.fetch(url, { headers });
+            if (cookie === independent.cookieHeader()) {
+              expect(matter.status, await matter.clone().text()).toBe(200);
+            }
             const events = await server.fetch(`${url}/events`, { headers });
             await events.body?.cancel();
             return { matter: matter.status, stream: events.status };
