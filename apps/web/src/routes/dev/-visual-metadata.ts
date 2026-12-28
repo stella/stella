@@ -156,6 +156,7 @@ export const visualRegistry = {
     label: "Inspector phone header",
     layout: "plain",
   },
+  "task-add-menu": { label: "Task add menu", layout: "plain" },
   "playbook-editor": { label: "Playbook editor lifecycle", layout: "plain" },
   "provision-header": { label: "Provision header", layout: "provision-header" },
   "shell-pending": { label: "Shell pending", layout: "plain" },

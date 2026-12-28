@@ -12,7 +12,12 @@ import {
 import { panic, Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
-import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "../icons";
+import {
+  CalendarIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+} from "../icons";
 import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
 import type { OverlayLayer } from "../lib/overlay-layer";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
@@ -500,7 +505,10 @@ type DatePickerPopoverProps = {
   variant?: DatePickerPopoverVariant;
   locale?: string;
   isOverdue?: boolean;
+  /** Highlight a date due today in the caller's calendar. */
+  isToday?: boolean;
   showIcon?: boolean;
+  showChevron?: boolean;
   /** Shown in the trigger when no date is set. Falls back to an em dash so
    *  the control still has height; pass a call-to-action ("Select date…") to
    *  make the empty state self-explanatory. */
@@ -610,6 +618,29 @@ const FieldCalendarButton = ({
 const fieldFocus = (input: DatePickerPopoverContentProps["fieldInput"]) =>
   input ? { align: "end" as const, finalFocus: input } : {};
 
+const dateTriggerTone = (
+  hasDate: boolean,
+  overdue: boolean,
+  today?: boolean,
+) => {
+  if (overdue) {
+    return "text-destructive";
+  }
+  if (!hasDate) {
+    return "text-muted-foreground";
+  }
+  return today ? "text-warning" : "text-foreground";
+};
+
+const DateTriggerEnd = ({ picker }: { picker: DatePickerPopoverProps }) => (
+  <>
+    {picker.isOverdue && picker.overdueLabel && (
+      <span className="text-destructive text-xs">{picker.overdueLabel}</span>
+    )}
+    {picker.showChevron && <ChevronDownIcon className="size-3.5 shrink-0" />}
+  </>
+);
+
 const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
   const {
     id,
@@ -636,7 +667,6 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
     outOfRangeLabel,
     onOpenChange,
     todayLabel: todayLabelProp,
-    overdueLabel,
     minDate,
     maxDate,
     isDateDisabled,
@@ -925,15 +955,11 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
     }
   };
 
-  const triggerToneClassName = (() => {
-    if (isOverdue) {
-      return "text-destructive";
-    }
-    if (value) {
-      return "text-foreground";
-    }
-    return "text-muted-foreground";
-  })();
+  const triggerToneClassName = dateTriggerTone(
+    Boolean(value),
+    isOverdue,
+    props.isToday,
+  );
 
   return (
     <Popover
@@ -974,9 +1000,7 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
           >
             {displayLabel}
           </TruncatedText>
-          {isOverdue && overdueLabel && (
-            <span className="text-destructive text-xs">{overdueLabel}</span>
-          )}
+          <DateTriggerEnd picker={props} />
         </PopoverTrigger>
       )}
       <PopoverPopup
