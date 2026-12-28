@@ -283,6 +283,14 @@ test.each(["use_connector_secret", "read_document"])(
 
     expect(result).toMatchObject({ code: 409 });
     expect(changes).toEqual({});
+
+    // Nor does a grant stored earlier answer for it.
+    await testDb.insert(chatToolGrants).values({
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      scope: "always",
+      toolName,
+    });
     expect(await isCovered(threadId, toolName)).toEqual(NO);
   },
 );
@@ -302,7 +310,7 @@ test("a tool cannot be allowed in a conversation the person may not write in", a
   }
 });
 
-test("a share cut to view while the grant waits for the conversation stores no grant", async () => {
+test("losing the right to write in a conversation while allowing a tool there stores no grant", async () => {
   const threadId = await sharedThread("cowork");
   const cut = actBeforeStatement(testDb, {
     matches: (statement) =>

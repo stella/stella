@@ -58,7 +58,7 @@ const newMatter = async (
     organizationId: ids.orgA,
     clientId,
     name: "Lease",
-    reference: `L-${id.slice(-8)}`,
+    reference: id,
     status: "active",
   });
   if (open) {

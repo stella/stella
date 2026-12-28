@@ -23,6 +23,10 @@ import {
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  queryCountLogger,
+  runWithMeasuredQueryCounter,
+} from "@/api/lib/db-query-counter";
 import { logger } from "@/api/lib/observability/logger";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -32,6 +36,7 @@ import {
   releaseRlsFixture,
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { withQueryLogger } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import type { ReadAuditLogsQuery } from "./query";
@@ -297,9 +302,12 @@ describe("audit log compliance filter", () => {
     expect(page.nextCursor).toBeNull();
   });
 
-  test("an actor outside the organization degrades to the raw id, never to a name or email", async () => {
+  test("a member is shown by name, and an actor outside the organization by the raw id, never by name or email", async () => {
     const page = await readPage({ workspaceId: ids.wsA1 });
 
+    expect(page.items.find((item) => item.id === rowInWorkspaceA1)?.actor).toBe(
+      "User A1",
+    );
     const foreignActorItem = page.items.find(
       (item) => item.id === rowWithForeignActor,
     );
@@ -485,42 +493,77 @@ describe("audit log compliance filter", () => {
     }
   });
 
-  test("an entry about an open matter carries the matter's name and colour", async () => {
-    const matterId = toSafeId<"workspace">(Bun.randomUUIDv7());
-    await testDb.insert(workspaces).values({
-      id: matterId,
-      organizationId: ids.orgA,
-      name: "Northwind acquisition",
-      reference: matterId,
-      color: "indigo",
-      status: "active",
-    });
-    seededWorkspaceIds.push(matterId);
-    const entryId = await seedAuditEntry({
-      organizationId: ids.orgA,
-      workspaceId: null,
-      userId: ids.userA1,
-    });
-    await testDb
-      .update(auditLogs)
-      .set({
-        resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
-        resourceId: matterId,
-      })
-      .where(eq(auditLogs.id, entryId));
+  test("entries about open matters carry their names and colours, read together however many there are", async () => {
+    const matterIds: SafeId<"workspace">[] = [];
+    const seedMatterEntry = async (name: string) => {
+      const id = toSafeId<"workspace">(Bun.randomUUIDv7());
+      await testDb.insert(workspaces).values({
+        id,
+        organizationId: ids.orgA,
+        name,
+        reference: id,
+        color: "indigo",
+        status: "active",
+      });
+      seededWorkspaceIds.push(id);
+      matterIds.push(id);
+      const entryId = await seedAuditEntry({
+        organizationId: ids.orgA,
+        workspaceId: null,
+        userId: ids.userA1,
+      });
+      await testDb
+        .update(auditLogs)
+        .set({
+          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+          resourceId: id,
+        })
+        .where(eq(auditLogs.id, entryId));
+      return id;
+    };
+    /** The matters the page names, and the statements it took. */
+    const readMatters = async () =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const page = await readPage(
+          { resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE },
+          asTestRaw<SafeDb>(
+            createSafeDb(
+              withQueryLogger(testDb, queryCountLogger),
+              matterIds,
+              ids.orgA,
+              ids.userA1,
+            ),
+          ),
+        );
+        const shown = page.items
+          .map(({ resource }) => resource)
+          .filter(({ id }) => matterIds.some((matterId) => matterId === id));
+        return { shown, statements: counter.count };
+      });
 
-    const reader = asTestRaw<SafeDb>(
-      createSafeDb(testDb, [matterId], ids.orgA, ids.userA1),
-    );
-    const page = await readPage({}, reader);
+    const northwind = await seedMatterEntry("Northwind acquisition");
+    const one = await readMatters();
+    expect(one.shown).toEqual([
+      {
+        kind: AUDIT_RESOURCE_TYPE.WORKSPACE,
+        id: northwind,
+        name: "Northwind acquisition",
+        color: "indigo",
+        available: true,
+      },
+    ]);
+    expect(one.statements).toBeGreaterThan(0);
 
-    expect(page.items.find((item) => item.id === entryId)?.resource).toEqual({
-      kind: AUDIT_RESOURCE_TYPE.WORKSPACE,
-      id: matterId,
-      name: "Northwind acquisition",
-      color: "indigo",
-      available: true,
-    });
+    await seedMatterEntry("Southgate lease");
+    await seedMatterEntry("Eastwood merger");
+    const three = await readMatters();
+    // Newest first.
+    expect(three.shown.map(({ name }) => name)).toEqual([
+      "Eastwood merger",
+      "Southgate lease",
+      "Northwind acquisition",
+    ]);
+    expect(three.statements).toBe(one.statements);
   });
 
   test("an entry of a kind no longer known stays listed and says that changes are withheld", async () => {

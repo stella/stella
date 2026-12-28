@@ -186,7 +186,7 @@ test.each(WITHOUT_FEATURES)(
   },
 );
 
-test("a database scope without a snapshot has the features the firm was granted", async () => {
+test("a member's own reads include the features their firm was granted", async () => {
   expect(await invitedFeaturesOf(await newPerson())).toEqual([
     LEGAL_LISTS_FEATURE_ID,
   ]);
