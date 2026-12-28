@@ -32,7 +32,7 @@ const replayTick = {
 const openAIClient = {
   type: "dependency",
   package: "@tanstack/openai-base",
-  version: "1.2.1",
+  version: "1.4.0",
   file: "dist/esm/client/client.js",
   symbol: "createOpenAIClient",
 } as const;
@@ -105,7 +105,7 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
   OPENROUTER_DEBUG: {
     type: "dependency",
     package: "@tanstack/ai-openrouter",
-    version: "1.2.0",
+    version: "1.4.0",
     file: "dist/esm/client/http.js",
     symbol: "createCaller",
   },
