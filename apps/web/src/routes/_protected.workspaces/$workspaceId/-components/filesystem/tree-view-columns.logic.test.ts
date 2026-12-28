@@ -19,7 +19,7 @@ const REM_PX = 16;
 const COLUMN_GAP_PX = 16;
 const ROW_PADDING_PX = 16;
 /** The Name column's floor before the list scrolls, and its preferred width. */
-const NAME_FLOOR_PX = 160;
+const NAME_FLOOR_PX = 256;
 const NAME_PREFERRED_PX = 320;
 
 /** A CSS length of the template in px, for a list `listWidth` px wide. */
@@ -123,11 +123,29 @@ const METADATA_COLUMNS: ExtraColumn[] = [
 ];
 
 describe("buildGridTemplate", () => {
+  test("a phone keeps only the name and actions even with stored widths", () => {
+    expect(
+      buildGridTemplate(METADATA_COLUMNS, { [NAME_COL_ID]: 735 }, 390),
+    ).toBe("minmax(0px, 1fr) 2rem");
+  });
+  test("a narrow saved name stays readable, and a wide one leaves other columns reachable", () => {
+    const widths = { [NAME_COL_ID]: 80 };
+    expect(
+      tracksOf(buildGridTemplate(METADATA_COLUMNS, widths, 960), 960).at(0)
+        ?.narrowest,
+    ).toBe(256);
+    expect(widths[NAME_COL_ID]).toBe(80);
+    expect(
+      tracksOf(
+        buildGridTemplate(METADATA_COLUMNS, { [NAME_COL_ID]: 800 }, 640),
+        640,
+      ).at(0)?.narrowest,
+    ).toBe(416);
+  });
   test("a list with its default columns fits beside a docked pane without scrolling sideways", () => {
     // A 1280px window with the sidebar and the inspector at its default
-    // 512px leaves the list about 512px. Every column nobody sized yields
-    // down to its minimum before the tree scrolls.
-    const template = buildGridTemplate(METADATA_COLUMNS, {});
+    // 512px leaves the list about 512px. Use compact rows there.
+    const template = buildGridTemplate(METADATA_COLUMNS, {}, 512);
     expect(narrowest(template, 512)).toBeLessThanOrEqual(512);
   });
 

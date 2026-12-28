@@ -105,11 +105,13 @@ should recognise it without reading the name.
   coloured dot, a second wave or a new glyph in its place is a second
   language. A preview of stella is built from the parts stella is built from,
   such as `SidebarPreviewFrame`. An entry carries the icon of what it opens:
-  Matters shows `MatterIcon`, not a document. A thing keeps its word too: the
-  list of sections is "Contents" in a decision, a statute and a book.
-  Before choosing a noun, check how every surface and its messages use it.
-  Keep different meanings distinct in each language so a familiar label
-  always leads to the same thing. [review]
+  Matters shows `MatterIcon`, not a document.
+  **One thing, one word on every surface.** Different words must mean
+  different things. Before adding a noun, check the glossary and search
+  existing labels. The list of sections is "Contents" in a decision,
+  a statute and a book. [review]
+- **Use the page's own word.** Memory remembers. Its labels never call
+  what it remembers a note. [check: i18n:check]
 - **Align adjacent desktop bars.** Give them one height, a shared centre
   line and a continuous divider so the window reads as one surface. Show
   problems and their actions. Keep normal status available to screen

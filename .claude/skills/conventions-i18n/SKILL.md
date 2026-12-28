@@ -87,12 +87,6 @@ in `apps/web/src/i18n/TERMINOLOGY.md`.
 
 ## Terminology (glossary)
 
-Before adding a noun, check the glossary and existing screens and messages
-in each language. Use one term for one concept and distinct terms for
-different concepts so readers can rely on a familiar name. The glossary
-check covers recorded terms. Review new meanings across surfaces.
-[check: i18n:check] [review]
-
 Canonical legal/domain terms live in
 `apps/web/src/i18n/glossary.json` (the source of truth);
 `glossary-gen` renders them into the tables in `TERMINOLOGY.md`.
@@ -100,6 +94,12 @@ The `i18n-lint` checker enforces them: per concept it flags a
 translation that uses a `forbidden` rendering when the English
 source is about that concept (concept-gated, so a common word only
 fires in the right context).
+
+Use one word per concept on every surface and reserve it for that meaning.
+Before adding a noun, check the glossary and existing labels. Follow the
+page's own word in each language. Memory remembers. Never call what it
+remembers a note. Scope bans on ambiguous words to the relevant keys in
+`glossary.json`. [check: i18n:check]
 
 When introducing a NEW concept (or changing a preferred term):
 
