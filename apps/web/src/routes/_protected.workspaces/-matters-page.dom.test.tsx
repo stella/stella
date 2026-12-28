@@ -270,6 +270,10 @@ test("the default list shows active count, latest activity first and a menu on e
   expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
   expect(table.querySelector("tbody tr")?.textContent).toContain(DISPUTE.name);
   expect(table.textContent).not.toContain(LEASE.reference);
+  for (const entry of BOTH) {
+    const link = testing.within(table).getByRole("link", { name: entry.name });
+    expect(link.getAttribute("href")).toBe(`/workspaces/${entry.id}`);
+  }
   expect(
     testing
       .within(table)

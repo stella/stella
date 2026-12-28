@@ -1307,7 +1307,8 @@ const assertRouteContentVisible = async (page: Page, routeTemplate: string) => {
   }
 
   await expect(
-    page.locator("main h2").first(),
+    // Both the table and cards link the name to the matter.
+    page.locator('main :is(tbody, h2) a[href^="/workspaces/"]').first(),
     "the matters route paints its first matter inside the viewport",
   ).toBeInViewport();
 };

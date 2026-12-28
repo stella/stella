@@ -130,7 +130,7 @@ export const MattersTableShell = ({
   </ListSurface>
 );
 
-export const matterColumnClass = (id: MattersTableColumnId) => {
+const matterColumnClass = (id: MattersTableColumnId) => {
   if (id === "name") {
     return undefined;
   }

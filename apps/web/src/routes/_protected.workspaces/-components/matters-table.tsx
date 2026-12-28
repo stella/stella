@@ -19,6 +19,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { InlineEdit } from "@/components/inline-edit";
+import { MatterRef } from "@/components/matter-ref";
 import { Timestamp } from "@/components/timestamp";
 import Tooltip from "@/components/tooltip";
 import { useMatterContextMenu } from "@/components/workspaces/matter-context-menu";
@@ -187,25 +188,29 @@ type CellProps = {
 };
 
 const NameCell = ({ workspace, grouped, showDetail }: CellProps) => (
-  <div className="flex min-w-0 items-center gap-3">
-    <MatterIcon className="size-6 shrink-0" matter={workspace} />
-    <div className="min-w-0 flex-1">
-      <TruncatedText
-        className="block font-medium whitespace-pre"
-        render={<BidiText as="span" />}
-      >
-        {workspace.name}
-      </TruncatedText>
-      {showDetail && (
-        <div className="mt-1 text-xs @3xl/matters-page:hidden">
-          {grouped ? (
-            <EntityCountLabel workspace={workspace} />
-          ) : (
-            <ClientCell workspace={workspace} />
-          )}
-        </div>
-      )}
-    </div>
+  <div className="relative min-w-0 ps-9">
+    <MatterRef
+      matter={workspace}
+      className="flex rounded-sm font-medium"
+      nameClassName="whitespace-pre"
+      iconClassName="absolute start-0 top-1/2 size-6 -translate-y-1/2"
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key === " ") {
+          event.preventDefault();
+          event.currentTarget.click();
+        }
+      }}
+    />
+    {showDetail && (
+      <div className="mt-1 text-xs @3xl/matters-page:hidden">
+        {grouped ? (
+          <EntityCountLabel workspace={workspace} />
+        ) : (
+          <ClientCell workspace={workspace} />
+        )}
+      </div>
+    )}
   </div>
 );
 
@@ -364,7 +369,8 @@ const MattersTableRow = ({
               openMatter();
             }
           }}
-          tabIndex={0}
+          // The link owns the tab stop. A menu opened elsewhere returns focus here.
+          tabIndex={-1}
         />
       }
     >
