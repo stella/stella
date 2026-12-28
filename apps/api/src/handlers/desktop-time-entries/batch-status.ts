@@ -1,12 +1,14 @@
 import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { IDEMPOTENCY_KEY_REUSED_CODE } from "@stll/api-contract";
 import {
   desktopTimeEntryBatchStatusRequestSchema,
   desktopTimeEntryBatchStatusSchema,
 } from "@stll/api-contract/desktop-time-entries";
+import { MEMBER_ACCESS_LOST_CODE } from "@stll/api-contract/refusal-constants";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { desktopTimeEntryBatches } from "@/api/db/schema";
 import {
   ACCOUNT_ACCESS,
@@ -15,8 +17,11 @@ import {
 } from "@/api/lib/api-handlers";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { hasMemberPermission } from "@/api/lib/permission-authorization";
 
 import { authorizeDesktopTimeEntries } from "./authorize";
+import { desktopBatchFingerprint, loadBatchMatters } from "./batch";
 
 export const createDesktopTimeEntryBatchStatusEndpoint = (
   authorizeAccount: typeof authorizeDesktopAccount = authorizeDesktopAccount,
@@ -37,10 +42,14 @@ export const createDesktopTimeEntryBatchStatusEndpoint = (
         aggregates: ["desktopBatch"],
       },
     },
-    async function* ({ request, body: { idempotencyKey } }) {
+    async function* ({ request, body: { idempotencyKey, entries } }) {
       const account = yield* Result.await(
         authorizeDesktopTimeEntries(request, authorizeAccount),
       );
+      const fingerprint =
+        entries === undefined
+          ? undefined
+          : desktopBatchFingerprint({ idempotencyKey, entries });
       const response = yield* Result.await(
         abortableTx(account.safeDb, async (tx) => {
           await withAggregateLock({
@@ -73,7 +82,58 @@ export const createDesktopTimeEntryBatchStatusEndpoint = (
             if (!receipt.result) {
               panic("Committed batch receipt has no result");
             }
-            return { type: "committed", ...receipt.result } as const;
+            const saved = receipt.result.entries;
+            if (fingerprint === undefined) {
+              // Older clients recover only the IDs from their own request.
+              return {
+                type: "committed",
+                entries: saved.map(({ id, matterId }) => ({ id, matterId })),
+              } as const;
+            }
+            if (
+              !hasMemberPermission(account.memberRole, {
+                timeEntry: ["create"],
+              })
+            ) {
+              return abortTransaction(
+                new HandlerError({
+                  status: 403,
+                  code: MEMBER_ACCESS_LOST_CODE.role,
+                  message: "Time entry creation is not permitted",
+                }),
+              );
+            }
+            const matterIds = [
+              ...new Set(saved.map((entry) => entry.matterId)),
+            ];
+            const matters = await loadBatchMatters(
+              tx,
+              account.organizationId,
+              matterIds,
+            );
+            if (matters.length !== matterIds.length) {
+              return abortTransaction(
+                new HandlerError({
+                  status: 404,
+                  code: MEMBER_ACCESS_LOST_CODE.matter,
+                  message: "Matter not found",
+                }),
+              );
+            }
+            if (receipt.requestFingerprint !== fingerprint) {
+              return abortTransaction(
+                new HandlerError({
+                  status: 409,
+                  code: IDEMPOTENCY_KEY_REUSED_CODE,
+                  message: "Idempotency key was used for a different batch",
+                }),
+              );
+            }
+            return {
+              type: "committed",
+              entries: saved,
+              verification: "entries_matched",
+            } as const;
           }
           // Absence alone cannot rule out a delayed original request. The same
           // lock and a durable cancellation receipt fence it before local release.

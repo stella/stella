@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
 
+import { IDEMPOTENCY_KEY_REUSED_CODE } from "@stll/api-contract";
 import {
   DESKTOP_ACTIVITY_REVIEW_LIMIT,
   type DesktopTimeEntryBatch,
@@ -15,6 +16,7 @@ import { createTestState } from "@stll/test-state";
 
 import {
   contacts,
+  desktopTimeEntryBatches,
   organizationSettings,
   rateEntries,
   rateTables,
@@ -54,6 +56,7 @@ import {
   createDesktopTimeEntryBatchEndpoint,
   desktopBatchFingerprint,
 } from "./batch";
+import { createDesktopTimeEntryBatchStatusEndpoint } from "./batch-status";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -118,7 +121,9 @@ const batchOf = (...entries: Entry[]): DesktopTimeEntryBatch => ({
 });
 
 const put = async (
-  endpoint: ReturnType<typeof createDesktopTimeEntryBatchEndpoint>,
+  endpoint:
+    | ReturnType<typeof createDesktopTimeEntryBatchEndpoint>
+    | ReturnType<typeof createDesktopTimeEntryBatchStatusEndpoint>,
   body: unknown,
 ) => {
   await using server = serve({ "/batch": { PUT: endpoint } });
@@ -164,6 +169,22 @@ const send = async (body: DesktopTimeEntryBatch, role: Role = "member") => {
   return { ...(await put(endpoint, body)), rateReads };
 };
 
+const recover = async (
+  body: Pick<DesktopTimeEntryBatch, "idempotencyKey"> | DesktopTimeEntryBatch,
+  role: Role = "member",
+) =>
+  await put(
+    createDesktopTimeEntryBatchStatusEndpoint(
+      desktopTimeAccount({
+        database,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        memberRole: ROLES[role],
+      }),
+    ),
+    body,
+  );
+
 /** Sends a batch that must be refused, with every row it changed. */
 const sendRefused = async (body: DesktopTimeEntryBatch, role?: Role) =>
   await changedRows(database, { act: async () => await send(body, role) });
@@ -175,6 +196,7 @@ const recorded = async () =>
       id: timeEntries.id,
       userId: timeEntries.userId,
       narrative: timeEntries.narrative,
+      updatedAt: timeEntries.updatedAt,
       billable: timeEntries.billable,
       rateAtEntry: timeEntries.rateAtEntry,
       currency: timeEntries.currency,
@@ -328,6 +350,95 @@ test("a matter named in capitals is the same matter, and the same day sent again
   const answer = { entries: [{ id: day[0]?.id, matterId: matter }] };
   expect(first).toMatchObject({ status: 200, body: answer });
   expect(again).toMatchObject({ status: 200, body: answer });
+});
+
+test("status verifies the original entries and returns their insert version even after editing", async () => {
+  const batch = batchOf(entryOf());
+  const sent = await send(batch);
+  const [created] = await recorded();
+  if (!created?.updatedAt) {
+    return panic("Expected a version on the new entry");
+  }
+  const entries = [
+    {
+      id: created.id,
+      matterId: matter,
+      updatedAt: created.updatedAt.toISOString(),
+    },
+  ];
+  expect(sent.body).toEqual({ entries });
+  await database
+    .update(timeEntries)
+    .set({ narrative: "Later edit" })
+    .where(eq(timeEntries.id, created.id));
+  expect((await recorded())[0]?.updatedAt?.toISOString()).not.toBe(
+    entries[0]?.updatedAt,
+  );
+  expect(await recover(batch)).toEqual({
+    status: 200,
+    body: { type: "committed", verification: "entries_matched", entries },
+  });
+  expect(await recover({ idempotencyKey: batch.idempotencyKey })).toEqual({
+    status: 200,
+    body: {
+      type: "committed",
+      entries: [{ id: created.id, matterId: matter }],
+    },
+  });
+  expect((await send(batch)).body).toEqual({ entries });
+});
+
+test("status refuses different entries under the same key without echoing either narrative", async () => {
+  const batch = batchOf(entryOf());
+  expect((await send(batch)).status).toBe(200);
+  const changed = entryOf({ narrative: "Different wording" });
+  const mismatch = await recover(batchOf(changed));
+  expect(mismatch.status).toBe(409);
+  expect(mismatch.body).toMatchObject({ code: IDEMPOTENCY_KEY_REUSED_CODE });
+  expect(JSON.stringify(mismatch.body)).not.toContain(changed.narrative);
+  expect(JSON.stringify(mismatch.body)).not.toContain(entryOf().narrative);
+  expect((await recover(batch)).body).toMatchObject({
+    verification: "entries_matched",
+  });
+  expect(await recorded()).toHaveLength(1);
+});
+
+test("verification needs the same time permission and active matters as replay", async () => {
+  const batch = batchOf(entryOf());
+  expect((await send(batch)).status).toBe(200);
+  expect((await recover(batch, "reader")).status).toBe(403);
+  await database
+    .update(workspaces)
+    .set({ status: "archived" })
+    .where(eq(workspaces.id, matter));
+  expect((await recover(batch)).status).toBe(404);
+});
+
+test("an older receipt verifies without inventing a version", async () => {
+  const batch = batchOf(entryOf());
+  const entries = [{ id: "old-entry", matterId: matter }];
+  await database.insert(desktopTimeEntryBatches).values({
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    idempotencyKey: batch.idempotencyKey,
+    requestFingerprint: desktopBatchFingerprint(batch),
+    status: "committed",
+    result: { entries },
+  });
+  expect(await recover(batch)).toEqual({
+    status: 200,
+    body: { type: "committed", verification: "entries_matched", entries },
+  });
+});
+
+test("checking entries before delivery fences a late send under the same key", async () => {
+  const batch = batchOf(entryOf());
+  expect(await recover(batch)).toEqual({
+    status: 200,
+    body: { type: "cancelled" },
+  });
+  expect((await send(batch)).status).toBe(409);
+  expect(await recorded()).toEqual([]);
 });
 
 test("a day is refused whole when one of its matters is closed or another firm's, or the member may only read", async () => {
