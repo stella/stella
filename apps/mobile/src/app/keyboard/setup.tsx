@@ -3,7 +3,13 @@ import { useState, useTransition } from "react";
 import { panic } from "better-result";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import * as Linking from "expo-linking";
-import { ActionSheetIOS, Platform, ScrollView, View } from "react-native";
+import {
+  ActionSheetIOS,
+  Platform,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { displayLanguageName } from "@stll/locales";
@@ -49,6 +55,7 @@ import { useUiColors } from "@/theme";
 const KeyboardSetupScreen = () => {
   const t = useTranslations("keyboardDictation");
   const { refresh, status } = useKeyboardStatus();
+  const { fontScale } = useWindowDimensions();
   const isAndroid = Platform.OS === "android";
   const setupSteps = isAndroid
     ? [t("androidSetupEnable"), t("androidSetupMic"), t("androidSetupSwitch")]
@@ -77,8 +84,10 @@ const KeyboardSetupScreen = () => {
           {t("setupTitle")}
         </Text>
         {setupSteps.map((step, index) => (
-          <View className="flex-row gap-3" key={step}>
-            <Text variant="rowTitle">{index + 1}.</Text>
+          <View className="flex-row gap-2" key={step}>
+            <Text variant="rowTitle" style={{ width: 18 * fontScale }}>
+              {index + 1}.
+            </Text>
             <Text className="flex-1">{step}</Text>
           </View>
         ))}

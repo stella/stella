@@ -746,7 +746,7 @@
   "keyboardDictation.androidSetupMic": "Allow microphone access so the keyboard can record directly.",
   "keyboardDictation.androidSetupSwitch": "Tap Switch keyboard or the keyboard icon in any app and choose stella.",
   "keyboardDictation.fullAccessAudio": "In-app dictation and keeping the microphone warm send audio to the server for transcription. The keyboard never stores what you type.",
-  "keyboardDictation.fullAccessBody": "The keyboard can send timer commands to stella, use pins you enable and talk to the app for dictation.",
+  "keyboardDictation.fullAccessBody": "The keyboard can send timer commands to stella, use pins you enable and connect to the app for dictation.",
   "keyboardDictation.fullAccessMicOff": "Microphone off? Dictate in stella starts dictation in the app.",
   "keyboardDictation.fullAccessNotSeen": "Keyboard not yet used with Full Access.",
   "keyboardDictation.fullAccessOn": "The keyboard runs with Full Access.",
