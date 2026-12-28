@@ -2,10 +2,9 @@ import { type ReactNode, Suspense, use, useState } from "react";
 
 import { Result } from "better-result";
 import { View } from "react-native";
-import { useLocale, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 
 import { CHAT_THREAD_PARTICIPANT_ROLES } from "@stll/api-contract/chat-thread-shares";
-import { getUiLocaleDirection } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
 import {
@@ -20,6 +19,7 @@ import { Text } from "@stll/ui/text";
 
 import { MatterTile } from "@/components/matter-tile";
 import { PickerRow } from "@/components/picker-row";
+import { useTextStart } from "@/components/use-text-start";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
@@ -238,7 +238,7 @@ const Audience = ({
   const chat = useTranslations("chat");
   const link = useTranslations("link");
   const { end } = useSession();
-  const direction = getUiLocaleDirection(useLocale());
+  const textAlign = useTextStart();
   const result = use(load);
   if (Result.isError(result)) {
     if (result.error._tag === "SignedOutError") {
@@ -264,11 +264,7 @@ const Audience = ({
             <View aria-hidden>
               <MatterTile matter={matter} />
             </View>
-            <Text
-              className="flex-1"
-              style={{ textAlign: direction === "rtl" ? "right" : "left" }}
-              variant="rowTitle"
-            >
+            <Text className="flex-1" style={{ textAlign }} variant="rowTitle">
               {matter.name}
             </Text>
           </View>
