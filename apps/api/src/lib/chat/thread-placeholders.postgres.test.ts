@@ -135,6 +135,10 @@ const withTwoTurns = async (
         title: "Two turns",
         userId,
       });
+      // The table takes rows from a member of the thread only.
+      const asMemberOn = ({ db: connection }: typeof holder) =>
+        createScopedDb(markRlsDatabase(connection), [], organizationId, userId);
+      const asMember = asMemberOn(observer);
       const turnOf = (
         index: 0 | 1,
         anonymizeFields: typeof anonymizeTextFields,
@@ -182,11 +186,14 @@ const withTwoTurns = async (
           return turnOf(connection, detector, placeholders);
         },
         seed: async (count) => {
-          await db.execute(sql`
-            INSERT INTO chat_thread_placeholders (thread_id, label, number, original)
-            SELECT ${threadId}::uuid, 'PERSON', i, 'Osoba ' || i
-            FROM generate_series(1, ${count}::int) AS i
-          `);
+          await asMember(
+            async (tx) =>
+              await tx.execute(sql`
+                INSERT INTO chat_thread_placeholders (thread_id, label, number, original)
+                SELECT ${threadId}::uuid, 'PERSON', i, 'Osoba ' || i
+                FROM generate_series(1, ${count}::int) AS i
+              `),
+          );
         },
         seedList: async (count) => {
           await db.execute(sql`
@@ -201,10 +208,13 @@ const withTwoTurns = async (
         stored: async () =>
           new Map(
             (
-              await db
-                .select()
-                .from(chatThreadPlaceholders)
-                .where(eq(chatThreadPlaceholders.threadId, threadId))
+              await asMember(
+                async (tx) =>
+                  await tx
+                    .select()
+                    .from(chatThreadPlaceholders)
+                    .where(eq(chatThreadPlaceholders.threadId, threadId)),
+              )
             ).map(({ label, number, original }) => [
               `[${label}_${number}]`,
               original,
@@ -214,19 +224,18 @@ const withTwoTurns = async (
           const waitingPid = pidOf(
             await clients[1].sql`SELECT pg_backend_pid() AS pid`,
           );
-          return await holder.db
-            .transaction(async (tx) => {
-              await tx
-                .insert(chatThreadPlaceholders)
-                .values({ ...row, threadId });
-              const holdingPid = pidOf(
-                await tx.execute(sql`SELECT pg_backend_pid() AS pid`),
-              );
-              const sending = later();
-              await waitForBlockedPid(observer.sql, { waitingPid, holdingPid });
-              return { sending };
-            })
-            .then(async ({ sending }) => await sending);
+          const { sending } = await asMemberOn(holder)(async (tx) => {
+            await tx
+              .insert(chatThreadPlaceholders)
+              .values({ ...row, threadId });
+            const holdingPid = pidOf(
+              await tx.execute(sql`SELECT pg_backend_pid() AS pid`),
+            );
+            const started = later();
+            await waitForBlockedPid(observer.sql, { waitingPid, holdingPid });
+            return { sending: started };
+          });
+          return await sending;
         },
       });
     } finally {
