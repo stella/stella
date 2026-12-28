@@ -1,0 +1,476 @@
+import { panic, Result } from "better-result";
+import { and, count, eq, gt, inArray, sql } from "drizzle-orm";
+import * as v from "valibot";
+
+import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/case-law-consts";
+
+import type { ScopedDb } from "@/api/db/safe-db-types";
+import {
+  caseLawDecisions as decisions,
+  caseLawRereadItems as items,
+  caseLawRereadRuns as runs,
+  caseLawSources as sources,
+} from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  claimNext,
+  releaseReread,
+  stopReread,
+} from "@/api/lib/case-law/reread-ledger";
+import { createSealedRereadRunTx } from "@/api/lib/case-law/reread-store";
+import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
+import { jsonbParameter } from "@/api/lib/db/incoming-rows";
+
+import { czNsAdapter } from "./adapters/cz-ns";
+import { restoreDecision } from "./reread-restore";
+import {
+  applyReread,
+  prepareReread,
+  readPrior,
+  type RereadContext,
+} from "./reread-run";
+
+const version = PARSER_VERSIONS[czNsAdapter.key];
+const refuse = () => panic("Offline reread");
+export const offlineGate = {
+  createPublisherRequestSlot: refuse,
+  openPublisherConnection: refuse,
+  publisherGateReserves: () => true,
+};
+
+export async function listHistory({ sourceId, scopedDb }: RereadContext) {
+  return await scopedDb(async (tx) => {
+    const [history] = await tx
+      .select({
+        changedLast30Days: sql<number>`count(distinct ${items.decisionId})::int`,
+        blocked: sql<
+          string | null
+        >`max(${runs.status}) filter(where ${runs.status} in ('active','paused'))`,
+      })
+      .from(runs)
+      .leftJoin(
+        items,
+        sql`${items.runId}=${runs.id} and ${items.state}='done' and ${items.completedAt}>=now()-interval '30 days'`,
+      )
+      .where(eq(runs.sourceId, sourceId));
+    return history ?? panic("Missing run history");
+  });
+}
+type RunId = SafeId<"caseLawRereadRun">;
+type ListOptions = {
+  decisionIds: SafeId<"caseLawDecision">[];
+  stopAfter: number;
+  apply: boolean;
+  signal?: AbortSignal;
+};
+export async function createList(
+  ctx: RereadContext,
+  { decisionIds, stopAfter, apply, signal }: ListOptions,
+) {
+  const { sourceId, scopedDb } = ctx;
+  const counts = new Map<string, number>();
+  const entries: Parameters<
+    typeof createSealedRereadRunTx
+  >[1]["entries"][number][] = [];
+  for (const id of new Set(decisionIds)) {
+    signal?.throwIfAborted();
+    // db-await-in-loop: every plan needs the stored original, read one at a time to bound memory
+    const plan = await prepareReread({ ...ctx, signal }, id);
+    let reason = "eligible";
+    if (typeof plan === "string") {
+      reason = plan;
+    } else if (plan.gate.type === "refuse") {
+      reason = plan.gate.reason;
+    } else if (plan.gate.type === "unchanged") {
+      reason = "unchanged";
+    } else {
+      entries.push({
+        decisionId: id,
+        inputDigest: plan.inputDigest,
+        outputDigest: plan.outputDigest,
+      });
+    }
+    counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  }
+  signal?.throwIfAborted();
+  const preview = Object.fromEntries(counts);
+  if (!apply || !entries.length) {
+    return preview;
+  }
+  return await scopedDb(async (tx) => {
+    await lockCaseLawSourceRows({
+      tx,
+      sourceIds: [sourceId],
+      strength: "update",
+    });
+    const [active] = await tx
+      .select({ id: runs.id })
+      .from(runs)
+      .where(
+        and(
+          eq(runs.sourceId, sourceId),
+          inArray(runs.status, ["active", "paused"]),
+        ),
+      )
+      .limit(1);
+    signal?.throwIfAborted();
+    if (active) {
+      return panic("Active run");
+    }
+    const sealed = await createSealedRereadRunTx(tx, {
+      sourceId,
+      entries,
+      parserVersion: version,
+      stopAfter,
+    });
+    signal?.throwIfAborted();
+    return { ...preview, ...sealed };
+  });
+}
+
+export async function sourceForList(db: ScopedDb, runId?: RunId) {
+  const source = eq(sources.adapterKey, czNsAdapter.key);
+  const filter = runId
+    ? sql`exists(select 1 from ${runs} where ${runs.id}=${runId} and ${runs.sourceId}=${sources.id} and ${runs.sealedAt} is not null)`
+    : undefined;
+  const [row] = await db(
+    async (tx) =>
+      await tx
+        .select({ id: sources.id })
+        .from(sources)
+        .where(and(source, filter))
+        .limit(1),
+  );
+  return row?.id ?? panic("Unknown source or run");
+}
+
+type Controls = {
+  maintenance: ScopedDb;
+  progress?: (value: unknown) => void;
+  signal: AbortSignal;
+  admitted: () => Promise<boolean>;
+  clock: () => number;
+  wait: () => Promise<void>;
+};
+export async function runList(
+  ctx: RereadContext,
+  runId: RunId,
+  { signal, admitted, clock, wait, maintenance, progress }: Controls,
+) {
+  let denied: number | undefined;
+  let errors = 0;
+  let reason = "signal";
+  let code = 75;
+  const step = async () => {
+    if (!(await admitted())) {
+      denied ??= clock();
+      if (clock() - denied > 600_000) {
+        return "load";
+      }
+      await wait();
+      return "retry";
+    }
+    if (signal.aborted) {
+      return "signal";
+    }
+    denied = undefined;
+    const item = await claimNext(maintenance, runId, version);
+    if (typeof item !== "object") {
+      return item;
+    }
+    if (item.settled && item.settled % 25 === 0) {
+      progress?.({ settled: item.settled });
+    }
+    const attempt = await Result.tryPromise(
+      async () => await applyReread(ctx, item),
+    );
+    if (attempt.isOk() && attempt.value === "finished") {
+      return "retry";
+    }
+    const busy = attempt.isOk() && attempt.value === "busy";
+    await maintenance(async (tx) => await releaseReread(tx, item, busy));
+    return busy ? "source_busy" : "retry";
+  };
+  while (!signal.aborted) {
+    const result = await Result.tryPromise(step);
+
+    if (result.isErr()) {
+      if (++errors < 3) {
+        await wait();
+        continue;
+      }
+      code = 1;
+      reason = "technical";
+      break;
+    }
+    errors = 0;
+    if (result.value === "retry") {
+      continue;
+    }
+    if (typeof result.value === "number") {
+      code = result.value;
+      reason = "leased";
+    } else {
+      reason = result.value;
+    }
+    break;
+  }
+  if (errors === 3) {
+    await maintenance(async (tx) => await stopReread(tx, runId, "technical"));
+  }
+  const summary = await reportList(ctx.scopedDb, runId, false);
+  const completion = summary.status === "paused" ? "cap" : summary.status;
+  const finalReason = summary.stopReason ?? (code === 0 ? completion : reason);
+  progress?.({
+    ...summary,
+    reason: summary.openMirrors && code === 0 ? "mirrors" : finalReason,
+  });
+  if (summary.status === "stopped") {
+    return 1;
+  }
+  return summary.openMirrors && code === 0 ? 75 : code;
+}
+
+/** Ends a run so that its source can take a new list; without `apply`, reports. */
+export async function stopList(
+  { scopedDb, maintenance }: { scopedDb: ScopedDb; maintenance: ScopedDb },
+  runId: RunId,
+  apply: boolean,
+) {
+  if (apply) {
+    await maintenance(async (tx) => await stopReread(tx, runId, "operator"));
+  }
+  return await reportList(scopedDb, runId, false);
+}
+
+export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
+  const report = await db(async (tx) => {
+    const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
+    if (!run) {
+      return panic("Missing run");
+    }
+    const rows = await tx
+      .select({
+        state: items.state,
+        reason: items.refusalReason,
+        n: count(),
+        attempts: sql<number>`sum(${items.attempts})::int`,
+        leases: sql<number>`count(*) filter(where ${items.leaseUntil}>statement_timestamp())::int`,
+        mirrors: sql<number>`count(*) filter(where ${items.state}='done' and exists(select 1 from ${decisions} where ${decisions.id}=${items.decisionId} and ${decisions.corpusMirrorStatus}<>'settled'))::int`,
+        ...(ids
+          ? {
+              ids: sql<
+                string[]
+              >`array_agg(${items.decisionId} order by ${items.seq})`,
+            }
+          : {}),
+      })
+      .from(items)
+      .where(eq(items.runId, runId))
+      .groupBy(items.state, items.refusalReason);
+    return { run, rows };
+  });
+  const { run, rows } = report;
+  const counts = new Map(rows.map((row) => [row.state, row.n]));
+  return {
+    status: run.status,
+    cap: run.stopAfter,
+    stopReason: run.stopReason,
+    attempts: rows.reduce((n, r) => n + r.attempts, 0),
+    openLeases: rows.reduce((n, r) => n + r.leases, 0),
+    openMirrors: rows.reduce((n, r) => n + r.mirrors, 0),
+    listed: rows.reduce((total, row) => total + row.n, 0),
+    changed: counts.get("done") ?? 0,
+    pending: counts.get("pending") ?? 0,
+    moved: counts.get("moved") ?? 0,
+    unchanged: counts.get("unchanged") ?? 0,
+    refused: Object.fromEntries(
+      rows
+        .filter((row) => row.state === "refused")
+        .map((row) => [row.reason ?? panic("Missing refusal reason"), row.n]),
+    ),
+    ...(ids ? { groups: rows } : {}),
+  };
+}
+
+export async function* restoreCheck(
+  ctx: RereadContext,
+  runId: RunId,
+  signal?: AbortSignal,
+) {
+  for await (const { id, until, readable } of savedItems(ctx, runId, signal)) {
+    yield { id, until, readable };
+  }
+}
+async function* savedItems(
+  ctx: RereadContext,
+  runId: RunId,
+  signal?: AbortSignal,
+  selected?: IterableIterator<number>,
+) {
+  let after = 0;
+  for (;;) {
+    if (signal?.aborted) {
+      return;
+    }
+    const cursor = after;
+    const next = selected?.next();
+    if (next?.done) {
+      return;
+    }
+    // db-await-in-loop: a cursor walk over an unbounded run, one row per step
+    const [row] = await ctx.scopedDb(
+      async (tx) =>
+        await tx
+          .select({
+            seq: items.seq,
+            id: items.decisionId,
+            prior: items.priorSnapshot,
+            reason: items.priorClearReason,
+            until: items.priorExpiresAt,
+            live: sql<boolean>`${items.priorExpiresAt}>now()`,
+          })
+          .from(items)
+          .where(
+            and(
+              eq(items.runId, runId),
+              next ? eq(items.seq, next.value) : gt(items.seq, cursor),
+              eq(items.state, "done"),
+            ),
+          )
+          .orderBy(items.seq)
+          .limit(1),
+    );
+    if (!row) {
+      return;
+    }
+    after = row.seq;
+    const { prior, id, until } = row;
+    const check = await Result.tryPromise(async () => {
+      if (
+        !prior ||
+        !row.live ||
+        !v.is(
+          v.object({ row: v.object({ id: v.literal(id) }) }),
+          JSON.parse(prior.decisionState),
+        )
+      ) {
+        return null;
+      }
+      return (await readPrior({ ...ctx, signal }, id, prior))?.prior;
+    });
+    yield {
+      id,
+      until,
+      prior,
+      reason: row.reason,
+      payload: check.isOk() ? check.value : null,
+      readable: check.isOk() ? !!check.value : "unknown",
+    };
+  }
+}
+
+export async function restoreList(
+  ctx: RereadContext,
+  runId: RunId,
+  controls: Controls & {
+    apply: boolean;
+    selection?: ListOptions["decisionIds"] | undefined;
+  },
+) {
+  const { signal, clock, progress, apply, selection } = controls;
+  const selected = new Map<SafeId<"caseLawDecision">, number>();
+  const window: boolean[] = [];
+  let processed = 0;
+  let errors = 0;
+  let refused = 0;
+  const stop = (reason: string, code: number) => {
+    for (const id of selected.keys()) {
+      progress?.({ id, reason: "not_processed" });
+    }
+    progress?.({ reason, processed, refused });
+    return code;
+  };
+  if (selection) {
+    // Resolve membership once, before a stop rule can cut the list short.
+    const missing = new Set(selection);
+    const members = await ctx.scopedDb(
+      async (tx) =>
+        await tx
+          .select({ id: items.decisionId, seq: items.seq, state: items.state })
+          .from(items)
+          .where(
+            and(
+              eq(items.runId, runId),
+              sql`${items.decisionId} in (select value::uuid from jsonb_array_elements_text(${jsonbParameter([...missing])}))`,
+            ),
+          )
+          .orderBy(items.seq)
+          .limit(missing.size),
+    );
+    for (const { id, seq, state } of members) {
+      missing.delete(id);
+      if (state === "done") {
+        selected.set(id, seq);
+      } else {
+        progress?.({ id, reason: "not_changed" });
+        refused++;
+      }
+    }
+    for (const id of missing) {
+      progress?.({ id, reason: "not_in_run" });
+    }
+    refused += missing.size;
+    processed = refused;
+  }
+  for await (const row of savedItems(
+    ctx,
+    runId,
+    signal,
+    selection ? selected.values() : undefined,
+  )) {
+    const start = clock();
+    while (!signal.aborted && !(await controls.admitted())) {
+      if (clock() - start > 600_000) {
+        return stop("load", 75);
+      }
+      await controls.wait();
+    }
+    if (signal.aborted) {
+      return stop("signal", 75);
+    }
+    selected.delete(row.id);
+    const attempt = await Result.tryPromise(
+      async () =>
+        // db-await-in-loop: each decision is restored in its own transaction, in order, so a stop leaves a clear state
+        await restoreDecision(
+          { ...ctx, scopedDb: controls.maintenance },
+          { ...row, decisionId: row.id, runId, apply },
+        ),
+    );
+    const reason = attempt.isOk() ? attempt.value : "technical";
+    progress?.({ id: row.id, reason });
+    processed++;
+    const rejected = !["eligible", "restored", "already_restored"].includes(
+      reason,
+    );
+    if (rejected) {
+      refused++;
+    }
+    window.push(rejected);
+    if (window.length > 100) {
+      window.shift();
+    }
+    if (window.length === 100 && window.filter(Boolean).length > 10) {
+      return stop("refusals", 1);
+    }
+    errors = attempt.isErr() || row.readable === "unknown" ? errors + 1 : 0;
+    if (errors === 3) {
+      return stop("technical", 1);
+    }
+  }
+  if (signal.aborted) {
+    return stop("signal", 75);
+  }
+  return stop("completed", refused || !processed || selected.size ? 1 : 0);
+}

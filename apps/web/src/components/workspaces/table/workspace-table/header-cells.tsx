@@ -179,6 +179,8 @@ export const DraggableHeaderCell = <TRow extends TableRowData>({
         collapseEndBorder && "border-e-0",
         expandedColumnId !== null &&
           expandedColumnId !== header.column.id &&
+          // A pinned head covers the heads scrolled beneath it.
+          header.column.getIsPinned() === false &&
           "opacity-80 transition-opacity duration-150 hover:opacity-95",
         isDragging && "opacity-50",
         closestEdge && "overflow-visible",

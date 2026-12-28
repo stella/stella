@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Gaunama prieiga",
-    "accessReadSearch": "Skaitymo ir paieškos prieiga",
     "approve": "Patvirtinti",
     "codeLabel": "Įveskite agento rodomą kodą",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Skaitymas ir paieška",
     "connectedDescription": "Norėdami tęsti, grįžkite prie savo agento.",
     "connectedTitle": "Jūsų agentas prijungtas",
-    "description": "Dirbtinio intelekto agentas jūsų vardu prašo prieigos prie jūsų stella darbo srities. Patvirtinkite tik tuo atveju, jei tai pradėjote jūs.",
+    "description": "stella nežino šios programėlės pavadinimo. Patvirtinkite tik kodą, kurio prašėte patys.",
     "error": "Kažkas nepavyko. Bandykite dar kartą.",
     "errorExpired": "Šios užklausos galiojimas baigėsi. Iš naujo pradėkite ryšį iš savo agento.",
     "errorInvalid": "Šis kodas atrodo neteisingas. Patikrinkite jį ir bandykite dar kartą.",
@@ -282,7 +280,7 @@
       "cannotOpenYet": "{names}: dar nėra prieigos prie šio pokalbio.",
       "earlierVersion": "Komentarai apie ankstesnę atsakymo versiją",
       "notSharedYet": "Dar nebendrinama",
-      "onlyPeople": "Tai mato tik žmonės.",
+      "onlyPeople": "Jūsų komentarą gali perskaityti visi, turintys prieigą prie šio pokalbio. Komentaras nesiunčiamas DI.",
       "shareAndComment": "Bendrinti peržiūrai ir komentuoti",
       "shareExplained": "Bendrinant matomas visas pokalbis, taip pat ir vėlesnės žinutės. DI čia nebenaudos jūsų asmeninės atminties ir jungčių."
     },
@@ -1097,6 +1095,8 @@
     "threadFiles": {
       "title": "Šio pokalbio failai"
     },
+    "threadGreeting": "Ko norėtumėte paklausti?",
+    "threadPlaceholder": "Įveskite klausimą",
     "tool": {
       "add_comment": "Pridedamas komentaras",
       "add_matter_member": "Pridėti bylos narį",

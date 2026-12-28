@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Acesso que ele terá",
-    "accessReadSearch": "Acesso de leitura e pesquisa",
     "approve": "Aprovar",
     "codeLabel": "Insira o código mostrado pelo seu agente",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Leitura e pesquisa",
     "connectedDescription": "Volte ao seu agente para continuar.",
     "connectedTitle": "Seu agente está conectado",
-    "description": "Um agente de IA está solicitando acesso ao seu espaço de trabalho stella em seu nome. Aprove apenas se você iniciou isso.",
+    "description": "O stella não conhece o nome deste aplicativo. Aprove apenas um código que você solicitou.",
     "error": "Algo deu errado. Tente novamente.",
     "errorExpired": "Esta solicitação expirou. Inicie a conexão novamente a partir do seu agente.",
     "errorInvalid": "Esse código não parece correto. Verifique-o e tente novamente.",
@@ -282,7 +280,7 @@
       "cannotOpenYet": "{names}: ainda sem acesso a este chat.",
       "earlierVersion": "Comentários sobre uma versão anterior da resposta",
       "notSharedYet": "Ainda não compartilhado",
-      "onlyPeople": "Só pessoas veem isto.",
+      "onlyPeople": "Qualquer pessoa com acesso a este chat pode ler seu comentário. Ele não é enviado à IA.",
       "shareAndComment": "Compartilhar para leitura e comentar",
       "shareExplained": "Ao compartilhar, todo o chat fica visível, inclusive as mensagens futuras. A IA deixa então de usar aqui sua memória pessoal e seus conectores."
     },
@@ -1097,6 +1095,8 @@
     "threadFiles": {
       "title": "Arquivos deste chat"
     },
+    "threadGreeting": "O que você quer perguntar?",
+    "threadPlaceholder": "Digite sua pergunta",
     "tool": {
       "add_comment": "Adicionando comentário",
       "add_matter_member": "Adicionar membro ao caso",

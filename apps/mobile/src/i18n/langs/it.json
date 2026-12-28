@@ -1111,13 +1111,14 @@
       "chatComment": "<bdi>{actorName}</bdi> ha commentato in una chat",
       "chatShared": "<bdi>{actorName}</bdi> ha condiviso una chat con te",
       "comment": "<bdi>{actorName}</bdi> ha commentato un’attività",
-      "flowRunAwaitingApproval": "Il flusso di lavoro <bdi>{flowName}</bdi> attende la tua approvazione",
-      "flowRunCompleted": "Il flusso di lavoro <bdi>{flowName}</bdi> è terminato",
-      "flowRunFailed": "Il flusso di lavoro <bdi>{flowName}</bdi> non è riuscito",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> ti ha passato un elemento",
       "localRunLimitReset": "L’agente di programmazione sul tuo computer può continuare la tua chat",
       "mention": "<bdi>{actorName}</bdi> ti ha menzionato in un commento",
       "reportExportFailed": "L’esportazione del report non è riuscita",
       "reportExportSucceeded": "Il tuo report è pronto",
+      "requestAccepted": "<bdi>{actorName}</bdi> ha accettato la tua richiesta",
+      "requestDeclined": "<bdi>{actorName}</bdi> ha rifiutato la tua richiesta",
+      "requestReopened": "<bdi>{actorName}</bdi> ha riaperto la tua richiesta",
       "taskAssigned": "<bdi>{actorName}</bdi> ti ha assegnato un’attività"
     },
     "loadFailed": "Non è stato possibile caricare le tue notifiche.",
@@ -1152,17 +1153,9 @@
           "description": "Quando qualcuno commenta una tua attività o una che hai commentato.",
           "title": "Commenti alle attività"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Quando un workflow attende la tua approvazione.",
-          "title": "Approvazioni"
-        },
-        "flowRunCompleted": {
-          "description": "Quando un workflow che hai avviato termina.",
-          "title": "Workflow completati"
-        },
-        "flowRunFailed": {
-          "description": "Quando un workflow che hai avviato non riesce.",
-          "title": "Workflow non riusciti"
+        "inboxItemPassedOn": {
+          "description": "Quando qualcuno ti passa un elemento.",
+          "title": "Elementi passati a te"
         },
         "localRunLimitReset": {
           "description": "Quando l’agente di programmazione sul tuo computer può continuare una chat che hai chiesto di seguire.",
@@ -1179,6 +1172,18 @@
         "reportExportSucceeded": {
           "description": "Quando un’esportazione di report che hai avviato è pronta.",
           "title": "Esportazioni di report pronte"
+        },
+        "requestAccepted": {
+          "description": "Quando qualcuno accetta una tua richiesta.",
+          "title": "Richieste accettate"
+        },
+        "requestDeclined": {
+          "description": "Quando qualcuno rifiuta una tua richiesta.",
+          "title": "Richieste rifiutate"
+        },
+        "requestReopened": {
+          "description": "Quando qualcuno riapre una tua richiesta.",
+          "title": "Richieste riaperte"
         },
         "taskAssigned": {
           "description": "Quando qualcuno ti assegna un’attività.",
@@ -1336,6 +1341,7 @@
     "dictationTranslateHint": "Il testo ripulito viene scritto in questa lingua, qualunque sia la lingua in cui detti.",
     "dictationTranslateOff": "Non tradurre",
     "lockScreenTitle": "Schermata di blocco",
+    "manageProfile": "Gestisci il profilo sul web",
     "server": "Server",
     "signOut": "Esci",
     "signOutFailed": "Non è stato possibile completare l’uscita. Riprova.",

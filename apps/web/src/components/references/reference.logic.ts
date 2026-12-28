@@ -248,7 +248,7 @@ export type ReferenceGlyph =
   | { type: "entity"; source: EntityIconSource }
   | { type: "matter"; id: string; name: string }
   | { type: "decision" }
-  | { type: "skill" }
+  | { type: "skill"; slug: string }
   | { type: "corpus"; corpus: ChatCorpusScope["corpus"] }
   | { type: "registry" }
   | { type: "connector" }
@@ -350,7 +350,7 @@ export const resolveReferenceVisual = (
     case "skill":
       return {
         type: "chip",
-        glyph: { type: "skill" },
+        glyph: { type: "skill", slug: reference.slug },
         matter: { type: "none" },
         label: reference.label,
       };

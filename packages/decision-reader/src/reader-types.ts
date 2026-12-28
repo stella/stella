@@ -7,6 +7,7 @@ import type {
   DecisionBodyUnavailableReason,
   ReadDecisionTextFields,
 } from "@stll/api-contract/case-law-text-field";
+import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import type { ProvisionWordingOnDay } from "@stll/api-contract/provision-wording-on-day";
 import type { SourceAttribution } from "@stll/api-contract/source-attribution";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
@@ -125,6 +126,7 @@ export type CitedStatuteTarget = {
   statuteTitle: string;
 };
 export type CitedProvisionTarget = {
+  windowEnd: LegislationWindowEnd;
   document: CitedStatuteTarget["document"];
   /** A citation is read for a day, never for a wording picked off a page. */
   payload: ProvisionViewPayload & {

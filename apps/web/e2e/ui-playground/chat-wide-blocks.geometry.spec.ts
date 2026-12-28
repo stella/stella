@@ -137,8 +137,9 @@ test.describe("a pane with room beside the column", () => {
     const chartable = czech.locator(
       '[data-slot=answer-table]:has([id$="-chart"])',
     );
+    await chartable.hover();
     await chartable.locator('[id$="-chart"]').click();
-    await expect(chartable.locator("figure, svg").first()).toBeVisible();
+    await expect(chartable.locator('[data-slot="table-chart"]')).toBeVisible();
     expectSameEdges(await edgesOf(page, chartable), column);
   });
 });

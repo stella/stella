@@ -8,8 +8,18 @@ import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+} from "@stll/ui/dialog";
 import { openFilePicker } from "@stll/ui/file-picker";
-import { Trash2Icon } from "@stll/ui/icons";
+import { EllipsisIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
 import {
   StyleSetDefaultBadge,
@@ -58,6 +68,98 @@ type OrganizationLetterheadRowFrameProps = {
   onRemove: (revision: string) => void;
 };
 
+const LetterheadActions = ({
+  status,
+  busy,
+  onUpload,
+  onRemove,
+}: Pick<
+  OrganizationLetterheadRowFrameProps,
+  "busy" | "onUpload" | "onRemove"
+> & { status: LetterheadStatus }) => {
+  const t = useTranslations();
+  const [replaceRevision, setReplaceRevision] = useState<string | null>(null);
+  const choose = (revision: string) =>
+    openFilePicker({
+      accept: ".docx",
+      onPick: ([file]) => onUpload(file, revision),
+    });
+  return status.configured ? (
+    <>
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              aria-label={t("common.actions")}
+              disabled={busy}
+              disabledReason={t("common.loading")}
+              size="icon-sm"
+              variant="ghost"
+            />
+          }
+        >
+          <EllipsisIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem onClick={() => setReplaceRevision(status.revision)}>
+            <UploadIcon />
+            {t("common.letterhead.replace")}
+          </MenuItem>
+          <MenuItem onClick={() => onRemove(status.revision)}>
+            <Trash2Icon />
+            {t("common.remove")}
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+      <Dialog
+        open={replaceRevision !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setReplaceRevision(null);
+          }
+        }}
+      >
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>{t("common.letterhead.replace")}</DialogTitle>
+            <DialogDescription>
+              {t("common.letterhead.description")}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+            <Button
+              disabled={busy}
+              disabledReason={t("common.loading")}
+              onClick={() => {
+                if (replaceRevision !== null) {
+                  choose(replaceRevision);
+                  setReplaceRevision(null);
+                }
+              }}
+            >
+              {t("common.chooseFile")}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    </>
+  ) : (
+    <Button
+      disabled={busy}
+      disabledReason={t("common.loading")}
+      onClick={() => choose(status.revision)}
+      size="xs"
+      type="button"
+      variant="ghost"
+    >
+      {t("common.chooseFile")}
+    </Button>
+  );
+};
+
 /** The letterhead new documents start with: whether one is stored, and its
  *  actions. */
 export const OrganizationLetterheadRowFrame = ({
@@ -90,13 +192,7 @@ export const OrganizationLetterheadRowFrame = ({
           <span className="text-destructive text-xs" role="alert">
             {t("common.somethingWentWrong")}
           </span>
-        ) : (
-          canEdit && (
-            <span className="text-muted-foreground text-xs">
-              {t("common.letterhead.description")}
-            </span>
-          )
-        )
+        ) : null
       }
       name={
         <span className="text-sm font-medium">
@@ -118,38 +214,12 @@ export const OrganizationLetterheadRowFrame = ({
             <span role="status">{state()}</span>
           )}
           {!failed && status !== null && canEdit && (
-            <>
-              <Button
-                disabled={busy}
-                disabledReason={t("common.loading")}
-                onClick={() =>
-                  openFilePicker({
-                    accept: ".docx",
-                    onPick: ([file]) => onUpload(file, status.revision),
-                  })
-                }
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                {status.configured
-                  ? t("common.letterhead.replace")
-                  : t("common.chooseFile")}
-              </Button>
-              {status.configured && (
-                <Button
-                  aria-label={t("common.remove")}
-                  disabled={busy}
-                  disabledReason={t("common.loading")}
-                  onClick={() => onRemove(status.revision)}
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  <Trash2Icon />
-                </Button>
-              )}
-            </>
+            <LetterheadActions
+              status={status}
+              busy={busy}
+              onUpload={onUpload}
+              onRemove={onRemove}
+            />
           )}
         </div>
       }

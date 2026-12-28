@@ -64,6 +64,11 @@ const authenticateSession = async ({
   return result.unwrap();
 };
 
+const NOT_A_MEMBER = {
+  _tag: "McpOrganizationAccessError",
+  message: "User is not a member of this organization",
+};
+
 describe("resolveMcpSessionContext database admission", () => {
   test("admits an active organization member and refuses non-members and 2FA-policy violations", async () => {
     const ownerA = await createHumanSession({
@@ -105,7 +110,7 @@ describe("resolveMcpSessionContext database admission", () => {
     }
     expect(
       await rejectionOf(resolveMcpSessionContext(ownerASession, { request })),
-    ).toBeInstanceOf(Error);
+    ).toMatchObject(NOT_A_MEMBER);
     await db.transaction(
       async (tx) =>
         await changeAccountAccess(testTransaction(tx), {
@@ -127,7 +132,7 @@ describe("resolveMcpSessionContext database admission", () => {
     const nonMemberRejection = await rejectionOf(
       resolveMcpSessionContext(nonMemberSession, { request }),
     );
-    expect(nonMemberRejection).toBeInstanceOf(Error);
+    expect(nonMemberRejection).toMatchObject(NOT_A_MEMBER);
 
     // 3. When Org A requires two-factor authentication, a member without 2FA is refused.
     await db
@@ -144,7 +149,10 @@ describe("resolveMcpSessionContext database admission", () => {
     const twoFactorRejection = await rejectionOf(
       resolveMcpSessionContext(ownerASession, { request }),
     );
-    expect(twoFactorRejection).toBeInstanceOf(Error);
+    expect(twoFactorRejection).toMatchObject({
+      _tag: "McpOrganizationAccessError",
+      refusal: "two_factor_setup_required",
+    });
   });
 
   test("a call of an agent run is refused once its member left the organization, however long the run's token is still valid", async () => {
@@ -193,8 +201,9 @@ describe("resolveMcpSessionContext database admission", () => {
           eq(member.userId, userId),
         ),
       );
-    expect(await rejectionOf(call())).toBeInstanceOf(
-      McpOrganizationAccessError,
-    );
+    const refused = await rejectionOf(call());
+    // Callers tell this refusal from a server fault by its class.
+    expect(refused).toBeInstanceOf(McpOrganizationAccessError);
+    expect(refused).toMatchObject(NOT_A_MEMBER);
   });
 });

@@ -12,6 +12,7 @@ import type { Transaction } from "@/api/db/types";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { describeRowUpdateTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
 import type { ProtectedReplacement } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
 import { Stream } from "@/api/lib/case-law/reread-original-extract";
 import { settleRereadItemTx } from "@/api/lib/case-law/reread-store";
@@ -21,6 +22,37 @@ import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { decisionSections } from "@/api/lib/legal-search/decision-payload";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
 import { rawDocumentPayloadKey } from "@/api/lib/legal-search/raw-source-storage";
+
+export const readerContextColumns = {
+  sourceUrl: decisions.sourceUrl,
+  documentUrl: decisions.documentUrl,
+  contentType: decisions.sourceRawContentType,
+  parserVersion: decisions.parserVersion,
+  parsedOriginal: decisions.parsedSourceRawS3Key,
+};
+export const replacementIdentity = {
+  id: decisions.id,
+  caseNumber: decisions.caseNumber,
+  caseNumberType: decisions.caseNumberType,
+  court: decisions.court,
+  courtId: decisions.courtId,
+  country: decisions.country,
+  language: decisions.language,
+  sheetNumber: decisions.sheetNumber,
+  decisionDate: decisions.decisionDate,
+  decisionType: decisions.decisionType,
+  ecli: decisions.ecli,
+  sourceDocumentId: decisions.sourceDocumentId,
+  sourceRawS3Key: decisions.sourceRawS3Key,
+  contentHash: decisions.contentHash,
+  textS3Key: decisions.textS3Key,
+  normalizedS3Key: decisions.normalizedS3Key,
+  astS3Key: decisions.astS3Key,
+  redactedAt: decisions.redactedAt,
+  retiredAt: decisions.retiredAt,
+  withdrawnAt: decisions.textWithdrawnAt,
+  metadata: decisions.metadata,
+};
 
 type Owner = Pick<DecisionRowWrite, "decisionId" | "sourceId">;
 const verified = Symbol("verified replacement");
@@ -56,6 +88,7 @@ export const verifyReplacementInput = (
     (input.sourceRaw !== undefined && sha256Hex(input.sourceRaw) !== rawHash) ||
     (input.sourceRawBytes !== undefined &&
       sha256Hex(input.sourceRawBytes) !== rawHash) ||
+    !priorTextAgrees(prior) ||
     prior.ast === null ||
     !hasDocumentBlocks(prior.ast) ||
     corpusContentHash(prior) !== oldRow.contentHash ||
@@ -101,16 +134,35 @@ export const finishPendingReplacement = async (
 type Update = Awaited<ReturnType<typeof describeRowUpdateTx>>;
 type Allowed = Extract<VerifiedReplacement["gate"], { type: "allow" }>;
 
-const matchesCorpus = (
-  plan: DecisionRowWrite["plan"],
-  set: Update["set"],
+export function priorTextAgrees({
+  ast,
+  text,
+  sections,
+}: ProtectedReplacement["prior"]) {
+  const body = text?.replace(Stream.gaps, "");
+  return (
+    !!body &&
+    !!ast &&
+    hasDocumentBlocks(ast) &&
+    ast.blocks
+      .map((b) => b.plainText)
+      .join("")
+      .replace(Stream.gaps, "") === body &&
+    sections
+      ?.map((s) => (s.title ?? "") + s.text)
+      .join("")
+      .replace(Stream.gaps, "") === body
+  );
+}
+
+export const payloadMismatch = (
+  corpusPayload: ProtectedReplacement["prior"],
   gate: Allowed,
 ) => {
   const { newDoc } = gate.preconditions;
-  const { corpusPayload } = plan;
   const { ast, text, sections } = corpusPayload;
   if (text === null || !ast || !hasDocumentBlocks(ast)) {
-    return false;
+    return "text";
   }
   // Fulltext stores the bodies. Check the printed characters independently
   // with the number fields and punctuation witnessed on the retained page.
@@ -119,25 +171,45 @@ const matchesCorpus = (
     const marker = gate.markers.get(index);
     const number = block.type === "paragraph" ? block.number : undefined;
     if (marker?.match(/\d+/u)?.at(0) !== number?.toString()) {
-      return false;
+      return "number";
     }
     visible += (marker ?? "") + block.plainText.replace(Stream.gaps, "");
   }
   const expectedSections = decisionSections({ fulltext: text });
-  return (
-    sha256Hex(visible) === gate.visibleHash &&
-    isDeepStrictEqual(ast.blocks, newDoc.blocks) &&
-    text ===
+  if (sha256Hex(visible) !== gate.visibleHash) {
+    return "marker";
+  }
+  if (
+    !isDeepStrictEqual(ast.blocks, newDoc.blocks) ||
+    text !==
       ast.blocks
         .map((block) => block.plainText)
         .join("\n\n")
         .replace(/\n{3,}/gu, "\n\n")
-        .trim() &&
-    isDeepStrictEqual(
+        .trim()
+  ) {
+    return "text";
+  }
+  if (
+    !isDeepStrictEqual(
       sections,
       expectedSections.length ? expectedSections : null,
-    ) &&
-    corpusContentHash(corpusPayload) === newDoc.contentHash &&
+    )
+  ) {
+    return "sections";
+  }
+  return corpusContentHash(corpusPayload) === newDoc.contentHash
+    ? null
+    : "hash";
+};
+const matchesCorpus = (
+  plan: DecisionRowWrite["plan"],
+  set: Update["set"],
+  gate: Allowed,
+) => {
+  const { ast, text, sections } = plan.corpusPayload;
+  return (
+    payloadMismatch(plan.corpusPayload, gate) === null &&
     plan.pendingMirrorPayload === null &&
     (plan.storedPayloadUnchanged ||
       ("fulltext" in set &&
@@ -215,32 +287,10 @@ export const admitReplacementTx = async (
       decisionState: sql<string>`${decisionStateSql(columns)}`,
       source: caseLawSources.adapterKey,
       sourceHash: decisions.sourceHash,
-      parsedSourceRawS3Key: decisions.parsedSourceRawS3Key,
-      parserVersion: decisions.parserVersion,
+      reader: readerContextColumns,
       observationOrder: decisions.sourceObservationOrder,
-      identity: {
-        id: decisions.id,
-        caseNumber: decisions.caseNumber,
-        caseNumberType: decisions.caseNumberType,
-        court: decisions.court,
-        courtId: decisions.courtId,
-        country: decisions.country,
-        language: decisions.language,
-        sheetNumber: decisions.sheetNumber,
-        decisionDate: decisions.decisionDate,
-        decisionType: decisions.decisionType,
-        ecli: decisions.ecli,
-        sourceDocumentId: decisions.sourceDocumentId,
-        sourceRawS3Key: decisions.sourceRawS3Key,
-        contentHash: decisions.contentHash,
-        textS3Key: decisions.textS3Key,
-        normalizedS3Key: decisions.normalizedS3Key,
-        astS3Key: decisions.astS3Key,
-        redactedAt: decisions.redactedAt,
-        retiredAt: decisions.retiredAt,
-        withdrawnAt: decisions.textWithdrawnAt,
-        metadata: decisions.metadata,
-      },
+      loadable: loadableDecisionSql(),
+      identity: replacementIdentity,
     })
     .from(decisions)
     .innerJoin(caseLawSources, eq(caseLawSources.id, decisions.sourceId))
@@ -249,11 +299,19 @@ export const admitReplacementTx = async (
   if (!row) {
     return null;
   }
+  if (
+    item.readerContext !== undefined &&
+    JSON.stringify(row.reader) !== item.readerContext
+  ) {
+    return null;
+  }
   const { identity } = row;
   const { textS3Key, normalizedS3Key, astS3Key } = identity;
   const judge = identity.metadata?.["judge"] ?? null;
   const { blocks: _blocks, ...expected } = gate.preconditions.oldRow;
   if (
+    (row.reader.parsedOriginal !== null &&
+      row.reader.parsedOriginal !== identity.sourceRawS3Key) ||
     row.source !== gate.preconditions.source ||
     row.sourceHash !== gate.preconditions.rawHash ||
     write.result.rawHash !== row.sourceHash ||
@@ -265,7 +323,7 @@ export const admitReplacementTx = async (
     !astS3Key ||
     identity.redactedAt !== null ||
     identity.withdrawnAt !== null ||
-    identity.retiredAt !== null
+    !row.loadable
   ) {
     return null;
   }
@@ -291,7 +349,7 @@ export const admitReplacementTx = async (
     normalizedS3Key,
     astS3Key,
     sourceRawS3Key: identity.sourceRawS3Key,
-    parsedSourceRawS3Key: row.parsedSourceRawS3Key,
+    parsedSourceRawS3Key: row.reader.parsedOriginal,
     contentHash: identity.contentHash,
     caseNumber: identity.caseNumber,
     caseNumberType: identity.caseNumberType,
@@ -306,7 +364,7 @@ export const admitReplacementTx = async (
       type,
       value,
     })),
-    parserVersion: row.parserVersion,
+    parserVersion: row.reader.parserVersion,
     observationOrder: row.observationOrder?.toString() ?? null,
     newObservationOrder: write.observationOrder.toString(),
   };

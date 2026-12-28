@@ -67,7 +67,7 @@
     "changeInSettings": "Prihláste sa do aplikácie stella a zmeňte nastavenia e-mailov.",
     "confirmAction": "Vypnúť tieto e-maily",
     "confirmAllAction": "Vypnúť všetky e-maily",
-    "confirmBody": "Vypnite e-maily pre tento druh oznámení alebo všetky e-maily s oznámeniami od aplikácie stella. Znova ich môžete zapnúť v nastaveniach.",
+    "confirmBody": "E-maily pre tento druh oznámení prestanú chodiť. Znova ich môžete zapnúť v nastaveniach.",
     "confirmTitle": "Prestať posielať tieto e-maily?",
     "doneAllBody": "Už vám nebudú chodiť e-maily s oznámeniami od aplikácie stella. Znova ich môžete zapnúť v nastaveniach.",
     "doneKindBody": "Už vám nebudú chodiť e-maily pre: {kind}. Znova ich môžete zapnúť v nastaveniach aplikácie stella.",
@@ -90,13 +90,14 @@
       "chatComment": "<bdi>{actorName}</bdi>: nový komentár v chate",
       "chatShared": "<bdi>{actorName}</bdi>: zdieľanie chatu s vami",
       "comment": "<bdi>{actorName}</bdi>: nový komentár k úlohe",
-      "flowRunAwaitingApproval": "Pracovný postup <bdi>{flowName}</bdi> čaká na vaše schválenie",
-      "flowRunCompleted": "Pracovný postup <bdi>{flowName}</bdi> bol dokončený",
-      "flowRunFailed": "Pracovný postup <bdi>{flowName}</bdi> zlyhal",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi>: odovzdaná položka pre vás",
       "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
       "mention": "<bdi>{actorName}</bdi>: zmienka o vás v komentári",
       "reportExportFailed": "Export správy zlyhal",
       "reportExportSucceeded": "Vaša správa je pripravená",
+      "requestAccepted": "<bdi>{actorName}</bdi>: vaša žiadosť bola prijatá",
+      "requestDeclined": "<bdi>{actorName}</bdi>: vaša žiadosť bola zamietnutá",
+      "requestReopened": "<bdi>{actorName}</bdi>: vaša žiadosť bola znovu otvorená",
       "taskAssigned": "<bdi>{actorName}</bdi>: nová úloha pre vás"
     },
     "loadOlder": "Načítať staršie",
@@ -129,17 +130,9 @@
           "description": "Keď niekto okomentuje vašu úlohu alebo úlohu, ktorú ste komentovali.",
           "title": "Komentáre k úlohám"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Keď workflow čaká na vaše schválenie.",
-          "title": "Schvaľovanie"
-        },
-        "flowRunCompleted": {
-          "description": "Keď workflow, ktoré ste spustili, skončí.",
-          "title": "Dokončené workflow"
-        },
-        "flowRunFailed": {
-          "description": "Keď workflow, ktoré ste spustili, zlyhá.",
-          "title": "Neúspešné workflow"
+        "inboxItemPassedOn": {
+          "description": "Keď vám niekto odovzdá položku.",
+          "title": "Položky odovzdané vám"
         },
         "localRunLimitReset": {
           "description": "Keď agent na programovanie vo vašom počítači môže pokračovať v chate, na ktorý ste sa pýtali.",
@@ -156,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Keď je export reportu, ktorý ste spustili, pripravený.",
           "title": "Hotové exporty reportov"
+        },
+        "requestAccepted": {
+          "description": "Keď niekto prijme vašu žiadosť.",
+          "title": "Prijaté žiadosti"
+        },
+        "requestDeclined": {
+          "description": "Keď niekto zamietne vašu žiadosť.",
+          "title": "Zamietnuté žiadosti"
+        },
+        "requestReopened": {
+          "description": "Keď niekto znovu otvorí vašu žiadosť.",
+          "title": "Znovu otvorené žiadosti"
         },
         "taskAssigned": {
           "description": "Keď vám niekto pridelí úlohu.",
@@ -472,7 +477,7 @@
       "confirmDelete": "Potvrdiť vymazanie účtu",
       "dangerZone": "Nebezpečná zóna",
       "deleteAccount": "Vymazať účet",
-      "deleteAccountConfirmDescription": "Naozaj chcete vymazať svoj účet? O prístup prídete natrvalo.",
+      "deleteAccountConfirmDescription": "Prístup stratíte natrvalo. Odstránia sa aj neuložené zmeny dokumentov, ak sa na ne nevzťahuje právne zadržanie. Najprv si stiahnite, čo si chcete ponechať.",
       "deleteAccountConfirmationLabel": "Ak chcete pokračovať, opíšte túto frázu",
       "deleteAccountConfirmationPhrase": "Vymazanie je nezvratný krok.",
       "deleteAccountOtpDescription": "Na váš e-mail sme odoslali 6-miestny overovací kód. Pre potvrdenie vymazania ho zadajte nižšie.",
@@ -716,8 +721,11 @@
     "organization": {
       "aiClientsAllMembers": "Všetci členovia",
       "aiClientsAllMembersHint": "Členovia, ktorým to povolíte v stĺpci AI asistenti v tabuľke vyššie, si pripojenia ponechajú, keď prístup obmedzíte.",
+      "aiClientsAllMembersMenuHint": "V ponuke … pri členovi vyššie vyberte „Môže pripojiť AI asistentov“. Vybraným členom zostanú pripojenia aj po obmedzení prístupu.",
       "aiClientsAllowedMembers": "Len členovia, ktorým to povolíte",
       "aiClientsAllowedMembersHint": "Členom to povolíte v stĺpci AI asistenti v tabuľke vyššie. Členovia bez povolenia prídu o AI asistentov, ktorých pripojili.",
+      "aiClientsAllowedMembersMenuHint": "V ponuke … pri členovi vyššie vyberte „Môže pripojiť AI asistentov“. Zrušením začiarknutia odpojíte asistentov daného člena.",
+      "aiClientsCanConnect": "Môže pripojiť AI asistentov",
       "aiClientsDisconnected": "{count, plural, one {Odpojené # pripojenie AI asistenta.} few {Odpojené # pripojenia AI asistentov.} many {Odpojených # pripojení AI asistentov.} other {Odpojených # pripojení AI asistentov.}}",
       "aiClientsLimitConfirm": "Obmedziť prístup",
       "aiClientsLimitDescription": "{count, plural, =0 {Žiadny člen nepríde o pripojenie AI asistenta.} one {# člen bez povolenia príde o AI asistentov, ktorých pripojil.} few {# členovia bez povolenia prídu o AI asistentov, ktorých pripojili.} many {# člena bez povolenia príde o AI asistentov, ktorých pripojil.} other {# členov bez povolenia príde o AI asistentov, ktorých pripojili.}} Noví členovia povolenie nemajú, kým im ho nedáte.",

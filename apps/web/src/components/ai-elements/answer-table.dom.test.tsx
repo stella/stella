@@ -88,6 +88,16 @@ test("the header strip names the table's body rows and columns", () => {
   expect(single.container.textContent).toContain("1 row · 1 column");
 });
 
+test("the table actions can be opened and closed without hovering", () => {
+  const view = mount();
+  const trigger = view.getByRole("button", { name: english.common.actions });
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+});
+
 test("a streaming table counts only what has arrived and holds its actions", () => {
   const view = mount(
     "| Month | Hours |\n| --- | --- |\n| June | 12 |\n| July | 8 |\n| Aug",

@@ -78,7 +78,12 @@ second one beside them.
 
 - **A write, and what it left alone.** `changedRows(db, { act, neighbors })`
   runs the action and returns every row that differs afterwards, in every
-  table. Compare `changes` with one `toEqual`; for a refusal, with `{}`. Seed
+  table. Compare `changes` with one `toEqual`; for a refusal, with `{}`.
+  Bun's `toMatchObject` accepts any `Date`, `Map`, `Set`, `RegExp`,
+  `ArrayBuffer` or `Error` for another one (oven-sh/bun#44405): compare those
+  with `toEqual`, and wrap each object that may have other fields in
+  `expect.objectContaining`; compare a `DOMException` with `toBe`, because
+  `toEqual` ignores its name and message. Seed
   a neighbor that a missing condition would reach (another matter,
   organization or person) and pass its ID: an update or deletion fails when no
   neighbor has a row in that table. Use it for any handler that writes.
@@ -180,8 +185,8 @@ the exact committed set and audit counts. For an operation that needs a
 parent, race a parent deletion against the child write. Exercise the
 production transaction and validate the parent and available capacity
 after locking the owning resource.
-[test: apps/api/src/tests/workflows/lists.create.postgres.test.ts,
-apps/api/src/handlers/contacts/import-delete-concurrency.postgres.test.ts]
+[test: apps/api/src/tests/workflows/clauses.create.postgres.test.ts,
+apps/api/src/lib/document-processing-workspace-lock.postgres.test.ts]
 When multiple clients or editors share an operation, test its common outcome
 at the owner and each distinct path for constructing requests, choosing a
 target or leaving safely. [review]
@@ -204,11 +209,11 @@ template/block-directive parsing, filename and header sanitization,
 search/filter/sort helpers, tenant-scope enforcement, and error
 normalization.
 
-When correctness depends on event order, consider [TLA-ts](https://tla-ts.com/llms.txt)
-to explore a bounded model. For example, check that an older save cannot
-clear a newer edit, even when a retry races with a late reply. Replay each
-counterexample against the implementation and turn confirmed failures into
-regression tests. Report the bounds and assumptions of a passing model. [review]
+When correctness depends on a history of overlapping steps, drive the real code
+with a Tear model (see the `tear` skill): an older save never clears a newer
+edit, even when a retry races with a late reply. `collect` the rare state in
+`check` and require it with `cover`. Keep the replay token of a confirmed
+failure, and report the bounds and assumptions of a passing model. [review]
 
 ## Structure
 
@@ -234,12 +239,24 @@ through the owning package script so preloads and setup survive:
 - Avoid hidden shared mutable state. Prefer per-test setup; use
   `beforeEach` only for deterministic reset, and use expensive
   shared fixtures only when explicit and isolated [review]
+- After a removal or a refusal, try every way back in: a new sign-in, an
+  old request or link, automatic joining. Assert the stored result of each.
+  [test: apps/api/src/lib/db/sso-provisioning.db.test.ts]
+- Test a list or limit at its maximum and at one above it, against the real
+  query or constraint. In a list, make the loss of the last item visible.
+  [test: apps/api/src/db/case-law-eu-replay-reasons.db.test.ts]
+- When a way of signing in is removed or required, assert who can still get
+  in and who no longer can. Do the same for the person who makes the change.
+  [test: apps/api/src/lib/auth/sso.db.test.ts]
+- For a generated secret or one-time value, assert that two calls differ. A
+  constant also passes a check of length or format.
+  [test: apps/api/src/lib/mcp-upstream/oauth.test.ts]
 - Use snapshots only when the serialized output is itself a stable, reviewable
-  contract. Do not use snapshots as a substitute for behavioral assertions.
-  [review]
+  contract, never in place of behavioral assertions. [review]
 - Detector and backstop tests use production-shaped inputs the detector can
   actually match. Assert the fixture reaches or differs on the fault boundary
-  before asserting the protected outcome. [review]
+  before the protected outcome: check `expect(NFD(word)).not.toBe(NFC(word))`
+  before asserting that both normalize alike. [review]
 - Where a map declares paths or cases, assert the declared and exercised sets
   are equal in both directions. Pin fixture literals that stand in for producer
   output with `satisfies` against the producer's return type. [review]
@@ -247,9 +264,8 @@ through the owning package script so preloads and setup survive:
   tenant isolation, properties for parsers/normalizers, state-machine
   transitions for lifecycle code, and round trips for serialization.
   [review]
-- Keep time, randomness, network, filesystem, and database ownership explicit
-  in tests. Pin or inject them rather than relying on ambient machine state.
-  [review]
+- Pin or inject time, randomness, network, filesystem and database ownership;
+  never rely on ambient machine state. [review]
 
 ## Invented data that reads as real
 
@@ -288,11 +304,6 @@ Split simultaneous rewrites across PRs so one link remains reviewable.
 Retire an entry with a reason only when removing its target. Check one
 case with `bun apps/api/scripts/chat-mutation-matrix.ts --only <id>`.
 [check: bun scripts/workflow-evidence.ts]
-
-The usual failure is a fixture the fault cannot reach. Assert the fixture
-DIFFERS before asserting the equivalence: check
-`expect(NFD(word)).not.toBe(NFC(word))` before asserting both normalize alike,
-so a fixture that is already normalized cannot make the test vacuous.
 
 ## Production-shaped boundaries
 
@@ -343,22 +354,16 @@ until that runtime changes, and nothing fails when it does.
 Any "marked done" flag that mirrors state in an external system (search index,
 object store, queue) ships with a reconciler that compares both sides and
 reports the difference. Acceptance by the remote system is not durability, so
-the flag alone can never prove the projection landed.
-
-Treat the reconciler as part of the feature, not follow-up work: without it the
-first divergence is invisible until a user reports missing data.
+the flag alone can never prove the projection landed. The reconciler is part of
+the feature, not follow-up work.
 
 ## Property failure discipline
 
 Use `assertProperty(id, property, params?)` from `@stll/property-testing` for
 new properties; give it an explicit stable id matching the test title so the
 printed `bun test -t` command selects the property. Keep arbitraries beside the
-code under test. PR and merge-queue runs use deterministic seeds; exploratory
-runs belong to the private nightly tier.
+code under test.
 
-A failing seed is a real bug: fix it, then pin the seed and counterexample path
-in `packages/property-testing/property-seeds.json` after the fix merges. Extend
-the generator or oracle to cover the input class. Never rerun until green.
-Use neutral public seed notes; report sensitive counterexamples privately.
-When an oracle conflicts with a documented contract, the contract wins: adapt
-the oracle rather than changing intended behavior.
+For seeds, failures and pinning, follow "Property Failure Discipline" in
+`AGENTS.md`. Pin the counterexample path with the seed, and report sensitive
+counterexamples privately.

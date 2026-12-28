@@ -617,11 +617,10 @@ const EntryEditor = ({
             {suggestion.type === "matched" ? (
               <WorkedMinutesField
                 disabled={editingDisabledReason !== undefined}
-                onChange={(workedMinutes) =>
-                  narratives.update(suggestion, { workedMinutes })
-                }
+                onChange={(change) => narratives.update(suggestion, change)}
                 recordedMinutes={suggestion.workedMinutes}
                 workedMinutes={edit.workedMinutes}
+                workedText={edit.workedText}
               />
             ) : (
               <span className="tabular-nums">{minutesLabel(worked)}</span>

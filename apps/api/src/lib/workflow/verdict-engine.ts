@@ -518,7 +518,7 @@ export type GradeTierMatchArgs = {
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   serviceTier: AIRequestServiceTier;
-  usageMetering?: AIUsageMetering | undefined;
+  usageMetering: AIUsageMetering;
 };
 
 export const gradeTierMatch = async ({
@@ -564,7 +564,7 @@ export const gradeTierMatch = async ({
     },
     sessionId: entityVersionId,
     traceId: Bun.randomUUIDv7(),
-    ...(usageMetering ? { usageMetering } : {}),
+    usageMetering,
   });
 
   return await Result.tryPromise({
@@ -707,7 +707,7 @@ export const gradeTierMatches = async ({
     },
     sessionId: entityVersionId,
     traceId: Bun.randomUUIDv7(),
-    ...(usageMetering ? { usageMetering } : {}),
+    usageMetering,
   });
 
   return await Result.tryPromise({
@@ -868,7 +868,7 @@ export type ComputeVerdictBatchArgs = {
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   serviceTier: AIRequestServiceTier;
-  usageMetering?: AIUsageMetering | undefined;
+  usageMetering: AIUsageMetering;
   /** External model-dispatch boundary; supplied by focused tests. */
   gradeTierMatch?: typeof gradeTierMatch | undefined;
 };

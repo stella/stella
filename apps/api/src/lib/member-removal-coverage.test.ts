@@ -72,6 +72,7 @@ const MEMBER_REFERENCE_NAME =
 /** JSON columns whose documents can hold user or member ids. */
 const JSON_MEMBER_REFERENCE_COLUMNS = [
   "account_exports.attempt_object_keys",
+  "agent_skills.citation_review",
   "audit_logs.metadata",
   "audit_logs.changes",
   "cell_metadata.metadata",
@@ -382,7 +383,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
 const RETAINED_MEMBER_COLUMNS = {
   "owed_work.payload": Object.values(OWED_WORK_MEMBER_IDS).join(" "),
   "outbound_actions.user_id":
-    "Pending actions are removed; claimed and terminal delivery history remains attributable, with current membership and thread access gating reads.",
+    "Actions that never left stella are removed; what was sent, or may have been, remains attributable, with current membership and thread access gating reads.",
   "oauth_grant_revocations.user_id":
     "A revocation only refuses tokens issued before it and is pruned after the access-token lifetime.",
   "desktop_time_entry_batches.user_id":
@@ -474,6 +475,8 @@ const RETAINED_MEMBER_COLUMNS = {
   "usage_allocations.seat_scope_user_id":
     "Accounting scope; active seat assignment is membership-bound.",
 
+  "account_deletion_remainders.user_id":
+    "Work list of accounts already deleted; organization removal does not erase the user account.",
   "account_deletion_requests.user_id":
     "Account-scoped record; organization removal does not erase the user account.",
   "action_cost_records.user_id":
@@ -496,6 +499,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "agent_skills.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "agent_skills.citation_review":
+    "Published and pending citation checks retain reviewer attribution. The reviewer ID grants no access and the displayed name requires current organization membership.",
   "agent_skills.updated_by":
     "Retained last-editor attribution; a library list names the editor only while they are a member of the organization, and the column grants no access.",
   "ai_memories.user_id":
@@ -753,6 +758,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained billing records; current membership gates time APIs and timers are closed by offboarding.",
   "library_usage_events.user_id":
     "Insert-only use history of an organization's library item, counted for the organization and never readable through the API; it grants no membership and is purged after the 90-day window, and account deletion erases it.",
+  "unsaved_document_copies.created_by":
+    "Losing membership closes private copies. Account deletion removes them with private drafts unless a legal hold retains them.",
   "usage_allocations.allocated_by_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "usage_events.user_id":

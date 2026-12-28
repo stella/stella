@@ -1,93 +1,229 @@
-import { Result } from "better-result";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { panic, Result } from "better-result";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
-import {
-  DESKTOP_EDIT_FILE_TYPE_CONFIG,
-  REALTIME_EVENT_TYPE,
-  RESOURCE_TYPE,
-} from "@stll/api-contract";
+import { DESKTOP_EDIT_FILE_TYPE_CONFIG } from "@stll/api-contract";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
-import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
+import { sha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
 
-import type { Transaction } from "@/api/db/root";
-import type { SafeDb } from "@/api/db/safe-db";
-import { bufferObjectCleanupIntents, workspaces } from "@/api/db/schema";
+import { safeDbFromScoped } from "@/api/db/safe-db";
+import type { ScopedDb } from "@/api/db/safe-db";
+import {
+  documentProcessingRuns,
+  entities,
+  entityVersions,
+  fields,
+  owedWork,
+  pendingUploads,
+  properties,
+  searchProjectionRepairQueue,
+} from "@/api/db/schema";
+import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
-import type { AuditRecorder } from "@/api/lib/audit-log";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createAuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { injectStamp, stripStamp } from "@/api/lib/docx-stamp";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import type { CreateEntityVersionFromBufferDependencies } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import {
   detectFileEncryption,
   serverBuiltFileEncryption,
 } from "@/api/lib/files/detect-file-encryption";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { createFileKey } from "@/api/lib/files/utils";
+import { readSavedFolioCollabRooms } from "@/api/lib/folio-collab-rooms";
+import { oweWork } from "@/api/lib/idempotency/owed-work";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { requestNativeExtractionRun } from "@/api/lib/search/process-extraction";
+import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import type { FakeS3, FakeS3Method } from "@/api/tests/helpers/fake-s3";
+import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createEncryptedPdf } from "@/api/tests/helpers/signed-pdf";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 const workerState = testState.forConfig(envBase);
 
-beforeEach(() => {
-  broadcastMock.mockReset();
-  oweWorkMock.mockReset();
-  startOwedWorkMock.mockReset();
-  enqueueSearchRepairsMock.mockReset();
-  flushSearchRepairsMock.mockReset();
-  pdfDerivativeMock.mockReset();
-  processExtractionMock.mockReset();
-  requestNativeExtractionRunMock.mockReset();
-  thumbnailDerivativeMock.mockReset();
-  writeFileVersionMock.mockReset();
+const BYTES = new TextEncoder().encode("filled docx");
+
+let analytics: RecordingAnalytics;
+let database: TestDatabase;
+let ids: TestIds;
+let fake: FakeS3;
+/** What the version handed to the background after its commit. */
+let started: { work: string; [detail: string]: unknown }[] = [];
+
+// timeout: migrates and seeds the shared test database on a first run.
+testState.beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
+
+afterAll(async () => {
+  await releaseTestDb();
 });
 
-const writeFileVersionMock =
-  mock<CreateEntityVersionFromBufferDependencies["writeFileVersion"]>();
-const processExtractionMock = mock();
-const requestNativeExtractionRunMock = mock();
-const enqueueSearchRepairsMock = mock();
-const flushSearchRepairsMock = mock();
-const pdfDerivativeMock = mock();
-const thumbnailDerivativeMock = mock();
-const oweWorkMock = mock();
-const startOwedWorkMock = mock();
-const broadcastMock = mock();
-let persistenceEvents: string[] = [];
-let intentStatuses: string[] = [];
-/**
- * How many objects the store had received when the durable intent row was
- * inserted. The intent is what reclaims an orphaned object, so it must be
- * durable before anything is published.
- */
-let putsAtIntentReservation: number[] = [];
-
-/** The key `createFileKey` hands the writer for this input. */
-const OBJECT_KEY = createFileKey({
-  organizationId: toSafeId<"organization">("org_1"),
-  workspaceId: toSafeId<"workspace">("ws_1"),
-  fileId: "file_1",
-  mimeType: DOCX_MIME_TYPE,
+beforeEach(async () => {
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+  await database
+    .delete(pendingUploads)
+    .where(eq(pendingUploads.workspaceId, ids.wsA1));
+  analytics = installRecordingAnalytics();
+  fake = startFakeS3();
+  started = [];
 });
-const STORED_OBJECT_ID = `${envBase.S3_BUCKET}/${OBJECT_KEY}`;
+
+afterEach(() => {
+  analytics.restore();
+  fake.stop();
+});
+
+const dependencies: CreateEntityVersionFromBufferDependencies = {
+  allocateFileObject,
+  broadcast: (workspaceId, message) => {
+    started.push({ message, work: "announce", workspaceId });
+  },
+  createFileKey,
+  enqueueEntitySearchRepairs,
+  enqueueImageThumbnailOrMarkFailed: async (file) => {
+    started.push({ ...file, work: "thumbnail" });
+    await Promise.resolve();
+  },
+  enqueuePdfDerivativeOrMarkFailed: async (file) => {
+    started.push({ ...file, work: "pdf" });
+    await Promise.resolve();
+  },
+  flushEntitySearchRepairs: async (entityIds) => {
+    started.push({ entityIds, work: "search" });
+    return await Promise.resolve({ failed: 0, repaired: 0 });
+  },
+  oweWork,
+  processExtraction: async (entityId, options) => {
+    started.push({ entityId, ...options, work: "extraction" });
+    await Promise.resolve();
+  },
+  readSavedFolioCollabRooms,
+  requestNativeExtractionRun,
+  startOwedWork: (_work, { sourceId }) => {
+    started.push({ sourceId, work: "comparison" });
+  },
+  writeFileVersion,
+};
+
+type VersionInput = Parameters<typeof createEntityVersionFromBuffer>[0];
+
+const memberScopedDb = (): ScopedDb =>
+  driverScopedDb(createScopedDb(database, [ids.wsA1], ids.orgA, ids.userA1));
+
+/** A new version of the matter's one document. */
+const createVersion = async (input: Partial<VersionInput> = {}) =>
+  await createEntityVersionFromBuffer({
+    authority: CALLER_AUTHORIZED,
+    buffer: BYTES,
+    dependencies,
+    encryption: serverBuiltFileEncryption(),
+    entityId: ids.entityA1,
+    fileName: "filled.docx",
+    mimeType: DOCX_MIME_TYPE,
+    organizationId: ids.orgA,
+    recordAuditEvent: createAuditRecorder({
+      organizationId: ids.orgA,
+      request: new Request("https://example.test/documents"),
+      server: null,
+      userId: ids.userA1,
+      workspaceId: ids.wsA1,
+    }),
+    safeDb: safeDbFromScoped(memberScopedDb()),
+    source: null,
+    userId: ids.userA1,
+    workspaceId: ids.wsA1,
+    writePolicy: { type: "replace-current-file" },
+    ...input,
+  });
+
+/** What the call threw; a refusal it answered with is not a throw. */
+const thrownBy = async (
+  creating: ReturnType<typeof createVersion>,
+): Promise<unknown> => {
+  const outcome = await Result.tryPromise({
+    try: async () => await creating,
+    catch: (cause) => cause,
+  });
+  return Result.isError(outcome)
+    ? outcome.error
+    : panic("The version answered instead of failing");
+};
+
+const requestedKeys = (method: "DELETE" | "PUT"): string[] =>
+  fake.requests
+    .filter((request) => request.method === method)
+    .map(({ key }) => key);
+
+const uploadedKey = (): string =>
+  requestedKeys("PUT").at(-1) ?? panic("No file was uploaded");
+
+const fileIdOf = (key: string): string =>
+  key.split("/").at(-1)?.split(".").at(0) ?? panic("No file id");
+
+const storedKeys = (): string[] => [...fake.objects.keys()];
+
+/** The state of every claim, by the file it names. */
+const claimsByFile = async () =>
+  new Map(
+    (
+      await database
+        .select({
+          purposeData: pendingUploads.purposeData,
+          status: pendingUploads.status,
+        })
+        .from(pendingUploads)
+        .where(eq(pendingUploads.workspaceId, ids.wsA1))
+    ).map(({ purposeData, status }) => [
+      purposeData.type === "entity_version" && purposeData.reservedFileId,
+      status,
+    ]),
+  );
+
+const claims = async (): Promise<string[]> => [
+  ...(await claimsByFile()).values(),
+];
+
+const currentVersionId = async () =>
+  (
+    await database.query.entities.findFirst({
+      where: { id: { eq: ids.entityA1 } },
+      columns: { currentVersionId: true },
+    })
+  )?.currentVersionId;
+
+const fileOf = async (fieldId: SafeId<"field">) =>
+  (
+    await database.query.fields.findFirst({
+      where: { id: { eq: fieldId } },
+      columns: { content: true },
+    })
+  )?.content;
 
 /** A DOCX carrying a document reference, as a stamped download hands it back. */
 const stampedDocxBytes = async (): Promise<Uint8Array> => {
   const wordNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-  const relNs =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const zip = new ZipArchive();
   zip.set(
     "[Content_Types].xml",
@@ -103,537 +239,365 @@ const stampedDocxBytes = async (): Promise<Uint8Array> => {
     "word/document.xml",
     [
       '<?xml version="1.0" encoding="UTF-8"?>',
-      `<w:document xmlns:w="${wordNs}" xmlns:r="${relNs}">`,
+      `<w:document xmlns:w="${wordNs}">`,
       "<w:body><w:p><w:r><w:t>Smlouva</w:t></w:r></w:p><w:sectPr></w:sectPr></w:body>",
       "</w:document>",
     ].join("\n"),
   );
-
-  const stamped = await injectStamp(
-    (await zip.generate({ compression: "store" })).buffer,
-    "2026/001/015.v3",
-    "kx8mq2n4p3",
-    "https://stella.legal",
+  return new Uint8Array(
+    await injectStamp(
+      (await zip.generate({ compression: "store" })).buffer,
+      "2026/001/015.v3",
+      "kx8mq2n4p3",
+      "https://stella.legal",
+    ),
   );
-  return new Uint8Array(stamped);
 };
 
-let fake: FakeS3;
-
-const requestedKeys = (method: FakeS3Method): string[] =>
-  fake.requests
-    .filter((request) => request.method === method)
-    .map((request) => request.key);
-
-const createTestTransaction = (): Transaction =>
-  transactionDouble({
-    delete: (table: unknown) => {
-      if (table === bufferObjectCleanupIntents) {
-        return { where: async () => undefined };
-      }
-      throw new Error("Unexpected delete table");
-    },
-    insert: () => ({
-      values: (values: { id: string; status?: string }) => {
-        persistenceEvents.push("intent-reserved");
-        putsAtIntentReservation.push(requestedKeys("PUT").length);
-        if (values.status) {
-          intentStatuses.push(values.status);
-        }
-        return {
-          returning: async () => [{ id: values.id }],
-        };
-      },
-    }),
-    select: () => ({
-      from: (table: unknown) => ({
-        where: () => ({
-          limit: () => ({
-            for: async () =>
-              table === workspaces ? [{ status: "active" }] : [],
-          }),
-        }),
+test("a file over the size limit is neither claimed nor uploaded", async () => {
+  const { changes, result } = await changedRows(database, {
+    act: async () =>
+      await createVersion({
+        buffer: new Uint8Array(FILE_SIZE_LIMIT_BYTES.document + 1),
       }),
-    }),
-    update: () => ({
-      set: (values: { status?: string }) => {
-        if (values.status) {
-          intentStatuses.push(values.status);
-        }
-        return {
-          where: () => ({
-            returning: async () => [{ id: "intent_1" }],
-          }),
-        };
+  });
+
+  expect(result).toMatchObject({
+    status: "error",
+    error: {
+      code: "document-too-large",
+      message: `Document exceeds the ${FILE_SIZE_LIMIT_BYTES.document}-byte size limit`,
+    },
+  });
+  expect(changes).toEqual({});
+  expect(fake.requests).toEqual([]);
+});
+
+test("a new version claims its file, stores it and becomes the current one", async () => {
+  const put = fake.holdNext({ method: "PUT", keyIncludes: ids.wsA1 });
+  const creating = createVersion();
+  await put.reached;
+  // The clean-up removes what the claim names, so it names this upload: the
+  // file's id and the type its key ends with.
+  expect([...(await claimsByFile())]).toEqual([
+    [fileIdOf(uploadedKey()), "scanning"],
+  ]);
+  expect(
+    await database
+      .select({ mimeType: pendingUploads.declaredMime })
+      .from(pendingUploads)
+      .where(eq(pendingUploads.workspaceId, ids.wsA1)),
+  ).toEqual([{ mimeType: DOCX_MIME_TYPE }]);
+  expect(await currentVersionId()).toBe(ids.entityVersionA1);
+  put.release();
+
+  const version = (await creating).unwrap();
+  expect(version).toMatchObject({ entityId: ids.entityA1, versionNumber: 2 });
+  expect(await claims()).toEqual(["finalized"]);
+  expect(await currentVersionId()).toBe(version.entityVersionId);
+  expect(
+    await database.$count(
+      entityVersions,
+      eq(entityVersions.entityId, ids.entityA1),
+    ),
+  ).toBe(2);
+  const content = await fileOf(version.fieldId);
+  expect(content).toMatchObject({
+    fileName: version.fileName,
+    sha256Hex: sha256Hex(BYTES),
+    sizeBytes: BYTES.byteLength,
+  });
+  // What the version names is what the store holds.
+  expect(content?.type === "file" && content.id).toBe(fileIdOf(uploadedKey()));
+  expect([...fake.objects.values()]).toEqual([
+    { bytes: BYTES, contentType: DOCX_MIME_TYPE },
+  ]);
+  expect(requestedKeys("DELETE")).toEqual([]);
+});
+
+test("a version of a document's second file is read from that file", async () => {
+  const propertyId = createSafeId<"property">();
+  const openedFieldId = createSafeId<"field">();
+  await database.insert(properties).values({
+    id: propertyId,
+    workspaceId: ids.wsA1,
+    name: "Exhibit",
+    content: { version: 1, type: "file" },
+    tool: { version: 1, type: "manual-input" },
+    status: "fresh",
+  });
+  await database.insert(fields).values({
+    id: openedFieldId,
+    workspaceId: ids.wsA1,
+    propertyId,
+    entityVersionId: ids.entityVersionA1,
+    content: {
+      version: 1,
+      type: "file",
+      id: allocateFileObject(),
+      fileName: "exhibit.docx",
+      mimeType: DOCX_MIME_TYPE,
+      sizeBytes: 1024,
+      encrypted: false,
+      sha256Hex: "b".repeat(64),
+      pdfFileId: null,
+    },
+  });
+
+  const { entityVersionId, fieldId } = (
+    await createVersion({
+      writePolicy: { type: "replace-opened-file", openedFieldId },
+    })
+  ).unwrap();
+
+  expect(
+    await database
+      .select({ fieldId: documentProcessingRuns.fieldId })
+      .from(documentProcessingRuns)
+      .where(eq(documentProcessingRuns.entityVersionId, entityVersionId)),
+  ).toEqual([{ fieldId }]);
+  const file = {
+    encrypted: false,
+    entityId: ids.entityA1,
+    fieldId,
+    mimeType: DOCX_MIME_TYPE,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    workspaceId: ids.wsA1,
+  };
+  expect(started).toEqual([
+    { entityId: ids.entityA1, filePropertyId: propertyId, work: "extraction" },
+    { entityIds: [ids.entityA1], work: "search" },
+    { ...file, work: "pdf" },
+    { ...file, work: "thumbnail" },
+    { sourceId: entityVersionId, work: "comparison" },
+    {
+      message: {
+        resource: { id: ids.entityA1, type: "entity" },
+        type: "resource.updated",
       },
-    }),
-  });
+      work: "announce",
+      workspaceId: ids.wsA1,
+    },
+  ]);
+});
 
-const safeDb = asTestRaw<SafeDb>(
-  async <T>(run: (tx: Transaction) => Promise<T>) =>
-    await Result.tryPromise({
-      try: async () => await run(createTestTransaction()),
-      catch: (cause) => cause,
-    }),
-);
-const recordAuditEvent = asTestRaw<AuditRecorder>(async () => undefined);
-const dependencies = {
-  allocateFileObject,
-  createFileKey: () => OBJECT_KEY,
-  readSavedFolioCollabRooms: async () => Result.ok([]),
-  writeFileVersion: writeFileVersionMock,
-  processExtraction: processExtractionMock,
-  requestNativeExtractionRun: requestNativeExtractionRunMock,
-  enqueueEntitySearchRepairs: enqueueSearchRepairsMock,
-  flushEntitySearchRepairs: flushSearchRepairsMock,
-  enqueuePdfDerivativeOrMarkFailed: pdfDerivativeMock,
-  enqueueImageThumbnailOrMarkFailed: thumbnailDerivativeMock,
-  oweWork: oweWorkMock,
-  startOwedWork: (work, start) => {
-    void startOwedWorkMock(work, start);
-  },
-  broadcast: (workspaceId, event) => {
-    void broadcastMock(workspaceId, event);
-  },
-} satisfies CreateEntityVersionFromBufferDependencies;
-const baseInput = {
-  authority: CALLER_AUTHORIZED,
-  safeDb,
-  organizationId: toSafeId<"organization">("org_1"),
-  workspaceId: toSafeId<"workspace">("ws_1"),
-  entityId: toSafeId<"entity">("entity_1"),
-  userId: toSafeId<"user">("user_1"),
-  recordAuditEvent,
-  buffer: Buffer.from("filled docx"),
-  fileName: "filled.docx",
-  mimeType: DOCX_MIME_TYPE,
-  encryption: serverBuiltFileEncryption(),
-  source: null,
-  writePolicy: { type: "replace-current-file" as const },
-  dependencies,
-};
-
-describe("createEntityVersionFromBuffer", () => {
-  let analytics: RecordingAnalytics;
-
-  beforeEach(() => {
-    analytics = installRecordingAnalytics();
-    fake = startFakeS3();
-    for (const fn of [
-      writeFileVersionMock,
-      processExtractionMock,
-      requestNativeExtractionRunMock,
-      enqueueSearchRepairsMock,
-      flushSearchRepairsMock,
-      pdfDerivativeMock,
-      thumbnailDerivativeMock,
-      oweWorkMock,
-      startOwedWorkMock,
-      broadcastMock,
-    ]) {
-      fn.mockReset();
-    }
-    processExtractionMock.mockResolvedValue(undefined);
-    requestNativeExtractionRunMock.mockResolvedValue(null);
-    enqueueSearchRepairsMock.mockResolvedValue(undefined);
-    flushSearchRepairsMock.mockResolvedValue({ failed: 0, repaired: 0 });
-    pdfDerivativeMock.mockResolvedValue(undefined);
-    thumbnailDerivativeMock.mockResolvedValue(undefined);
-    oweWorkMock.mockResolvedValue(undefined);
-    persistenceEvents = [];
-    intentStatuses = [];
-    putsAtIntentReservation = [];
-  });
-
-  afterEach(() => {
-    analytics.restore();
-    fake.stop();
-  });
-
-  test("rejects oversized documents before object storage or the transaction", async () => {
-    const result = await createEntityVersionFromBuffer({
-      ...baseInput,
-      buffer: new Uint8Array(FILE_SIZE_LIMIT_BYTES.document + 1),
-    });
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error).toEqual(
-        expect.objectContaining({
-          code: "document-too-large",
-          message: `Document exceeds the ${FILE_SIZE_LIMIT_BYTES.document}-byte size limit`,
-        }),
-      );
-    }
-    // Nothing reached object storage: the ceiling is checked before the
-    // durable intent and before any request.
-    expect(fake.requests).toEqual([]);
-    expect(writeFileVersionMock).not.toHaveBeenCalled();
-  });
-
-  test("returns file-write failures without publishing a version or abandoning recovery", async () => {
-    testState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
+test.each([
+  { limits: false, failure: { name: "AccessDenied" } },
+  { limits: true, failure: { reason: "storage_unavailable" } },
+])(
+  "a failed upload makes no version and keeps its claim for the clean-up (limits: $limits)",
+  async ({ limits, failure }) => {
+    testState.setConfig("FEATURE_FILE_USAGE_LIMITS", limits);
     workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);
     fake.failNext({ method: "PUT", code: "AccessDenied", status: 403 });
 
-    const result = await createEntityVersionFromBuffer(baseInput);
-    expect(result).toMatchObject({
-      status: "error",
-      error: { reason: "storage_unavailable" },
+    const { changes, result } = await changedRows(database, {
+      // With limits the refusal is an answer, without them it is thrown.
+      act: async () =>
+        limits
+          ? await createVersion()
+          : Result.err(await thrownBy(createVersion())),
     });
-    expect(requestedKeys("DELETE")).toEqual([OBJECT_KEY]);
-    expect(fake.objects.has(STORED_OBJECT_ID)).toBe(false);
-    expect(writeFileVersionMock).not.toHaveBeenCalled();
-    expect(intentStatuses).toEqual(["scanning"]);
+
+    expect(result).toMatchObject({ status: "error", error: failure });
+    expect(Object.keys(changes)).toEqual(["pending_uploads"]);
+    // The upload may still land, so the claim outlives this first removal.
+    expect(await claims()).toEqual(["scanning"]);
+    expect(requestedKeys("DELETE")).toEqual([uploadedKey()]);
+    expect(started).toEqual([]);
+  },
+);
+
+test("a removal refused after a failed upload is reported with its file", async () => {
+  fake.failNext({ method: "PUT", code: "EntityTooLarge", status: 400 });
+  fake.failNext({ method: "DELETE", code: "AccessDenied", status: 403 });
+
+  // The person hears why the version failed, not why the removal did.
+  expect(await thrownBy(createVersion())).toMatchObject({
+    name: "EntityTooLarge",
   });
 
-  test("keeps recovery after deleting an ambiguous initial write", async () => {
-    fake.failNext({ method: "PUT", code: "AccessDenied", status: 403 });
+  expect(await claims()).toEqual(["scanning"]);
+  expect(analytics.exceptions().map((event) => event.properties)).toMatchObject(
+    [{ entityId: ids.entityA1, objectKey: uploadedKey() }],
+  );
+});
 
-    const attempted = await Result.tryPromise({
-      try: async () => await createEntityVersionFromBuffer(baseInput),
-      catch: (cause) => cause,
-    });
-
-    expect(Result.isError(attempted)).toBe(true);
-    if (Result.isError(attempted)) {
-      // The store's own rejection reaches the caller: it is what tells a
-      // retry apart from a refusal.
-      expect(attempted.error instanceof Error ? attempted.error.name : "").toBe(
-        "AccessDenied",
-      );
-    }
-    // A publication the failure may have raced is deleted, so no orphan
-    // survives under the reserved key.
-    expect(requestedKeys("DELETE")).toEqual([OBJECT_KEY]);
-    expect(fake.objects.has(STORED_OBJECT_ID)).toBe(false);
-    expect(writeFileVersionMock).not.toHaveBeenCalled();
-    expect(intentStatuses).toEqual(["scanning"]);
+test("a protected file is recorded as protected, for its previews too", async () => {
+  const pdf = new Uint8Array(await createEncryptedPdf()).slice();
+  const detection = await detectFileEncryption({
+    mimeType: PDF_MIME_TYPE,
+    scanned: testScannedFile({ bytes: pdf.buffer, mimeType: PDF_MIME_TYPE }),
   });
+  expect(detection.status).toBe("known");
 
-  test("keeps the durable intent recoverable when ambiguous-write cleanup fails", async () => {
-    fake.failNext({ method: "PUT", code: "AccessDenied", status: 403 });
-    fake.failNext({ method: "DELETE", code: "AccessDenied", status: 403 });
-
-    const attempted = await Result.tryPromise({
-      try: async () => await createEntityVersionFromBuffer(baseInput),
-      catch: (cause) => cause,
-    });
-
-    expect(Result.isError(attempted)).toBe(true);
-    if (Result.isError(attempted)) {
-      // The write failure, not the cleanup's: the caller is told why the
-      // version did not happen.
-      expect(attempted.error instanceof Error ? attempted.error.name : "").toBe(
-        "AccessDenied",
-      );
-    }
-    expect(requestedKeys("DELETE")).toEqual([OBJECT_KEY]);
-    // Cleanup was refused, so the intent stays claimable by the sweeper
-    // instead of being abandoned with an object possibly still out there.
-    expect(intentStatuses).toEqual(["scanning"]);
-    // The refused cleanup is reported with the object it could not remove,
-    // which is what makes the leaked object findable.
-    expect(
-      analytics.exceptions().map((event) => event.properties),
-    ).toMatchObject([{ entityId: baseInput.entityId, objectKey: OBJECT_KEY }]);
-  });
-
-  test("stores bytes and delegates the canonical locked transaction", async () => {
-    writeFileVersionMock.mockImplementation(async (input) => {
-      const result = {
-        status: "ok" as const,
-        entityVersionId: input.entityVersionId,
-        fieldId: input.fieldId,
-        filePropertyId: toSafeId<"property">("property_1"),
-        fileName: input.fileName,
-        versionNumber: 2,
-      };
-      await input.afterWrite?.(result);
-      return result;
-    });
-
-    const result = await createEntityVersionFromBuffer(baseInput);
-
-    expect(Result.isOk(result)).toBe(true);
-    // The bytes the caller handed over are what the reserved key now holds,
-    // under the document's own media type.
-    expect(requestedKeys("PUT")).toEqual([OBJECT_KEY]);
-    const stored = fake.objects.get(STORED_OBJECT_ID);
-    expect(new TextDecoder().decode(stored?.bytes)).toBe("filled docx");
-    expect(stored?.contentType).toBe(DOCX_MIME_TYPE);
-    // Ordering: the intent that can reclaim the object is durable before the
-    // object exists.
-    expect(persistenceEvents).toEqual(["intent-reserved"]);
-    expect(putsAtIntentReservation).toEqual([0]);
-    expect(writeFileVersionMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        workspaceId: "ws_1",
-        entityId: "entity_1",
-        fileId: expect.any(String),
-        fileName: "filled.docx",
-        sizeBytes: Buffer.byteLength("filled docx"),
-        source: null,
-      }),
-    );
-    expect(requestedKeys("DELETE")).toEqual([]);
-    // The durable request is written inside the version transaction, pinned to
-    // the same file property the post-commit acceleration resolves.
-    expect(requestNativeExtractionRunMock).toHaveBeenCalledWith({
-      entityId: "entity_1",
-      filePropertyId: "property_1",
-      tx: expect.anything(),
-    });
-    expect(processExtractionMock).toHaveBeenCalledWith("entity_1", {
-      filePropertyId: "property_1",
-    });
-    // The search repair mark commits with the version; the flush runs after.
-    expect(enqueueSearchRepairsMock).toHaveBeenCalledWith(expect.anything(), [
-      "entity_1",
-    ]);
-    expect(flushSearchRepairsMock).toHaveBeenCalledWith(["entity_1"]);
-    expect(broadcastMock).toHaveBeenCalledWith("ws_1", {
-      type: REALTIME_EVENT_TYPE.RESOURCE_UPDATED,
-      resource: { type: RESOURCE_TYPE.ENTITY, id: "entity_1" },
-    });
-  });
-
-  test("records the detected encryption of the new bytes on the version and its derivatives", async () => {
-    writeFileVersionMock.mockImplementation(async (input) => {
-      const result = {
-        status: "ok" as const,
-        entityVersionId: input.entityVersionId,
-        fieldId: input.fieldId,
-        filePropertyId: toSafeId<"property">("property_1"),
-        fileName: input.fileName,
-        versionNumber: 2,
-      };
-      await input.afterWrite?.(result);
-      return result;
-    });
-    const pdf = new Uint8Array(await createEncryptedPdf()).slice().buffer;
-    const detection = await detectFileEncryption({
-      mimeType: PDF_MIME_TYPE,
-      scanned: testScannedFile({ bytes: pdf, mimeType: PDF_MIME_TYPE }),
-    });
-    expect(detection.status).toBe("known");
-
-    const result = await createEntityVersionFromBuffer({
-      ...baseInput,
-      buffer: new Uint8Array(pdf),
+  const version = (
+    await createVersion({
+      buffer: pdf,
+      encryption: detection.encryption,
       fileName: "protected.pdf",
       mimeType: PDF_MIME_TYPE,
-      encryption: detection.encryption,
-    });
+    })
+  ).unwrap();
 
-    expect(Result.isOk(result)).toBe(true);
-    const written = writeFileVersionMock.mock.calls.at(0)?.[0];
-    expect(written?.encryption.encrypted).toBe(true);
-    expect(pdfDerivativeMock).toHaveBeenCalledWith(
-      expect.objectContaining({ encrypted: true }),
-    );
-    expect(thumbnailDerivativeMock).toHaveBeenCalledWith(
-      expect.objectContaining({ encrypted: true }),
-    );
-  });
+  expect(await fileOf(version.fieldId)).toMatchObject({ encrypted: true });
+  expect(started).toMatchObject([
+    { work: "extraction" },
+    { work: "search" },
+    { encrypted: true, work: "pdf" },
+    { encrypted: true, work: "thumbnail" },
+    { work: "comparison" },
+    { work: "announce" },
+  ]);
+});
 
-  test("stores a stamped DOCX without its reference despite a generic MIME", async () => {
-    writeFileVersionMock.mockImplementation(async (input) => {
-      const result = {
-        status: "ok" as const,
-        entityVersionId: input.entityVersionId,
-        fieldId: input.fieldId,
-        filePropertyId: toSafeId<"property">("property_1"),
-        fileName: input.fileName,
-        versionNumber: 2,
-      };
-      await input.afterWrite?.(result);
-      return result;
-    });
-    const submitted = await stampedDocxBytes();
+test("a stamped DOCX sent without its type is stored without its reference", async () => {
+  const submitted = await stampedDocxBytes();
 
-    const result = await createEntityVersionFromBuffer({
-      ...baseInput,
+  const version = (
+    await createVersion({
       buffer: submitted,
       mimeType: "application/octet-stream",
-    });
+    })
+  ).unwrap();
 
-    expect(Result.isOk(result)).toBe(true);
-    const stored =
-      fake.objects.get(STORED_OBJECT_ID)?.bytes ?? new Uint8Array();
-    // Nothing left to strip: the object holds no reference of the version it
-    // was downloaded from.
-    expect(await stripStamp(stored)).toBeNull();
-    expect(stored).not.toEqual(submitted);
-    // Size and hash recorded for the version describe the stored bytes, not
-    // the ones the caller handed over.
-    expect(writeFileVersionMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sizeBytes: stored.byteLength,
-        sha256Hex: hashSha256Hex(stored),
-      }),
-    );
+  const stored = [...fake.objects.values()].at(0)?.bytes ?? panic("No file");
+  expect(stored).not.toEqual(submitted);
+  expect(await stripStamp(stored)).toBeNull();
+  // The rest of the document is still there to be opened.
+  expect(
+    await (await ZipArchive.read(stored)).entry("word/document.xml")?.text(),
+  ).toContain("Smlouva");
+  // Size and hash describe the stored bytes, not the submitted ones.
+  expect(await fileOf(version.fieldId)).toMatchObject({
+    sha256Hex: sha256Hex(stored),
+    sizeBytes: stored.byteLength,
+  });
+});
+
+test("a document locked while the file is uploaded gets no version", async () => {
+  const put = fake.holdNext({ method: "PUT", keyIncludes: ids.wsA1 });
+  const { changes, result } = await changedRows(database, {
+    act: async () => {
+      const creating = createVersion();
+      await put.reached;
+      await database
+        .update(entities)
+        .set({ readOnly: true })
+        .where(eq(entities.id, ids.entityA1));
+      put.release();
+      return await creating;
+    },
+    neighbors: [ids.entityA2],
   });
 
-  test("deletes the object when the target rejects under the lock", async () => {
-    writeFileVersionMock.mockResolvedValue({ status: "entity-read-only" });
-
-    const result = await createEntityVersionFromBuffer(baseInput);
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error.code).toBe("entity-read-only");
-    }
-    // The rejected version leaves no object behind.
-    expect(requestedKeys("DELETE")).toEqual([OBJECT_KEY]);
-    expect(fake.objects.has(STORED_OBJECT_ID)).toBe(false);
-    expect(requestNativeExtractionRunMock).not.toHaveBeenCalled();
-    expect(processExtractionMock).not.toHaveBeenCalled();
+  expect(result).toMatchObject({
+    status: "error",
+    error: { code: "entity-read-only", message: "Entity is read-only" },
   });
+  expect(Object.keys(changes)).toEqual(["entities", "pending_uploads"]);
+  expect(await claims()).toEqual(["rejected"]);
+  expect(requestedKeys("DELETE")).toEqual([uploadedKey()]);
+  expect(storedKeys()).toEqual([]);
+  expect(started).toEqual([]);
+});
 
-  test("cleans the newly uploaded object and intent when a comparison save replays", async () => {
-    const comparisonVersionId = toSafeId<"entityVersion">("comparison_1");
-    const existingFieldId = toSafeId<"field">("existing_field_1");
-    writeFileVersionMock.mockResolvedValue({
-      status: "replayed",
-      entityVersionId: comparisonVersionId,
-      fieldId: existingFieldId,
-      filePropertyId: toSafeId<"property">("property_1"),
-      fileName: "existing-redline.docx",
-      versionNumber: 7,
-    });
-
-    const result = await createEntityVersionFromBuffer({
-      ...baseInput,
+test("a comparison saved twice keeps its first file and removes the second", async () => {
+  const save = async () =>
+    await createVersion({
       writePolicy: {
-        type: "append-derived-file-from-version",
         comparisonVersionId,
-        expectedCurrentVersionId: toSafeId<"entityVersion">("current_1"),
-        sourceVersionId: toSafeId<"entityVersion">("source_1"),
-        filePropertyId: toSafeId<"property">("property_1"),
+        expectedCurrentVersionId: ids.entityVersionA1,
+        filePropertyId: ids.filePropertyA1,
+        sourceVersionId: ids.entityVersionA1,
+        type: "append-derived-file-from-version",
       },
     });
+  const comparisonVersionId = createSafeId<"entityVersion">();
+  const first = (await save()).unwrap();
+  expect(first.entityVersionId).toBe(comparisonVersionId);
+  const firstKey = uploadedKey();
+  started = [];
 
-    expect(Result.isOk(result)).toBe(true);
-    if (Result.isOk(result)) {
-      expect(result.value).toEqual({
-        entityId: baseInput.entityId,
-        entityVersionId: comparisonVersionId,
-        fieldId: existingFieldId,
-        fileName: "existing-redline.docx",
-        versionNumber: 7,
-      });
-    }
-    expect(requestedKeys("PUT")).toEqual([OBJECT_KEY]);
-    expect(requestedKeys("DELETE")).toEqual([OBJECT_KEY]);
-    expect(fake.objects.has(STORED_OBJECT_ID)).toBe(false);
-    expect(intentStatuses).toEqual(["scanning", "rejected"]);
-    expect(requestNativeExtractionRunMock).not.toHaveBeenCalled();
-    expect(processExtractionMock).not.toHaveBeenCalled();
-    expect(pdfDerivativeMock).not.toHaveBeenCalled();
-    expect(thumbnailDerivativeMock).not.toHaveBeenCalled();
-    expect(oweWorkMock).not.toHaveBeenCalled();
-    expect(startOwedWorkMock).not.toHaveBeenCalled();
-    expect(broadcastMock).not.toHaveBeenCalled();
-  });
+  const { changes, result } = await changedRows(database, { act: save });
 
-  test("deletes the object when the transaction callback fails before commit", async () => {
-    writeFileVersionMock.mockRejectedValue(new Error("db unavailable"));
+  expect(result.unwrap()).toEqual(first);
+  expect(Object.keys(changes)).toEqual(["pending_uploads"]);
+  expect(uploadedKey()).not.toBe(firstKey);
+  const byFile = await claimsByFile();
+  expect(byFile.size).toBe(2);
+  expect(byFile.get(fileIdOf(firstKey))).toBe("finalized");
+  expect(byFile.get(fileIdOf(uploadedKey()))).toBe("rejected");
+  expect(requestedKeys("DELETE")).toEqual([uploadedKey()]);
+  expect(storedKeys()).toEqual([`${envBase.S3_BUCKET}/${firstKey}`]);
+  expect(started).toEqual([]);
+});
 
-    const attempted = await Result.tryPromise({
-      try: async () => await createEntityVersionFromBuffer(baseInput),
-      catch: (cause) => cause,
-    });
-    expect(Result.isError(attempted)).toBe(true);
-    if (Result.isError(attempted)) {
-      expect(attempted.error).toBeInstanceOf(Error);
-      if (attempted.error instanceof Error) {
-        expect(attempted.error.message).toBe("db unavailable");
-      }
-    }
-    expect(requestedKeys("DELETE")).toEqual([OBJECT_KEY]);
-    expect(fake.objects.has(STORED_OBJECT_ID)).toBe(false);
-  });
-
-  test("preserves the object when the commit acknowledgement is ambiguous", async () => {
-    writeFileVersionMock.mockImplementation(async (input) => {
-      const result = {
-        status: "ok" as const,
-        entityVersionId: input.entityVersionId,
-        fieldId: input.fieldId,
-        filePropertyId: toSafeId<"property">("property_1"),
-        fileName: input.fileName,
-        versionNumber: 2,
-      };
-      await input.afterWrite?.(result);
-      return result;
-    });
-    const commitError = new Error("connection lost after commit");
-    let safeDbCall = 0;
-    const ambiguousSafeDb = asTestRaw<SafeDb>(
-      async <T>(run: (tx: Transaction) => Promise<T>) => {
-        safeDbCall += 1;
-        const value = await run(createTestTransaction());
-        return safeDbCall === 2 ? Result.err(commitError) : Result.ok(value);
-      },
-    );
-
-    const attempted = await Result.tryPromise({
-      try: async () =>
-        await createEntityVersionFromBuffer({
-          ...baseInput,
-          safeDb: ambiguousSafeDb,
+test("a failure after the version was written takes all of it back", async () => {
+  const { changes, result } = await changedRows(database, {
+    act: async () =>
+      await thrownBy(
+        createVersion({
+          afterWrite: async () =>
+            await Promise.reject(new TypeError("The history is refused")),
         }),
-      catch: (cause) => cause,
-    });
-
-    expect(Result.isError(attempted)).toBe(true);
-    if (Result.isError(attempted)) {
-      expect(attempted.error).toBe(commitError);
-    }
-    // The commit may be durable, so the object a committed row would point at
-    // survives untouched.
-    expect(requestedKeys("DELETE")).toEqual([]);
-    expect(fake.objects.has(STORED_OBJECT_ID)).toBe(true);
-    // The extraction request rode along with the version write, so an
-    // acknowledgement lost after that commit still leaves a queued run.
-    expect(requestNativeExtractionRunMock).toHaveBeenCalledTimes(1);
-    expect(enqueueSearchRepairsMock).toHaveBeenCalledTimes(1);
-    expect(processExtractionMock).not.toHaveBeenCalled();
-    expect(flushSearchRepairsMock).not.toHaveBeenCalled();
+      ),
   });
 
-  test("rolls back persistence when the in-transaction callback fails", async () => {
-    writeFileVersionMock.mockImplementation(async (input) => {
-      const result = {
-        status: "ok" as const,
-        entityVersionId: input.entityVersionId,
-        fieldId: input.fieldId,
-        filePropertyId: toSafeId<"property">("property_1"),
-        fileName: input.fileName,
-        versionNumber: 2,
-      };
-      await input.afterWrite?.(result);
-      return result;
-    });
+  expect(result).toMatchObject({
+    cause: { message: "The history is refused" },
+  });
+  expect(Object.keys(changes)).toEqual(["pending_uploads"]);
+  expect(await claims()).toEqual(["rejected"]);
+  expect(requestedKeys("DELETE")).toEqual([uploadedKey()]);
+  expect(storedKeys()).toEqual([]);
+  expect(started).toEqual([]);
+});
 
-    const attempted = await Result.tryPromise({
-      try: async () =>
-        await createEntityVersionFromBuffer({
-          ...baseInput,
-          afterWrite: async () => {
-            throw new Error("audit failed");
-          },
+test("a lost answer to the commit keeps the version and its file", async () => {
+  const scopedDb = memberScopedDb();
+  let written = false;
+
+  expect(
+    await thrownBy(
+      createVersion({
+        afterWrite: async () => {
+          written = true;
+          await Promise.resolve();
+        },
+        safeDb: safeDbFromScoped(async (run) => {
+          const value = await scopedDb(run);
+          if (written) {
+            throw new TypeError("The connection closed");
+          }
+          return value;
         }),
-      catch: (cause) => cause,
-    });
+      }),
+    ),
+  ).toMatchObject({ cause: { message: "The connection closed" } });
 
-    expect(Result.isError(attempted)).toBe(true);
-    if (Result.isError(attempted) && attempted.error instanceof Error) {
-      expect(attempted.error.message).toBe("audit failed");
-    }
-    expect(requestedKeys("DELETE")).toEqual([OBJECT_KEY]);
-    expect(fake.objects.has(STORED_OBJECT_ID)).toBe(false);
-    expect(processExtractionMock).not.toHaveBeenCalled();
-  });
+  const versionId = (await currentVersionId()) ?? panic("No current version");
+  expect(versionId).not.toBe(ids.entityVersionA1);
+  expect(await claims()).toEqual(["finalized"]);
+  expect(requestedKeys("DELETE")).toEqual([]);
+  expect(storedKeys()).toEqual([`${envBase.S3_BUCKET}/${uploadedKey()}`]);
+  // Nothing starts now, so what makes the version readable, findable and
+  // comparable is already on record.
+  expect(started).toEqual([]);
+  expect(
+    await database.$count(
+      documentProcessingRuns,
+      eq(documentProcessingRuns.entityVersionId, versionId),
+    ),
+  ).toBe(1);
+  expect(
+    await database.$count(
+      searchProjectionRepairQueue,
+      eq(searchProjectionRepairQueue.sourceId, ids.entityA1),
+    ),
+  ).toBe(1);
+  expect(
+    await database.$count(owedWork, eq(owedWork.sourceId, versionId)),
+  ).toBe(1);
 });

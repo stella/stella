@@ -37,7 +37,10 @@ type TableColumn = { key: string; width: string };
 
 /** The fixed column layout every table on the page shares. */
 export const CoverageTable = (props: ComponentProps<typeof Table>) => (
-  <Table className="table-fixed" {...props} />
+  <Table
+    className="table-fixed max-sm:block max-sm:[&>colgroup]:hidden max-sm:[&>tbody:not([hidden])]:block"
+    {...props}
+  />
 );
 
 /** The columns' widths, declared once for the real table and its pending twin. */
@@ -91,15 +94,15 @@ export const CountryCard = ({
 }: CountryCardProps) => (
   <section
     aria-labelledby={headingId}
-    className="bg-background flex flex-col rounded-xl border shadow-xs/5"
+    className="bg-background flex flex-col border-t"
     id={anchor}
     style={{ scrollMarginTop: `var(${COUNTRY_NAVIGATION_HEIGHT})` }}
     ref={ref}
   >
-    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3">
+    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b py-3">
       {header}
     </header>
-    <div hidden={!expanded} id={contentId} className="px-1 py-2 sm:px-3">
+    <div hidden={!expanded} id={contentId} className="py-2">
       {children}
     </div>
   </section>
@@ -111,7 +114,7 @@ export const SourcesTableHeadFace = ({
 }: {
   labels: Record<(typeof SOURCE_COLUMNS)[number]["key"], ReactNode>;
 }) => (
-  <TableHeader>
+  <TableHeader className="max-sm:hidden">
     <TableRow>
       {SOURCE_COLUMNS.map(({ key }) => (
         <TableHead

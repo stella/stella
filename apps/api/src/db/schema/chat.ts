@@ -1478,6 +1478,7 @@ export const fileChatThreads = p.pgTable(
     p
       .uniqueIndex("file_chat_threads_chat_thread_id_uidx")
       .on(table.chatThreadId),
+    p.index("file_chat_threads_user_idx").on(table.userId),
     p
       .index("file_chat_threads_workspace_entity_field_idx")
       .on(table.workspaceId, table.entityId, table.fieldId),

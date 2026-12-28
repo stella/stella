@@ -1,5 +1,6 @@
 import { linkOptions } from "@tanstack/react-router";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import { toStatuteCountrySegment } from "@stll/api-contract/statute-route";
 
@@ -18,6 +19,9 @@ export const statuteLawCrumbTrailOf = ({
   country,
   status,
   versionValidFrom,
+  versionValidTo,
+  claimCutoff,
+  windowDispositionBasis,
   expressionKind,
   windowDisposition,
 }: Pick<
@@ -27,6 +31,9 @@ export const statuteLawCrumbTrailOf = ({
   | "country"
   | "status"
   | "versionValidFrom"
+  | "versionValidTo"
+  | "claimCutoff"
+  | "windowDispositionBasis"
   | "expressionKind"
   | "windowDisposition"
 > & { documentType?: string | null }) => {
@@ -49,6 +56,11 @@ export const statuteLawCrumbTrailOf = ({
     },
     status,
     validFrom: versionValidFrom,
+    end: legislationWindowEnd({
+      versionValidTo,
+      claimCutoff,
+      windowDispositionBasis,
+    }),
     expression: { expressionKind, windowDisposition },
     identity,
     citation: label.identity,

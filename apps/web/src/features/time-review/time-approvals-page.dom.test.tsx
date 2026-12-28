@@ -299,6 +299,20 @@ describe("approving time by person", () => {
     ).toHaveLength(1);
   });
 
+  test("a person the API no longer names is a former member, also in the filter", async () => {
+    serveQueue([
+      submitted("adam-1"),
+      submitted("left-1", { userId: "user-left", timekeeperName: null }),
+    ]);
+    mount();
+
+    const formerMember = messages.avt.history.formerMember;
+    expect(
+      within(await personSection(formerMember)).getAllByRole("listitem"),
+    ).toHaveLength(1);
+    expect(screen.getByRole("button", { name: formerMember })).toBeTruthy();
+  });
+
   test("a row says why it bills other time than was logged", async () => {
     serveQueue([
       submitted("rounded", { durationMinutes: 75, billedMinutes: 90 }),
@@ -713,14 +727,14 @@ describe("approving time by person", () => {
           );
         });
         const returnEntry = await screen.findByRole("menuitem", {
-          name: messages.billing.revertToDraft,
+          name: messages.billing.approval.return,
         });
         await act(async () => {
           fireEvent.click(returnEntry);
         });
         const send = () =>
           within(row).getByRole("button", {
-            name: messages.billing.revertToDraft,
+            name: messages.billing.approval.return,
           });
         expect(send().getAttribute("aria-disabled")).toBe("true");
         await act(async () => {

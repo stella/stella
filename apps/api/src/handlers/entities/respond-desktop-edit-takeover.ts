@@ -19,6 +19,8 @@ import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifica
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import {
   authorizeDesktopEditSession,
+  canMemberStillEdit,
+  canSessionCreatorStillEdit,
   computeTokenExpiresAt,
   createDesktopEditSessionToken,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
@@ -44,6 +46,13 @@ type RespondDesktopEditTakeoverHandlerProps = {
   request: Request;
   server: Parameters<typeof createAuditRecorder>[0]["server"];
 };
+
+const PERMISSION_REVOKED = {
+  code: "desktop_edit_session_permission_revoked",
+  message: "Desktop edit permission was revoked.",
+} as const;
+
+const NO_PENDING_REQUEST = { message: "No pending takeover request." } as const;
 
 export const respondDesktopEditTakeoverHandler = async ({
   body: { sessionToken, approved },
@@ -77,10 +86,7 @@ export const respondDesktopEditTakeoverHandler = async ({
   }
 
   if (authorizedSession.status === "permission-revoked") {
-    return status(403, {
-      code: "desktop_edit_session_permission_revoked",
-      message: "Desktop edit permission was revoked.",
-    });
+    return status(403, PERMISSION_REVOKED);
   }
 
   const recordAuditEvent = createAuditRecorder({
@@ -108,8 +114,20 @@ export const respondDesktopEditTakeoverHandler = async ({
     if (!session || !session.takeoverRequestedBy) {
       return { outcome: "not_found" as const };
     }
+    // Access may have ended while this answer waited for the lock.
+    if (!(await canSessionCreatorStillEdit(tx, session.id))) {
+      return { outcome: "permission_revoked" as const };
+    }
 
-    if (approved) {
+    // The edit goes only to somebody who can go on with it.
+    const askerMayEdit =
+      !approved ||
+      (await canMemberStillEdit(tx, {
+        organizationId: authorizedSession.value.organizationId,
+        userId: brandPersistedUserId(session.takeoverRequestedBy),
+        workspaceId: session.workspaceId,
+      }));
+    if (approved && askerMayEdit) {
       const newToken = createDesktopEditSessionToken({
         userId: session.takeoverRequestedBy,
       });
@@ -156,7 +174,7 @@ export const respondDesktopEditTakeoverHandler = async ({
       };
     }
 
-    const denied = await tx
+    const cleared = await tx
       .update(desktopEditSessions)
       .set({
         takeoverRequestedBy: null,
@@ -164,7 +182,7 @@ export const respondDesktopEditTakeoverHandler = async ({
       })
       .where(eq(desktopEditSessions.id, session.id))
       .returning({ id: desktopEditSessions.id });
-    if (denied.length === 0) {
+    if (cleared.length === 0) {
       return panic("A locked edit session kept its takeover request");
     }
 
@@ -178,17 +196,22 @@ export const respondDesktopEditTakeoverHandler = async ({
           new: null,
         },
       },
-      metadata: { reason: "takeover_denied" },
+      metadata: {
+        reason: askerMayEdit ? "takeover_denied" : "takeover_asker_lost_access",
+      },
     });
 
     return {
-      outcome: "denied" as const,
+      outcome: askerMayEdit ? ("denied" as const) : ("lapsed" as const),
       workspaceId: session.workspaceId,
     };
   });
 
   if (txResult.outcome === "not_found") {
-    return status(404, { message: "No pending takeover request." });
+    return status(404, NO_PENDING_REQUEST);
+  }
+  if (txResult.outcome === "permission_revoked") {
+    return status(403, PERMISSION_REVOKED);
   }
 
   // Side effects after transaction commits
@@ -208,5 +231,8 @@ export const respondDesktopEditTakeoverHandler = async ({
     }),
   );
 
+  if (txResult.outcome === "lapsed") {
+    return status(404, NO_PENDING_REQUEST);
+  }
   return { status: txResult.outcome };
 };

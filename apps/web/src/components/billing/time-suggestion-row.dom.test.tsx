@@ -133,3 +133,26 @@ test("a suggestion across minutes keeps the short range", () => {
 
   expect(view.container.textContent).toContain("09:00 – 09:07");
 });
+
+test.each([
+  [5, 6, "5 min engaged, rounded up to 6 min"],
+  [7, 15, "7 min engaged, rounded up to 15 min"],
+  [6, 6, "6 min engaged"],
+])(
+  "shows the proposed duration for %i minutes of work and a %i minute entry",
+  (engagedMinutes, durationMinutes, expected) => {
+    const { view } = renderRow({
+      ...suggestion,
+      engagedMinutes,
+      durationMinutes,
+    });
+    expect(view.getByText(`${durationMinutes} min`)).toBeTruthy();
+    expect(view.container.textContent).toContain(expected);
+    expect(view.container.textContent).toContain(
+      `${engagedMinutes} min engaged`,
+    );
+    if (engagedMinutes === durationMinutes) {
+      expect(view.container.textContent).not.toContain("rounded");
+    }
+  },
+);

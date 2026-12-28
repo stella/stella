@@ -34,7 +34,6 @@ test("a book keeps the current passage on rerender, lands below the toolbar on f
       <TooltipProvider>
         <LibraryReadingCanvas
           sectionId={sectionId}
-          blocks={[]}
           matchIndex={matchIndex}
           query={term}
           passage={passage}
@@ -82,4 +81,47 @@ test("a book keeps the current passage on rerender, lands below the toolbar on f
   });
   view.rerender(page("remedies", null));
   expect(viewport().scrollTop).toBe(0);
+});
+
+test("Contents marks the heading in view and jumps within the open chapter", async () => {
+  const { ChapterHeadings } = await import("./chapter-headings");
+  const article = document.createElement("article");
+  const viewport = document.createElement("div");
+  viewport.dataset["slot"] = "reader-text-root";
+  viewport.append(article);
+  const target = document.createElement("div");
+  target.dataset["anchor"] = "notice";
+  article.append(target);
+  target.getBoundingClientRect = () => new DOMRect(0, -20, 60, 16);
+  const scroll = spyOn(viewport, "scrollTo");
+  const reveal = spyOn(Element.prototype, "scrollIntoView");
+  const close = mock(() => undefined);
+  const view = render(
+    <TooltipProvider>
+      <ChapterHeadings
+        articleRef={{ current: article }}
+        blocks={[
+          {
+            id: "notice",
+            anchorId: "notice",
+            type: "heading",
+            level: 2,
+            plainText: "Notice period",
+            inlines: [{ type: "text", text: "Notice period" }],
+          },
+        ]}
+        onJump={close}
+      />
+    </TooltipProvider>,
+  );
+  const button = view.getByRole("button", { name: "Notice period" });
+  expect(button.getAttribute("aria-current")).toBe("location");
+  expect(reveal).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+  target.getBoundingClientRect = () => new DOMRect(0, 360, 60, 16);
+  button.click();
+  expect(scroll).toHaveBeenCalledWith({
+    behavior: "instant",
+    top: 360 - READER_BREADCRUMB_CLEARANCE,
+  });
+  expect(close).toHaveBeenCalledTimes(1);
 });

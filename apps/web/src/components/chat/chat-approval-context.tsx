@@ -13,6 +13,7 @@ import type {
   ToolApprovalGrant,
 } from "@/components/chat/chat-ui-tools-types";
 import type { ChatQuestionAnswers } from "@/features/chat/chat-question-answers";
+import type { QuestionPicks } from "@/features/chat/chat-question-drafts";
 import type {
   ChatBrowserGate,
   ChatSendMessageOptions,
@@ -55,6 +56,10 @@ type ChatApprovalContextValue = {
   /** Where the member's answers to the thread's questions are, as the
    *  runtime holds them (`ChatRuntimeSnapshot.questionAnswers`). */
   questionAnswers: ChatQuestionAnswers;
+  buildPicks?: {
+    toolCallId: string;
+    picks: QuestionPicks;
+  } | null;
   /**
    * The approvals the thread already waited on when the page opened it
    * (`ChatRuntime.approvalIdsAwaitedAtOpen`). A card among them never

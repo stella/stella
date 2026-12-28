@@ -61,6 +61,8 @@ const CONSUMERS = {
   "apps/web/src/components/chat/chat-decision-citation.tsx": "pages",
   "apps/web/src/components/chat/source-chips.logic.ts": "pages",
   "apps/web/src/features/statutes/statute-route-resolution.ts": "pages",
+  "apps/web/src/routes/knowledge/-components/skill-citation-review.tsx":
+    "pages",
   // The iOS app opens decisions as the web's decision pages do.
   "apps/mobile/src/state/case-law.ts": "pages",
   // Jurisdiction and court hubs: crawlable pages that link into decisions.

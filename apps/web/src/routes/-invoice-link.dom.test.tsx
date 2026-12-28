@@ -151,6 +151,16 @@ test("an open invoice leads with what is due and by when, and states each fact o
   );
 });
 
+test("an invoice without a customer starts with its first stated fact", () => {
+  const host = renderSummary({ ...invoice, buyer: null });
+  expect(statedFacts(host)).toEqual(
+    [...invoice.meta, ...invoice.totals].map(({ label, value }) => [
+      label,
+      value,
+    ]),
+  );
+});
+
 test("each payment detail is copied by a button that names it", async () => {
   const client = new QueryClient();
   const copied = spyOn(clipboard, "copyToClipboard").mockResolvedValue(

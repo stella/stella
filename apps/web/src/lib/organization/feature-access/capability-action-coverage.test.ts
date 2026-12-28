@@ -240,9 +240,13 @@ describe("capability flow action declarations", () => {
   });
   test("removing admission from each production-shaped surface reveals the missing descriptor", () => {
     for (const [file, element, handler] of [
-      ["components/workspaces/row-actions.tsx", "MenuItem", "onTranslate"],
       [
-        "components/workspaces/row-actions.tsx",
+        "routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
+        "MenuItem",
+        "onTranslate",
+      ],
+      [
+        "routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
         "MenuItem",
         "() => detached(onRun(source), 'row-actions.run-ocr')",
       ],

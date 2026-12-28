@@ -318,6 +318,7 @@ const provisionAnchor = ({
         slug: "test-act",
         versionValidFrom: "2026-01-01",
       },
+      windowEnd: { type: "open" },
       payload: {
         anchorId,
         documentId,

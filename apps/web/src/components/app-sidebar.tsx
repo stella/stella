@@ -151,7 +151,6 @@ import { useInlineRename } from "@/hooks/use-inline-rename";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingChromeEnabled } from "@/hooks/use-time-billing-preview";
 import { useTimeChromeVisible } from "@/hooks/use-time-chrome-visible";
-import { useWorkflowsPreviewEnabled } from "@/hooks/use-workflows-preview";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
@@ -165,7 +164,6 @@ import { NAV_KEY } from "@/lib/hotkeys";
 import { inboxCountOptions } from "@/lib/inbox/queries";
 import { knowledgeSections } from "@/lib/knowledge/navigation";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
-import { publicToolsCataloguePath } from "@/lib/knowledge/public-tools-path";
 import { localISODate } from "@/lib/local-iso-date";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
@@ -271,7 +269,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     }),
   );
   const publicLawEnabled = isPublicLawEnabled();
-  const workflowsPreviewEnabled = useWorkflowsPreviewEnabled();
   const inboxPreviewEnabled = useInboxPreviewEnabled();
   const timeBillingPreviewEnabled = useTimeBillingChromeEnabled();
   const timeChromeVisible = useTimeChromeVisible();
@@ -287,9 +284,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const primaryNavItems = getWorkspacePrimaryNavItems({
     includeInbox: inboxPreviewEnabled,
     includePublicLaw: publicLawEnabled,
-    // The public /tools catalogue stays out of the authenticated app
-    // nav; signed-in users manage tools via /knowledge/tools instead.
-    includePublicTools: false,
     includeTimesheets: timeChromeVisible,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
@@ -334,7 +328,8 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   });
   const inboxView = queryView(inboxQuery);
   // This badge decorates an always-available inbox link; hide it when the count cannot be read.
-  const openInboxCount = inboxView.type === "items" ? inboxView.items.count : 0;
+  const openInboxCount =
+    inboxView.type === "items" ? inboxView.items.needsYou : 0;
   const mounted = useHasMounted();
   const groupedThreadsQuery = useInfiniteQuery({
     ...groupedChatThreadsOptions({
@@ -381,6 +376,10 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     return { status: "ready" };
   })();
 
+  const guidanceMatch = useMatch({
+    from: "/_protected/guidance/$guidanceId",
+    shouldThrow: false,
+  });
   const workspaceMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId",
     shouldThrow: false,
@@ -551,9 +550,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     if (s.key === "styles" && !canUseStyleSets) {
       continue;
     }
-    if (s.key === "workflows" && !workflowsPreviewEnabled) {
-      continue;
-    }
     const Icon = s.icon;
     knowledgeRecents.push({
       id: s.key,
@@ -620,15 +616,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     caseLaw: {
       action: () => {
         detached(navigate({ to: "/law/cases" }), "app-sidebar.navigate");
-      },
-      contextMenu: {},
-    },
-    tools: {
-      action: () => {
-        detached(
-          navigate({ to: publicToolsCataloguePath() }),
-          "app-sidebar.navigate",
-        );
       },
       contextMenu: {},
     },
@@ -758,7 +745,20 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                   }
                   return (
                     <SidebarMenuButton asChild tooltip={label}>
-                      <Link activeProps={{ "data-active": true }} to={item.to}>
+                      <Link
+                        data-active={
+                          item.id === "caseLaw" && guidanceMatch !== undefined
+                            ? true
+                            : undefined
+                        }
+                        activeOptions={
+                          item.id === "matters"
+                            ? { exact: false, includeSearch: false }
+                            : {}
+                        }
+                        activeProps={{ "data-active": true }}
+                        to={item.to}
+                      >
                         <Icon />
                         <span>{label}</span>
                       </Link>
@@ -1892,6 +1892,7 @@ export const MatterActivityList = ({
           if (item.type === "entity") {
             return (
               <SidebarEntityRow
+                updatedAt={item.activityAt}
                 entityId={item.id}
                 entityKind={item.entityKind}
                 onDelete={(opener) => {

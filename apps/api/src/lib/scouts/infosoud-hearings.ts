@@ -9,7 +9,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   hearingDedupeKey,
   hearingSeverity,
-  infoSoudLocalDate,
 } from "@/api/lib/scouts/infosoud-hearings.logic";
 import type { HearingRecord } from "@/api/lib/scouts/infosoud-hearings.logic";
 import type { NewSignal } from "@/api/lib/signals/emit";
@@ -71,17 +70,8 @@ export const emitInfoSoudHearingSignals = async ({
           hearingType: hearing.hearingType,
           sourceUrl: null,
         },
+        // No deadline: the import has put the hearing into the matter.
         suggestions: [
-          ...(hearing.startAt
-            ? [
-                {
-                  kind: SUGGESTION_KIND.CREATE_DEADLINE,
-                  workspaceId,
-                  name: `${hearing.court} ${hearing.caseMark} hearing`,
-                  dueAt: infoSoudLocalDate(hearing.startAt),
-                } as const,
-              ]
-            : []),
           {
             kind: SUGGESTION_KIND.OPEN_CHAT,
             prompt: `Summarize what needs to be prepared for the ${hearing.hearingType ?? "hearing"} in ${hearing.caseMark} at ${hearing.court}.`,

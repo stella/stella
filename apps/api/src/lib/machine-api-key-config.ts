@@ -16,6 +16,9 @@ import type { McpMode } from "@/api/mcp/constants";
  */
 const STATEMENT_ACTIONS: Record<string, readonly string[]> = statements;
 
+/** Resources `statements` no longer has, which stored keys may still name. */
+const RETIRED_PERMISSION_RESOURCES: ReadonlySet<string> = new Set(["flow"]);
+
 /** Shape ceilings for new requests; stored grants retain their existing parser. */
 export const MACHINE_API_KEY_PERMISSION_REQUEST_LIMITS = {
   resources: Object.keys(STATEMENT_ACTIONS).length,
@@ -228,10 +231,21 @@ export type MachineApiKeyMetadata = v.InferOutput<
  * `permissions` column. The plugin stores an untyped `Record<string, string[]>`;
  * callers re-check the parsed value against the owner's *current* role before
  * trusting it, so this only has to establish the shape.
+ *
+ * A key keeps the permissions it was issued with, so one stored before a
+ * resource was retired still names it. That name grants nothing and is dropped
+ * here, which leaves the key with its other permissions; any other unknown name
+ * still refuses the key.
  */
-export const machineApiKeyPermissionsSchema = v.record(
-  v.string(),
-  v.array(v.string()),
+export const machineApiKeyPermissionsSchema = v.pipe(
+  v.record(v.string(), v.array(v.string())),
+  v.transform((permissions) =>
+    Object.fromEntries(
+      Object.entries(permissions).filter(
+        ([resource]) => !RETIRED_PERMISSION_RESOURCES.has(resource),
+      ),
+    ),
+  ),
 );
 
 export type MachineApiKeyPermissionsParse =

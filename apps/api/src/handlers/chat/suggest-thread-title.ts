@@ -45,6 +45,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cloneOperationInput } from "@/api/lib/proofs/checked-transaction";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const config = {
   effect: "write",
@@ -211,7 +212,8 @@ export const createSuggestThreadTitle = ({
                     safeDb: checked.safeDb,
                     serviceTier: "standard",
                     userId: checked.userId,
-                    workspaceId: checked.workspaceId,
+                    workspaceId:
+                      checked.workspaceId ?? noMatter("unscoped_chat"),
                   },
                   feature: "chat.suggest_title",
                   modelTask: "short-text",

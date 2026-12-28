@@ -717,7 +717,7 @@ const run = async (withConnection: WithSharedTestConnection) => {
         "--label",
         "dev.stella.shared-test-postgres=true",
         "--memory",
-        "512m",
+        "1g",
         "--publish",
         `127.0.0.1:${PORT}:5432`,
         "--env-file",

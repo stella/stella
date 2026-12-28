@@ -21,7 +21,6 @@ import {
   LANDING_SECTION_HEADING_CLASS,
   LandingEmpty,
   LandingItemText,
-  LandingSection,
 } from "@stll/ui/landing";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -36,6 +35,8 @@ import { useRelativeTime } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import type { LawRecentFilter } from "@/lib/law-search-history/law-search-history.logic";
+
+import { LawRecentSection } from "./law-home.pending";
 
 const RECENT_VISIBLE_COUNT = 5;
 
@@ -172,7 +173,7 @@ const ScopedLawRecentList = ({
 
   return (
     <>
-      <LandingSection
+      <LawRecentSection
         heading={
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
@@ -338,7 +339,7 @@ const ScopedLawRecentList = ({
             </ul>
           )
         )}
-      </LandingSection>
+      </LawRecentSection>
       <AlertDialog
         open={clearScope !== null}
         onOpenChange={(open) => setClearScope(open ? history.scope : null)}

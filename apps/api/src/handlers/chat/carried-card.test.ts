@@ -87,7 +87,10 @@ const CARD_TOOLS = {
     })[VISUAL_PREVIEW_TOOL_NAME],
   }),
   show_app: () => {
-    const ledger = createTurnAppLedger();
+    const ledger = createTurnAppLedger({
+      stored: [],
+      readAgain: () => panic("This request holds its reads"),
+    });
     const appId =
       ledger.record({
         call: {

@@ -119,18 +119,24 @@ test.describe("per-view table state", () => {
     });
     await expectSavedView(page, secondView.name);
 
-    // Content mode is persisted alongside column widths and is one click to
+    // Content mode is persisted alongside column widths and is quick to
     // set, so it stands in for a resize. Set it on both views.
-    const wrapContent = page.getByRole("button", {
+    const viewMenu = page.getByRole("button", { exact: true, name: "View" });
+    const wrapContent = page.getByRole("menuitemradio", {
       exact: true,
       name: "Wrap content",
     });
-    await wrapContent.click();
-    await expect(wrapContent).toHaveAttribute("aria-pressed", "true");
+    const wrapThisView = async () => {
+      await viewMenu.click();
+      await expect(wrapContent).toHaveAttribute("aria-checked", "false");
+      await wrapContent.click();
+      await expect(wrapContent).toHaveAttribute("aria-checked", "true");
+      await page.keyboard.press("Escape");
+      await expect(wrapContent).toBeHidden();
+    };
+    await wrapThisView();
     await openSavedView(page, secondView.name);
-    await expect(wrapContent).toHaveAttribute("aria-pressed", "false");
-    await wrapContent.click();
-    await expect(wrapContent).toHaveAttribute("aria-pressed", "true");
+    await wrapThisView();
     await expect
       .poll(async () => (await readContentModes(page))?.[testWorkspace.id], {
         message: "both views' content mode reached storage",

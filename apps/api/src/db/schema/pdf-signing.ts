@@ -185,6 +185,8 @@ export const pdfSigningSessions = p.pgTable(
     ...entityFeatureGateChecks(table),
     p.index("pdf_signing_sessions_workspace_id_idx").on(table.workspaceId),
     p.index("pdf_signing_sessions_entity_id_idx").on(table.entityId),
+    // Closed sessions stay too, and an account's end reads them all.
+    p.index("pdf_signing_sessions_created_by_idx").on(table.createdBy),
     p
       .uniqueIndex("pdf_signing_sessions_handoff_token_hash_uidx")
       .on(table.handoffTokenHash),

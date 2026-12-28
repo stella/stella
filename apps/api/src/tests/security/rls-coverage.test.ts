@@ -265,9 +265,13 @@ const isInvoicePaymentRecordedInsertFence = (
 const AUTHOR_IS_CALLER =
   "author_id=selectcurrent_setting'app.user_id',trueascurrent_setting";
 
-/** Each comment table's exact rule that only the comment's author writes. */
-const COMMENT_AUTHOR_FENCES: ReadonlyMap<string, string> = new Map([
+/** Each table's exact rule that only the author writes. */
+const AUTHOR_FENCES: ReadonlyMap<string, string> = new Map([
   ["comments", AUTHOR_IS_CALLER],
+  [
+    "unsaved_document_copies",
+    "created_by=selectcurrent_setting'app.user_id',trueascurrent_setting",
+  ],
   [
     "comment_mentions",
     `existsselect1fromcommentscwherec.id=comment_mentions.comment_idandc.${AUTHOR_IS_CALLER}`,
@@ -275,8 +279,8 @@ const COMMENT_AUTHOR_FENCES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** Author fences only narrow the matter policies, on every write command. */
-const isCommentAuthorFence = (policy: RestrictivePolicy): boolean => {
-  const fence = COMMENT_AUTHOR_FENCES.get(policy.table_name);
+const isAuthorFence = (policy: RestrictivePolicy): boolean => {
+  const fence = AUTHOR_FENCES.get(policy.table_name);
   if (fence === undefined) {
     return false;
   }
@@ -319,7 +323,7 @@ const restrictivePolicyViolation = (
   if (
     isCompleteInvoiceFence(policy) ||
     isInvoicePaymentRecordedInsertFence(policy) ||
-    isCommentAuthorFence(policy)
+    isAuthorFence(policy)
   ) {
     return undefined;
   }
@@ -661,6 +665,8 @@ describe("policy coverage", () => {
     // Work list of deleted matters, written and read by the owner connection
     // only: no policy admits the request role, which holds no grant on it.
     "matter_deletion_remainders",
+    // The same for deleted accounts.
+    "account_deletion_remainders",
     "invitation", // auth table, no RLS
     "member", // auth table, no RLS
     // The anonymization catalog tables carry a nullable workspace_id

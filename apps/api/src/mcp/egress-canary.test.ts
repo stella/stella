@@ -31,6 +31,7 @@ import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-conte
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
+  storedInvoiceVersion,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1354,6 +1355,7 @@ describe("MCP anonymization canary corpus", () => {
             {
               createdAt: "2026-01-01T00:00:00.000000",
               id: "prop_1",
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
               name: nameSeed,
               content: { type: "text" },
               status: "active",
@@ -1448,6 +1450,7 @@ describe("MCP anonymization canary corpus", () => {
               id: "00000000-0000-4000-8000-0000000b0001",
               workspaceId: "00000000-0000-4000-8000-0000000a0001",
               kind: "task",
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
               name: nameSeed,
               status: "open",
               priority: "high",
@@ -1535,6 +1538,7 @@ describe("MCP anonymization canary corpus", () => {
               id: "00000000-0000-4000-8000-0000000d0001",
               name: nameSeed,
               fieldCount: 2,
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
               tags: [],
               whenToUse: whenToUseSeed,
               whenNotToUse: whenNotToUseSeed,
@@ -1616,6 +1620,7 @@ describe("MCP anonymization canary corpus", () => {
                 id: "00000000-0000-4000-8000-0000000d0001",
                 name: nameSeed,
                 fieldCount: 1,
+                updatedAt: new Date("2026-01-02T00:00:00.000Z"),
                 tags: [],
                 whenToUse: null,
                 whenNotToUse: null,
@@ -1913,7 +1918,7 @@ describe("MCP anonymization canary corpus", () => {
               ...buyerSeeds,
               paidAt: null,
               createdAt: new Date("2026-01-01"),
-              updatedAt: new Date("2026-01-01"),
+              updatedAt: storedInvoiceVersion("2026-01-01"),
               payments: [],
               timeEntries: [
                 {

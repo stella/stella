@@ -92,6 +92,9 @@ export type StoredSuggestionEdit = {
   /** The minutes the member says were worked, `null` for what was
    * recorded. */
   workedMinutes: number | null;
+  /** What the member typed for them, so an unfinished text outlives the open
+   * row; `null` while nothing was typed. */
+  workedText: string | null;
   /** What a guided draft classified the entry as, for the chosen matter. */
   classification: DesktopTimeEntryClassification | null;
   /** What the last applied stella AI change replaced, for Undo. */
@@ -118,7 +121,7 @@ export type SuggestionEdit = Omit<StoredSuggestionEdit, "billable" | "undo"> &
 export type SuggestionEditChange = Partial<
   Pick<
     StoredSuggestionEdit,
-    "matter" | "narrative" | "classification" | "workedMinutes"
+    "matter" | "narrative" | "classification" | "workedMinutes" | "workedText"
   >
 > & { billable?: boolean };
 
@@ -333,9 +336,10 @@ const CardWorkedMinutes = ({
       </span>
       <WorkedMinutesField
         disabled={disabled}
-        onChange={(workedMinutes) => onEdit({ workedMinutes })}
+        onChange={onEdit}
         recordedMinutes={suggestion.workedMinutes}
         workedMinutes={edit.workedMinutes}
+        workedText={edit.workedText}
       />
     </div>
   ) : null;

@@ -16,8 +16,9 @@ apps/api/src/lib/conditions/ast-utils.ts
 apps/api/src/lib/conditions/contract.ts
 apps/api/src/lib/conditions/parse-stored.ts
 apps/api/src/lib/corpus-index/core.ts
-apps/api/src/lib/data-export/queue.ts
 apps/api/src/lib/data-export/version-scope.ts
+apps/api/src/lib/db/member-admission/admit-member.ts
+apps/api/src/lib/db/member-admission/member-limits.ts
 apps/api/src/lib/db/operator-activity/calendar.ts
 apps/api/src/lib/db/operator-activity/read.ts
 apps/api/src/lib/db/operator-registrations/read.ts
@@ -26,6 +27,7 @@ apps/api/src/lib/deepl/deepl.ts
 apps/api/src/lib/deepl/errors.ts
 apps/api/src/lib/desktop-runner/access-ended.ts
 apps/api/src/lib/desktop-runner/app-calls.ts
+apps/api/src/lib/desktop-runner/asked-calls.ts
 apps/api/src/lib/desktop-runner/attachment-links.ts
 apps/api/src/lib/desktop-runner/chunk.ts
 apps/api/src/lib/desktop-runner/control.ts
@@ -61,15 +63,10 @@ apps/api/src/lib/docx-authoring/letterhead-storage.ts
 apps/api/src/lib/docx-authoring/organization-letterhead.ts
 apps/api/src/lib/docx-authoring/starter.ts
 apps/api/src/lib/docx-authoring/style-roles.ts
-apps/api/src/lib/email/correspondence/access.ts
-apps/api/src/lib/email/correspondence/create.ts
 apps/api/src/lib/email/correspondence/offboarding.ts
 apps/api/src/lib/email/correspondence/provenance.ts
 apps/api/src/lib/email/correspondence/realtime.ts
-apps/api/src/lib/email/correspondence/uploaded-content.ts
 apps/api/src/lib/entities/comments/audience.ts
-apps/api/src/lib/entities/comments/document-mention-work.ts
-apps/api/src/lib/entities/comments/document-mentions.ts
 apps/api/src/lib/entities/comments/mention-work.ts
 apps/api/src/lib/entities/comments/mentions.ts
 apps/api/src/lib/entities/comments/people.ts
@@ -88,7 +85,6 @@ apps/api/src/lib/hosted-usage-provider/polar/contract.ts
 apps/api/src/lib/imports/external-ref-limits.ts
 apps/api/src/lib/imports/external-ref.ts
 apps/api/src/lib/imports/upsert-by-external-id.ts
-apps/api/src/lib/infosoud/agenda-import.ts
 apps/api/src/lib/infosoud/client.ts
 apps/api/src/lib/infosoud/result.ts
 apps/api/src/lib/json-schema/utf8-byte-length.ts
@@ -96,7 +92,6 @@ apps/api/src/lib/json-schema/valibot-to-json-schema.ts
 apps/api/src/lib/kill-switches/admission.ts
 apps/api/src/lib/kill-switches/registry.ts
 apps/api/src/lib/lists/column-error-codes.ts
-apps/api/src/lib/lists/comment-mention-work.ts
 apps/api/src/lib/lists/fact-details.ts
 apps/api/src/lib/lists/fact-tiers.ts
 apps/api/src/lib/lists/lock-list-capacity.ts
@@ -121,7 +116,6 @@ apps/api/src/lib/mcp-connectors/catalog-metadata.ts
 apps/api/src/lib/mcp-connectors/local-client-support.ts
 apps/api/src/lib/ocr-local/local-pages.ts
 apps/api/src/lib/ocr-local/native-pages.ts
-apps/api/src/lib/ocr-local/recognize-local.ts
 apps/api/src/lib/proofs/checked-transaction.ts
 apps/api/src/lib/push/apns-config.ts
 apps/api/src/lib/push/push-delivery-queue.ts
@@ -130,6 +124,7 @@ apps/api/src/lib/s3/credential-guard.ts
 apps/api/src/lib/s3/credentials.ts
 apps/api/src/lib/s3/multipart-sink.ts
 apps/api/src/lib/signals/emit.ts
+apps/api/src/lib/signals/event-notifications.ts
 apps/api/src/lib/signals/inbox/items.ts
 apps/api/src/lib/signals/inbox/marks.ts
 apps/api/src/lib/signals/inbox/read.ts
@@ -137,18 +132,10 @@ apps/api/src/lib/signals/proofs/may-create-signal-request.ts
 apps/api/src/lib/signals/proofs/signal-visible-to.ts
 apps/api/src/lib/signals/read.ts
 apps/api/src/lib/signals/replay-authorization.ts
-apps/api/src/lib/signals/scout.ts
 apps/api/src/lib/signals/transition.ts
 apps/api/src/lib/signals/view-schema.ts
-apps/api/src/lib/skill-blind-tests/answer-model.ts
-apps/api/src/lib/skill-blind-tests/comparison.ts
 apps/api/src/lib/skill-blind-tests/contract.ts
 apps/api/src/lib/skill-blind-tests/eligibility.ts
-apps/api/src/lib/skill-blind-tests/model.ts
-apps/api/src/lib/skill-blind-tests/output-budget.ts
-apps/api/src/lib/skill-blind-tests/prompts.ts
-apps/api/src/lib/skill-blind-tests/run-queue.ts
-apps/api/src/lib/skill-blind-tests/skill-answer-tools.ts
 apps/api/src/lib/skill-blind-tests/store.ts
 apps/api/src/lib/skill-blind-tests/transitions.ts
 apps/api/src/lib/skill-builds/store.ts
@@ -161,13 +148,12 @@ apps/api/src/lib/template-binding/apply-source-fields.ts
 apps/api/src/lib/template-binding/binding-catalog.ts
 apps/api/src/lib/template-binding/build-binding-context.ts
 apps/api/src/lib/templates/lookup-formats/set-user-default.ts
-apps/api/src/lib/uploads/contact-extraction-upload.ts
 apps/api/src/lib/uploads/entity-create.ts
 apps/api/src/lib/uploads/exact-duplicates.ts
 apps/api/src/lib/uploads/file-comparison/deliver-redline.ts
-apps/api/src/lib/uploads/file-comparison/sweep.ts
 apps/api/src/lib/uploads/file-comparison/uploads.ts
 apps/api/src/lib/uploads/file-metadata-schema.ts
+apps/api/src/lib/uploads/held-upload-work.ts
 apps/api/src/lib/uploads/import-origin.ts
 apps/api/src/lib/uploads/near-duplicates/minhash.ts
 apps/api/src/lib/uploads/near-duplicates/record-signature.ts
@@ -192,6 +178,7 @@ apps/api/src/lib/workspaces/list-query.ts
 apps/api/src/lib/workspaces/matter-name.ts
 apps/api/src/lib/workspaces/status-transition.ts
 apps/api/src/lib/workspaces/visible-workspace-sql.ts
+apps/api/src/lib/write-contract/order.ts
 apps/api/src/tests/env-write-guard.ts
 apps/api/src/tests/setup-env.ts
 apps/api/src/tests/test-database-environment.ts
@@ -242,7 +229,6 @@ packages/mcp-apps/src/resource-uri.ts
 packages/mojibake/src/alphabet.ts
 packages/mojibake/src/charsets.ts
 packages/mojibake/src/declared-charset.ts
-packages/mojibake/src/detect.ts
 packages/mojibake/src/dos-code-pages.ts
 packages/mojibake/src/exemplars.generated.ts
 packages/mojibake/src/undeclared-charset.ts
@@ -282,6 +268,7 @@ packages/stable-stringify/src/index.ts
 packages/stable-stringify/src/stable-stringify.ts
 packages/test-state/src/env-write-guard.ts
 packages/transactional/i18n/translate.ts
+packages/ui/src/skill-icon.ts
 packages/user-agent/src/device-kind.ts
 packages/user-agent/src/index.ts
 packages/user-agent/src/parse-user-agent.ts

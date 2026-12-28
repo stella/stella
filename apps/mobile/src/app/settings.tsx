@@ -263,6 +263,9 @@ const AccountSheet = ({
 }) => {
   const t = useTranslations();
   const ui = useUiColors();
+  const openProfile = () => {
+    void WebBrowser.openBrowserAsync(accountPageUrl(session.issuer));
+  };
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
       <SheetPopup>
@@ -275,16 +278,19 @@ const AccountSheet = ({
             <Text variant="caption">{t("settings.server")}</Text>
             <Text selectable>{serverUrl}</Text>
           </View>
+          <Button
+            icon={<ExternalLinkIcon color={ui.foreground} size={16} />}
+            onPress={openProfile}
+            variant="outline"
+          >
+            {t("settings.manageProfile")}
+          </Button>
           <View className="gap-2">
             <Button
               icon={
                 <ExternalLinkIcon color={ui.destructiveForeground} size={16} />
               }
-              onPress={() => {
-                void WebBrowser.openBrowserAsync(
-                  accountPageUrl(session.issuer),
-                );
-              }}
+              onPress={openProfile}
               variant="destructive-outline"
             >
               {t("settings.deleteAccount")}

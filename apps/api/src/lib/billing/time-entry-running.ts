@@ -12,6 +12,7 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockBillingTimeEntrySources,
+  retainTimerOwners,
   withBillingMatterAdvisoryLocks,
 } from "@/api/lib/db/aggregate-lock";
 import type { AcquiredInvoiceMatterLocks } from "@/api/lib/db/aggregate-lock";
@@ -169,6 +170,7 @@ export async function guardRunningTimeEntries(
     ORDER BY owner_locks.lock_key
   `);
   if ("organizationId" in options) {
+    retainTimerOwners(tx, options.organizationId);
     const invoiceMatters =
       selection.type === "invoice"
         ? await tx

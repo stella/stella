@@ -1,7 +1,8 @@
 import { Result } from "better-result";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
+import { lifecycleIs, lifecycleIsNot } from "@/api/db/literal-comparison";
 import { BILLING_STATUS, timeEntries } from "@/api/db/schema";
 import { timeEntryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -123,8 +124,8 @@ const batchDelete = createSafeHandler(
               and(
                 eq(timeEntries.workspaceId, workspaceId),
                 inArray(timeEntries.id, ids),
-                ne(timeEntries.status, BILLING_STATUS.BILLED),
-                ne(timeEntries.status, BILLING_STATUS.WRITTEN_OFF),
+                lifecycleIsNot(timeEntries.status, BILLING_STATUS.BILLED),
+                lifecycleIsNot(timeEntries.status, BILLING_STATUS.WRITTEN_OFF),
               ),
             )
             .limit(ids.length),
@@ -159,7 +160,7 @@ const batchDelete = createSafeHandler(
                   locked.where(
                     and(
                       eq(timeEntries.workspaceId, workspaceId),
-                      eq(timeEntries.status, BILLING_STATUS.DRAFT),
+                      lifecycleIs(timeEntries.status, BILLING_STATUS.DRAFT),
                     ),
                   ),
                 )

@@ -53,7 +53,7 @@ const { ChatEditorProvider } =
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useRenameEntity } = await import("./entities");
 const { KanbanCard } =
-  await import("@/components/workspaces/kanban/kanban-card");
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card");
 const { FilesystemRow } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view");
 const { PdfBreadcrumb } =

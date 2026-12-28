@@ -59,7 +59,6 @@ import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
 import { createFileKey } from "@/api/lib/file-key";
-import { executeFlowStep } from "@/api/lib/flows/flow-executor";
 import { completeRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -79,7 +78,6 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { CREDENTIAL_AUTHENTICATION } from "@/api/tests/helpers/member-authorization";
-import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -1560,25 +1558,6 @@ if (!databaseUrl || !runPostgresTests) {
               }),
             ),
           ]),
-        );
-        await executeFlowStep(
-          { runId, stepIndex: 1 },
-          new AbortController().signal,
-          {
-            admission: testModelAdmission(organizationId),
-            database: db,
-            makeScopedDb: ({
-              organizationId: scopedOrgId,
-              userId: scopedUserId,
-              workspaceIds: scopedWorkspaceIds,
-            }) =>
-              createScopedDb(
-                markRlsDatabase(db),
-                scopedWorkspaceIds,
-                scopedOrgId,
-                scopedUserId,
-              ),
-          },
         );
         expect(
           await db.$count(entities, eq(entities.workspaceId, workspaceId)),

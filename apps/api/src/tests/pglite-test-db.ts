@@ -33,7 +33,6 @@ import {
   caseLawDecisionViewGrantStatement,
   CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
   LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION,
-  LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION,
   LEGISLATION_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
   LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
@@ -55,6 +54,10 @@ import {
 } from "@/api/tests/helpers/test-transaction";
 import { currentTestSnapshot } from "@/api/tests/pglite-current-snapshot";
 import { openTestDatabase } from "@/api/tests/pglite-direct-snapshot";
+import {
+  readCatalogPolicies,
+  restoreCatalogPolicies,
+} from "@/api/tests/pglite-policies";
 import {
   createSchemaPglite,
   installPgliteAccountAuditRls,
@@ -424,7 +427,6 @@ const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
       CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
       LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION,
-      LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION,
       LEGISLATION_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
       LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION,
       REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION,
@@ -1129,6 +1131,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   for (const statement of sqlStatements) {
     await db.execute(sql.raw(statement));
   }
+  const schemaPolicies = await readCatalogPolicies(client);
   await db.insert(schema.caseLawVisibilityRevision).values({
     id: schema.CASE_LAW_VISIBILITY_REVISION_ID,
     revision: 0n,
@@ -1224,6 +1227,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteLegalHoldDeleteBackstop(db);
   await installPgliteLegalHoldReads(db);
   await installPgliteClientContactsRead(db);
+  await restoreCatalogPolicies(client, schemaPolicies);
   // On by default: every suite that commits a canonical row is checked.
   await installCorpusProjectionSeedingGuard(client);
 

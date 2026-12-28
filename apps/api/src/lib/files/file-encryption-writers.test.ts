@@ -109,8 +109,6 @@ const EXPECTED_SITES: Record<string, string> = {
     "encryption",
   "src/lib/files/pdf-signing/finalize.ts:createEntityVersionFromBuffer:0":
     "serverBuiltFileEncryption()",
-  "src/lib/flows/flow-executor.ts:createEntity:0":
-    "serverBuiltFileEncryption()",
   "src/lib/recording-transcription/run-queue.ts:createEntityFromBuffer:0":
     "serverBuiltFileEncryption()",
   "src/lib/review-organization/seed.ts:createEntityFromBuffer:0":

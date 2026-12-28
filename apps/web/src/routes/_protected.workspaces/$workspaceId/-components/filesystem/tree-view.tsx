@@ -47,7 +47,6 @@ import { useFileTreeDrag } from "@/components/file-tree/use-file-tree-drag";
 import { useFileTreeSelection } from "@/components/file-tree/use-file-tree-selection";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
 import { isPageEscape } from "@/components/page-escape";
-import { ActiveEditBadge } from "@/components/workspaces/active-edit-badge";
 import { resolveAncestorIds } from "@/components/workspaces/copy-to-matter-dialog.logic";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import {
@@ -58,8 +57,6 @@ import {
   getFirstFile,
   getInternalPropertyId,
 } from "@/components/workspaces/entity-utils";
-import { flashElement } from "@/components/workspaces/hooks/use-inspector-flash";
-import { RowActions } from "@/components/workspaces/row-actions";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
@@ -79,6 +76,7 @@ import {
 } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
+import { ActiveEditBadge } from "@/routes/_protected.workspaces/$workspaceId/-components/active-edit-badge";
 import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu";
 import { EntryNameEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
 import { EntryName } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/entry-name";
@@ -118,11 +116,13 @@ import {
   flattenFilesystemRows,
   planFilesystemReveal,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-virtualization";
+import { flashElement } from "@/routes/_protected.workspaces/$workspaceId/-components/hooks/use-inspector-flash";
 import {
   AuthorCell,
   LastUpdatedCell,
   VersionCell,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/metadata-cells";
+import { RowActions } from "@/routes/_protected.workspaces/$workspaceId/-components/row-actions";
 import { UploadDocumentsFirstUseScreen } from "@/routes/_protected.workspaces/$workspaceId/-components/upload-documents-screen";
 import { VersionOrNewFileDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/version-or-new-file-dialog";
 import { useVersionOrNewFileDrop } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-version-or-new-file-drop";

@@ -67,7 +67,8 @@ export const LawEntryBox = ({
             )
           }
           ring="focus"
-          stature="large"
+          stature="compact"
+          empty={query.length === 0}
           text={
             <Textarea
               aria-label={searchLabel}

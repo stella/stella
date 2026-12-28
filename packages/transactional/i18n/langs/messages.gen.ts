@@ -60,7 +60,6 @@ type Messages = {
     "report": "Report";
     "sharedBy": "Shared by";
     "task": "Task";
-    "workflow": "Workflow";
   };
   "notificationEmail": {
     "action": "Open in stella";
@@ -68,9 +67,7 @@ type Messages = {
     "line": {
       "announcement": "Open stella to read it.";
       "chatShared": "Open stella to read the chat.";
-      "flowRunAwaitingApproval": "Open stella to review the step and approve it.";
-      "flowRunCompleted": "Open stella to see the result.";
-      "flowRunFailed": "Open stella to see what went wrong.";
+      "inboxItem": "Open stella to see the details.";
       "localRunLimitReset": "Open stella to continue the chat.";
       "mention": "Open stella to read the comment.";
       "taskAssigned": "Open stella to see the task.";
@@ -101,11 +98,12 @@ type Messages = {
     "chatComment": "There is a new comment in a chat";
     "chatShared": "A chat was shared with you";
     "comment": "There is a new comment on a task";
-    "flowRunAwaitingApproval": "A workflow is waiting for your approval";
-    "flowRunCompleted": "A workflow finished";
-    "flowRunFailed": "A workflow failed";
+    "inboxItemPassedOn": "An item was passed on to you";
     "localRunLimitReset": "The coding agent on your computer can continue your chat";
     "mention": "You were mentioned in a comment";
+    "requestAccepted": "Your request was accepted";
+    "requestDeclined": "Your request was declined";
+    "requestReopened": "Your request is open again";
     "taskAssigned": "A task was assigned to you";
   };
   "reportExportStatus": {

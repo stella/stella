@@ -2,12 +2,20 @@ import * as v from "valibot";
 
 import { WORDING_UNDETERMINED_REASONS } from "@stll/legal-ast/provision-wording";
 
+import { STATED_UNTIL, type StatedUntil } from "./legislation-expression";
+
 const anchorSchema = v.pipe(v.string(), v.maxLength(1024));
 /**
  * A calendar day as a bounded string, for browser-bundled readers. The API
  * contract checks that the day exists.
  */
 export const boundedDaySchema = v.pipe(v.string(), v.maxLength(10));
+
+export const statedUntilSchema = v.strictObject({
+  type: v.literal(STATED_UNTIL),
+  on: boundedDaySchema,
+}) satisfies v.GenericSchema<StatedUntil>;
+
 const wordingTypeSchema = v.picklist(["until", "from"]);
 
 /** The most wordings of one provision a preview shows. */

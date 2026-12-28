@@ -15,6 +15,7 @@ import {
   activeDocxKey,
   useActiveDocxStore,
 } from "@/components/ai-suggestions/active-docx-store";
+import { docxFontsLoading } from "@/components/docx/docx-font-layout";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
@@ -22,7 +23,7 @@ import { UnverifiedCitationMark } from "@/components/unverified-citation-mark";
 import { useSyncJustifications } from "@/components/workspaces/hooks/use-sync-justifications";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { Citation } from "@/lib/citations";
-import { iterateJustificationCitations } from "@/lib/citations";
+import { answerSourceIn, iterateJustificationCitations } from "@/lib/citations";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { useOptionalPDFStore } from "@/lib/pdf/pdf-context";
 import { getPDFPageIdByNumber } from "@/lib/pdf/utils";
@@ -188,18 +189,18 @@ export const DocumentAiSourceBar = ({
   // The page is known with the answer; the mark on it may still have to be
   // worked out, or never come. The page opens at once, and the mark is moved
   // to when it is there, unless the reader has gone to another page.
-  const citedPageNumber = citations
-    .flatMap((citation) =>
-      citation.kind === "pdf-bates" ? [citation.pageNumber] : [],
-    )
-    .toSorted((a, b) => a - b)
-    .at(0);
-  const markPageNumber = boundingBoxes?.boxes
-    .map((box) => box.pageNumber)
-    .toSorted((a, b) => a - b)
-    .at(0);
-  const hasMark = markPageNumber !== undefined;
-  const firstPageNumber = markPageNumber ?? citedPageNumber;
+  const source =
+    justification &&
+    answerSourceIn({
+      content: justification.content,
+      fileFieldId: activeTab.id,
+    });
+  const firstPageNumber =
+    source?.kind === "page" ? source.pageNumber : undefined;
+  // A later citation may be the only one with a resolved mark.
+  const hasMark =
+    boundingBoxes?.boxes.some((box) => box.pageNumber === firstPageNumber) ??
+    false;
   const firstPageId =
     firstPageNumber === undefined || pageCount === undefined
       ? undefined
@@ -210,8 +211,12 @@ export const DocumentAiSourceBar = ({
         });
   const jumpPageId = useOptionalPDFStore((s) => s.scrollTo?.pageId);
   const readingPageId = useOptionalPDFStore((s) => s.readingPageId);
+  const requestKey = JSON.stringify([
+    justificationId,
+    activeTab.justificationRequestSeq,
+  ]);
   const openedRef = useRef<{
-    id: string;
+    requestKey: string;
     pageId: string;
     /** Where the jump ended: a page near the end may stop below another. */
     settledPageId: string | null;
@@ -223,7 +228,7 @@ export const DocumentAiSourceBar = ({
       return;
     }
     const opened =
-      openedRef.current?.id === justificationId ? openedRef.current : null;
+      openedRef.current?.requestKey === requestKey ? openedRef.current : null;
     if (opened?.atMark) {
       return;
     }
@@ -243,7 +248,7 @@ export const DocumentAiSourceBar = ({
       }
     } else {
       openedRef.current = {
-        id: justificationId,
+        requestKey,
         pageId: firstPageId,
         settledPageId: null,
         hasReaderLeft: false,
@@ -263,21 +268,18 @@ export const DocumentAiSourceBar = ({
     jumpPageId,
     justificationId,
     readingPageId,
+    requestKey,
     setScrollTo,
   ]);
 
-  // Folio (DOCX) parallel: once the justification activates on this
-  // tab, queue a scroll to the first citation's block so the user
-  // doesn't have to click a chip to land on it. Mirrors the PDF
-  // first-bbox auto-scroll above. Tracks "already scrolled for this
-  // justification id" so swapping back to the same cell doesn't
-  // re-fire the request mid-typing.
+  // Jump once per explicit request. Returning to the tab while editing
+  // must not replay a jump.
   const scrolledForDocxJustificationRef = useRef<string | null>(null);
   useExternalSyncEffect(() => {
     if (!isActiveTab || !justificationId) {
       return;
     }
-    if (scrolledForDocxJustificationRef.current === justificationId) {
+    if (scrolledForDocxJustificationRef.current === requestKey) {
       return;
     }
     // The inferred type predicate narrows the result to a verified docx
@@ -290,7 +292,7 @@ export const DocumentAiSourceBar = ({
     if (!firstDocxCitation) {
       return;
     }
-    scrolledForDocxJustificationRef.current = justificationId;
+    scrolledForDocxJustificationRef.current = requestKey;
     requestBlockScroll({
       tabId: activeTab.id,
       blockId: firstDocxCitation.blockId,
@@ -302,6 +304,7 @@ export const DocumentAiSourceBar = ({
     isActiveTab,
     justificationId,
     requestBlockScroll,
+    requestKey,
   ]);
 
   // Sync activeJustification before paint so PageCitation can
@@ -322,6 +325,7 @@ export const DocumentAiSourceBar = ({
     justificationId,
     hasBoundingBoxCitations,
     isActiveTab,
+    requestKey,
     setActiveJustification,
   ]);
 
@@ -540,12 +544,26 @@ const useFolioBlockPage = (
   // nothing) is read from the editor itself.
   const subscribe = (onLayoutChange: () => void) => {
     const editor = editorRef?.current ?? null;
-    return editor === null
-      ? noLayoutSubscription
-      : editor.onLayoutChange(onLayoutChange);
+    if (!editor) {
+      return noLayoutSubscription;
+    }
+    const stop = editor.onLayoutChange(onLayoutChange);
+    const fonts = document.fonts;
+    if (!("fonts" in document)) {
+      return stop;
+    }
+    fonts.addEventListener("loading", onLayoutChange);
+    fonts.addEventListener("loadingdone", onLayoutChange);
+    return () => {
+      stop();
+      fonts.removeEventListener("loading", onLayoutChange);
+      fonts.removeEventListener("loadingdone", onLayoutChange);
+    };
   };
   const readPage = () =>
-    editorRef?.current?.getBlockRect(blockId)?.page ?? null;
+    !editorRef?.current || docxFontsLoading(document)
+      ? null
+      : (editorRef.current.getBlockRect(blockId)?.page ?? null);
   return useSyncExternalStore(subscribe, readPage, readPage);
 };
 

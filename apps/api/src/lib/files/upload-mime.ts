@@ -1,5 +1,7 @@
 import { previewedDocumentFormatOfFileName } from "@stll/api-contract/converted-document-formats";
 
+import { stripInvisibleFormatting } from "@/api/lib/sanitize-filename";
+
 /**
  * MIME types browsers report when they have no registered handler
  * for a file (so `File.type` arrives empty or generic). For these
@@ -24,7 +26,8 @@ const UPLOAD_MIME_TYPE_ALIASES = new Map([
 
 type ResolveUploadMimeProps = {
   declaredMime: string;
-  fileName: string;
+  /** The name as the client sent it: only read here, never stored. */
+  statedName: string;
 };
 
 const MAX_MIME_EXTENSION_LENGTH = 32;
@@ -39,8 +42,9 @@ const SAFE_MIME_EXTENSION_RE = /^[a-z0-9]{1,32}$/u;
  */
 export const resolveUploadMime = ({
   declaredMime,
-  fileName,
+  statedName,
 }: ResolveUploadMimeProps): string => {
+  const fileName = stripInvisibleFormatting(statedName);
   const canonicalDeclaredMime =
     UPLOAD_MIME_TYPE_ALIASES.get(declaredMime) ?? declaredMime;
   // A Pages or Numbers file is a ZIP package, so it often arrives declared

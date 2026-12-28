@@ -216,6 +216,47 @@ describe("machine credential stream revalidation", () => {
     expect(await credential.stored()).toEqual(before);
   });
 
+  const storePermissions = async (
+    credential: Awaited<ReturnType<typeof createCredential>>,
+    permissions: Readonly<Record<string, readonly string[] | undefined>>,
+  ) =>
+    await credential.context.adapter.update({
+      model: API_KEY_TABLE_NAME,
+      where: [{ field: "id", value: credential.issued.id }],
+      update: { permissions: JSON.stringify(permissions) },
+    });
+
+  test("a stored key that names a retired resource keeps its other permissions", async () => {
+    const credential = await createCredential();
+    await storePermissions(credential, {
+      flow: ["run", "read"],
+      organizationSettings: ["update"],
+    });
+    for (const session of [
+      await credential.admit(),
+      await credential.revalidate(),
+    ]) {
+      expect(session.userId).toBe(OWNER_ID);
+      expect(JSON.stringify(session.credential)).toContain(
+        '{"organizationSettings":["update"]}',
+      );
+    }
+  });
+
+  test.each([
+    { flow: ["run"] },
+    { other: ["read"], organizationSettings: ["update"] },
+  ])("a stored key with permissions %j is refused", async (permissions) => {
+    const credential = await createCredential();
+    await storePermissions(credential, permissions);
+    expect(await rejectionOf(credential.admit())).toBeInstanceOf(
+      McpAuthenticationError,
+    );
+    expect(await rejectionOf(credential.revalidate())).toBeInstanceOf(
+      McpAuthenticationError,
+    );
+  });
+
   test("store failures remain retryable verification failures", async () => {
     const credential = await createCredential();
     await credential.admit();

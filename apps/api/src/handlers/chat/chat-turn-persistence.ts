@@ -4,7 +4,6 @@ import {
   desc,
   eq,
   gt,
-  inArray,
   isNotNull,
   isNull,
   lte,
@@ -22,6 +21,7 @@ import {
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner-stored";
 
+import { lifecycleIn, lifecycleIs } from "@/api/db/literal-comparison";
 import { CHAT_TURNS_ORG_RUN_ID_UIDX } from "@/api/db/online-unique-indexes";
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -304,7 +304,7 @@ const recordChatRunOwners = (
 const closeActiveTiming = () => ({
   activeDurationMs: sql<number | null>`CASE
     WHEN ${chatTurns.activeDurationMs} IS NULL THEN NULL
-    WHEN ${chatTurns.activeStartedAt} IS NULL AND ${inArray(chatTurns.status, CHAT_TURN_TIMING_ACTIVE_STATUSES)} THEN NULL
+    WHEN ${chatTurns.activeStartedAt} IS NULL AND ${lifecycleIn(chatTurns.status, CHAT_TURN_TIMING_ACTIVE_STATUSES)} THEN NULL
     WHEN ${chatTurns.activeStartedAt} IS NULL THEN ${chatTurns.activeDurationMs}
     WHEN now() < ${chatTurns.activeStartedAt} THEN NULL
     ELSE ${chatTurns.activeDurationMs} + floor(extract(epoch FROM (now() - ${chatTurns.activeStartedAt})) * 1000)::bigint
@@ -502,7 +502,7 @@ const interruptExpiredRunningChatTurnOnTx = async ({
   const now = databaseNow();
   const expired = and(
     eq(chatTurns.threadId, threadId),
-    inArray(chatTurns.status, ["running", "handed-over"]),
+    lifecycleIn(chatTurns.status, ["running", "handed-over"]),
     // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
     lte(chatTurns.leaseExpiresAt, now),
   );
@@ -660,7 +660,7 @@ export const reserveChatTurnOnTx = async ({
   await interruptExpiredRunningChatTurnOnTx({ pings, threadId, tx });
   const live = await tx.query.chatTurns.findFirst({
     where: {
-      status: { in: ["running", "handed-over"] },
+      RAW: (turn) => lifecycleIn(turn.status, ["running", "handed-over"]),
       threadId: { eq: threadId },
     },
     columns: { id: true },
@@ -806,7 +806,7 @@ const cutShortHeldMessageOnTx = async ({
         and(
           eq(chatTurns.id, turnId),
           eq(chatTurns.threadId, threadId),
-          eq(chatTurns.status, status),
+          lifecycleIs(chatTurns.status, status),
         ),
       )
       .limit(1)
@@ -879,7 +879,7 @@ export const insertChatTurnAcceptanceOnTx = async ({
   }
   const awaiting = await tx.query.chatTurns.findFirst({
     where: {
-      status: { eq: "awaiting-user" },
+      RAW: (turn) => lifecycleIs(turn.status, "awaiting-user"),
       threadId: { eq: acceptance.threadId },
     },
     columns: { id: true },
@@ -914,7 +914,7 @@ export const insertChatTurnAcceptanceOnTx = async ({
     .where(
       and(
         eq(chatTurns.threadId, acceptance.threadId),
-        inArray(chatTurns.status, ["accepted", "awaiting-user"]),
+        lifecycleIn(chatTurns.status, ["accepted", "awaiting-user"]),
       ),
     )
     .returning(CHAT_RUN_OWNER_COLUMNS);
@@ -1166,7 +1166,12 @@ const stopUnownedChatTurnOnTx = async ({
       settledAt: now,
       status: planned.state.status,
     })
-    .where(and(eq(chatTurns.id, state.id), eq(chatTurns.status, state.status)))
+    .where(
+      and(
+        eq(chatTurns.id, state.id),
+        lifecycleIs(chatTurns.status, state.status),
+      ),
+    )
     .returning({
       ...CHAT_RUN_OWNER_COLUMNS,
       id: chatTurns.id,
@@ -1226,7 +1231,7 @@ const requestRunningChatTurnStopOnTx = async ({
     .where(
       and(
         eq(chatTurns.id, state.id),
-        eq(chatTurns.status, "running"),
+        lifecycleIs(chatTurns.status, "running"),
         isNull(chatTurns.cancelRequestedAt),
       ),
     )
@@ -1497,7 +1502,7 @@ const awaitingTurnOnTx = async ({
     .where(
       and(
         eq(chatTurns.assistantMessageId, messageId),
-        eq(chatTurns.status, "awaiting-user"),
+        lifecycleIs(chatTurns.status, "awaiting-user"),
         eq(chatTurns.threadId, threadId),
       ),
     )
@@ -1556,7 +1561,7 @@ export const claimChatTurnForExecutionOnTx = async ({
     const accepted = await tx.query.chatTurns.findFirst({
       where: {
         id: { eq: acceptedTurnId },
-        status: { eq: "accepted" },
+        RAW: (turn) => lifecycleIs(turn.status, "accepted"),
         threadId: { eq: threadId },
       },
       columns: { id: true },
@@ -1586,7 +1591,7 @@ export const claimChatTurnForExecutionOnTx = async ({
   } else {
     const accepted = await tx.query.chatTurns.findFirst({
       where: {
-        status: { eq: "accepted" },
+        RAW: (turn) => lifecycleIs(turn.status, "accepted"),
         threadId: { eq: threadId },
         userMessageId: { eq: incomingMessageId },
       },
@@ -1607,7 +1612,7 @@ export const claimChatTurnForExecutionOnTx = async ({
           and(
             eq(chatTurns.threadId, threadId),
             eq(chatTurns.userMessageId, incomingMessageId),
-            eq(chatTurns.status, "running"),
+            lifecycleIs(chatTurns.status, "running"),
             lte(chatTurns.leaseExpiresAt, databaseNow()),
           ),
         )
@@ -1640,7 +1645,7 @@ export const claimChatTurnForExecutionOnTx = async ({
   if (!source) {
     const active = await tx.query.chatTurns.findFirst({
       where: {
-        status: { in: [...ACTIVE_CHAT_TURN_STATUSES] },
+        RAW: (turn) => lifecycleIn(turn.status, ACTIVE_CHAT_TURN_STATUSES),
         threadId: { eq: threadId },
       },
       columns: { id: true },
@@ -1763,7 +1768,7 @@ const takeChatTurnOnTx = async ({
     .where(
       and(
         eq(chatTurns.id, source.id),
-        eq(chatTurns.status, source.status),
+        lifecycleIs(chatTurns.status, source.status),
         executionOwnershipPredicate,
       ),
     )
@@ -1818,7 +1823,7 @@ const adoptHandedOverChatTurnOnTx = async ({
         and(
           eq(chatTurns.id, turnId),
           eq(chatTurns.threadId, threadId),
-          eq(chatTurns.status, "handed-over"),
+          lifecycleIs(chatTurns.status, "handed-over"),
           isNull(chatTurns.executionId),
           gt(chatTurns.leaseExpiresAt, databaseNow()),
         ),
@@ -2073,7 +2078,7 @@ const ownedByExecution = (execution: ChatTurnExecution) =>
   and(
     eq(chatTurns.id, execution.id),
     eq(chatTurns.executionId, execution.executionId),
-    eq(chatTurns.status, "running"),
+    lifecycleIs(chatTurns.status, "running"),
   );
 
 const standingOf = (

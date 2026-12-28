@@ -159,7 +159,7 @@ export type DecideTemplateConditionsOptions = {
   /** Injected by tests; the org's resolved decision model otherwise. */
   client?: DecisionModel | null | undefined;
   skillContext?: SkillToolsContext | undefined;
-  usageMetering?: DecisionUsageMetering | undefined;
+  usageMetering: DecisionUsageMetering;
 } & TemplateDecisionRuntime;
 
 type TemplateConditionPlan =

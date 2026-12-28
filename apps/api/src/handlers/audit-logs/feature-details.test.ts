@@ -1,44 +1,62 @@
-import { describe, expect, test } from "bun:test";
+/**
+ * What a change to a feature's records was is shown only to someone who has
+ * that feature. That the change happened, when and by whom stays visible.
+ */
 
-import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { AUDIT_LOG_EXPORT_CSV_HEADER } from "@/api/lib/audit-log-export";
+import { panic } from "better-result";
+import { afterAll, describe, expect, test } from "bun:test";
+import { inArray } from "drizzle-orm";
+import * as v from "valibot";
+
+import {
+  AUDIT_CHANGES_STATUS,
+  LEGAL_LIST_ITEM_OPERATION,
+} from "@stll/api-contract/audit-log";
+import { createTestState } from "@stll/test-state";
+
+import type { SafeDb } from "@/api/db/safe-db";
+import { auditLogs } from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
-} from "@/api/lib/audit-log.constants";
-import type { AuditResourceType } from "@/api/lib/audit-log.constants";
-import { toSafeId } from "@/api/lib/branded-types";
+  createAuditRecorder,
+} from "@/api/lib/audit-log";
+import type { AuditEvent } from "@/api/lib/audit-log";
 import {
-  createFeatureAccessSnapshot,
-  decideFeatureAccess,
-} from "@/api/lib/feature-access/policy";
-import { featurePrerequisiteClosure } from "@/api/lib/feature-access/prerequisites";
-import {
-  FEATURE_REGISTRY,
   LEGAL_LISTS_FEATURE_ID,
+  LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import type { FeatureId } from "@/api/lib/feature-access/registry";
+import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
 import { mapHandlerResult } from "@/api/mcp/capability-tools";
 import { CAPABILITY_DISPATCH } from "@/api/mcp/generated/capability-dispatch/audit-logs.list";
 import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import { serializeToolResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import exportAuditLogs from "./export";
 import readAuditLogs from "./list";
 
-const PRINCIPAL = {
-  organizationId: toSafeId<"organization">("org_test"),
-  userId: toSafeId<"user">("user_test"),
-};
-const CREATED_AT = new Date("2026-07-16T12:00:00.000Z");
+const testState = createTestState({ file: import.meta.path, config: env });
+const ids = createTestIds();
+const TIME_BILLING_FEATURE_ID = "time-billing" satisfies FeatureId;
 const CHANGES = { amount: { old: 100, new: 200 } };
+
 const BILLING_RESOURCES = [
   AUDIT_RESOURCE_TYPE.BILLING_CODE,
   AUDIT_RESOURCE_TYPE.EXPENSE,
@@ -53,274 +71,247 @@ const BILLING_RESOURCES = [
   AUDIT_RESOURCE_TYPE.TIME_TIMER,
   AUDIT_RESOURCE_TYPE.VAT_RATE,
 ] as const;
+const VERIFICATION_OPERATIONS = [
+  LEGAL_LIST_ITEM_OPERATION.factDetailsSet,
+  LEGAL_LIST_ITEM_OPERATION.sourceVerificationChanged,
+] as const;
 
-type AuditFixtureOptions = {
-  resourceType: AuditResourceType;
-  enrolled: boolean;
-  operation?: string;
-  featureId?: "time-billing" | "list-verification";
-};
+const MATTER = "a matter's own change";
+const LIST = LEGAL_LIST_ITEM_OPERATION.itemUpdated;
 
-const contextFor = ({
-  resourceType,
-  enrolled,
-  operation,
-  featureId = "time-billing",
-}: AuditFixtureOptions) => {
-  let selects = 0;
-  const { safeDb } = createScopedDbMock({
-    select: () => {
-      selects += 1;
-      if (selects === 1) {
-        return {
-          from: () => ({
-            where: () => ({
-              orderBy: () => ({
-                limit: async () => [
-                  {
-                    id: toSafeId<"auditLog">(
-                      "00000000-0000-4000-8000-000000000001",
-                    ),
-                    createdAt: CREATED_AT,
-                    createdAtCursor: CREATED_AT.toISOString(),
-                    userId: PRINCIPAL.userId,
-                    action: AUDIT_ACTION.UPDATE,
-                    resourceType,
-                    resourceId: "resource_test",
-                    changes: CHANGES,
-                    metadataOperation: operation ?? null,
-                  },
-                ],
-              }),
-            }),
-          }),
-        };
-      }
-      return {
-        from: () => ({
-          where: async () => [],
-          innerJoin: () => ({
-            where: async () => [
-              {
-                id: PRINCIPAL.userId,
-                name: "Test User",
-                email: "test@example.test",
-              },
-            ],
-          }),
-        }),
-      };
-    },
-  });
-  return {
-    memberRole: sessionMemberRole("owner"),
-    query: {},
-    recordAuditEvent: auditRecorderDouble(),
+/** One recorded change per kind, and the id of what was changed. */
+const RECORDED = new Map<string, string>(
+  [MATTER, ...BILLING_RESOURCES, LIST, ...VERIFICATION_OPERATIONS].map(
+    (name) => [name, Bun.randomUUIDv7()],
+  ),
+);
+const idOf = (name: string) =>
+  RECORDED.get(name) ?? panic(`${name} is not recorded`);
+
+let database: TestDatabase;
+
+const recorder = () =>
+  createAuditRecorder({
+    organizationId: ids.orgA,
+    workspaceId: null,
+    userId: ids.userAdmin,
     request: new Request("https://example.test/v1/audit-logs"),
-    route: "/v1/audit-logs" satisfies ApiRoutePath,
-    safeDb,
-    session: { activeOrganizationId: PRINCIPAL.organizationId },
-    set: { headers: {} },
-    user: { id: PRINCIPAL.userId, email: "test@example.test" },
-    featureAccessSnapshot:
-      featureId === "time-billing" && enrolled
-        ? enrolledTimeBillingSnapshot(PRINCIPAL)
-        : createFeatureAccessSnapshot({
-            ...PRINCIPAL,
-            decisions: new Map(
-              (featureId === "list-verification"
-                ? ([LEGAL_LISTS_FEATURE_ID, featureId] as const)
-                : ([featureId] as const)
-              ).map(
-                (id) =>
-                  [
-                    id,
-                    enrolled || id === LEGAL_LISTS_FEATURE_ID
-                      ? decideFeatureAccess({
-                          ...PRINCIPAL,
-                          registry: FEATURE_REGISTRY,
-                          grants: Object.fromEntries(
-                            [
-                              ...featurePrerequisiteClosure(
-                                FEATURE_REGISTRY,
-                                id,
-                              ),
-                            ].map((grantFeatureId) => [
-                              grantFeatureId,
-                              [
-                                {
-                                  type: "organization" as const,
-                                  organizationId: PRINCIPAL.organizationId,
-                                },
-                              ],
-                            ]),
-                          ),
-                          featureId: id,
-                          user: {
-                            email: "test@example.test",
-                            emailVerified: true,
-                          },
-                          membership: true,
-                          enrolments: [{ ...PRINCIPAL, featureId: id }],
-                        })
-                      : { status: "hidden" },
-                  ] as const,
-              ),
-            ),
-          }),
-  };
-};
+    server: null,
+  });
 
-describe("audit details follow feature enrolment", () => {
-  for (const resourceType of BILLING_RESOURCES) {
-    for (const enrolled of [false, true]) {
-      const changesStatus = enrolled ? "visible" : "feature_unavailable";
-
-      test(`${resourceType} list details are ${changesStatus}`, async () => {
-        const result = await readAuditLogs.handler(
-          asTestRaw<Parameters<typeof readAuditLogs.handler>[0]>(
-            contextFor({ resourceType, enrolled }),
-          ),
-        );
-        expect(result).toMatchObject({
-          items: [
-            {
-              userId: PRINCIPAL.userId,
-              createdAt: CREATED_AT,
-              action: AUDIT_ACTION.UPDATE,
-              resourceType,
-              resourceId: "resource_test",
-              changes: enrolled ? CHANGES : null,
-              changesStatus,
-            },
-          ],
-          nextCursor: null,
-        });
-      });
-
-      test(`${resourceType} export details are ${changesStatus}`, async () => {
-        const result = await exportAuditLogs.handler(
-          asTestRaw<Parameters<typeof exportAuditLogs.handler>[0]>(
-            contextFor({ resourceType, enrolled }),
-          ),
-        );
-        expect(result).toBe(
-          `${AUDIT_LOG_EXPORT_CSV_HEADER}\n` +
-            `2026-07-16T12:00:00.000Z,${PRINCIPAL.userId},Test User,test@example.test,update,${resourceType},resource_test,${
-              enrolled ? '"{""amount"":{""old"":100,""new"":200}}"' : ""
-            },${changesStatus}`,
-        );
-      });
-    }
-  }
-
-  for (const enrolled of [false, true]) {
-    test(`native MCP audit details follow enrolment ${enrolled}`, async () => {
-      const fixture = contextFor({
-        resourceType: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
-        enrolled,
-      });
-      const result = await mcpToolHandler(
-        RESEARCH_ADMIN_TOOL_SET,
-        "list_audit_log",
-      )({
-        args: {},
-        context: asTestRaw<AuthorizedMcpRequestContext>({
-          ...PRINCIPAL,
-          memberRole: "owner",
-          safeDb: fixture.safeDb,
-          recordAuditEvent: fixture.recordAuditEvent,
-          featureAccessSnapshot: fixture.featureAccessSnapshot,
-        }),
-      });
-      if (isMcpEgressPlan(result)) {
-        throw new TypeError("Audit reads return a tool result");
-      }
-      const serialized = serializeToolResult(result);
-      expect(serialized.isError).not.toBe(true);
-      expect(serialized.structuredContent).toMatchObject({
-        items: [
-          {
-            resourceType: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
-            changes: enrolled ? CHANGES : null,
-            changesStatus: enrolled ? "visible" : "feature_unavailable",
-          },
-        ],
-      });
-    });
-  }
+const change = { action: AUDIT_ACTION.UPDATE, changes: CHANGES };
+const listItemChange = (
+  operation: (typeof LEGAL_LIST_ITEM_OPERATION)[keyof typeof LEGAL_LIST_ITEM_OPERATION],
+): AuditEvent => ({
+  ...change,
+  resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
+  resourceId: idOf(operation),
+  metadata: { operation },
 });
 
-describe("audit operation details follow verification enrolment", () => {
-  for (const operation of [
-    "fact_details_set",
-    "source_verification_changed",
-    "item_updated",
-  ]) {
-    for (const enrolled of [false, true]) {
-      const visible = operation === "item_updated" || enrolled;
-      const fixture = () =>
-        contextFor({
-          resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
-          operation,
-          featureId: "list-verification",
-          enrolled,
-        });
-      test(`${operation} list and export follow enrolment ${enrolled}`, async () => {
-        const result = await readAuditLogs.handler(
-          asTestRaw<Parameters<typeof readAuditLogs.handler>[0]>(fixture()),
-        );
-        expect(result).toMatchObject({
-          items: [
-            {
-              resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
-              action: AUDIT_ACTION.UPDATE,
-              userId: PRINCIPAL.userId,
-              changes: visible ? CHANGES : null,
-              changesStatus: visible ? "visible" : "feature_unavailable",
-            },
-          ],
-        });
-        const csv = await exportAuditLogs.handler(
-          asTestRaw<Parameters<typeof exportAuditLogs.handler>[0]>(fixture()),
-        );
-        if (typeof csv !== "string") {
-          throw new TypeError("Expected the export to return CSV text");
-        }
-        expect(csv).toContain(",legal_list_item,resource_test,");
-        expect(
-          csv.endsWith(visible ? ",visible" : ",feature_unavailable"),
-        ).toBe(true);
-        expect(csv.includes('""amount""')).toBe(visible);
-      });
-      test(`${operation} generated MCP and CLI dispatch preserve status for enrolment ${enrolled}`, async () => {
-        const context = fixture();
-        const endpoint = await CAPABILITY_DISPATCH["audit-logs.list"].load();
-        const handler = endpoint["default"];
-        const isRestHandler = (value: unknown): value is typeof readAuditLogs =>
-          value === readAuditLogs;
-        if (!isRestHandler(handler)) {
-          throw new TypeError("Audit capability must load the REST handler");
-        }
-        const result = await handler.handler(
-          asTestRaw<Parameters<typeof readAuditLogs.handler>[0]>(context),
-        );
-        const mapped = mapHandlerResult({
-          id: "audit-logs.list",
-          result,
-        });
-        if (!isMcpEgressPlan(mapped) || mapped.egress !== "structured") {
-          throw new TypeError("Audit capabilities return structured results");
-        }
-        expect(mapped.payload).toMatchObject({
-          items: [
-            {
-              changes: visible ? CHANGES : null,
-              changesStatus: visible ? "visible" : "feature_unavailable",
-            },
-          ],
-        });
-      });
-    }
+// timeout: migrates and seeds the shared test database on a first run.
+testState.beforeAll(async () => {
+  testState.setConfig("FEATURE_TIME_BILLING", true);
+  testState.setConfig("FEATURE_LEGAL_LISTS", true);
+  database = await getTestDb();
+  await setupRlsTestData(database, ids);
+  await database.transaction(async (tx) => {
+    await recorder()(tx, [
+      {
+        ...change,
+        resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+        resourceId: idOf(MATTER),
+      },
+      ...BILLING_RESOURCES.map((resourceType) => ({
+        ...change,
+        resourceType,
+        resourceId: idOf(resourceType),
+      })),
+      listItemChange(LIST),
+      ...VERIFICATION_OPERATIONS.map(listItemChange),
+    ]);
+  });
+}, 120_000);
+
+afterAll(async () => {
+  await database
+    .delete(auditLogs)
+    .where(inArray(auditLogs.organizationId, [ids.orgA]));
+  await releaseTestDb();
+});
+
+/** An administrator of the organization who has these features. */
+const reader = (features: readonly FeatureId[]) => {
+  const caller = { organizationId: ids.orgA, userId: ids.userAdmin };
+  return {
+    ...caller,
+    safeDb: asTestRaw<SafeDb>(
+      createSafeDb(database, [ids.wsA1], ids.orgA, ids.userAdmin),
+    ),
+    featureAccessSnapshot: buildFeatureAccessSnapshot({
+      ...caller,
+      identity: { email: "administrator@example.test", emailVerified: true },
+      enrolments: features.map((featureId) => ({ ...caller, featureId })),
+      grants: Object.fromEntries(
+        features.map((featureId) => [
+          featureId,
+          [{ type: "organization" as const, organizationId: ids.orgA }],
+        ]),
+      ),
+    }),
+  };
+};
+type Reader = ReturnType<typeof reader>;
+
+/** Both read the same input: the list and its export. */
+type ReadContext = Parameters<typeof readAuditLogs.handler>[0] &
+  Parameters<typeof exportAuditLogs.handler>[0];
+
+const handlerContext = ({
+  featureAccessSnapshot,
+  organizationId,
+  safeDb,
+  userId,
+}: Reader) =>
+  createTestHandlerContext<ReadContext>({
+    audit: recorder(),
+    featureAccessSnapshot,
+    query: { limit: 100 },
+    safeDb,
+    scopedDb: NO_DB,
+    session: { activeOrganizationId: organizationId },
+    set: { headers: {} },
+    user: { id: userId },
+  });
+
+const pageSchema = v.object({
+  items: v.array(
+    v.object({
+      resourceId: v.string(),
+      userId: v.string(),
+      changes: v.unknown(),
+      changesStatus: v.string(),
+    }),
+  ),
+});
+
+type Shown = Map<string, { changes: unknown; status: string }>;
+
+/** What an answer shows of each recorded change. */
+const shownIn = (page: unknown): Shown => {
+  const { items } = v.parse(pageSchema, page);
+  return new Map(
+    [...RECORDED].flatMap(([name, id]) =>
+      items
+        .filter(
+          ({ resourceId, userId }) =>
+            resourceId === id && userId === ids.userAdmin,
+        )
+        .map(({ changes, changesStatus: status }) => [
+          name,
+          { changes, status },
+        ]),
+    ),
+  );
+};
+
+const readList = async (caller: Reader) =>
+  shownIn(await readAuditLogs.handler(handlerContext(caller)));
+
+const readExport = async (caller: Reader): Promise<Shown> => {
+  const csv: unknown = await exportAuditLogs.handler(handlerContext(caller));
+  if (typeof csv !== "string") {
+    return panic("The export must answer with its text", { cause: csv });
   }
+  return new Map(
+    [...RECORDED].flatMap(([name, id]) => {
+      // The two last columns: the change as quoted JSON, or nothing, and
+      // whether it is shown.
+      const [, json, status] =
+        new RegExp(`,${id},(?:"(.*)")?,([a-z_]+)$`, "mu").exec(csv) ?? [];
+      if (status === undefined) {
+        return [];
+      }
+      const changes: unknown =
+        json === undefined ? null : JSON.parse(json.replaceAll('""', '"'));
+      return [[name, { changes, status }]];
+    }),
+  );
+};
+
+const readTool = async (caller: Reader) => {
+  const result = await mcpToolHandler(
+    RESEARCH_ADMIN_TOOL_SET,
+    "list_audit_log",
+  )({
+    args: { limit: 100 },
+    context: asTestRaw<AuthorizedMcpRequestContext>({
+      ...caller,
+      memberRole: "owner",
+      recordAuditEvent: recorder(),
+    }),
+  });
+  if (isMcpEgressPlan(result)) {
+    return panic("Audit reads return a tool result");
+  }
+  return shownIn(serializeToolResult(result).structuredContent);
+};
+
+const readCapability = async (caller: Reader) => {
+  const { default: handler } =
+    await CAPABILITY_DISPATCH["audit-logs.list"].load();
+  // The generated entry must lead to the handler the application uses.
+  expect(handler).toBe(readAuditLogs);
+  const mapped = mapHandlerResult({
+    id: "audit-logs.list",
+    result: await readAuditLogs.handler(handlerContext(caller)),
+  });
+  if (!isMcpEgressPlan(mapped) || mapped.egress !== "structured") {
+    return panic("Audit capabilities return structured results");
+  }
+  return shownIn(mapped.payload);
+};
+
+describe.each([
+  { way: "the list", read: readList },
+  { way: "the export", read: readExport },
+  { way: "the assistant's tool", read: readTool },
+  { way: "the generated tool", read: readCapability },
+])("in $way", ({ read }) => {
+  test.each<{
+    has: string;
+    features: FeatureId[];
+    visible: readonly string[];
+  }>([
+    { has: "no feature", features: [], visible: [] },
+    {
+      has: "time and billing",
+      features: [TIME_BILLING_FEATURE_ID],
+      visible: BILLING_RESOURCES,
+    },
+    { has: "lists", features: [LEGAL_LISTS_FEATURE_ID], visible: [LIST] },
+    {
+      has: "lists and their verification",
+      features: [LEGAL_LISTS_FEATURE_ID, LIST_VERIFICATION_FEATURE_ID],
+      visible: [LIST, ...VERIFICATION_OPERATIONS],
+    },
+  ])(
+    "someone with $has sees what changed only there",
+    async ({ features, visible }) => {
+      const open = new Set([MATTER, ...visible]);
+      expect(await read(reader(features))).toEqual(
+        new Map(
+          [...RECORDED.keys()].map((name) => [
+            name,
+            open.has(name)
+              ? { changes: CHANGES, status: AUDIT_CHANGES_STATUS.visible }
+              : {
+                  changes: null,
+                  status: AUDIT_CHANGES_STATUS.featureUnavailable,
+                },
+          ]),
+        ),
+      );
+    },
+  );
 });

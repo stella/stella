@@ -13,12 +13,15 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DownloadIcon } from "@stll/ui/icons";
 import { List } from "@stll/ui/list-shell";
-import { OutcomeScreen } from "@stll/ui/outcome-screen";
 
 import { CopyControl } from "@/components/copy-control";
+import { focusHeading } from "@/components/focus-heading";
+import { MessagePage } from "@/components/message-page";
+import { PageMain } from "@/components/page-main";
 import { useFormatter } from "@/i18n/formatting-context";
 import { invoiceLinkDownload, invoiceLinkView } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
+import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { pageTitleLiteral } from "@/lib/page-title";
 import { downloadFile } from "@/lib/utils";
@@ -85,11 +88,7 @@ export function InvoiceLinkPage() {
   });
   const invoice = useQuery(invoiceLinkViewOptions(token));
 
-  return (
-    <InvoiceLinkShell>
-      <InvoiceLinkBody invoice={invoice} token={token} />
-    </InvoiceLinkShell>
-  );
+  return <InvoiceLinkBody invoice={invoice} token={token} />;
 }
 
 const InvoiceLinkBody = ({
@@ -103,34 +102,56 @@ const InvoiceLinkBody = ({
     return <InvoiceLinkUnavailable reason="unavailable" />;
   }
   if (invoice.isPending) {
-    return <InvoiceSummaryPending />;
+    return (
+      <InvoiceLinkShell>
+        <InvoiceSummaryPending />
+      </InvoiceLinkShell>
+    );
   }
   if (invoice.isError) {
     return (
-      <InvoiceLinkUnavailable reason={invoiceLinkFailure(invoice.error)} />
+      <InvoiceLinkUnavailable
+        onRetry={() => {
+          detached(invoice.refetch(), "invoice-link.retry");
+        }}
+        reason={invoiceLinkFailure(invoice.error)}
+      />
     );
   }
   if (invoice.data === null) {
     return <InvoiceLinkUnavailable reason="unavailable" />;
   }
-  return <InvoiceSummary invoice={invoice.data} token={token} />;
+  return (
+    <InvoiceLinkShell>
+      <InvoiceSummary invoice={invoice.data} token={token} />
+    </InvoiceLinkShell>
+  );
 };
 
+/** A link that ended has no way on but the sender, whom the line names. */
 const InvoiceLinkUnavailable = ({
+  onRetry,
   reason,
 }: {
+  onRetry?: () => void;
   reason: ReturnType<typeof invoiceLinkFailure>;
 }) => {
-  const t = useTranslations("invoiceLink");
-  const title = t(`failure.${reason}.title`);
+  const t = useTranslations();
+  const title = t(`invoiceLink.failure.${reason}.title`);
   return (
-    <OutcomeScreen
-      description={t(`failure.${reason}.body`)}
-      documentTitle={pageTitleLiteral(title)}
-      surface="embedded"
-      title={title}
-      tone="error"
-    />
+    <PageMain>
+      <title>{pageTitleLiteral(title)}</title>
+      <MessagePage
+        actions={
+          onRetry === undefined || reason === "unavailable" ? undefined : (
+            <Button onClick={onRetry}>{t("common.tryAgain")}</Button>
+          )
+        }
+        description={t(`invoiceLink.failure.${reason}.body`)}
+        headingRef={focusHeading}
+        title={title}
+      />
+    </PageMain>
   );
 };
 

@@ -1,5 +1,14 @@
 import { panic, Result, TaggedError } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
@@ -10,6 +19,7 @@ import path from "node:path";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { dbClock } from "@stll/test-kit/db";
+import { Temporal } from "@stll/time";
 
 import {
   CORPUS_SCHEMA_LANE,
@@ -17,6 +27,7 @@ import {
 } from "@/api/db/corpus-schema-lane";
 import type { Transaction } from "@/api/db/root";
 import {
+  caseLawDecisions,
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
@@ -24,6 +35,7 @@ import {
   legislationSources,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
+import { zstdCompress } from "@/api/lib/compression";
 import {
   type CorpusIndexClient,
   CorpusIndexError,
@@ -41,7 +53,11 @@ import {
   requireCorpusIndexProjectionAppendRequestCap,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
-import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  advanceCorpusProjectionDesiredStateTx,
+  legislationProjectionInputFromCanonical,
+} from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { readReservedCorpusProjectionMaterialsTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import {
   buildCorpusProjectionRouteOffline,
@@ -73,6 +89,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
   type CorpusProjectionMismatchRederivation,
+  loadCorpusProjectionPayload,
   rederiveMismatchedCorpusProjectionDesiredStates,
   settleRejectedCorpusProjectionMaterials,
 } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
@@ -84,8 +101,18 @@ import {
   reserveCorpusProjectionIntentsTx,
   startCorpusProjectionAppendBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { corpusMemberDigest } from "@/api/lib/legal-search/corpus-pack";
 import { CORPUS_PROJECTION_SHARD_PHASES } from "@/api/lib/legal-search/corpus-projection-shard-timer";
+import * as reads from "@/api/lib/legal-search/corpus-reads";
+import {
+  corpusTombstoneReaderForTx,
+  writeCaseLawRedactionTombstonesTx,
+} from "@/api/lib/legal-search/corpus-tombstones";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
+import * as s3 from "@/api/lib/s3";
+import { committedIngest } from "@/api/tests/helpers/corpus-index-ingest-outcome";
+import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
 import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
@@ -730,12 +757,16 @@ const deliverer =
   };
 
 /** Move one entity's desired state to a new epoch, as a canonical change does. */
-const changeDesired = async (entityId: string) => {
+const changeDesired = async (
+  entityId: string,
+  action: "upsert" | "erase" = "upsert",
+) => {
   await db.transaction(async (tx) => {
     const [document] = await tx
       .update(legislationDocuments)
       .set({
         projectionEpoch: sql`${legislationDocuments.projectionEpoch} + 1`,
+        ...(action === "erase" ? { contentHash: null } : {}),
       })
       .where(
         eq(legislationDocuments.id, toSafeId<"legislationDocument">(entityId)),
@@ -744,6 +775,13 @@ const changeDesired = async (entityId: string) => {
     await tx
       .update(corpusIndexProjectionStates)
       .set({
+        ...(action === "erase"
+          ? {
+              desiredAction: action,
+              desiredFingerprint: null,
+              desiredIndexId: null,
+            }
+          : {}),
         desiredEpoch: document?.epoch ?? panic("No canonical row"),
         workStatus: "eligible",
         retryNotBefore: null,
@@ -763,7 +801,40 @@ const entityIn = async (model: Model, status: CorpusIndexIntentStatus) =>
     (intent) => intent.status === status,
   )?.entityId;
 
+const cases = corpusProjectionLegacyFixture(() => db, "case_law");
+const caseTarget = { family: cases.family, generation: cases.generation };
+
+const removeRevision = async ({ entityId, family }: Removal) => {
+  if (family === "legislation") {
+    await changeDesired(entityId, "erase");
+    return;
+  }
+  const decisionId = toSafeId<"caseLawDecision">(entityId);
+  await db.transaction(async (raw) => {
+    const tx = testTransaction(raw);
+    const [row] = await tx
+      .update(caseLawDecisions)
+      .set({ contentHash: null, redactedAt: sql`now()` })
+      .where(eq(caseLawDecisions.id, decisionId))
+      .returning({ key: caseLawDecisions.textS3Key });
+    await writeCaseLawRedactionTombstonesTx(tx, {
+      decisionId,
+      addresses: [row?.key ?? panic("Missing key")],
+    });
+    await advanceCorpusProjectionDesiredStateTx(tx, cases.subjectOf(entityId));
+  });
+};
+
+const phases = ["payload", "start", "delivery", "record", "prove"] as const;
+
+type Removal = {
+  family: "case_law" | "legislation";
+  entityId: string;
+  before: (typeof phases)[number];
+};
+
 type RunCommand = {
+  removal?: Removal;
   type: "run";
   crash: CrashPoint;
   deliveries: Delivery[];
@@ -884,6 +955,7 @@ const admissionOf = (
   model: Model,
   command: RunCommand,
 ): CorpusProjectionOfflineAdmission => {
+  let removal = command.removal;
   let changedBeforeStart = !command.changeBeforeStart;
   let changedBeforeRecord = !command.changeBeforeRecord;
   let reservePages = 0;
@@ -892,6 +964,10 @@ const admissionOf = (
     work: () => Promise<Value>,
   ): Promise<Value> => {
     model.phaseClockMs += PHASE_COST_MS.admission;
+    if (removal !== undefined && unit.phase === removal.before) {
+      await removeRevision(removal);
+      removal = undefined;
+    }
     if (unit.phase === "reserve") {
       if (command.serveBeforeReservePage === reservePages) {
         await db
@@ -929,6 +1005,9 @@ const admissionOf = (
       return await work();
     } finally {
       model.inStartAdmission = false;
+      if (removal?.before === "delivery") {
+        await removeRevision(removal);
+      }
       if (command.serveAfterStart === true) {
         await db
           .update(corpusIndexGenerations)
@@ -975,7 +1054,7 @@ const runBuild = async (
                 : [],
             ),
         },
-        ...TARGET,
+        ...(command.removal?.family === "case_law" ? caseTarget : TARGET),
         indexId,
         runId: "model",
         shardDirectory,
@@ -1012,7 +1091,16 @@ const runBuild = async (
             model.phaseClockMs += 1;
             return model.phaseClockMs;
           },
-          payloadReader: async (_runInTransaction, material) => {
+          payloadReader: async (run, material, read) => {
+            if (
+              command.removal?.before === "payload" &&
+              command.removal.entityId === material.lease.entityId
+            ) {
+              await removeRevision(command.removal);
+            }
+            if (material.family === "case_law") {
+              return await loadCorpusProjectionPayload(run, material, read);
+            }
             model.phaseClockMs += PHASE_COST_MS.payload;
             return Result.ok({
               text: model.large.has(material.lease.entityId)
@@ -1179,7 +1267,7 @@ const newModel = async (entities = ENTITIES): Promise<Model> => {
     .delete(legislationDocuments)
     .where(eq(legislationDocuments.sourceId, SOURCE_ID));
   return {
-    entityIds: await seedEntities(entities),
+    entityIds: entities === 0 ? [] : await seedEntities(entities),
     offsetMs: 0,
     published: new Map(),
     finishedPaths: new Set(),
@@ -1261,6 +1349,7 @@ beforeAll(async () => {
   });
   db = drizzle({ client });
   await installProjectionDdl(true);
+  await cases.seedGeneration();
   await db.insert(corpusIndexGenerations).values({
     ...TARGET,
     cluster: "q09",
@@ -1274,6 +1363,8 @@ beforeAll(async () => {
   });
   shardDirectory = await mkdtemp(path.join(tmpdir(), "offline-build-"));
 });
+
+afterEach(() => mock.restore());
 
 afterAll(async () => {
   await client.close();
@@ -1373,6 +1464,99 @@ const tally = () => {
 };
 
 describe("offline route build", () => {
+  test(
+    "an erasure before any offline publication check prevents application",
+    async () => {
+      const bytes = zstdCompress("Rozsudek jménem republiky.");
+      const range = spyOn(s3, "readCorpusS3Range").mockResolvedValue(bytes);
+      spyOn(Temporal.Now, "instant").mockReturnValue(Temporal.Now.instant());
+      const marks = spyOn(reads, "readCorpusTombstones").mockImplementation(
+        corpusTombstoneReaderForTx(db),
+      );
+      const packedModel = async () => {
+        const model = await newModel(0);
+        const packKey = `legal-corpus/packs/jurisdiction=CZE/${cases.uuid()}.stlpack`;
+        const { length } = bytes;
+        const member = { packKey, length, sha256: corpusMemberDigest(bytes) };
+        for (const offset of [0, length]) {
+          const id = cases.uuid();
+          const key = formatCorpusLocation({
+            type: "packed",
+            offset,
+            ...member,
+          });
+          await cases.insertCanonical(id, key);
+          await cases.thisReleaseChanges(id, cases.fingerprint(1));
+          model.entityIds.push(id);
+        }
+        marks.mockClear();
+        return model;
+      };
+      const cycle = await executeCorpusProjectionAppendCycle({
+        ...caseTarget,
+        runInTransaction: transactionRunner(await packedModel()),
+        client: { ingestQueuedBatch: async () => committedIngest() },
+        pacer: unpacedCorpusProjectionAppendPacer(),
+        scope: { type: "route", indexId: cases.indexId },
+        limit: 2,
+        ...POLICY,
+      });
+      expect(cycle.requestCount).toBe(1);
+      expect(marks).toHaveBeenCalledTimes(1);
+      expect(range).toHaveBeenCalledTimes(2);
+      await assertProperty(
+        "an erasure before any offline publication check prevents application",
+        fc.asyncProperty(
+          fc.constantFrom(...phases),
+          fc.integer({ min: 0, max: 1 }),
+          fc.constantFrom("case_law" as const, "legislation" as const),
+          async (before, index, family) => {
+            const model =
+              family === "case_law" ? await packedModel() : await newModel(2);
+            const entityId =
+              model.entityIds.at(index) ?? panic("Missing entity");
+            const outcome = await runBuild(model, {
+              ...QUIET_RUN,
+              removal: { entityId, before, family },
+            });
+            if (family === "case_law" && before !== "payload") {
+              expect(marks).toHaveBeenCalledTimes(1);
+            }
+            expect(outcome).not.toBeNull();
+            const states = await readStates(model.entityIds);
+            expect(
+              states.find((state) => state.entityId === entityId),
+            ).toMatchObject({
+              desiredAction: "erase",
+              appliedRevision: null,
+            });
+            expect(
+              states.filter((state) => state.appliedRevision !== null),
+            ).toHaveLength(1);
+            const [intent] = await readIntents([entityId]);
+            if (before === "payload" || before === "start") {
+              expect(intent?.status).toBe("cancelled");
+              expect(
+                model.published.has(intent?.id ?? panic("No intent")),
+              ).toBe(false);
+            } else {
+              expect(
+                model.published.has(intent?.id ?? panic("No intent")),
+              ).toBe(true);
+              expect(intent?.status).toBe("cleanup_pending");
+              expect(outcome?.progress.sentToCleanup).toBe(1);
+            }
+          },
+        ),
+        {
+          numRuns: 8,
+          examples: phases.map((phase, i) => [phase, i % 2, "case_law"]),
+        },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
+
   test("distinguishes current canonical mismatch from supersession, removal and a moved lease", async () => {
     const model = await newModel(4);
     const leases = await transactionRunner(model)(

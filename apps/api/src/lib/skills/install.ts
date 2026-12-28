@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/bun";
+import { isSkillIcon } from "@stll/ui/skill-icon";
 
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -495,6 +496,9 @@ export const installSkill = async (props: InstallSkillProps) => {
           origin,
           slug: storedSlug,
           name,
+          icon: isSkillIcon(parsed.identity?.icon)
+            ? parsed.identity.icon
+            : null,
           command: commandTaken ? null : command,
           description: parsed.description,
           version: parsed.version,

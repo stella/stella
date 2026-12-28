@@ -58,14 +58,9 @@ import { isPartiallyPaid } from "@/routes/_protected.workspaces/$workspaceId/-co
 import { InvoiceStatusText } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
 import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
-import {
-  BillingLead,
-  BillingListFooter,
-} from "./-components/billing/billing-page.pending";
-import {
-  isOverdue,
-  matterOutstanding,
-} from "./-components/billing/matter-outstanding.logic";
+import { BillingListFooter } from "./-components/billing/billing-page.pending";
+import { OutstandingLead } from "./-components/billing/matter-outstanding";
+import { isOverdue } from "./-components/billing/matter-outstanding.logic";
 import {
   INVOICE_COLUMNS,
   InvoiceCell,
@@ -130,7 +125,7 @@ const InvoiceListPage = ({
   const documentType = routeApi.useSearch({
     select: (search) => search.documentType ?? null,
   });
-  const navigate = useNavigate();
+  const navigate = routeApi.useNavigate();
   const advanceOpen =
     routeApi.useSearch({ select: (search) => search.advance }) === "new";
   const setAdvanceOpen = (open: boolean) =>
@@ -329,47 +324,15 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
     );
   }
 
-  const outstanding = matterOutstanding(invoices, { complete: !hasNextPage });
   return (
     <>
-      {outstanding.type === "known" && (
-        <OutstandingLead
-          amounts={outstanding.amounts}
-          overdue={
-            invoices.filter((invoice) => isOverdue(invoice, today)).length
-          }
-        />
-      )}
+      <OutstandingLead
+        invoices={invoices}
+        complete={!hasNextPage}
+        today={today}
+      />
       <InvoicesList {...list} today={today} />
     </>
-  );
-};
-
-/** What the matter is still owed, whatever the filter leaves below. */
-const OutstandingLead = ({
-  amounts,
-  overdue,
-}: {
-  amounts: { currency: string; amount: number }[];
-  /** How many of the invoices are past their due date. */
-  overdue: number;
-}) => {
-  const t = useTranslations("billing.invoices");
-  const format = useFormatter();
-  return amounts.length === 0 ? (
-    <BillingLead>{t("nothingOutstanding")}</BillingLead>
-  ) : (
-    <BillingLead
-      detail={overdue > 0 ? t("overdueCount", { count: overdue }) : undefined}
-    >
-      {t("payments.outstandingAmount", {
-        amount: format.list(
-          amounts.map(({ amount, currency }) =>
-            formatCurrencyAmount(amount, currency),
-          ),
-        ),
-      })}
-    </BillingLead>
   );
 };
 

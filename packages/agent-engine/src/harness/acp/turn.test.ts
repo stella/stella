@@ -1058,6 +1058,36 @@ describe("AcpTurnSession child sessions", () => {
         : [],
     );
 
+  test("only valid history of the loading session advances the replay deadline", () => {
+    const { session, send, toolCall } = childSession();
+    const progress = session.loading("sess-main");
+    let updates = 0;
+    progress.refresh = () => {
+      updates += 1;
+    };
+    const chunk = {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "Earlier question" },
+    };
+    send("other", chunk);
+    send("sess-main", { ...chunk, content: { type: "text" } });
+    send("sess-main", { sessionUpdate: "tool_call" });
+    send("sess-main", { sessionUpdate: "unknown" });
+    send("sess-main", { sessionUpdate: "usage_update", used: 1, size: 2 });
+    send("sess-main", {
+      sessionUpdate: "notice",
+      severity: "info",
+      title: "Busy",
+    });
+    expect(updates).toBe(0);
+    send("sess-main", chunk);
+    toolCall("sess-main", "replayed");
+    expect(updates).toBe(2);
+    session.loaded();
+    send("sess-main", chunk);
+    expect(updates).toBe(2);
+  });
+
   test("a child announced while the session's history replays is read live after the load, and nothing replayed shows", async () => {
     const { session, send, toolCall, ask, answerOf } = childSession({
       policy: { approvals: "ask", network: "open", fs: "workspace" },

@@ -78,6 +78,7 @@ const STATUTE_DOCUMENT = {
   updatedAt: new Date("2024-07-19T00:00:00.000Z"),
   versionValidFrom: "2024-07-19",
   versionValidTo: null,
+  claimCutoff: null,
   expressionKind: "consolidation",
   windowDisposition: "effective",
   windowDispositionBasis: null,

@@ -100,6 +100,9 @@ class StellaInputMethodService :
   private var activeJobInputSessionId: Long? = null
   private var lastText: String? = null
   private var lastTextAtMs: Long = 0L
+
+  /** Whether a piece of `lastText` is missing, which its paste says too. */
+  private var lastTextPartial = false
   private var lastInsertedText: String? = null
   private var lastInsertedSessionId: Long? = null
 
@@ -235,10 +238,10 @@ class StellaInputMethodService :
       ) {
         val text = validLastText()
         if (text != null) {
-          performHaptic(HapticKind.ACTION)
           currentInputConnection?.commitText(text, 1)
           lastInsertedText = text
           lastInsertedSessionId = inputSessionId
+          if (lastTextPartial) showTranscriptionFailure() else performHaptic(HapticKind.ACTION)
           refreshControls()
         }
       }.apply { visibility = View.GONE }
@@ -657,21 +660,13 @@ class StellaInputMethodService :
     val canAutoInsert = activeJobInputSessionId == inputSessionId
     activeJobInputSessionId = null
     when (outcome) {
-      "text" -> {
-        val cleaned = text?.trim()
-        if (!cleaned.isNullOrEmpty()) {
-          lastText = cleaned
-          lastTextAtMs = System.currentTimeMillis()
-          val committed =
-            canAutoInsert && currentInputConnection?.commitText(cleaned, 1) == true
-          if (!committed) {
-            showTransientStatus("Ready to paste")
-          } else {
-            lastInsertedText = cleaned
-            lastInsertedSessionId = inputSessionId
-            performHaptic(HapticKind.SUCCESS)
-            statusLabel?.visibility = View.GONE
-          }
+      "text", "partial" -> {
+        val partial = outcome == "partial"
+        val inserted = takeDictation(text?.trim().orEmpty(), partial, canAutoInsert)
+        if (partial) {
+          showTranscriptionFailure()
+        } else if (inserted) {
+          performHaptic(HapticKind.SUCCESS)
         }
       }
 
@@ -680,11 +675,32 @@ class StellaInputMethodService :
       }
 
       "failed" -> {
-        performHaptic(HapticKind.ERROR)
-        showTransientStatus("Transcription failed")
+        showTranscriptionFailure()
       }
     }
     refreshControls()
+  }
+
+  /** Inserts the text, or offers it under Paste, which then takes the place of Undo. */
+  private fun takeDictation(
+    text: String,
+    partial: Boolean,
+    canAutoInsert: Boolean,
+  ): Boolean {
+    if (text.isEmpty()) return false
+    lastText = text
+    lastTextPartial = partial
+    lastTextAtMs = System.currentTimeMillis()
+    val inserted = canAutoInsert && currentInputConnection?.commitText(text, 1) == true
+    if (inserted) {
+      lastInsertedText = text
+      lastInsertedSessionId = inputSessionId
+      statusLabel?.visibility = View.GONE
+    } else {
+      clearUndoState()
+      showTransientStatus("Ready to paste")
+    }
+    return inserted
   }
 
   override fun onSessionEnded() {
@@ -1018,6 +1034,11 @@ class StellaInputMethodService :
   private fun validLastText(): String? {
     val text = lastText ?: return null
     return if (System.currentTimeMillis() - lastTextAtMs <= pasteTtlMs) text else null
+  }
+
+  private fun showTranscriptionFailure() {
+    performHaptic(HapticKind.ERROR)
+    showTransientStatus("Transcription failed")
   }
 
   private fun showTransientStatus(message: String) {

@@ -4,17 +4,32 @@ import { useShallow } from "zustand/shallow";
 import { holdUnsavedWork } from "@/hooks/use-unsaved-work";
 
 /**
+ * `opened`: typed over the file the tab opened. `newer`: carried over to a
+ * file someone else saved meanwhile, so the two are shown compared.
+ */
+type MarkdownDraftBase = "opened" | "newer";
+
+type MarkdownDraftEntry = { text: string; base: MarkdownDraftBase };
+
+/**
  * The unsaved text of the open Markdown files, by the id of their inspector
  * tab. It outlives the viewer, which unmounts with a folded pane, and ends
  * when the text is saved, discarded or its tab closes. In memory only.
  */
-const useMarkdownDrafts = create<Readonly<Record<string, string>>>(() => ({}));
+const useMarkdownDrafts = create<Readonly<Record<string, MarkdownDraftEntry>>>(
+  () => ({}),
+);
 
 export const useMarkdownDraft = (tabId: string): string | undefined =>
-  useMarkdownDrafts((drafts) => drafts[tabId]);
+  useMarkdownDrafts((drafts) => drafts[tabId]?.text);
+
+export const useMarkdownDraftBase = (
+  tabId: string,
+): MarkdownDraftBase | undefined =>
+  useMarkdownDrafts((drafts) => drafts[tabId]?.base);
 
 export const markdownDraft = (tabId: string): string | undefined =>
-  useMarkdownDrafts.getState()[tabId];
+  useMarkdownDrafts.getState()[tabId]?.text;
 
 export const hasMarkdownDraft = (tabId: string): boolean =>
   markdownDraft(tabId) !== undefined;
@@ -25,7 +40,7 @@ export const useMarkdownDraftTabIds = (): readonly string[] =>
 let releaseUnsavedWork: (() => void) | null = null;
 
 /** The text is unsaved work of the page, whichever screen shows it. */
-const setDrafts = (drafts: Readonly<Record<string, string>>) => {
+const setDrafts = (drafts: Readonly<Record<string, MarkdownDraftEntry>>) => {
   useMarkdownDrafts.setState(drafts, true);
   if (Object.keys(drafts).length === 0) {
     releaseUnsavedWork?.();
@@ -36,7 +51,19 @@ const setDrafts = (drafts: Readonly<Record<string, string>>) => {
 };
 
 export const keepMarkdownDraft = (tabId: string, text: string) => {
-  setDrafts({ ...useMarkdownDrafts.getState(), [tabId]: text });
+  const drafts = useMarkdownDrafts.getState();
+  setDrafts({
+    ...drafts,
+    [tabId]: { text, base: drafts[tabId]?.base ?? "opened" },
+  });
+};
+
+/** Keeps the text over a file someone else saved after it was begun. */
+export const carryMarkdownDraft = (tabId: string, text: string) => {
+  setDrafts({
+    ...useMarkdownDrafts.getState(),
+    [tabId]: { text, base: "newer" },
+  });
 };
 
 type MarkdownDraftLeave =

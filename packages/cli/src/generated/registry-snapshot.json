@@ -3164,6 +3164,20 @@
           },
           "required": ["status"]
         },
+        "windowEnd": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "examples": ["stated-until"],
+              "type": "string"
+            },
+            "on": {
+              "type": "string",
+              "maxLength": 10
+            }
+          },
+          "required": ["type", "on"]
+        },
         "headings": {
           "type": "array",
           "items": {
@@ -3546,6 +3560,10 @@
                 "examples": ["dated_wording", "date_unchecked"],
                 "type": "string"
               },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "versionValidFrom": {
                 "type": ["string", "null"]
               },
@@ -3803,6 +3821,20 @@
             },
             "versionValidTo": {
               "type": ["string", "null"]
+            },
+            "windowEnd": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "examples": ["stated-until"],
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string",
+                  "maxLength": 10
+                }
+              },
+              "required": ["type", "on"]
             },
             "expressionKind": {
               "examples": [
@@ -4078,6 +4110,10 @@
               "versionValidTo": {
                 "type": ["string", "null"]
               },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "expressionKind": {
                 "examples": [
                   "consolidation",
@@ -4263,6 +4299,10 @@
                   "unknown"
                 ],
                 "type": "string"
+              },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
               },
               "expressionKind": {
                 "examples": [
@@ -5395,26 +5435,12 @@
               "type": "object",
               "properties": {
                 "status": {
-                  "examples": [
-                    "none_found",
-                    "not_read",
-                    "upheld",
-                    "overturned",
-                    "partly",
-                    "under_review",
-                    "unknown"
-                  ],
                   "type": "string"
                 },
                 "reason": {
-                  "examples": [
-                    "no_link_in_corpus",
-                    "reviews_not_extracted_check_court_register"
-                  ],
                   "type": "string"
                 },
                 "basis": {
-                  "examples": ["available_corpus"],
                   "type": "string"
                 },
                 "reviewedBy": {
@@ -5466,6 +5492,20 @@
             },
             "versionValidTo": {
               "type": ["string", "null"]
+            },
+            "windowEnd": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "examples": ["stated-until"],
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string",
+                  "maxLength": 10
+                }
+              },
+              "required": ["type", "on"]
             },
             "inForce": {
               "type": "object",
@@ -5803,6 +5843,9 @@
               "id": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "name": {
                 "type": "string"
               },
@@ -5828,6 +5871,7 @@
             },
             "required": [
               "id",
+              "updatedAt",
               "name",
               "fieldCount",
               "tags",
@@ -6501,7 +6545,7 @@
       "localFileBase64Prop": "docx_base64"
     },
     "name": "create_template",
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. Use file (preferred, up to 200 MB) or docx_base64 (max 196608 decoded bytes) and never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring. Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -6511,6 +6555,10 @@
           "type": "string",
           "format": "uuid",
           "description": "Omit to create a new template. Set it ONLY to a template id a previous call returned, to publish a new version over that template or rename it"
+        },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_templates"
         },
         "name": {
           "type": "string",
@@ -9885,12 +9933,22 @@
               "status": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "writeMethod": {
                 "examples": ["set_field_value", "unsupported"],
                 "type": "string"
               }
             },
-            "required": ["id", "name", "valueType", "status", "writeMethod"]
+            "required": [
+              "id",
+              "name",
+              "valueType",
+              "status",
+              "updatedAt",
+              "writeMethod"
+            ]
           }
         },
         "nextCursor": {
@@ -9912,7 +9970,7 @@
       "scope": "documents_write"
     },
     "name": "set_field_value",
-    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property with expected_field_id. Empty content clears the cell.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id", "property_id", "content"],
@@ -9922,6 +9980,19 @@
           "type": "string",
           "format": "uuid",
           "description": "Document ID whose cell to set"
+        },
+        "expected_field_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "enum": ["empty"],
+              "type": "string"
+            }
+          ],
+          "description": "Field ID from read_document or 'empty' for an unset cell."
         },
         "property_id": {
           "type": "string",
@@ -12525,12 +12596,16 @@
       "scope": "matters_write"
     },
     "name": "save_task",
-    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a colleague by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
+    "description": "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Null clears due_date. Assign by ID or email, remove by user ID, link by entity ID or unlink by link ID.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "description": "When changing task fields copy detail.updatedAt from a full list_tasks read."
+        },
         "task_id": {
           "type": "string",
           "format": "uuid",
@@ -12539,7 +12614,7 @@
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Matter ID to create the task in; required when creating."
+          "description": "Matter ID required on creation."
         },
         "name": {
           "type": "string",
@@ -13246,7 +13321,7 @@
       "scope": "knowledge_write"
     },
     "name": "save_clause",
-    "description": "Create or update a library clause. Omit clause_id to create (title and body required); include it to update. body contains ordered paragraphs. Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) in the template body. Clear category_id, language, description, usage_notes or metadata with null. Set snapshot_version true to append a body version on update. Returns the clause id.",
+    "description": "Create with title and ordered body paragraphs. Update with clause_id and expected_updated_at. Balance {% ... %} tags. Reserve num(), ref(), clause() and ai(adapt=true) for templates. Null clears optional metadata. snapshot_version appends a version.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -13347,6 +13422,10 @@
           "minItems": 1,
           "description": "Ordered clause body paragraphs; required when creating. Each paragraph carries text and optional formatting."
         },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_clauses with full detail"
+        },
         "expected_body": {
           "type": "array",
           "items": {
@@ -13361,7 +13440,7 @@
             "additionalProperties": {}
           },
           "minItems": 1,
-          "description": "Body from your last read; update only if the current body still matches. On conflict, read the clause again before saving."
+          "description": "Require this exact body. Reread on conflict."
         },
         "category_id": {
           "anyOf": [
@@ -14277,6 +14356,9 @@
               "createdAt": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "passages": {
                 "type": "array",
                 "items": {
@@ -14295,6 +14377,7 @@
               "mine",
               "authorName",
               "createdAt",
+              "updatedAt",
               "passages"
             ]
           }
@@ -14477,16 +14560,20 @@
       "scope": "knowledge_write"
     },
     "name": "update_reader_annotation",
-    "description": "Change one of the user's highlights or comments: a comment's words, a highlight's colour or style, or who sees it. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
+    "description": "Edit a highlight or comment. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
     "inputSchema": {
       "type": "object",
       "required": ["annotation_id", "change"],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "description": "Copy updatedAt from list_reader_annotations."
+        },
         "annotation_id": {
           "type": "string",
           "format": "uuid",
-          "description": "The mark to change: annotationId from list_reader_annotations, or the mark id the chat lists beside the user's marks."
+          "description": "annotationId from list_reader_annotations or chat."
         },
         "change": {
           "description": "One change: { type: body, body } rewrites a comment; { type: color, color } and { type: style, style } restyle a highlight; { type: visibility, visibility } shares or unshares either.",

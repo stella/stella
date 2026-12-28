@@ -10,6 +10,9 @@
  */
 export const RETIRED_SCHEDULER_TASK_NAMES = [
   "caseLaw.backfillRedactionTombstones",
+  "flow.run",
+  "flows.reconcileOrphanRuns",
+  "flows.reconcileSchedules",
 ] as const;
 
 /** The names a one-shot job may declare its task to replace. */

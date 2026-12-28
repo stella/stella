@@ -141,6 +141,7 @@ export const PersonDetailsFields = ({
                 });
               }}
               value={pickerValue}
+              yearlessDate="latest"
               variant="field"
             />
           ) : (

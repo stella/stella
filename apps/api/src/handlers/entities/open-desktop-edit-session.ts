@@ -29,11 +29,13 @@ import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifica
 import {
   expiredOwnDesktopEditSessionTargetPredicates,
   liveDesktopEditSessionPredicates,
+  openOwnDesktopEditSessionTargetPredicates,
   recoverableDocxDraft,
   resumableEditSession,
   resumableOwnDesktopEditSessionTargetPredicates,
 } from "@/api/lib/desktop-edit-session-predicates";
 import {
+  canMemberStillEdit,
   computeTokenExpiresAt,
   createDesktopEditSessionToken,
   hashDesktopEditSessionToken,
@@ -207,16 +209,19 @@ type EditTarget = {
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   propertyId: SafeId<"property">;
+  userId: SafeId<"user">;
 };
 
 /**
  * Locks what an edit session opens over, in the order of a version writer:
  * the matter's key, which the new session's row needs anyway, then the edit
- * locks and the document's rooms.
+ * locks and the document's rooms, then the session the request goes on with.
+ * Null when the person's access ended while the request waited for them.
  */
 const lockEditTarget = async (
   tx: Transaction,
-  { organizationId, workspaceId, entityId, propertyId }: EditTarget,
+  { organizationId, workspaceId, entityId, propertyId, userId }: EditTarget,
+  sessionPredicates: Parameters<typeof allOf>[0],
 ) => {
   await withAggregateLock({
     tx,
@@ -224,11 +229,15 @@ const lockEditTarget = async (
     id: { id: workspaceId, organizationId },
     mode: "key share",
   });
-  return await lockDocumentFolioCollabRooms(tx, {
+  const rooms = await lockDocumentFolioCollabRooms(tx, {
     workspaceId,
     entityId,
     filePropertyId: propertyId,
   });
+  const session = await lockDesktopEditSession(tx, allOf(sessionPredicates));
+  return (await canMemberStillEdit(tx, { organizationId, userId, workspaceId }))
+    ? { rooms, session }
+    : null;
 };
 
 const SHARED_EDIT_REFUSALS = {
@@ -433,39 +442,26 @@ export const openDesktopEditSessionHandler = async function* ({
     organizationId,
   });
   const sessionTokenHash = hashDesktopEditSessionToken(sessionToken);
-  const target = { organizationId, workspaceId, entityId, propertyId };
+  const target = { organizationId, workspaceId, entityId, propertyId, userId };
 
   // Force-takeover: reassign one open session to the current user by
   // updating createdBy + session token. The previous user's next
   // checkpoint/finalize will get a 409 "taken over" response; their
   // local copy is preserved. The new user resumes from the latest
-  // checkpoint. Uses SELECT + UPDATE-by-ID to avoid updating multiple
-  // sessions if duplicates exist.
+  // checkpoint. Locks one session and updates it by ID to avoid updating
+  // multiple sessions if duplicates exist.
   if (force && onExpiry === "expire") {
     const takenOverSessionId = yield* Result.await(
       safeDb(async (tx) => {
-        await lockEditTarget(tx, target);
-
-        const takeoverDecisionAt = new Date();
-        const existing = await tx
-          .select({
-            id: desktopEditSessions.id,
-            createdBy: desktopEditSessions.createdBy,
-          })
-          .from(desktopEditSessions)
-          .where(
-            allOf([
-              eq(desktopEditSessions.entityId, entityId),
-              eq(desktopEditSessions.propertyId, propertyId),
-              eq(desktopEditSessions.workspaceId, workspaceId),
-              eq(desktopEditSessions.onExpiry, "expire"),
-              ...liveDesktopEditSessionPredicates(takeoverDecisionAt),
-            ]),
-          )
-          .orderBy(desktopEditSessions.createdAt)
-          .limit(1);
-
-        const takenOver = existing.at(0);
+        const locked = await lockEditTarget(tx, target, [
+          eq(desktopEditSessions.entityId, entityId),
+          eq(desktopEditSessions.propertyId, propertyId),
+          eq(desktopEditSessions.workspaceId, workspaceId),
+          eq(desktopEditSessions.onExpiry, "expire"),
+          ...liveDesktopEditSessionPredicates(new Date()),
+        ]);
+        // The opening below answers for access that ended meanwhile.
+        const takenOver = locked?.session;
         if (!takenOver) {
           return null;
         }
@@ -484,7 +480,8 @@ export const openDesktopEditSessionHandler = async function* ({
             allOf([
               eq(desktopEditSessions.id, takenOver.id),
               eq(desktopEditSessions.onExpiry, "expire"),
-              ...liveDesktopEditSessionPredicates(takeoverDecisionAt),
+              // It may have lapsed while the request waited.
+              ...liveDesktopEditSessionPredicates(new Date()),
             ]),
           )
           .returning({ id: desktopEditSessions.id });
@@ -524,9 +521,9 @@ export const openDesktopEditSessionHandler = async function* ({
     | null
     | {
         error: {
-          code?: "edit_session_open";
+          code?: "edit_session_open" | "forbidden";
           message: string;
-          statusCode: 400 | 409;
+          statusCode: 400 | 403 | 409;
         };
       },
     SafeDbError | HandlerError<409>
@@ -538,8 +535,24 @@ export const openDesktopEditSessionHandler = async function* ({
     allowInsert: boolean;
   }): Promise<RunOpenSessionResult> => {
     const result = await safeDb(async (tx) => {
-      const rooms = await lockEditTarget(tx, target);
+      const locked = await lockEditTarget(
+        tx,
+        target,
+        openOwnDesktopEditSessionTargetPredicates(target),
+      );
+      if (locked === null) {
+        return {
+          value: {
+            error: {
+              code: "forbidden" as const,
+              message: "Desktop edit permission was revoked.",
+              statusCode: 403 as const,
+            },
+          },
+        };
+      }
 
+      const { rooms } = locked;
       const now = new Date();
       await expireStaleOwnDesktopEditSessions({
         entityId,

@@ -20,7 +20,11 @@ export const TABLE_RETENTION = {
   },
   time_timers: {
     boundedBy:
-      "Member timers are removed on confirmation or discard and cascade-deleted with the account or organization.",
+      "Member timers are removed on confirmation or discard, or when the member leaves, and cascade-deleted with the account or organization.",
+  },
+  time_timer_confirmations: {
+    boundedBy:
+      "One receipt per timer that became a time entry; cascade-deleted with the account or organization.",
   },
   time_entries: {
     boundedBy: "Matter-owned billing history, deleted with its matter.",
@@ -184,7 +188,7 @@ export const TABLE_RETENTION = {
   },
   owed_work: {
     boundedBy:
-      "One row per piece of work a committed write still owes: deleted when the work is done or its attempts are used up, and with the organization; the tokens of a person who left or was deleted, or of a removed connector, stay for 24 hours at most.",
+      "One row per piece of work a committed write still owes: deleted when the work is done or its attempts are used up, and with the organization; the tokens of a person who left or was deleted, or of a removed connector, stay for 24 hours at most, and the keeping of a held upload until its object would expire.",
   },
   clipboard_pin_envelopes: {
     boundedBy:
@@ -213,6 +217,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "Organization-owned reference counters and organization deletion.",
   },
+  unsaved_document_copies: {
+    boundedBy:
+      "Text its author has yet to decide about: at most MAX_UNSAVED_COPIES_PER_DOCUMENT per person and document, ended by their choice or by a draft that holds it, and deleted with the document, matter or account unless held. It never expires by itself.",
+  },
   document_types: {
     boundedBy: "Organization-owned document configuration and deletion.",
   },
@@ -235,6 +243,10 @@ export const TABLE_RETENTION = {
   agent_skill_original_cleanup_requests: {
     boundedBy:
       "Durable erasure queue of skill file originals; agentSkills.cleanOriginalObjects deletes each row once its objects are erased.",
+  },
+  account_deletion_remainders: {
+    boundedBy:
+      "One row per deleted account and organization with content a legal hold retains; legalHolds.finishAccountDeletions deletes it with the last of that content.",
   },
   matter_deletion_remainders: {
     boundedBy:
@@ -301,6 +313,9 @@ export const TABLE_RETENTION = {
   agent_skill_grants: {
     boundedBy:
       "One tier per organization, skill scope and grantee. Deleting the organization, skill, group or target membership removes its grants.",
+  },
+  organization_settings: {
+    boundedBy: "One row per organization, deleted with it.",
   },
   organization_groups: {
     boundedBy:
