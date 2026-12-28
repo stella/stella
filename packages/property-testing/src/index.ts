@@ -494,12 +494,15 @@ export function runProperty<Ts>({
         },
       ],
     };
-    const shown = { ...details, failures: listedFailures(details.failures) };
     const message =
       fc.defaultReportMessage(
-        shown.counterexamplePath === null
-          ? shown
-          : { ...shown, counterexamplePath: replayPath },
+        details.counterexamplePath === null
+          ? details
+          : {
+              ...details,
+              counterexamplePath: replayPath,
+              failures: listedFailures(details.failures),
+            },
       ) ?? "Property failed";
     const lasting =
       input.type === "example"

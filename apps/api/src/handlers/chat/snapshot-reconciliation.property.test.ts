@@ -1088,15 +1088,29 @@ test(
             {
               text: ["A", "A"],
               thinking: ["A", "A"],
-              updates: (["thinking", "thinking", "text"] as const).map(
-                (kind) => ({
-                  kind,
+              updates: [
+                {
+                  kind: "thinking",
                   type: "delta",
                   snapshotMode: "reshape",
                   token: "A",
                   cuts: [],
-                }),
-              ),
+                },
+                {
+                  kind: "thinking",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+                {
+                  kind: "text",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+              ],
             },
           ],
         ],

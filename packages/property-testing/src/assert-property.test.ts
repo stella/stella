@@ -268,11 +268,12 @@ test("a long failing value ends its shrinking in time and still replays", async 
       if (smallest === undefined || pin === undefined) {
         throw new TypeError("Expected a failure with a pin");
       }
+      const { path = "" } = pin;
       expect(String(failure)).toContain(fc.stringify(smallest));
       // The list of failing values stays out; the value itself is there once.
       expect(String(failure).length).toBeLessThan(2 * smallest.length);
       expect(String(failure).split("\n").at(-1)).toStartWith(
-        `Replay (shrinking ran out of time, so this value may not be the smallest): PROPERTY_TEST_SEED=${pin.seed} PROPERTY_TEST_PATH='${pin.path}'`,
+        `Replay (shrinking ran out of time, so this value may not be the smallest): PROPERTY_TEST_SEED=${pin.seed} PROPERTY_TEST_PATH='${path}'`,
       );
 
       values = [];
@@ -283,7 +284,7 @@ test("a long failing value ends its shrinking in time and still replays", async 
       );
       const smaller = values.findLast((value) => value.length > 20_000);
       // The replay starts at the reported value and shrinks on from there.
-      expect(offeredPin(again)?.path).toStartWith(`${pin.path}:`);
+      expect(offeredPin(again)?.path).toStartWith(`${path}:`);
       expect(smaller?.length ?? 0).toBeLessThan(smallest.length);
 
       failing = false;
