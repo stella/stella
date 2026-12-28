@@ -430,6 +430,8 @@ const nextStep = (job: JobSummary): JobStep | null => {
 type ConfirmationProps = {
   explanation: string | null;
   labelledBy: string;
+  /** Takes the focus when the job moves on under an open confirmation. */
+  heir: RefObject<HTMLElement | null>;
   busy: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -437,6 +439,7 @@ type ConfirmationProps = {
 const Confirmation = ({
   explanation,
   labelledBy,
+  heir,
   busy,
   onConfirm,
   onCancel,
@@ -444,10 +447,13 @@ const Confirmation = ({
   const t = matterImportCatalog.useTranslations();
   const common = useTranslations("common");
   const text = useId();
-  const cancel = useRef<HTMLButtonElement | null>(null);
-  useMountEffect(() => cancel.current?.focus());
+  const group = useRef<HTMLDivElement | null>(null);
+  const handOver = useFocusHandover(heir);
+  // Cancel is the first button in the group.
+  useMountEffect(() => group.current?.querySelector("button")?.focus());
   return (
     <div
+      ref={group}
       role="group"
       aria-labelledby={labelledBy}
       aria-describedby={explanation === null ? undefined : text}
@@ -456,16 +462,17 @@ const Confirmation = ({
       {explanation !== null && <p id={text}>{explanation}</p>}
       <div className="flex flex-wrap gap-2">
         <Button
-          ref={cancel}
+          ref={handOver}
           variant="outline"
           onClick={containedEventHandler(onCancel)}
         >
           {common("cancel")}
         </Button>
         <Button
+          ref={handOver}
           disabled={busy}
           disabledReason={common("loading")}
-          onClick={onConfirm}
+          onClick={containedEventHandler(onConfirm)}
         >
           {t("center.confirm")}
         </Button>
@@ -567,6 +574,7 @@ const Job = ({ job, busy, submit }: JobProps) => {
         <Confirmation
           explanation={explanation}
           labelledBy={trigger}
+          heir={card}
           busy={busy}
           onCancel={settle}
           onConfirm={() => {

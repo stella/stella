@@ -147,6 +147,11 @@ const openJobs = async (...answers: JobSummary[][]) => {
   return {
     ui,
     commands,
+    /** The job moves on without a command from this dialog. */
+    moveOn: () => {
+      shown = Math.min(shown + 1, answers.length - 1);
+      testing.fireEvent.click(ui.getByRole("button", { name: center.refresh }));
+    },
     holdCommands: () => {
       const { promise, resolve } = Promise.withResolvers<undefined>();
       gate = promise;
@@ -224,3 +229,47 @@ test("focus stays with the job when no step is left", async () => {
   await ui.findByText(center.reviewExpired);
   expect(document.activeElement?.tagName).toBe("SECTION");
 });
+
+const imported: JobSummary = {
+  ...job,
+  state: "complete",
+  completed: 3,
+  total: 3,
+  created: 2,
+  reason: null,
+};
+
+test.each([
+  {
+    change: "the retry window passes",
+    from: pending,
+    to: { ...pending, reason: "expired" } satisfies JobSummary,
+    opens: retryName,
+    leaves: messages.common.cancel,
+  },
+  {
+    change: "someone else starts the archive",
+    from: imported,
+    to: { ...imported, rollback: "running" } satisfies JobSummary,
+    opens: center.archive,
+    leaves: center.confirm,
+  },
+])(
+  "focus moves from an open confirmation to the job when $change",
+  async ({ from, to, opens, leaves }) => {
+    const { ui, commands, moveOn } = await openJobs([from], [to]);
+    testing.fireEvent.click(await ui.findByRole("button", { name: opens }));
+    ui.getByRole("button", { name: leaves }).focus();
+    expect(focused()).toBe(leaves);
+
+    moveOn();
+
+    await testing.waitFor(() =>
+      expect(ui.queryByRole("button", { name: center.confirm }) === null).toBe(
+        true,
+      ),
+    );
+    expect(document.activeElement?.tagName).toBe("SECTION");
+    expect(commands).toEqual([]);
+  },
+);
