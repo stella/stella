@@ -274,6 +274,7 @@
         "advanceMeta": "Emesso il {date} · pagato {paid} · detratto altrove {deducted}",
         "amountDue": "Dovuto al netto degli acconti: {amount}",
         "amountTooHigh": "Si può detrarre al massimo {amount}",
+        "checkOnVoid": "Questa vista non può mostrare tutte le detrazioni. Il server le verificherà prima di annullare il pagamento.",
         "deduct": "Detrai",
         "deductAdvance": "Detrai acconto",
         "deductedAdvances": "Acconti detratti",

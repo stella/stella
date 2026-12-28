@@ -280,7 +280,7 @@
       "cannotOpenYet": "{names}: jeszcze bez dostępu do tego czatu.",
       "earlierVersion": "Komentarze do wcześniejszej wersji odpowiedzi",
       "notSharedYet": "Jeszcze nie udostępniono",
-      "onlyPeople": "Widzą to tylko ludzie.",
+      "onlyPeople": "Każdy, kto ma dostęp do tego czatu, może przeczytać Twój komentarz. Nie wysyłamy go do AI.",
       "shareAndComment": "Udostępnij do odczytu i skomentuj",
       "shareExplained": "Udostępnienie pokazuje cały czat, także późniejsze wiadomości. AI przestaje wtedy używać tutaj Twojej pamięci osobistej i konektorów."
     },
@@ -1095,6 +1095,8 @@
     "threadFiles": {
       "title": "Pliki w tym czacie"
     },
+    "threadGreeting": "O co chcesz zapytać?",
+    "threadPlaceholder": "Wpisz pytanie",
     "tool": {
       "add_comment": "Dodawanie komentarza",
       "add_matter_member": "Dodaj członka sprawy",

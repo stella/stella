@@ -274,6 +274,7 @@
         "advanceMeta": "Väljastatud {date} · tasutud {paid} · mujal maha arvatud {deducted}",
         "amountDue": "Tasuda pärast ettemakse: {amount}",
         "amountTooHigh": "Maha saab arvata kuni {amount}",
+        "checkOnVoid": "Siin ei saa kuvada kõiki mahaarvamisi. Server kontrollib neid enne makse tühistamist.",
         "deduct": "Arvesta maha",
         "deductAdvance": "Arvesta ettemaks maha",
         "deductedAdvances": "Mahaarvatud ettemaksud",

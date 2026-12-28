@@ -103,8 +103,10 @@ import {
   ChevronRightIcon,
   CircleDashedIcon,
   ClockIcon,
+  EllipsisIcon,
   PaperclipIcon,
   RotateCcwIcon,
+  XIcon,
 } from "@stll/ui/icons";
 import { StatusMark } from "@stll/ui/status-mark";
 import { SwapText } from "@stll/ui/swap-text";
@@ -117,6 +119,7 @@ import {
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message";
+import { THREAD_QUESTION_CLASS } from "@/components/ai-elements/message.pending";
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { AnonymizedSpan } from "@/components/chat/anonymized-span";
 import {
@@ -692,7 +695,11 @@ const ChatMessageNodeImpl = ({
       resetOn={message.parts}
       surface="chat-message"
     >
-      <Message from={message.role} data-chat-message-id={message.id}>
+      <Message
+        className="group/answer"
+        from={message.role}
+        data-chat-message-id={message.id}
+      >
         <ChatMessageActionsScope
           canExport={hasNonBlankTextPart(message)}
           canFork={canFork}
@@ -755,6 +762,7 @@ const ChatMessageNodeImpl = ({
                           onContinue={continuePaused}
                         >
                           <AnswerFooterMeta
+                            latest={isLatestAssistantMessage}
                             attribution={attribution}
                             canFork={canFork}
                             canRetry={canRetry}
@@ -1268,6 +1276,36 @@ const StickyUserTurn = ({
   const sentinelRef = useRef<HTMLDivElement>(null);
   const stickSentinelRef = useRef<HTMLDivElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
+  const holdAt = useMaybeStickToBottomContext()?.holdAt;
+  const [expanded, setExpanded] = useState(false);
+  const questionRef = useRef<HTMLDivElement>(null);
+  const [longQuestion, setLongQuestion] = useState(false);
+  // Expanding a letter grows the transcript just like a streamed answer.
+  // Hold its opening in view before the follow-to-bottom observer runs.
+  useLayoutSyncEffect(() => {
+    const start = sentinelRef.current;
+    const viewport = scrollRef?.current;
+    if (
+      expanded &&
+      start &&
+      viewport &&
+      viewport.scrollHeight > viewport.clientHeight
+    ) {
+      holdAt?.(start, "start");
+    }
+  }, [expanded, holdAt, scrollRef]);
+  useExternalSyncEffect(() => {
+    const question = questionRef.current;
+    if (!question || expanded || textDensity !== "default") {
+      return undefined;
+    }
+    const measure = () => {
+      setLongQuestion(question.scrollHeight > question.clientHeight + 1);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(question);
+    return () => observer.disconnect();
+  }, [expanded, headerMessage.parts, messageEdit.editing, textDensity]);
   const [isStuck, setIsStuck] = useState(false);
   // An open edit stays in flow at full size: pinned, the editor would cover
   // the answer it is being edited above.
@@ -1373,7 +1411,7 @@ const StickyUserTurn = ({
 
   return (
     <section
-      className="relative flex flex-col gap-3"
+      className="group/question relative flex flex-col gap-3"
       data-chat-turn-id={headerMessage.id}
       ref={turnRef}
     >
@@ -1399,36 +1437,26 @@ const StickyUserTurn = ({
           // open edit scrolls away whole instead of leaving its last slice
           // stuck over the answer.
           !messageEdit.editing &&
-            "sticky top-[calc(var(--sticky-user-header-stick-at,0px)*-1)]",
+            "top-[calc(var(--sticky-user-header-stick-at,0px)*-1)] group-last-of-type/question:sticky group-has-[[role=log]>[data-overflow-y-end]]/chat-surface:sticky",
           // Preserve the natural in-flow height while pinned. The compact
           // chrome below owns its own paint, so the transparent remainder
           // neither hides nor intercepts the answer scrolling underneath.
           "data-[stuck=true]:pointer-events-none data-[stuck=true]:h-(--sticky-user-header-natural-height)",
         )}
+        data-heading={textDensity === "default"}
         data-stuck={isPinned ? "true" : "false"}
         ref={stickyHeaderRef}
       >
         <div
           className={cn(
-            "pointer-events-auto relative",
+            "bg-background pointer-events-auto relative",
             // Stuck: the pinned bubble starts at the top of the slice left in
             // view. Its height is the compact bubble's own, never a clip, so
             // the bubble keeps its rounded shape whatever the type metrics.
             "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:top-(--sticky-user-header-stick-at)",
             "group-data-[stuck=true]/sticky:pt-2",
-            // Unstuck: opaque band flush with the page (no chrome/box).
-            "group-data-[stuck=false]/sticky:bg-background",
           )}
         >
-          {/* Stuck: the answer fades out under the pinned bubble instead of
-              running beside it, and the band ends in a gradient rather than
-              an edge, so the bubble is the only shape in the slice. */}
-          {isPinned && (
-            <div
-              aria-hidden="true"
-              className="from-background via-background/90 pointer-events-none absolute inset-x-0 top-0 -bottom-4 bg-linear-to-b from-60% to-transparent"
-            />
-          )}
           {/* Behind the bubble: while stuck the bubble goes
               pointer-events-none so plain text falls through to this jump
               target, and only its interactive children re-enable clicks. */}
@@ -1443,11 +1471,11 @@ const StickyUserTurn = ({
             />
           )}
           <ChatMessageSender
-            className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
+            className="mt-3 justify-start group-data-[stuck=true]/sticky:hidden"
             person={sender}
           />
           <TranscriptRewriteNote
-            className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
+            className="mt-3 justify-start group-data-[stuck=true]/sticky:hidden"
             messageId={headerMessage.id}
             note={rewriteNote}
             threadRef={threadRef}
@@ -1466,9 +1494,10 @@ const StickyUserTurn = ({
               className={cn(
                 textDensity === "compact" && COMPACT_QUESTION_CLASS,
                 messageEdit.editing && "hidden",
-                // Pinned, the bubble floats over the transcript: a soft shadow
-                // lifts it off the answer scrolling beneath.
-                "group-data-[stuck=true]/sticky:shadow-floating",
+                textDensity === "default" && THREAD_QUESTION_CLASS,
+                textDensity === "default" &&
+                  messageEdit.editor &&
+                  "group-[.is-user]:pe-9",
               )}
             >
               {/* Only a turn with files draws the row: an empty one would
@@ -1499,15 +1528,33 @@ const StickyUserTurn = ({
                   "group-data-[stuck=true]/sticky:[mask-image:linear-gradient(to_bottom,black_1.5rem,transparent)]",
                 )}
               >
-                {headerMessage.parts.map((part, partIndex) =>
-                  part.type === "text" && !isChatPastedTextPart(part) ? (
-                    <UserMessageText
-                      // oxlint-disable-next-line react/no-array-index-key -- message.parts is append-only during streaming (never reordered/removed); index only disambiguates parts within this single message.
-                      key={`${headerMessage.id}-user-text-${partIndex}`}
-                      restorationPairs={restorationPairs}
-                      text={normalizeUserMessageTextForDisplay(part.content)}
-                    />
-                  ) : null,
+                <TruncatedText
+                  hint={false}
+                  render={<div ref={questionRef} />}
+                  lines={textDensity === "default" && !expanded ? 3 : "none"}
+                  className={cn(expanded && "text-base/6 font-normal")}
+                >
+                  {headerMessage.parts.map((part, partIndex) =>
+                    part.type === "text" && !isChatPastedTextPart(part) ? (
+                      <UserMessageText
+                        // oxlint-disable-next-line react/no-array-index-key -- message.parts is append-only during streaming (never reordered/removed); index only disambiguates parts within this single message.
+                        key={`${headerMessage.id}-user-text-${partIndex}`}
+                        restorationPairs={restorationPairs}
+                        text={normalizeUserMessageTextForDisplay(part.content)}
+                      />
+                    ) : null,
+                  )}
+                </TruncatedText>
+                {longQuestion && (
+                  <Button
+                    aria-expanded={expanded}
+                    className="group-data-[stuck=true]/sticky:hidden"
+                    onClick={() => setExpanded(!expanded)}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    {expanded ? t("common.showLess") : t("common.showMore")}
+                  </Button>
                 )}
                 {!messageEdit.editing && messageEdit.editor}
               </div>
@@ -2261,6 +2308,7 @@ const PausedTurnNotice = ({
 };
 
 const AssistantMessageActions = ({
+  latest,
   turnRunning,
   canFork: forkOffered,
   canRetry: retryOffered,
@@ -2269,6 +2317,7 @@ const AssistantMessageActions = ({
   onResend,
   threadRef,
 }: {
+  latest: boolean;
   turnRunning: boolean;
   /** `canForkAssistantMessage`: also whether the answer may be exported. */
   canFork: boolean;
@@ -2285,6 +2334,8 @@ const AssistantMessageActions = ({
 }) => {
   const t = useTranslations();
   const text = useMemo(() => getMessageText(message), [message]);
+  const [showCopy, setShowCopy] = useState(false);
+  const quiet = !latest && !showCopy;
   const canRetry = Boolean(onResend) && retryOffered;
   const canFork = Boolean(threadRef) && forkOffered;
   const outcome = message.metadata?.turnOutcome;
@@ -2309,7 +2360,28 @@ const AssistantMessageActions = ({
           {t("chat.answerNotFinished")}
         </ActionRowMeta>
       )}
-      {text && <ActionRowCopyControl text={text} />}
+      {text && !latest && (
+        <span className="pointer-fine:hidden">
+          <ActionRowButton
+            aria-label={showCopy ? t("common.showLess") : t("common.showMore")}
+            aria-expanded={showCopy}
+            onClick={() => setShowCopy(!showCopy)}
+          >
+            {showCopy ? <XIcon /> : <EllipsisIcon />}
+          </ActionRowButton>
+        </span>
+      )}
+      {text && (
+        <span
+          className={cn(
+            "inline-flex",
+            quiet &&
+              "hidden group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 pointer-coarse:opacity-100 pointer-fine:inline-flex pointer-fine:opacity-0",
+          )}
+        >
+          <ActionRowCopyControl text={text} />
+        </span>
+      )}
       {canRetry && (
         <ActionRowButton
           aria-label={t("common.retry")}
@@ -2328,7 +2400,18 @@ const AssistantMessageActions = ({
       {text && !turnRunning && !unfinished && !stoppedByUser && (
         <TurnSkillActions />
       )}
-      {canFork && <ChatMessageActionsButton />}
+      {canFork && (
+        <span
+          className={cn(
+            "inline-flex",
+            text &&
+              quiet &&
+              "hidden group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 pointer-coarse:opacity-100 pointer-fine:inline-flex pointer-fine:opacity-0",
+          )}
+        >
+          <ChatMessageActionsButton />
+        </span>
+      )}
     </ActionRowGroup>
   );
 };
@@ -2939,6 +3022,7 @@ const keptMessageRenderer = (message: KeptMessage): ReactNode => {
  * answers, and its own edits and sources.
  */
 const AnswerFooterMeta = ({
+  latest,
   attribution,
   canFork,
   canRetry,
@@ -2951,6 +3035,7 @@ const AnswerFooterMeta = ({
   turnRunning,
   workspaceId,
 }: {
+  latest: boolean;
   attribution: { person: ChatThreadPerson; ofEdit: boolean } | null;
   canFork: boolean;
   canRetry: boolean;
@@ -2966,6 +3051,7 @@ const AnswerFooterMeta = ({
 }) => (
   <>
     <AssistantMessageActions
+      latest={latest}
       turnRunning={turnRunning}
       canFork={canFork}
       canRetry={canRetry}

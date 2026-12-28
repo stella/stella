@@ -274,6 +274,7 @@
         "advanceMeta": "Išrašyta {date} · apmokėta {paid} · įskaityta kitur {deducted}",
         "amountDue": "Mokėtina atskaičius avansus: {amount}",
         "amountTooHigh": "Galima įskaityti ne daugiau kaip {amount}",
+        "checkOnVoid": "Čia negalima parodyti visų išskaitų. Prieš anuliuodamas mokėjimą serveris jas patikrins.",
         "deduct": "Įskaityti",
         "deductAdvance": "Įskaityti avansą",
         "deductedAdvances": "Įskaityti avansai",

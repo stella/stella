@@ -445,11 +445,14 @@ describe("the OpenAI-compatible transport", () => {
       apiKey: undefined,
       network: PUBLIC,
     });
-    for (const url of [
-      `${ORIGIN}/v1/models`,
-      `https://localhost:${String(server.port)}/v1/models`,
+    for (const { url, refusal } of [
+      { url: `${ORIGIN}/v1/models`, refusal: "URL must use HTTPS" },
+      {
+        url: `https://localhost:${String(server.port)}/v1/models`,
+        refusal: "URL host is not allowed",
+      },
     ]) {
-      expect(await rejectionOf(fetch(url))).toBeDefined();
+      expect(await rejectionOf(fetch(url))).toMatchObject({ message: refusal });
     }
     expect(recorded).toHaveLength(0);
   });

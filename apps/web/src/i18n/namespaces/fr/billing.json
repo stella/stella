@@ -274,6 +274,7 @@
         "advanceMeta": "Émis le {date} · payé {paid} · déduit ailleurs {deducted}",
         "amountDue": "Reste dû après acomptes : {amount}",
         "amountTooHigh": "Au plus {amount} peut être déduit",
+        "checkOnVoid": "Cette vue ne peut pas afficher toutes les déductions. Le serveur les vérifiera avant d’annuler le paiement.",
         "deduct": "Déduire",
         "deductAdvance": "Déduire un acompte",
         "deductedAdvances": "Acomptes déduits",

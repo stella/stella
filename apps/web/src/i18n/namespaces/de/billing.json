@@ -274,6 +274,7 @@
         "advanceMeta": "Ausgestellt am {date} · bezahlt {paid} · anderweitig abgezogen {deducted}",
         "amountDue": "Fällig nach Anzahlungen: {amount}",
         "amountTooHigh": "Höchstens {amount} können abgezogen werden",
+        "checkOnVoid": "Diese Ansicht kann nicht alle Abzüge anzeigen. Der Server prüft sie vor der Stornierung der Zahlung.",
         "deduct": "Abziehen",
         "deductAdvance": "Anzahlung abziehen",
         "deductedAdvances": "Abgezogene Anzahlungen",
