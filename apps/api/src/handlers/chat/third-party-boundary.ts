@@ -128,6 +128,28 @@ export const storedRestorationsOf = (
     arrayOrEmpty(content.metadata?.anonRestorations?.pairs),
   );
 
+/** The next number under `label` that is not taken, which `offsets` then
+ *  counts from. */
+const nextFreePlaceholder = (
+  offsets: Map<string, number>,
+  {
+    isTaken,
+    label,
+  }: { isTaken: (placeholder: string) => boolean; label: string },
+): string => {
+  let index = offsets.get(label) ?? 0;
+  let placeholder: string;
+  do {
+    index += 1;
+    if (!Number.isSafeInteger(index)) {
+      panic("placeholder index exceeds the safe integer range");
+    }
+    placeholder = `[${label}_${String(index)}]`;
+  } while (isTaken(placeholder));
+  offsets.set(label, index);
+  return placeholder;
+};
+
 /**
  * The placeholder maps a boundary starts from: every placeholder the history
  * it reads already sent, each naming the original it named then, and the
@@ -167,10 +189,11 @@ const threadPlaceholderMaps = (
       continue;
     }
     originals.add(original);
-    const label = parseIndexedPlaceholder(placeholder)?.label ?? PERSON_LABEL;
-    const index = (placeholderOffsets.get(label) ?? 0) + 1;
-    placeholderOffsets.set(label, index);
-    historicalRedactionMap.set(`[${label}_${String(index)}]`, original);
+    const next = nextFreePlaceholder(placeholderOffsets, {
+      isTaken: (candidate) => historicalRedactionMap.has(candidate),
+      label: parseIndexedPlaceholder(placeholder)?.label ?? PERSON_LABEL,
+    });
+    historicalRedactionMap.set(next, original);
   }
   return { historicalRedactionMap, placeholderOffsets };
 };
@@ -506,24 +529,15 @@ const protectBoundaryPlaceholders = (
 const allocatePlaceholder = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   { batch, label }: { batch: ReadonlyMap<string, unknown>; label: string },
-): string => {
-  let index = boundary.placeholderOffsets.get(label) ?? 0;
-  let placeholder: string;
-  do {
-    index += 1;
-    if (!Number.isSafeInteger(index)) {
-      panic("placeholder index exceeds the safe integer range");
-    }
-    placeholder = `[${label}_${String(index)}]`;
-  } while (
-    boundary.sourcePlaceholders.has(placeholder) ||
-    boundary.redactionMap.has(placeholder) ||
-    boundary.historicalRedactionMap.has(placeholder) ||
-    batch.has(placeholder)
-  );
-  boundary.placeholderOffsets.set(label, index);
-  return placeholder;
-};
+): string =>
+  nextFreePlaceholder(boundary.placeholderOffsets, {
+    isTaken: (placeholder) =>
+      boundary.sourcePlaceholders.has(placeholder) ||
+      boundary.redactionMap.has(placeholder) ||
+      boundary.historicalRedactionMap.has(placeholder) ||
+      batch.has(placeholder),
+    label,
+  });
 
 const rewriteBoundaryPlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,

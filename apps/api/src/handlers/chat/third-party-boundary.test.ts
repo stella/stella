@@ -2648,6 +2648,21 @@ describe("stored turns that gave one placeholder to several values", () => {
     expect(sent).toBe("[PERSON_3], [PERSON_2], [PERSON_1]");
   });
 
+  test("a number past the last safe one is refused, not given twice", async () => {
+    const refusal = await rejectionOf(
+      send(
+        [
+          { placeholder: "[PERSON_9007199254740992]", original: "Klára" },
+          { placeholder: "[PERSON_9007199254740991]", original: "Harbourline" },
+          { placeholder: "[PERSON_1]", original: "Tomáš Vrbický" },
+          { placeholder: "[PERSON_1]", original: "Klára Hollensteiner" },
+        ],
+        "Klára",
+      ),
+    );
+    expect(String(refusal)).toContain("safe integer range");
+  });
+
   test("every value of a thread has one placeholder of its own", async () => {
     await assertProperty(
       "every value of a thread has one placeholder of its own",
