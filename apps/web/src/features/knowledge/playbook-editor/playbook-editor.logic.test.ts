@@ -603,6 +603,24 @@ describe("An untouched blank position", () => {
       changedPlaybookRules(saved, draftWith(positions), persistedIds);
     expect(count(newGradedPosition(), position(true), filled)).toBe(0);
     expect(count(position(false), filled)).toBe(1);
+    const multiple: GradedPosition = {
+      ...card,
+      issue: "Liability",
+      standard: {
+        source: "tiers",
+        tiers: {
+          acceptable: {
+            rules: [
+              { id, text: "New cap" },
+              { id: "11111111-1111-4111-8111-111111111111", text: "Timing" },
+            ],
+          },
+          notAcceptable: { rules: [] },
+          fallback: { entries: [] },
+        },
+      },
+    };
+    expect(count(multiple, filled)).toBe(2);
     expect(count(filled, position(true))).toBe(2);
     expect(count(filled)).toBe(1);
     expect(

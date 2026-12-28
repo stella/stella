@@ -119,7 +119,16 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useStore } = await import("zustand");
 const { createInspectorTabsSlice } =
   await import("@/components/inspector/inspector-tabs-slice");
-const { newGradedPosition } = await import("@/lib/knowledge/playbook-types");
+const savedRule = (sourceId: string, issue: string) => ({
+  mode: "extract" as const,
+  sourceId,
+  issue,
+  enabled: true,
+  ask: {
+    question: issue,
+    content: { version: 1 as const, type: "text" as const },
+  },
+});
 const { roleOptions } = await import("@/lib/auth-queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { playbookDetailOptions, documentTypesOptions } =
@@ -2177,8 +2186,11 @@ test.each([
                 positions: {
                   version: 3 as const,
                   items: [
-                    { ...newGradedPosition(), issue: "Rent" },
-                    { ...newGradedPosition(), issue: "Deposit" },
+                    savedRule("b94afcd7-3df0-480d-8681-adb7c949efa1", "Rent"),
+                    savedRule(
+                      "9f439892-20a5-4c41-8de0-d125c3df376d",
+                      "Deposit",
+                    ),
                   ],
                 },
               }

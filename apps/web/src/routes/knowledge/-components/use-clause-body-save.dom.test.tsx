@@ -499,11 +499,52 @@ describe("clause body publication", () => {
     await save.tick();
     expect(save.requests).toHaveLength(1);
   });
-  test("Use the saved text adopts the latest delivery during a choice", async () => {
+  test.each(["write", "read", "revert"])(
+    "Keep waits for a decision after %s",
+    async (scenario) => {
+      const save = mountSave({
+        readHead: async () => {
+          if (scenario === "read") {
+            throw WRITE_FAILED;
+          }
+          return C;
+        },
+      });
+      await save.change(B);
+      act(() => save.rerender({ initialBody: REMOTE }));
+      if (scenario === "revert") {
+        await save.change(A);
+      }
+      const { outcome } = await save.start(async () =>
+        save.result.current.keepMine(),
+      );
+      await save.settle(
+        0,
+        outcome,
+        scenario === "write" ? WRITE_FAILED : CONFLICT,
+      );
+      expect(await outcome).toBe(false);
+      expect(save.result.current.body).toEqual(scenario === "revert" ? A : B);
+      expect(save.result.current.conflict).toMatchObject({
+        status: "choice",
+        head: revision(scenario === "revert" ? C : REMOTE),
+      });
+      await save.change(B);
+      await save.tick();
+      expect(save.requests).toHaveLength(1);
+    },
+  );
+  test("Use the saved text asks again for a later delivery during a choice", async () => {
     const save = mountSave();
     await save.change(B);
     act(() => save.rerender({ initialBody: REMOTE }));
     act(() => save.rerender({ initialBody: C }));
+    act(() => save.result.current.takeTheirs());
+    expect(save.result.current.body).toEqual(B);
+    expect(save.result.current.conflict).toMatchObject({
+      status: "choice",
+      head: revision(C),
+    });
     act(() => save.result.current.takeTheirs());
     expect(save.result.current.body).toEqual(C);
     expect(save.result.current.dirty).toBe(false);

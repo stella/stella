@@ -402,13 +402,73 @@ test("Escape cannot discard a comment while the choice is open", async () => {
   expect(requests).toHaveLength(2);
 });
 
-test("Keep my text on a comment never shares a comment made private elsewhere", async () => {
-  mount([{ ...own, visibility: "shared" }]);
+test.each([
+  ["private", "private"],
+  ["shared", "private"],
+  ["shared", "shared"],
+  ["private", "shared"],
+] as const)(
+  "Keep changes only the body for a %s draft on a %s comment",
+  async (before, after) => {
+    mount([{ ...own, visibility: before }]);
+    fireEvent.click(screen.getByRole("button", { name: EDIT }));
+    fireEvent.change(editor(), { target: { value: "My text" } });
+    const remote = {
+      ...own,
+      body: "Changed elsewhere",
+      visibility: after,
+      updatedAt: "2026-09-01T10:05:00.000Z",
+    };
+    answers.push(
+      Response.json(
+        { code: "version_conflict", message: "Changed" },
+        { status: 409 },
+      ),
+      page([remote]),
+    );
+    fireEvent.keyDown(editor(), { key: "Enter" });
+    await screen.findByText("Changed elsewhere");
+    const share = before === "private" && after === "shared";
+    if (share) {
+      expect(
+        screen.queryByRole("button", { name: messages.clauses.keepMyText }),
+      ).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain(
+        "This comment is now shared with your organization",
+      );
+      fireEvent.keyDown(editor(), { key: "Enter" });
+      expect(requests).toHaveLength(2);
+    }
+    if (before === "shared" && after === "private") {
+      expect(screen.getByRole("alert").textContent).toContain(
+        "This comment is now private",
+      );
+    }
+    const keep = screen.getByRole("button", {
+      name: share ? "Keep my text and share it" : messages.clauses.keepMyText,
+    });
+    answers.push(
+      Response.json({ ok: true }),
+      page([{ ...remote, body: "My text" }]),
+    );
+    fireEvent.click(keep);
+    await screen.findByText("My text");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(
+      requests.filter((row) => row.method === "PATCH").map((row) => row.body),
+    ).toEqual([
+      { change: "body", expectedUpdatedAt: own.updatedAt, body: "My text" },
+      { change: "body", expectedUpdatedAt: remote.updatedAt, body: "My text" },
+    ]);
+  },
+);
+test("A private copy makes a new comment on the same passage without touching shared text", async () => {
+  mount([own]);
   fireEvent.click(screen.getByRole("button", { name: EDIT }));
-  fireEvent.change(editor(), { target: { value: "My text" } });
+  fireEvent.change(editor(), { target: { value: "My private text" } });
   const remote = {
     ...own,
-    body: "Now private",
+    visibility: "shared" as const,
     updatedAt: "2026-09-01T10:05:00.000Z",
   };
   answers.push(
@@ -419,20 +479,30 @@ test("Keep my text on a comment never shares a comment made private elsewhere", 
     page([remote]),
   );
   fireEvent.keyDown(editor(), { key: "Enter" });
-  await screen.findByText("Now private");
-  answers.push(
-    Response.json({ ok: true }),
-    page([{ ...remote, body: "My text" }]),
-  );
-  fireEvent.click(
-    screen.getByRole("button", { name: messages.clauses.keepMyText }),
-  );
-  await screen.findByText("My text");
-  expect(screen.queryByRole("textbox")).toBeNull();
-  expect(
-    requests.filter((row) => row.method === "PATCH").map((row) => row.body),
-  ).toEqual([
-    { change: "body", expectedUpdatedAt: own.updatedAt, body: "My text" },
-    { change: "body", expectedUpdatedAt: remote.updatedAt, body: "My text" },
+  const keepPrivate = await screen.findByRole("button", {
+    name: "Save as private comment",
+  });
+  const copy = comment({ id: "copy", body: "My private text", mine: true });
+  answers.push(Response.json({ ids: [copy.id] }), page([remote, copy]));
+  fireEvent.click(keepPrivate);
+  await screen.findByText("My private text");
+  expect(requests.map((r) => r.method)).toEqual([
+    "PATCH",
+    "GET",
+    "POST",
+    "GET",
   ]);
+  expect(requests.at(2)?.body).toMatchObject({
+    kind: "comment",
+    visibility: "private",
+    body: "My private text",
+    spans: [
+      {
+        blockAnchorId: own.blockAnchorId,
+        quote: own.quote,
+        startOffset: 3,
+        endOffset: 24,
+      },
+    ],
+  });
 });

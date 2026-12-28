@@ -107,20 +107,24 @@ import { useClauseNavStore } from "@/stores/knowledge/clause-nav-store";
 // ── Types ────────────────────────────────────────────
 
 // Match complete paragraphs so inserting a line does not flag the entire
-// remainder of the clause. If the only difference is an omitted paragraph,
-// show the words around the gap instead of calling the other version empty.
-const otherClauseText = (mine: ClauseParagraph[], saved: ClauseParagraph[]) => {
+// remainder of the clause. A replacement has a removed and an added part.
+const otherClauseText = (
+  mine: ClauseParagraph[],
+  saved: ClauseParagraph[],
+  removed: string,
+) => {
   const keys = (body: ClauseParagraph[]) => body.map((p) => bodyKey([p]));
   const parts = diffArrays(keys(mine), keys(saved));
   const changed: string[] = [];
-  const surrounding: string[] = [];
   let offset = 0;
-  for (const part of parts) {
+  for (const [index, part] of parts.entries()) {
     if (part.removed) {
-      pushEach(
-        surrounding,
-        saved.slice(Math.max(0, offset - 1), offset + 1).map((p) => p.text),
-      );
+      const replacement = parts[index + 1];
+      const missing =
+        part.value.length - (replacement?.added ? replacement.value.length : 0);
+      if (missing > 0) {
+        changed.push(removed);
+      }
       continue;
     }
     if (part.added) {
@@ -131,7 +135,7 @@ const otherClauseText = (mine: ClauseParagraph[], saved: ClauseParagraph[]) => {
     }
     offset += part.value.length;
   }
-  return (changed.length > 0 ? changed : surrounding).join("\n");
+  return changed.join("\n");
 };
 
 /** Narrows JSONB `unknown` to ClauseParagraph[].
@@ -554,11 +558,19 @@ export const DetailContent = ({
           key={bodySave.conflict.head.updatedAt}
           title={t("clauses.saveConflictTitle")}
           text={
-            otherClauseText(bodySave.body, bodySave.conflict.head.body) ||
-            t("common.empty")
+            otherClauseText(
+              bodySave.body,
+              bodySave.conflict.head.body,
+              t("clauses.paragraphRemoved"),
+            ) || t("clauses.noChanges")
           }
 
+          canKeep={canEdit}
+          busy={bodySave.conflict.busy === true}
           onKeep={() => {
+            if (!canEdit) {
+              return;
+            }
             detached(bodySave.keepMine(), "clause-detail.keep-mine");
           }}
           onTake={bodySave.takeTheirs}

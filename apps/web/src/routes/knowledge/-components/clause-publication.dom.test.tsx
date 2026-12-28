@@ -794,7 +794,7 @@ describe("clause detail with the real editor", () => {
     expect(save.editor().getText()).toBe("Edited clause");
     expect(save.view.getByRole("alert").textContent).toContain("Later edit");
     await take();
-    expect(save.editor().getText()).toBe(C[0]?.text);
+    expect(save.editor().getText()).toBe("Later edit");
     await save.tick();
     expect(save.requests).toHaveLength(0);
   });

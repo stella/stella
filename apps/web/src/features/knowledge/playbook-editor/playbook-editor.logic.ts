@@ -206,6 +206,47 @@ export const isSameDraftReference = (
   a.trigger === b.trigger &&
   a.positions === b.positions;
 
+const ruleLines = (position: Position | undefined) => {
+  const byId = new Map<string, string>();
+  if (position?.mode === "graded" && position.standard.source === "tiers") {
+    const { acceptable, notAcceptable, fallback } = position.standard.tiers;
+    for (const [tier, lines] of [
+      ["acceptable", acceptable.rules],
+      ["notAcceptable", notAcceptable.rules],
+      ["fallback", fallback.entries],
+    ] as const) {
+      for (const line of lines) {
+        byId.set(line.id, stableStringify({ tier, line }));
+      }
+    }
+  }
+  return byId;
+};
+
+const countRuleEdits = (
+  before: Position | undefined,
+  after: Position | undefined,
+) => {
+  const prior = ruleLines(before);
+  const next = ruleLines(after);
+  const order = [...prior.keys()].filter((id) => next.has(id));
+  let index = 0;
+  let count = 0;
+  for (const [id, value] of next) {
+    if (!prior.has(id)) {
+      count += 1;
+      continue;
+    }
+    if (order[index] !== id || prior.get(id) !== value) {
+      count += 1;
+    }
+    prior.delete(id);
+    index += 1;
+  }
+  // An extraction, an empty rule card or a settings-only edit still counts once.
+  return Math.max(1, count + prior.size);
+};
+
 // Use the same normalized positions as the write. Count an edited, added,
 // removed or reordered rule once by its stable id, independent of its text.
 export const changedPlaybookRules = (
@@ -223,7 +264,7 @@ export const changedPlaybookRules = (
   for (const row of local) {
     const stored = byId.get(row.sourceId);
     if (!stored) {
-      changed += 1;
+      changed += countRuleEdits(undefined, row);
       continue;
     }
     byId.delete(row.sourceId);
@@ -231,11 +272,14 @@ export const changedPlaybookRules = (
       order[index]?.sourceId !== row.sourceId ||
       positionFingerprint(stored) !== positionFingerprint(row)
     ) {
-      changed += 1;
+      changed += countRuleEdits(stored, row);
     }
     index += 1;
   }
-  return changed + byId.size;
+  for (const removed of byId.values()) {
+    changed += countRuleEdits(removed, undefined);
+  }
+  return changed;
 };
 
 type HasPlaybookDraftChangesArgs = {

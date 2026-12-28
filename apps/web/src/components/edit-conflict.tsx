@@ -15,6 +15,10 @@ export const EditConflict = ({
   onTake,
   busy = false,
   canKeep = true,
+  note,
+  hideKeep = false,
+  keepLabel,
+  onCopy,
   empty,
 }: {
   title: string;
@@ -23,14 +27,26 @@ export const EditConflict = ({
   onTake: () => void;
   busy?: boolean;
   canKeep?: boolean;
+  note?: string | undefined;
+  hideKeep?: boolean;
+  keepLabel?: string | undefined;
+  onCopy?: ((event: SyntheticEvent<HTMLElement>) => void) | undefined;
   empty?: boolean;
 }) => {
   const t = useTranslations();
   const [expanded, setExpanded] = useState(false);
   const reason = empty ? t("common.required") : t("common.saving");
-  const boundary = text.slice(0, PREVIEW_LENGTH + 1).search(/\s+\S*$/u);
-  const long = text.length > PREVIEW_LENGTH && boundary > 0;
-  const preview = long ? text.slice(0, boundary) : text;
+  let boundary = text.length > PREVIEW_LENGTH ? PREVIEW_LENGTH : 0;
+  while (boundary > 0 && !/\s/u.test(text.charAt(boundary))) {
+    boundary -= 1;
+  }
+  const long = boundary > 0;
+  const preview = long ? text.slice(0, boundary).trimEnd() : text;
+  const isolated =
+    preview.lastIndexOf("\u2068") > preview.lastIndexOf("\u2069");
+  const short = isolated ? `${preview}\u2069` : preview;
+  const actionClass =
+    "h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal";
   return (
     <div
       role="alert"
@@ -48,7 +64,7 @@ export const EditConflict = ({
           dir="auto"
           className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap"
         >
-          {long && !expanded ? `${preview}…` : text}
+          {long && !expanded ? `${short}…` : text}
         </blockquote>
       </ScrollArea>
       {long && (
@@ -62,10 +78,12 @@ export const EditConflict = ({
           {expanded ? t("common.showLess") : t("common.showMore")}
         </Button>
       )}
+      {note && <p className="font-medium">{note}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button
           type="button"
           size="sm"
+          className={actionClass}
           disabled={busy}
           disabledReason={t("common.saving")}
           onClick={onTake}
@@ -73,15 +91,31 @@ export const EditConflict = ({
         >
           {t("clauses.takeTheirs")}
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          disabled={busy || !canKeep || Boolean(empty)}
-          disabledReason={canKeep ? reason : t("errors.api.forbidden")}
-          onClick={onKeep}
-        >
-          {t("clauses.keepMyText")}
-        </Button>
+        {onCopy && (
+          <Button
+            type="button"
+            className={actionClass}
+            variant={hideKeep ? "default" : "outline"}
+            size="sm"
+            onClick={onCopy}
+            disabled={busy || Boolean(empty)}
+            disabledReason={reason}
+          >
+            {t("clauses.savePrivateComment")}
+          </Button>
+        )}
+        {!hideKeep && (
+          <Button
+            type="button"
+            className={actionClass}
+            size="sm"
+            disabled={busy || !canKeep || Boolean(empty)}
+            disabledReason={canKeep ? reason : t("errors.api.forbidden")}
+            onClick={onKeep}
+          >
+            {keepLabel ?? t("clauses.keepMyText")}
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { useState } from "react";
 
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -43,6 +43,7 @@ type ComposerDraft =
   | {
       type: "edit";
       changed?: boolean;
+      onSavePrivate?: ((body: string) => CommentWrite) | undefined;
       body: string;
       visibility: "private" | "shared";
       /** Emptied words do not save; the author removes the comment instead. */
@@ -113,15 +114,22 @@ export const SelectionCommentComposer = ({
           label: t("folio.comment"),
           placeholder: t("legalReader.annotations.commentPlaceholder"),
         };
+  const privateCopy = draft.type === "edit" ? draft.onSavePrivate : undefined;
+  const copy = useCommentSubmission({
+    body,
+    save: async (trimmed) =>
+      privateCopy
+        ? privateCopy(trimmed)
+        : panic("Missing private comment action"),
+    onClose: item.onClose,
+  });
   const submission = useCommentSubmission({
+    busy: copy.pending,
     body,
     save: async (trimmed) =>
       item.targetType === "skill"
         ? item.onSubmit(trimmed)
-        : item.onSubmit(
-            trimmed,
-            conflict && draft.type === "edit" ? draft.visibility : visibility,
-          ),
+        : item.onSubmit(trimmed, conflict ? draft.visibility : visibility),
     onClose: item.onClose,
   });
 
@@ -133,7 +141,7 @@ export const SelectionCommentComposer = ({
           conflict ? (event) => event.preventDefault() : submission.submit
         }
       >
-        <BlockingFields pending={submission.pending}>
+        <BlockingFields pending={submission.pending || copy.pending}>
           <div
             className="flex flex-col gap-1.5 border-s-[3px] py-1 ps-2.5 pe-2"
             style={{ borderInlineStartColor: "var(--option-sky)" }}
@@ -209,19 +217,70 @@ export const SelectionCommentComposer = ({
               )}
             </div>
             {draft.type === "edit" && conflict && (
-              <EditConflict
-                title={t("clauses.commentConflictTitle")}
-                text={draft.body}
+              <CommentChoice
+                body={body}
+                draft={draft}
+                targetType={item.targetType}
+                localVisibility={visibility}
                 onTake={item.onClose}
                 onKeep={submission.submit}
-                empty={empty}
-                busy={submission.pending}
+                onCopy={privateCopy ? copy.submit : undefined}
+                busy={submission.pending || copy.pending}
               />
             )}
           </div>
         </BlockingFields>
       </Form>
     </div>
+  );
+};
+
+const CommentChoice = ({
+  body,
+  draft,
+  targetType,
+  localVisibility,
+  onKeep,
+  onTake,
+  onCopy,
+  busy,
+}: {
+  body: string;
+  draft: Extract<ComposerDraft, { type: "edit" }>;
+  targetType: ComposerMarginItem["targetType"] | "skill";
+  localVisibility: "private" | "shared";
+  onTake: () => void;
+  onKeep: ReturnType<typeof useCommentSubmission>["submit"];
+  onCopy: ReturnType<typeof useCommentSubmission>["submit"] | undefined;
+  busy: boolean;
+}) => {
+  const t = useTranslations();
+  const matter =
+    targetType === "matter-document" || targetType === "verification-claim";
+  const shared = draft.visibility === "shared";
+  const sharing = shared && localVisibility === "private";
+  const separateOnly = matter && !shared;
+  const unchanged = draft.body === body.trim();
+  const audience = shared
+    ? t(matter ? "clauses.commentNowMatter" : "clauses.commentNowOrganization")
+    : t("clauses.commentNowPrivate");
+  return (
+    <EditConflict
+      title={t("clauses.commentConflictTitle")}
+      text={unchanged ? t("clauses.noChanges") : draft.body}
+      note={
+        localVisibility !== draft.visibility || separateOnly
+          ? audience
+          : undefined
+      }
+      onTake={onTake}
+      onKeep={onKeep}
+      hideKeep={separateOnly || unchanged}
+      keepLabel={sharing ? t("clauses.keepAndShare") : undefined}
+      onCopy={sharing || separateOnly ? onCopy : undefined}
+      empty={body.trim() === ""}
+      busy={busy}
+    />
   );
 };
 

@@ -117,6 +117,7 @@ export type CommentMarginItem = {
    * Saves an edit of the words and visibility in one call, so the owner can
    * order the writes; absent where a comment is not editable.
    */
+  onSavePrivate?: ((body: string) => CommentWrite) | undefined;
   onEdit?: ((edit: CommentEdit) => CommentWrite) | undefined;
   onToggleVisibility: () => void;
 };
@@ -851,6 +852,7 @@ const CommentNote = ({
         draft={{
           type: "edit",
           changed: editing !== item.updatedAt,
+          onSavePrivate: item.onSavePrivate,
           body: item.text,
           visibility: item.visibility,
           // Emptying the words first is the author's own confirmation.

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement } from "react";
 import { useId, useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -301,7 +301,7 @@ const PlaybookConflictNotice = ({
   isDirty,
   onReload,
 }: {
-  readFailure?: ReactNode;
+  readFailure?: ReactElement | undefined;
   choice: PlaybookChoice;
   persistedIds: ReadonlySet<string>;
   canSave: boolean;
@@ -317,7 +317,7 @@ const PlaybookConflictNotice = ({
   onReload: (() => void) | undefined;
 }) => {
   const t = useTranslations();
-  if (!choice) {
+  if (choice === null) {
     if (readFailure) {
       return readFailure;
     }
@@ -616,7 +616,9 @@ const PlaybookEditorLoader = ({
 
   return (
     <PlaybookEditorForm
-      readFailure={detailView.refetchError !== undefined && readFailure}
+      readFailure={
+        detailView.refetchError !== undefined ? readFailure : undefined
+      }
       autosaveQueryKey={host.type === "pane" ? detailOptions.queryKey : null}
       host={host}
       key={seedState.reloadKey}
@@ -759,7 +761,7 @@ const seedFromServer = ({ server, isNew }: SeedFromServerArgs): FormSeed => {
 const SCOPE_ALL_VALUE = "__all__";
 
 type PlaybookEditorFormProps = {
-  readFailure?: ReactNode;
+  readFailure?: ReactElement | undefined;
   autosaveQueryKey: QueryKey | null;
   organizationId: string;
   playbookId: string | null;
@@ -1018,7 +1020,7 @@ const PlaybookEditorForm = ({
     server: server.draft,
     unacknowledgedDrafts,
   });
-  if (adopted !== null && !choice) {
+  if (adopted !== null && choice === null) {
     adoptServerVersion(adopted);
     clearUnacknowledgedDrafts();
   }
@@ -1439,7 +1441,7 @@ const PlaybookEditorForm = ({
     if (
       !canSave ||
       saving ||
-      (choice && (!shown?.updatedAt || shown !== choice))
+      (choice !== null && (!shown?.updatedAt || shown !== choice))
     ) {
       return false;
     }
