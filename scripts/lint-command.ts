@@ -12,11 +12,11 @@
 import path from "node:path";
 
 // Bun resolves anchored override globs relative to the nested config directory.
-// Keep root patterns anchored to the lint command's working directory. A
+// Keep root patterns anchored to the config tree, regardless of the caller's cwd. A
 // globstar prefix would also match e.g. apps/api/scripts for scripts/**.
 // Treat glob metacharacters in the checkout path as literal characters.
-export const lintRootGlob: string = process
-  .cwd()
+export const lintRootGlob: string = path
+  .resolve(import.meta.dirname, "..")
   .split(path.sep)
   .join("/")
   .replace(/[?*[\]{}]/gu, "\\$&");

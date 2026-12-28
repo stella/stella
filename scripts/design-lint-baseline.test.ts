@@ -14,6 +14,7 @@ import {
   isBacklogCurrent,
   serializeBacklog,
 } from "./design-lint-baseline.ts";
+import { installDesignLintFixture } from "./design-lint-fixture.ts";
 import {
   DESIGN_LINT_BACKLOG_RULES,
   DESIGN_LINT_RULE_BY_DIAGNOSTIC_CODE,
@@ -21,6 +22,7 @@ import {
   type DesignLintBacklog,
   designLintBacklogOverrides,
 } from "./design-lint-policy.ts";
+import { LINT_CONFIGS, lintCommand } from "./lint-command.ts";
 
 const backlog = (
   restyle: Record<string, number>,
@@ -280,22 +282,14 @@ test("checking and rewriting a clean design baseline leave identical bytes", asy
     const script = "scripts/design-lint-baseline.ts";
     await write(script, await Bun.file(path.join(root, script)).text());
     await mkdir(path.join(cwd, "packages/scripts/src"), { recursive: true });
+    await installDesignLintFixture(cwd);
     for (const file of [
-      "node_modules",
-      ".oxlint-plugins",
       "packages/scripts/src/git-tracked-paths.ts",
       "scripts/baseline-paths.ts",
-      "scripts/design-lint-policy.ts",
-      "scripts/lint-command.ts",
       "scripts/source-globs.ts",
     ]) {
       await symlink(path.join(root, file), path.join(cwd, file));
     }
-    const config = "lint/design/oxlint.config.ts";
-    await write(
-      config,
-      `export { default } from ${JSON.stringify(path.join(root, config))};\n`,
-    );
     const raw =
       'export const download = async () => fetch("https://example.org");';
     await write(".claude/mcp/example.ts", "export {};");
@@ -329,5 +323,43 @@ test("checking and rewriting a clean design baseline leave identical bytes", asy
     expect(await Bun.file(path.join(cwd, file)).text()).toBe(expected);
   } finally {
     await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test("the design pass finds a root script from a package in a linked checkout", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "design-link-"));
+  const root = path.join(dir, "checkout");
+  const link = path.join(dir, "linked");
+  try {
+    await installDesignLintFixture(root);
+    await mkdir(path.join(root, "apps/api"), { recursive: true });
+    await symlink(root, link);
+    await Bun.write(
+      path.join(root, "scripts/report.ts"),
+      'export const download = async () => fetch("https://example.org");',
+    );
+    const command = lintCommand({ config: "design" }, [
+      "--format=json",
+      "../../scripts/report.ts",
+    ]);
+    const result = Bun.spawnSync(
+      command.map((arg) =>
+        arg === LINT_CONFIGS.design ? `../../${arg}` : arg,
+      ),
+      {
+        cwd: path.join(link, "apps/api"),
+        env: repositoryGitEnv(),
+      },
+    );
+    expect(result.exitCode, result.stderr.toString()).toBe(1);
+    expect(JSON.parse(result.stdout.toString())).toMatchObject({
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          code: "require-polite-publisher-fetch(require-polite-publisher-fetch)",
+        }),
+      ]),
+    });
+  } finally {
+    await rm(dir, { recursive: true });
   }
 });
