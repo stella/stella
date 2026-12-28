@@ -97,8 +97,9 @@ type PlaceholderKeeping =
   | {
       type: "thread";
       safeDb: SafeDb;
-      /** The values the thread's messages list and it has not stored yet. */
-      listed: ReadonlySet<string>;
+      /** The values the thread has, stored or listed, under any label and as
+       *  the thread stores them. */
+      held: Set<string>;
       threadId: SafeId<"chatThread">;
       /** Names the values of one batch at a time. */
       inTurn: RunInTurn;
@@ -252,7 +253,7 @@ const threadPlaceholderMaps = (
     });
     historicalRedactionMap.set(next, original);
   }
-  return { historicalRedactionMap, placeholderOffsets };
+  return { historicalRedactionMap, originals, placeholderOffsets };
 };
 
 /** Where a new boundary keeps its names: nowhere, or with the thread, which
@@ -279,7 +280,7 @@ const startingPlaceholdersOf = (
   threadRestorations: readonly ChatAnonRestoration[],
 ) => {
   const stored = store.type === "thread" ? store.stored : [];
-  const maps = threadPlaceholderMaps([
+  const { originals, ...maps } = threadPlaceholderMaps([
     ...stored.map((row) => ({
       original: row.original,
       placeholder: placeholderNameOf(row),
@@ -295,7 +296,7 @@ const startingPlaceholdersOf = (
   const keeping: PlaceholderKeeping = {
     type: "thread",
     safeDb: store.safeDb,
-    listed: new Set(unstored.values()),
+    held: originals,
     threadId: store.threadId,
     inTurn: createTurns(),
     unstored,
@@ -758,6 +759,9 @@ const adoptThreadPlaceholders = (
       .filter(([name]) => !lost.has(name)),
   ]);
   boundary.historicalRedactionMap = historical;
+  for (const { original } of thread) {
+    keeping.held.add(original);
+  }
   keeping.unstored = new Map(
     keeping.unstored
       .entries()
@@ -1160,7 +1164,7 @@ const writeAndKeep = async (
     const kept = await storeThreadPlaceholders({
       addsValues: keeping.unstored
         .values()
-        .some((original) => !keeping.listed.has(original)),
+        .some((original) => !keeping.held.has(storedOriginalOf(original))),
       placeholders: [...keeping.unstored].map(([placeholder, original]) => {
         const { index, label } =
           parseIndexedPlaceholder(placeholder) ??
@@ -1174,6 +1178,9 @@ const writeAndKeep = async (
       return Result.err(anonymizationFailure("placeholder_store", kept.error));
     }
     if (kept.value.type === "stored") {
+      for (const original of keeping.unstored.values()) {
+        keeping.held.add(storedOriginalOf(original));
+      }
       keeping.unstored.clear();
       return written;
     }

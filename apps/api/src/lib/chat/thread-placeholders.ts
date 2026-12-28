@@ -83,8 +83,8 @@ class PlaceholderThreadGoneError extends TaggedError(
 }> {}
 
 type StoreThreadPlaceholdersOptions = {
-  /** Whether one of `placeholders` names a value the thread's messages do not
-   *  list. Only such a value is held to the limit. */
+  /** Whether one of `placeholders` names a value the thread does not have under
+   *  any label. Only such a value is held to the limit. */
   addsValues: boolean;
   placeholders: readonly ThreadPlaceholder[];
   safeDb: SafeDb;
@@ -147,11 +147,14 @@ export const storeThreadPlaceholders = async ({
           new PlaceholderTakenError({ message: "A number was taken" }),
         );
       }
+      if (!addsValues) {
+        return Result.ok({ type: "stored" } as const);
+      }
       const count = await tx.$count(
         chatThreadPlaceholders,
         eq(chatThreadPlaceholders.threadId, threadId),
       );
-      return addsValues && count > LIMITS.chatThreadPlaceholdersMax
+      return count > LIMITS.chatThreadPlaceholdersMax
         ? Result.err(
             new PlaceholderLimitError({
               message: "The thread is at its limit",

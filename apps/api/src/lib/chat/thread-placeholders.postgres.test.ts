@@ -393,7 +393,13 @@ if (!databaseUrl || !runPostgresTests) {
             expect(await send(await laterTurn(detectorOf()), "Osoba 7")).toBe(
               "[PERSON_7]",
             );
-            expect((await stored()).size).toBe(count);
+            expect(
+              await send(
+                await laterTurn(labelledDetectorOf("ORGANIZATION", "Osoba 8")),
+                "Osoba 8",
+              ),
+            ).toBe("[ORGANIZATION_1]");
+            expect((await stored()).size).toBe(count + 1);
           },
         );
       },
