@@ -12121,14 +12121,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/entities/copy.test.ts": {
-      "peakMb": 358,
-      "baselineMb": 218,
-      "source": {
-        "runId": "52145452589",
-        "job": "measure-outdated"
-      }
-    },
     "src/handlers/entities/create-from-buffer.test.ts": {
       "peakMb": 934,
       "baselineMb": 231,
