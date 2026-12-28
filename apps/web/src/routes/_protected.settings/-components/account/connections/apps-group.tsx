@@ -308,7 +308,7 @@ const GrantRow = ({
       >
         {setup}
         <Button size="sm" variant="ghost" onClick={() => setIsOpen(true)}>
-          {t("search.registryCredentialRemove")}
+          {t("common.removeAccess")}
         </Button>
       </SettingsRow>
       <DialogPopup>
@@ -332,7 +332,7 @@ const GrantRow = ({
             }}
             variant="destructive"
           >
-            {t("search.registryCredentialRemove")}
+            {t("common.removeAccess")}
           </Button>
         </DialogFooter>
       </DialogPopup>
