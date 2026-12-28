@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Añadir variante",
     "aiStructureChanged": "La reescritura con IA cambió la estructura de la cláusula y no se puede mostrar como cambios en línea. Ajusta tu instrucción e inténtalo de nuevo.",
+    "allCategories": "Todas las categorías",
     "allClauses": "Todas las cláusulas",
     "backToList": "Volver a cláusulas",
     "body": "Cuerpo",
@@ -402,6 +403,7 @@
     "compose": {
       "addHint": "Sube un archivo DOCX vertical con una sola sección. Solo se usan sus encabezados, pies y configuración de página.",
       "addLetterhead": "Añadir papel membretado",
+      "addStyle": "Añadir estilo",
       "agreement": "Contrato",
       "annex": "Anexo",
       "annexHeading": "Título del anexo",
@@ -427,6 +429,7 @@
       "none": "Sin papel membretado",
       "organizationDefault": "Usar como predeterminado para nuevos documentos de esta organización",
       "outline": "Esquema numerado",
+      "paired": "Estilos con membrete",
       "paragraph": "Introduce el texto aquí.",
       "parties": "Partes del contrato",
       "removeDesign": "¿Eliminar este diseño guardado? Los documentos existentes conservarán su formato.",
@@ -435,6 +438,8 @@
       "saveHint": "Solo se comparten el formato y las secciones elegidas.",
       "saved": "Diseños guardados",
       "signature": "Firmas",
+      "standardFormatting": "Formato jurídico estándar",
+      "styleLabel": "Estilo · <value>{name}</value>",
       "subheading": "Subtítulo",
       "terms": "Cláusulas",
       "withoutDesign": "Empezar sin diseño"

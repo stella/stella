@@ -887,10 +887,11 @@
     "starts_with": "zaczyna się od"
   },
   "guidance": {
-    "notCaseLaw": "Wytyczne wydane przez organ regulacyjny. To nie jest orzeczenie sądu.",
+    "notCaseLaw": "Wytyczne organu regulacyjnego, nie orzeczenie sądu",
     "openAtPublisher": "Otwórz u wydawcy",
     "source": "Źródło: {attribution}",
-    "textUnavailable": "Tekst tego dokumentu nie jest tu dostępny. Przeczytaj go u wydawcy."
+    "textUnavailable": "Tekst tego dokumentu nie jest tu dostępny. Przeczytaj go u wydawcy.",
+    "title": "Wytyczne"
   },
   "navigation": {
     "chat": "Czat",
@@ -1000,8 +1001,11 @@
     "registryCredentialUserAgentHint": "Podaj nazwę organizacji i kontaktowy adres e-mail. Dane zostaną bezpiecznie zapisane dla wszystkich osób w organizacji.",
     "registryDetails": {
       "actingClause": "Sposób reprezentacji",
+      "companyDetails": "Dane spółki",
+      "copyWording": "Kopiuj treść",
       "courtFile": "Sygnatura akt",
       "dissolved": "Data ustania",
+      "editFormat": "Edytuj format",
       "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne",
       "entered": "Data wpisu",
       "established": "Data powstania",

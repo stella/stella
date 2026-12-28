@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Configura la corrispondenza in entrata prima di creare un indirizzo.",
     "addressTitle": "Indirizzo email della pratica",
+    "allMessages": "Tutti i messaggi",
     "attachmentCountMismatch": "Allegati nel messaggio originale: {expected, number}. Allegati archiviati qui: {linked, number}. Controlla il messaggio originale.",
     "authResults": {
       "fail": "Non superata",
@@ -871,8 +872,10 @@
       },
       "emptyFile": "Il file è vuoto.",
       "fileTooLarge": "Il file supera {limit, number} MB.",
+      "firstRow": "Prima riga",
       "includeReferenceNumber": "Includi il numero di riferimento",
       "itemLimitReached": "Questa pratica ha raggiunto il limite di elementi.",
+      "lastRow": "Ultima riga",
       "ocrAlreadyProcessed": "Il riconoscimento del testo è già stato completato",
       "ocrBatchHelp": "I documenti in coda vengono elaborati nel prossimo lotto OCR.",
       "ocrQueueFailed": "Non è stato possibile accodare il riconoscimento del testo",
@@ -945,7 +948,10 @@
       "removeMetadata": "Rimuovi i metadati del documento",
       "renamedToAvoidConflicts": "{count, plural, one {# file rinominato per evitare conflitti} many {# file rinominati per evitare conflitti} other {# file rinominati per evitare conflitti}}",
       "retryFailed": "Riprova {count, plural, one {# file} many {# file} other {# file}}",
+      "rowDetails": "Dettagli riga",
+      "rowNumber": "Riga {number}",
       "scrubFailed": "Non è stato possibile rimuovere i metadati di questo file, quindi non è stato scaricato nulla",
+      "sheet": "Foglio",
       "unscannedContent": {
         "encrypted": "Alcuni file contenuti sono protetti da password, quindi non sono stati controllati alla ricerca di minacce.",
         "unsupportedCompression": "Alcuni file contenuti sono compressi in un formato che stella non riesce a leggere, quindi non sono stati controllati alla ricerca di minacce."
@@ -1701,6 +1707,7 @@
           "exportAgain": "Lo esporti di nuovo dalla pratica.",
           "failed": "Non è stato possibile creare il report",
           "gone": "Questo report non è più disponibile",
+          "matterReport": "Relazione sulla pratica",
           "preparing": "Preparazione del report",
           "preparingDetail": "Può lasciare questa pagina. Il report viene creato in background.",
           "title": "Esportazione del report"

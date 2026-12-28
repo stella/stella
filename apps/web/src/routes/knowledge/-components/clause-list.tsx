@@ -4,15 +4,24 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { DownloadIcon, PlusIcon, UploadIcon } from "@stll/ui/icons";
+import {
+  ChevronDownIcon,
+  EllipsisIcon,
+  ListFilterIcon,
+  PlusIcon,
+  UploadIcon,
+} from "@stll/ui/icons";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@stll/ui/menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
+import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import { collectionEmptyReason } from "@/components/collection-empty.logic";
@@ -35,8 +44,6 @@ import { exportBlob } from "@/lib/files/export-blob";
 import { downloadFile } from "@/lib/utils";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
-  CategoryFormDialog,
-  CategoryMobileFilterBar,
   CategorySidebar,
   useCategoryOps,
 } from "@/routes/knowledge/-components/category-sidebar";
@@ -64,6 +71,7 @@ type ClauseItem = {
   title: string;
   categoryId: string | null;
   currentVersion: number;
+  preview: string;
   createdAt: string;
 };
 
@@ -110,13 +118,19 @@ export const ClauseList = ({
   refreshing,
 }: ClauseListProps) => {
   const t = useTranslations();
+  const phone = useIsMobile();
   const canCreateClause = usePermissions({ clause: ["create"] });
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
   const categoryLabels = useClauseCategoryLabels();
   const categoryOps = useClauseCategoryOps();
 
+  const filterLabel =
+    selectedCategoryId === "uncategorized"
+      ? t("common.uncategorized")
+      : (categories.find((category) => category.id === selectedCategoryId)
+          ?.name ?? categoryLabels.all);
   const noClausesYet =
     clauses.length === 0 &&
     !refreshing &&
@@ -148,78 +162,89 @@ export const ClauseList = ({
   return (
     <ClauseListShell
       actions={
-        <>
-          {canCreateClause && (
-            <Button
-              aria-label={t("common.import")}
-              onClick={() => setImportOpen(true)}
-              size="xs"
-              title={t("common.import")}
-              variant="outline"
-            >
-              <UploadIcon />
-              <span className="hidden sm:inline">{t("common.import")}</span>
-            </Button>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  aria-label={t("clauses.export")}
-                  size="xs"
-                  title={t("clauses.export")}
-                  variant="outline"
-                >
-                  <DownloadIcon />
-                  <span className="hidden sm:inline">
-                    {t("clauses.export")}
-                  </span>
-                </Button>
-              }
-            />
-            <DropdownMenuContent>
-              <DropdownMenuItem
-                onClick={() => {
-                  detached(handleExport("json"), "clause-list.export");
-                }}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            tooltip={t("common.actions")}
+            render={
+              <Button
+                aria-label={t("common.actions")}
+                size="xs"
+                variant="ghost"
               >
-                {t("clauses.exportAsJson")}
+                <EllipsisIcon />
+              </Button>
+            }
+          />
+          <DropdownMenuContent>
+            {canCreateClause && (
+              <DropdownMenuItem onClick={() => setImportOpen(true)}>
+                <UploadIcon />
+                {t("common.import")}
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  detached(handleExport("csv"), "clause-list.export");
-                }}
-              >
-                {t("clauses.exportAsCsv")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {canCreateClause && (
-            <Button
-              aria-label={t("clauses.createClause")}
-              onClick={onNewClause}
-              size="xs"
-              title={t("clauses.createClause")}
+            )}
+            <DropdownMenuItem
+              onClick={() => {
+                detached(handleExport("json"), "clause-list.export");
+              }}
             >
-              <PlusIcon />
-              <span className="hidden sm:inline">
-                {t("clauses.createClause")}
-              </span>
-            </Button>
-          )}
-        </>
+              {t("clauses.exportAsJson")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                detached(handleExport("csv"), "clause-list.export");
+              }}
+            >
+              {t("clauses.exportAsCsv")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+      create={
+        canCreateClause && (
+          <Button
+            aria-label={t("clauses.createClause")}
+            onClick={onNewClause}
+            size="xs"
+            title={t("clauses.createClause")}
+          >
+            <PlusIcon />
+            {t("clauses.createClause")}
+          </Button>
+        )
       }
       filters={
-        noClausesYet ? null : (
-          <CategoryMobileFilterBar
-            canCreate={canCreateClause}
-            categories={categories}
-            labels={categoryLabels}
-            onCreateCategory={() => setCreateCategoryOpen(true)}
-            onSelect={onCategorySelect}
-            selectedId={selectedCategoryId}
+        <Popover open={filterOpen} onOpenChange={setFilterOpen}>
+          <PopoverTrigger
+            render={
+              <Button
+                size="xs"
+                variant="ghost"
+                title={filterLabel}
+                aria-label={filterLabel}
+              >
+                <ListFilterIcon />
+                <TruncatedText className="hidden max-w-36 sm:inline-block">
+                  {filterLabel}
+                </TruncatedText>
+                <ChevronDownIcon />
+              </Button>
+            }
           />
-        )
+          <PopoverContent className="w-auto" padding="none">
+            <ScrollArea axis="vertical" className="max-h-[60dvh]">
+              <ClauseCategorySidebar
+                categories={categories}
+                labels={categoryLabels}
+                onSelect={(id) => {
+                  onCategorySelect(id);
+                  setFilterOpen(false);
+                }}
+                ops={categoryOps}
+                selectedId={selectedCategoryId}
+              />
+            </ScrollArea>
+          </PopoverContent>
+        </Popover>
       }
       search={
         noClausesYet ? null : (
@@ -228,32 +253,16 @@ export const ClauseList = ({
             clearLabel={t("common.clearSearch")}
             groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
             onValueChange={search.onType}
-            placeholder={t("clauses.searchPlaceholder")}
+            placeholder={
+              phone ? t("navigation.search") : t("clauses.searchPlaceholder")
+            }
             ref={searchFieldRef}
             size="sm"
             value={search.typed}
           />
         )
       }
-      sidebar={
-        noClausesYet ? null : (
-          <ClauseCategorySidebar
-            categories={categories}
-            labels={categoryLabels}
-            onSelect={onCategorySelect}
-            ops={categoryOps}
-            selectedId={selectedCategoryId}
-          />
-        )
-      }
     >
-      <CategoryFormDialog
-        labels={categoryLabels}
-        onOpenChange={setCreateCategoryOpen}
-        open={createCategoryOpen}
-        ops={categoryOps}
-      />
-
       <ClauseImportDialog onOpenChange={setImportOpen} open={importOpen} />
 
       <div
@@ -297,7 +306,7 @@ export const ClauseList = ({
           />
         )}
 
-        <ul className="divide-y">
+        <ul className="mx-auto max-w-4xl divide-y">
           {clauses.map((clause) => (
             <ClauseRow
               categories={categories}
@@ -360,16 +369,20 @@ const ClauseRow = ({
           }
           title={
             <TruncatedText
-              className="text-sm font-medium"
+              className="text-base font-medium"
               dir="auto"
               render={<span />}
             >
               {clause.title}
             </TruncatedText>
           }
-          trailing={t("common.versionLabel", {
-            version: String(clause.currentVersion),
-          })}
+          preview={
+            clause.preview ? (
+              <TruncatedText lines={2} dir="auto">
+                {clause.preview}
+              </TruncatedText>
+            ) : null
+          }
         />
       </Button>
     </li>
@@ -475,7 +488,7 @@ const useClauseCategoryOps = (): CategoryOps => {
 const useClauseCategoryLabels = (): CategoryLabels => {
   const t = useTranslations();
   return {
-    all: t("clauses.allClauses"),
+    all: t("clauses.allCategories"),
     createCategory: t("common.createCategory"),
     editCategory: t("common.editCategory"),
     deleteCategory: t("common.deleteCategory"),

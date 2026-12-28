@@ -887,10 +887,11 @@
     "starts_with": "beginnt mit"
   },
   "guidance": {
-    "notCaseLaw": "Von einer Aufsichtsbehörde herausgegebene Leitlinie. Dies ist keine Gerichtsentscheidung.",
+    "notCaseLaw": "Behördliche Leitlinien, keine Gerichtsentscheidung",
     "openAtPublisher": "Beim Herausgeber öffnen",
     "source": "Quelle: {attribution}",
-    "textUnavailable": "Der Text dieses Dokuments ist hier nicht verfügbar. Lesen Sie ihn beim Herausgeber."
+    "textUnavailable": "Der Text dieses Dokuments ist hier nicht verfügbar. Lesen Sie ihn beim Herausgeber.",
+    "title": "Leitlinien"
   },
   "navigation": {
     "chat": "Chat",
@@ -1000,8 +1001,11 @@
     "registryCredentialUserAgentHint": "Geben Sie den Organisationsnamen und eine Kontakt-E-Mail-Adresse ein. Die Angaben werden für alle in Ihrer Organisation sicher gespeichert.",
     "registryDetails": {
       "actingClause": "Vertretungsregelung",
+      "companyDetails": "Unternehmensdaten",
+      "copyWording": "Wortlaut kopieren",
       "courtFile": "Aktenzeichen",
       "dissolved": "Aufgelöst",
+      "editFormat": "Format bearbeiten",
       "enrichmentUnavailable": "Details aus dem Unternehmensregister sind vorübergehend nicht verfügbar",
       "entered": "Eingetragen",
       "established": "Gegründet",

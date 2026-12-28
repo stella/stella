@@ -996,8 +996,7 @@ function RouteComponentInner({
               <PDFProvider
                 key={fieldId}
                 fieldId={fieldId}
-                // The full-screen page sets its own scale; it does not fit a
-                // measured box.
+                // Keep the normal reading width whenever the page fits.
                 fitToWidth={null}
                 initialScaleOffset={scaleOffset}
                 startPage={pageNumber}

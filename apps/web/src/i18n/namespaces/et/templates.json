@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Lisa variant",
     "aiStructureChanged": "Muutmine AI-ga muutis klausli struktuuri ja seda ei saa kuvada tekstisiseste muudatustena. Kohanda juhist ja proovi uuesti.",
+    "allCategories": "Kõik kategooriad",
     "allClauses": "Kõik klauslid",
     "backToList": "Tagasi klauslite juurde",
     "body": "Sisu",
@@ -402,6 +403,7 @@
     "compose": {
       "addHint": "Laadi üles püstpaigutusega ühe jaotisega DOCX. Kasutatakse ainult päiseid, jaluseid ja lehesätteid.",
       "addLetterhead": "Lisa kirjaplank",
+      "addStyle": "Lisa laad",
       "agreement": "Leping",
       "annex": "Lisa",
       "annexHeading": "Lisa pealkiri",
@@ -427,6 +429,7 @@
       "none": "Kirjaplangita",
       "organizationDefault": "Kasuta selle organisatsiooni uute dokumentide vaikevalikuna",
       "outline": "Nummerdatud kava",
+      "paired": "Kirjaplangiga laadid",
       "paragraph": "Sisesta tekst siia.",
       "parties": "Lepingupooled",
       "removeDesign": "Kas eemaldada see salvestatud kujundus? Olemasolevad dokumendid säilitavad oma vorminduse.",
@@ -435,6 +438,8 @@
       "saveHint": "Jagatakse ainult vormindust ja jaotiste valikuid.",
       "saved": "Salvestatud kujundused",
       "signature": "Allkirjad",
+      "standardFormatting": "Õigusteksti tavavorming",
+      "styleLabel": "Laad · <value>{name}</value>",
       "subheading": "Alapealkiri",
       "terms": "Tingimused",
       "withoutDesign": "Alusta kujunduseta"

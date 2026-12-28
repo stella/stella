@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Pirms adreses izveides konfigurējiet ienākošo korespondenci.",
     "addressTitle": "Lietas e-pasta adrese",
+    "allMessages": "Visi ziņojumi",
     "attachmentCountMismatch": "Pielikumi sākotnējā ziņojumā: {expected, number}. Šeit saglabāti: {linked, number}. Pārbaudiet sākotnējo ziņojumu.",
     "authResults": {
       "fail": "Neizdevās",
@@ -871,8 +872,10 @@
       },
       "emptyFile": "Fails ir tukšs.",
       "fileTooLarge": "Fails ir lielāks par {limit, number} MB.",
+      "firstRow": "Pirmā rinda",
       "includeReferenceNumber": "Iekļaut atsauces numuru",
       "itemLimitReached": "Šajā lietā ir sasniegts vienumu ierobežojums.",
+      "lastRow": "Pēdējā rinda",
       "ocrAlreadyProcessed": "Teksta atpazīšana jau ir pabeigta",
       "ocrBatchHelp": "Rindā esošie dokumenti tiek apstrādāti nākamajā OCR pakotnē.",
       "ocrQueueFailed": "Neizdevās ievietot teksta atpazīšanu rindā",
@@ -945,7 +948,10 @@
       "removeMetadata": "Noņemt dokumenta metadatus",
       "renamedToAvoidConflicts": "{count, plural, zero {# failu pārdēvēti, lai izvairītos no konfliktiem} one {# fails pārdēvēts, lai izvairītos no konfliktiem} other {# faili pārdēvēti, lai izvairītos no konfliktiem}}",
       "retryFailed": "Mēģināt vēlreiz {count, plural, zero {# failu} one {# failu} other {# failus}}",
+      "rowDetails": "Rindas dati",
+      "rowNumber": "{number}. rinda",
       "scrubFailed": "Neizdevās noņemt šī faila metadatus, tāpēc nekas netika lejupielādēts",
+      "sheet": "Lapa",
       "unscannedContent": {
         "encrypted": "Daži iekšā esošie faili ir aizsargāti ar paroli, tāpēc tie netika pārbaudīti, vai tajos nav apdraudējumu.",
         "unsupportedCompression": "Daži iekšā esošie faili ir saspiesti formātā, ko stella nevar nolasīt, tāpēc tie netika pārbaudīti, vai tajos nav apdraudējumu."
@@ -1701,6 +1707,7 @@
           "exportAgain": "Eksportējiet to no lietas vēlreiz.",
           "failed": "Pārskatu neizdevās izveidot",
           "gone": "Šis pārskats vairs nav pieejams",
+          "matterReport": "Lietas pārskats",
           "preparing": "Tiek gatavots jūsu pārskats",
           "preparingDetail": "Varat pamest šo lapu. Pārskats tiek veidots fonā.",
           "title": "Pārskata eksports"
