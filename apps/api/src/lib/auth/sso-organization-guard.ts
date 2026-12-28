@@ -3,8 +3,10 @@ import { createAuthMiddleware } from "@better-auth/core/api";
 import { APIError } from "@better-auth/core/error";
 import type { getEndpoints } from "better-auth/api";
 import { getSessionFromCtx } from "better-auth/api";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
+import { sql } from "drizzle-orm";
 
+import { isAccountScope } from "@stll/api-contract/oauth-consent-scopes";
 import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
 import { ORGANIZATION_SIGN_IN_HEADER } from "@stll/api-contract/sso-entry";
 import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
@@ -17,6 +19,7 @@ import {
 } from "@/api/db/root";
 import type { Transaction } from "@/api/db/types";
 import type { getAuth } from "@/api/lib/auth";
+import { connectAgainMessage } from "@/api/lib/auth/installation-sign-in";
 import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
 import { recordTwoFactorRefusal } from "@/api/lib/auth/organization-refusal-audit";
 import {
@@ -26,6 +29,7 @@ import {
 } from "@/api/lib/auth/session-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  needsIndependentApproval,
   readSessionSsoAccess,
   SSO_ACCESS_STATUS,
 } from "@/api/lib/db/sso-access";
@@ -72,7 +76,7 @@ const organizationSession = (ctx: OrganizationCall) =>
 const SSO_SIGN_IN_REQUIRED_MESSAGE =
   "This organization requires signing in with its SSO provider.";
 
-type SsoGuardDatabase = Pick<Transaction, "execute">;
+type SsoGuardDatabase = Pick<Transaction, "execute" | "select">;
 
 type RegisteredAuthApi = ReturnType<
   typeof getEndpoints<ReturnType<typeof getAuth>["options"]>
@@ -322,11 +326,11 @@ export const createSsoOrganizationGuardPlugin = () =>
               !Array.isArray(result) ||
               (!ctx.request && !ctx.context.session)
             ) {
-              return;
+              return undefined;
             }
             const scope = organizationSession(ctx);
             if (scope.kind === "independent") {
-              return;
+              return undefined;
             }
             if (scope.kind === "unavailable") {
               throw new APIError("FORBIDDEN", ORGANIZATION_SCOPE_REFUSAL);
@@ -398,11 +402,53 @@ const refuseGrantUnlessSsoAdmits = (access: SsoAccess): void => {
  */
 export const refuseTokenUnlessSsoAdmits = async (
   tx: SsoGuardDatabase,
-  lookup: SessionGrantLookup,
-): Promise<void> => {
+  {
+    body,
+    scopes,
+    clientId,
+    ...lookup
+  }: Omit<SessionGrantLookup, "authority"> & {
+    body: unknown;
+    scopes: unknown;
+    clientId: string | null;
+  },
+) => {
+  const refresh = isRecord(body) && body["grant_type"] === "refresh_token";
+  const account = Array.isArray(scopes) && scopes.some(isAccountScope);
+  const target = account ? "account" : "organization";
   refuseGrantUnlessSsoAdmits(
-    await readSessionSsoAccess(tx, { ...lookup, session: "recorded" }),
+    await readSessionSsoAccess(tx, {
+      ...lookup,
+      authority: refresh ? "refresh" : target,
+      session: "recorded",
+    }),
   );
+  if (!refresh || !account) {
+    return Result.ok(undefined);
+  }
+  const approval =
+    clientId === null
+      ? undefined
+      : (
+          await tx
+            .select({
+              reconnect: needsIndependentApproval({
+                clientId,
+                userId: lookup.userId,
+                organizationId: lookup.organizationId,
+                source: { kind: "refresh" },
+              }),
+            })
+            .from(sql`(SELECT 1) AS refresh_decision`)
+        ).at(0);
+  return !approval || approval.reconnect
+    ? Result.err(
+        new APIError("BAD_REQUEST", {
+          error: "invalid_grant",
+          error_description: connectAgainMessage(),
+        }),
+      )
+    : Result.ok(undefined);
 };
 
 /**

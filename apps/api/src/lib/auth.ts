@@ -214,10 +214,7 @@ import {
   requiresHandoffStepUpForAuthPath,
 } from "@/api/lib/auth/handoff-step-up-policy";
 import type { HandoffAccessMetadata } from "@/api/lib/auth/handoff-step-up-policy";
-import {
-  appSignInMethod,
-  connectAgainMessage,
-} from "@/api/lib/auth/installation-sign-in";
+import { appSignInMethod } from "@/api/lib/auth/installation-sign-in";
 import { AUTH_JWT_KEY_PAIR } from "@/api/lib/auth/jwt-signing-key";
 import {
   type createWebHandoffService,
@@ -247,7 +244,10 @@ import {
   consentSessionLookup,
   createOAuthConsentAnswerPlugin,
 } from "@/api/lib/auth/oauth-consent-answer";
-import { createOAuthConsentInfoPlugin } from "@/api/lib/auth/oauth-consent-info";
+import {
+  createOAuthConsentInfoPlugin,
+  findFirstPartyOAuthClient,
+} from "@/api/lib/auth/oauth-consent-info";
 import {
   AUTO_CONNECT_ISSUER_CLAIM,
   getOAuthGrantIdentityClaims,
@@ -457,7 +457,6 @@ import {
   liveSessionPredicate,
 } from "@/api/lib/db/session-liveness";
 import {
-  needsIndependentApproval,
   sessionScopeAllowsOrganization,
   sessionScopeColumns,
   SSO_ACCESS_STATUS,
@@ -2311,44 +2310,16 @@ export const createAuth = (
               });
             }
             if (grant !== undefined && grant.organizationId !== null) {
-              const tokenBody = tryGetCurrentAuthEndpointContext()?.body;
-              const refresh =
-                isRecord(tokenBody) &&
-                tokenBody["grant_type"] === "refresh_token";
-              const requested = args.data["scopes"];
-              const target =
-                Array.isArray(requested) && requested.some(isAccountScope)
-                  ? "account"
-                  : "organization";
-              await refuseTokenUnlessSsoAdmits(tx, {
-                authority: refresh ? "refresh" : target,
-                organizationId: grant.organizationId,
-                userId: grant.userId,
-                sessionId: grant.sessionId,
-              });
-              if (refresh && target === "account") {
-                const approval =
-                  grant.clientId === null
-                    ? undefined
-                    : (
-                        await tx
-                          .select({
-                            reconnect: needsIndependentApproval({
-                              clientId: grant.clientId,
-                              userId: grant.userId,
-                              organizationId: grant.organizationId,
-                              source: { kind: "refresh" },
-                            }),
-                          })
-                          .from(sql`(SELECT 1) AS refresh_decision`)
-                      ).at(0);
-                if (!approval || approval.reconnect) {
-                  throw new APIError("BAD_REQUEST", {
-                    error: "invalid_grant",
-                    error_description: connectAgainMessage(),
-                  });
-                }
-              }
+              valueOrThrow(
+                await refuseTokenUnlessSsoAdmits(tx, {
+                  body: tryGetCurrentAuthEndpointContext()?.body,
+                  scopes: args.data["scopes"],
+                  clientId: grant.clientId,
+                  organizationId: grant.organizationId,
+                  userId: grant.userId,
+                  sessionId: grant.sessionId,
+                }),
+              );
               // A grant that predates its recorded session takes the one its own
               // token names; a recorded one is never replaced by a refresh.
               if (grant.sessionId !== null && grant.clientId !== null) {
@@ -3596,7 +3567,11 @@ export const createAuth = (
                   // refresh leaves the grant ended. Introspection re-derives
                   // an opaque token's claims with no grant type.
                   let recorded:
-                    | { grant: { id: string; scopes: string[] } | undefined }
+                    | {
+                        grant: Awaited<
+                          ReturnType<typeof recordOAuthGrantingSession>
+                        >;
+                      }
                     | undefined;
                   let autoConnectClaims: Record<string, string> = {};
                   if (
@@ -3686,7 +3661,16 @@ export const createAuth = (
                   }
                   return {
                     ...claims.value,
-                    ...(await getOAuthGrantIdentityClaims(input, recorded)),
+                    ...(await getOAuthGrantIdentityClaims(
+                      input,
+                      recorded,
+                      findFirstPartyOAuthClient(
+                        input.client.clientId,
+                        getDeploymentVerifiedOAuthOrigins(),
+                      )?.entry.brand === "stella_cli"
+                        ? appSignInMethod
+                        : undefined,
+                    )),
                     ...autoConnectClaims,
                   };
                 },
@@ -3728,12 +3712,6 @@ export const createAuth = (
                 scopes,
               }),
             );
-            if (
-              verificationValue?.referenceId &&
-              !scopes.some(isAccountScope)
-            ) {
-              return { stella_sign_in_method: appSignInMethod() };
-            }
             return {};
           },
           accessTokenExpiresIn: ACCESS_TOKEN_EXPIRES_IN_SECONDS,

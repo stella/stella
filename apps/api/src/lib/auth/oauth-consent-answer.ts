@@ -206,7 +206,7 @@ export const createOAuthConsentAnswerPlugin = (
                 ) ||
                 !reachesStella(scopes))
             ) {
-              return valueOrThrow(
+              valueOrThrow(
                 Result.err(
                   new APIError("FORBIDDEN", ORGANIZATION_SCOPE_REFUSAL),
                 ),

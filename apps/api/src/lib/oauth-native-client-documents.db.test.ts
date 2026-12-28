@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import {
   afterAll,
   beforeEach,
@@ -45,9 +46,8 @@ testState.setConfig("PUBLIC_URL", PUBLIC_URL);
 
 const { eq, and } = await import("drizzle-orm");
 const { decodeJwt } = await import("jose");
-const { account, oauthConsent, session, ssoProvider } =
-  await import("@/api/db/auth-schema");
-const { fixtureOidcConfig, IDP_ORIGIN, unique } =
+const { account, oauthConsent, session } = await import("@/api/db/auth-schema");
+const { linkCompanyAccount } =
   await import("@/api/tests/helpers/sso-identity-provider");
 const { resolveRequestAuth } = await import("@/api/lib/auth");
 const { authenticateMcpRequest } = await import("@/api/mcp/auth");
@@ -133,8 +133,16 @@ type Browser = Awaited<ReturnType<typeof signInHuman>>;
 const consentInBrowser = async (
   browser: Browser,
   authorizeUrl: string,
+  choice: "all" | "omit-create" = "all",
 ): Promise<URL> => {
-  const scope = new URL(authorizeUrl).searchParams.get("scope");
+  const requested = new URL(authorizeUrl).searchParams.get("scope");
+  const scope =
+    choice === "omit-create" && requested !== null
+      ? requested
+          .split(" ")
+          .filter((entry) => entry !== "stella:organization_create")
+          .join(" ")
+      : requested;
   const authorized = await serveInProcess(authorizeUrl, {
     headers: { accept: "application/json", cookie: browser.cookieHeader() },
   });
@@ -164,8 +172,9 @@ const consentInBrowser = async (
 const approveInBrowser = async (
   browser: Browser,
   authorizeUrl: string,
+  choice: "all" | "omit-create" = "all",
 ): Promise<LoopbackCallback> => {
-  const callback = await consentInBrowser(browser, authorizeUrl);
+  const callback = await consentInBrowser(browser, authorizeUrl, choice);
   return {
     kind: "success",
     code: callback.searchParams.get("code") ?? "",
@@ -177,7 +186,10 @@ const approveInBrowser = async (
 const configDirs: string[] = [];
 
 /** Run `stella auth login` as the CLI does, with `browser` approving. */
-const cliLogin = async (browser: Browser) => {
+const cliLogin = async (
+  browser: Browser,
+  choice: "all" | "omit-create" = "all",
+) => {
   const configDir = await mkdtemp(path.join(os.tmpdir(), "stella-cli-login-"));
   configDirs.push(configDir);
   let delivered: LoopbackCallback | undefined;
@@ -192,7 +204,22 @@ const cliLogin = async (browser: Browser) => {
     },
     {
       openInBrowser: async (authorizeUrl) => {
-        delivered = await approveInBrowser(browser, authorizeUrl);
+        const request = new URL(authorizeUrl);
+        request.searchParams.set("prompt", "none");
+        const silent = await serveInProcess(request, {
+          headers: {
+            accept: "application/json",
+            cookie: browser.cookieHeader(),
+          },
+        });
+        const redirect = new URL(
+          v.parse(redirectSchema, await silent.json()).url,
+        );
+        expect(redirect.pathname).toBe("/callback");
+        expect(redirect.searchParams.get("error")).toBe("interaction_required");
+        expect(redirect.searchParams.has("code")).toBe(false);
+        request.searchParams.delete("prompt");
+        delivered = await approveInBrowser(browser, request.href, choice);
         return { status: "opened" };
       },
       startLoopbackListener: async () => ({
@@ -360,34 +387,10 @@ const refreshCli = async (refreshToken: string) =>
     }).toString(),
   });
 
-const addCompany = async (
-  browser: Awaited<ReturnType<typeof signInWithOrganization>>,
-) => {
-  const generation = Bun.randomUUIDv7();
-  const providerId = `sso_${unique()}`;
-  await rootDb.insert(ssoProvider).values({
-    id: generation,
-    providerId,
-    organizationId: browser.organizationId,
-    issuer: IDP_ORIGIN,
-    oidcConfig: fixtureOidcConfig(),
-    domain: "example.test",
-  });
-  await rootDb.insert(account).values({
-    id: Bun.randomUUIDv7(),
-    userId: browser.userId,
-    ssoProviderId: generation,
-    providerId,
-    accountId: Bun.randomUUIDv7(),
-    updatedAt: new Date(0),
-  });
-  return generation;
-};
-
 describe("stella CLI client document", () => {
   test("a company sign-in gives the CLI its firm permissions and the phone its ordinary access", async () => {
     const browser = await signInWithOrganization("cli-company@example.test");
-    const generation = await addCompany(browser);
+    const generation = await linkCompanyAccount(rootDb, browser);
     await rootDb
       .update(session)
       .set({ ssoProviderId: generation })
@@ -406,6 +409,7 @@ describe("stella CLI client document", () => {
     expect(refreshed.status).toBe(200);
     const next = v.parse(tokenResponseSchema, await refreshed.json());
     for (const token of [cli.accessToken, next.access_token]) {
+      expect(decodeJwt(token)["stella_sign_in_method"]).toBe("your email");
       const admitted = await authenticateMcpRequest(token, {
         mode: "advanced",
         resolveApiKeySession: resolveMachineApiKeySession,
@@ -423,6 +427,75 @@ describe("stella CLI client document", () => {
         })
       ).status,
     ).toBe(200);
+  });
+
+  test("leaving organization creation off by choice needs no different sign-in", async () => {
+    const browser = await signInWithOrganization("cli-chosen@example.test");
+    const result = await cliLogin(browser, "omit-create");
+    expect(result.grantedScopes.split(" ")).not.toContain(
+      "stella:organization_create",
+    );
+    expect(result.organizationNotice).toBeUndefined();
+  });
+
+  test("a company approval leaves the first computer's email approval in place", async () => {
+    const first = await signInWithOrganization("cli-separate@example.test");
+    const initial = await cliCredential(first);
+    const permission = "stella:organization_create";
+    expect(initial.scope.split(" ")).toContain(permission);
+    const readApproval = async () =>
+      (
+        await rootDb
+          .select({
+            id: oauthConsent.id,
+            approved: oauthConsent.independentAt,
+            scopes: oauthConsent.scopes,
+          })
+          .from(oauthConsent)
+          .where(
+            and(
+              eq(oauthConsent.userId, first.userId),
+              eq(oauthConsent.clientId, CLI_CLIENT_ID),
+              eq(oauthConsent.referenceId, first.organizationId),
+            ),
+          )
+      ).at(0);
+    const approval = await readApproval();
+    expect(approval?.approved).toBeInstanceOf(Date);
+    const second = await signInHuman(first.email);
+    await second.setActiveOrganization(first.organizationId);
+    const current = await getAuth().api.getSession({
+      headers: second.headers(),
+    });
+    if (!current) {
+      panic("The second computer needs a session");
+    }
+    const generation = await linkCompanyAccount(rootDb, first);
+    await rootDb
+      .update(session)
+      .set({ ssoProviderId: generation })
+      .where(eq(session.id, current.session.id));
+    const restricted = await cliCredential(second);
+    expect(restricted.scope.split(" ")).not.toContain(permission);
+    expect((await readApproval())?.scopes).not.toContain(permission);
+    const refreshed = await refreshCli(initial.refreshToken);
+    expect(refreshed.status).toBe(200);
+    const renewed = v.parse(tokenResponseSchema, await refreshed.json());
+    expect(
+      v.parse(v.string(), decodeJwt(renewed.access_token)["scope"]).split(" "),
+    ).toContain(permission);
+    expect(
+      (
+        await authenticateMcpRequest(renewed.access_token, {
+          mode: "advanced",
+          resolveApiKeySession: resolveMachineApiKeySession,
+        })
+      ).isOk(),
+    ).toBe(true);
+    expect(await readApproval()).toMatchObject({
+      id: approval?.id,
+      approved: approval?.approved,
+    });
   });
 
   for (const history of ["never", "company", "narrower"] as const) {
@@ -448,7 +521,7 @@ describe("stella CLI client document", () => {
           .where(grant);
       }
       if (history !== "never") {
-        await addCompany(browser);
+        await linkCompanyAccount(rootDb, browser);
       }
       const other = await signInHuman(browser.email);
       await other.setActiveOrganization(browser.organizationId);
@@ -535,9 +608,13 @@ describe("stella CLI client document", () => {
         refresh: reconnect ? 400 : 200,
       });
       if (reconnect) {
+        if (admitted.isErr()) {
+          expect(admitted.error).toMatchObject({ recovery: "reconnect" });
+        }
         expect(await response.json()).toMatchObject({
           error: "invalid_grant",
-          error_description: expect.stringMatching(/connect this app again/iu),
+          error_description:
+            "Connect this app again. Sign in with your email this time, so that it can keep all its permissions.",
         });
       } else {
         const next = v.parse(tokenResponseSchema, await response.json());

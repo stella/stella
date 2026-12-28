@@ -12,6 +12,7 @@ import {
   oauthConsent,
   oauthRefreshToken,
   organization,
+  session,
 } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { oauthGrantRevocations } from "@/api/db/schema";
@@ -28,7 +29,10 @@ import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { hasCompanyHistory } from "@/api/lib/db/sso-access";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedOrganizationId,
+  brandPersistedUserId,
+} from "@/api/lib/safe-id-boundaries";
 
 /**
  * Per /conventions-security ("Handlers must not import the root db
@@ -46,14 +50,34 @@ type FindOAuthGrantIdentityOptions = {
   referenceId: string;
 };
 
+const grantedThroughCompany = ({
+  sessionId,
+  userId,
+}: {
+  sessionId: string | undefined;
+  userId: SafeId<"user">;
+}) =>
+  sessionId === undefined
+    ? sql<boolean>`false`
+    : sql<boolean>`exists (select 1 from ${session}
+    where ${session.id} = ${sessionId} and ${session.userId} = ${userId}
+    and ${session.ssoProviderId} is not null)`;
+
 /** Resolves the consent identity bound to the provider's user and organization. */
 export const findOAuthGrantIdentity = async ({
   clientId,
   userId,
   referenceId,
-}: FindOAuthGrantIdentityOptions) =>
+  sessionId,
+}: FindOAuthGrantIdentityOptions & { sessionId: string | undefined }) =>
   await rootDb
-    .select({ id: oauthConsent.id })
+    .select({
+      id: oauthConsent.id,
+      company: grantedThroughCompany({
+        sessionId,
+        userId: brandPersistedUserId(userId),
+      }),
+    })
     .from(oauthConsent)
     .where(
       and(
@@ -162,7 +186,14 @@ export const recordOAuthGrantingSession = async ({
         eq(oauthConsent.referenceId, referenceId),
       ),
     )
-    .returning({ id: oauthConsent.id, scopes: oauthConsent.scopes })
+    .returning({
+      id: oauthConsent.id,
+      scopes: oauthConsent.scopes,
+      company: grantedThroughCompany({
+        sessionId,
+        userId: brandPersistedUserId(userId),
+      }),
+    })
     .then((rows) => rows.at(0));
 
 type OAuthConnectionRow = {
@@ -391,13 +422,6 @@ const settleAnsweredOAuthGrant = async (
         .where(and(eq(oauthConsent.id, held.id), answered))
         .limit(1)
     ).at(0)?.rotate;
-  if (approve) {
-    // audit: skip - provenance of the consent written and audited by this transaction.
-    await tx
-      .update(oauthConsent)
-      .set({ independentAt: sql`CURRENT_TIMESTAMP` })
-      .where(answered);
-  }
   const endsAccess =
     rotate ||
     held?.scopes.some((scope) => declined.has(scope)) ||
@@ -419,11 +443,29 @@ const settleAnsweredOAuthGrant = async (
     resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
     resourceId: clientId,
   } as const;
+  if (approve) {
+    const [approved] = await tx
+      .update(oauthConsent)
+      .set({ independentAt: sql`CURRENT_TIMESTAMP` })
+      .where(answered)
+      .returning({ id: oauthConsent.id });
+    if (approved) {
+      await recordAuditEvent(tx, update);
+    }
+  }
   if (!endsAccess) {
-    if (held !== null && !isCoveredBy(held.scopes, keptScopes)) {
+    // Keep earlier devices' grants, but never offer their account permissions
+    // as part of the current organization-only approval.
+    if (held === null) {
+      return;
+    }
+    const previous = held.scopes.filter(
+      (scope) => independent || !isAccountScope(scope),
+    );
+    if (!isCoveredBy(previous, keptScopes)) {
       const [updated] = await tx
         .update(oauthConsent)
-        .set({ scopes: [...new Set([...keptScopes, ...held.scopes])] })
+        .set({ scopes: [...new Set([...keptScopes, ...previous])] })
         .where(
           and(
             // Not one granted anew after a disconnect in between.

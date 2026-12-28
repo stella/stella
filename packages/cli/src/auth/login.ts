@@ -21,7 +21,11 @@ import {
   MissingOrgClaimError,
 } from "./errors.js";
 import type { CliAuthError, LoopbackTimeoutError } from "./errors.js";
-import { decodeAccessTokenClaims, decodeIdTokenClaims } from "./jwt.js";
+import {
+  companySignInNotice,
+  decodeAccessTokenClaims,
+  decodeIdTokenClaims,
+} from "./jwt.js";
 import {
   startLoopbackListener,
   toLoopbackCallbackError,
@@ -343,7 +347,7 @@ const redeemForCredential = async (input: {
     };
     return Result.ok({
       stored: credential,
-      method: token.stella_sign_in_method,
+      method: claims.stella_sign_in_method,
     });
   });
 
@@ -443,15 +447,14 @@ export const login = async (
 
     const createScope = "stella:organization_create";
     const limited =
+      method !== undefined &&
       scopes.includes(createScope) &&
       !stored.scope.split(" ").includes(createScope);
     const organization = authorization.organizationName ?? stored.orgId;
-    const notice =
-      method === undefined
-        ? `This app can work with ${organization} only.`
-        : `This app can work with ${organization}; to create a new organization, sign in with ${method} and connect it again.`;
     return Result.ok({
-      ...(limited ? { organizationNotice: notice } : {}),
+      ...(limited
+        ? { organizationNotice: companySignInNotice(method, organization) }
+        : {}),
       expiresAt: stored.expiresAt,
       grantedScopes: stored.scope,
       hasRefreshToken: Boolean(stored.refreshToken),

@@ -8,8 +8,10 @@ import {
   type Scope,
 } from "@better-auth/oauth-provider";
 import type { HookEndpointContext } from "better-auth";
-import { createAuthMiddleware } from "better-auth/api";
+import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { panic } from "better-result";
+
+import { isAccountScope } from "@stll/api-contract/oauth-consent-scopes";
 
 import {
   findFirstPartyOAuthClient,
@@ -17,6 +19,7 @@ import {
   mayMetadataDocumentClientHoldElevatedScopes,
 } from "@/api/lib/auth/oauth-consent-info";
 import { createAuthRequestBudgetHook } from "@/api/lib/auth/request-budget-hooks";
+import { sessionScope } from "@/api/lib/auth/session-scope";
 import {
   OAUTH_REGISTRATION_SCOPE_POLICY,
   OPEN_REGISTRATION_SCOPES,
@@ -116,19 +119,21 @@ export const requiresNativeClientConsent = (
   return isNativeRedirectUri(redirectUri);
 };
 
-const nativeConsentPrompt = (
+export const interactiveConsentPrompt = (
   client: Pick<
     SchemaClient<readonly Scope[]>,
     "tokenEndpointAuthMethod"
   > | null,
   parameters: Record<string, unknown>,
+  needsAccountChoice: boolean,
 ): string | undefined => {
   const redirectUri = parameters["redirect_uri"];
   const prompt = parameters["prompt"];
   if (
-    client === null ||
-    typeof redirectUri !== "string" ||
-    !requiresNativeClientConsent(client, redirectUri)
+    !needsAccountChoice &&
+    (client === null ||
+      typeof redirectUri !== "string" ||
+      !requiresNativeClientConsent(client, redirectUri))
   ) {
     return undefined;
   }
@@ -300,6 +305,7 @@ const UNCHANGED = { context: {} };
 
 type NativeAuthorizationClientOptions = {
   clientId: string;
+  resolveOfferedScopes: boolean;
   stored: SchemaClient<Scope[]> | null;
   redirectUri: unknown;
   discoveries: readonly ClientDiscovery[];
@@ -309,12 +315,16 @@ const resolveNativeAuthorizationClient = async (
   ctx: Parameters<ClientDiscovery["resolve"]>[0],
   {
     clientId,
+    resolveOfferedScopes,
     stored,
     redirectUri,
     discoveries,
   }: NativeAuthorizationClientOptions,
 ): Promise<SchemaClient<Scope[]> | null> => {
-  if (typeof redirectUri !== "string" || !isNativeRedirectUri(redirectUri)) {
+  if (
+    !resolveOfferedScopes &&
+    (typeof redirectUri !== "string" || !isNativeRedirectUri(redirectUri))
+  ) {
     return stored;
   }
   // Resolve metadata before deciding consent: the discovery may change the
@@ -349,6 +359,47 @@ type OAuthPolicyMiddlewareOptions = {
   discoveries: readonly ClientDiscovery[];
   noInteractionRequests: WeakSet<Request>;
   partnerResource: PartnerResource;
+};
+
+// A hosted client can reuse an earlier consent without a prompt. In a bound
+// browser the page must first narrow the account permissions.
+const authorizationPrompt = async (
+  ctx: HookEndpointContext,
+  client: SchemaClient<Scope[]> | null,
+  {
+    parameters,
+    granted,
+  }: { parameters: Record<string, unknown>; granted: string[] },
+) => {
+  if (!isInitialAuthorization(ctx)) {
+    return undefined;
+  }
+  const native = interactiveConsentPrompt(client, parameters, false);
+  if (native !== undefined || !granted.some(isAccountScope)) {
+    return native;
+  }
+  const current = await getSessionFromCtx(ctx);
+  const stored =
+    current &&
+    (await ctx.context.adapter.findOne<{
+      ssoProviderId: string | null;
+      originConsentId: string | null;
+    }>({
+      model: "session",
+      where: [
+        { field: "id", value: current.session.id },
+        { field: "userId", value: current.user.id },
+      ],
+      select: ["ssoProviderId", "originConsentId"],
+    }));
+  if (
+    stored &&
+    sessionScope({ ...stored, scopeOrganizationId: null }).kind ===
+      "independent"
+  ) {
+    return undefined;
+  }
+  return interactiveConsentPrompt(client, parameters, true);
 };
 
 const createOAuthPolicyMiddleware = ({
@@ -415,6 +466,12 @@ const createOAuthPolicyMiddleware = ({
         ? { resource: partnerResource.url }
         : {};
     const resolved = await resolveNativeAuthorizationClient(ctx, {
+      resolveOfferedScopes:
+        requested === undefined &&
+        mayMetadataDocumentClientHoldElevatedScopes(
+          clientId,
+          policy.verifiedOrigins,
+        ),
       stored,
       clientId,
       redirectUri: parameters["redirect_uri"],
@@ -432,10 +489,12 @@ const createOAuthPolicyMiddleware = ({
         null,
       scopes: undefined,
     };
-    const grantable = grantableScopes(client, requested, policy).join(" ");
-    const consentPrompt = isInitialAuthorization(ctx)
-      ? nativeConsentPrompt(resolved, parameters)
-      : undefined;
+    const granted = grantableScopes(client, requested, policy);
+    const grantable = granted.join(" ");
+    const consentPrompt = await authorizationPrompt(ctx, resolved, {
+      parameters,
+      granted,
+    });
     if (consentPrompt === "none" && ctx.request) {
       noInteractionRequests.add(ctx.request);
     }

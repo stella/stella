@@ -41,5 +41,5 @@ export const connectAgainMessage = () => {
   const method = appSignInMethod();
   return method === undefined
     ? "Connect again through your organization to give this app access to that organization only."
-    : `Connect this app again. Sign in with ${method} this time, so that it can work with all your organizations.`;
+    : `Connect this app again. Sign in with ${method} this time, so that it can keep all its permissions.`;
 };

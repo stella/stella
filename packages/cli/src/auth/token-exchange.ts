@@ -12,7 +12,6 @@ import type { AuthorizationServerMetadata } from "./oauth-metadata.js";
 // Hand-written rather than `v.InferOutput<typeof schema>` (see
 // `cli-config.ts` for why: this package builds with `isolatedDeclarations`).
 export type TokenEndpointResponse = {
-  readonly stella_sign_in_method?: string | undefined;
   readonly access_token: string;
   readonly expires_in: number;
   /** Issued when `openid` was granted; carries the email/name the access token lacks. */
@@ -23,9 +22,6 @@ export type TokenEndpointResponse = {
 };
 
 const tokenResponseSchema = v.object({
-  stella_sign_in_method: v.optional(
-    v.picklist(["your email", "your password", "Google", "Microsoft", "Apple"]),
-  ),
   access_token: v.string(),
   expires_in: v.number(),
   id_token: v.optional(v.string()),
