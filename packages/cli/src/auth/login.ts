@@ -50,6 +50,7 @@ export type LoginOptions = {
 };
 
 export type LoginSuccess = {
+  readonly organizationNotice?: string;
   readonly serverUrl: string;
   readonly orgId: string;
   readonly grantedScopes: string;
@@ -288,7 +289,9 @@ const redeemForCredential = async (input: {
   readonly orgHint: string | undefined;
   readonly scopes: readonly string[];
   readonly serverUrl: string;
-}): Promise<Result<StoredCredential, CliAuthError>> =>
+}): Promise<
+  Result<{ stored: StoredCredential; method: string | undefined }, CliAuthError>
+> =>
   await Result.gen(async function* redeemGen() {
     const { serverUrl } = input;
     const token = yield* Result.await(
@@ -333,12 +336,15 @@ const redeemForCredential = async (input: {
       orgId: claims.org_id,
       ...(orgLabel ? { orgLabel } : {}),
       refreshToken: token.refresh_token,
-      scope: token.scope ?? input.scopes.join(" "),
+      scope: token.scope ?? claims.scope ?? input.scopes.join(" "),
       serverUrl,
       tokenType: token.token_type,
       updatedAt: now,
     };
-    return Result.ok(credential);
+    return Result.ok({
+      stored: credential,
+      method: token.stella_sign_in_method,
+    });
   });
 
 // Sequential steps with different Ok types chained via `Result.gen` +
@@ -419,9 +425,10 @@ export const login = async (
       return Result.err(credential.error);
     }
 
+    const { stored, method } = credential.value;
     const saved = await persistLogin({
       configDir: options.configDir,
-      credential: credential.value,
+      credential: stored,
     });
     if (Result.isError(saved)) {
       await authorization.answerBrowser({ kind: "failed", step: "save" });
@@ -431,14 +438,24 @@ export const login = async (
     // Only now, with the credential on disk, may the browser say "Signed in".
     await authorization.answerBrowser({
       kind: "signed_in",
-      ...(credential.value.email ? { email: credential.value.email } : {}),
+      ...(stored.email ? { email: stored.email } : {}),
     });
 
+    const createScope = "stella:organization_create";
+    const limited =
+      scopes.includes(createScope) &&
+      !stored.scope.split(" ").includes(createScope);
+    const organization = authorization.organizationName ?? stored.orgId;
+    const notice =
+      method === undefined
+        ? `This app can work with ${organization} only.`
+        : `This app can work with ${organization}; to create a new organization, sign in with ${method} and connect it again.`;
     return Result.ok({
-      expiresAt: credential.value.expiresAt,
-      grantedScopes: credential.value.scope,
-      hasRefreshToken: Boolean(credential.value.refreshToken),
-      orgId: credential.value.orgId,
+      ...(limited ? { organizationNotice: notice } : {}),
+      expiresAt: stored.expiresAt,
+      grantedScopes: stored.scope,
+      hasRefreshToken: Boolean(stored.refreshToken),
+      orgId: stored.orgId,
       serverUrl,
     });
   });

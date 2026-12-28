@@ -345,7 +345,7 @@ const cliCredential = async (browser: Browser) => {
     stored.credentials.at(0),
   );
   expect(credential.scope).toBe(loginResult.grantedScopes);
-  return credential;
+  return { ...credential, organizationNotice: loginResult.organizationNotice };
 };
 
 const refreshCli = async (refreshToken: string) =>
@@ -393,6 +393,9 @@ describe("stella CLI client document", () => {
       .set({ ssoProviderId: generation })
       .where(eq(session.userId, browser.userId));
     const cli = await cliCredential(browser);
+    expect(cli.organizationNotice).toContain(
+      "sign in with your email and connect it again",
+    );
     const expected = CLI_DEFAULT_RESOURCE_SCOPES.filter(
       (scope) => scope !== "stella:organization_create",
     );
@@ -534,7 +537,7 @@ describe("stella CLI client document", () => {
       if (reconnect) {
         expect(await response.json()).toMatchObject({
           error: "invalid_grant",
-          error_description: expect.stringMatching(/connect again/iu),
+          error_description: expect.stringMatching(/connect this app again/iu),
         });
       } else {
         const next = v.parse(tokenResponseSchema, await response.json());

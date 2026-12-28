@@ -140,7 +140,6 @@ import {
   admitsWorkspaceStatus,
   type WorkspaceStatusAccess,
 } from "@/api/lib/auth/accessible-workspace";
-import { CONNECT_AGAIN_MESSAGE } from "@/api/lib/auth/account-export-policy";
 import {
   dispatchAccountSecurityAlert,
   organizationRoleElevationAlertEvent,
@@ -215,6 +214,10 @@ import {
   requiresHandoffStepUpForAuthPath,
 } from "@/api/lib/auth/handoff-step-up-policy";
 import type { HandoffAccessMetadata } from "@/api/lib/auth/handoff-step-up-policy";
+import {
+  appSignInMethod,
+  connectAgainMessage,
+} from "@/api/lib/auth/installation-sign-in";
 import { AUTH_JWT_KEY_PAIR } from "@/api/lib/auth/jwt-signing-key";
 import {
   type createWebHandoffService,
@@ -2342,7 +2345,7 @@ export const createAuth = (
                 if (!approval || approval.reconnect) {
                   throw new APIError("BAD_REQUEST", {
                     error: "invalid_grant",
-                    error_description: CONNECT_AGAIN_MESSAGE,
+                    error_description: connectAgainMessage(),
                   });
                 }
               }
@@ -3725,6 +3728,12 @@ export const createAuth = (
                 scopes,
               }),
             );
+            if (
+              verificationValue?.referenceId &&
+              !scopes.some(isAccountScope)
+            ) {
+              return { stella_sign_in_method: appSignInMethod() };
+            }
             return {};
           },
           accessTokenExpiresIn: ACCESS_TOKEN_EXPIRES_IN_SECONDS,

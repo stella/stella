@@ -4,7 +4,7 @@ import type { JWTPayload } from "jose";
 import { isAccountScope } from "@stll/api-contract/oauth-consent-scopes";
 
 import { readAgentRunStanding, readOAuthGrantAdmission } from "@/api/db/root";
-import { CONNECT_AGAIN_MESSAGE } from "@/api/lib/auth/account-export-policy";
+import { connectAgainMessage } from "@/api/lib/auth/installation-sign-in";
 import {
   AUTO_CONNECT_ISSUER_CLAIM,
   OAUTH_GRANT_ID_CLAIM,
@@ -223,7 +223,10 @@ export const admitOAuthCredential = async ({
   });
   if (match?.reconnect) {
     return Result.err(
-      new McpAuthenticationError({ message: CONNECT_AGAIN_MESSAGE }),
+      new McpAuthenticationError({
+        message: connectAgainMessage(),
+        recovery: "reconnect",
+      }),
     );
   }
   if ((match?.revokedAt ?? null) !== null) {

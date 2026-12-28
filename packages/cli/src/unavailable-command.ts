@@ -32,6 +32,9 @@ export const commandUnavailableMessage = (
 ): string => {
   switch (cause.type) {
     case "missing-scope":
+      if (cause.scope === "stella:organization_create") {
+        return `To create an organization, run '${cause.loginCommand}' and choose a sign-in method outside your organization.`;
+      }
       return `Missing scope ${cause.scope}. Re-run '${cause.loginCommand}' to grant the complete scope set.`;
     case "feature-disabled":
       return `Command '${cause.command}' is not enabled for this organization${cause.feature === undefined ? "" : ` (feature: ${cause.feature})`}.`;

@@ -2,9 +2,6 @@ import { ACCOUNT_EXPORT_SCOPES } from "@stll/api-contract";
 
 import type { McpSession } from "@/api/mcp/auth";
 
-export const CONNECT_AGAIN_MESSAGE =
-  "Connect again and sign in independently to approve account permissions.";
-
 export type AccountCapabilityAuthority = {
   credential?: McpSession["credential"];
   grantedScopes: readonly string[];

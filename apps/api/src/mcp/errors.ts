@@ -4,6 +4,7 @@ export class McpAuthenticationError extends TaggedError(
   "McpAuthenticationError",
 )<{
   message: string;
+  recovery?: "reconnect";
   cause?: unknown;
 }> {}
 
