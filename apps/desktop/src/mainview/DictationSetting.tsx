@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 
-import { DirectionProvider } from "@base-ui/react/direction-provider";
 import { invoke } from "@tauri-apps/api/core";
 import type { InvokeArgs } from "@tauri-apps/api/core";
 import { panic, Result } from "better-result";
@@ -632,202 +631,201 @@ const DictationTabs = ({
   };
 
   return (
-    <DirectionProvider direction={getUiLocaleDirection(locale)}>
-      <Tabs
-        value={tab}
-        onValueChange={(next: string) => {
-          if (focus !== null) {
-            onFocusShown();
-          }
-          setTab(next);
-        }}
-      >
-        <TabsList aria-label={t("title")} size="sm" variant="underline">
-          <TabsTab value="basics">{t("groups.basics")}</TabsTab>
-          <Tooltip disabled={!keepsAudio}>
-            <TabsTab
-              value="transcription"
-              render={<TooltipTrigger />}
-              aria-label={
-                keepsAudio
-                  ? `${transcription}, ${tDestination("retainsData")}`
-                  : undefined
-              }
-            >
-              {transcription}
-              {keepsAudio && (
-                <span
-                  aria-hidden="true"
-                  className="bg-warning size-1.5 shrink-0 rounded-full"
-                />
-              )}
-            </TabsTab>
+    <Tabs
+      dir={getUiLocaleDirection(locale)}
+      value={tab}
+      onValueChange={(next: string) => {
+        if (focus !== null) {
+          onFocusShown();
+        }
+        setTab(next);
+      }}
+    >
+      <TabsList aria-label={t("title")} size="sm" variant="underline">
+        <TabsTab value="basics">{t("groups.basics")}</TabsTab>
+        <Tooltip disabled={!keepsAudio}>
+          <TabsTab
+            value="transcription"
+            render={<TooltipTrigger />}
+            aria-label={
+              keepsAudio
+                ? `${transcription}, ${tDestination("retainsData")}`
+                : undefined
+            }
+          >
+            {transcription}
             {keepsAudio && (
-              <TooltipPopup>
-                {tDestination("retainsDataTitle", {
-                  provider: chosen.provider ?? chosen.displayName,
-                })}
-              </TooltipPopup>
+              <span
+                aria-hidden="true"
+                className="bg-warning size-1.5 shrink-0 rounded-full"
+              />
             )}
-          </Tooltip>
-          <TabsTab value="cleanup">{t("groups.cleanup")}</TabsTab>
-          <TabsTab value="perApp">{t("perApp.group")}</TabsTab>
-          <TabsTab value="words">{t("groups.wordsAndFixes")}</TabsTab>
-        </TabsList>
-        <TabsPanel keepMounted value="basics">
-          <div className="flex flex-col gap-6">
-            <TranscribeRecordingGroup />
-            <DictationShortcutSection
-              active={tab === "basics"}
-              change={(command, args) => {
-                void change(command, args);
-              }}
-              focus={focus}
-              holdKeyCapsOf={holdKeyCapsOf}
-              holdKeyLabel={shortcut}
-              layout={layout}
-              onFocusShown={() => {
-                setTab("basics");
-                onFocusShown();
-              }}
-              discardStopPhrases={() => discard("dictation_set_stop_phrases")}
-              setStopPhrases={async (choice) =>
-                await change("dictation_set_stop_phrases", { choice })
-              }
-              snapshot={snapshot}
-            />
-            {snapshot.keepsInHistory && (
-              <p className="text-muted-foreground px-1 text-xs">
-                {t("keptInHistory")}
-              </p>
-            )}
-          </div>
-        </TabsPanel>
-        <TabsPanel keepMounted value="transcription">
-          <div className="flex flex-col gap-6">
-            <SettingsSection title={t("groups.transcription")}>
-              {snapshot.cloudAccess === "available" ? (
-                <DictationDestination
-                  cloudModel={snapshot.cloudModel}
-                  chosen={chosen}
-                  offer={offer}
-                  destination={snapshot.destination}
-                  onDestinationChange={(destination) => {
-                    void setDestination(destination);
-                  }}
-                  onModelChange={(modelId) => {
-                    void setCloudModel(modelId);
-                  }}
-                />
-              ) : (
-                // Without stella AI there is no choice, but where speech goes
-                // is still said.
-                <SettingsRow
-                  description={
-                    snapshot.cloudAccess === "managed"
-                      ? t("destination.managed")
-                      : t("destination.localDescription")
-                  }
-                  id="dictation-destination"
-                  title={t("destination.title")}
-                >
-                  <span className="text-muted-foreground text-sm">
-                    {tDestination("local")}
-                  </span>
-                </SettingsRow>
-              )}
-              {languageHasEffect(snapshot) && (
-                <DictationLanguageRow
-                  language={snapshot.language}
-                  locale={locale}
-                  onChange={(language) => {
-                    void setLanguage(language);
-                  }}
-                />
-              )}
-              <DictationCitationsRow
-                form={snapshot.citationForm}
-                onChange={(form) => {
-                  void change("dictation_set_citation_form", { form });
+          </TabsTab>
+          {keepsAudio && (
+            <TooltipPopup>
+              {tDestination("retainsDataTitle", {
+                provider: chosen.provider ?? chosen.displayName,
+              })}
+            </TooltipPopup>
+          )}
+        </Tooltip>
+        <TabsTab value="cleanup">{t("groups.cleanup")}</TabsTab>
+        <TabsTab value="perApp">{t("perApp.group")}</TabsTab>
+        <TabsTab value="words">{t("groups.wordsAndFixes")}</TabsTab>
+      </TabsList>
+      <TabsPanel keepMounted value="basics">
+        <div className="flex flex-col gap-6">
+          <TranscribeRecordingGroup />
+          <DictationShortcutSection
+            active={tab === "basics"}
+            change={(command, args) => {
+              void change(command, args);
+            }}
+            focus={focus}
+            holdKeyCapsOf={holdKeyCapsOf}
+            holdKeyLabel={shortcut}
+            layout={layout}
+            onFocusShown={() => {
+              setTab("basics");
+              onFocusShown();
+            }}
+            discardStopPhrases={() => discard("dictation_set_stop_phrases")}
+            setStopPhrases={async (choice) =>
+              await change("dictation_set_stop_phrases", { choice })
+            }
+            snapshot={snapshot}
+          />
+          {snapshot.keepsInHistory && (
+            <p className="text-muted-foreground px-1 text-xs">
+              {t("keptInHistory")}
+            </p>
+          )}
+        </div>
+      </TabsPanel>
+      <TabsPanel keepMounted value="transcription">
+        <div className="flex flex-col gap-6">
+          <SettingsSection title={t("groups.transcription")}>
+            {snapshot.cloudAccess === "available" ? (
+              <DictationDestination
+                cloudModel={snapshot.cloudModel}
+                chosen={chosen}
+                offer={offer}
+                destination={snapshot.destination}
+                onDestinationChange={(destination) => {
+                  void setDestination(destination);
+                }}
+                onModelChange={(modelId) => {
+                  void setCloudModel(modelId);
                 }}
               />
-            </SettingsSection>
-            {/* With stella AI the model is not needed, but a downloaded one
-              can still be removed. */}
-            {(snapshot.destination === "local" ||
-              snapshot.model.status === "ready") && (
-              <SettingsSection title={t("groups.thisComputer")}>
-                <DictationModelRow
-                  busy={snapshot.phase !== "idle"}
-                  model={snapshot.model}
-                  modelBytes={snapshot.modelBytes}
-                  onDownload={() => {
-                    void download();
-                  }}
-                  onRemove={() => {
-                    void removeModel();
-                  }}
-                  removeFailed={removeFailed}
-                />
-                {snapshot.speechBackend === null ? null : (
-                  <DictationSpeechBackendRow backend={snapshot.speechBackend} />
-                )}
-              </SettingsSection>
+            ) : (
+              // Without stella AI there is no choice, but where speech goes
+              // is still said.
+              <SettingsRow
+                description={
+                  snapshot.cloudAccess === "managed"
+                    ? t("destination.managed")
+                    : t("destination.localDescription")
+                }
+                id="dictation-destination"
+                title={t("destination.title")}
+              >
+                <span className="text-muted-foreground text-sm">
+                  {tDestination("local")}
+                </span>
+              </SettingsRow>
             )}
-          </div>
-        </TabsPanel>
-        <TabsPanel keepMounted value="cleanup">
-          <div className="flex flex-col gap-6">
-            <DictationCleanupSection
-              discard={discard}
-              change={change}
-              snapshot={snapshot}
+            {languageHasEffect(snapshot) && (
+              <DictationLanguageRow
+                language={snapshot.language}
+                locale={locale}
+                onChange={(language) => {
+                  void setLanguage(language);
+                }}
+              />
+            )}
+            <DictationCitationsRow
+              form={snapshot.citationForm}
+              onChange={(form) => {
+                void change("dictation_set_citation_form", { form });
+              }}
             />
-          </div>
-        </TabsPanel>
-        <TabsPanel keepMounted value="perApp">
-          <div className="flex flex-col gap-6">
-            <DictationAppSettings
-              languages={snapshot.language.supported}
-              onChange={setAppSettings}
-              recentApps={snapshot.recentApps}
-              settings={snapshot.appSettings}
-            />
-          </div>
-        </TabsPanel>
-        <TabsPanel keepMounted value="words">
-          <div className="flex flex-col gap-6">
-            {/* stella AI, cleanup and the speech model here take the words;
+          </SettingsSection>
+          {/* With stella AI the model is not needed, but a downloaded one
+              can still be removed. */}
+          {(snapshot.destination === "local" ||
+            snapshot.model.status === "ready") && (
+            <SettingsSection title={t("groups.thisComputer")}>
+              <DictationModelRow
+                busy={snapshot.phase !== "idle"}
+                model={snapshot.model}
+                modelBytes={snapshot.modelBytes}
+                onDownload={() => {
+                  void download();
+                }}
+                onRemove={() => {
+                  void removeModel();
+                }}
+                removeFailed={removeFailed}
+              />
+              {snapshot.speechBackend === null ? null : (
+                <DictationSpeechBackendRow backend={snapshot.speechBackend} />
+              )}
+            </SettingsSection>
+          )}
+        </div>
+      </TabsPanel>
+      <TabsPanel keepMounted value="cleanup">
+        <div className="flex flex-col gap-6">
+          <DictationCleanupSection
+            discard={discard}
+            change={change}
+            snapshot={snapshot}
+          />
+        </div>
+      </TabsPanel>
+      <TabsPanel keepMounted value="perApp">
+        <div className="flex flex-col gap-6">
+          <DictationAppSettings
+            languages={snapshot.language.supported}
+            onChange={setAppSettings}
+            recentApps={snapshot.recentApps}
+            settings={snapshot.appSettings}
+          />
+        </div>
+      </TabsPanel>
+      <TabsPanel keepMounted value="words">
+        <div className="flex flex-col gap-6">
+          {/* stella AI, cleanup and the speech model here take the words;
               without cleanup, the local text is also spelled with them. */}
-            <DictationCustomWords
+          <DictationCustomWords
+            onChange={setCustomWords}
+            words={snapshot.customWords}
+          >
+            <DictationWordsTransfer
               onChange={setCustomWords}
               words={snapshot.customWords}
-            >
-              <DictationWordsTransfer
-                onChange={setCustomWords}
-                words={snapshot.customWords}
-              />
-            </DictationCustomWords>
-            <DictationLearnedFixes
-              learnFromEdits={{
-                onChange: async (choice) =>
-                  await change("dictation_set_learn_from_edits", {
-                    choice,
-                  }),
-                seconds: snapshot.learnFromEditsSeconds,
-                state: snapshot.learnFromEdits,
-              }}
-              shortcut={formatShortcut({
-                keys: snapshot.fixKeys,
-                layout,
-                locale,
-                platform: DESKTOP_PLATFORM,
-              })}
             />
-          </div>
-        </TabsPanel>
-      </Tabs>
-    </DirectionProvider>
+          </DictationCustomWords>
+          <DictationLearnedFixes
+            learnFromEdits={{
+              onChange: async (choice) =>
+                await change("dictation_set_learn_from_edits", {
+                  choice,
+                }),
+              seconds: snapshot.learnFromEditsSeconds,
+              state: snapshot.learnFromEdits,
+            }}
+            shortcut={formatShortcut({
+              keys: snapshot.fixKeys,
+              layout,
+              locale,
+              platform: DESKTOP_PLATFORM,
+            })}
+          />
+        </div>
+      </TabsPanel>
+    </Tabs>
   );
 };
 
