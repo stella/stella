@@ -59,6 +59,8 @@ export const ClientSetupGroups = ({
       <SettingsFold label={t("settings.connections.developerTitle")}>
         <ul>
           {children}
+          <ItemRow title={t("settings.connections.mcpTitle")} />
+          <ItemRow title={t("settings.connections.cliTitle")} />
           <ItemRow title={t("settings.connections.restricted")} />
         </ul>
       </SettingsFold>
