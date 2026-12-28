@@ -10,6 +10,7 @@ defaults:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   install:
@@ -22,11 +23,11 @@ jobs:
       matrix:
         pair: [1]
         family: [plain, complete]
-        arm: [warm, cold]
-    env:
+        arm: [cold]
+    env: &trial_env
       NPM_TOKEN: ""
       STELLA_CI_INSTALL_FLAGS: '["--frozen-lockfile","--ignore-scripts"]'
-    steps:
+    steps: &trial_steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -153,6 +154,7 @@ jobs:
           root = Path("node_modules")
           packages = []
           files = 0
+          inventory = {}
           pending = [root]
           while pending:
               folder = pending.pop()
@@ -167,13 +169,76 @@ jobs:
                   packages.append((manifest["name"], manifest["version"]))
               with os.scandir(folder) as entries:
                   for entry in entries:
+                      if entry.is_symlink():
+                          target = os.fsencode(os.readlink(entry.path))
+                          record = ["link", len(target), hashlib.sha256(target).hexdigest()]
+                      elif entry.is_file(follow_symlinks=False):
+                          with open(entry.path, "rb") as stream:
+                              record = ["file", entry.stat().st_size, hashlib.file_digest(stream, "sha256").hexdigest()]
+                      elif entry.is_dir(follow_symlinks=False):
+                          record = ["directory", None, None]
+                      else:
+                          raise SystemExit(f"Unexpected type at {entry.path}")
+                      inventory[entry.path] = record
                       # Only follow Bun store slots. Dependency links can cycle or point to workspace sources.
                       if entry.is_dir(follow_symlinks=folder == root / ".bun"):
                           pending.append(Path(entry.path))
                       else:
                           files += 1
+          with open(Path(os.environ["RUNNER_TEMP"]) / "inventory.json", "w") as out:
+              json.dump(inventory, out, sort_keys=True, separators=(",", ":"))
           if not packages or not files:
               raise SystemExit("Empty install fingerprint")
           data = json.dumps(sorted(packages), separators=(",", ":")).encode()
           print(f"TREE packages={len(packages)} files={files} sha256={hashlib.sha256(data).hexdigest()}")
           PYTHON
+
+      - name: Save sorted package inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: inventory-${{ matrix.family }}-${{ matrix.arm }}
+          path: ${{ runner.temp }}/inventory.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Read matching cold inventory
+        if: matrix.arm == 'warm'
+        timeout-minutes: 7
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: inventory-${{ matrix.family }}-cold
+        run: >-
+          bash scripts/download-run-artifact.sh
+          --name "$ARTIFACT_NAME"
+          --path "$RUNNER_TEMP/cold"
+      - name: Compare cold and warm paths, types, sizes and digests
+        if: matrix.arm == 'warm'
+        run: |
+          python3 - <<'DIFF'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          cold = json.loads((root / "cold/inventory.json").read_text())
+          warm = json.loads((root / "inventory.json").read_text())
+          changed = 0
+          for name in sorted(cold.keys() | warm.keys()):
+              a, b = cold.get(name), warm.get(name)
+              if a != b:
+                  print("DIFF", json.dumps(dict(path=name, cold=a, warm=b)))
+                  changed += 1
+          print("Differences", changed)
+          DIFF
+
+  restored:
+    needs: install
+    name: install-${{ matrix.family }}-${{ matrix.pair }}-${{ matrix.arm }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        pair: [1]
+        family: [plain, complete]
+        arm: [warm]
+    env: *trial_env
+    steps: *trial_steps

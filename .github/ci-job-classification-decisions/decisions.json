@@ -87,6 +87,10 @@
     "kind": "ordinary",
     "qualifier": "Measures frozen installs with read-only cache access. No publication or deployment."
   },
+  "candidate:.github/workflows/bun-install-pairs.yml/restored": {
+    "kind": "ordinary",
+    "qualifier": "Measures frozen installs with read-only cache access. No publication or deployment."
+  },
   "candidate:.github/workflows/bundle-size-nightly.yml/report": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
