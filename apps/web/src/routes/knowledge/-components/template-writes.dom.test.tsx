@@ -193,7 +193,7 @@ test.each(["document", "name"])(
       document: useSaveTemplateDocument(TEMPLATE),
       name: useUpdateTemplate(),
     }));
-    const stamps = [
+    const stamps: [string, string, string] = [
       "2026-03-16T00:00:00.000Z",
       "2026-03-16T00:00:01.000Z",
       "2026-03-16T00:00:02.000Z",

@@ -266,11 +266,12 @@ test.each(["text", "title"])(
     }
     const editor = el.editor;
     const text = async () =>
-      await act(() => {
+      await act(async () => {
         editor.commands.setContent(
           clauseBodyToTipTap([{ text: "Two years." }]),
         );
         fireEvent.blur(editor.view.dom);
+        await Promise.resolve();
       });
     const title = async () => {
       rename("Duration");
