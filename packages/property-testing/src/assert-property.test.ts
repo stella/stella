@@ -218,6 +218,70 @@ test("a drawn failure replays from its report, whatever examples precede it", as
   }
 });
 
+test("generated values span the lengths a generator allows", () => {
+  neutralEnv();
+  let longest = 0;
+  assertProperty(
+    "generated values span the lengths a generator allows",
+    fc.property(fc.array(fc.nat(), { maxLength: 400 }), (values) => {
+      longest = Math.max(longest, values.length);
+    }),
+  );
+  expect(longest).toBeGreaterThan(300);
+  expect(longest).toBeLessThanOrEqual(400);
+});
+
+test("a long failing value ends its shrinking in time and still replays", async () => {
+  neutralEnv();
+  state.setEnv("CI", "true");
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    for (const asyncMode of [false, true]) {
+      let clock = 0;
+      let failing = true;
+      let values: string[] = [];
+      const predicate = (value: string): boolean => {
+        clock += 100;
+        values.push(value);
+        return !(failing && value.length > 20_000);
+      };
+      const arbitrary = fc.string({ maxLength: 30_000 });
+      const options = {
+        file: FILE,
+        id: "long value",
+        property: asyncMode
+          ? fc.asyncProperty(arbitrary, async (value) => predicate(value))
+          : fc.property(arbitrary, predicate),
+        params: {},
+        now: () => clock,
+      };
+      const failure = await rejectionOf(
+        (async () => {
+          await runProperty({ ...options, pinned: [] });
+        })(),
+      );
+      const first = values.findIndex((value) => value.length > 20_000);
+      // Each run takes 100 ms, so 20 runs after the first failure fill 2 s.
+      expect(values).toHaveLength(first + 21);
+      const smallest = values.findLast((value) => value.length > 20_000);
+      const pin = offeredPin(failure);
+      if (smallest === undefined || pin === undefined) {
+        throw new TypeError("Expected a failure with a pin");
+      }
+      expect(String(failure)).toContain(fc.stringify(smallest));
+      // The list of failing values stays out; the value itself is there once.
+      expect(String(failure).length).toBeLessThan(2 * smallest.length);
+
+      failing = false;
+      values = [];
+      await runProperty({ ...options, pinned: [{ ...PIN, ...pin }] });
+      expect(values.at(0)).toBe(smallest);
+    }
+  } finally {
+    log.mockRestore();
+  }
+});
+
 test("a failing example is reported as one, with nothing to pin", async () => {
   neutralEnv();
   const values: number[] = [];

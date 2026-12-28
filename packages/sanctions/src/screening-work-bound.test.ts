@@ -117,7 +117,16 @@ test("valid queries complete within the static work bound at real edition cardin
   assertProperty(
     "valid queries complete within the static work bound at real edition cardinality",
     fc.property(validName, assertComplete),
-    { numRuns: 12 },
+    {
+      numRuns: 12,
+      examples: [
+        ["ع"],
+        ["Wang Zhang"],
+        [
+          "c\u0644\u043Dc \u00E9\u0418\u0430\u4E2D a\u00E9\u010C\u064A\u0639b \u010C\u0432dc\u0418\u043Db \u0644\u6587\u0159c\u6587\u064A\u064A \u010C\u064A\u010Cd\u6587\u0639\u010C\u0639\u0418\u0432 \u0644e\u6587\u0644bdcd\u010C\u4E2D\u0639 \u0432dbe\u064Ad\u0639\u0430 \u0432\u0430\u010C\u0639\u6587\u043D edabbbae\u0644 \u010Ce\u4E2D\u4E2D\u0644",
+        ],
+      ],
+    },
   );
 }, 30_000);
 

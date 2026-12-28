@@ -230,7 +230,7 @@ describe("turn prompt from the portable transcript", () => {
           expect(text).toContain(newest.slice(0, 64).trim());
         },
       ),
-      { numRuns: 40 },
+      { numRuns: 40, examples: [[[" "]]] },
     );
   });
 

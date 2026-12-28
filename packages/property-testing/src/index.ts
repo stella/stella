@@ -347,6 +347,51 @@ const endReplayAfter =
     };
   };
 
+/** Below Bun's default test timeout, which would end a test without its report. */
+const SHRINK_TIME_LIMIT_MS = 2000;
+
+/**
+ * Shrinking a long value can outlast any test, so it ends `limitMs` after the
+ * first failure and reports the smallest value found by then. The reported
+ * path replays that value and shrinks on from it.
+ */
+const endShrinkingAfter =
+  <Ts>(limitMs: number, now: () => number): fc.Plugin<Ts> =>
+  () => {
+    let failedAt: number | undefined;
+    const note = <Outcome extends object | null>(outcome: Outcome) => {
+      if (outcome !== null && !fc.PreconditionFailure.isFailure(outcome)) {
+        failedAt ??= now();
+      }
+      return outcome;
+    };
+    return {
+      decorateRun:
+        (run) =>
+        (value): ReturnType<typeof run> => {
+          if (failedAt !== undefined && now() - failedAt >= limitMs) {
+            return new fc.PreconditionFailure(true);
+          }
+          const outcome = run(value);
+          return outcome instanceof Promise
+            ? outcome.then(note)
+            : note(outcome);
+        },
+    };
+  };
+
+const LISTED_FAILURES_MAX_CHARS = 10_000;
+
+/** The smallest of the failing values, as many as a run log can show. */
+const listedFailures = <Ts>(failures: readonly Ts[]): Ts[] => {
+  let chars = 0;
+  const cut = failures.findLastIndex((value) => {
+    chars += fc.stringify(value).length;
+    return chars > LISTED_FAILURES_MAX_CHARS;
+  });
+  return failures.slice(cut + 1);
+};
+
 type FailedInput =
   /** One of the test's own examples, counted from one. */
   | { type: "example"; position: number }
@@ -378,6 +423,7 @@ type PropertyRunOptions<Ts> = {
   property: fc.IRawProperty<Ts>;
   params: PropertyParameters<Ts>;
   pinned: readonly PinnedSeed[];
+  now?: () => number;
 };
 
 /** Internal seam: identity and pins are supplied by the public boundary. */
@@ -396,6 +442,7 @@ export function runProperty<Ts>({
   property,
   params,
   pinned,
+  now = () => performance.now(),
 }: PropertyRunOptions<Ts>): void | Promise<void> {
   if ("reporter" in params || "asyncReporter" in params) {
     throw new PropertyTestConfigError(
@@ -447,11 +494,12 @@ export function runProperty<Ts>({
         },
       ],
     };
+    const shown = { ...details, failures: listedFailures(details.failures) };
     const message =
       fc.defaultReportMessage(
-        details.counterexamplePath === null
-          ? details
-          : { ...details, counterexamplePath: replayPath },
+        shown.counterexamplePath === null
+          ? shown
+          : { ...shown, counterexamplePath: replayPath },
       ) ?? "Property failed";
     const lasting =
       input.type === "example"
@@ -465,7 +513,11 @@ export function runProperty<Ts>({
   // fast-check runs completion hooks inside the check and rethrows the first
   // error, so the report replaces fast-check's own failure.
   const reportPlugin: fc.Plugin<Ts> = () => ({ onAllRunsComplete: report });
-  const plugins = [...(params.plugins ?? []), reportPlugin];
+  const plugins = [
+    ...(params.plugins ?? []),
+    endShrinkingAfter<Ts>(propertyTestTimeout(SHRINK_TIME_LIMIT_MS), now),
+    reportPlugin,
+  ];
   const config = propertyConfig({ ...params, plugins });
   const generated =
     config.path === undefined || config.path === ""
