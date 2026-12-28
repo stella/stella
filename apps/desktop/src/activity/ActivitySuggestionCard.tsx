@@ -1554,10 +1554,9 @@ const EarlierEntries = ({
         title={label}
         detail={
           <ScrollArea className="max-h-[min(16rem,calc(var(--available-height)-5rem))]">
-            {" "}
-            <ul className="flex flex-col gap-1.5 text-xs">
+            <ul className="flex list-disc flex-col gap-1.5 ps-4 text-xs">
               {entries.map((entry) => (
-                <li className="flex flex-col gap-0.5" key={entry.id}>
+                <li key={entry.id}>
                   <span className="text-muted-foreground tabular-nums">
                     {format.dateTime(calendarDate(entry.dateWorked), {
                       dateStyle: "medium",
@@ -1565,7 +1564,7 @@ const EarlierEntries = ({
                     {" · "}
                     {durationLabel(entry.durationMinutes * 60_000)}
                   </span>
-                  <bdi className="text-pretty wrap-anywhere">
+                  <bdi className="mt-0.5 block text-pretty wrap-anywhere">
                     {entry.narrative}
                   </bdi>
                 </li>
