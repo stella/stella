@@ -29,6 +29,7 @@ import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   type SanitizedFileName,
   sanitizeFilename,
+  trimEndDotsAndSpaces,
 } from "@/api/lib/sanitize-filename";
 
 import { findInboundHeaderEnd, INBOUND_MAIL_LIMITS } from "./limits";
@@ -432,6 +433,15 @@ const isExecutableContent = (bytes: Uint8Array) =>
   (bytes[0] === 0x4d && bytes[1] === 0x5a) ||
   (bytes[0] === 0x23 && bytes[1] === 0x21);
 
+/** Reads the extension as a file system would, past invisible characters. */
+const hasUnsafeExtension = (name: string) =>
+  UNSAFE_ATTACHMENT_EXTENSIONS.has(
+    trimEndDotsAndSpaces(name.replaceAll(/\p{C}/gu, ""))
+      .split(".")
+      .at(-1)
+      ?.toLowerCase() ?? "",
+  );
+
 /**
  * What filing does with a message's attachments. `store_each` stores every
  * attachment as its own matter file, so an executable type rejects the whole
@@ -462,11 +472,12 @@ const checkedAttachments = (
   for (const attachment of stated) {
     const mimeType =
       attachment.mimeType.toLowerCase().split(";").at(0)?.trim() ?? "";
-    const fileName = sanitizeFilename(attachment.filename ?? "attachment");
-    const extension = fileName.split(".").at(-1)?.toLowerCase() ?? "";
+    const statedName = attachment.filename ?? "attachment";
+    const fileName = sanitizeFilename(statedName);
     if (
       storeEach &&
-      (UNSAFE_ATTACHMENT_EXTENSIONS.has(extension) ||
+      (hasUnsafeExtension(statedName) ||
+        hasUnsafeExtension(fileName) ||
         UNSAFE_ATTACHMENT_MIME_TYPES.has(mimeType))
     ) {
       return fail("unsafeAttachment");

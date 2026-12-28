@@ -90,7 +90,34 @@ describe("sanitizeFilename", () => {
   });
 
   test("checks traversal after format characters are gone", () => {
-    expect<string>(sanitizeFilename("a.\u202E.b")).toBe("a__b");
+    expect<string>(sanitizeFilename("a.\u202E./b")).toBe("a___b");
+  });
+
+  test.each([
+    ["Alfa s.r.o..docx", "Alfa s.r.o.docx"],
+    ["Smlouva č. 5..pdf", "Smlouva č. 5.pdf"],
+    ["Report .docx", "Report.docx"],
+    ["Alfa s.r.o.\u200B.pdf", "Alfa s.r.o.pdf"],
+    ["../..pdf", "___.pdf"],
+    ["..docx", "_.docx"],
+    [`${"a".repeat(249)}.yyyy.docx`, `${"a".repeat(249)}.docx`],
+    [`${"a".repeat(249)}😀.docx`, `${"a".repeat(249)}.docx`],
+  ])("keeps the extension of %s whole", (name, fileName) => {
+    expect<string>(sanitizeFilename(name)).toBe(fileName);
+    expect<string>(sanitizeFilenamePreservingExtension(name)).toBe(fileName);
+  });
+
+  test.each([
+    ["Smlouva č. 5", "Smlouva č. 5"],
+    ["Dodatek 2.1", "Dodatek 2.1"],
+    ["Dodatek 2 .1", "Dodatek 2 .1"],
+    ["verze 1. 2", "verze 1. 2"],
+    ["Alfa s.r.o", "Alfa s.r.o"],
+    ["Alfa s.r.o.", "Alfa s.r.o_"],
+    ["archive.tar.gz", "archive.tar.gz"],
+    [".gitignore", "_gitignore"],
+  ])("reads no other extension into %s", (name, fileName) => {
+    expect<string>(sanitizeFilename(name)).toBe(fileName);
   });
 
   test("falls back when only format characters remain", () => {
